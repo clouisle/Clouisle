@@ -7,7 +7,7 @@
       "capabilities": "Capabilities",
       "models": "Models",
       "colsland": "Colsland",
-      "notifications": "Notifications",
+      "notifications": "Messages",
       "memories": "My Memories"
     },
     "colslandEditor": {
@@ -36,7 +36,7 @@
     "admin": "Admin Panel",
     "logout": "Log out",
     "logoutSuccess": "Logged out successfully",
-    "newNotifications": "You have {count} new notification(s)",
+    "newNotifications": "You have {count} new message(s)",
     "about": "About",
     "aboutDescription": "All-in-one AI application development platform",
     "aboutVersion": "Version",

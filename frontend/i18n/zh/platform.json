@@ -7,7 +7,7 @@
       "capabilities": "能力",
       "models": "模型",
       "colsland": "协屿",
-      "notifications": "通知",
+      "notifications": "消息中心",
       "memories": "我的记忆"
     },
     "colslandEditor": {
@@ -36,7 +36,7 @@
     "admin": "后台管理",
     "logout": "退出登录",
     "logoutSuccess": "已成功退出登录",
-    "newNotifications": "您有 {count} 条新通知",
+    "newNotifications": "您有 {count} 条新消息",
     "about": "关于",
     "aboutDescription": "一站式 AI 应用开发平台",
     "aboutVersion": "版本",
