@@ -1,0 +1,644 @@
+"""Colsland project asset folder tree and asset endpoints."""
+
+from __future__ import annotations
+
+import secrets
+from typing import Any
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
+from tortoise.expressions import Q
+from tortoise.functions import Count
+
+from app.api import deps
+from app.api.v1.colsland.access import check_project_access
+from app.api.v1.colsland.presenters import serialize_asset
+from app.api.v1.colsland.services import (
+    collect_descendant_folder_ids,
+    delete_storage_keys,
+    load_asset_storage_keys,
+    mark_assets_deleted,
+)
+from app.api.v1.endpoints.upload import (
+    ALLOWED_DOCUMENT_TYPES,
+    ALLOWED_IMAGE_TYPES,
+    _validate_allowed_content_type,
+    _validate_upload_size,
+    save_generated_upload,
+)
+from app.core.timezone import now_utc
+from app.models.asset import (
+    AssetScopeRef,
+    AssetScopeType,
+    AssetSource,
+)
+from app.models.colsland import ProjectAsset, ProjectAssetFolder
+from app.models.user import User
+from app.schemas.colsland import (
+    ProjectAssetMove,
+    ProjectAssetOut,
+    ProjectFolderCreate,
+    ProjectFolderOut,
+    ProjectFolderUpdate,
+)
+from app.schemas.response import (
+    BusinessError,
+    PageData,
+    PageResponse,
+    Response,
+    ResponseCode,
+    success,
+)
+from app.services.asset import asset_service
+from app.services.audit_log import AuditLogService
+
+router = APIRouter()
+
+MAX_PROJECT_ASSET_SIZE = 50 * 1024 * 1024
+MAX_FOLDER_DEPTH = 8
+DEFAULT_PAGE_SIZE = 30
+MAX_PAGE_SIZE = 100
+
+
+def _folder_or_404(folder: ProjectAssetFolder | None) -> ProjectAssetFolder:
+    if folder is None:
+        raise BusinessError(
+            code=ResponseCode.PROJECT_FOLDER_NOT_FOUND,
+            msg_key="project_folder_not_found",
+            status_code=404,
+        )
+    return folder
+
+
+async def _load_folder(project_id: UUID, folder_id: UUID) -> ProjectAssetFolder:
+    return _folder_or_404(
+        await ProjectAssetFolder.filter(id=folder_id, project_id=project_id).first()
+    )
+
+
+async def _folder_depth(folder: ProjectAssetFolder) -> int:
+    depth = 1
+    parent_id = folder.parent_id
+    while parent_id is not None:
+        parent = await ProjectAssetFolder.filter(
+            id=parent_id, project_id=folder.project_id
+        ).first()
+        if parent is None:
+            break
+        depth += 1
+        parent_id = parent.parent_id
+    return depth
+
+
+async def _subtree_height(folder_id: UUID) -> int:
+    height = 1
+    frontier = [folder_id]
+    while True:
+        children = list(
+            await ProjectAssetFolder.filter(parent_id__in=frontier).values_list(
+                "id", flat=True
+            )
+        )
+        if not children:
+            return height
+        height += 1
+        frontier = children
+
+
+async def _ensure_folder_name_available(
+    project_id: UUID,
+    parent_id: UUID | None,
+    name: str,
+    *,
+    exclude_id: UUID | None = None,
+) -> None:
+    query = ProjectAssetFolder.filter(project_id=project_id, name=name)
+    if parent_id is None:
+        query = query.filter(parent_id__isnull=True)
+    else:
+        query = query.filter(parent_id=parent_id)
+    if exclude_id is not None:
+        query = query.exclude(id=exclude_id)
+    if await query.exists():
+        raise BusinessError(
+            code=ResponseCode.PROJECT_FOLDER_NAME_EXISTS,
+            msg_key="project_folder_name_exists",
+            status_code=409,
+        )
+
+
+def _clean_folder_name(value: str) -> str:
+    name = value.strip()
+    if not name or "/" in name or any(ord(char) < 32 for char in name):
+        raise BusinessError(
+            code=ResponseCode.VALIDATION_ERROR,
+            msg_key="validation_error",
+            data={"field": "name"},
+        )
+    return name
+
+
+async def _serialize_folder(folder: ProjectAssetFolder, asset_count: int) -> dict:
+    return {
+        "id": folder.id,
+        "project_id": folder.project_id,
+        "parent_id": folder.parent_id,
+        "name": folder.name,
+        "asset_count": asset_count,
+        "created_at": folder.created_at,
+        "updated_at": folder.updated_at,
+    }
+
+
+@router.get("/{project_id}/asset-tree", response_model=Response[dict])
+async def get_asset_tree(
+    project_id: UUID,
+    current_user: User = Depends(deps.PermissionChecker("project:read")),
+) -> Any:
+    """Return the full folder tree with per-folder asset counts."""
+    await check_project_access(project_id, current_user)
+    folders = await ProjectAssetFolder.filter(project_id=project_id).order_by("name")
+    count_rows = (
+        await ProjectAsset.filter(project_id=project_id)
+        .annotate(count=Count("id"))
+        .group_by("folder_id")
+        .values("folder_id", "count")
+    )
+    counts = {row["folder_id"]: int(row["count"]) for row in count_rows}
+
+    nodes: dict[UUID, dict[str, Any]] = {}
+    for folder in folders:
+        nodes[folder.id] = {
+            "id": folder.id,
+            "name": folder.name,
+            "parent_id": folder.parent_id,
+            "asset_count": counts.get(folder.id, 0),
+            "children": [],
+        }
+
+    roots: list[dict[str, Any]] = []
+    for folder in folders:
+        node = nodes[folder.id]
+        parent = nodes.get(folder.parent_id) if folder.parent_id else None
+        if parent is None:
+            roots.append(node)
+        else:
+            parent["children"].append(node)
+
+    return success(
+        data={
+            "folders": roots,
+            "root_asset_count": counts.get(None, 0),
+            "total_asset_count": sum(counts.values()),
+        }
+    )
+
+
+@router.get("/{project_id}/folders", response_model=Response[list[ProjectFolderOut]])
+async def list_folders(
+    project_id: UUID,
+    parent_id: UUID | None = None,
+    current_user: User = Depends(deps.PermissionChecker("project:read")),
+) -> Any:
+    await check_project_access(project_id, current_user)
+    query = ProjectAssetFolder.filter(project_id=project_id)
+    if parent_id is None:
+        query = query.filter(parent_id__isnull=True)
+    else:
+        query = query.filter(parent_id=parent_id)
+    folders = await query.order_by("name")
+    if not folders:
+        return success(data=[])
+    count_rows = (
+        await ProjectAsset.filter(
+            project_id=project_id, folder_id__in=[folder.id for folder in folders]
+        )
+        .annotate(count=Count("id"))
+        .group_by("folder_id")
+        .values("folder_id", "count")
+    )
+    counts = {row["folder_id"]: int(row["count"]) for row in count_rows}
+    return success(
+        data=[
+            await _serialize_folder(folder, counts.get(folder.id, 0))
+            for folder in folders
+        ]
+    )
+
+
+@router.post("/{project_id}/folders", response_model=Response[ProjectFolderOut])
+async def create_folder(
+    *,
+    request: Request,
+    project_id: UUID,
+    folder_in: ProjectFolderCreate,
+    current_user: User = Depends(deps.PermissionChecker("project:update")),
+) -> Any:
+    access = await check_project_access(project_id, current_user, write=True)
+    project = access.project
+    name = _clean_folder_name(folder_in.name)
+    depth = 1
+    if folder_in.parent_id is not None:
+        parent = await _load_folder(project_id, folder_in.parent_id)
+        depth = await _folder_depth(parent) + 1
+    if depth > MAX_FOLDER_DEPTH:
+        raise BusinessError(
+            code=ResponseCode.PROJECT_FOLDER_DEPTH_EXCEEDED,
+            msg_key="project_folder_depth_exceeded",
+        )
+    await _ensure_folder_name_available(project_id, folder_in.parent_id, name)
+    folder = await ProjectAssetFolder.create(
+        project_id=project_id,
+        parent_id=folder_in.parent_id,
+        name=name,
+        created_by_id=current_user.id,
+    )
+    await AuditLogService.log(
+        user=current_user,
+        action="create_project_folder",
+        resource_type="project_folder",
+        resource_id=folder.id,
+        resource_name=folder.name,
+        operation="create",
+        status="success",
+        request=request,
+        metadata={
+            "project_id": str(project.id),
+            "parent_id": str(folder.parent_id) if folder.parent_id else None,
+        },
+    )
+    return success(
+        data=await _serialize_folder(folder, 0), msg_key="project_folder_created"
+    )
+
+
+@router.patch(
+    "/{project_id}/folders/{folder_id}",
+    response_model=Response[ProjectFolderOut],
+)
+async def update_folder(
+    *,
+    request: Request,
+    project_id: UUID,
+    folder_id: UUID,
+    folder_in: ProjectFolderUpdate,
+    current_user: User = Depends(deps.PermissionChecker("project:update")),
+) -> Any:
+    access = await check_project_access(project_id, current_user, write=True)
+    project = access.project
+    folder = await _load_folder(project_id, folder_id)
+
+    update_fields: dict[str, Any] = {}
+    if "name" in folder_in.model_fields_set:
+        name = _clean_folder_name(folder_in.name or "")
+        await _ensure_folder_name_available(
+            project_id, folder.parent_id, name, exclude_id=folder.id
+        )
+        update_fields["name"] = name
+
+    if "parent_id" in folder_in.model_fields_set:
+        target_parent_id = folder_in.parent_id
+        target_depth = 1
+        if target_parent_id is not None:
+            if target_parent_id == folder.id:
+                raise BusinessError(
+                    code=ResponseCode.PROJECT_FOLDER_MOVE_INVALID,
+                    msg_key="project_folder_move_invalid",
+                )
+            parent = await _load_folder(project_id, target_parent_id)
+            # Reject moving into one of our own descendants.
+            cursor: ProjectAssetFolder | None = parent
+            while cursor is not None:
+                if cursor.id == folder.id:
+                    raise BusinessError(
+                        code=ResponseCode.PROJECT_FOLDER_MOVE_INVALID,
+                        msg_key="project_folder_move_invalid",
+                    )
+                cursor = (
+                    await ProjectAssetFolder.filter(id=cursor.parent_id).first()
+                    if cursor.parent_id
+                    else None
+                )
+            target_depth = await _folder_depth(parent) + 1
+        height = await _subtree_height(folder.id)
+        if target_depth + height - 1 > MAX_FOLDER_DEPTH:
+            raise BusinessError(
+                code=ResponseCode.PROJECT_FOLDER_DEPTH_EXCEEDED,
+                msg_key="project_folder_depth_exceeded",
+            )
+        name = update_fields.get("name", folder.name)
+        await _ensure_folder_name_available(
+            project_id, target_parent_id, name, exclude_id=folder.id
+        )
+        update_fields["parent_id"] = target_parent_id
+
+    if update_fields:
+        update_fields["updated_at"] = now_utc()
+        await ProjectAssetFolder.filter(id=folder.id).update(**update_fields)
+        await AuditLogService.log(
+            user=current_user,
+            action="update_project_folder",
+            resource_type="project_folder",
+            resource_id=folder.id,
+            resource_name=update_fields.get("name", folder.name),
+            operation="update",
+            status="success",
+            request=request,
+            metadata={
+                "project_id": str(project.id),
+                "changed": list(update_fields),
+            },
+        )
+        folder = await _load_folder(project_id, folder.id)
+
+    asset_count = await ProjectAsset.filter(folder_id=folder.id).count()
+    return success(
+        data=await _serialize_folder(folder, asset_count),
+        msg_key="project_folder_updated",
+    )
+
+
+@router.delete("/{project_id}/folders/{folder_id}", response_model=Response[dict])
+async def delete_folder(
+    *,
+    request: Request,
+    project_id: UUID,
+    folder_id: UUID,
+    recursive: bool = False,
+    current_user: User = Depends(deps.PermissionChecker("project:update")),
+) -> Any:
+    access = await check_project_access(project_id, current_user, write=True)
+    project = access.project
+    folder = await _load_folder(project_id, folder_id)
+
+    if not recursive:
+        has_children = await ProjectAssetFolder.filter(
+            project_id=project_id, parent_id=folder.id
+        ).exists()
+        has_assets = await ProjectAsset.filter(
+            project_id=project_id, folder_id=folder.id
+        ).exists()
+        if has_children or has_assets:
+            raise BusinessError(
+                code=ResponseCode.PROJECT_FOLDER_NOT_EMPTY,
+                msg_key="project_folder_not_empty",
+            )
+
+    folder_ids = await collect_descendant_folder_ids(project_id, folder.id)
+    asset_ids = list(
+        await ProjectAsset.filter(
+            project_id=project_id, folder_id__in=folder_ids
+        ).values_list("asset_id", flat=True)
+    )
+    storage_keys = await load_asset_storage_keys(asset_ids)
+
+    await ProjectAsset.filter(project_id=project_id, folder_id__in=folder_ids).delete()
+    await ProjectAssetFolder.filter(project_id=project_id, id__in=folder_ids).delete()
+    await mark_assets_deleted(asset_ids)
+    await delete_storage_keys(storage_keys)
+
+    await AuditLogService.log(
+        user=current_user,
+        action="delete_project_folder",
+        resource_type="project_folder",
+        resource_id=folder.id,
+        resource_name=folder.name,
+        operation="delete",
+        status="success",
+        request=request,
+        metadata={
+            "project_id": str(project.id),
+            "folder_count": len(folder_ids),
+            "asset_count": len(asset_ids),
+            "recursive": recursive,
+        },
+    )
+    return success(
+        data={
+            "folders_deleted": len(folder_ids),
+            "assets_deleted": len(asset_ids),
+        },
+        msg_key="project_folder_deleted",
+    )
+
+
+@router.get("/{project_id}/assets", response_model=PageResponse[ProjectAssetOut])
+async def list_assets(
+    project_id: UUID,
+    folder_id: UUID | None = None,
+    keyword: str | None = None,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+    current_user: User = Depends(deps.PermissionChecker("project:read")),
+) -> Any:
+    await check_project_access(project_id, current_user)
+    query = ProjectAsset.filter(project_id=project_id)
+    if folder_id is None:
+        query = query.filter(folder_id__isnull=True)
+    else:
+        await _load_folder(project_id, folder_id)
+        query = query.filter(folder_id=folder_id)
+    if keyword:
+        query = query.filter(
+            Q(asset__original_filename__icontains=keyword)
+            | Q(asset__display_filename__icontains=keyword)
+        )
+
+    total = await query.count()
+    links = (
+        await query.prefetch_related("asset", "added_by")
+        .order_by("-created_at")
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    )
+    return success(
+        data=PageData(
+            items=[serialize_asset(link) for link in links],
+            total=total,
+            page=page,
+            page_size=page_size,
+        )
+    )
+
+
+async def _next_asset_ref(project_id: UUID) -> str:
+    for _ in range(10):
+        ref = secrets.token_hex(2)
+        exists = await AssetScopeRef.filter(
+            scope_type=AssetScopeType.PROJECT,
+            scope_id=project_id,
+            ref=ref,
+        ).exists()
+        if not exists:
+            return ref
+    raise BusinessError(code=ResponseCode.INTERNAL_ERROR, msg_key="internal_error")
+
+
+@router.post("/{project_id}/assets", response_model=Response[ProjectAssetOut])
+async def upload_asset(
+    *,
+    request: Request,
+    project_id: UUID,
+    file: UploadFile = File(...),
+    folder_id: UUID | None = Form(None),
+    current_user: User = Depends(deps.PermissionChecker("project:update")),
+) -> Any:
+    access = await check_project_access(project_id, current_user, write=True)
+    project = access.project
+    if folder_id is not None:
+        await _load_folder(project_id, folder_id)
+
+    content = await file.read()
+    _validate_upload_size(content, max_size=MAX_PROJECT_ASSET_SIZE)
+    content_type = _validate_allowed_content_type(
+        content_type=file.content_type,
+        filename=file.filename,
+        allowed_types=ALLOWED_IMAGE_TYPES | ALLOWED_DOCUMENT_TYPES,
+    )
+    upload_info = await save_generated_upload(
+        content=content,
+        category="projects",
+        content_type=content_type,
+        filename=file.filename,
+    )
+    asset = await asset_service.register_bytes(
+        storage_key=upload_info["storage_key"],
+        original_filename=file.filename or upload_info["filename"],
+        content_type=content_type,
+        content=content,
+        source=AssetSource.UPLOAD,
+        team_id=project.team_id,
+        created_by_id=current_user.id,
+        provenance={
+            "project_id": str(project.id),
+            "folder_id": str(folder_id) if folder_id else None,
+        },
+    )
+    await AssetScopeRef.create(
+        scope_type=AssetScopeType.PROJECT,
+        scope_id=project.id,
+        asset_id=asset.id,
+        ref=await _next_asset_ref(project.id),
+    )
+    link = await ProjectAsset.create(
+        project_id=project.id,
+        folder_id=folder_id,
+        asset_id=asset.id,
+        added_by_id=current_user.id,
+    )
+    link = (
+        await ProjectAsset.filter(id=link.id)
+        .prefetch_related("asset", "added_by")
+        .first()
+    )
+    await AuditLogService.log(
+        user=current_user,
+        action="upload_project_asset",
+        resource_type="project_asset",
+        resource_id=asset.id,
+        resource_name=asset.display_filename,
+        operation="create",
+        status="success",
+        request=request,
+        metadata={
+            "project_id": str(project.id),
+            "folder_id": str(folder_id) if folder_id else None,
+            "content_type": content_type,
+            "size": asset.size,
+        },
+    )
+    return success(data=serialize_asset(link), msg_key="file_uploaded")
+
+
+@router.patch(
+    "/{project_id}/assets/{asset_id}",
+    response_model=Response[ProjectAssetOut],
+)
+async def move_asset(
+    *,
+    request: Request,
+    project_id: UUID,
+    asset_id: UUID,
+    asset_in: ProjectAssetMove,
+    current_user: User = Depends(deps.PermissionChecker("project:update")),
+) -> Any:
+    access = await check_project_access(project_id, current_user, write=True)
+    project = access.project
+    link = await ProjectAsset.filter(project_id=project_id, id=asset_id).first()
+    if link is None:
+        raise BusinessError(
+            code=ResponseCode.PROJECT_ASSET_NOT_FOUND,
+            msg_key="project_asset_not_found",
+            status_code=404,
+        )
+    if asset_in.folder_id is not None:
+        await _load_folder(project_id, asset_in.folder_id)
+    await ProjectAsset.filter(id=link.id).update(folder_id=asset_in.folder_id)
+    link = (
+        await ProjectAsset.filter(id=link.id)
+        .prefetch_related("asset", "added_by")
+        .first()
+    )
+    await AuditLogService.log(
+        user=current_user,
+        action="move_project_asset",
+        resource_type="project_asset",
+        resource_id=link.asset_id,
+        resource_name=link.asset.display_filename,
+        operation="update",
+        status="success",
+        request=request,
+        metadata={
+            "project_id": str(project.id),
+            "folder_id": str(asset_in.folder_id) if asset_in.folder_id else None,
+        },
+    )
+    return success(data=serialize_asset(link))
+
+
+@router.delete("/{project_id}/assets/{asset_id}", response_model=Response[dict])
+async def delete_asset(
+    *,
+    request: Request,
+    project_id: UUID,
+    asset_id: UUID,
+    current_user: User = Depends(deps.PermissionChecker("project:update")),
+) -> Any:
+    access = await check_project_access(project_id, current_user, write=True)
+    project = access.project
+    link = (
+        await ProjectAsset.filter(project_id=project_id, id=asset_id)
+        .prefetch_related("asset")
+        .first()
+    )
+    if link is None:
+        raise BusinessError(
+            code=ResponseCode.PROJECT_ASSET_NOT_FOUND,
+            msg_key="project_asset_not_found",
+            status_code=404,
+        )
+    if access.effective_role != "owner" and link.added_by_id != current_user.id:
+        raise BusinessError(
+            code=ResponseCode.PROJECT_ACCESS_DENIED,
+            msg_key="project_access_denied",
+            status_code=403,
+        )
+
+    asset = link.asset
+    storage_keys = await load_asset_storage_keys([asset.id])
+    await ProjectAsset.filter(id=link.id).delete()
+    await mark_assets_deleted([asset.id])
+    await delete_storage_keys(storage_keys)
+
+    await AuditLogService.log(
+        user=current_user,
+        action="delete_project_asset",
+        resource_type="project_asset",
+        resource_id=asset.id,
+        resource_name=asset.display_filename,
+        operation="delete",
+        status="success",
+        request=request,
+        metadata={"project_id": str(project.id)},
+    )
+    return success(data={"asset_id": str(asset.id)}, msg_key="project_asset_deleted")

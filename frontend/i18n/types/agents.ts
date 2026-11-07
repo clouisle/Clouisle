@@ -1,4 +1,4 @@
-// GENERATED — 2026-10-28T12:09:56.988Z
+// GENERATED — 2026-11-07T15:55:34.039Z
 // Source: i18n/en/agents.json
 export type AgentsMessages = {
   agents: {

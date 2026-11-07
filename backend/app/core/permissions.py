@@ -138,6 +138,12 @@ class SystemPermissions:
     KB_UPDATE = "kb:update"
     KB_DELETE = "kb:delete"
 
+    # ============ Platform Colsland Project Management ============
+    PROJECT_READ = "project:read"
+    PROJECT_CREATE = "project:create"
+    PROJECT_UPDATE = "project:update"
+    PROJECT_DELETE = "project:delete"
+
     # ============ Platform Tool Management ============
     TOOL_READ = "tool:read"
     TOOL_CREATE = "tool:create"
@@ -575,6 +581,27 @@ class SystemPermissions:
                 "code": cls.KB_DELETE,
                 "scope": "kb",
                 "description": "Delete knowledge bases",
+            },
+            # Platform Colsland Project Management
+            {
+                "code": cls.PROJECT_READ,
+                "scope": "project",
+                "description": "View Colsland projects, documents and assets",
+            },
+            {
+                "code": cls.PROJECT_CREATE,
+                "scope": "project",
+                "description": "Create Colsland projects",
+            },
+            {
+                "code": cls.PROJECT_UPDATE,
+                "scope": "project",
+                "description": "Update Colsland projects, documents, assets and members",
+            },
+            {
+                "code": cls.PROJECT_DELETE,
+                "scope": "project",
+                "description": "Delete Colsland projects",
             },
             # Platform Tool Management
             {

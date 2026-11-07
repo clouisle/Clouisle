@@ -1,6 +1,16 @@
 # Implementation Plan
 
 ## Active
+- **colsland-project-workspace** — Completed; backend 11366 tests passed, frontend 3361 tests passed, typecheck/lint/i18n/build passed; browser visual verification not performed. See `docs/plan/colsland-project-workspace.md`.
+  - [x] 1. Project models, permissions, error codes and access helpers
+  - [x] 2. Project, member and agent APIs
+  - [x] 3. Project asset folder tree and protected storage
+  - [x] 4. Project documents with optimistic concurrency and trash
+  - [x] 5. Frontend API client and project home
+  - [x] 6. Workspace shell and document autosave
+  - [x] 7. Members, agents and asset UI
+  - [x] 8. Cleanup, i18n, transition integration and delivery verification
+
 - **colsland-rich-editor** — Completed; real-editor DOM smoke, targeted tests and production build passed; browser visual verification not performed. See `docs/plan/colsland-rich-editor.md`.
   - [x] 1. Integrate rich block editor and ephemeral media
   - [x] 2. Preserve keyboard/layout behavior and expose future integration interfaces

@@ -71,6 +71,7 @@ ALLOWED_DOCUMENT_TYPES = {
     "application/vnd.ms-excel",
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "application/vnd.ms-powerpoint",
 }
 
 # 文件类型到扩展名映射
@@ -95,6 +96,7 @@ MIME_TO_EXT = {
     "application/vnd.ms-excel": ".xls",
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
     "application/vnd.openxmlformats-officedocument.presentationml.presentation": ".pptx",
+    "application/vnd.ms-powerpoint": ".ppt",
 }
 
 UPLOAD_ROOT = Path(UPLOAD_DIR).resolve()

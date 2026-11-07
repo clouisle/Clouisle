@@ -1,0 +1,185 @@
+"""Schemas for the Colsland project workspace."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any, Optional
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field
+
+DEFAULT_PROJECT_ROLE = "editor"
+
+PROJECT_ROLE_VALUES = frozenset({"owner", "editor", "viewer"})
+
+
+class ProjectCreate(BaseModel):
+    team_id: UUID
+    name: str = Field(min_length=1, max_length=100)
+    description: Optional[str] = Field(default=None, max_length=500)
+    icon: Optional[str] = Field(default=None, max_length=50)
+    member_ids: list[UUID] = Field(default_factory=list)
+    # None means "auto-add all available team agents"; [] means none.
+    agent_ids: Optional[list[UUID]] = None
+
+
+class ProjectUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=100)
+    description: Optional[str] = Field(default=None, max_length=500)
+    icon: Optional[str] = Field(default=None, max_length=50)
+
+
+class ProjectDeleteRequest(BaseModel):
+    confirm_name: str
+
+
+class ProjectMemberAdd(BaseModel):
+    user_ids: list[UUID] = Field(min_length=1)
+    role: str = DEFAULT_PROJECT_ROLE
+
+
+class ProjectMemberUpdate(BaseModel):
+    role: str
+
+
+class ProjectAgentAdd(BaseModel):
+    agent_ids: list[UUID] = Field(min_length=1)
+
+
+class ProjectFolderCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    parent_id: Optional[UUID] = None
+
+
+class ProjectFolderUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=100)
+    parent_id: Optional[UUID] = None
+
+
+class ProjectAssetMove(BaseModel):
+    folder_id: Optional[UUID]
+
+
+class ProjectDocumentCreate(BaseModel):
+    title: Optional[str] = Field(default=None, max_length=255)
+
+
+class ProjectDocumentUpdate(BaseModel):
+    title: str = Field(default="", max_length=255)
+    content: list[dict[str, Any]] = Field(default_factory=list)
+    revision: int = Field(ge=0)
+
+
+class UserBrief(BaseModel):
+    id: UUID
+    username: str
+    email: str
+    avatar_url: Optional[str] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class TeamBrief(BaseModel):
+    id: UUID
+    name: str
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ProjectOut(BaseModel):
+    id: UUID
+    team: TeamBrief
+    name: str
+    description: Optional[str] = None
+    icon: Optional[str] = None
+    my_role: str
+    member_count: int = 0
+    agent_count: int = 0
+    document_count: int = 0
+    asset_count: int = 0
+    created_by: Optional[UserBrief] = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ProjectMemberOut(BaseModel):
+    id: UUID
+    user_id: UUID
+    username: str
+    email: str
+    avatar_url: Optional[str] = None
+    role: str
+    joined_at: datetime
+
+
+class ProjectAgentOut(BaseModel):
+    id: UUID
+    agent_id: UUID
+    name: str
+    description: Optional[str] = None
+    avatar_url: Optional[str] = None
+    icon: Optional[str] = None
+    status: str
+    visibility: str
+    created_at: datetime
+
+
+class AvailableAgentOut(BaseModel):
+    id: UUID
+    name: str
+    description: Optional[str] = None
+    avatar_url: Optional[str] = None
+    icon: Optional[str] = None
+    status: str
+    visibility: str
+
+
+class ProjectDetailOut(ProjectOut):
+    members: list[ProjectMemberOut] = Field(default_factory=list)
+    agents: list[ProjectAgentOut] = Field(default_factory=list)
+
+
+class ProjectFolderOut(BaseModel):
+    id: UUID
+    project_id: UUID
+    parent_id: Optional[UUID] = None
+    name: str
+    asset_count: int = 0
+    created_at: datetime
+    updated_at: datetime
+
+
+class ProjectAssetOut(BaseModel):
+    id: UUID
+    asset_id: UUID
+    folder_id: Optional[UUID] = None
+    url: str
+    original_name: str
+    content_type: str
+    size: int
+    added_by: Optional[UserBrief] = None
+    created_at: datetime
+
+
+class ProjectDocumentOut(BaseModel):
+    id: UUID
+    project_id: UUID
+    title: str
+    content: list[dict[str, Any]]
+    content_version: int
+    revision: int
+    created_by: Optional[UserBrief] = None
+    updated_by: Optional[UserBrief] = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ProjectDocumentSummaryOut(BaseModel):
+    id: UUID
+    project_id: UUID
+    title: str
+    revision: int
+    created_by: Optional[UserBrief] = None
+    updated_by: Optional[UserBrief] = None
+    created_at: datetime
+    updated_at: datetime

@@ -20,6 +20,10 @@ export function useColslandTransition() {
   return context
 }
 
+export function useOptionalColslandTransition() {
+  return React.useContext(ColslandTransitionContext)
+}
+
 export function ColslandTransitionProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
   const router = useRouter()
@@ -34,7 +38,7 @@ export function ColslandTransitionProvider({ children }: { children: React.React
   const [departing, setDeparting] = React.useState(false)
   const timer = React.useRef<ReturnType<typeof setTimeout> | null>(null)
   const departurePath = React.useRef<string | null>(null)
-  const isPage = pathname === '/colsland'
+  const isPage = pathname === '/colsland' || pathname.startsWith('/colsland/')
 
   React.useLayoutEffect(() => {
     if (!anchor) return
@@ -58,7 +62,11 @@ export function ColslandTransitionProvider({ children }: { children: React.React
     clearTimeout(timer.current ?? undefined)
     timer.current = null
     setRippling(false)
-    if (pathname !== '/colsland' && pathname !== departurePath.current) {
+    if (
+      pathname !== '/colsland' &&
+      !pathname.startsWith('/colsland/') &&
+      pathname !== departurePath.current
+    ) {
       setDeparting(false)
       setFlying(false)
       departurePath.current = null

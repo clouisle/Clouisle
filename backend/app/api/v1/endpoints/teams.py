@@ -13,6 +13,7 @@ from app.api import deps
 from app.api.team_access import check_team_permission
 from app.core.i18n import t, get_default_language, resolve_language
 from app.models.user import Team, TeamMember, User
+from app.api.v1.colsland.services import remove_user_from_team_projects
 from app.models.notification import AutoNotificationType
 from app.schemas.team import (
     Team as TeamSchema,
@@ -459,6 +460,7 @@ async def remove_team_member(
     )
 
     await membership.delete()
+    await remove_user_from_team_projects(team.id, target_user.id)
 
     return success(data={"user_id": str(user_id)}, msg_key="team_member_removed")
 
@@ -485,6 +487,7 @@ async def leave_team(
         )
 
     await membership.delete()
+    await remove_user_from_team_projects(team.id, current_user.id)
 
     return success(data={"team_id": str(team_id)}, msg_key="team_left")
 

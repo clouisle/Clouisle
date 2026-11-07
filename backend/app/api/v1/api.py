@@ -35,6 +35,7 @@ from app.api.v1.endpoints import (
 )
 from app.api.v1 import workflow_versions
 from app.api.v1.admin.api import admin_router
+from app.api.v1.colsland.api import router as colsland_router
 
 api_router = APIRouter()
 api_router.include_router(login.router, tags=["login"])
@@ -115,3 +116,4 @@ api_router.include_router(
     tags=["feishu-agent-callback"],
 )
 api_router.include_router(admin_router, prefix="/admin", tags=["admin"])
+api_router.include_router(colsland_router, prefix="/colsland", tags=["colsland"])

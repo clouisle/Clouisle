@@ -15,7 +15,7 @@ test('marks only the active block and clears the mark on blur', async () => {
   document.body.append(host)
   const root = createRoot(host)
   try {
-    await act(async () => root.render(<NextIntlClientProvider locale="en" timeZone="UTC" messages={platformMessages}><RichEditor /></NextIntlClientProvider>))
+    await act(async () => root.render(<NextIntlClientProvider locale="en" timeZone="UTC" messages={platformMessages}><RichEditor documentId="document-1" /></NextIntlClientProvider>))
     const editable = host.querySelector<HTMLElement>('.bn-editor')!
     await act(async () => editable.focus())
     const first = host.querySelector('[data-colsland-focused-block]')

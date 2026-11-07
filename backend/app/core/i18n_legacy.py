@@ -2639,6 +2639,77 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     },
     "pika_request_timeout": {"en": "Pika request timeout", "zh": "Pika 请求超时"},
     "profile_updated": {"en": "Profile updated successfully", "zh": "个人资料更新成功"},
+    "project_access_denied": {
+        "en": "You don't have access to this project",
+        "zh": "您无权访问此项目",
+    },
+    "project_agent_added": {"en": "Project agents updated", "zh": "项目智能体已更新"},
+    "project_agent_not_available": {
+        "en": "This agent is not available in the project team",
+        "zh": "该智能体在当前团队中不可用",
+    },
+    "project_agent_not_found": {
+        "en": "Project agent not found",
+        "zh": "项目智能体未找到",
+    },
+    "project_agent_removed": {"en": "Project agent removed", "zh": "项目智能体已移除"},
+    "project_asset_deleted": {"en": "Asset deleted", "zh": "资产已删除"},
+    "project_asset_not_found": {"en": "Asset not found", "zh": "资产未找到"},
+    "project_created": {"en": "Project created successfully", "zh": "项目创建成功"},
+    "project_deleted": {"en": "Project deleted successfully", "zh": "项目删除成功"},
+    "project_document_conflict": {
+        "en": "Document was updated elsewhere. Reload the latest content or overwrite it.",
+        "zh": "文档已在其他窗口更新，请加载最新内容或覆盖保存",
+    },
+    "project_document_created": {"en": "Document created", "zh": "文档已创建"},
+    "project_document_deleted": {
+        "en": "Document moved to trash",
+        "zh": "文档已移入回收站",
+    },
+    "project_document_not_found": {"en": "Document not found", "zh": "文档未找到"},
+    "project_document_restored": {"en": "Document restored", "zh": "文档已恢复"},
+    "project_document_too_large": {
+        "en": "Document content is too large",
+        "zh": "文档内容过大",
+    },
+    "project_document_updated": {"en": "Document saved", "zh": "文档已保存"},
+    "project_folder_created": {"en": "Folder created", "zh": "文件夹已创建"},
+    "project_folder_deleted": {"en": "Folder deleted", "zh": "文件夹已删除"},
+    "project_folder_depth_exceeded": {
+        "en": "Folder depth limit exceeded",
+        "zh": "文件夹层级超出限制",
+    },
+    "project_folder_move_invalid": {
+        "en": "Cannot move a folder into itself or one of its descendants",
+        "zh": "不能把文件夹移动到自身或其子文件夹下",
+    },
+    "project_folder_name_exists": {
+        "en": "A folder with this name already exists",
+        "zh": "同级已存在同名文件夹",
+    },
+    "project_folder_not_empty": {"en": "Folder is not empty", "zh": "文件夹不为空"},
+    "project_folder_not_found": {"en": "Folder not found", "zh": "文件夹未找到"},
+    "project_folder_updated": {"en": "Folder updated", "zh": "文件夹已更新"},
+    "project_last_owner_required": {
+        "en": "A project must keep at least one owner",
+        "zh": "项目至少需要保留一名所有者",
+    },
+    "project_member_added": {"en": "Project members updated", "zh": "项目成员已更新"},
+    "project_member_not_found": {
+        "en": "Project member not found",
+        "zh": "项目成员未找到",
+    },
+    "project_member_not_in_team": {
+        "en": "User is not a member of the project team",
+        "zh": "该用户不是当前团队成员",
+    },
+    "project_member_removed": {"en": "Project member removed", "zh": "项目成员已移除"},
+    "project_member_updated": {
+        "en": "Project member role updated",
+        "zh": "项目成员角色已更新",
+    },
+    "project_not_found": {"en": "Project not found", "zh": "项目未找到"},
+    "project_updated": {"en": "Project updated successfully", "zh": "项目更新成功"},
     "query_parameter_required": {
         "en": "Query parameter is required",
         "zh": "缺少 query 参数",

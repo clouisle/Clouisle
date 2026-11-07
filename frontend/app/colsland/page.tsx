@@ -1,12 +1,15 @@
 'use client'
 
 import { AuthGuard } from '@/components/auth-guard'
+import { TeamProvider } from '@/contexts/team-context'
+import { ProjectHome } from './_components/project-home'
 
-// 占位页面：协屿入口将重新设计，旧实现已迁至 /colsland/project。
 export default function ColslandPage() {
   return (
     <AuthGuard>
-      <main className="min-h-screen bg-background" />
+      <TeamProvider>
+        <ProjectHome />
+      </TeamProvider>
     </AuthGuard>
   )
 }

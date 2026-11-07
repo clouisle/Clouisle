@@ -2023,6 +2023,102 @@ msgstr "该权限代码已存在"
 msgid "profile_updated"
 msgstr "个人资料更新成功"
 
+msgid "project_access_denied"
+msgstr "您无权访问此项目"
+
+msgid "project_agent_added"
+msgstr "项目智能体已更新"
+
+msgid "project_agent_not_available"
+msgstr "该智能体在当前团队中不可用"
+
+msgid "project_agent_not_found"
+msgstr "项目智能体未找到"
+
+msgid "project_agent_removed"
+msgstr "项目智能体已移除"
+
+msgid "project_asset_deleted"
+msgstr "资产已删除"
+
+msgid "project_asset_not_found"
+msgstr "资产未找到"
+
+msgid "project_created"
+msgstr "项目创建成功"
+
+msgid "project_deleted"
+msgstr "项目删除成功"
+
+msgid "project_document_conflict"
+msgstr "文档已在其他窗口更新，请加载最新内容或覆盖保存"
+
+msgid "project_document_created"
+msgstr "文档已创建"
+
+msgid "project_document_deleted"
+msgstr "文档已移入回收站"
+
+msgid "project_document_not_found"
+msgstr "文档未找到"
+
+msgid "project_document_restored"
+msgstr "文档已恢复"
+
+msgid "project_document_too_large"
+msgstr "文档内容过大"
+
+msgid "project_document_updated"
+msgstr "文档已保存"
+
+msgid "project_folder_created"
+msgstr "文件夹已创建"
+
+msgid "project_folder_deleted"
+msgstr "文件夹已删除"
+
+msgid "project_folder_depth_exceeded"
+msgstr "文件夹层级超出限制"
+
+msgid "project_folder_move_invalid"
+msgstr "不能把文件夹移动到自身或其子文件夹下"
+
+msgid "project_folder_name_exists"
+msgstr "同级已存在同名文件夹"
+
+msgid "project_folder_not_empty"
+msgstr "文件夹不为空"
+
+msgid "project_folder_not_found"
+msgstr "文件夹未找到"
+
+msgid "project_folder_updated"
+msgstr "文件夹已更新"
+
+msgid "project_last_owner_required"
+msgstr "项目至少需要保留一名所有者"
+
+msgid "project_member_added"
+msgstr "项目成员已更新"
+
+msgid "project_member_not_found"
+msgstr "项目成员未找到"
+
+msgid "project_member_not_in_team"
+msgstr "该用户不是当前团队成员"
+
+msgid "project_member_removed"
+msgstr "项目成员已移除"
+
+msgid "project_member_updated"
+msgstr "项目成员角色已更新"
+
+msgid "project_not_found"
+msgstr "项目未找到"
+
+msgid "project_updated"
+msgstr "项目更新成功"
+
 msgid "registration_disabled"
 msgstr "注册功能已关闭"
 

@@ -1,4 +1,4 @@
-// GENERATED — 2026-10-27T04:04:22.647Z
+// GENERATED — 2026-11-07T15:55:34.046Z
 // Source: i18n/en/platform.json
 export type PlatformMessages = {
   platform: {
@@ -12,23 +12,94 @@ export type PlatformMessages = {
       notifications: string
       memories: string
     }
-    colslandEditor: {
-      document: string
-      title: string
+    colslandWorkspace: {
+      homeTitle: string
+      homeSubtitle: string
+      teamLabel: string
+      newProject: string
+      recentDocuments: string
+      projectsTitle: string
+      retry: string
+      loadFailed: string
+      emptyTitle: string
+      emptyDescription: string
+      noDescription: string
+      roleOwner: string
+      roleEditor: string
+      roleViewer: string
+      documentCount: string
+      assetCount: string
+      memberCount: string
+      createTitle: string
+      createDescription: string
+      projectName: string
+      projectNamePlaceholder: string
+      projectDescription: string
+      cancel: string
+      creating: string
+      create: string
+      projectFallback: string
+      projectUnavailable: string
+      allProjects: string
+      projectSettings: string
+      membersTab: string
+      agentsTab: string
+      addMember: string
+      searchTeamMembers: string
+      selectTeamMember: string
+      add: string
+      memberRole: string
+      removeMember: string
+      selectAgent: string
+      noAgents: string
+      agentPublished: string
+      agentOffline: string
+      removeAgent: string
+      documentsTitle: string
+      trashTitle: string
+      newDocument: string
+      documentsEmpty: string
+      trashEmpty: string
+      deleteDocumentConfirm: string
+      restoreDocument: string
+      deleteDocument: string
       untitled: string
-      unsaved: string
-    }
-    colslandProjects: {
-      title: string
-      empty: string
-    }
-    colslandAssets: {
-      title: string
-      selectProject: string
-    }
-    colslandCard: {
-      panels: string
-      resize: string
+      previewTitle: string
+      loadingPreview: string
+      previewFailed: string
+      previewTooLarge: string
+      previewUnsupported: string
+      close: string
+      download: string
+      projectRoot: string
+      assetsTitle: string
+      newFolder: string
+      uploadAsset: string
+      folderName: string
+      renameFolder: string
+      deleteFolder: string
+      renameFolderPrompt: string
+      deleteFolderConfirm: string
+      loadingAssets: string
+      assetsEmpty: string
+      deleteAssetConfirm: string
+      deleteAsset: string
+      documentTitle: string
+      readOnly: string
+      saving: string
+      saved: string
+      savedAt: string
+      unsavedChanges: string
+      saveFailed: string
+      saveConflictTitle: string
+      saveConflictDescription: string
+      saveConflictBy: string
+      reloadLatest: string
+      overwrite: string
+      documentUnavailable: string
+      openingDocument: string
+      noDocumentsTitle: string
+      noDocumentsDescription: string
     }
     profile: {
       title: string

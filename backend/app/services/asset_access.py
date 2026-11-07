@@ -26,6 +26,7 @@ PROTECTED_FILE_CATEGORIES = frozenset(
         "generated-images",
         "generated-videos",
         "im",
+        "projects",
     }
 )
 
@@ -246,6 +247,13 @@ async def authorize_asset_scope(
         ):
             raise _access_denied()
         team_id = conv.team_id
+    elif scope_type == AssetScopeType.PROJECT:
+        from app.api.v1.colsland.access import check_project_access
+
+        if user is None:
+            raise _access_denied()
+        project_access = await check_project_access(scope_id, user)
+        team_id = project_access.project.team_id
     else:
         raise _not_found()
 

@@ -2071,6 +2071,102 @@ msgstr "Permission with this code already exists"
 msgid "profile_updated"
 msgstr "Profile updated successfully"
 
+msgid "project_access_denied"
+msgstr "You don't have access to this project"
+
+msgid "project_agent_added"
+msgstr "Project agents updated"
+
+msgid "project_agent_not_available"
+msgstr "This agent is not available in the project team"
+
+msgid "project_agent_not_found"
+msgstr "Project agent not found"
+
+msgid "project_agent_removed"
+msgstr "Project agent removed"
+
+msgid "project_asset_deleted"
+msgstr "Asset deleted"
+
+msgid "project_asset_not_found"
+msgstr "Asset not found"
+
+msgid "project_created"
+msgstr "Project created successfully"
+
+msgid "project_deleted"
+msgstr "Project deleted successfully"
+
+msgid "project_document_conflict"
+msgstr "Document was updated elsewhere. Reload the latest content or overwrite it."
+
+msgid "project_document_created"
+msgstr "Document created"
+
+msgid "project_document_deleted"
+msgstr "Document moved to trash"
+
+msgid "project_document_not_found"
+msgstr "Document not found"
+
+msgid "project_document_restored"
+msgstr "Document restored"
+
+msgid "project_document_too_large"
+msgstr "Document content is too large"
+
+msgid "project_document_updated"
+msgstr "Document saved"
+
+msgid "project_folder_created"
+msgstr "Folder created"
+
+msgid "project_folder_deleted"
+msgstr "Folder deleted"
+
+msgid "project_folder_depth_exceeded"
+msgstr "Folder depth limit exceeded"
+
+msgid "project_folder_move_invalid"
+msgstr "Cannot move a folder into itself or one of its descendants"
+
+msgid "project_folder_name_exists"
+msgstr "A folder with this name already exists"
+
+msgid "project_folder_not_empty"
+msgstr "Folder is not empty"
+
+msgid "project_folder_not_found"
+msgstr "Folder not found"
+
+msgid "project_folder_updated"
+msgstr "Folder updated"
+
+msgid "project_last_owner_required"
+msgstr "A project must keep at least one owner"
+
+msgid "project_member_added"
+msgstr "Project members updated"
+
+msgid "project_member_not_found"
+msgstr "Project member not found"
+
+msgid "project_member_not_in_team"
+msgstr "User is not a member of the project team"
+
+msgid "project_member_removed"
+msgstr "Project member removed"
+
+msgid "project_member_updated"
+msgstr "Project member role updated"
+
+msgid "project_not_found"
+msgstr "Project not found"
+
+msgid "project_updated"
+msgstr "Project updated successfully"
+
 msgid "registration_disabled"
 msgstr "Registration is currently disabled"
 
