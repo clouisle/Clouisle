@@ -320,6 +320,8 @@ api_router.include_router(colsland_router, prefix="/colsland", tags=["colsland"]
 
 | 方法 | 路径 | 校验 | 说明 |
 |---|---|---|---|
+| GET | `/colsland/projects/{project_id}/trash` | trash manager | 回收站中的文件夹、文档、资产 |
+| DELETE | `/colsland/projects/{project_id}/trash/{folders|assets|documents}/{id}` | trash manager | 永久删除并清理存储文件 |
 | GET | `/colsland/projects/{project_id}/file-tree` | read | 一次返回完整文件夹树、每个文件夹的文档/资产节点与计数；用于左侧文件树 |
 | PATCH | `/colsland/projects/{project_id}/documents/{document_id}/move` | write | `{folder_id}`；在文件树中移动文档 |
 | GET | `/colsland/projects/{project_id}/assets` | read | `folder_id?`（省略=项目根）、`keyword?`、分页；按创建时间倒序 |
@@ -499,7 +501,9 @@ stateDiagram-v2
 - 新建文档：模态框填写标题并选择目标文件夹（项目根或任意层级），默认当前选中文件夹。
 - 上传：点击工具栏上传按钮打开项目内上传模态框，支持一次选择多个文件、拖拽文件到上传区、逐个显示进度与结果；弹窗内可选择目标文件夹（项目根目录或任意子文件夹，默认当前选中文件夹），单文件 50 MB。弹窗展示的类型清单与文件选择器的 `accept`、后端允许的 MIME/扩展名来自同一份分组定义，避免描述与实际可上传类型不一致。
 - 列表：图标按 MIME 分流；图片缩略图、PDF/DOCX/PPTX/XLSX 点击打开预览 Dialog，其它类型直接下载。
-- 删除：文件夹、文档、资产均移入项目回收站（软删除），可在回收站恢复；回收站当前不做自动清理。
+- 删除：文件夹、文档、资产均移入项目回收站（软删除），可在回收站恢复或永久删除。
+- 回收站仅项目创建者、团队 owner/admin、superuser 可见、可恢复、可永久删除；普通项目编辑只能把内容移入回收站。
+- 永久删除会同步清理数据库记录与对象存储文件；文档永久删除不涉及文件。
 - 受保护 URL 统一走现有认证资产工具，不直接塞进 `<img>`/`<a>`。
 - 文件树一次拉取（`file-tree`），包含文件夹、文档与资产节点；展开/折叠和各节点操作均基于同一份快照。
 

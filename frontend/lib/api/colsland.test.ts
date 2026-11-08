@@ -93,6 +93,24 @@ describe('colslandApi requests', () => {
     )
   })
 
+  it('permanently deletes trashed folders, documents and assets', async () => {
+    const remove = spyOn(api, 'delete').mockResolvedValue({})
+
+    await colslandApi.purgeTrashFolder('project-1', 'folder-1')
+    await colslandApi.purgeTrashDocument('project-1', 'document-1')
+    await colslandApi.purgeTrashAsset('project-1', 'asset-1')
+
+    expect(remove).toHaveBeenCalledWith(
+      '/colsland/projects/project-1/trash/folders/folder-1',
+    )
+    expect(remove).toHaveBeenCalledWith(
+      '/colsland/projects/project-1/trash/documents/document-1',
+    )
+    expect(remove).toHaveBeenCalledWith(
+      '/colsland/projects/project-1/trash/assets/asset-1',
+    )
+  })
+
   it('loads and restores trashed folders and assets', async () => {
     const get = spyOn(api, 'get').mockResolvedValue({ folders: [], assets: [], documents: [] })
     const post = spyOn(api, 'post').mockResolvedValue({})

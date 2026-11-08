@@ -70,6 +70,7 @@ export interface AvailableAgent {
 }
 
 export interface ProjectDetail extends Project {
+  can_manage_trash: boolean
   members: ProjectMember[]
   agents: ProjectAgent[]
 }
@@ -323,6 +324,24 @@ export const colslandApi = {
   restoreAsset(projectId: string, assetId: string) {
     return api.post<ProjectAsset>(
       `${base}/${projectId}/assets/${assetId}/restore`,
+    )
+  },
+
+  purgeTrashFolder(projectId: string, folderId: string) {
+    return api.delete<Record<string, number>>(
+      `${base}/${projectId}/trash/folders/${folderId}`,
+    )
+  },
+
+  purgeTrashAsset(projectId: string, assetId: string) {
+    return api.delete<{ asset_id: string }>(
+      `${base}/${projectId}/trash/assets/${assetId}`,
+    )
+  },
+
+  purgeTrashDocument(projectId: string, documentId: string) {
+    return api.delete<{ document_id: string }>(
+      `${base}/${projectId}/trash/documents/${documentId}`,
     )
   },
 }

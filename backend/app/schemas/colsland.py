@@ -140,6 +140,7 @@ class AvailableAgentOut(BaseModel):
 
 
 class ProjectDetailOut(ProjectOut):
+    can_manage_trash: bool = False
     members: list[ProjectMemberOut] = Field(default_factory=list)
     agents: list[ProjectAgentOut] = Field(default_factory=list)
 

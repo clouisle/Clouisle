@@ -9,7 +9,10 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Request
 
 from app.api import deps
-from app.api.v1.colsland.access import check_project_access
+from app.api.v1.colsland.access import (
+    check_project_access,
+    require_trash_manager,
+)
 from app.api.v1.colsland.presenters import (
     serialize_document,
     serialize_document_summary,
@@ -85,7 +88,9 @@ async def list_documents(
     page_size: int = Query(50, ge=1, le=100),
     current_user: User = Depends(deps.PermissionChecker("project:read")),
 ) -> Any:
-    await check_project_access(project_id, current_user)
+    access = await check_project_access(project_id, current_user)
+    if trash:
+        await require_trash_manager(access, current_user)
     query = ProjectDocument.filter(project_id=project_id)
     query = query.filter(deleted_at__isnull=not trash)
     query = query.filter(folder__deleted_at__isnull=True)
@@ -343,6 +348,7 @@ async def restore_document(
     current_user: User = Depends(deps.PermissionChecker("project:update")),
 ) -> Any:
     access = await check_project_access(project_id, current_user, write=True)
+    await require_trash_manager(access, current_user)
     document = await ProjectDocument.filter(
         id=document_id,
         project_id=project_id,
@@ -371,4 +377,41 @@ async def restore_document(
     )
     return success(
         data=serialize_document(document), msg_key="project_document_restored"
+    )
+
+
+@router.delete(
+    "/{project_id}/trash/documents/{document_id}", response_model=Response[dict]
+)
+async def purge_trashed_document(
+    *,
+    request: Request,
+    project_id: UUID,
+    document_id: UUID,
+    current_user: User = Depends(deps.PermissionChecker("project:update")),
+) -> Any:
+    access = await check_project_access(project_id, current_user, write=True)
+    await require_trash_manager(access, current_user)
+    document = await ProjectDocument.filter(
+        id=document_id,
+        project_id=project_id,
+        deleted_at__isnull=False,
+        folder__deleted_at__isnull=True,
+    ).first()
+    _document_or_404(document)
+    await ProjectDocument.filter(id=document.id).delete()
+    await AuditLogService.log(
+        user=current_user,
+        action="purge_project_document",
+        resource_type="project_document",
+        resource_id=document.id,
+        resource_name=document.title,
+        operation="delete",
+        status="success",
+        request=request,
+        metadata={"project_id": str(access.project.id)},
+    )
+    return success(
+        data={"document_id": str(document.id)},
+        msg_key="project_document_purged",
     )

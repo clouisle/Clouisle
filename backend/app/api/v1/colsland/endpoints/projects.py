@@ -11,7 +11,7 @@ from tortoise.transactions import in_transaction
 
 from app.api import deps
 from app.api.team_access import check_team_permission
-from app.api.v1.colsland.access import check_project_access
+from app.api.v1.colsland.access import can_manage_trash, check_project_access
 from app.api.v1.colsland.presenters import (
     project_counts,
     resolve_project_roles,
@@ -107,6 +107,7 @@ async def _project_detail(project_id: UUID, user: User) -> dict[str, Any]:
         counts=counts,
         team_name=project.team.name,
     )
+    data["can_manage_trash"] = can_manage_trash(access, user)
     data["members"] = [serialize_member(member) for member in members]
     data["agents"] = [serialize_agent(link) for link in agents]
     return data

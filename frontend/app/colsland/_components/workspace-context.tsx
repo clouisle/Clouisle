@@ -10,6 +10,7 @@ interface WorkspaceContextValue {
   error: boolean
   canEdit: boolean
   canManage: boolean
+  canManageTrash: boolean
   fileTree: FileTree | null
   selectedFolderId: string | null
   setSelectedFolderId: (folderId: string | null) => void
@@ -78,6 +79,7 @@ export function WorkspaceProvider({
       error,
       canEdit: project?.my_role === 'owner' || project?.my_role === 'editor',
       canManage: project?.my_role === 'owner',
+      canManageTrash: project?.can_manage_trash === true,
       fileTree,
       selectedFolderId,
       setSelectedFolderId,

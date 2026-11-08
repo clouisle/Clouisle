@@ -1,4 +1,4 @@
-// GENERATED — 2026-11-08T10:17:24.038Z
+// GENERATED — 2026-11-08T10:27:21.226Z
 // Source: i18n/en/notifications.json
 export type NotificationsMessages = {
   notifications: {

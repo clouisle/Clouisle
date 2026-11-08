@@ -5,6 +5,7 @@ import pytest
 from tortoise import Tortoise
 
 from app.api.v1.colsland.endpoints import assets
+from app.api.v1.colsland import services
 from app.models.asset import Asset, AssetSource, AssetStatus
 from app.models.colsland import (
     Project,
@@ -24,7 +25,9 @@ async def test_trashing_and_restoring_folders_and_assets():
             username="trash-user", email="trash@example.com", hashed_password="x"
         )
         team = await Team.create(name="Trash team")
-        project = await Project.create(team_id=team.id, name="Trash project")
+        project = await Project.create(
+            team_id=team.id, name="Trash project", created_by_id=user.id
+        )
         folder = await ProjectAssetFolder.create(project_id=project.id, name="Design")
         child = await ProjectAssetFolder.create(
             project_id=project.id, name="Assets", parent_id=folder.id
@@ -117,5 +120,51 @@ async def test_trashing_and_restoring_folders_and_assets():
                 "documents": [],
             }
             assert await ProjectAssetFolder.filter(id=child.id).first() is not None
+
+            # Trash is not exposed to ordinary project editors.
+            outsider = await User.create(
+                username="editor",
+                email="editor@example.com",
+                hashed_password="x",
+            )
+            with pytest.raises(assets.BusinessError) as denied:
+                await assets.list_trash(
+                    project_id=project.id,
+                    current_user=SimpleNamespace(id=outsider.id, is_superuser=False),
+                )
+            assert denied.value.status_code == 403
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_permanent_asset_delete_removes_the_stored_file():
+    await Tortoise.init(db_url="sqlite://:memory:", modules={"models": ["app.models"]})
+    try:
+        await Tortoise.generate_schemas()
+        user = await User.create(
+            username="purge-user", email="purge@example.com", hashed_password="x"
+        )
+        team = await Team.create(name="Purge team")
+        project = await Project.create(
+            team_id=team.id, name="Purge project", created_by_id=user.id
+        )
+        asset = await Asset.create(
+            storage_key="projects/2026/11/purge.pdf",
+            original_filename="purge.pdf",
+            display_filename="purge.pdf",
+            content_type="application/pdf",
+            size=1,
+            checksum="p",
+            source=AssetSource.UPLOAD,
+            status=AssetStatus.AVAILABLE,
+        )
+        link = await ProjectAsset.create(project_id=project.id, asset_id=asset.id)
+
+        with patch.object(services, "delete_storage_keys", AsyncMock()) as delete_files:
+            await services.delete_assets_by_ids([asset.id])
+
+        delete_files.assert_awaited_once_with(["projects/2026/11/purge.pdf"])
+        assert await ProjectAsset.filter(id=link.id).first() is None
     finally:
         await Tortoise.close_connections()

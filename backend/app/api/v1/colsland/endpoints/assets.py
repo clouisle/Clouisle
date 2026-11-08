@@ -11,12 +11,18 @@ from tortoise.expressions import Q
 from tortoise.functions import Count
 
 from app.api import deps
-from app.api.v1.colsland.access import check_project_access
+from app.api.v1.colsland.access import (
+    check_project_access,
+    require_trash_manager,
+)
 from app.api.v1.colsland.presenters import (
     serialize_asset,
     serialize_document_summary,
 )
-from app.api.v1.colsland.services import collect_descendant_folder_ids
+from app.api.v1.colsland.services import (
+    collect_descendant_folder_ids,
+    delete_assets_by_ids,
+)
 from app.api.v1.endpoints.upload import (
     ALLOWED_DOCUMENT_TYPES,
     ALLOWED_IMAGE_TYPES,
@@ -226,7 +232,8 @@ async def list_trash(
     current_user: User = Depends(deps.PermissionChecker("project:read")),
 ) -> Any:
     """List trashed folders, documents and assets that are not covered by a trashed parent."""
-    await check_project_access(project_id, current_user)
+    access = await check_project_access(project_id, current_user)
+    await require_trash_manager(access, current_user)
     folders = await ProjectAssetFolder.filter(
         project_id=project_id,
         deleted_at__isnull=False,
@@ -530,6 +537,7 @@ async def restore_folder(
     current_user: User = Depends(deps.PermissionChecker("project:update")),
 ) -> Any:
     access = await check_project_access(project_id, current_user, write=True)
+    await require_trash_manager(access, current_user)
     folder = await ProjectAssetFolder.filter(
         id=folder_id, project_id=project_id, deleted_at__isnull=False
     ).first()
@@ -797,6 +805,7 @@ async def restore_asset(
     current_user: User = Depends(deps.PermissionChecker("project:update")),
 ) -> Any:
     access = await check_project_access(project_id, current_user, write=True)
+    await require_trash_manager(access, current_user)
     link = await ProjectAsset.filter(
         project_id=project_id,
         id=asset_id,
@@ -826,3 +835,104 @@ async def restore_asset(
         metadata={"project_id": str(access.project.id)},
     )
     return success(data=serialize_asset(link), msg_key="project_asset_restored")
+
+
+@router.delete("/{project_id}/trash/folders/{folder_id}", response_model=Response[dict])
+async def purge_trashed_folder(
+    *,
+    request: Request,
+    project_id: UUID,
+    folder_id: UUID,
+    current_user: User = Depends(deps.PermissionChecker("project:update")),
+) -> Any:
+    access = await check_project_access(project_id, current_user, write=True)
+    await require_trash_manager(access, current_user)
+    folder = await ProjectAssetFolder.filter(
+        id=folder_id, project_id=project_id, deleted_at__isnull=False
+    ).first()
+    folder = _folder_or_404(folder)
+
+    folder_ids = await collect_descendant_folder_ids(project_id, folder.id)
+    asset_ids = list(
+        await ProjectAsset.filter(
+            project_id=project_id, folder_id__in=folder_ids
+        ).values_list("asset_id", flat=True)
+    )
+    document_count = await ProjectDocument.filter(
+        project_id=project_id, folder_id__in=folder_ids
+    ).count()
+
+    await delete_assets_by_ids(asset_ids)
+    await ProjectDocument.filter(
+        project_id=project_id, folder_id__in=folder_ids
+    ).delete()
+    await ProjectAssetFolder.filter(project_id=project_id, id__in=folder_ids).delete()
+
+    await AuditLogService.log(
+        user=current_user,
+        action="purge_project_folder",
+        resource_type="project_folder",
+        resource_id=folder.id,
+        resource_name=folder.name,
+        operation="delete",
+        status="success",
+        request=request,
+        metadata={
+            "project_id": str(access.project.id),
+            "folder_count": len(folder_ids),
+            "asset_count": len(asset_ids),
+            "document_count": document_count,
+        },
+    )
+    return success(
+        data={
+            "folders_deleted": len(folder_ids),
+            "assets_deleted": len(asset_ids),
+            "documents_deleted": document_count,
+        },
+        msg_key="project_folder_purged",
+    )
+
+
+@router.delete("/{project_id}/trash/assets/{asset_id}", response_model=Response[dict])
+async def purge_trashed_asset(
+    *,
+    request: Request,
+    project_id: UUID,
+    asset_id: UUID,
+    current_user: User = Depends(deps.PermissionChecker("project:update")),
+) -> Any:
+    access = await check_project_access(project_id, current_user, write=True)
+    await require_trash_manager(access, current_user)
+    link = (
+        await ProjectAsset.filter(
+            project_id=project_id,
+            id=asset_id,
+            deleted_at__isnull=False,
+        )
+        .prefetch_related("asset")
+        .first()
+    )
+    if link is None:
+        raise BusinessError(
+            code=ResponseCode.PROJECT_ASSET_NOT_FOUND,
+            msg_key="project_asset_not_found",
+            status_code=404,
+        )
+    filename = link.asset.display_filename
+    await delete_assets_by_ids([link.asset_id])
+    await AuditLogService.log(
+        user=current_user,
+        action="purge_project_asset",
+        resource_type="project_asset",
+        resource_id=link.asset_id,
+        resource_name=filename,
+        operation="delete",
+        status="success",
+        request=request,
+        metadata={"project_id": str(access.project.id)},
+    )
+    return success(
+        data={"asset_id": str(link.asset_id)},
+        msg_key="project_asset_purged",
+    )

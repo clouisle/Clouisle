@@ -1,4 +1,4 @@
-// GENERATED — 2026-11-08T10:17:24.026Z
+// GENERATED — 2026-11-08T10:27:21.223Z
 // Source: i18n/en/chat.json
 export type ChatMessages = {
   chat: {

@@ -92,6 +92,20 @@ async def check_project_access(
     return ProjectAccess(project, team_role, project_role, effective_role)
 
 
+def can_manage_trash(access: ProjectAccess, user: User) -> bool:
+    """Trash visibility is limited to the creator, team admins and superusers."""
+    if user.is_superuser:
+        return True
+    if access.project.created_by_id == user.id:
+        return True
+    return access.team_role in TEAM_ADMIN_ROLES
+
+
+async def require_trash_manager(access: ProjectAccess, user: User) -> None:
+    if not can_manage_trash(access, user):
+        raise _access_denied()
+
+
 async def project_access_filter(user: User) -> Q | None:
     """Return a filter for projects visible to ``user``; ``None`` means all."""
     if user.is_superuser:

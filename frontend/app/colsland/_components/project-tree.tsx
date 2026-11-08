@@ -28,6 +28,7 @@ import {
   type ProjectAsset,
   type ProjectDocumentSummary,
   type TrashData,
+  type TrashFolder,
 } from '@/lib/api'
 import { downloadAuthenticatedAsset } from '@/components/chat/authenticated-asset'
 import { Button } from '@/components/ui/button'
@@ -44,6 +45,7 @@ import {
   CreateDocumentDialog,
   CreateFolderDialog,
 } from './create-project-item-dialogs'
+import { ConfirmDialog } from './confirm-dialog'
 import { useWorkspace } from './workspace-context'
 
 declare global {
@@ -85,6 +87,7 @@ export function ProjectTree() {
     selectedFolderId,
     setSelectedFolderId,
     canEdit,
+    canManageTrash,
     refreshFileTree,
   } = useWorkspace()
 
@@ -93,6 +96,12 @@ export function ProjectTree() {
   const [documentDialogOpen, setDocumentDialogOpen] = React.useState(false)
   const [trashOpen, setTrashOpen] = React.useState(false)
   const [trashData, setTrashData] = React.useState<TrashData | null>(null)
+  const [confirmRequest, setConfirmRequest] = React.useState<{
+    title: string
+    description: string
+    confirmLabel: string
+    onConfirm: () => Promise<void>
+  } | null>(null)
   const [renamingFolder, setRenamingFolder] = React.useState<FileTreeNode | null>(null)
   const [renameValue, setRenameValue] = React.useState('')
   const [renameBusy, setRenameBusy] = React.useState(false)
@@ -131,35 +140,118 @@ export function ProjectTree() {
     }
   }
 
-  const deleteFolder = async (folder: FileTreeNode) => {
+  const deleteFolder = (folder: FileTreeNode) => {
     const recursive =
       folder.children.length + folder.asset_count + folder.document_count > 0
-    if (!window.confirm(t('deleteFolderConfirm', { name: folder.name }))) return
-    await colslandApi.deleteFolder(projectId, folder.id, recursive)
-    if (selectedFolderId === folder.id) {
-      setSelectedFolderId(folder.parent_id ?? null)
-    }
-    await refresh()
+    setConfirmRequest({
+      title: t('moveToTrash'),
+      description: t('deleteFolderConfirm', { name: folder.name }),
+      confirmLabel: t('moveToTrash'),
+      onConfirm: async () => {
+        await colslandApi.deleteFolder(projectId, folder.id, recursive)
+        if (selectedFolderId === folder.id) {
+          setSelectedFolderId(folder.parent_id ?? null)
+        }
+        await refresh()
+      },
+    })
   }
 
-  const deleteDocument = async (document: ProjectDocumentSummary) => {
-    if (!window.confirm(t('deleteDocumentConfirm', { title: document.title || t('untitled') }))) {
-      return
-    }
-    await colslandApi.deleteDocument(projectId, document.id)
-    await refresh()
-    if (activeDocumentId === document.id) {
-      router.push(`/colsland/projects/${projectId}`)
-    }
+  const deleteDocument = (document: ProjectDocumentSummary) => {
+    setConfirmRequest({
+      title: t('moveToTrash'),
+      description: t('deleteDocumentConfirm', {
+        title: document.title || t('untitled'),
+      }),
+      confirmLabel: t('moveToTrash'),
+      onConfirm: async () => {
+        await colslandApi.deleteDocument(projectId, document.id)
+        await refresh()
+        if (activeDocumentId === document.id) {
+          router.push(`/colsland/projects/${projectId}`)
+        }
+      },
+    })
   }
 
-  const deleteAsset = async (asset: ProjectAsset) => {
-    if (!window.confirm(t('deleteAssetConfirm', { name: asset.original_name }))) return
-    await colslandApi.deleteAsset(projectId, asset.id)
-    await refresh()
-    if (activeAssetId === asset.id) {
-      router.push(`/colsland/projects/${projectId}`)
-    }
+  const deleteAsset = (asset: ProjectAsset) => {
+    setConfirmRequest({
+      title: t('moveToTrash'),
+      description: t('deleteAssetConfirm', { name: asset.original_name }),
+      confirmLabel: t('moveToTrash'),
+      onConfirm: async () => {
+        await colslandApi.deleteAsset(projectId, asset.id)
+        await refresh()
+        if (activeAssetId === asset.id) {
+          router.push(`/colsland/projects/${projectId}`)
+        }
+      },
+    })
+  }
+
+  const purgeFolder = (folder: TrashFolder) => {
+    setConfirmRequest({
+      title: t('permanentDelete'),
+      description: t('permanentDeleteFolderConfirm', { name: folder.path }),
+      confirmLabel: t('permanentDelete'),
+      onConfirm: async () => {
+        await colslandApi.purgeTrashFolder(projectId, folder.id)
+        setTrashData(current =>
+          current
+            ? {
+                ...current,
+                folders: current.folders.filter(item => item.id !== folder.id),
+              }
+            : current,
+        )
+        await refresh()
+      },
+    })
+  }
+
+  const purgeDocument = (document: ProjectDocumentSummary) => {
+    setConfirmRequest({
+      title: t('permanentDelete'),
+      description: t('permanentDeleteDocumentConfirm', {
+        title: document.title || t('untitled'),
+      }),
+      confirmLabel: t('permanentDelete'),
+      onConfirm: async () => {
+        await colslandApi.purgeTrashDocument(projectId, document.id)
+        setTrashData(current =>
+          current
+            ? {
+                ...current,
+                documents: current.documents.filter(
+                  item => item.id !== document.id,
+                ),
+              }
+            : current,
+        )
+      },
+    })
+  }
+
+  const purgeAsset = (asset: ProjectAsset) => {
+    setConfirmRequest({
+      title: t('permanentDelete'),
+      description: t('permanentDeleteAssetConfirm', {
+        name: asset.original_name,
+      }),
+      confirmLabel: t('permanentDelete'),
+      onConfirm: async () => {
+        await colslandApi.purgeTrashAsset(projectId, asset.id)
+        setTrashData(current =>
+          current
+            ? {
+                ...current,
+                assets: current.assets.filter(item => item.id !== asset.id),
+              }
+            : current,
+        )
+        await refresh()
+      },
+    })
   }
 
   const moveDragged = async (targetFolderId: string | null) => {
@@ -474,21 +566,23 @@ export function ProjectTree() {
               </Tooltip>
             </>
           )}
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={t('trashTitle')}
-                  onClick={() => void openTrash()}
-                >
-                  <Trash2 className="size-4" aria-hidden="true" />
-                </Button>
-              }
-            />
-            <TooltipContent>{t('trashTitle')}</TooltipContent>
-          </Tooltip>
+          {canManageTrash && (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={t('trashTitle')}
+                    onClick={() => void openTrash()}
+                  >
+                    <Trash2 className="size-4" aria-hidden="true" />
+                  </Button>
+                }
+              />
+              <TooltipContent>{t('trashTitle')}</TooltipContent>
+            </Tooltip>
+          )}
         </div>
       </SidebarHeader>
 
@@ -561,6 +655,15 @@ export function ProjectTree() {
                         >
                           <RotateCcw className="size-3.5" aria-hidden="true" />
                         </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={t('permanentDelete')}
+                          className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                          onClick={() => purgeFolder(folder)}
+                        >
+                          <Trash2 className="size-3.5" aria-hidden="true" />
+                        </Button>
                       </li>
                     ))}
                   </ul>
@@ -593,6 +696,15 @@ export function ProjectTree() {
                         >
                           <RotateCcw className="size-3.5" aria-hidden="true" />
                         </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={t('permanentDelete')}
+                          className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                          onClick={() => purgeDocument(document)}
+                        >
+                          <Trash2 className="size-3.5" aria-hidden="true" />
+                        </Button>
                       </li>
                     ))}
                   </ul>
@@ -621,6 +733,15 @@ export function ProjectTree() {
                           onClick={() => void restoreAsset(asset.id)}
                         >
                           <RotateCcw className="size-3.5" aria-hidden="true" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={t('permanentDelete')}
+                          className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                          onClick={() => purgeAsset(asset)}
+                        >
+                          <Trash2 className="size-3.5" aria-hidden="true" />
                         </Button>
                       </li>
                     ))}
@@ -699,6 +820,17 @@ export function ProjectTree() {
           await refresh()
           router.push(`/colsland/projects/${projectId}/documents/${document.id}`)
         }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(confirmRequest)}
+        onOpenChange={open => {
+          if (!open) setConfirmRequest(null)
+        }}
+        title={confirmRequest?.title ?? ''}
+        description={confirmRequest?.description ?? ''}
+        confirmLabel={confirmRequest?.confirmLabel ?? t('permanentDelete')}
+        onConfirm={confirmRequest?.onConfirm ?? (async () => {})}
       />
     </>
   )

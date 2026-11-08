@@ -2173,6 +2173,15 @@ msgstr "Folder restored"
 msgid "project_asset_restored"
 msgstr "Asset restored"
 
+msgid "project_folder_purged"
+msgstr "Folder permanently deleted"
+
+msgid "project_asset_purged"
+msgstr "Asset permanently deleted"
+
+msgid "project_document_purged"
+msgstr "Document permanently deleted"
+
 msgid "registration_disabled"
 msgstr "Registration is currently disabled"
 

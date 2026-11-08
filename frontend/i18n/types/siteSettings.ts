@@ -1,4 +1,4 @@
-// GENERATED — 2026-11-08T10:17:24.041Z
+// GENERATED — 2026-11-08T10:27:21.229Z
 // Source: i18n/en/siteSettings.json
 export type SiteSettingsMessages = {
   siteSettings: {

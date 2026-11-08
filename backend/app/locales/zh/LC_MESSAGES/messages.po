@@ -2125,6 +2125,15 @@ msgstr "文件夹已恢复"
 msgid "project_asset_restored"
 msgstr "文件已恢复"
 
+msgid "project_folder_purged"
+msgstr "文件夹已永久删除"
+
+msgid "project_asset_purged"
+msgstr "文件已永久删除"
+
+msgid "project_document_purged"
+msgstr "文档已永久删除"
+
 msgid "registration_disabled"
 msgstr "注册功能已关闭"
 

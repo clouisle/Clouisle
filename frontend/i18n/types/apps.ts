@@ -1,4 +1,4 @@
-// GENERATED — 2026-11-08T10:17:24.023Z
+// GENERATED — 2026-11-08T10:27:21.222Z
 // Source: i18n/en/apps.json
 export type AppsMessages = {
   apps: {

@@ -2655,6 +2655,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "project_agent_removed": {"en": "Project agent removed", "zh": "项目智能体已移除"},
     "project_asset_deleted": {"en": "Asset moved to trash", "zh": "文件已移入回收站"},
     "project_asset_not_found": {"en": "Asset not found", "zh": "资产未找到"},
+    "project_asset_purged": {"en": "Asset permanently deleted", "zh": "文件已永久删除"},
     "project_asset_restored": {"en": "Asset restored", "zh": "文件已恢复"},
     "project_created": {"en": "Project created successfully", "zh": "项目创建成功"},
     "project_deleted": {"en": "Project deleted successfully", "zh": "项目删除成功"},
@@ -2668,6 +2669,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "zh": "文档已移入回收站",
     },
     "project_document_not_found": {"en": "Document not found", "zh": "文档未找到"},
+    "project_document_purged": {
+        "en": "Document permanently deleted",
+        "zh": "文档已永久删除",
+    },
     "project_document_restored": {"en": "Document restored", "zh": "文档已恢复"},
     "project_document_too_large": {
         "en": "Document content is too large",
@@ -2693,6 +2698,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     },
     "project_folder_not_empty": {"en": "Folder is not empty", "zh": "文件夹不为空"},
     "project_folder_not_found": {"en": "Folder not found", "zh": "文件夹未找到"},
+    "project_folder_purged": {
+        "en": "Folder permanently deleted",
+        "zh": "文件夹已永久删除",
+    },
     "project_folder_restored": {"en": "Folder restored", "zh": "文件夹已恢复"},
     "project_folder_updated": {"en": "Folder updated", "zh": "文件夹已更新"},
     "project_last_owner_required": {

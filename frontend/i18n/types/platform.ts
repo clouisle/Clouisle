@@ -1,4 +1,4 @@
-// GENERATED — 2026-11-08T10:17:24.039Z
+// GENERATED — 2026-11-08T10:27:21.227Z
 // Source: i18n/en/platform.json
 export type PlatformMessages = {
   platform: {
@@ -73,6 +73,11 @@ export type PlatformMessages = {
       trashFolderSummary: string
       restoreFolder: string
       restoreAsset: string
+      moveToTrash: string
+      permanentDelete: string
+      permanentDeleteFolderConfirm: string
+      permanentDeleteDocumentConfirm: string
+      permanentDeleteAssetConfirm: string
       trashTitle: string
       newDocument: string
       trashEmpty: string
