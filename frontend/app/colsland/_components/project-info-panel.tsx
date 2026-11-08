@@ -27,18 +27,22 @@ export function ProjectInfoPanel() {
   return (
     <>
       <div className="shrink-0 space-y-3 border-b p-3">
-        <Link
-          href="/colsland"
-          className="inline-flex items-center gap-1.5 text-xs text-muted-foreground transition hover:text-foreground"
-        >
-          <ArrowLeft className="size-3.5" aria-hidden="true" />
-          {t('allProjects')}
-        </Link>
-
         <div className="flex items-start gap-2">
-          <span className="grid size-8 shrink-0 place-items-center rounded-lg border bg-background">
-            <FolderKanban className="size-4 text-muted-foreground" aria-hidden="true" />
-          </span>
+          <Link
+            href="/colsland"
+            aria-label={t('allProjects')}
+            title={t('allProjects')}
+            className="group/logo relative grid size-8 shrink-0 place-items-center rounded-lg border bg-background transition hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            <FolderKanban
+              className="size-4 text-muted-foreground transition group-hover/logo:opacity-0 group-focus-visible/logo:opacity-0"
+              aria-hidden="true"
+            />
+            <ArrowLeft
+              className="absolute size-4 text-muted-foreground opacity-0 transition group-hover/logo:opacity-100 group-focus-visible/logo:opacity-100"
+              aria-hidden="true"
+            />
+          </Link>
           <div className="min-w-0">
             <h2 className="truncate text-sm font-semibold" title={project.name}>
               {project.name}
