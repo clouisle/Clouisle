@@ -15,6 +15,8 @@ import {
   useSidebar,
 } from '@/components/ui/sidebar'
 import { ProjectTree } from './project-tree'
+import { AssetPreviewPanel } from './asset-preview-panel'
+import type { ProjectAsset } from '@/lib/api'
 import { ProjectInfoPanel } from './project-info-panel'
 import { useWorkspace } from './workspace-context'
 
@@ -46,6 +48,7 @@ export function WorkspaceFrame({ children }: { children: React.ReactNode }) {
   const t = useTranslations('platform.colslandWorkspace')
   const { project, loading, error } = useWorkspace()
   const transition = useOptionalColslandTransition()
+  const [previewAsset, setPreviewAsset] = React.useState<ProjectAsset | null>(null)
 
   React.useEffect(() => {
     if (!transition) return
@@ -81,14 +84,20 @@ export function WorkspaceFrame({ children }: { children: React.ReactNode }) {
     >
       <Sidebar className="border-r">
         <ProjectInfoPanel />
-        <ProjectTree />
+        <ProjectTree onSelectAsset={setPreviewAsset} />
         <SidebarRail />
       </Sidebar>
       <SidebarInset>
         <FloatingSidebarTrigger />
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-4xl px-4 py-4 sm:px-6">
-            {children}
+            {previewAsset ? (
+              <div className="h-[calc(100dvh-6rem)]">
+                <AssetPreviewPanel asset={previewAsset} onClose={() => setPreviewAsset(null)} />
+              </div>
+            ) : (
+              children
+            )}
           </div>
         </div>
       </SidebarInset>

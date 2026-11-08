@@ -34,7 +34,6 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '
 import { Input } from '@/components/ui/input'
 import { SidebarContent, SidebarHeader } from '@/components/ui/sidebar'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { AssetPreviewDialog } from './asset-preview-dialog'
 import { UploadAssetsDialog } from './upload-assets-dialog'
 import { useWorkspace } from './workspace-context'
 
@@ -64,7 +63,7 @@ function assetIcon(contentType: string) {
   return FileIcon
 }
 
-export function ProjectTree() {
+export function ProjectTree({ onSelectAsset }: { onSelectAsset: (asset: ProjectAsset) => void }) {
   const t = useTranslations('platform.colslandWorkspace')
   const router = useRouter()
   const params = useParams()
@@ -81,7 +80,6 @@ export function ProjectTree() {
   const [expanded, setExpanded] = React.useState<Set<string>>(new Set())
   const [creatingFolder, setCreatingFolder] = React.useState(false)
   const [folderName, setFolderName] = React.useState('')
-  const [preview, setPreview] = React.useState<ProjectAsset | null>(null)
   const [trashOpen, setTrashOpen] = React.useState(false)
   const [trashDocuments, setTrashDocuments] = React.useState<ProjectDocumentSummary[]>([])
   const [renamingFolder, setRenamingFolder] = React.useState<FileTreeNode | null>(null)
@@ -278,7 +276,7 @@ export function ProjectTree() {
         <button
           type="button"
           className="flex min-w-0 flex-1 items-center gap-1.5 py-1.5 text-left"
-          onClick={() => setPreview(asset)}
+          onClick={() => onSelectAsset(asset)}
         >
           <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
           <span className="truncate text-xs">{asset.original_name}</span>
@@ -515,8 +513,6 @@ export function ProjectTree() {
           </ul>
         )}
       </SidebarContent>
-
-      <AssetPreviewDialog asset={preview} onOpenChange={() => setPreview(null)} />
 
       <Dialog open={trashOpen} onOpenChange={setTrashOpen}>
         <DialogContent>
