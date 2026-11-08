@@ -10,10 +10,19 @@ import {
   SidebarProvider,
   SidebarRail,
   SidebarTrigger,
+  useSidebar,
 } from '@/components/ui/sidebar'
 import { ProjectTree } from './project-tree'
 import { ProjectInfoPanel } from './project-info-panel'
 import { useWorkspace } from './workspace-context'
+
+function FloatingSidebarTrigger() {
+  const { isMobile, open } = useSidebar()
+  if (!isMobile && open) return null
+  return (
+    <SidebarTrigger className="fixed left-3 top-3 z-30 border bg-background/90 shadow-sm backdrop-blur" />
+  )
+}
 
 export function WorkspaceFrame({ children }: { children: React.ReactNode }) {
   const t = useTranslations('platform.colslandWorkspace')
@@ -58,18 +67,13 @@ export function WorkspaceFrame({ children }: { children: React.ReactNode }) {
         <SidebarRail />
       </Sidebar>
       <SidebarInset>
-        <div className="flex min-h-0 flex-1 flex-col">
-          <div className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
-            <SidebarTrigger />
-            <span className="truncate text-sm font-medium">{project.name}</span>
-          </div>
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            <div className="mx-auto grid w-full max-w-[1400px] gap-4 px-4 py-4 sm:px-6 lg:grid-cols-[minmax(0,1fr)_280px]">
-              <div className="min-w-0">{children}</div>
-              <aside className="min-h-0 lg:sticky lg:top-6 lg:h-[calc(100dvh-3rem)]">
-                <ProjectInfoPanel />
-              </aside>
-            </div>
+        <FloatingSidebarTrigger />
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto grid w-full max-w-[1400px] gap-4 px-4 py-4 sm:px-6 lg:grid-cols-[minmax(0,1fr)_280px]">
+            <div className="min-w-0">{children}</div>
+            <aside className="min-h-0 lg:sticky lg:top-6 lg:h-[calc(100dvh-3rem)]">
+              <ProjectInfoPanel />
+            </aside>
           </div>
         </div>
       </SidebarInset>

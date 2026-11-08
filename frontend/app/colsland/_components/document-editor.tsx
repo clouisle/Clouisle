@@ -214,7 +214,7 @@ export function DocumentEditor({ documentId }: { documentId: string }) {
   )
 
   return (
-    <section className="mx-auto w-full max-w-4xl px-5 pb-36 pt-10 sm:px-12 sm:pt-16">
+    <section className="mx-auto w-full max-w-4xl px-5 pb-36 pt-14 sm:px-12 sm:pt-16">
       <div className="mb-6 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <span
           className="max-w-48 truncate"
