@@ -47,6 +47,17 @@ export function ProjectInfoPanel() {
               {project.team.name}
             </p>
           </div>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="ml-auto shrink-0"
+            aria-label={t('projectSettings')}
+            title={t('projectSettings')}
+            disabled={!canManage}
+            onClick={() => setSettingsOpen(true)}
+          >
+            <Settings2 className="size-4" aria-hidden="true" />
+          </Button>
         </div>
 
         <dl className="grid grid-cols-4 gap-1 text-center text-[10px]">
@@ -57,17 +68,6 @@ export function ProjectInfoPanel() {
             </div>
           ))}
         </dl>
-
-        <Button
-          variant="outline"
-          size="sm"
-          className="w-full"
-          disabled={!canManage}
-          onClick={() => setSettingsOpen(true)}
-        >
-          <Settings2 className="mr-2 size-4" aria-hidden="true" />
-          {t('projectSettings')}
-        </Button>
       </div>
 
       <ProjectSettingsSheet open={settingsOpen} onOpenChange={setSettingsOpen} />
