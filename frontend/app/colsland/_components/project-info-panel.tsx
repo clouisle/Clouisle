@@ -3,7 +3,7 @@
 import * as React from 'react'
 import Link from 'next/link'
 import { useTranslations } from 'next-intl'
-import { ArrowLeft, Bot, FolderKanban, Settings2, Users } from 'lucide-react'
+import { ArrowLeft, FolderKanban, Settings2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ProjectSettingsSheet } from './project-settings-sheet'
 import { useWorkspace } from './workspace-context'
@@ -14,14 +14,19 @@ export function ProjectInfoPanel() {
   const [settingsOpen, setSettingsOpen] = React.useState(false)
 
   if (loading || !project) {
-    return (
-      <div className="h-full animate-pulse rounded-2xl border bg-card" />
-    )
+    return <div className="h-24 shrink-0 animate-pulse border-b bg-muted/30" />
   }
+
+  const counts = [
+    { label: t('documentsLabel'), value: project.document_count },
+    { label: t('filesCountLabel'), value: project.asset_count },
+    { label: t('membersLabel'), value: project.member_count },
+    { label: t('agentsLabel'), value: project.agent_count },
+  ]
 
   return (
     <>
-      <div className="flex h-full min-h-0 flex-col rounded-2xl border bg-card p-4 text-card-foreground shadow-lg shadow-black/5">
+      <div className="shrink-0 space-y-3 border-b p-3">
         <Link
           href="/colsland"
           className="inline-flex items-center gap-1.5 text-xs text-muted-foreground transition hover:text-foreground"
@@ -30,58 +35,39 @@ export function ProjectInfoPanel() {
           {t('allProjects')}
         </Link>
 
-        <div className="mt-5 flex items-start gap-3">
-          <span className="grid size-10 shrink-0 place-items-center rounded-xl border bg-background">
-            <FolderKanban className="size-5 text-muted-foreground" aria-hidden="true" />
+        <div className="flex items-start gap-2">
+          <span className="grid size-8 shrink-0 place-items-center rounded-lg border bg-background">
+            <FolderKanban className="size-4 text-muted-foreground" aria-hidden="true" />
           </span>
           <div className="min-w-0">
-            <h2 className="truncate text-base font-semibold">{project.name}</h2>
-            <p className="truncate text-xs text-muted-foreground">{project.team.name}</p>
+            <h2 className="truncate text-sm font-semibold" title={project.name}>
+              {project.name}
+            </h2>
+            <p className="truncate text-[11px] text-muted-foreground">
+              {project.team.name}
+            </p>
           </div>
         </div>
 
-        {project.description && (
-          <p className="mt-4 text-xs leading-relaxed text-muted-foreground">
-            {project.description}
-          </p>
-        )}
-
-        <dl className="mt-5 grid grid-cols-2 gap-2 text-[11px]">
-          <div className="rounded-lg border px-3 py-2">
-            <dt className="text-muted-foreground">{t('documentsLabel')}</dt>
-            <dd className="mt-0.5 text-sm font-medium">{project.document_count}</dd>
-          </div>
-          <div className="rounded-lg border px-3 py-2">
-            <dt className="text-muted-foreground">{t('filesCountLabel')}</dt>
-            <dd className="mt-0.5 text-sm font-medium">{project.asset_count}</dd>
-          </div>
-          <div className="rounded-lg border px-3 py-2">
-            <dt className="flex items-center gap-1 text-muted-foreground">
-              <Users className="size-3" aria-hidden="true" />
-              {t('membersLabel')}
-            </dt>
-            <dd className="mt-0.5 text-sm font-medium">{project.member_count}</dd>
-          </div>
-          <div className="rounded-lg border px-3 py-2">
-            <dt className="flex items-center gap-1 text-muted-foreground">
-              <Bot className="size-3" aria-hidden="true" />
-              {t('agentsLabel')}
-            </dt>
-            <dd className="mt-0.5 text-sm font-medium">{project.agent_count}</dd>
-          </div>
+        <dl className="grid grid-cols-4 gap-1 text-center text-[10px]">
+          {counts.map(item => (
+            <div key={item.label} className="min-w-0 rounded-md border px-1 py-1.5">
+              <dd className="text-sm font-medium">{item.value}</dd>
+              <dt className="truncate text-muted-foreground">{item.label}</dt>
+            </div>
+          ))}
         </dl>
 
-        <div className="mt-auto pt-5">
-          <Button
-            variant="outline"
-            className="w-full"
-            disabled={!canManage}
-            onClick={() => setSettingsOpen(true)}
-          >
-            <Settings2 className="mr-2 size-4" aria-hidden="true" />
-            {t('projectSettings')}
-          </Button>
-        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          className="w-full"
+          disabled={!canManage}
+          onClick={() => setSettingsOpen(true)}
+        >
+          <Settings2 className="mr-2 size-4" aria-hidden="true" />
+          {t('projectSettings')}
+        </Button>
       </div>
 
       <ProjectSettingsSheet open={settingsOpen} onOpenChange={setSettingsOpen} />
