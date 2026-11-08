@@ -58,6 +58,7 @@
       "filesCountLabel": "Files",
       "membersLabel": "Members",
       "agentsLabel": "Agents",
+      "fileUnavailable": "File unavailable or has been deleted.",
       "filesEmpty": "No documents or files yet",
       "collapseFolder": "Collapse folder",
       "expandFolder": "Expand folder",

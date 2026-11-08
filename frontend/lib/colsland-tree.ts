@@ -1,4 +1,9 @@
-import type { FileTree, FileTreeNode, ProjectDocumentSummary } from '@/lib/api'
+import type {
+  FileTree,
+  FileTreeNode,
+  ProjectAsset,
+  ProjectDocumentSummary,
+} from '@/lib/api'
 
 export function flattenDocumentTree(
   tree: FileTree | null,
@@ -23,4 +28,13 @@ export function findFolderPath(
     if (found.length) return found
   }
   return []
+}
+
+export function flattenAssets(tree: FileTree | null): ProjectAsset[] {
+  if (!tree) return []
+  const collect = (node: FileTreeNode): ProjectAsset[] => [
+    ...node.assets,
+    ...node.children.flatMap(collect),
+  ]
+  return [...tree.root.assets, ...tree.folders.flatMap(collect)]
 }

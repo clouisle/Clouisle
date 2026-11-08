@@ -67,18 +67,13 @@ function assetIcon(contentType: string) {
   return FileIcon
 }
 
-export function ProjectTree({
-  activeAssetId,
-  onSelectAsset,
-}: {
-  activeAssetId: string | null
-  onSelectAsset: (asset: ProjectAsset | null) => void
-}) {
+export function ProjectTree() {
   const t = useTranslations('platform.colslandWorkspace')
   const router = useRouter()
   const params = useParams()
   const { isMobile, setOpenMobile } = useSidebar()
   const activeDocumentId = typeof params?.documentId === 'string' ? params.documentId : null
+  const activeAssetId = typeof params?.assetId === 'string' ? params.assetId : null
   const {
     projectId,
     fileTree,
@@ -120,7 +115,6 @@ export function ProjectTree({
         folder_id: selectedFolderId,
       })
       await refresh()
-      onSelectAsset(null)
       router.push(`/colsland/projects/${projectId}/documents/${document.id}`)
     } finally {
       setBusy(false)
@@ -188,6 +182,9 @@ export function ProjectTree({
     if (!window.confirm(t('deleteAssetConfirm', { name: asset.original_name }))) return
     await colslandApi.deleteAsset(projectId, asset.id)
     await refresh()
+    if (activeAssetId === asset.id) {
+      router.push(`/colsland/projects/${projectId}`)
+    }
   }
 
   const moveDragged = async (targetFolderId: string | null) => {
@@ -250,7 +247,6 @@ export function ProjectTree({
           type="button"
           className="flex min-w-0 flex-1 items-center gap-1.5 py-1.5 text-left"
           onClick={() => {
-            onSelectAsset(null)
             if (isMobile) setOpenMobile(false)
             router.push(`/colsland/projects/${projectId}/documents/${document.id}`)
           }}
@@ -292,8 +288,8 @@ export function ProjectTree({
           type="button"
           className="flex min-w-0 flex-1 items-center gap-1.5 py-1.5 text-left"
           onClick={() => {
-            onSelectAsset(asset)
             if (isMobile) setOpenMobile(false)
+            router.push(`/colsland/projects/${projectId}/files/${asset.id}`)
           }}
         >
           <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />

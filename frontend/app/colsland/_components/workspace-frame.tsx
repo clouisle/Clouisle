@@ -16,8 +16,6 @@ import {
   useSidebar,
 } from '@/components/ui/sidebar'
 import { ProjectTree } from './project-tree'
-import { AssetPreviewPanel } from './asset-preview-panel'
-import type { ProjectAsset } from '@/lib/api'
 import { ProjectInfoPanel } from './project-info-panel'
 import { useWorkspace } from './workspace-context'
 
@@ -50,11 +48,7 @@ export function WorkspaceFrame({ children }: { children: React.ReactNode }) {
   const { project, loading, error } = useWorkspace()
   const transition = useOptionalColslandTransition()
   const pathname = usePathname()
-  const [previewAsset, setPreviewAsset] = React.useState<ProjectAsset | null>(null)
-
-  React.useEffect(() => {
-    setPreviewAsset(null)
-  }, [pathname])
+  const isFileRoute = pathname.includes('/files/')
 
   React.useEffect(() => {
     if (!transition) return
@@ -90,24 +84,15 @@ export function WorkspaceFrame({ children }: { children: React.ReactNode }) {
     >
       <Sidebar className="border-r">
         <ProjectInfoPanel />
-        <ProjectTree
-          activeAssetId={previewAsset?.id ?? null}
-          onSelectAsset={setPreviewAsset}
-        />
+        <ProjectTree />
         <SidebarRail />
       </Sidebar>
       <SidebarInset>
         <FloatingSidebarTrigger />
         <div className="min-h-0 flex-1 overflow-y-auto">
-          {previewAsset ? (
-            <div className="h-full min-h-0">
-              <AssetPreviewPanel asset={previewAsset} onClose={() => setPreviewAsset(null)} />
-            </div>
-          ) : (
-            <div className="mx-auto w-full max-w-4xl px-4 py-4 sm:px-6">
-              {children}
-            </div>
-          )}
+          <div className={isFileRoute ? 'h-full min-h-0' : 'mx-auto w-full max-w-4xl px-4 py-4 sm:px-6'}>
+            {children}
+          </div>
         </div>
       </SidebarInset>
     </SidebarProvider>

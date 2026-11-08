@@ -13,7 +13,7 @@ export function AssetPreviewPanel({
   onClose,
 }: {
   asset: ProjectAsset | null
-  onClose: () => void
+  onClose?: () => void
 }) {
   const t = useTranslations('platform.colslandWorkspace')
   const loadFile = React.useCallback(async () => {

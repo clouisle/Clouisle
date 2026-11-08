@@ -58,6 +58,7 @@
       "filesCountLabel": "文件",
       "membersLabel": "成员",
       "agentsLabel": "智能体",
+      "fileUnavailable": "文件不存在或已被删除。",
       "filesEmpty": "还没有文档或文件",
       "collapseFolder": "折叠文件夹",
       "expandFolder": "展开文件夹",
