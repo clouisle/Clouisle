@@ -208,7 +208,12 @@ export function DocumentEditor({ documentId }: { documentId: string }) {
       <div className="mb-6 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <span className="font-medium text-foreground">Colsland</span>
         <span aria-hidden="true">/</span>
-        <span>{project?.name}</span>
+        <span
+          className="max-w-[min(60vw,28rem)] truncate"
+          title={title || t('untitled')}
+        >
+          {title || t('untitled')}
+        </span>
         {!canEdit && (
           <span className="rounded-full border px-2 py-0.5">{t('readOnly')}</span>
         )}
