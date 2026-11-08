@@ -70,6 +70,7 @@ export function ProjectTree() {
   const activeDocumentId = typeof params?.documentId === 'string' ? params.documentId : null
   const {
     projectId,
+    project,
     fileTree,
     selectedFolderId,
     setSelectedFolderId,
@@ -412,7 +413,12 @@ export function ProjectTree() {
     <>
       <SidebarHeader className="h-12 shrink-0 justify-center gap-0 border-b px-2 py-0">
         <div className="flex h-full items-center gap-1">
-          <span className="min-w-0 flex-1 truncate px-1 text-sm font-medium">{t('filesTitle')}</span>
+          <span
+            className="min-w-0 flex-1 truncate px-1 text-sm font-medium"
+            title={project?.name}
+          >
+            {project?.name ?? t('filesTitle')}
+          </span>
         {canEdit && (
           <>
             <Button
