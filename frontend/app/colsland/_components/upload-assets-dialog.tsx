@@ -25,27 +25,23 @@ import {
 
 const MAX_FILE_SIZE_MB = 50
 const MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024
-const ACCEPTED_EXTENSIONS = [
-  '.pdf',
-  '.doc',
-  '.docx',
-  '.txt',
-  '.md',
-  '.html',
-  '.csv',
-  '.xls',
-  '.xlsx',
-  '.ppt',
-  '.pptx',
-  '.json',
-  '.jpg',
-  '.jpeg',
-  '.png',
-  '.gif',
-  '.webp',
-  '.svg',
-  '.ico',
-]
+const UPLOAD_GROUPS = [
+  { key: 'uploadGroupPdf', extensions: ['.pdf'] },
+  { key: 'uploadGroupWord', extensions: ['.doc', '.docx'] },
+  { key: 'uploadGroupExcel', extensions: ['.xls', '.xlsx', '.csv'] },
+  { key: 'uploadGroupPowerpoint', extensions: ['.ppt', '.pptx'] },
+  {
+    key: 'uploadGroupImages',
+    extensions: ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg', '.ico'],
+  },
+  {
+    key: 'uploadGroupText',
+    extensions: ['.txt', '.md', '.html', '.htm', '.json'],
+  },
+] as const
+const ACCEPTED_EXTENSIONS = UPLOAD_GROUPS.flatMap(
+  group => group.extensions as readonly string[],
+)
 
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
@@ -114,6 +110,9 @@ export function UploadAssetsDialog({
     ? folderOptions.find(folder => folder.id === targetFolderId)?.label ??
       t('rootFolderName')
     : t('rootFolderName')
+  const supportedTypes = UPLOAD_GROUPS.map(
+    group => `${t(group.key)} (${group.extensions.join(', ')})`,
+  ).join(' · ')
 
   React.useEffect(() => {
     if (open) setTargetFolderId(initialFolderId)
@@ -236,7 +235,9 @@ export function UploadAssetsDialog({
         >
           <Upload className="mx-auto size-9 text-muted-foreground" aria-hidden="true" />
           <p className="mt-3 text-sm">{t('uploadDropHint')}</p>
-          <p className="mt-1 text-xs text-muted-foreground">{t('uploadSupported')}</p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {t('uploadSupportedLabel', { types: supportedTypes })}
+          </p>
           <p className="text-xs text-muted-foreground">
             {t('uploadMaxSize', { size: `${MAX_FILE_SIZE_MB} MB` })}
           </p>

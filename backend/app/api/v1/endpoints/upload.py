@@ -58,6 +58,7 @@ ALLOWED_IMAGE_TYPES = {
     "image/webp",
     "image/svg+xml",
     "image/x-icon",
+    "image/vnd.microsoft.icon",
 }
 ALLOWED_DOCUMENT_TYPES = {
     "application/pdf",
