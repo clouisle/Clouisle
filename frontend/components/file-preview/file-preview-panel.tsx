@@ -551,10 +551,10 @@ export function FilePreviewPanel({
           fitKey={`${mode}:${file.url || file.filename}`}
           fitMode={zoomFitMode}
           labels={{
-            zoomIn: resolvedLabels.zoomIn,
-            zoomOut: resolvedLabels.zoomOut,
-            fitToView: resolvedLabels.fitToView,
-            zoomLevel: resolvedLabels.zoomLevel,
+            zoomIn: labels?.zoomIn ?? viewerLabels.zoomIn,
+            zoomOut: labels?.zoomOut ?? viewerLabels.zoomOut,
+            fitToView: labels?.fitToView ?? viewerLabels.fitToView,
+            zoomLevel: labels?.zoomLevel ?? viewerLabels.zoomLevel,
           }}
         >
           {body}

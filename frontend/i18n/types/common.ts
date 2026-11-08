@@ -1,4 +1,4 @@
-// GENERATED — 2026-11-08T08:51:09.162Z
+// GENERATED — 2026-11-08T09:48:17.470Z
 // Source: i18n/en/common.json
 export type CommonMessages = {
   common: {
@@ -74,6 +74,7 @@ export type CommonMessages = {
       zoomOut: string
       zoomLevel: string
       zoom: string
+      fitToView: string
       fitPage: string
       fitWidth: string
       automatic: string

@@ -19,6 +19,7 @@ export type ViewerLabels = {
   zoomLevel: string
   zoom: string
   fitPage: string
+  fitToView: string
   fitWidth: string
   automatic: string
   searchText: string
@@ -111,6 +112,7 @@ export const DEFAULT_VIEWER_LABELS: ViewerLabels = {
   zoomLevel: "Zoom level",
   zoom: "Zoom",
   fitPage: "Fit page",
+  fitToView: "Fit to view",
   fitWidth: "Fit width",
   automatic: "Automatic",
   searchText: "Search text",
@@ -237,6 +239,7 @@ export function createViewerLabels(t: ViewerTranslate): ViewerLabels {
     zoomLevel: t("zoomLevel"),
     zoom: t("zoom"),
     fitPage: t("fitPage"),
+    fitToView: t("fitToView"),
     fitWidth: t("fitWidth"),
     automatic: t("automatic"),
     searchText: t("searchText"),

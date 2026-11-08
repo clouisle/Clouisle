@@ -1,4 +1,4 @@
-// GENERATED — 2026-11-08T08:51:09.166Z
+// GENERATED — 2026-11-08T09:48:17.474Z
 // Source: i18n/en/publicChat.json
 export type PublicChatMessages = {
   publicChat: {
