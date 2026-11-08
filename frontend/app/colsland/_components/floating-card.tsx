@@ -36,8 +36,7 @@ export function FloatingCard({
     <Collapsible
       open={open}
       onOpenChange={onOpenChange}
-      className="relative flex min-h-0 w-full flex-col overflow-hidden rounded-2xl border bg-card text-card-foreground shadow-lg shadow-black/5"
-      style={{ height: open ? '100%' : undefined }}
+      className="relative flex h-full min-h-0 w-full flex-col overflow-hidden rounded-2xl border bg-card text-card-foreground shadow-lg shadow-black/5"
     >
       <CollapsibleTrigger className="flex w-full items-center gap-2 rounded-2xl p-4 text-left text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
         {icon}

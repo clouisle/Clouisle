@@ -46,20 +46,26 @@ export function WorkspaceFrame({ children }: { children: React.ReactNode }) {
   return (
     <main className="min-h-screen bg-background">
       <div className="mx-auto grid w-full max-w-[1600px] gap-4 px-4 pt-4 sm:px-6 lg:grid-cols-[minmax(280px,340px)_minmax(0,1fr)] lg:pt-6">
-        <aside className="flex min-h-0 flex-col gap-3 lg:sticky lg:top-6 lg:max-h-[calc(100dvh-3rem)]">
-          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pb-4 lg:pr-1">
-            <ProjectCard
-              open={cards.project}
-              onOpenChange={open => setCards(current => ({ ...current, project: open }))}
-            />
-            <DocumentCard
-              open={cards.documents}
-              onOpenChange={open => setCards(current => ({ ...current, documents: open }))}
-            />
-            <AssetCard
-              open={cards.assets}
-              onOpenChange={open => setCards(current => ({ ...current, assets: open }))}
-            />
+        <aside className="flex min-h-0 flex-col gap-3 lg:sticky lg:top-6 lg:h-[calc(100dvh-3rem)]">
+          <div className="flex min-h-0 flex-col gap-3 lg:flex-1 lg:overflow-hidden lg:pr-1">
+            <div className="min-h-0 lg:flex-1">
+              <ProjectCard
+                open={cards.project}
+                onOpenChange={open => setCards(current => ({ ...current, project: open }))}
+              />
+            </div>
+            <div className="min-h-0 lg:flex-1">
+              <DocumentCard
+                open={cards.documents}
+                onOpenChange={open => setCards(current => ({ ...current, documents: open }))}
+              />
+            </div>
+            <div className="min-h-0 lg:flex-1">
+              <AssetCard
+                open={cards.assets}
+                onOpenChange={open => setCards(current => ({ ...current, assets: open }))}
+              />
+            </div>
           </div>
         </aside>
         <div className="min-w-0">{children}</div>
