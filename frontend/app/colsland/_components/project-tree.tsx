@@ -240,7 +240,7 @@ export function ProjectTree() {
           window.__colslandDraggedFolder = undefined
           window.__colslandDraggedAsset = undefined
         }}
-        className={`group flex items-center gap-1 rounded-lg pr-1 ${active ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/50'}`}
+        className={`group/row flex items-center gap-1 rounded-lg pr-1 ${active ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/50'}`}
         style={{ paddingLeft: `${depth * 14 + 22}px` }}
       >
         <button
@@ -258,7 +258,7 @@ export function ProjectTree() {
             variant="ghost"
             size="icon"
             aria-label={t('deleteDocument')}
-            className="opacity-0 transition group-hover:opacity-100 focus-visible:opacity-100"
+            className="text-destructive opacity-0 transition group-hover/row:opacity-100 focus-visible:opacity-100 hover:bg-destructive/10 hover:text-destructive"
             onClick={() => void deleteDocument(document)}
           >
             <Trash2 className="size-3" aria-hidden="true" />
@@ -279,7 +279,7 @@ export function ProjectTree() {
           window.__colslandDraggedFolder = undefined
           window.__colslandDraggedDocument = undefined
         }}
-        className="group flex items-center gap-1 rounded-lg pr-1 hover:bg-accent/50"
+        className="group/row flex items-center gap-1 rounded-lg pr-1 hover:bg-accent/50"
         style={{ paddingLeft: `${depth * 14 + 22}px` }}
       >
         <button
@@ -294,6 +294,7 @@ export function ProjectTree() {
           variant="ghost"
           size="icon"
           aria-label={t('download')}
+          className="opacity-0 transition group-hover/row:opacity-100 focus-visible:opacity-100"
           onClick={() => void downloadAuthenticatedAsset(asset.url, asset.original_name)}
         >
           <Download className="size-3" aria-hidden="true" />
@@ -303,7 +304,7 @@ export function ProjectTree() {
             variant="ghost"
             size="icon"
             aria-label={t('deleteAsset')}
-            className="opacity-0 transition group-hover:opacity-100 focus-visible:opacity-100"
+            className="text-destructive opacity-0 transition group-hover/row:opacity-100 focus-visible:opacity-100 hover:bg-destructive/10 hover:text-destructive"
             onClick={() => void deleteAsset(asset)}
           >
             <Trash2 className="size-3" aria-hidden="true" />
@@ -320,7 +321,7 @@ export function ProjectTree() {
     return (
       <li key={`folder-${folder.id}`}>
         <div
-          className={`group flex items-center gap-1 rounded-lg pr-1 ${selected ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/50'}`}
+          className={`group/folder flex items-center gap-1 rounded-lg pr-1 ${selected ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/50'}`}
           style={{ paddingLeft: `${depth * 14}px` }}
           draggable={canEdit}
           onDragStart={event => {
@@ -377,7 +378,7 @@ export function ProjectTree() {
             )}
           </button>
           {canEdit && (
-            <span className="flex opacity-0 transition group-hover:opacity-100 focus-within:opacity-100">
+            <span className="flex opacity-0 transition group-hover/folder:opacity-100 focus-within:opacity-100">
               <Button
                 variant="ghost"
                 size="icon"
@@ -390,6 +391,7 @@ export function ProjectTree() {
                 variant="ghost"
                 size="icon"
                 aria-label={t('deleteFolder')}
+                className="text-destructive hover:bg-destructive/10 hover:text-destructive"
                 onClick={() => void deleteFolder(folder)}
               >
                 <Trash2 className="size-3" aria-hidden="true" />
