@@ -1,4 +1,4 @@
-// GENERATED — 2026-11-08T06:01:54.142Z
+// GENERATED — 2026-11-08T06:04:59.979Z
 // Source: i18n/en/settings.json
 export type SettingsMessages = {
   settings: {

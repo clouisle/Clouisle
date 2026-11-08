@@ -35,6 +35,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '
 import { Input } from '@/components/ui/input'
 import { SidebarContent, SidebarHeader, SidebarTrigger } from '@/components/ui/sidebar'
 import { AssetPreviewDialog } from './asset-preview-dialog'
+import { UploadAssetsDialog } from './upload-assets-dialog'
 import { useWorkspace } from './workspace-context'
 
 declare global {
@@ -50,6 +51,16 @@ function collectFolderIds(folders: FileTreeNode[]): string[] {
     folder.id,
     ...collectFolderIds(folder.children),
   ])
+}
+
+function findFolderName(folders: FileTreeNode[], folderId: string | null): string {
+  if (!folderId) return ''
+  for (const folder of folders) {
+    if (folder.id === folderId) return folder.name
+    const found = findFolderName(folder.children, folderId)
+    if (found) return found
+  }
+  return ''
 }
 
 export function flattenDocumentTree(tree: FileTree | null): ProjectDocumentSummary[] {
@@ -96,7 +107,7 @@ export function ProjectTree() {
   const [renameValue, setRenameValue] = React.useState('')
   const [renameBusy, setRenameBusy] = React.useState(false)
   const [busy, setBusy] = React.useState(false)
-  const fileInput = React.useRef<HTMLInputElement>(null)
+  const [uploadOpen, setUploadOpen] = React.useState(false)
 
   React.useEffect(() => {
     if (!fileTree) return
@@ -186,20 +197,6 @@ export function ProjectTree() {
     if (!window.confirm(t('deleteAssetConfirm', { name: asset.original_name }))) return
     await colslandApi.deleteAsset(projectId, asset.id)
     await refresh()
-  }
-
-  const upload = async (files: FileList | null) => {
-    if (!files?.length) return
-    setBusy(true)
-    try {
-      for (const file of Array.from(files)) {
-        await colslandApi.uploadAsset(projectId, file, selectedFolderId)
-      }
-      await refresh()
-    } finally {
-      setBusy(false)
-      if (fileInput.current) fileInput.current.value = ''
-    }
   }
 
   const moveDragged = async (targetFolderId: string | null) => {
@@ -459,8 +456,7 @@ export function ProjectTree() {
               variant="ghost"
               size="icon"
               aria-label={t('uploadAsset')}
-              disabled={busy}
-              onClick={() => fileInput.current?.click()}
+              onClick={() => setUploadOpen(true)}
             >
               <Upload className="size-4" aria-hidden="true" />
             </Button>
@@ -481,14 +477,6 @@ export function ProjectTree() {
           void moveDragged(null)
         }}
       >
-        <input
-          ref={fileInput}
-          type="file"
-          multiple
-          className="hidden"
-          onChange={event => void upload(event.target.files)}
-        />
-
         {creatingFolder && (
           <div className="flex gap-1.5 px-1 pb-1">
             <Input
@@ -587,6 +575,19 @@ export function ProjectTree() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <UploadAssetsDialog
+        open={uploadOpen}
+        onOpenChange={setUploadOpen}
+        projectId={projectId}
+        folderId={selectedFolderId}
+        folderName={
+          selectedFolderId
+            ? findFolderName(folders, selectedFolderId) || t('rootFolderName')
+            : t('rootFolderName')
+        }
+        onUploaded={refresh}
+      />
     </>
   )
 }

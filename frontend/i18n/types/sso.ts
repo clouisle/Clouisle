@@ -1,4 +1,4 @@
-// GENERATED — 2026-11-08T06:01:54.143Z
+// GENERATED — 2026-11-08T06:04:59.981Z
 // Source: i18n/en/sso.json
 export type SsoMessages = {
   sso: {
