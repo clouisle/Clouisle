@@ -32,7 +32,11 @@ import { downloadAuthenticatedAsset } from '@/components/chat/authenticated-asse
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { SidebarContent, SidebarHeader } from '@/components/ui/sidebar'
+import {
+  SidebarContent,
+  SidebarHeader,
+  useSidebar,
+} from '@/components/ui/sidebar'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { UploadAssetsDialog } from './upload-assets-dialog'
 import { useWorkspace } from './workspace-context'
@@ -63,10 +67,17 @@ function assetIcon(contentType: string) {
   return FileIcon
 }
 
-export function ProjectTree({ onSelectAsset }: { onSelectAsset: (asset: ProjectAsset) => void }) {
+export function ProjectTree({
+  activeAssetId,
+  onSelectAsset,
+}: {
+  activeAssetId: string | null
+  onSelectAsset: (asset: ProjectAsset | null) => void
+}) {
   const t = useTranslations('platform.colslandWorkspace')
   const router = useRouter()
   const params = useParams()
+  const { isMobile, setOpenMobile } = useSidebar()
   const activeDocumentId = typeof params?.documentId === 'string' ? params.documentId : null
   const {
     projectId,
@@ -109,6 +120,7 @@ export function ProjectTree({ onSelectAsset }: { onSelectAsset: (asset: ProjectA
         folder_id: selectedFolderId,
       })
       await refresh()
+      onSelectAsset(null)
       router.push(`/colsland/projects/${projectId}/documents/${document.id}`)
     } finally {
       setBusy(false)
@@ -221,7 +233,7 @@ export function ProjectTree({ onSelectAsset }: { onSelectAsset: (asset: ProjectA
   }
 
   const renderDocument = (document: ProjectDocumentSummary, depth: number) => {
-    const active = activeDocumentId === document.id
+    const active = !activeAssetId && activeDocumentId === document.id
     return (
       <li
         key={`document-${document.id}`}
@@ -237,9 +249,11 @@ export function ProjectTree({ onSelectAsset }: { onSelectAsset: (asset: ProjectA
         <button
           type="button"
           className="flex min-w-0 flex-1 items-center gap-1.5 py-1.5 text-left"
-          onClick={() =>
+          onClick={() => {
+            onSelectAsset(null)
+            if (isMobile) setOpenMobile(false)
             router.push(`/colsland/projects/${projectId}/documents/${document.id}`)
-          }
+          }}
         >
           <FileText className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
           <span className="truncate text-xs">{document.title || t('untitled')}</span>
@@ -261,6 +275,7 @@ export function ProjectTree({ onSelectAsset }: { onSelectAsset: (asset: ProjectA
 
   const renderAsset = (asset: ProjectAsset, depth: number) => {
     const Icon = assetIcon(asset.content_type)
+    const active = activeAssetId === asset.id
     return (
       <li
         key={`asset-${asset.id}`}
@@ -270,13 +285,16 @@ export function ProjectTree({ onSelectAsset }: { onSelectAsset: (asset: ProjectA
           window.__colslandDraggedFolder = undefined
           window.__colslandDraggedDocument = undefined
         }}
-        className="group/row flex items-center gap-1 rounded-lg pr-1 hover:bg-accent/50"
+        className={`group/row flex items-center gap-1 rounded-lg pr-1 ${active ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/50'}`}
         style={{ paddingLeft: `${depth * 14 + 22}px` }}
       >
         <button
           type="button"
           className="flex min-w-0 flex-1 items-center gap-1.5 py-1.5 text-left"
-          onClick={() => onSelectAsset(asset)}
+          onClick={() => {
+            onSelectAsset(asset)
+            if (isMobile) setOpenMobile(false)
+          }}
         >
           <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
           <span className="truncate text-xs">{asset.original_name}</span>

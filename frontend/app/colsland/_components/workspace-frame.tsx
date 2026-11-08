@@ -2,6 +2,7 @@
 
 import * as React from 'react'
 import Link from 'next/link'
+import { usePathname } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 import { useOptionalColslandTransition } from '@/components/layout/colsland-transition'
 import { PanelLeftOpen } from 'lucide-react'
@@ -48,7 +49,12 @@ export function WorkspaceFrame({ children }: { children: React.ReactNode }) {
   const t = useTranslations('platform.colslandWorkspace')
   const { project, loading, error } = useWorkspace()
   const transition = useOptionalColslandTransition()
+  const pathname = usePathname()
   const [previewAsset, setPreviewAsset] = React.useState<ProjectAsset | null>(null)
+
+  React.useEffect(() => {
+    setPreviewAsset(null)
+  }, [pathname])
 
   React.useEffect(() => {
     if (!transition) return
@@ -84,21 +90,24 @@ export function WorkspaceFrame({ children }: { children: React.ReactNode }) {
     >
       <Sidebar className="border-r">
         <ProjectInfoPanel />
-        <ProjectTree onSelectAsset={setPreviewAsset} />
+        <ProjectTree
+          activeAssetId={previewAsset?.id ?? null}
+          onSelectAsset={setPreviewAsset}
+        />
         <SidebarRail />
       </Sidebar>
       <SidebarInset>
         <FloatingSidebarTrigger />
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-4xl px-4 py-4 sm:px-6">
-            {previewAsset ? (
-              <div className="h-[calc(100dvh-6rem)]">
-                <AssetPreviewPanel asset={previewAsset} onClose={() => setPreviewAsset(null)} />
-              </div>
-            ) : (
-              children
-            )}
-          </div>
+          {previewAsset ? (
+            <div className="h-full min-h-0">
+              <AssetPreviewPanel asset={previewAsset} onClose={() => setPreviewAsset(null)} />
+            </div>
+          ) : (
+            <div className="mx-auto w-full max-w-4xl px-4 py-4 sm:px-6">
+              {children}
+            </div>
+          )}
         </div>
       </SidebarInset>
     </SidebarProvider>
