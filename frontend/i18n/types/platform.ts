@@ -1,4 +1,4 @@
-// GENERATED — 2026-11-07T15:55:34.046Z
+// GENERATED — 2026-11-08T05:54:23.651Z
 // Source: i18n/en/platform.json
 export type PlatformMessages = {
   platform: {
@@ -55,10 +55,16 @@ export type PlatformMessages = {
       agentPublished: string
       agentOffline: string
       removeAgent: string
-      documentsTitle: string
+      documentsLabel: string
+      filesCountLabel: string
+      membersLabel: string
+      agentsLabel: string
+      filesTitle: string
+      filesEmpty: string
+      collapseFolder: string
+      expandFolder: string
       trashTitle: string
       newDocument: string
-      documentsEmpty: string
       trashEmpty: string
       deleteDocumentConfirm: string
       restoreDocument: string
@@ -72,7 +78,6 @@ export type PlatformMessages = {
       close: string
       download: string
       projectRoot: string
-      assetsTitle: string
       newFolder: string
       uploadAsset: string
       folderName: string
@@ -80,8 +85,6 @@ export type PlatformMessages = {
       deleteFolder: string
       renameFolderPrompt: string
       deleteFolderConfirm: string
-      loadingAssets: string
-      assetsEmpty: string
       deleteAssetConfirm: string
       deleteAsset: string
       documentTitle: string

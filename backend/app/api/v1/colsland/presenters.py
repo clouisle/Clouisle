@@ -181,6 +181,7 @@ def serialize_document(document: ProjectDocument) -> dict[str, Any]:
     return {
         "id": document.id,
         "project_id": document.project_id,
+        "folder_id": document.folder_id,
         "title": document.title,
         "content": document.content,
         "content_version": document.content_version,
@@ -196,6 +197,7 @@ def serialize_document_summary(document: ProjectDocument) -> dict[str, Any]:
     return {
         "id": document.id,
         "project_id": document.project_id,
+        "folder_id": document.folder_id,
         "title": document.title,
         "revision": document.revision,
         "created_by": user_brief(getattr(document, "created_by", None)),

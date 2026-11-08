@@ -1,12 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import {
-  colslandApi,
-  type AssetTree,
-  type ProjectDetail,
-  type ProjectDocumentSummary,
-} from '@/lib/api'
+import { colslandApi, type FileTree, type ProjectDetail } from '@/lib/api'
 
 interface WorkspaceContextValue {
   projectId: string
@@ -15,13 +10,11 @@ interface WorkspaceContextValue {
   error: boolean
   canEdit: boolean
   canManage: boolean
-  documents: ProjectDocumentSummary[]
-  assetTree: AssetTree | null
+  fileTree: FileTree | null
   selectedFolderId: string | null
   setSelectedFolderId: (folderId: string | null) => void
   refreshProject: () => Promise<void>
-  refreshDocuments: () => Promise<void>
-  refreshAssetTree: () => Promise<void>
+  refreshFileTree: () => Promise<void>
 }
 
 const WorkspaceContext = React.createContext<WorkspaceContextValue | undefined>(
@@ -36,8 +29,7 @@ export function WorkspaceProvider({
   children: React.ReactNode
 }) {
   const [project, setProject] = React.useState<ProjectDetail | null>(null)
-  const [documents, setDocuments] = React.useState<ProjectDocumentSummary[]>([])
-  const [assetTree, setAssetTree] = React.useState<AssetTree | null>(null)
+  const [fileTree, setFileTree] = React.useState<FileTree | null>(null)
   const [selectedFolderId, setSelectedFolderId] = React.useState<string | null>(
     null,
   )
@@ -54,21 +46,12 @@ export function WorkspaceProvider({
     }
   }, [projectId])
 
-  const refreshDocuments = React.useCallback(async () => {
+  const refreshFileTree = React.useCallback(async () => {
     try {
-      const data = await colslandApi.listDocuments(projectId, { page_size: 100 })
-      setDocuments(data.items)
+      const data = await colslandApi.getFileTree(projectId)
+      setFileTree(data)
     } catch {
       // The project-level error state covers access failures.
-    }
-  }, [projectId])
-
-  const refreshAssetTree = React.useCallback(async () => {
-    try {
-      const data = await colslandApi.getAssetTree(projectId)
-      setAssetTree(data)
-    } catch {
-      // Assets are optional on first paint.
     }
   }, [projectId])
 
@@ -77,18 +60,15 @@ export function WorkspaceProvider({
     setLoading(true)
     setError(false)
     setProject(null)
-    setDocuments([])
-    setAssetTree(null)
+    setFileTree(null)
     setSelectedFolderId(null)
-    Promise.all([refreshProject(), refreshDocuments(), refreshAssetTree()]).finally(
-      () => {
-        if (active) setLoading(false)
-      },
-    )
+    Promise.all([refreshProject(), refreshFileTree()]).finally(() => {
+      if (active) setLoading(false)
+    })
     return () => {
       active = false
     }
-  }, [projectId, refreshProject, refreshDocuments, refreshAssetTree])
+  }, [projectId, refreshProject, refreshFileTree])
 
   const value = React.useMemo<WorkspaceContextValue>(
     () => ({
@@ -98,25 +78,21 @@ export function WorkspaceProvider({
       error,
       canEdit: project?.my_role === 'owner' || project?.my_role === 'editor',
       canManage: project?.my_role === 'owner',
-      documents,
-      assetTree,
+      fileTree,
       selectedFolderId,
       setSelectedFolderId,
       refreshProject,
-      refreshDocuments,
-      refreshAssetTree,
+      refreshFileTree,
     }),
     [
       projectId,
       project,
       loading,
       error,
-      documents,
-      assetTree,
+      fileTree,
       selectedFolderId,
       refreshProject,
-      refreshDocuments,
-      refreshAssetTree,
+      refreshFileTree,
     ],
   )
 

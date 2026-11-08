@@ -12,7 +12,10 @@ from tortoise.functions import Count
 
 from app.api import deps
 from app.api.v1.colsland.access import check_project_access
-from app.api.v1.colsland.presenters import serialize_asset
+from app.api.v1.colsland.presenters import (
+    serialize_asset,
+    serialize_document_summary,
+)
 from app.api.v1.colsland.services import (
     collect_descendant_folder_ids,
     delete_storage_keys,
@@ -32,7 +35,7 @@ from app.models.asset import (
     AssetScopeType,
     AssetSource,
 )
-from app.models.colsland import ProjectAsset, ProjectAssetFolder
+from app.models.colsland import ProjectAsset, ProjectAssetFolder, ProjectDocument
 from app.models.user import User
 from app.schemas.colsland import (
     ProjectAssetMove,
@@ -150,29 +153,46 @@ async def _serialize_folder(folder: ProjectAssetFolder, asset_count: int) -> dic
     }
 
 
-@router.get("/{project_id}/asset-tree", response_model=Response[dict])
-async def get_asset_tree(
+@router.get("/{project_id}/file-tree", response_model=Response[dict])
+async def get_file_tree(
     project_id: UUID,
     current_user: User = Depends(deps.PermissionChecker("project:read")),
 ) -> Any:
-    """Return the full folder tree with per-folder asset counts."""
+    """Return folders, documents and assets as one navigable tree."""
     await check_project_access(project_id, current_user)
     folders = await ProjectAssetFolder.filter(project_id=project_id).order_by("name")
-    count_rows = (
+    assets = (
         await ProjectAsset.filter(project_id=project_id)
-        .annotate(count=Count("id"))
-        .group_by("folder_id")
-        .values("folder_id", "count")
+        .prefetch_related("asset", "added_by")
+        .order_by("-created_at")
     )
-    counts = {row["folder_id"]: int(row["count"]) for row in count_rows}
+    documents = (
+        await ProjectDocument.filter(project_id=project_id, deleted_at__isnull=True)
+        .prefetch_related("created_by", "updated_by")
+        .order_by("-updated_at")
+    )
+
+    assets_by_folder: dict[UUID | None, list[ProjectAsset]] = {}
+    for link in assets:
+        assets_by_folder.setdefault(link.folder_id, []).append(link)
+    documents_by_folder: dict[UUID | None, list[ProjectDocument]] = {}
+    for document in documents:
+        documents_by_folder.setdefault(document.folder_id, []).append(document)
 
     nodes: dict[UUID, dict[str, Any]] = {}
     for folder in folders:
+        folder_assets = assets_by_folder.get(folder.id, [])
+        folder_documents = documents_by_folder.get(folder.id, [])
         nodes[folder.id] = {
             "id": folder.id,
             "name": folder.name,
             "parent_id": folder.parent_id,
-            "asset_count": counts.get(folder.id, 0),
+            "asset_count": len(folder_assets),
+            "document_count": len(folder_documents),
+            "assets": [serialize_asset(link) for link in folder_assets],
+            "documents": [
+                serialize_document_summary(document) for document in folder_documents
+            ],
             "children": [],
         }
 
@@ -188,8 +208,17 @@ async def get_asset_tree(
     return success(
         data={
             "folders": roots,
-            "root_asset_count": counts.get(None, 0),
-            "total_asset_count": sum(counts.values()),
+            "root": {
+                "assets": [
+                    serialize_asset(link) for link in assets_by_folder.get(None, [])
+                ],
+                "documents": [
+                    serialize_document_summary(document)
+                    for document in documents_by_folder.get(None, [])
+                ],
+            },
+            "total_assets": len(assets),
+            "total_documents": len(documents),
         }
     )
 
@@ -391,8 +420,16 @@ async def delete_folder(
         ).values_list("asset_id", flat=True)
     )
     storage_keys = await load_asset_storage_keys(asset_ids)
+    document_count = await ProjectDocument.filter(
+        project_id=project_id,
+        folder_id__in=folder_ids,
+        deleted_at__isnull=True,
+    ).count()
 
     await ProjectAsset.filter(project_id=project_id, folder_id__in=folder_ids).delete()
+    await ProjectDocument.filter(
+        project_id=project_id, folder_id__in=folder_ids
+    ).update(folder_id=None)
     await ProjectAssetFolder.filter(project_id=project_id, id__in=folder_ids).delete()
     await mark_assets_deleted(asset_ids)
     await delete_storage_keys(storage_keys)
@@ -410,6 +447,7 @@ async def delete_folder(
             "project_id": str(project.id),
             "folder_count": len(folder_ids),
             "asset_count": len(asset_ids),
+            "document_count": document_count,
             "recursive": recursive,
         },
     )
@@ -417,6 +455,7 @@ async def delete_folder(
         data={
             "folders_deleted": len(folder_ids),
             "assets_deleted": len(asset_ids),
+            "documents_moved_to_root": document_count,
         },
         msg_key="project_folder_deleted",
     )

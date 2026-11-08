@@ -238,6 +238,16 @@ class ProjectDocument(models.Model):
     )
     project_id: UUID  # type: ignore[assignment]
 
+    folder: fields.ForeignKeyRelation[ProjectAssetFolder] | None = (
+        fields.ForeignKeyField(
+            "models.ProjectAssetFolder",
+            related_name="documents",
+            on_delete=fields.SET_NULL,
+            null=True,
+        )
+    )
+    folder_id: UUID | None  # type: ignore[assignment]
+
     title = fields.CharField(max_length=255, default="")
     content: list = fields.JSONField(default=list)  # type: ignore[assignment]
     content_version = fields.IntField(default=1)

@@ -1405,6 +1405,20 @@ async def init_assets_tables() -> None:
     logger.info("Asset table initialization complete")
 
 
+async def init_colsland_document_folder_field() -> None:
+    """Add the document folder link to existing Colsland project databases."""
+    conn = Tortoise.get_connection("default")
+    await execute_startup_migration_query(
+        conn,
+        """
+        ALTER TABLE project_documents
+            ADD COLUMN IF NOT EXISTS folder_id UUID
+            REFERENCES project_asset_folders(id) ON DELETE SET NULL
+        """,
+    )
+    logger.info("Colsland document folder column initialization complete")
+
+
 async def init_im_rich_media_columns() -> None:
     """Add the IM attachment reference column and normalize message types.
 

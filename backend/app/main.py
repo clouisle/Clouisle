@@ -112,6 +112,7 @@ async def lifespan(app: FastAPI):
         init_conversation_context_summary_columns,
         init_conversation_memory_watermark_column,
         init_assets_tables,
+        init_colsland_document_folder_field,
         init_im_rich_media_columns,
         init_agent_run_fields,
         init_observability_run_error_index,
@@ -386,6 +387,11 @@ async def lifespan(app: FastAPI):
     await migrate_sso_link_sessions()
     # Generate schemas
     await Tortoise.generate_schemas()
+
+    try:
+        await init_colsland_document_folder_field()
+    except Exception as e:
+        logger.warning(f"Colsland document folder migration failed: {e}")
 
     try:
         await init_im_rich_media_columns()

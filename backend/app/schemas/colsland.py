@@ -62,6 +62,11 @@ class ProjectAssetMove(BaseModel):
 
 class ProjectDocumentCreate(BaseModel):
     title: Optional[str] = Field(default=None, max_length=255)
+    folder_id: Optional[UUID] = None
+
+
+class ProjectDocumentMove(BaseModel):
+    folder_id: Optional[UUID]
 
 
 class ProjectDocumentUpdate(BaseModel):
@@ -164,6 +169,7 @@ class ProjectAssetOut(BaseModel):
 class ProjectDocumentOut(BaseModel):
     id: UUID
     project_id: UUID
+    folder_id: Optional[UUID] = None
     title: str
     content: list[dict[str, Any]]
     content_version: int
@@ -177,6 +183,7 @@ class ProjectDocumentOut(BaseModel):
 class ProjectDocumentSummaryOut(BaseModel):
     id: UUID
     project_id: UUID
+    folder_id: Optional[UUID] = None
     title: str
     revision: int
     created_by: Optional[UserBrief] = None

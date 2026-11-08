@@ -68,6 +68,31 @@ describe('colslandApi requests', () => {
     )
   })
 
+  it('loads the unified file tree and moves documents between folders', async () => {
+    const get = spyOn(api, 'get').mockResolvedValue({
+      folders: [],
+      root: { assets: [], documents: [] },
+      total_assets: 0,
+      total_documents: 0,
+    })
+    const post = spyOn(api, 'post').mockResolvedValue({})
+    const patch = spyOn(api, 'patch').mockResolvedValue({})
+
+    await colslandApi.getFileTree('project-1')
+    await colslandApi.createDocument('project-1', { folder_id: 'folder-1' })
+    await colslandApi.moveDocument('project-1', 'document-1', null)
+
+    expect(get).toHaveBeenCalledWith('/colsland/projects/project-1/file-tree')
+    expect(post).toHaveBeenCalledWith('/colsland/projects/project-1/documents', {
+      title: '',
+      folder_id: 'folder-1',
+    })
+    expect(patch).toHaveBeenCalledWith(
+      '/colsland/projects/project-1/documents/document-1/move',
+      { folder_id: null },
+    )
+  })
+
   it('moves folders and assets through their project-scoped routes', async () => {
     const patch = spyOn(api, 'patch').mockResolvedValue({})
     const remove = spyOn(api, 'delete').mockResolvedValue({})

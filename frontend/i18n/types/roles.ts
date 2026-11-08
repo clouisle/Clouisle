@@ -1,4 +1,4 @@
-// GENERATED — 2026-11-07T15:55:34.046Z
+// GENERATED — 2026-11-08T05:54:23.651Z
 // Source: i18n/en/roles.json
 export type RolesMessages = {
   roles: {

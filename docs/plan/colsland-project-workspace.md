@@ -14,9 +14,9 @@
 ### 本阶段目标
 
 1. `/colsland` 从占位页升级为项目主页（项目列表、创建、最近文档）。
-2. `/colsland/projects/{projectId}` 成为项目工作区：左侧项目/文档/资产卡片，中间文档编辑器，项目设置中管理成员与智能体。
+2. `/colsland/projects/{projectId}` 成为项目工作区：左侧项目文件树（文档与资产统一）、中间文档编辑器、右侧项目信息与设置。
 3. 协屿文档可创建、重命名、保存、软删除与恢复；刷新、换设备、换窗口后内容不丢。
-4. 项目资产以树形文件夹组织（项目根 → 部门/分类子文件夹 → 文件），可上传、移动、重命名、列表、预览、下载、删除，且严格受项目权限保护。
+4. 项目文件（协屿文档 + 资产）统一以树形文件夹组织（项目根 → 部门/分类子文件夹 → 文档/文件），可上传、移动、重命名、预览、下载、删除，且严格受项目权限保护。
 5. 项目成员与项目智能体可增删改；离开团队自动失去项目访问。
 6. 单人编辑具备乐观锁与冲突提示，避免多窗口静默覆盖。
 
@@ -154,6 +154,7 @@ erDiagram
 |---|---|---|
 | `id` | UUID PK | |
 | `project_id` | FK `projects.id` CASCADE | |
+| `folder_id` | FK `project_asset_folders.id` SET NULL null | 空表示项目根；文件夹删除时文档回到根目录 |
 | `title` | varchar(255) default `''` | 空标题前端显示“无标题” |
 | `content` | JSONB default `[]` | BlockNote `Block[]` 快照 |
 | `content_version` | int default 1 | 内容格式版本，供 BlockNote 升级时迁移 |
@@ -319,7 +320,8 @@ api_router.include_router(colsland_router, prefix="/colsland", tags=["colsland"]
 
 | 方法 | 路径 | 校验 | 说明 |
 |---|---|---|---|
-| GET | `/colsland/projects/{project_id}/asset-tree` | read | 一次返回完整文件夹树、每层 `asset_count` 与 `total_count`；用于左栏树 |
+| GET | `/colsland/projects/{project_id}/file-tree` | read | 一次返回完整文件夹树、每个文件夹的文档/资产节点与计数；用于左侧文件树 |
+| PATCH | `/colsland/projects/{project_id}/documents/{document_id}/move` | write | `{folder_id}`；在文件树中移动文档 |
 | GET | `/colsland/projects/{project_id}/assets` | read | `folder_id?`（省略=项目根）、`keyword?`、分页；按创建时间倒序 |
 | POST | `/colsland/projects/{project_id}/assets` | write | `multipart/form-data`：`file`、`folder_id?` |
 | PATCH | `/colsland/projects/{project_id}/assets/{asset_id}` | write | `{folder_id}`；移动资产，`null` 表示移到项目根 |
@@ -436,18 +438,18 @@ updated = await ProjectDocument.filter(
 ### 工作区布局
 
 ```
-┌──────────────────────────────────────────────────────────────┐
-│ 项目名 / 文档名       保存状态   成员头像   [项目设置]        │
-├───────────────┬──────────────────────────────────────────────┤
-│ 项目卡片      │                                              │
-│ 文档卡片      │              文档编辑器                      │
-│ 资产卡片      │                                              │
-└───────────────┴──────────────────────────────────────────────┘
+┌──────────────┬──────────────────────────────┬──────────────┐
+│ 项目文件树    │         文档编辑器            │  项目信息     │
+│ 文档 + 资产   │                              │  成员/智能体  │
+│ 文件夹层级    │                              │  项目设置     │
+└──────────────┴──────────────────────────────┴──────────────┘
 ```
 
-- 左侧沿用可折叠、可独立调整宽高的浮动卡片堆（现有 `ProjectCardStack` 的交互契约）。
-- 项目设置以右侧 Sheet 打开，内含“成员 / 智能体”两个标签页；成员与智能体列表较长，不挤占左侧卡片。
-- 移动端：顶栏提供“文档 / 项目”两个抽屉，编辑器占满宽度；项目设置仍用 Sheet。
+- 左侧使用 shadcn `Sidebar`，紧贴视口左侧、非卡片：固定视口高度，文件夹、协屿文档、资产文件在同一棵树中，文档可拖拽到文件夹；顶部提供新建文档、新建文件夹、上传和回收站入口。
+- 折叠/展开：侧栏头部与工作区顶栏均提供 `SidebarTrigger`，侧栏边缘 `SidebarRail` 也可切换；折叠后内容区自动扩展，移动端侧栏以 Sheet 抽屉呈现。
+- 中间为文档编辑器，宽度独立于文件树内容高度。
+- 右侧为项目信息面板：项目名、团队、文档/文件/成员/智能体计数、返回全部项目、项目设置 Sheet。
+- 移动端：文件树在上、编辑器居中、项目信息在下；文件树限制高度，避免挤占编辑器。
 - 首页：当前团队的项目卡片网格 + 新建项目对话框；无项目时展示创建引导。
 
 ### 组件拆分
@@ -497,7 +499,7 @@ stateDiagram-v2
 - 列表：图标按 MIME 分流；图片缩略图、PDF/DOCX/PPTX/XLSX 点击打开预览 Dialog，其它类型直接下载。
 - 删除：二次确认，提示“文档中引用该文件的链接将失效”。
 - 受保护 URL 统一走现有认证资产工具，不直接塞进 `<img>`/`<a>`。
-- 每层资产分页加载，文件夹树一次拉取（`asset-tree`），避免展开时逐层请求。
+- 文件树一次拉取（`file-tree`），包含文件夹、文档与资产节点；展开/折叠和各节点操作均基于同一份快照。
 
 ### 国际化
 
@@ -538,7 +540,7 @@ stateDiagram-v2
 ### 阶段六：工作区与文档持久化
 
 - **文件**：`frontend/app/colsland/projects/[projectId]/layout.tsx`、`page.tsx`、`documents/[documentId]/page.tsx`、`_components/*`、`components/layout/colsland-transition.tsx`、i18n 文件与生成类型。
-- **逻辑**：工作区壳、左侧卡片、编辑器接入保存状态机、冲突处理、只读模式、离开冲刷、路由转场注册；本阶段禁用 BlockNote 的文件/图片/音视频块与上传入口（不做假持久化）。
+- **逻辑**：工作区壳（左文件树、中编辑器、右项目信息）、文件树节点与拖拽移动、编辑器接入保存状态机、冲突处理、只读模式、离开冲刷、路由转场注册；本阶段禁用 BlockNote 的文件/图片/音视频块与上传入口（不做假持久化）。
 - **验证**：DOM 测试模拟编辑→防抖→保存、409 冲突两分支、只读模式无请求、文档切换冲刷、卸载清理定时器；类型与 lint。
 
 ### 阶段七：成员、智能体与资产 UI
@@ -625,11 +627,11 @@ stateDiagram-v2
 2026-11-07 完成全部阶段：
 
 - 后端：新增 `app/models/colsland.py`、`app/schemas/colsland.py`、`app/api/v1/colsland/`（路由、访问助手、序列化、清理服务）；新增 `project:*` 权限、6700–6715 错误码与中英翻译；`AssetScopeType.PROJECT` 与受保护 `projects` 上传目录；团队成员移除/离开时清理项目成员关系。
-- 前端：`/colsland` 项目主页、`/colsland/projects/{id}` 工作区、`/colsland/projects/{id}/documents/{docId}` 编辑器；项目/文档/资产树三张卡片、项目设置 Sheet、自动保存与 409 冲突处理；删除旧的 `/colsland/project` 原型路由。
+- 前端：`/colsland` 项目主页、`/colsland/projects/{id}` 工作区、`/colsland/projects/{id}/documents/{docId}` 编辑器；左侧统一项目文件树（文档 + 资产）、右侧项目信息面板、项目设置 Sheet、自动保存与 409 冲突处理；删除旧的 `/colsland/project` 原型路由。
 - 文档内媒体：按确认本阶段不实现，编辑器移除文件/图片/音视频块，不使用 base64。
 - 验证：
   - 后端 `uv run pytest -q`：11366 passed，0 failed，4 skipped。
-  - 前端 `bun test --isolate`：3361 passed，0 failed。
+  - 前端 `bun test --isolate`：3362 passed，0 failed。
   - 前端 `bunx tsc --noEmit --incremental false`、目标 ESLint、`bun run i18n:lint`、`bun run build` 均通过。
   - SQLite 内存库 smoke：新表建表、`ProjectMember.bulk_create` 的 UUID 主键生成、文件夹/文档创建均正常。
 - 未启动服务或浏览器，视觉交互仍需授权后人工确认。

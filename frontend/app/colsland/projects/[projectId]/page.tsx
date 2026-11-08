@@ -7,13 +7,23 @@ import { FilePlus2 } from 'lucide-react'
 import { colslandApi } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { useWorkspace } from '@/app/colsland/_components/workspace-context'
+import { flattenDocumentTree } from '@/app/colsland/_components/project-tree'
 
 export default function ProjectIndexPage() {
   const t = useTranslations('platform.colslandWorkspace')
   const router = useRouter()
-  const { projectId, project, documents, loading, canEdit, refreshDocuments } =
+  const { projectId, project, fileTree, loading, canEdit, refreshFileTree } =
     useWorkspace()
   const [creating, setCreating] = React.useState(false)
+
+  const documents = React.useMemo(
+    () =>
+      flattenDocumentTree(fileTree).sort(
+        (left, right) =>
+          new Date(right.updated_at).getTime() - new Date(left.updated_at).getTime(),
+      ),
+    [fileTree],
+  )
 
   React.useEffect(() => {
     if (!loading && project && documents.length > 0) {
@@ -24,8 +34,10 @@ export default function ProjectIndexPage() {
   const createFirstDocument = async () => {
     setCreating(true)
     try {
-      const document = await colslandApi.createDocument(projectId, '')
-      await refreshDocuments()
+      const document = await colslandApi.createDocument(projectId, {
+        folder_id: null,
+      })
+      await refreshFileTree()
       router.replace(`/colsland/projects/${projectId}/documents/${document.id}`)
     } finally {
       setCreating(false)

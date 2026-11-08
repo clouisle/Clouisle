@@ -84,18 +84,25 @@ export interface ProjectFolder {
   updated_at: string
 }
 
-export interface AssetTreeNode {
+export interface FileTreeNode {
   id: string
   name: string
   parent_id?: string | null
   asset_count: number
-  children: AssetTreeNode[]
+  document_count: number
+  assets: ProjectAsset[]
+  documents: ProjectDocumentSummary[]
+  children: FileTreeNode[]
 }
 
-export interface AssetTree {
-  folders: AssetTreeNode[]
-  root_asset_count: number
-  total_asset_count: number
+export interface FileTree {
+  folders: FileTreeNode[]
+  root: {
+    assets: ProjectAsset[]
+    documents: ProjectDocumentSummary[]
+  }
+  total_assets: number
+  total_documents: number
 }
 
 export interface ProjectAsset {
@@ -113,6 +120,7 @@ export interface ProjectAsset {
 export interface ProjectDocumentSummary {
   id: string
   project_id: string
+  folder_id?: string | null
   title: string
   revision: number
   created_by?: UserBrief | null
@@ -202,8 +210,8 @@ export const colslandApi = {
     return api.delete<ProjectAgent[]>(`${base}/${projectId}/agents/${agentId}`)
   },
 
-  getAssetTree(projectId: string) {
-    return api.get<AssetTree>(`${base}/${projectId}/asset-tree`)
+  getFileTree(projectId: string) {
+    return api.get<FileTree>(`${base}/${projectId}/file-tree`)
   },
 
   listFolders(projectId: string, parentId?: string | null) {
@@ -251,8 +259,11 @@ export const colslandApi = {
     return api.get<PageData<ProjectDocumentSummary>>(`${base}/${projectId}/documents`, { params })
   },
 
-  createDocument(projectId: string, title = '') {
-    return api.post<ProjectDocument>(`${base}/${projectId}/documents`, { title })
+  createDocument(projectId: string, input: { title?: string; folder_id?: string | null } = {}) {
+    return api.post<ProjectDocument>(`${base}/${projectId}/documents`, {
+      title: input.title ?? '',
+      folder_id: input.folder_id ?? null,
+    })
   },
 
   getDocument(projectId: string, documentId: string) {
@@ -269,6 +280,13 @@ export const colslandApi = {
 
   deleteDocument(projectId: string, documentId: string) {
     return api.delete<{ document_id: string }>(`${base}/${projectId}/documents/${documentId}`)
+  },
+
+  moveDocument(projectId: string, documentId: string, folderId?: string | null) {
+    return api.patch<ProjectDocument>(
+      `${base}/${projectId}/documents/${documentId}/move`,
+      { folder_id: folderId ?? null },
+    )
   },
 
   restoreDocument(projectId: string, documentId: string) {
