@@ -338,12 +338,12 @@ export function ProjectTree() {
           window.__colslandDraggedFolder = undefined
           window.__colslandDraggedAsset = undefined
         }}
-        className={`group/row flex items-center gap-1 rounded-lg pr-1 ${active ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/50'}`}
+        className={`group/row flex cursor-pointer items-center gap-1 rounded-lg pr-1 ${active ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/50'}`}
         style={{ paddingLeft: `${depth * 14 + 22}px` }}
       >
         <button
           type="button"
-          className="flex min-w-0 flex-1 items-center gap-1.5 py-1.5 text-left"
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 py-1.5 text-left"
           onClick={() => {
             if (isMobile) setOpenMobile(false)
             router.push(`/colsland/projects/${projectId}/documents/${document.id}`)
@@ -379,12 +379,12 @@ export function ProjectTree() {
           window.__colslandDraggedFolder = undefined
           window.__colslandDraggedDocument = undefined
         }}
-        className={`group/row flex items-center gap-1 rounded-lg pr-1 ${active ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/50'}`}
+        className={`group/row flex cursor-pointer items-center gap-1 rounded-lg pr-1 ${active ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/50'}`}
         style={{ paddingLeft: `${depth * 14 + 22}px` }}
       >
         <button
           type="button"
-          className="flex min-w-0 flex-1 items-center gap-1.5 py-1.5 text-left"
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 py-1.5 text-left"
           onClick={() => {
             if (isMobile) setOpenMobile(false)
             router.push(`/colsland/projects/${projectId}/files/${asset.id}`)
@@ -423,7 +423,7 @@ export function ProjectTree() {
     return (
       <li key={`folder-${folder.id}`}>
         <div
-          className={`group/folder flex items-center gap-1 rounded-lg pr-1 ${selected ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/50'}`}
+          className={`group/folder flex cursor-pointer items-center gap-1 rounded-lg pr-1 ${selected ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/50'}`}
           style={{ paddingLeft: `${depth * 14}px` }}
           draggable={canEdit}
           onDragStart={event => {
@@ -441,7 +441,7 @@ export function ProjectTree() {
         >
           <button
             type="button"
-            className="p-1"
+            className="cursor-pointer p-1"
             aria-label={open ? t('collapseFolder') : t('expandFolder')}
             onClick={() =>
               setExpanded(current => {
@@ -464,7 +464,7 @@ export function ProjectTree() {
           </button>
           <button
             type="button"
-            className="flex min-w-0 flex-1 items-center gap-1.5 py-1.5 text-left"
+            className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 py-1.5 text-left"
             onClick={() => setSelectedFolderId(folder.id)}
           >
             {open ? (
