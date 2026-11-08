@@ -412,8 +412,8 @@ export function ProjectTree() {
 
   return (
     <>
-      <SidebarHeader className="h-12 shrink-0 justify-center gap-0 border-b px-2 py-0">
-        <div className="flex h-full items-center justify-center gap-1">
+      <SidebarHeader className="h-12 shrink-0 gap-0 border-b px-2 py-0">
+        <div className="flex h-full w-full items-center justify-between gap-1">
           {canEdit && (
             <>
               <Tooltip>
