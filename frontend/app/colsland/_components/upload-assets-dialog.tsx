@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl'
 import { FileText, Loader2, Upload, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { colslandApi, type FileTreeNode } from '@/lib/api'
+import { collectFolderOptions } from '@/lib/colsland-tree'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -58,24 +59,6 @@ function validateFile(file: File): string | null {
     return `too-large:${MAX_FILE_SIZE_MB}`
   }
   return null
-}
-
-interface FolderOption {
-  id: string
-  label: string
-}
-
-function collectFolderOptions(
-  folders: FileTreeNode[],
-  trail: string[] = [],
-): FolderOption[] {
-  return folders.flatMap(folder => {
-    const path = [...trail, folder.name]
-    return [
-      { id: folder.id, label: path.join(' / ') },
-      ...collectFolderOptions(folder.children, path),
-    ]
-  })
 }
 
 export function UploadAssetsDialog({

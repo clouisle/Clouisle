@@ -39,6 +39,10 @@ import {
 } from '@/components/ui/sidebar'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { UploadAssetsDialog } from './upload-assets-dialog'
+import {
+  CreateDocumentDialog,
+  CreateFolderDialog,
+} from './create-project-item-dialogs'
 import { useWorkspace } from './workspace-context'
 
 declare global {
@@ -84,14 +88,13 @@ export function ProjectTree() {
   } = useWorkspace()
 
   const [expanded, setExpanded] = React.useState<Set<string>>(new Set())
-  const [creatingFolder, setCreatingFolder] = React.useState(false)
-  const [folderName, setFolderName] = React.useState('')
+  const [folderDialogOpen, setFolderDialogOpen] = React.useState(false)
+  const [documentDialogOpen, setDocumentDialogOpen] = React.useState(false)
   const [trashOpen, setTrashOpen] = React.useState(false)
   const [trashDocuments, setTrashDocuments] = React.useState<ProjectDocumentSummary[]>([])
   const [renamingFolder, setRenamingFolder] = React.useState<FileTreeNode | null>(null)
   const [renameValue, setRenameValue] = React.useState('')
   const [renameBusy, setRenameBusy] = React.useState(false)
-  const [busy, setBusy] = React.useState(false)
   const [uploadOpen, setUploadOpen] = React.useState(false)
 
   React.useEffect(() => {
@@ -106,35 +109,6 @@ export function ProjectTree() {
 
   const refresh = async () => {
     await refreshFileTree()
-  }
-
-  const createDocument = async () => {
-    setBusy(true)
-    try {
-      const document = await colslandApi.createDocument(projectId, {
-        folder_id: selectedFolderId,
-      })
-      await refresh()
-      router.push(`/colsland/projects/${projectId}/documents/${document.id}`)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const createFolder = async () => {
-    const name = folderName.trim()
-    if (!name) return
-    setBusy(true)
-    try {
-      const folder = await colslandApi.createFolder(projectId, name, selectedFolderId)
-      setFolderName('')
-      setCreatingFolder(false)
-      setExpanded(current => new Set(current).add(folder.id))
-      setSelectedFolderId(folder.id)
-      await refresh()
-    } finally {
-      setBusy(false)
-    }
   }
 
   const openRenameFolder = (folder: FileTreeNode) => {
@@ -428,8 +402,7 @@ export function ProjectTree() {
                       variant="ghost"
                       size="icon"
                       aria-label={t('newDocument')}
-                      disabled={busy}
-                      onClick={() => void createDocument()}
+                      onClick={() => setDocumentDialogOpen(true)}
                     >
                       <FilePlus2 className="size-4" aria-hidden="true" />
                     </Button>
@@ -444,7 +417,7 @@ export function ProjectTree() {
                       variant="ghost"
                       size="icon"
                       aria-label={t('newFolder')}
-                      onClick={() => setCreatingFolder(value => !value)}
+                      onClick={() => setFolderDialogOpen(true)}
                     >
                       <FolderPlus className="size-4" aria-hidden="true" />
                     </Button>
@@ -495,26 +468,6 @@ export function ProjectTree() {
           void moveDragged(null)
         }}
       >
-        {creatingFolder && (
-          <div className="flex gap-1.5 px-1 pb-1">
-            <Input
-              value={folderName}
-              onChange={event => setFolderName(event.target.value)}
-              placeholder={t('folderName')}
-              aria-label={t('folderName')}
-              className="h-8 text-xs"
-              autoFocus
-              onKeyDown={event => {
-                if (event.key === 'Enter') void createFolder()
-                if (event.key === 'Escape') setCreatingFolder(false)
-              }}
-            />
-            <Button size="sm" disabled={!folderName.trim() || busy} onClick={() => void createFolder()}>
-              {t('create')}
-            </Button>
-          </div>
-        )}
-
         {!hasFiles ? (
           <p className="px-2 py-6 text-center text-[11px] text-muted-foreground">
             {t('filesEmpty')}
@@ -599,6 +552,31 @@ export function ProjectTree() {
         initialFolderId={selectedFolderId}
         folders={folders}
         onUploaded={refresh}
+      />
+
+      <CreateFolderDialog
+        open={folderDialogOpen}
+        onOpenChange={setFolderDialogOpen}
+        projectId={projectId}
+        folders={folders}
+        initialFolderId={selectedFolderId}
+        onCreated={async folder => {
+          setExpanded(current => new Set(current).add(folder.id))
+          setSelectedFolderId(folder.id)
+          await refresh()
+        }}
+      />
+
+      <CreateDocumentDialog
+        open={documentDialogOpen}
+        onOpenChange={setDocumentDialogOpen}
+        projectId={projectId}
+        folders={folders}
+        initialFolderId={selectedFolderId}
+        onCreated={async document => {
+          await refresh()
+          router.push(`/colsland/projects/${projectId}/documents/${document.id}`)
+        }}
       />
     </>
   )

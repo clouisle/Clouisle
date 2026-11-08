@@ -38,3 +38,21 @@ export function flattenAssets(tree: FileTree | null): ProjectAsset[] {
   ]
   return [...tree.root.assets, ...tree.folders.flatMap(collect)]
 }
+
+export interface FolderOption {
+  id: string
+  label: string
+}
+
+export function collectFolderOptions(
+  folders: FileTreeNode[],
+  trail: string[] = [],
+): FolderOption[] {
+  return folders.flatMap(folder => {
+    const path = [...trail, folder.name]
+    return [
+      { id: folder.id, label: path.join(' / ') },
+      ...collectFolderOptions(folder.children, path),
+    ]
+  })
+}
