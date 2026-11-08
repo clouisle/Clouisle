@@ -106,6 +106,7 @@
       "deleteAssetConfirm": "删除“{name}”？",
       "deleteAsset": "删除文件",
       "documentTitle": "文档标题",
+      "editDocumentTitle": "修改文档标题",
       "readOnly": "只读",
       "saving": "保存中…",
       "saved": "已保存",

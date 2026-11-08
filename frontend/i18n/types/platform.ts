@@ -1,4 +1,4 @@
-// GENERATED — 2026-11-08T06:09:28.141Z
+// GENERATED — 2026-11-08T08:10:25.433Z
 // Source: i18n/en/platform.json
 export type PlatformMessages = {
   platform: {
@@ -108,6 +108,7 @@ export type PlatformMessages = {
       deleteAssetConfirm: string
       deleteAsset: string
       documentTitle: string
+      editDocumentTitle: string
       readOnly: string
       saving: string
       saved: string

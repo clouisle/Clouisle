@@ -7,6 +7,7 @@ import { colslandApi, type ProjectDocument } from '@/lib/api'
 import { ApiError } from '@/lib/api/client'
 import { api } from '@/lib/api/client'
 import { rememberColslandDocument } from '@/lib/colsland-recent'
+import { findFolderPath, flattenDocumentTree } from '@/lib/colsland-tree'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { RichEditor } from './rich-editor'
@@ -25,7 +26,7 @@ const DOCUMENT_CONFLICT_CODE = 6708
 
 export function DocumentEditor({ documentId }: { documentId: string }) {
   const t = useTranslations('platform.colslandWorkspace')
-  const { projectId, project, canEdit } = useWorkspace()
+  const { projectId, project, canEdit, fileTree } = useWorkspace()
   const [doc, setDoc] = React.useState<ProjectDocument | null>(null)
   const [title, setTitle] = React.useState('')
   const [loading, setLoading] = React.useState(true)
@@ -33,6 +34,7 @@ export function DocumentEditor({ documentId }: { documentId: string }) {
   const [conflict, setConflict] = React.useState<ConflictData | null>(null)
   const [lastSavedAt, setLastSavedAt] = React.useState<Date | null>(null)
   const [editorKey, setEditorKey] = React.useState(0)
+  const [editingTitle, setEditingTitle] = React.useState(false)
 
   const contentRef = React.useRef<Record<string, unknown>[]>([])
   const titleRef = React.useRef('')
@@ -203,17 +205,63 @@ export function DocumentEditor({ documentId }: { documentId: string }) {
     )
   }
 
+  const treeDocument = flattenDocumentTree(fileTree).find(
+    item => item.id === documentId,
+  )
+  const folderPath = findFolderPath(
+    fileTree?.folders ?? [],
+    treeDocument?.folder_id ?? doc.folder_id ?? null,
+  )
+
   return (
     <section className="mx-auto w-full max-w-4xl px-5 pb-36 pt-10 sm:px-12 sm:pt-16">
       <div className="mb-6 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-        <span className="font-medium text-foreground">Colsland</span>
-        <span aria-hidden="true">/</span>
         <span
-          className="max-w-[min(60vw,28rem)] truncate"
-          title={title || t('untitled')}
+          className="max-w-48 truncate"
+          title={project?.name}
         >
-          {title || t('untitled')}
+          {project?.name}
         </span>
+        {folderPath.map(folder => (
+          <React.Fragment key={folder.id}>
+            <span aria-hidden="true">/</span>
+            <span className="max-w-40 truncate" title={folder.name}>
+              {folder.name}
+            </span>
+          </React.Fragment>
+        ))}
+        <span aria-hidden="true">/</span>
+        {editingTitle && canEdit ? (
+          <Input
+            autoFocus
+            aria-label={t('documentTitle')}
+            placeholder={t('untitled')}
+            value={title}
+            maxLength={255}
+            onChange={event => {
+              const value = event.target.value
+              setTitle(value)
+              titleRef.current = value
+              scheduleSave()
+            }}
+            onBlur={() => setEditingTitle(false)}
+            onKeyDown={event => {
+              if (event.key === 'Enter') event.currentTarget.blur()
+              if (event.key === 'Escape') setEditingTitle(false)
+            }}
+            className="h-7 w-[min(60vw,22rem)] rounded-md border bg-background px-1.5 text-xs shadow-none"
+          />
+        ) : (
+          <button
+            type="button"
+            disabled={!canEdit}
+            onClick={() => setEditingTitle(true)}
+            title={canEdit ? t('editDocumentTitle') : title || t('untitled')}
+            className="max-w-[min(60vw,28rem)] truncate rounded px-1 py-0.5 text-left transition-colors enabled:hover:bg-accent enabled:hover:text-accent-foreground"
+          >
+            {title || t('untitled')}
+          </button>
+        )}
         {!canEdit && (
           <span className="rounded-full border px-2 py-0.5">{t('readOnly')}</span>
         )}
@@ -266,20 +314,6 @@ export function DocumentEditor({ documentId }: { documentId: string }) {
           </div>
         </div>
       )}
-
-      <Input
-        aria-label={t('documentTitle')}
-        placeholder={t('untitled')}
-        value={title}
-        readOnly={!canEdit}
-        onChange={event => {
-          const value = event.target.value
-          setTitle(value)
-          titleRef.current = value
-          scheduleSave()
-        }}
-        className="mb-8 h-auto w-full rounded-none border-0 bg-transparent px-2 py-0 text-4xl font-semibold tracking-tight shadow-none outline-none placeholder:text-muted-foreground/45 focus-visible:ring-0 sm:text-5xl"
-      />
 
       <RichEditor
         key={`${documentId}-${editorKey}`}

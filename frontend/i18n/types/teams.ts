@@ -1,4 +1,4 @@
-// GENERATED — 2026-11-08T06:09:28.144Z
+// GENERATED — 2026-11-08T08:10:25.435Z
 // Source: i18n/en/teams.json
 export type TeamsMessages = {
   teams: {

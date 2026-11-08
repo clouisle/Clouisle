@@ -7,7 +7,7 @@ import { FilePlus2 } from 'lucide-react'
 import { colslandApi } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { useWorkspace } from '@/app/colsland/_components/workspace-context'
-import { flattenDocumentTree } from '@/app/colsland/_components/project-tree'
+import { flattenDocumentTree } from '@/lib/colsland-tree'
 
 export default function ProjectIndexPage() {
   const t = useTranslations('platform.colslandWorkspace')

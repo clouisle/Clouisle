@@ -25,7 +25,6 @@ import {
 import {
   colslandApi,
   type FileTreeNode,
-  type FileTree,
   type ProjectAsset,
   type ProjectDocumentSummary,
 } from '@/lib/api'
@@ -51,15 +50,6 @@ function collectFolderIds(folders: FileTreeNode[]): string[] {
     folder.id,
     ...collectFolderIds(folder.children),
   ])
-}
-
-export function flattenDocumentTree(tree: FileTree | null): ProjectDocumentSummary[] {
-  if (!tree) return []
-  const collect = (node: FileTreeNode): ProjectDocumentSummary[] => [
-    ...node.documents,
-    ...node.children.flatMap(collect),
-  ]
-  return [...tree.root.documents, ...tree.folders.flatMap(collect)]
 }
 
 function assetIcon(contentType: string) {

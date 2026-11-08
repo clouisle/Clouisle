@@ -106,6 +106,7 @@
       "deleteAssetConfirm": "Delete “{name}”?",
       "deleteAsset": "Delete file",
       "documentTitle": "Document title",
+      "editDocumentTitle": "Edit document title",
       "readOnly": "Read only",
       "saving": "Saving…",
       "saved": "Saved",
