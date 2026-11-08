@@ -1,4 +1,4 @@
-// GENERATED — 2026-11-08T08:10:25.436Z
+// GENERATED — 2026-11-08T08:37:02.178Z
 // Source: i18n/en/users.json
 export type UsersMessages = {
   users: {

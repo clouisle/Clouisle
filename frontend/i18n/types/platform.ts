@@ -1,4 +1,4 @@
-// GENERATED — 2026-11-08T08:10:25.433Z
+// GENERATED — 2026-11-08T08:37:02.175Z
 // Source: i18n/en/platform.json
 export type PlatformMessages = {
   platform: {
@@ -60,7 +60,6 @@ export type PlatformMessages = {
       filesCountLabel: string
       membersLabel: string
       agentsLabel: string
-      filesTitle: string
       filesEmpty: string
       collapseFolder: string
       expandFolder: string

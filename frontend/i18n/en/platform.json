@@ -58,7 +58,6 @@
       "filesCountLabel": "Files",
       "membersLabel": "Members",
       "agentsLabel": "Agents",
-      "filesTitle": "Project files",
       "filesEmpty": "No documents or files yet",
       "collapseFolder": "Collapse folder",
       "expandFolder": "Expand folder",

@@ -33,6 +33,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { SidebarContent, SidebarHeader, SidebarTrigger } from '@/components/ui/sidebar'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { AssetPreviewDialog } from './asset-preview-dialog'
 import { UploadAssetsDialog } from './upload-assets-dialog'
 import { useWorkspace } from './workspace-context'
@@ -65,12 +66,12 @@ function assetIcon(contentType: string) {
 
 export function ProjectTree() {
   const t = useTranslations('platform.colslandWorkspace')
+  const commonT = useTranslations('common')
   const router = useRouter()
   const params = useParams()
   const activeDocumentId = typeof params?.documentId === 'string' ? params.documentId : null
   const {
     projectId,
-    project,
     fileTree,
     selectedFolderId,
     setSelectedFolderId,
@@ -412,46 +413,76 @@ export function ProjectTree() {
   return (
     <>
       <SidebarHeader className="h-12 shrink-0 justify-center gap-0 border-b px-2 py-0">
-        <div className="flex h-full items-center gap-1">
-          <span
-            className="min-w-0 flex-1 truncate px-1 text-sm font-medium"
-            title={project?.name}
-          >
-            {project?.name ?? t('filesTitle')}
-          </span>
-        {canEdit && (
-          <>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={t('newDocument')}
-              disabled={busy}
-              onClick={() => void createDocument()}
-            >
-              <FilePlus2 className="size-4" aria-hidden="true" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={t('newFolder')}
-              onClick={() => setCreatingFolder(value => !value)}
-            >
-              <FolderPlus className="size-4" aria-hidden="true" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={t('uploadAsset')}
-              onClick={() => setUploadOpen(true)}
-            >
-              <Upload className="size-4" aria-hidden="true" />
-            </Button>
-          </>
-        )}
-        <Button variant="ghost" size="icon" aria-label={t('trashTitle')} onClick={() => void openTrash()}>
-          <Trash2 className="size-4" aria-hidden="true" />
-        </Button>
-        <SidebarTrigger className="shrink-0" />
+        <div className="flex h-full items-center justify-center gap-1">
+          {canEdit && (
+            <>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={t('newDocument')}
+                      disabled={busy}
+                      onClick={() => void createDocument()}
+                    >
+                      <FilePlus2 className="size-4" aria-hidden="true" />
+                    </Button>
+                  }
+                />
+                <TooltipContent>{t('newDocument')}</TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={t('newFolder')}
+                      onClick={() => setCreatingFolder(value => !value)}
+                    >
+                      <FolderPlus className="size-4" aria-hidden="true" />
+                    </Button>
+                  }
+                />
+                <TooltipContent>{t('newFolder')}</TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={t('uploadAsset')}
+                      onClick={() => setUploadOpen(true)}
+                    >
+                      <Upload className="size-4" aria-hidden="true" />
+                    </Button>
+                  }
+                />
+                <TooltipContent>{t('uploadAsset')}</TooltipContent>
+              </Tooltip>
+            </>
+          )}
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={t('trashTitle')}
+                  onClick={() => void openTrash()}
+                >
+                  <Trash2 className="size-4" aria-hidden="true" />
+                </Button>
+              }
+            />
+            <TooltipContent>{t('trashTitle')}</TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger render={<SidebarTrigger className="shrink-0" />} />
+            <TooltipContent>{commonT('toggleSidebar')}</TooltipContent>
+          </Tooltip>
         </div>
       </SidebarHeader>
 

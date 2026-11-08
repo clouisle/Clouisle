@@ -1,4 +1,4 @@
-// GENERATED — 2026-11-08T08:10:25.430Z
+// GENERATED — 2026-11-08T08:37:02.174Z
 // Source: i18n/en/knowledgeBases.json
 export type KnowledgeBasesMessages = {
   knowledgeBases: {
