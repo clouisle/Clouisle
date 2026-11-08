@@ -310,7 +310,6 @@ export function ProjectTree() {
   const renderFolder = (folder: FileTreeNode, depth: number): React.ReactNode => {
     const open = expanded.has(folder.id)
     const selected = selectedFolderId === folder.id
-    const count = folder.asset_count + folder.document_count
     return (
       <li key={`folder-${folder.id}`}>
         <div
@@ -364,11 +363,6 @@ export function ProjectTree() {
               <Folder className="size-3.5 shrink-0" aria-hidden="true" />
             )}
             <span className="truncate text-xs">{folder.name}</span>
-            {count > 0 && (
-              <span className="ml-auto pr-1 text-[10px] text-muted-foreground">
-                {count}
-              </span>
-            )}
           </button>
           {canEdit && (
             <span className="flex opacity-0 transition group-hover/folder:opacity-100 focus-within:opacity-100">
