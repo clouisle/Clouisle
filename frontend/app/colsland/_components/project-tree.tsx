@@ -31,7 +31,7 @@ import {
 } from '@/lib/api'
 import { downloadAuthenticatedAsset } from '@/components/chat/authenticated-asset'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { SidebarContent, SidebarHeader, SidebarTrigger } from '@/components/ui/sidebar'
 import { AssetPreviewDialog } from './asset-preview-dialog'
@@ -92,6 +92,9 @@ export function ProjectTree() {
   const [preview, setPreview] = React.useState<ProjectAsset | null>(null)
   const [trashOpen, setTrashOpen] = React.useState(false)
   const [trashDocuments, setTrashDocuments] = React.useState<ProjectDocumentSummary[]>([])
+  const [renamingFolder, setRenamingFolder] = React.useState<FileTreeNode | null>(null)
+  const [renameValue, setRenameValue] = React.useState('')
+  const [renameBusy, setRenameBusy] = React.useState(false)
   const [busy, setBusy] = React.useState(false)
   const fileInput = React.useRef<HTMLInputElement>(null)
 
@@ -138,11 +141,23 @@ export function ProjectTree() {
     }
   }
 
-  const renameFolder = async (folder: FileTreeNode) => {
-    const name = window.prompt(t('renameFolderPrompt'), folder.name)
-    if (!name?.trim()) return
-    await colslandApi.updateFolder(projectId, folder.id, { name: name.trim() })
-    await refresh()
+  const openRenameFolder = (folder: FileTreeNode) => {
+    setRenamingFolder(folder)
+    setRenameValue(folder.name)
+  }
+
+  const submitRenameFolder = async () => {
+    if (!renamingFolder) return
+    const name = renameValue.trim()
+    if (!name) return
+    setRenameBusy(true)
+    try {
+      await colslandApi.updateFolder(projectId, renamingFolder.id, { name })
+      setRenamingFolder(null)
+      await refresh()
+    } finally {
+      setRenameBusy(false)
+    }
   }
 
   const deleteFolder = async (folder: FileTreeNode) => {
@@ -383,7 +398,7 @@ export function ProjectTree() {
                 variant="ghost"
                 size="icon"
                 aria-label={t('renameFolder')}
-                onClick={() => void renameFolder(folder)}
+                onClick={() => openRenameFolder(folder)}
               >
                 <Pencil className="size-3" aria-hidden="true" />
               </Button>
@@ -535,6 +550,41 @@ export function ProjectTree() {
               ))}
             </ul>
           )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(renamingFolder)}
+        onOpenChange={open => {
+          if (!open) setRenamingFolder(null)
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t('renameFolder')}</DialogTitle>
+          </DialogHeader>
+          <Input
+            value={renameValue}
+            onChange={event => setRenameValue(event.target.value)}
+            placeholder={t('renameFolderPrompt')}
+            aria-label={t('renameFolderPrompt')}
+            autoFocus
+            maxLength={100}
+            onKeyDown={event => {
+              if (event.key === 'Enter') void submitRenameFolder()
+            }}
+          />
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setRenamingFolder(null)}>
+              {t('cancel')}
+            </Button>
+            <Button
+              disabled={!renameValue.trim() || renameBusy}
+              onClick={() => void submitRenameFolder()}
+            >
+              {t('save')}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </>
