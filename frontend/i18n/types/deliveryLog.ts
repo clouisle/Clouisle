@@ -1,4 +1,4 @@
-// GENERATED — 2026-11-08T10:27:21.224Z
+// GENERATED — 2026-11-08T10:49:32.341Z
 // Source: i18n/en/deliveryLog.json
 export type DeliveryLogMessages = {
   deliveryLog: {

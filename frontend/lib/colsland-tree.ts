@@ -56,3 +56,16 @@ export function collectFolderOptions(
     ]
   })
 }
+
+export function findFolderNode(
+  folders: FileTreeNode[],
+  folderId: string | null,
+): FileTreeNode | null {
+  if (!folderId) return null
+  for (const folder of folders) {
+    if (folder.id === folderId) return folder
+    const found = findFolderNode(folder.children, folderId)
+    if (found) return found
+  }
+  return null
+}

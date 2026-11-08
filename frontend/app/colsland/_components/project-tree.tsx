@@ -81,6 +81,7 @@ export function ProjectTree() {
   const { isMobile, setOpenMobile } = useSidebar()
   const activeDocumentId = typeof params?.documentId === 'string' ? params.documentId : null
   const activeAssetId = typeof params?.assetId === 'string' ? params.assetId : null
+  const routeFolderId = typeof params?.folderId === 'string' ? params.folderId : null
   const {
     projectId,
     fileTree,
@@ -106,6 +107,10 @@ export function ProjectTree() {
   const [renameValue, setRenameValue] = React.useState('')
   const [renameBusy, setRenameBusy] = React.useState(false)
   const [uploadOpen, setUploadOpen] = React.useState(false)
+
+  React.useEffect(() => {
+    if (routeFolderId) setSelectedFolderId(routeFolderId)
+  }, [routeFolderId, setSelectedFolderId])
 
   React.useEffect(() => {
     if (!fileTree) return
@@ -419,7 +424,7 @@ export function ProjectTree() {
 
   const renderFolder = (folder: FileTreeNode, depth: number): React.ReactNode => {
     const open = expanded.has(folder.id)
-    const selected = selectedFolderId === folder.id
+    const selected = selectedFolderId === folder.id || routeFolderId === folder.id
     return (
       <li key={`folder-${folder.id}`}>
         <div
@@ -465,7 +470,11 @@ export function ProjectTree() {
           <button
             type="button"
             className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 py-1.5 text-left"
-            onClick={() => setSelectedFolderId(folder.id)}
+            onClick={() => {
+              setSelectedFolderId(folder.id)
+              if (isMobile) setOpenMobile(false)
+              router.push(`/colsland/projects/${projectId}/folders/${folder.id}`)
+            }}
           >
             {open ? (
               <FolderOpen className="size-3.5 shrink-0" aria-hidden="true" />
