@@ -412,7 +412,7 @@ export function ProjectTree() {
 
   return (
     <>
-      <SidebarHeader className="h-12 shrink-0 gap-0 border-b px-2 py-0">
+      <SidebarHeader className="h-12 shrink-0 gap-0 px-2 py-0">
         <div className="flex h-full items-center gap-1">
           {canEdit && (
             <>
