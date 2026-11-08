@@ -1,4 +1,4 @@
-// GENERATED — 2026-11-08T08:37:02.174Z
+// GENERATED — 2026-11-08T08:51:09.164Z
 // Source: i18n/en/models.json
 export type ModelsMessages = {
   models: {

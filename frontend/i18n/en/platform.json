@@ -61,6 +61,8 @@
       "filesEmpty": "No documents or files yet",
       "collapseFolder": "Collapse folder",
       "expandFolder": "Expand folder",
+      "collapseSidebar": "Collapse sidebar",
+      "expandSidebar": "Expand sidebar",
       "trashTitle": "Trash",
       "newDocument": "New document",
       "trashEmpty": "Trash is empty",

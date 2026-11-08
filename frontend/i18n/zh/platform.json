@@ -61,6 +61,8 @@
       "filesEmpty": "还没有文档或文件",
       "collapseFolder": "折叠文件夹",
       "expandFolder": "展开文件夹",
+      "collapseSidebar": "折叠侧边栏",
+      "expandSidebar": "展开侧边栏",
       "trashTitle": "回收站",
       "newDocument": "新建文档",
       "trashEmpty": "回收站为空",

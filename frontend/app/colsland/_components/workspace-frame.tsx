@@ -4,12 +4,14 @@ import * as React from 'react'
 import Link from 'next/link'
 import { useTranslations } from 'next-intl'
 import { useOptionalColslandTransition } from '@/components/layout/colsland-transition'
+import { PanelLeftOpen } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import {
   Sidebar,
   SidebarInset,
   SidebarProvider,
   SidebarRail,
-  SidebarTrigger,
   useSidebar,
 } from '@/components/ui/sidebar'
 import { ProjectTree } from './project-tree'
@@ -17,10 +19,26 @@ import { ProjectInfoPanel } from './project-info-panel'
 import { useWorkspace } from './workspace-context'
 
 function FloatingSidebarTrigger() {
-  const { isMobile, open } = useSidebar()
+  const t = useTranslations('platform.colslandWorkspace')
+  const { isMobile, open, toggleSidebar } = useSidebar()
   if (!isMobile && open) return null
   return (
-    <SidebarTrigger className="fixed left-3 top-3 z-30 border bg-background/90 shadow-sm backdrop-blur" />
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            variant="outline"
+            size="icon"
+            aria-label={t('expandSidebar')}
+            className="fixed left-3 top-3 z-30 bg-background/90 shadow-sm backdrop-blur"
+            onClick={() => toggleSidebar()}
+          >
+            <PanelLeftOpen className="size-4" aria-hidden="true" />
+          </Button>
+        }
+      />
+      <TooltipContent side="right">{t('expandSidebar')}</TooltipContent>
+    </Tooltip>
   )
 }
 

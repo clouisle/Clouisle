@@ -1,4 +1,4 @@
-// GENERATED — 2026-11-08T08:37:02.175Z
+// GENERATED — 2026-11-08T08:51:09.166Z
 // Source: i18n/en/platform.json
 export type PlatformMessages = {
   platform: {
@@ -63,6 +63,8 @@ export type PlatformMessages = {
       filesEmpty: string
       collapseFolder: string
       expandFolder: string
+      collapseSidebar: string
+      expandSidebar: string
       trashTitle: string
       newDocument: string
       trashEmpty: string

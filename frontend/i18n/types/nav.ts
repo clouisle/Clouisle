@@ -1,4 +1,4 @@
-// GENERATED — 2026-11-08T08:37:02.174Z
+// GENERATED — 2026-11-08T08:51:09.165Z
 // Source: i18n/en/nav.json
 export type NavMessages = {
   nav: {
