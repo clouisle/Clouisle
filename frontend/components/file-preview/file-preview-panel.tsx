@@ -55,6 +55,7 @@ export interface FilePreviewLabels {
   zoomIn: string
   zoomOut: string
   fitToView: string
+  zoomLevel?: string
   toggleThumbnails?: string
   thumbnails?: string
   fitToWidth?: string
@@ -89,6 +90,7 @@ const DEFAULT_LABELS: FilePreviewLabels = {
   zoomIn: 'Zoom in',
   zoomOut: 'Zoom out',
   fitToView: 'Fit to view',
+  zoomLevel: 'Zoom level',
   toggleThumbnails: 'Toggle thumbnails',
   thumbnails: 'Thumbnails',
   fitToWidth: 'Fit to width',
@@ -552,6 +554,7 @@ export function FilePreviewPanel({
             zoomIn: resolvedLabels.zoomIn,
             zoomOut: resolvedLabels.zoomOut,
             fitToView: resolvedLabels.fitToView,
+            zoomLevel: resolvedLabels.zoomLevel,
           }}
         >
           {body}

@@ -10,6 +10,8 @@ Object.assign(globalThis, {
   document: window.document,
   navigator: window.navigator,
   HTMLElement: window.HTMLElement,
+  Element: window.Element,
+  getComputedStyle: window.getComputedStyle.bind(window),
   Node: window.Node,
   Event: window.Event,
   MouseEvent: window.MouseEvent,
@@ -131,6 +133,7 @@ test('supports contain mode and pointer drag panning', () => {
   }) as DOMRect
 
   const button = (label: string) => container.querySelector(`button[aria-label="${label}"]`) as HTMLButtonElement
+
   act(() => button('Fit to view').click())
   expect(scaleOf(content)).toBeLessThanOrEqual(0.5)
 
