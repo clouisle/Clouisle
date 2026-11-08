@@ -27,6 +27,7 @@ import {
   type FileTreeNode,
   type ProjectAsset,
   type ProjectDocumentSummary,
+  type TrashData,
 } from '@/lib/api'
 import { downloadAuthenticatedAsset } from '@/components/chat/authenticated-asset'
 import { Button } from '@/components/ui/button'
@@ -91,7 +92,7 @@ export function ProjectTree() {
   const [folderDialogOpen, setFolderDialogOpen] = React.useState(false)
   const [documentDialogOpen, setDocumentDialogOpen] = React.useState(false)
   const [trashOpen, setTrashOpen] = React.useState(false)
-  const [trashDocuments, setTrashDocuments] = React.useState<ProjectDocumentSummary[]>([])
+  const [trashData, setTrashData] = React.useState<TrashData | null>(null)
   const [renamingFolder, setRenamingFolder] = React.useState<FileTreeNode | null>(null)
   const [renameValue, setRenameValue] = React.useState('')
   const [renameBusy, setRenameBusy] = React.useState(false)
@@ -190,16 +191,47 @@ export function ProjectTree() {
 
   const openTrash = async () => {
     setTrashOpen(true)
-    const data = await colslandApi.listDocuments(projectId, {
-      trash: true,
-      page_size: 100,
-    })
-    setTrashDocuments(data.items)
+    setTrashData(null)
+    const data = await colslandApi.getTrash(projectId)
+    setTrashData(data)
   }
 
   const restoreDocument = async (document: ProjectDocumentSummary) => {
     await colslandApi.restoreDocument(projectId, document.id)
-    setTrashDocuments(current => current.filter(item => item.id !== document.id))
+    setTrashData(current =>
+      current
+        ? {
+            ...current,
+            documents: current.documents.filter(item => item.id !== document.id),
+          }
+        : current,
+    )
+    await refresh()
+  }
+
+  const restoreFolder = async (folderId: string) => {
+    await colslandApi.restoreFolder(projectId, folderId)
+    setTrashData(current =>
+      current
+        ? {
+            ...current,
+            folders: current.folders.filter(item => item.id !== folderId),
+          }
+        : current,
+    )
+    await refresh()
+  }
+
+  const restoreAsset = async (assetId: string) => {
+    await colslandApi.restoreAsset(projectId, assetId)
+    setTrashData(current =>
+      current
+        ? {
+            ...current,
+            assets: current.assets.filter(item => item.id !== assetId),
+          }
+        : current,
+    )
     await refresh()
   }
 
@@ -482,30 +514,120 @@ export function ProjectTree() {
       </SidebarContent>
 
       <Dialog open={trashOpen} onOpenChange={setTrashOpen}>
-        <DialogContent>
+        <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>{t('trashTitle')}</DialogTitle>
           </DialogHeader>
-          {trashDocuments.length === 0 ? (
-            <p className="py-6 text-center text-xs text-muted-foreground">{t('trashEmpty')}</p>
+          {!trashData ? (
+            <p className="py-6 text-center text-xs text-muted-foreground">
+              {t('trashLoading')}
+            </p>
+          ) : trashData.folders.length +
+              trashData.documents.length +
+              trashData.assets.length ===
+            0 ? (
+            <p className="py-6 text-center text-xs text-muted-foreground">
+              {t('trashEmpty')}
+            </p>
           ) : (
-            <ul className="divide-y rounded-lg border">
-              {trashDocuments.map(document => (
-                <li key={document.id} className="flex items-center gap-2 p-2">
-                  <span className="min-w-0 flex-1 truncate text-xs">
-                    {document.title || t('untitled')}
-                  </span>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={t('restoreDocument')}
-                    onClick={() => void restoreDocument(document)}
-                  >
-                    <RotateCcw className="size-3.5" aria-hidden="true" />
-                  </Button>
-                </li>
-              ))}
-            </ul>
+            <div className="max-h-[60vh] space-y-4 overflow-y-auto">
+              {trashData.folders.length > 0 && (
+                <section>
+                  <h3 className="mb-1.5 text-xs font-medium">
+                    {t('trashFolders')}
+                  </h3>
+                  <ul className="divide-y rounded-lg border">
+                    {trashData.folders.map(folder => (
+                      <li key={folder.id} className="flex items-center gap-2 p-2">
+                        <Folder
+                          className="size-3.5 shrink-0 text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-xs">{folder.path}</p>
+                          <p className="text-[10px] text-muted-foreground">
+                            {t('trashFolderSummary', {
+                              folders: folder.folder_count,
+                              documents: folder.document_count,
+                              files: folder.asset_count,
+                            })}
+                          </p>
+                        </div>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={t('restoreFolder')}
+                          onClick={() => void restoreFolder(folder.id)}
+                        >
+                          <RotateCcw className="size-3.5" aria-hidden="true" />
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+
+              {trashData.documents.length > 0 && (
+                <section>
+                  <h3 className="mb-1.5 text-xs font-medium">
+                    {t('trashDocuments')}
+                  </h3>
+                  <ul className="divide-y rounded-lg border">
+                    {trashData.documents.map(document => (
+                      <li
+                        key={document.id}
+                        className="flex items-center gap-2 p-2"
+                      >
+                        <FileText
+                          className="size-3.5 shrink-0 text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                        <span className="min-w-0 flex-1 truncate text-xs">
+                          {document.title || t('untitled')}
+                        </span>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={t('restoreDocument')}
+                          onClick={() => void restoreDocument(document)}
+                        >
+                          <RotateCcw className="size-3.5" aria-hidden="true" />
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+
+              {trashData.assets.length > 0 && (
+                <section>
+                  <h3 className="mb-1.5 text-xs font-medium">
+                    {t('trashAssets')}
+                  </h3>
+                  <ul className="divide-y rounded-lg border">
+                    {trashData.assets.map(asset => (
+                      <li key={asset.id} className="flex items-center gap-2 p-2">
+                        <FileIcon
+                          className="size-3.5 shrink-0 text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                        <span className="min-w-0 flex-1 truncate text-xs">
+                          {asset.original_name}
+                        </span>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={t('restoreAsset')}
+                          onClick={() => void restoreAsset(asset.id)}
+                        >
+                          <RotateCcw className="size-3.5" aria-hidden="true" />
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+            </div>
           )}
         </DialogContent>
       </Dialog>

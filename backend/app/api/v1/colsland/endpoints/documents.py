@@ -63,7 +63,7 @@ async def _validate_folder(project_id: UUID, folder_id: UUID | None) -> None:
     if folder_id is None:
         return
     exists = await ProjectAssetFolder.filter(
-        id=folder_id, project_id=project_id
+        id=folder_id, project_id=project_id, deleted_at__isnull=True
     ).exists()
     if not exists:
         raise BusinessError(
@@ -88,6 +88,7 @@ async def list_documents(
     await check_project_access(project_id, current_user)
     query = ProjectDocument.filter(project_id=project_id)
     query = query.filter(deleted_at__isnull=not trash)
+    query = query.filter(folder__deleted_at__isnull=True)
     if folder_id is not None:
         query = query.filter(folder_id=folder_id)
     total = await query.count()
@@ -158,7 +159,10 @@ async def get_document(
     await check_project_access(project_id, current_user)
     document = (
         await ProjectDocument.filter(
-            id=document_id, project_id=project_id, deleted_at__isnull=True
+            id=document_id,
+            project_id=project_id,
+            deleted_at__isnull=True,
+            folder__deleted_at__isnull=True,
         )
         .prefetch_related("created_by", "updated_by")
         .first()
@@ -186,6 +190,7 @@ async def update_document(
         project_id=project_id,
         revision=document_in.revision,
         deleted_at__isnull=True,
+        folder__deleted_at__isnull=True,
     ).update(
         title=document_in.title.strip()[:255],
         content=document_in.content,
@@ -257,7 +262,10 @@ async def move_document(
     access = await check_project_access(project_id, current_user, write=True)
     await _validate_folder(project_id, document_in.folder_id)
     updated = await ProjectDocument.filter(
-        id=document_id, project_id=project_id, deleted_at__isnull=True
+        id=document_id,
+        project_id=project_id,
+        deleted_at__isnull=True,
+        folder__deleted_at__isnull=True,
     ).update(folder_id=document_in.folder_id)
     if updated == 0:
         raise BusinessError(
@@ -297,7 +305,10 @@ async def delete_document(
 ) -> Any:
     access = await check_project_access(project_id, current_user, write=True)
     document = await ProjectDocument.filter(
-        id=document_id, project_id=project_id, deleted_at__isnull=True
+        id=document_id,
+        project_id=project_id,
+        deleted_at__isnull=True,
+        folder__deleted_at__isnull=True,
     ).first()
     _document_or_404(document)
     await ProjectDocument.filter(id=document.id).update(
@@ -333,7 +344,10 @@ async def restore_document(
 ) -> Any:
     access = await check_project_access(project_id, current_user, write=True)
     document = await ProjectDocument.filter(
-        id=document_id, project_id=project_id, deleted_at__isnull=False
+        id=document_id,
+        project_id=project_id,
+        deleted_at__isnull=False,
+        folder__deleted_at__isnull=True,
     ).first()
     _document_or_404(document)
     await ProjectDocument.filter(id=document.id).update(

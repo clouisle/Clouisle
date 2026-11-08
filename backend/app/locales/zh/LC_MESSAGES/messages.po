@@ -2039,7 +2039,7 @@ msgid "project_agent_removed"
 msgstr "项目智能体已移除"
 
 msgid "project_asset_deleted"
-msgstr "资产已删除"
+msgstr "文件已移入回收站"
 
 msgid "project_asset_not_found"
 msgstr "资产未找到"
@@ -2075,7 +2075,7 @@ msgid "project_folder_created"
 msgstr "文件夹已创建"
 
 msgid "project_folder_deleted"
-msgstr "文件夹已删除"
+msgstr "文件夹已移入回收站"
 
 msgid "project_folder_depth_exceeded"
 msgstr "文件夹层级超出限制"
@@ -2118,6 +2118,12 @@ msgstr "项目未找到"
 
 msgid "project_updated"
 msgstr "项目更新成功"
+
+msgid "project_folder_restored"
+msgstr "文件夹已恢复"
+
+msgid "project_asset_restored"
+msgstr "文件已恢复"
 
 msgid "registration_disabled"
 msgstr "注册功能已关闭"

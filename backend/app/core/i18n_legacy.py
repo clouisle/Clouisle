@@ -2653,8 +2653,9 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "zh": "项目智能体未找到",
     },
     "project_agent_removed": {"en": "Project agent removed", "zh": "项目智能体已移除"},
-    "project_asset_deleted": {"en": "Asset deleted", "zh": "资产已删除"},
+    "project_asset_deleted": {"en": "Asset moved to trash", "zh": "文件已移入回收站"},
     "project_asset_not_found": {"en": "Asset not found", "zh": "资产未找到"},
+    "project_asset_restored": {"en": "Asset restored", "zh": "文件已恢复"},
     "project_created": {"en": "Project created successfully", "zh": "项目创建成功"},
     "project_deleted": {"en": "Project deleted successfully", "zh": "项目删除成功"},
     "project_document_conflict": {
@@ -2674,7 +2675,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     },
     "project_document_updated": {"en": "Document saved", "zh": "文档已保存"},
     "project_folder_created": {"en": "Folder created", "zh": "文件夹已创建"},
-    "project_folder_deleted": {"en": "Folder deleted", "zh": "文件夹已删除"},
+    "project_folder_deleted": {
+        "en": "Folder moved to trash",
+        "zh": "文件夹已移入回收站",
+    },
     "project_folder_depth_exceeded": {
         "en": "Folder depth limit exceeded",
         "zh": "文件夹层级超出限制",
@@ -2689,6 +2693,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     },
     "project_folder_not_empty": {"en": "Folder is not empty", "zh": "文件夹不为空"},
     "project_folder_not_found": {"en": "Folder not found", "zh": "文件夹未找到"},
+    "project_folder_restored": {"en": "Folder restored", "zh": "文件夹已恢复"},
     "project_folder_updated": {"en": "Folder updated", "zh": "文件夹已更新"},
     "project_last_owner_required": {
         "en": "A project must keep at least one owner",

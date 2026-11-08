@@ -172,9 +172,17 @@ class ProjectAssetFolder(models.Model):
     created_at = fields.DatetimeField(auto_now_add=True)
     updated_at = fields.DatetimeField(auto_now=True)
 
+    deleted_at = fields.DatetimeField(null=True)
+    deleted_by: fields.ForeignKeyRelation["User"] | None = fields.ForeignKeyField(
+        "models.User",
+        related_name="deleted_project_asset_folders",
+        on_delete=fields.SET_NULL,
+        null=True,
+    )
+    deleted_by_id: UUID | None  # type: ignore[assignment]
+
     class Meta:
         table = "project_asset_folders"
-        unique_together = (("project", "parent", "name"),)
         indexes = (("project", "parent"),)
 
     def __str__(self) -> str:
@@ -219,6 +227,14 @@ class ProjectAsset(models.Model):
     added_by_id: UUID | None  # type: ignore[assignment]
 
     created_at = fields.DatetimeField(auto_now_add=True)
+    deleted_at = fields.DatetimeField(null=True)
+    deleted_by: fields.ForeignKeyRelation["User"] | None = fields.ForeignKeyField(
+        "models.User",
+        related_name="deleted_project_assets",
+        on_delete=fields.SET_NULL,
+        null=True,
+    )
+    deleted_by_id: UUID | None  # type: ignore[assignment]
 
     class Meta:
         table = "project_assets"

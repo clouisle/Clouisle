@@ -2087,7 +2087,7 @@ msgid "project_agent_removed"
 msgstr "Project agent removed"
 
 msgid "project_asset_deleted"
-msgstr "Asset deleted"
+msgstr "Asset moved to trash"
 
 msgid "project_asset_not_found"
 msgstr "Asset not found"
@@ -2123,7 +2123,7 @@ msgid "project_folder_created"
 msgstr "Folder created"
 
 msgid "project_folder_deleted"
-msgstr "Folder deleted"
+msgstr "Folder moved to trash"
 
 msgid "project_folder_depth_exceeded"
 msgstr "Folder depth limit exceeded"
@@ -2166,6 +2166,12 @@ msgstr "Project not found"
 
 msgid "project_updated"
 msgstr "Project updated successfully"
+
+msgid "project_folder_restored"
+msgstr "Folder restored"
+
+msgid "project_asset_restored"
+msgstr "Asset restored"
 
 msgid "registration_disabled"
 msgstr "Registration is currently disabled"

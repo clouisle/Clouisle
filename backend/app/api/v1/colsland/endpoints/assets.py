@@ -16,12 +16,7 @@ from app.api.v1.colsland.presenters import (
     serialize_asset,
     serialize_document_summary,
 )
-from app.api.v1.colsland.services import (
-    collect_descendant_folder_ids,
-    delete_storage_keys,
-    load_asset_storage_keys,
-    mark_assets_deleted,
-)
+from app.api.v1.colsland.services import collect_descendant_folder_ids
 from app.api.v1.endpoints.upload import (
     ALLOWED_DOCUMENT_TYPES,
     ALLOWED_IMAGE_TYPES,
@@ -115,7 +110,9 @@ async def _ensure_folder_name_available(
     *,
     exclude_id: UUID | None = None,
 ) -> None:
-    query = ProjectAssetFolder.filter(project_id=project_id, name=name)
+    query = ProjectAssetFolder.filter(
+        project_id=project_id, name=name, deleted_at__isnull=True
+    )
     if parent_id is None:
         query = query.filter(parent_id__isnull=True)
     else:
@@ -223,6 +220,88 @@ async def get_file_tree(
     )
 
 
+@router.get("/{project_id}/trash", response_model=Response[dict])
+async def list_trash(
+    project_id: UUID,
+    current_user: User = Depends(deps.PermissionChecker("project:read")),
+) -> Any:
+    """List trashed folders, documents and assets that are not covered by a trashed parent."""
+    await check_project_access(project_id, current_user)
+    folders = await ProjectAssetFolder.filter(
+        project_id=project_id,
+        deleted_at__isnull=False,
+        parent__deleted_at__isnull=True,
+    ).order_by("-deleted_at")
+    assets = (
+        await ProjectAsset.filter(
+            project_id=project_id,
+            deleted_at__isnull=False,
+            folder__deleted_at__isnull=True,
+        )
+        .prefetch_related("asset", "added_by")
+        .order_by("-deleted_at")
+    )
+    documents = (
+        await ProjectDocument.filter(
+            project_id=project_id,
+            deleted_at__isnull=False,
+            folder__deleted_at__isnull=True,
+        )
+        .prefetch_related("created_by", "updated_by")
+        .order_by("-deleted_at")
+    )
+
+    all_folders = await ProjectAssetFolder.filter(project_id=project_id)
+    folder_map = {folder.id: folder for folder in all_folders}
+
+    def folder_path(folder: ProjectAssetFolder) -> str:
+        names = [folder.name]
+        parent_id = folder.parent_id
+        seen: set[UUID] = set()
+        while parent_id is not None and parent_id not in seen:
+            seen.add(parent_id)
+            parent = folder_map.get(parent_id)
+            if parent is None:
+                break
+            names.append(parent.name)
+            parent_id = parent.parent_id
+        return " / ".join(reversed(names))
+
+    folder_items = []
+    for folder in folders:
+        descendant_ids = await collect_descendant_folder_ids(project_id, folder.id)
+        folder_items.append(
+            {
+                "id": folder.id,
+                "name": folder.name,
+                "path": folder_path(folder),
+                "parent_id": folder.parent_id,
+                "folder_count": len(descendant_ids),
+                "asset_count": await ProjectAsset.filter(
+                    project_id=project_id,
+                    folder_id__in=descendant_ids,
+                    deleted_at__isnull=True,
+                ).count(),
+                "document_count": await ProjectDocument.filter(
+                    project_id=project_id,
+                    folder_id__in=descendant_ids,
+                    deleted_at__isnull=True,
+                ).count(),
+                "deleted_at": folder.deleted_at,
+            }
+        )
+
+    return success(
+        data={
+            "folders": folder_items,
+            "assets": [serialize_asset(link) for link in assets],
+            "documents": [
+                serialize_document_summary(document) for document in documents
+            ],
+        }
+    )
+
+
 @router.get("/{project_id}/folders", response_model=Response[list[ProjectFolderOut]])
 async def list_folders(
     project_id: UUID,
@@ -235,7 +314,7 @@ async def list_folders(
         query = query.filter(parent_id__isnull=True)
     else:
         query = query.filter(parent_id=parent_id)
-    folders = await query.order_by("name")
+    folders = await query.filter(deleted_at__isnull=True).order_by("name")
     if not folders:
         return success(data=[])
     count_rows = (
@@ -402,41 +481,26 @@ async def delete_folder(
 
     if not recursive:
         has_children = await ProjectAssetFolder.filter(
-            project_id=project_id, parent_id=folder.id
+            project_id=project_id, parent_id=folder.id, deleted_at__isnull=True
         ).exists()
         has_assets = await ProjectAsset.filter(
-            project_id=project_id, folder_id=folder.id
+            project_id=project_id, folder_id=folder.id, deleted_at__isnull=True
         ).exists()
-        if has_children or has_assets:
+        has_documents = await ProjectDocument.filter(
+            project_id=project_id, folder_id=folder.id, deleted_at__isnull=True
+        ).exists()
+        if has_children or has_assets or has_documents:
             raise BusinessError(
                 code=ResponseCode.PROJECT_FOLDER_NOT_EMPTY,
                 msg_key="project_folder_not_empty",
             )
 
-    folder_ids = await collect_descendant_folder_ids(project_id, folder.id)
-    asset_ids = list(
-        await ProjectAsset.filter(
-            project_id=project_id, folder_id__in=folder_ids
-        ).values_list("asset_id", flat=True)
+    await ProjectAssetFolder.filter(id=folder.id).update(
+        deleted_at=now_utc(), deleted_by_id=current_user.id
     )
-    storage_keys = await load_asset_storage_keys(asset_ids)
-    document_count = await ProjectDocument.filter(
-        project_id=project_id,
-        folder_id__in=folder_ids,
-        deleted_at__isnull=True,
-    ).count()
-
-    await ProjectAsset.filter(project_id=project_id, folder_id__in=folder_ids).delete()
-    await ProjectDocument.filter(
-        project_id=project_id, folder_id__in=folder_ids
-    ).update(folder_id=None)
-    await ProjectAssetFolder.filter(project_id=project_id, id__in=folder_ids).delete()
-    await mark_assets_deleted(asset_ids)
-    await delete_storage_keys(storage_keys)
-
     await AuditLogService.log(
         user=current_user,
-        action="delete_project_folder",
+        action="trash_project_folder",
         resource_type="project_folder",
         resource_id=folder.id,
         resource_name=folder.name,
@@ -445,19 +509,54 @@ async def delete_folder(
         request=request,
         metadata={
             "project_id": str(project.id),
-            "folder_count": len(folder_ids),
-            "asset_count": len(asset_ids),
-            "document_count": document_count,
             "recursive": recursive,
         },
     )
     return success(
-        data={
-            "folders_deleted": len(folder_ids),
-            "assets_deleted": len(asset_ids),
-            "documents_moved_to_root": document_count,
-        },
+        data={"folder_id": str(folder.id)},
         msg_key="project_folder_deleted",
+    )
+
+
+@router.post(
+    "/{project_id}/folders/{folder_id}/restore",
+    response_model=Response[ProjectFolderOut],
+)
+async def restore_folder(
+    *,
+    request: Request,
+    project_id: UUID,
+    folder_id: UUID,
+    current_user: User = Depends(deps.PermissionChecker("project:update")),
+) -> Any:
+    access = await check_project_access(project_id, current_user, write=True)
+    folder = await ProjectAssetFolder.filter(
+        id=folder_id, project_id=project_id, deleted_at__isnull=False
+    ).first()
+    folder = _folder_or_404(folder)
+    await ProjectAssetFolder.filter(id=folder.id).update(
+        deleted_at=None, deleted_by_id=None
+    )
+    folder = await _load_folder(project_id, folder.id)
+    await AuditLogService.log(
+        user=current_user,
+        action="restore_project_folder",
+        resource_type="project_folder",
+        resource_id=folder.id,
+        resource_name=folder.name,
+        operation="update",
+        status="success",
+        request=request,
+        metadata={"project_id": str(access.project.id)},
+    )
+    asset_count = await ProjectAsset.filter(
+        project_id=project_id,
+        folder_id=folder.id,
+        deleted_at__isnull=True,
+    ).count()
+    return success(
+        data=await _serialize_folder(folder, asset_count),
+        msg_key="project_folder_restored",
     )
 
 
@@ -471,7 +570,7 @@ async def list_assets(
     current_user: User = Depends(deps.PermissionChecker("project:read")),
 ) -> Any:
     await check_project_access(project_id, current_user)
-    query = ProjectAsset.filter(project_id=project_id)
+    query = ProjectAsset.filter(project_id=project_id, deleted_at__isnull=True)
     if folder_id is None:
         query = query.filter(folder_id__isnull=True)
     else:
@@ -646,7 +745,11 @@ async def delete_asset(
     access = await check_project_access(project_id, current_user, write=True)
     project = access.project
     link = (
-        await ProjectAsset.filter(project_id=project_id, id=asset_id)
+        await ProjectAsset.filter(
+            project_id=project_id,
+            id=asset_id,
+            deleted_at__isnull=True,
+        )
         .prefetch_related("asset")
         .first()
     )
@@ -663,21 +766,63 @@ async def delete_asset(
             status_code=403,
         )
 
-    asset = link.asset
-    storage_keys = await load_asset_storage_keys([asset.id])
-    await ProjectAsset.filter(id=link.id).delete()
-    await mark_assets_deleted([asset.id])
-    await delete_storage_keys(storage_keys)
-
+    await ProjectAsset.filter(id=link.id).update(
+        deleted_at=now_utc(), deleted_by_id=current_user.id
+    )
     await AuditLogService.log(
         user=current_user,
-        action="delete_project_asset",
+        action="trash_project_asset",
         resource_type="project_asset",
-        resource_id=asset.id,
-        resource_name=asset.display_filename,
+        resource_id=link.asset_id,
+        resource_name=link.asset.display_filename,
         operation="delete",
         status="success",
         request=request,
         metadata={"project_id": str(project.id)},
     )
-    return success(data={"asset_id": str(asset.id)}, msg_key="project_asset_deleted")
+    return success(
+        data={"asset_id": str(link.asset_id)}, msg_key="project_asset_deleted"
+    )
+
+
+@router.post(
+    "/{project_id}/assets/{asset_id}/restore",
+    response_model=Response[ProjectAssetOut],
+)
+async def restore_asset(
+    *,
+    request: Request,
+    project_id: UUID,
+    asset_id: UUID,
+    current_user: User = Depends(deps.PermissionChecker("project:update")),
+) -> Any:
+    access = await check_project_access(project_id, current_user, write=True)
+    link = await ProjectAsset.filter(
+        project_id=project_id,
+        id=asset_id,
+        deleted_at__isnull=False,
+    ).first()
+    if link is None:
+        raise BusinessError(
+            code=ResponseCode.PROJECT_ASSET_NOT_FOUND,
+            msg_key="project_asset_not_found",
+            status_code=404,
+        )
+    await ProjectAsset.filter(id=link.id).update(deleted_at=None, deleted_by_id=None)
+    link = (
+        await ProjectAsset.filter(id=link.id)
+        .prefetch_related("asset", "added_by")
+        .first()
+    )
+    await AuditLogService.log(
+        user=current_user,
+        action="restore_project_asset",
+        resource_type="project_asset",
+        resource_id=link.asset_id,
+        resource_name=link.asset.display_filename,
+        operation="update",
+        status="success",
+        request=request,
+        metadata={"project_id": str(access.project.id)},
+    )
+    return success(data=serialize_asset(link), msg_key="project_asset_restored")

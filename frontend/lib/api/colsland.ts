@@ -149,6 +149,23 @@ export interface ProjectUpdateInput {
   icon?: string | null
 }
 
+export interface TrashFolder {
+  id: string
+  name: string
+  path: string
+  parent_id?: string | null
+  folder_count: number
+  asset_count: number
+  document_count: number
+  deleted_at: string
+}
+
+export interface TrashData {
+  folders: TrashFolder[]
+  documents: ProjectDocumentSummary[]
+  assets: ProjectAsset[]
+}
+
 export interface ProjectDocumentSaveInput {
   title: string
   content: Record<string, unknown>[]
@@ -212,6 +229,10 @@ export const colslandApi = {
 
   getFileTree(projectId: string) {
     return api.get<FileTree>(`${base}/${projectId}/file-tree`)
+  },
+
+  getTrash(projectId: string) {
+    return api.get<TrashData>(`${base}/${projectId}/trash`)
   },
 
   listFolders(projectId: string, parentId?: string | null) {
@@ -291,5 +312,17 @@ export const colslandApi = {
 
   restoreDocument(projectId: string, documentId: string) {
     return api.post<ProjectDocument>(`${base}/${projectId}/documents/${documentId}/restore`)
+  },
+
+  restoreFolder(projectId: string, folderId: string) {
+    return api.post<ProjectFolder>(
+      `${base}/${projectId}/folders/${folderId}/restore`,
+    )
+  },
+
+  restoreAsset(projectId: string, assetId: string) {
+    return api.post<ProjectAsset>(
+      `${base}/${projectId}/assets/${assetId}/restore`,
+    )
   },
 }

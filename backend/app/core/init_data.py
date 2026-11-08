@@ -1405,6 +1405,51 @@ async def init_assets_tables() -> None:
     logger.info("Asset table initialization complete")
 
 
+async def init_colsland_trash_fields() -> None:
+    """Add soft-delete columns for project folders and assets."""
+    conn = Tortoise.get_connection("default")
+    for table in ("project_asset_folders", "project_assets"):
+        await execute_startup_migration_query(
+            conn,
+            f"""
+            ALTER TABLE {table}
+                ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ
+            """,
+        )
+        await execute_startup_migration_query(
+            conn,
+            f"""
+            ALTER TABLE {table}
+                ADD COLUMN IF NOT EXISTS deleted_by_id UUID
+                REFERENCES users(id) ON DELETE SET NULL
+            """,
+        )
+    # Trashed folder names must not block creating a new folder with the same
+    # name. Active-name uniqueness is enforced by the API instead.
+    await execute_startup_migration_query(
+        conn,
+        """
+        DO $$
+        DECLARE constraint_name text;
+        BEGIN
+            FOR constraint_name IN
+                SELECT conname
+                FROM pg_constraint
+                WHERE conrelid = 'project_asset_folders'::regclass
+                  AND contype = 'u'
+                  AND pg_get_constraintdef(oid) LIKE '%(project_id, parent_id, name)%'
+            LOOP
+                EXECUTE format(
+                    'ALTER TABLE project_asset_folders DROP CONSTRAINT %I',
+                    constraint_name
+                );
+            END LOOP;
+        END $$;
+        """,
+    )
+    logger.info("Colsland trash fields initialization complete")
+
+
 async def init_colsland_document_folder_field() -> None:
     """Add the document folder link to existing Colsland project databases."""
     conn = Tortoise.get_connection("default")

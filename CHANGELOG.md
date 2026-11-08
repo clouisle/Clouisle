@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Added durable Colsland projects under `/colsland`: project-scoped members, agent rosters, BlockNote documents with autosave and revision-conflict handling, and a hierarchical project file tree with protected downloads. All pages live under `/colsland/` and all APIs under `/api/v1/colsland/`, so the feature can be mounted or removed as one unit.
+- Colsland trash now covers folders and project assets in addition to documents; deleted folders hide their contents until restored, and protected files are retained for restore.\n- Added durable Colsland projects under `/colsland`: project-scoped members, agent rosters, BlockNote documents with autosave and revision-conflict handling, and a hierarchical project file tree with protected downloads. All pages live under `/colsland/` and all APIs under `/api/v1/colsland/`, so the feature can be mounted or removed as one unit.
 - Added a central Colsland block editing interface with text, headings, lists and to-dos; the interface explicitly warns that changes are not saved.
 - Updated Colsland blocks so Enter inserts a newline and Shift+Enter splits the block; focused blocks show a border, the block menu appears on hover/focus, and the add-block button uses a light gray surface.
 - Replaced the Colsland plain-text blocks with a BlockNote rich document editor supporting formatting, links, tables, media and block operations. Documents and selected media remain in page memory only; refresh or navigation discards them. BlockNote license and source notices are distributed with frontend public assets.

@@ -1,4 +1,4 @@
-// GENERATED — 2026-11-08T09:53:05.172Z
+// GENERATED — 2026-11-08T10:17:24.025Z
 // Source: i18n/en/auth.json
 export type AuthMessages = {
   auth: {

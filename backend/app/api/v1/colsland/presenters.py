@@ -59,6 +59,8 @@ async def project_counts(project_ids: list[UUID]) -> dict[UUID, dict[str, int]]:
         query = model.filter(project_id__in=project_ids)
         if only_active:
             query = query.filter(deleted_at__isnull=True)
+            if model in (ProjectAsset, ProjectDocument):
+                query = query.filter(folder__deleted_at__isnull=True)
         rows = (
             await query.annotate(count=Count("id"))
             .group_by("project_id")
@@ -70,7 +72,7 @@ async def project_counts(project_ids: list[UUID]) -> dict[UUID, dict[str, int]]:
     await fill(ProjectMember, "member_count")
     await fill(ProjectAgent, "agent_count")
     await fill(ProjectDocument, "document_count", only_active=True)
-    await fill(ProjectAsset, "asset_count")
+    await fill(ProjectAsset, "asset_count", only_active=True)
     return counts
 
 

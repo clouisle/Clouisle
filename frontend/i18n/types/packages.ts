@@ -1,4 +1,4 @@
-// GENERATED — 2026-11-08T09:53:05.183Z
+// GENERATED — 2026-11-08T10:17:24.039Z
 // Source: i18n/en/packages.json
 export type PackagesMessages = {
   packages: {

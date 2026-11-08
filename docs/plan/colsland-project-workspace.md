@@ -154,7 +154,7 @@ erDiagram
 |---|---|---|
 | `id` | UUID PK | |
 | `project_id` | FK `projects.id` CASCADE | |
-| `folder_id` | FK `project_asset_folders.id` SET NULL null | 空表示项目根；文件夹删除时文档回到根目录 |
+| `folder_id` | FK `project_asset_folders.id` SET NULL null | 空表示项目根；文件夹移入回收站时文档随文件夹隐藏 |
 | `title` | varchar(255) default `''` | 空标题前端显示“无标题” |
 | `content` | JSONB default `[]` | BlockNote `Block[]` 快照 |
 | `content_version` | int default 1 | 内容格式版本，供 BlockNote 升级时迁移 |
@@ -336,7 +336,7 @@ api_router.include_router(colsland_router, prefix="/colsland", tags=["colsland"]
 - `parent_id` 为空表示项目根下的第一层；项目根本身不是可删除节点。
 - 创建/重命名/移动时，同层名称精确去空白后不得重复；第一层由服务端事务内检查，深层由唯一约束兜底。
 - 移动前加载目标父链，禁止移入自身或后代；深度超过 8 返回错误。
-- 删除非空文件夹必须 `recursive=true`：先收集整棵子树的 `ProjectAsset`，逐个标记 `Asset.status = deleted`、删除 `AssetScopeRef` 与存储文件，再级联删除文件夹；返回删除的文件夹/资产数量。
+- 删除文件夹必须 `recursive=true`（若非空）：把文件夹标记 `deleted_at`，其子文件夹、文档、资产随父级隐藏；恢复文件夹后内容重新出现。
 - 所有操作都校验 `folder.project_id == project_id`，防止跨项目越权。
 
 上传实现：
@@ -499,7 +499,7 @@ stateDiagram-v2
 - 新建文档：模态框填写标题并选择目标文件夹（项目根或任意层级），默认当前选中文件夹。
 - 上传：点击工具栏上传按钮打开项目内上传模态框，支持一次选择多个文件、拖拽文件到上传区、逐个显示进度与结果；弹窗内可选择目标文件夹（项目根目录或任意子文件夹，默认当前选中文件夹），单文件 50 MB。弹窗展示的类型清单与文件选择器的 `accept`、后端允许的 MIME/扩展名来自同一份分组定义，避免描述与实际可上传类型不一致。
 - 列表：图标按 MIME 分流；图片缩略图、PDF/DOCX/PPTX/XLSX 点击打开预览 Dialog，其它类型直接下载。
-- 删除：二次确认，提示“文档中引用该文件的链接将失效”。
+- 删除：文件夹、文档、资产均移入项目回收站（软删除），可在回收站恢复；回收站当前不做自动清理。
 - 受保护 URL 统一走现有认证资产工具，不直接塞进 `<img>`/`<a>`。
 - 文件树一次拉取（`file-tree`），包含文件夹、文档与资产节点；展开/折叠和各节点操作均基于同一份快照。
 

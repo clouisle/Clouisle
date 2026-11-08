@@ -1,4 +1,4 @@
-// GENERATED — 2026-11-08T09:53:05.167Z
+// GENERATED — 2026-11-08T10:17:24.020Z
 // Source: i18n/en/apiKeys.json
 export type ApiKeysMessages = {
   apiKeys: {
