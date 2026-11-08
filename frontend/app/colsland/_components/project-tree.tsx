@@ -32,7 +32,7 @@ import { downloadAuthenticatedAsset } from '@/components/chat/authenticated-asse
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { SidebarContent, SidebarHeader, SidebarTrigger } from '@/components/ui/sidebar'
+import { SidebarContent, SidebarHeader } from '@/components/ui/sidebar'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { AssetPreviewDialog } from './asset-preview-dialog'
 import { UploadAssetsDialog } from './upload-assets-dialog'
@@ -66,7 +66,6 @@ function assetIcon(contentType: string) {
 
 export function ProjectTree() {
   const t = useTranslations('platform.colslandWorkspace')
-  const commonT = useTranslations('common')
   const router = useRouter()
   const params = useParams()
   const activeDocumentId = typeof params?.documentId === 'string' ? params.documentId : null
@@ -478,10 +477,6 @@ export function ProjectTree() {
               }
             />
             <TooltipContent>{t('trashTitle')}</TooltipContent>
-          </Tooltip>
-          <Tooltip>
-            <TooltipTrigger render={<SidebarTrigger className="shrink-0" />} />
-            <TooltipContent>{commonT('toggleSidebar')}</TooltipContent>
           </Tooltip>
         </div>
       </SidebarHeader>

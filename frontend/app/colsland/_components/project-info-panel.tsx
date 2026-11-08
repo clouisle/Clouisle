@@ -5,11 +5,14 @@ import Link from 'next/link'
 import { useTranslations } from 'next-intl'
 import { ArrowLeft, FolderKanban, Settings2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { SidebarTrigger } from '@/components/ui/sidebar'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { ProjectSettingsSheet } from './project-settings-sheet'
 import { useWorkspace } from './workspace-context'
 
 export function ProjectInfoPanel() {
   const t = useTranslations('platform.colslandWorkspace')
+  const commonT = useTranslations('common')
   const { project, canManage, loading } = useWorkspace()
   const [settingsOpen, setSettingsOpen] = React.useState(false)
 
@@ -51,17 +54,22 @@ export function ProjectInfoPanel() {
               {project.team.name}
             </p>
           </div>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="ml-auto shrink-0"
-            aria-label={t('projectSettings')}
-            title={t('projectSettings')}
-            disabled={!canManage}
-            onClick={() => setSettingsOpen(true)}
-          >
-            <Settings2 className="size-4" aria-hidden="true" />
-          </Button>
+          <div className="ml-auto flex shrink-0 items-center gap-0.5">
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={t('projectSettings')}
+              title={t('projectSettings')}
+              disabled={!canManage}
+              onClick={() => setSettingsOpen(true)}
+            >
+              <Settings2 className="size-4" aria-hidden="true" />
+            </Button>
+            <Tooltip>
+              <TooltipTrigger render={<SidebarTrigger className="shrink-0" />} />
+              <TooltipContent>{commonT('toggleSidebar')}</TooltipContent>
+            </Tooltip>
+          </div>
         </div>
 
         <dl className="grid grid-cols-4 gap-1 text-center text-[10px]">
