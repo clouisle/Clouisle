@@ -52,20 +52,6 @@ function collectFolderIds(folders: FileTreeNode[]): string[] {
   ])
 }
 
-function folderPath(
-  folders: FileTreeNode[],
-  folderId: string | null,
-  trail: FileTreeNode[] = [],
-): FileTreeNode[] {
-  if (!folderId) return trail
-  for (const folder of folders) {
-    if (folder.id === folderId) return [...trail, folder]
-    const found = folderPath(folder.children, folderId, [...trail, folder])
-    if (found.length) return found
-  }
-  return []
-}
-
 export function flattenDocumentTree(tree: FileTree | null): ProjectDocumentSummary[] {
   if (!tree) return []
   const collect = (node: FileTreeNode): ProjectDocumentSummary[] => [
@@ -118,7 +104,6 @@ export function ProjectTree() {
   }, [fileTree])
 
   const folders = fileTree?.folders ?? []
-  const path = folderPath(folders, selectedFolderId)
 
   const refresh = async () => {
     await refreshFileTree()
@@ -431,8 +416,8 @@ export function ProjectTree() {
 
   return (
     <>
-      <SidebarHeader className="gap-2 border-b p-2">
-        <div className="flex items-center gap-1">
+      <SidebarHeader className="h-12 shrink-0 justify-center gap-0 border-b px-2 py-0">
+        <div className="flex h-full items-center gap-1">
           <span className="min-w-0 flex-1 truncate px-1 text-sm font-medium">{t('filesTitle')}</span>
         {canEdit && (
           <>
@@ -468,49 +453,7 @@ export function ProjectTree() {
           <Trash2 className="size-4" aria-hidden="true" />
         </Button>
         <SidebarTrigger className="shrink-0" />
-      </div>
-
-      <input
-        ref={fileInput}
-        type="file"
-        multiple
-        className="hidden"
-        onChange={event => void upload(event.target.files)}
-      />
-
-      {creatingFolder && (
-        <div className="flex gap-1.5 border-b px-3 py-2">
-          <Input
-            value={folderName}
-            onChange={event => setFolderName(event.target.value)}
-            placeholder={t('folderName')}
-            aria-label={t('folderName')}
-            className="h-8 text-xs"
-            autoFocus
-            onKeyDown={event => {
-              if (event.key === 'Enter') void createFolder()
-              if (event.key === 'Escape') setCreatingFolder(false)
-            }}
-          />
-          <Button size="sm" disabled={!folderName.trim() || busy} onClick={() => void createFolder()}>
-            {t('create')}
-          </Button>
         </div>
-      )}
-
-      <div className="px-1 text-[11px] text-muted-foreground">
-        <button type="button" onClick={() => setSelectedFolderId(null)}>
-          {t('projectRoot')}
-        </button>
-        {path.map(folder => (
-          <React.Fragment key={folder.id}>
-            <span aria-hidden="true"> / </span>
-            <button type="button" onClick={() => setSelectedFolderId(folder.id)}>
-              {folder.name}
-            </button>
-          </React.Fragment>
-        ))}
-      </div>
       </SidebarHeader>
 
       <SidebarContent
@@ -521,6 +464,34 @@ export function ProjectTree() {
           void moveDragged(null)
         }}
       >
+        <input
+          ref={fileInput}
+          type="file"
+          multiple
+          className="hidden"
+          onChange={event => void upload(event.target.files)}
+        />
+
+        {creatingFolder && (
+          <div className="flex gap-1.5 px-1 pb-1">
+            <Input
+              value={folderName}
+              onChange={event => setFolderName(event.target.value)}
+              placeholder={t('folderName')}
+              aria-label={t('folderName')}
+              className="h-8 text-xs"
+              autoFocus
+              onKeyDown={event => {
+                if (event.key === 'Enter') void createFolder()
+                if (event.key === 'Escape') setCreatingFolder(false)
+              }}
+            />
+            <Button size="sm" disabled={!folderName.trim() || busy} onClick={() => void createFolder()}>
+              {t('create')}
+            </Button>
+          </div>
+        )}
+
         {!hasFiles ? (
           <p className="px-2 py-6 text-center text-[11px] text-muted-foreground">
             {t('filesEmpty')}

@@ -1,4 +1,4 @@
-// GENERATED — 2026-11-08T05:54:23.651Z
+// GENERATED — 2026-11-08T05:56:24.763Z
 // Source: i18n/en/platform.json
 export type PlatformMessages = {
   platform: {
@@ -77,7 +77,6 @@ export type PlatformMessages = {
       previewUnsupported: string
       close: string
       download: string
-      projectRoot: string
       newFolder: string
       uploadAsset: string
       folderName: string
