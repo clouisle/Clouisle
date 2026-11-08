@@ -4,7 +4,7 @@ import * as React from 'react'
 import { useTranslations } from 'next-intl'
 import { FileText, Loader2, Upload, X } from 'lucide-react'
 import { toast } from 'sonner'
-import { colslandApi } from '@/lib/api'
+import { colslandApi, type FileTreeNode } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -15,6 +15,13 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Progress } from '@/components/ui/progress'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 
 const MAX_FILE_SIZE_MB = 50
 const MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024
@@ -57,19 +64,37 @@ function validateFile(file: File): string | null {
   return null
 }
 
+interface FolderOption {
+  id: string
+  label: string
+}
+
+function collectFolderOptions(
+  folders: FileTreeNode[],
+  trail: string[] = [],
+): FolderOption[] {
+  return folders.flatMap(folder => {
+    const path = [...trail, folder.name]
+    return [
+      { id: folder.id, label: path.join(' / ') },
+      ...collectFolderOptions(folder.children, path),
+    ]
+  })
+}
+
 export function UploadAssetsDialog({
   open,
   onOpenChange,
   projectId,
-  folderId,
-  folderName,
+  initialFolderId,
+  folders,
   onUploaded,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   projectId: string
-  folderId: string | null
-  folderName: string
+  initialFolderId: string | null
+  folders: FileTreeNode[]
   onUploaded: () => Promise<void>
 }) {
   const t = useTranslations('platform.colslandWorkspace')
@@ -77,7 +102,22 @@ export function UploadAssetsDialog({
   const [dragOver, setDragOver] = React.useState(false)
   const [uploading, setUploading] = React.useState(false)
   const [progress, setProgress] = React.useState(0)
+  const [targetFolderId, setTargetFolderId] = React.useState<string | null>(
+    initialFolderId,
+  )
   const fileInput = React.useRef<HTMLInputElement>(null)
+  const folderOptions = React.useMemo(
+    () => collectFolderOptions(folders),
+    [folders],
+  )
+  const selectedFolderLabel = targetFolderId
+    ? folderOptions.find(folder => folder.id === targetFolderId)?.label ??
+      t('rootFolderName')
+    : t('rootFolderName')
+
+  React.useEffect(() => {
+    if (open) setTargetFolderId(initialFolderId)
+  }, [open, initialFolderId])
 
   React.useEffect(() => {
     if (open) return
@@ -118,7 +158,7 @@ export function UploadAssetsDialog({
     let uploaded = 0
     for (let index = 0; index < files.length; index += 1) {
       try {
-        await colslandApi.uploadAsset(projectId, files[index], folderId)
+        await colslandApi.uploadAsset(projectId, files[index], targetFolderId)
         uploaded += 1
       } catch {
         // The shared API client already surfaced the per-file error.
@@ -147,10 +187,31 @@ export function UploadAssetsDialog({
       <DialogContent className="sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>{t('uploadTitle')}</DialogTitle>
-          <DialogDescription>
-            {t('uploadDescription')} {t('folderTarget', { name: folderName })}
-          </DialogDescription>
+          <DialogDescription>{t('uploadDescription')}</DialogDescription>
         </DialogHeader>
+
+        <div className="space-y-1.5">
+          <span className="text-xs font-medium">{t('uploadTarget')}</span>
+          <Select
+            value={targetFolderId ?? '__root__'}
+            onValueChange={value =>
+              setTargetFolderId(value === '__root__' ? null : value)
+            }
+            disabled={uploading}
+          >
+            <SelectTrigger className="w-full" aria-label={t('uploadTarget')}>
+              <SelectValue>{selectedFolderLabel}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__root__">{t('rootFolderName')}</SelectItem>
+              {folderOptions.map(folder => (
+                <SelectItem key={folder.id} value={folder.id}>
+                  {folder.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
 
         <div
           className={`cursor-pointer rounded-xl border-2 border-dashed p-8 text-center transition-colors ${

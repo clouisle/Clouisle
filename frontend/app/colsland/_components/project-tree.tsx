@@ -53,16 +53,6 @@ function collectFolderIds(folders: FileTreeNode[]): string[] {
   ])
 }
 
-function findFolderName(folders: FileTreeNode[], folderId: string | null): string {
-  if (!folderId) return ''
-  for (const folder of folders) {
-    if (folder.id === folderId) return folder.name
-    const found = findFolderName(folder.children, folderId)
-    if (found) return found
-  }
-  return ''
-}
-
 export function flattenDocumentTree(tree: FileTree | null): ProjectDocumentSummary[] {
   if (!tree) return []
   const collect = (node: FileTreeNode): ProjectDocumentSummary[] => [
@@ -580,12 +570,8 @@ export function ProjectTree() {
         open={uploadOpen}
         onOpenChange={setUploadOpen}
         projectId={projectId}
-        folderId={selectedFolderId}
-        folderName={
-          selectedFolderId
-            ? findFolderName(folders, selectedFolderId) || t('rootFolderName')
-            : t('rootFolderName')
-        }
+        initialFolderId={selectedFolderId}
+        folders={folders}
         onUploaded={refresh}
       />
     </>

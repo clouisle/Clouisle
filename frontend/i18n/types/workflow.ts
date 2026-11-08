@@ -1,4 +1,4 @@
-// GENERATED — 2026-11-08T06:04:59.984Z
+// GENERATED — 2026-11-08T06:07:59.501Z
 // Source: i18n/en/workflow.json
 export type WorkflowMessages = {
   workflow: {

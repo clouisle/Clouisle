@@ -1,4 +1,4 @@
-// GENERATED — 2026-11-08T06:04:59.977Z
+// GENERATED — 2026-11-08T06:07:59.499Z
 // Source: i18n/en/platform.json
 export type PlatformMessages = {
   platform: {
@@ -83,7 +83,7 @@ export type PlatformMessages = {
       rootFolderName: string
       uploadTitle: string
       uploadDescription: string
-      folderTarget: string
+      uploadTarget: string
       uploadDropHint: string
       uploadSupported: string
       uploadMaxSize: string
