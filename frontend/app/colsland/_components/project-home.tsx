@@ -120,7 +120,10 @@ export function ProjectHome() {
                 }}
               >
                 <SelectTrigger className="w-44" aria-label={t('teamLabel')}>
-                  <SelectValue />
+                  <SelectValue>
+                    {teams.find(team => team.id === currentTeam?.id)?.name ??
+                      t('teamLabel')}
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   {teams.map(team => (

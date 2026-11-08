@@ -64,6 +64,7 @@ describe('Colsland project home', () => {
     spyOn(authApi, 'getCurrentUser').mockResolvedValue(currentUser)
     spyOn(teamsApi, 'getMyTeams').mockResolvedValue([
       { id: 'team-1', name: 'Platform', description: null, avatar_url: null, role: 'member', joined_at: new Date().toISOString() },
+      { id: 'team-2', name: 'Demo Team', description: null, avatar_url: null, role: 'member', joined_at: new Date().toISOString() },
     ])
     spyOn(colslandApi, 'listProjects').mockResolvedValue({
       items: [{
@@ -95,5 +96,7 @@ describe('Colsland project home', () => {
     expect(document.querySelector('main')).not.toBeNull()
     expect(document.body.textContent).toContain('Launch plan')
     expect(document.body.textContent).toContain('Q4 launch')
+    expect(document.body.textContent).toContain('Platform')
+    expect(document.body.textContent).not.toContain('team-1')
   })
 })

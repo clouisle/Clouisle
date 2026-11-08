@@ -64,6 +64,19 @@ export function ProjectSettingsSheet({
         member.email.toLowerCase().includes(memberSearch.trim().toLowerCase())),
   )
 
+  const selectedMember = teamMembers.find(
+    member => member.user_id === selectedUserId,
+  )
+  const selectedAgent = availableAgents.find(
+    agent => agent.id === selectedAgentId,
+  )
+  const roleLabel = (role: string) =>
+    role === 'owner'
+      ? t('roleOwner')
+      : role === 'editor'
+        ? t('roleEditor')
+        : t('roleViewer')
+
   const run = async (action: () => Promise<unknown>) => {
     setBusy(true)
     try {
@@ -107,7 +120,9 @@ export function ProjectSettingsSheet({
                 <div className="flex gap-2">
                   <Select value={selectedUserId} onValueChange={value => setSelectedUserId(value ?? '')}>
                     <SelectTrigger className="min-w-0 flex-1" aria-label={t('selectTeamMember')}>
-                      <SelectValue placeholder={t('selectTeamMember')} />
+                      <SelectValue>
+                        {selectedMember?.username ?? t('selectTeamMember')}
+                      </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
                       {memberCandidates.map(member => (
@@ -155,7 +170,7 @@ export function ProjectSettingsSheet({
                         }
                       >
                         <SelectTrigger className="w-28" aria-label={t('memberRole')}>
-                          <SelectValue />
+                          <SelectValue>{roleLabel(member.role)}</SelectValue>
                         </SelectTrigger>
                         <SelectContent>
                           <SelectItem value="owner">{t('roleOwner')}</SelectItem>
@@ -179,11 +194,7 @@ export function ProjectSettingsSheet({
                     </>
                   ) : (
                     <span className="text-xs text-muted-foreground">
-                      {member.role === 'owner'
-                        ? t('roleOwner')
-                        : member.role === 'editor'
-                          ? t('roleEditor')
-                          : t('roleViewer')}
+                      {roleLabel(member.role)}
                     </span>
                   )}
                 </li>
@@ -196,7 +207,9 @@ export function ProjectSettingsSheet({
               <div className="flex gap-2 rounded-xl border p-3">
                 <Select value={selectedAgentId} onValueChange={value => setSelectedAgentId(value ?? '')}>
                   <SelectTrigger className="min-w-0 flex-1" aria-label={t('selectAgent')}>
-                    <SelectValue placeholder={t('selectAgent')} />
+                    <SelectValue>
+                      {selectedAgent?.name ?? t('selectAgent')}
+                    </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     {availableAgents.map(agent => (
