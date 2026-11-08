@@ -6,7 +6,7 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
-from tortoise.expressions import Q
+from tortoise.expressions import Q, Subquery
 from tortoise.transactions import in_transaction
 
 from app.api import deps
@@ -120,7 +120,7 @@ async def _available_agents(
         team_id=project.team_id,
         status=AgentStatus.PUBLISHED,
         visibility__in=AVAILABLE_AGENT_VISIBILITIES,
-    ).exclude(id__in=linked_agent_ids)
+    ).exclude(id__in=Subquery(linked_agent_ids))
     if keyword:
         query = query.filter(
             Q(name__icontains=keyword) | Q(description__icontains=keyword)
