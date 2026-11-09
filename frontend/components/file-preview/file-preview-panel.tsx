@@ -66,6 +66,8 @@ export interface FilePreviewPanelProps {
   file: PreviewFile
   labels?: Partial<FilePreviewLabels>
   loadFile?: () => Promise<Blob>
+  /** Direct media URL (e.g. a signed video URL) that should be streamed, not blob-loaded. */
+  streamUrl?: string
   locale?: string
   onClose?: () => void
   isResizing?: boolean
@@ -256,6 +258,7 @@ export function FilePreviewPanel({
   file,
   labels,
   loadFile,
+  streamUrl,
   onClose,
   isResizing = false,
   maxPreviewBytes = DEFAULT_MAX_PREVIEW_BYTES,
@@ -305,6 +308,14 @@ export function FilePreviewPanel({
     setBlob(null)
     setPreviewUrl(null)
     setTextContent('')
+
+    if ((mode === 'video' || mode === 'audio') && streamUrl) {
+      setPreviewUrl(streamUrl)
+      setStatus('ready')
+      return () => {
+        cancelled = true
+      }
+    }
 
     if (mode === 'unsupported' && !loadFile) return
     if (mode !== 'unsupported' && !loadFile && file.size !== undefined && file.size > maxPreviewBytes) {
@@ -421,7 +432,7 @@ export function FilePreviewPanel({
       cancelled = true
       if (createdObjectUrl) URL.revokeObjectURL(createdObjectUrl)
     }
-  }, [file.filename, file.mimeType, file.size, file.url, loadFile, maxPreviewBytes, mode])
+  }, [file.filename, file.mimeType, file.size, file.url, loadFile, streamUrl, maxPreviewBytes, mode])
 
   const handleDownload = React.useCallback(() => {
     const loadedBlobUrl = !previewUrl && blob ? URL.createObjectURL(blob) : null

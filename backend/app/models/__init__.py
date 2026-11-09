@@ -165,6 +165,9 @@ from .colsland import (
     ProjectAsset,
     ProjectAssetFolder,
     ProjectDocument,
+    ProjectDocumentCollab,
+    ProjectDocumentMedia,
+    ProjectDocumentYUpdate,
     ProjectMember,
     ProjectMemberRole,
 )
@@ -314,4 +317,7 @@ __all__ = [
     "ProjectAssetFolder",
     "ProjectAsset",
     "ProjectDocument",
+    "ProjectDocumentCollab",
+    "ProjectDocumentMedia",
+    "ProjectDocumentYUpdate",
 ]

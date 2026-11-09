@@ -6,7 +6,10 @@ import {
   fetchAuthenticatedAssetBlob,
 } from '@/components/chat/authenticated-asset'
 import { FilePreviewPanel } from '@/components/file-preview/file-preview-panel'
-import type { ProjectAsset } from '@/lib/api'
+import { getFilePreviewMode } from '@/components/file-preview/file-preview-types'
+import { colslandApi, type ProjectAsset } from '@/lib/api'
+import { absoluteMediaUrl } from '@/lib/collab/media'
+import { useWorkspace } from './workspace-context'
 
 export function AssetPreviewPanel({
   asset,
@@ -16,9 +19,43 @@ export function AssetPreviewPanel({
   onClose?: () => void
 }) {
   const t = useTranslations('platform.colslandWorkspace')
+  const { projectId } = useWorkspace()
+  const mode = asset
+    ? getFilePreviewMode({
+        filename: asset.original_name,
+        mimeType: asset.content_type,
+      })
+    : null
+  const streamMode = mode === 'video' || mode === 'audio'
+  const [streamUrl, setStreamUrl] = React.useState<string | null>(null)
+  const [streamFailed, setStreamFailed] = React.useState(false)
+
+  React.useEffect(() => {
+    if (!asset || !streamMode) {
+      setStreamUrl(null)
+      return
+    }
+    let cancelled = false
+    setStreamUrl(null)
+    setStreamFailed(false)
+    void colslandApi
+      .getAssetMediaUrl(projectId, asset.asset_id || asset.id)
+      .then(({ url }) => {
+        if (!cancelled) setStreamUrl(absoluteMediaUrl(url))
+      })
+      .catch(() => {
+        if (!cancelled) setStreamFailed(true)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [asset, projectId, streamMode])
+
+  const canStream = streamMode && !streamFailed
+
   const loadFile = React.useCallback(async () => {
     if (!asset) throw new Error('asset_missing')
-    return fetchAuthenticatedAssetBlob(asset.url)
+    return fetchAuthenticatedAssetBlob(absoluteMediaUrl(asset.url))
   }, [asset])
   const file = asset
     ? {
@@ -31,11 +68,18 @@ export function AssetPreviewPanel({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {file && (
+      {file && canStream && !streamUrl && (
+        <div className="flex min-h-40 items-center justify-center text-sm text-muted-foreground">
+          {t('loadingPreview')}
+        </div>
+      )}
+      {file && (!canStream || streamUrl) && (
         <div className="min-h-0 flex-1">
           <FilePreviewPanel
             file={file}
-            loadFile={loadFile}
+            loadFile={canStream ? undefined : loadFile}
+            streamUrl={canStream ? streamUrl ?? undefined : undefined}
+            maxPreviewBytes={50 * 1024 * 1024}
             onClose={onClose}
             labels={{
               title: t('previewTitle'),

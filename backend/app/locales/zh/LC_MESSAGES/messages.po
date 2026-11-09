@@ -2050,8 +2050,8 @@ msgstr "项目创建成功"
 msgid "project_deleted"
 msgstr "项目删除成功"
 
-msgid "project_document_conflict"
-msgstr "文档已在其他窗口更新，请加载最新内容或覆盖保存"
+msgid "project_document_not_ready"
+msgstr "文档协作正在初始化，请稍后重试"
 
 msgid "project_document_created"
 msgstr "文档已创建"

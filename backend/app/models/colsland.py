@@ -302,3 +302,77 @@ class ProjectDocument(models.Model):
 
     def __str__(self) -> str:
         return self.title or str(self.id)
+
+
+class ProjectDocumentYUpdate(models.Model):
+    """Append-only Yjs update log for one Colsland document."""
+
+    id = fields.BigIntField(primary_key=True)
+
+    document: fields.ForeignKeyRelation[ProjectDocument] = fields.ForeignKeyField(
+        "models.ProjectDocument",
+        related_name="y_updates",
+        on_delete=fields.CASCADE,
+    )
+    document_id: UUID  # type: ignore[assignment]
+
+    update = fields.BinaryField()
+    created_at = fields.DatetimeField(auto_now_add=True)
+
+    class Meta:
+        table = "project_document_y_updates"
+        indexes = (("document", "id"),)
+
+
+class ProjectDocumentCollab(models.Model):
+    """Collaboration bookkeeping for one Colsland document."""
+
+    document: fields.OneToOneRelation[ProjectDocument] = fields.OneToOneField(
+        "models.ProjectDocument",
+        related_name="collab",
+        on_delete=fields.CASCADE,
+        pk=True,
+    )
+    document_id: UUID  # type: ignore[assignment]
+
+    bootstrapped_at = fields.DatetimeField(null=True)
+    claim_expires_at = fields.DatetimeField(null=True)
+
+    last_edited_by: fields.ForeignKeyRelation["User"] | None = fields.ForeignKeyField(
+        "models.User",
+        related_name="collab_edited_project_documents",
+        on_delete=fields.SET_NULL,
+        null=True,
+    )
+    last_edited_by_id: UUID | None  # type: ignore[assignment]
+
+    class Meta:
+        table = "project_document_collab"
+
+
+class ProjectDocumentMedia(models.Model):
+    """Assets referenced by a Colsland document snapshot."""
+
+    id = fields.UUIDField(primary_key=True)
+
+    document: fields.ForeignKeyRelation[ProjectDocument] = fields.ForeignKeyField(
+        "models.ProjectDocument",
+        related_name="media_links",
+        on_delete=fields.CASCADE,
+    )
+    document_id: UUID  # type: ignore[assignment]
+
+    project_id = fields.UUIDField()
+    asset: fields.ForeignKeyRelation["Asset"] = fields.ForeignKeyField(
+        "models.Asset",
+        related_name="project_document_links",
+        on_delete=fields.CASCADE,
+    )
+    asset_id: UUID  # type: ignore[assignment]
+
+    created_at = fields.DatetimeField(auto_now_add=True)
+
+    class Meta:
+        table = "project_document_media"
+        unique_together = (("document", "asset"),)
+        indexes = (("asset",), ("project_id",))

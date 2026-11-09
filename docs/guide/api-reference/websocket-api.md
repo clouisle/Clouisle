@@ -1,8 +1,9 @@
 # Real-Time Streaming API
 
-Clouisle does **not** provide a WebSocket endpoint. There is no `wss://.../ws` connection, no message protocol, and no channel subscription system.
+Real-time functionality has two transports:
 
-Real-time functionality is implemented with **Server-Sent Events (SSE)** over plain HTTP, which is simpler, works through proxies/load balancers, and auto-reconnects:
+- **Colsland document collaboration** uses a WebSocket channel at `/api/v1/colsland/collab/{document_id}`, authorized by a short-lived ticket from `POST /api/v1/colsland/projects/{project_id}/documents/{document_id}/collab-ticket`. See [Colsland Documents API](endpoints/colsland.md).
+- **Agent chat and workflow execution** use **Server-Sent Events (SSE)** over plain HTTP, which is simpler, works through proxies/load balancers, and auto-reconnects:
 
 | Use Case | Endpoint | Method |
 |----------|----------|--------|

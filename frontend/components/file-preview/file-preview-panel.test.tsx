@@ -291,6 +291,24 @@ test('keeps a loaded HTML artifact mounted during preview resizing', async () =>
   }
 })
 
+test('streams video previews from a direct URL without loading a blob', async () => {
+  const loadFile = mock(async () => new Blob(['fake video'], { type: 'video/mp4' }))
+  const container = render(
+    <FilePreviewPanel
+      file={{ filename: 'clip.mp4', mimeType: 'video/mp4' }}
+      streamUrl="/api/v1/upload/files/projects/2026/11/clip.mp4?sig=x"
+      loadFile={loadFile}
+    />
+  )
+  await flush()
+
+  const video = container.querySelector('video')
+  expect(video?.getAttribute('src')).toBe(
+    '/api/v1/upload/files/projects/2026/11/clip.mp4?sig=x',
+  )
+  expect(loadFile).not.toHaveBeenCalled()
+})
+
 test('renders audio preview for audio files', async () => {
   const loadFile = mock(async () => new Blob(['fake audio'], { type: 'audio/mp3' }))
   const container = render(

@@ -39,6 +39,17 @@ export function flattenAssets(tree: FileTree | null): ProjectAsset[] {
   return [...tree.root.assets, ...tree.folders.flatMap(collect)]
 }
 
+export function findProjectAsset(
+  tree: FileTree | null,
+  id: string,
+): ProjectAsset | null {
+  return (
+    flattenAssets(tree).find(
+      asset => asset.id === id || asset.asset_id === id,
+    ) ?? null
+  )
+}
+
 export interface FolderOption {
   id: string
   label: string

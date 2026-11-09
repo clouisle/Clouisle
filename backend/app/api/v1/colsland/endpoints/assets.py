@@ -24,8 +24,10 @@ from app.api.v1.colsland.services import (
     delete_assets_by_ids,
 )
 from app.api.v1.endpoints.upload import (
+    ALLOWED_AUDIO_TYPES,
     ALLOWED_DOCUMENT_TYPES,
     ALLOWED_IMAGE_TYPES,
+    ALLOWED_VIDEO_TYPES,
     _validate_allowed_content_type,
     _validate_upload_size,
     save_generated_upload,
@@ -35,10 +37,18 @@ from app.models.asset import (
     AssetScopeRef,
     AssetScopeType,
     AssetSource,
+    AssetStatus,
 )
-from app.models.colsland import ProjectAsset, ProjectAssetFolder, ProjectDocument
+from app.models.colsland import (
+    Project,
+    ProjectAsset,
+    ProjectAssetFolder,
+    ProjectDocument,
+    ProjectDocumentMedia,
+)
 from app.models.user import User
 from app.schemas.colsland import (
+    ProjectAssetImportUrl,
     ProjectAssetMove,
     ProjectAssetOut,
     ProjectFolderCreate,
@@ -54,11 +64,19 @@ from app.schemas.response import (
     success,
 )
 from app.services.asset import asset_service
+from app.services.asset_url_import import fetch_external_url
 from app.services.audit_log import AuditLogService
+from app.services.media_signing import sign_media_url
 
 router = APIRouter()
 
 MAX_PROJECT_ASSET_SIZE = 50 * 1024 * 1024
+PROJECT_MEDIA_TYPES = (
+    ALLOWED_IMAGE_TYPES
+    | ALLOWED_DOCUMENT_TYPES
+    | ALLOWED_AUDIO_TYPES
+    | ALLOWED_VIDEO_TYPES
+)
 MAX_FOLDER_DEPTH = 8
 DEFAULT_PAGE_SIZE = 30
 MAX_PAGE_SIZE = 100
@@ -620,6 +638,54 @@ async def _next_asset_ref(project_id: UUID) -> str:
     raise BusinessError(code=ResponseCode.INTERNAL_ERROR, msg_key="internal_error")
 
 
+async def _create_project_asset(
+    *,
+    project: Project,
+    folder_id: UUID | None,
+    user: User,
+    content: bytes,
+    content_type: str,
+    filename: str,
+    provenance: dict[str, Any] | None = None,
+) -> ProjectAsset:
+    _validate_upload_size(content, max_size=MAX_PROJECT_ASSET_SIZE)
+    upload_info = await save_generated_upload(
+        content=content,
+        category="projects",
+        content_type=content_type,
+        filename=filename,
+    )
+    asset = await asset_service.register_bytes(
+        storage_key=upload_info["storage_key"],
+        original_filename=filename or upload_info["filename"],
+        content_type=content_type,
+        content=content,
+        source=AssetSource.UPLOAD,
+        team_id=project.team_id,
+        created_by_id=user.id,
+        provenance={
+            "project_id": str(project.id),
+            "folder_id": str(folder_id) if folder_id else None,
+            **(provenance or {}),
+        },
+    )
+    await AssetScopeRef.create(
+        scope_type=AssetScopeType.PROJECT,
+        scope_id=project.id,
+        asset_id=asset.id,
+        ref=await _next_asset_ref(project.id),
+    )
+    link = await ProjectAsset.create(
+        project_id=project.id,
+        folder_id=folder_id,
+        asset_id=asset.id,
+        added_by_id=user.id,
+    )
+    return await (
+        ProjectAsset.filter(id=link.id).prefetch_related("asset", "added_by").first()
+    )
+
+
 @router.post("/{project_id}/assets", response_model=Response[ProjectAssetOut])
 async def upload_asset(
     *,
@@ -635,48 +701,20 @@ async def upload_asset(
         await _load_folder(project_id, folder_id)
 
     content = await file.read()
-    _validate_upload_size(content, max_size=MAX_PROJECT_ASSET_SIZE)
     content_type = _validate_allowed_content_type(
         content_type=file.content_type,
         filename=file.filename,
-        allowed_types=ALLOWED_IMAGE_TYPES | ALLOWED_DOCUMENT_TYPES,
+        allowed_types=PROJECT_MEDIA_TYPES,
     )
-    upload_info = await save_generated_upload(
-        content=content,
-        category="projects",
-        content_type=content_type,
-        filename=file.filename,
-    )
-    asset = await asset_service.register_bytes(
-        storage_key=upload_info["storage_key"],
-        original_filename=file.filename or upload_info["filename"],
-        content_type=content_type,
-        content=content,
-        source=AssetSource.UPLOAD,
-        team_id=project.team_id,
-        created_by_id=current_user.id,
-        provenance={
-            "project_id": str(project.id),
-            "folder_id": str(folder_id) if folder_id else None,
-        },
-    )
-    await AssetScopeRef.create(
-        scope_type=AssetScopeType.PROJECT,
-        scope_id=project.id,
-        asset_id=asset.id,
-        ref=await _next_asset_ref(project.id),
-    )
-    link = await ProjectAsset.create(
-        project_id=project.id,
+    link = await _create_project_asset(
+        project=project,
         folder_id=folder_id,
-        asset_id=asset.id,
-        added_by_id=current_user.id,
+        user=current_user,
+        content=content,
+        content_type=content_type,
+        filename=file.filename or "upload",
     )
-    link = (
-        await ProjectAsset.filter(id=link.id)
-        .prefetch_related("asset", "added_by")
-        .first()
-    )
+    asset = link.asset
     await AuditLogService.log(
         user=current_user,
         action="upload_project_asset",
@@ -691,6 +729,110 @@ async def upload_asset(
             "folder_id": str(folder_id) if folder_id else None,
             "content_type": content_type,
             "size": asset.size,
+        },
+    )
+    return success(data=serialize_asset(link), msg_key="file_uploaded")
+
+
+@router.get("/{project_id}/assets/{asset_id}/media-url", response_model=Response[dict])
+async def project_asset_media_url(
+    project_id: UUID,
+    asset_id: UUID,
+    current_user: User = Depends(deps.PermissionChecker("project:read")),
+) -> Any:
+    """Mint a short-lived signed URL for a project asset."""
+    await check_project_access(project_id, current_user)
+    # Accept either the asset id or the project-asset link id; older blocks
+    # stored the link id in `props.assetId`.
+    link = (
+        await ProjectAsset.filter(project_id=project_id, deleted_at__isnull=True)
+        .filter(Q(id=asset_id) | Q(asset_id=asset_id))
+        .prefetch_related("asset")
+        .first()
+    )
+    if link is None or link.asset.status != AssetStatus.AVAILABLE:
+        raise BusinessError(
+            code=ResponseCode.PROJECT_ASSET_NOT_FOUND,
+            msg_key="project_asset_not_found",
+            status_code=404,
+        )
+    url, expires_at = sign_media_url(link.asset.storage_key)
+    return success(data={"url": url, "expires_at": expires_at})
+
+
+@router.get("/{project_id}/assets/{asset_id}/usage", response_model=Response[dict])
+async def project_asset_usage(
+    project_id: UUID,
+    asset_id: UUID,
+    current_user: User = Depends(deps.PermissionChecker("project:read")),
+) -> Any:
+    """List documents whose snapshot references this asset."""
+    await check_project_access(project_id, current_user)
+    link = (
+        await ProjectAsset.filter(project_id=project_id)
+        .filter(Q(id=asset_id) | Q(asset_id=asset_id))
+        .first()
+    )
+    resolved_asset_ids = {link.asset_id} if link is not None else {asset_id}
+    document_ids = await ProjectDocumentMedia.filter(
+        project_id=project_id, asset_id__in=resolved_asset_ids
+    ).values_list("document_id", flat=True)
+    rows = await ProjectDocument.filter(
+        id__in=document_ids,
+        project_id=project_id,
+        deleted_at__isnull=True,
+    ).values_list("id", "title")
+    return success(
+        data={
+            "document_count": len(rows),
+            "documents": [{"id": str(row[0]), "title": row[1]} for row in rows],
+        }
+    )
+
+
+@router.post(
+    "/{project_id}/assets/import-url", response_model=Response[ProjectAssetOut]
+)
+async def import_project_asset_from_url(
+    *,
+    request: Request,
+    project_id: UUID,
+    payload: ProjectAssetImportUrl,
+    current_user: User = Depends(deps.PermissionChecker("project:update")),
+) -> Any:
+    """Download an external media URL into a protected project asset."""
+    access = await check_project_access(project_id, current_user, write=True)
+    project = access.project
+    document = await fetch_external_url(payload.url, max_bytes=MAX_PROJECT_ASSET_SIZE)
+    content_type = _validate_allowed_content_type(
+        content_type=document.content_type,
+        filename=document.filename,
+        allowed_types=PROJECT_MEDIA_TYPES,
+    )
+    link = await _create_project_asset(
+        project=project,
+        folder_id=None,
+        user=current_user,
+        content=document.content,
+        content_type=content_type,
+        filename=document.filename,
+        provenance={"imported_from": document.final_url},
+    )
+    asset = link.asset
+    await AuditLogService.log(
+        user=current_user,
+        action="import_project_asset",
+        resource_type="project_asset",
+        resource_id=asset.id,
+        resource_name=asset.display_filename,
+        operation="create",
+        status="success",
+        request=request,
+        metadata={
+            "project_id": str(project.id),
+            "content_type": content_type,
+            "size": asset.size,
+            "imported_from": document.final_url,
         },
     )
     return success(data=serialize_asset(link), msg_key="file_uploaded")

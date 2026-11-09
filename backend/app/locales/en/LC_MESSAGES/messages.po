@@ -2098,8 +2098,8 @@ msgstr "Project created successfully"
 msgid "project_deleted"
 msgstr "Project deleted successfully"
 
-msgid "project_document_conflict"
-msgstr "Document was updated elsewhere. Reload the latest content or overwrite it."
+msgid "project_document_not_ready"
+msgstr "Document collaboration is starting. Retry in a moment."
 
 msgid "project_document_created"
 msgstr "Document created"

@@ -513,6 +513,12 @@ async def lifespan(app: FastAPI):
     cleanup_task = asyncio.create_task(cleanup_expired_clouisle_import_sessions_loop())
     instance_task = asyncio.create_task(ApiInstanceReporter().run())
 
+    # Collaboration rooms live in this worker; Redis fans updates out to the
+    # other API workers hosting the same document.
+    from app.collab.runtime import collab_runtime
+
+    await collab_runtime.start()
+
     try:
         yield
     finally:
@@ -530,6 +536,7 @@ async def lifespan(app: FastAPI):
     from app.services.retrieval import cleanup_background_tasks
 
     await cleanup_background_tasks()
+    await collab_runtime.stop()
 
     # Cleanup
     await Tortoise.close_connections()

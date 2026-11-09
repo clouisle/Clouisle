@@ -54,3 +54,185 @@
   grid-column: 1 / -1;
   position: absolute;
 }
+
+.colsland-media-unavailable {
+  display: flex;
+  min-height: 64px;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.colsland-media-row {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 4px 0;
+}
+
+.colsland-media-row-item {
+  position: relative;
+  display: flex;
+  flex: 0 0 160px;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.colsland-media-row-media {
+  width: 100%;
+  height: 100px;
+  object-fit: cover;
+  border-radius: 4px;
+}
+
+.colsland-media-row-item-file {
+  flex: 0 0 280px;
+  width: 280px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.colsland-media-row-file-card {
+  display: flex;
+  width: 100%;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--muted);
+  text-align: left;
+  transition: background-color 120ms ease;
+}
+
+.colsland-media-row-file-card:hover {
+  background: var(--accent);
+}
+
+.colsland-media-row-file-info {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.colsland-media-row-file-name {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.colsland-media-row-file-size {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+
+.colsland-media-row-file-icon {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+}
+
+.colsland-media-row-name {
+  overflow: hidden;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.colsland-media-row-remove {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: var(--background);
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.colsland-media-row-item:hover .colsland-media-row-remove,
+.colsland-media-row-remove:focus-visible {
+  opacity: 1;
+}
+
+/* Keep the shared file icon centered in BlockNote's 24px icon slot. */
+.colsland-rich-editor [data-file-block] .bn-file-name-with-icon {
+  align-items: center;
+}
+
+.colsland-rich-editor [data-file-block] .bn-file-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.colsland-rich-editor [data-file-block] .bn-file-icon > svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* Clickable media opens the file detail page; show a pointer cursor. */
+.colsland-rich-editor [data-content-type="file"] .bn-file-name-with-icon,
+.colsland-rich-editor [data-content-type="image"] .bn-visual-media,
+img.colsland-media-row-media,
+.colsland-media-row-file-card,
+.colsland-media-row-remove {
+  cursor: pointer;
+}
+
+/* Inline links render as compact tags instead of underlined text. */
+.colsland-rich-editor .bn-inline-content a {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  padding: 0 8px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  color: var(--primary);
+  line-height: 1.6;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.colsland-rich-editor .bn-inline-content a::before {
+  content: '';
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+  margin-right: 4px;
+  background-color: currentColor;
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 3h6v6'/%3E%3Cpath d='M10 14 21 3'/%3E%3Cpath d='M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 3h6v6'/%3E%3Cpath d='M10 14 21 3'/%3E%3Cpath d='M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6'/%3E%3C/svg%3E");
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-position: center;
+  mask-position: center;
+}
+
+.colsland-rich-editor .bn-inline-content a:hover {
+  background: color-mix(in srgb, var(--primary) 20%, transparent);
+}

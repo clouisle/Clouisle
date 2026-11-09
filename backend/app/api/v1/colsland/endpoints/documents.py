@@ -1,15 +1,20 @@
-"""Colsland project document endpoints with optimistic concurrency."""
+"""Colsland project document endpoints and collaboration tickets."""
 
 from __future__ import annotations
 
 import json
+from datetime import timedelta
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
+import jwt
 from fastapi import APIRouter, Depends, Query, Request
+from tortoise.expressions import Q, Subquery
+from tortoise.transactions import in_transaction
 
 from app.api import deps
 from app.api.v1.colsland.access import (
+    PROJECT_EDITOR_ROLES,
     check_project_access,
     require_trash_manager,
 )
@@ -17,10 +22,21 @@ from app.api.v1.colsland.presenters import (
     serialize_document,
     serialize_document_summary,
 )
+from app.collab.store import has_updates
+from app.core.config import settings
 from app.core.timezone import now_utc
-from app.models.colsland import ProjectAssetFolder, ProjectDocument
+from app.models.asset import Asset
+from app.models.colsland import (
+    ProjectAsset,
+    ProjectAssetFolder,
+    ProjectDocument,
+    ProjectDocumentCollab,
+    ProjectDocumentMedia,
+    ProjectDocumentYUpdate,
+)
 from app.models.user import User
 from app.schemas.colsland import (
+    ProjectDocumentCollabTicket,
     ProjectDocumentCreate,
     ProjectDocumentMove,
     ProjectDocumentOut,
@@ -36,10 +52,27 @@ from app.schemas.response import (
     success,
 )
 from app.services.audit_log import AuditLogService
+from app.services.media_signing import storage_key_from_media_url
 
 router = APIRouter()
 
 MAX_DOCUMENT_CONTENT_BYTES = 8 * 1024 * 1024
+
+
+def _not_in_trashed_folder(project_id: UUID) -> Q:
+    """Match documents that are not inside a trashed folder.
+
+    Written as a subquery rather than ``folder__deleted_at__isnull=True``
+    because Tortoise turns relation filters in ``QuerySet.update()`` into
+    ``UPDATE ... FROM <same table> JOIN ...``, which PostgreSQL rejects with
+    "invalid reference to FROM-clause entry".
+    """
+    active_folder_ids = Subquery(
+        ProjectAssetFolder.filter(
+            project_id=project_id, deleted_at__isnull=True
+        ).values("id")
+    )
+    return Q(folder_id__isnull=True) | Q(folder_id__in=active_folder_ids)
 
 
 def _document_or_404(document: ProjectDocument | None) -> ProjectDocument:
@@ -74,6 +107,91 @@ async def _validate_folder(project_id: UUID, folder_id: UUID | None) -> None:
             msg_key="project_folder_not_found",
             status_code=404,
         )
+
+
+def _collect_media_refs(
+    content: list[dict[str, Any]] | None,
+) -> tuple[set[UUID], set[str]]:
+    asset_ids: set[UUID] = set()
+    storage_keys: set[str] = set()
+
+    def add_ref(raw_id: Any, url: Any) -> None:
+        if isinstance(raw_id, str) and raw_id:
+            try:
+                asset_ids.add(UUID(raw_id))
+            except ValueError:
+                pass
+        if isinstance(url, str):
+            key = storage_key_from_media_url(url)
+            if key:
+                storage_keys.add(key)
+
+    def walk(blocks: Any) -> None:
+        for block in blocks or []:
+            if not isinstance(block, dict):
+                continue
+            props = block.get("props")
+            if isinstance(props, dict):
+                add_ref(props.get("assetId"), props.get("url"))
+                raw_items = props.get("items")
+                if isinstance(raw_items, str):
+                    try:
+                        items = json.loads(raw_items)
+                    except (TypeError, ValueError):
+                        items = None
+                    if isinstance(items, list):
+                        for item in items:
+                            if isinstance(item, dict):
+                                add_ref(item.get("assetId"), item.get("url"))
+            children = block.get("children")
+            if isinstance(children, list):
+                walk(children)
+
+    walk(content)
+    return asset_ids, storage_keys
+
+
+async def _sync_document_media(
+    document: ProjectDocument, content: list[dict[str, Any]]
+) -> None:
+    """Replace the asset-reference rows for a document snapshot."""
+    asset_ids, storage_keys = _collect_media_refs(content)
+    if storage_keys:
+        asset_ids |= set(
+            await Asset.filter(storage_key__in=storage_keys).values_list(
+                "id", flat=True
+            )
+        )
+    if asset_ids:
+        visible = set(
+            await ProjectAsset.filter(
+                project_id=document.project_id,
+                asset_id__in=asset_ids,
+                deleted_at__isnull=True,
+            ).values_list("asset_id", flat=True)
+        )
+        asset_ids &= visible
+    existing = set(
+        await ProjectDocumentMedia.filter(document_id=document.id).values_list(
+            "asset_id", flat=True
+        )
+    )
+    if existing == asset_ids:
+        return
+    async with in_transaction():
+        await ProjectDocumentMedia.filter(document_id=document.id).delete()
+        if asset_ids:
+            await ProjectDocumentMedia.bulk_create(
+                [
+                    ProjectDocumentMedia(
+                        id=uuid4(),
+                        document_id=document.id,
+                        project_id=document.project_id,
+                        asset_id=asset_id,
+                    )
+                    for asset_id in asset_ids
+                ]
+            )
 
 
 @router.get(
@@ -188,44 +306,29 @@ async def update_document(
     current_user: User = Depends(deps.PermissionChecker("project:update")),
 ) -> Any:
     access = await check_project_access(project_id, current_user, write=True)
-    _validate_content_size(document_in.content)
+    if document_in.content is not None:
+        _validate_content_size(document_in.content)
+
+    fields: dict[str, Any] = {
+        "updated_by_id": current_user.id,
+        "updated_at": now_utc(),
+    }
+    if document_in.content is not None:
+        fields["content"] = document_in.content
+    if document_in.title is not None:
+        fields["title"] = document_in.title.strip()[:255]
 
     updated = await ProjectDocument.filter(
+        _not_in_trashed_folder(project_id),
         id=document_id,
         project_id=project_id,
-        revision=document_in.revision,
         deleted_at__isnull=True,
-        folder__deleted_at__isnull=True,
-    ).update(
-        title=document_in.title.strip()[:255],
-        content=document_in.content,
-        revision=document_in.revision + 1,
-        updated_by_id=current_user.id,
-        updated_at=now_utc(),
-    )
+    ).update(**fields)
     if updated == 0:
-        current = (
-            await ProjectDocument.filter(id=document_id, project_id=project_id)
-            .prefetch_related("updated_by")
-            .first()
-        )
-        if current is None:
-            raise BusinessError(
-                code=ResponseCode.PROJECT_DOCUMENT_NOT_FOUND,
-                msg_key="project_document_not_found",
-                status_code=404,
-            )
         raise BusinessError(
-            code=ResponseCode.PROJECT_DOCUMENT_CONFLICT,
-            msg_key="project_document_conflict",
-            status_code=409,
-            data={
-                "current_revision": current.revision,
-                "updated_at": current.updated_at.isoformat(),
-                "updated_by": current.updated_by.username
-                if current.updated_by
-                else None,
-            },
+            code=ResponseCode.PROJECT_DOCUMENT_NOT_FOUND,
+            msg_key="project_document_not_found",
+            status_code=404,
         )
 
     document = (
@@ -233,6 +336,8 @@ async def update_document(
         .prefetch_related("created_by", "updated_by")
         .first()
     )
+    if document_in.content is not None:
+        await _sync_document_media(document, document_in.content)
     await AuditLogService.log(
         user=current_user,
         action="update_project_document",
@@ -252,6 +357,132 @@ async def update_document(
     )
 
 
+async def _claim_bootstrap(document_id: UUID) -> bool:
+    """Reserve the one client allowed to seed a document's initial Yjs state.
+
+    Legacy documents only have a JSON snapshot, and BlockNote JSON can only be
+    converted to Yjs in the browser. The first editor claims a short lease so
+    two clients cannot seed the same document concurrently.
+    """
+    if await ProjectDocumentYUpdate.filter(document_id=document_id).exists():
+        return False
+
+    await ProjectDocumentCollab.get_or_create(document_id=document_id)
+    now = now_utc()
+    claimed = (
+        await ProjectDocumentCollab.filter(
+            document_id=document_id,
+            bootstrapped_at__isnull=True,
+        )
+        .filter(Q(claim_expires_at__isnull=True) | Q(claim_expires_at__lte=now))
+        .update(
+            claim_expires_at=now
+            + timedelta(seconds=settings.COLLAB_BOOTSTRAP_CLAIM_SECONDS)
+        )
+    )
+    if claimed:
+        return True
+    raise BusinessError(
+        code=ResponseCode.PROJECT_DOCUMENT_NOT_READY,
+        msg_key="project_document_not_ready",
+        status_code=409,
+        data={"retry_after_ms": 500},
+    )
+
+
+@router.post(
+    "/{project_id}/documents/{document_id}/collab-ticket",
+    response_model=Response[ProjectDocumentCollabTicket],
+)
+async def create_collab_ticket(
+    project_id: UUID,
+    document_id: UUID,
+    current_user: User = Depends(deps.PermissionChecker("project:read")),
+) -> Any:
+    """Issue a short-lived ticket for the collaboration WebSocket."""
+    access = await check_project_access(project_id, current_user)
+    visible = await ProjectDocument.filter(
+        id=document_id,
+        project_id=project_id,
+        deleted_at__isnull=True,
+        folder__deleted_at__isnull=True,
+    ).exists()
+    if not visible:
+        raise BusinessError(
+            code=ResponseCode.PROJECT_DOCUMENT_NOT_FOUND,
+            msg_key="project_document_not_found",
+            status_code=404,
+        )
+
+    can_edit = access.effective_role in PROJECT_EDITOR_ROLES
+    if can_edit:
+        bootstrap_required = await _claim_bootstrap(document_id)
+    else:
+        # Viewers can never seed: the read-only channel drops their updates.
+        # Make them wait until an editor has materialized the Yjs state.
+        if not await has_updates(document_id):
+            raise BusinessError(
+                code=ResponseCode.PROJECT_DOCUMENT_NOT_READY,
+                msg_key="project_document_not_ready",
+                status_code=409,
+                data={"retry_after_ms": 500},
+            )
+        bootstrap_required = False
+    expires_in = settings.COLLAB_TICKET_TTL_SECONDS
+    issued_at = now_utc()
+    ticket = jwt.encode(
+        {
+            "typ": "collab",
+            "aud": "colsland-collab",
+            "sub": str(current_user.id),
+            "doc": str(document_id),
+            "proj": str(project_id),
+            "edit": can_edit,
+            "iat": issued_at,
+            "exp": issued_at + timedelta(seconds=expires_in),
+        },
+        settings.SECRET_KEY,
+        algorithm=settings.ALGORITHM,
+    )
+    return success(
+        data=ProjectDocumentCollabTicket(
+            ticket=ticket,
+            room=str(document_id),
+            can_edit=can_edit,
+            bootstrap_required=bootstrap_required,
+            expires_in=expires_in,
+        )
+    )
+
+
+@router.delete(
+    "/{project_id}/documents/{document_id}/collab-ticket",
+    response_model=Response[dict],
+)
+async def release_collab_ticket(
+    project_id: UUID,
+    document_id: UUID,
+    current_user: User = Depends(deps.PermissionChecker("project:update")),
+) -> Any:
+    """Release an unused bootstrap claim so another editor can seed the doc."""
+    await check_project_access(project_id, current_user, write=True)
+    visible = await ProjectDocument.filter(
+        id=document_id,
+        project_id=project_id,
+        deleted_at__isnull=True,
+    ).exists()
+    if not visible:
+        raise BusinessError(
+            code=ResponseCode.PROJECT_DOCUMENT_NOT_FOUND,
+            msg_key="project_document_not_found",
+            status_code=404,
+        )
+    await ProjectDocumentCollab.filter(
+        document_id=document_id, bootstrapped_at__isnull=True
+    ).update(claim_expires_at=None)
+    return success(data={"document_id": str(document_id)})
+
+
 @router.patch(
     "/{project_id}/documents/{document_id}/move",
     response_model=Response[ProjectDocumentOut],
@@ -267,10 +498,10 @@ async def move_document(
     access = await check_project_access(project_id, current_user, write=True)
     await _validate_folder(project_id, document_in.folder_id)
     updated = await ProjectDocument.filter(
+        _not_in_trashed_folder(project_id),
         id=document_id,
         project_id=project_id,
         deleted_at__isnull=True,
-        folder__deleted_at__isnull=True,
     ).update(folder_id=document_in.folder_id)
     if updated == 0:
         raise BusinessError(

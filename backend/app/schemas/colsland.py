@@ -60,6 +60,10 @@ class ProjectAssetMove(BaseModel):
     folder_id: Optional[UUID]
 
 
+class ProjectAssetImportUrl(BaseModel):
+    url: str = Field(min_length=1, max_length=4000)
+
+
 class ProjectDocumentCreate(BaseModel):
     title: Optional[str] = Field(default=None, max_length=255)
     folder_id: Optional[UUID] = None
@@ -70,9 +74,25 @@ class ProjectDocumentMove(BaseModel):
 
 
 class ProjectDocumentUpdate(BaseModel):
-    title: str = Field(default="", max_length=255)
-    content: list[dict[str, Any]] = Field(default_factory=list)
-    revision: int = Field(ge=0)
+    """Derived snapshot write.
+
+    ``content`` and ``title`` refresh the materialized snapshot used by list,
+    export and API consumers. ``revision`` is accepted for backward
+    compatibility only and ignored: the authoritative document body lives in
+    the Yjs update log.
+    """
+
+    title: Optional[str] = Field(default=None, max_length=255)
+    content: Optional[list[dict[str, Any]]] = None
+    revision: Optional[int] = Field(default=None, ge=0)
+
+
+class ProjectDocumentCollabTicket(BaseModel):
+    ticket: str
+    room: str
+    can_edit: bool
+    bootstrap_required: bool
+    expires_in: int
 
 
 class UserBrief(BaseModel):

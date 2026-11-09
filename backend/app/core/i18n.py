@@ -430,7 +430,7 @@ def get_code_message(code: int, lang: Optional[str] = None) -> str:
         ResponseCode.PROJECT_AGENT_NOT_FOUND: "project_agent_not_found",
         ResponseCode.PROJECT_AGENT_NOT_AVAILABLE: "project_agent_not_available",
         ResponseCode.PROJECT_MEMBER_NOT_IN_TEAM: "project_member_not_in_team",
-        ResponseCode.PROJECT_DOCUMENT_CONFLICT: "project_document_conflict",
+        ResponseCode.PROJECT_DOCUMENT_NOT_READY: "project_document_not_ready",
         ResponseCode.PROJECT_LAST_OWNER: "project_last_owner_required",
         ResponseCode.PROJECT_DOCUMENT_TOO_LARGE: "project_document_too_large",
         ResponseCode.PROJECT_FOLDER_NOT_FOUND: "project_folder_not_found",

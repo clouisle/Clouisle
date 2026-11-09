@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 import pytest
@@ -14,6 +14,7 @@ class Query:
     def __init__(self, *, updated=0, first_value=None):
         self.updated = updated
         self.first_value = first_value
+        self.update_kwargs: dict | None = None
 
     def prefetch_related(self, *_args):
         return self
@@ -21,7 +22,8 @@ class Query:
     async def first(self):
         return self.first_value
 
-    async def update(self, **_kwargs):
+    async def update(self, **kwargs):
+        self.update_kwargs = kwargs
         return self.updated
 
 
@@ -42,47 +44,50 @@ def document(revision=3):
     return SimpleNamespace(
         id=uuid4(),
         project_id=uuid4(),
+        folder_id=None,
         title="Draft",
         content=[],
         content_version=1,
         revision=revision,
         created_at=datetime.now(UTC),
         updated_at=datetime.now(UTC),
-        updated_by=SimpleNamespace(username="other"),
+        updated_by=SimpleNamespace(
+            id=uuid4(), username="other", email="other@example.com", avatar_url=None
+        ),
     )
 
 
 @pytest.mark.anyio
-async def test_stale_revision_returns_conflict_payload():
+async def test_snapshot_write_ignores_revision_and_returns_stored_document():
     current_user = user()
     target_project = project()
-    current_document = document(revision=5)
+    stored = document(revision=7)
     access = SimpleNamespace(project=target_project, effective_role="editor")
+    update_query = Query(updated=1)
 
     with (
         patch.object(documents, "check_project_access", AsyncMock(return_value=access)),
+        patch.object(documents.ProjectAssetFolder, "filter", MagicMock()),
         patch.object(
             documents.ProjectDocument,
             "filter",
-            side_effect=[
-                Query(updated=0),
-                Query(first_value=current_document),
-            ],
+            side_effect=[update_query, Query(first_value=stored)],
         ),
-        pytest.raises(BusinessError) as error,
+        patch.object(documents.AuditLogService, "log", AsyncMock()),
+        patch.object(documents, "_sync_document_media", AsyncMock()),
     ):
-        await documents.update_document(
+        result = await documents.update_document(
             request=None,
             project_id=target_project.id,
-            document_id=current_document.id,
-            document_in=ProjectDocumentUpdate(title="Draft", content=[], revision=3),
+            document_id=stored.id,
+            document_in=ProjectDocumentUpdate(content=[], revision=3),
             current_user=current_user,
         )
 
-    assert error.value.code == ResponseCode.PROJECT_DOCUMENT_CONFLICT
-    assert error.value.status_code == 409
-    assert error.value.data["current_revision"] == 5
-    assert error.value.data["updated_by"] == "other"
+    assert update_query.update_kwargs is not None
+    assert "revision" not in update_query.update_kwargs
+    assert update_query.update_kwargs["content"] == []
+    assert result["data"]["revision"] == 7
 
 
 @pytest.mark.anyio

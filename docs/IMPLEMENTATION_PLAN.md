@@ -1,6 +1,34 @@
 # Implementation Plan
 
 ## Active
+- **colsland-media-blocks** — Completed. `image/audio/video/file` blocks plus a horizontal `mediaRow` for multi-file drops/pastes: uploads go through project assets; documents store stable protected URLs plus an optional `assetId`; renderers use short-lived signed URLs (authenticated blob fallback for legacy blocks); external URLs are blocked unless imported; snapshot writes record asset usage for trash warnings; the project sidebar and file blocks reuse the shared knowledge-base file icons, and editor uploads refresh the sidebar. See `docs/plan/colsland-media-blocks.md`.
+  - [x] 1. Backend audio/video content types for project assets
+  - [x] 2. Frontend uploadFile, authenticated media renderer, URL policy and blob cache
+  - [x] 3. Enable media blocks in the collaboration schema and bootstrap detection
+  - [x] 4. Tests, documentation and regression verification
+  - [x] 5. Optional v2: signed media URLs, assetId prop, usage warnings
+
+- **colsland-collaboration-hardening** — Completed. Follow-up hardening from the collaboration review: payload/state caps, connection-time permission revalidation, Redis gap resync, per-document room locks, awareness fan-out timeouts, write-path/pool isolation, media-block bootstrap handling, ticket transport, and bus observability/tests. See `docs/plan/colsland-collaboration-hardening.md`.
+  - [x] 1. P0: update/state size caps and room shutdown on overrun
+  - [x] 2. P0: periodic authorization revalidation for open sockets
+  - [x] 3. P0: Redis outage gap resync for local rooms
+  - [x] 4. P1: per-document room creation locks
+  - [x] 5. P1: concurrent awareness fan-out with send timeouts
+  - [x] 6. P1: measure and isolate the collaboration write path / DB pool
+  - [x] 7. P1: explicit handling for documents with unsupported media blocks
+  - [x] 8. P1: move the collaboration ticket to a WebSocket subprotocol
+  - [x] 9. P2: automated Redis bus tests and reconnect coverage
+  - [x] 10. P2: documentation, metrics and optional trash eviction
+  - [x] 11. P2: presence identity hardening — accepted risk documented (client-provided display names)
+
+- **colsland-realtime-collaboration** — Completed. Yjs CRDT collaboration replaces snapshot autosave + `revision` optimistic locking: the API itself serves y-websocket rooms at `/api/v1/colsland/collab/{document_id}` on every worker, with ticket auth, presence, reconnect and server-enforced read-only; PostgreSQL holds an append-only update log with compaction, and Redis fans updates out across workers and replicas without sticky sessions; `content`/`title`/`revision` remain derived snapshots. Verified by backend tests (including two independent workers converging through the shared bus and a late-joining worker restoring persisted state), frontend tests, typecheck, ESLint, i18n lint and a production build; Helm rendering and browser verification not performed. See `docs/plan/colsland-realtime-collaboration.md`.
+  - [x] 1. Models, `pycrdt-websocket` dependency and Postgres YStore with compaction
+  - [x] 2. Embedded collaboration runtime, ticket auth, read-only channel filter and Redis fan-out
+  - [x] 3. REST contract: collab ticket endpoint and snapshot-semantics `PUT`
+  - [x] 4. Frontend collaborative editor, presence and conflict-UI removal
+  - [x] 5. API docs, environment variables and changelog
+  - [x] 6. Two-client convergence and focused regression verification
+
 - **colsland-project-workspace** — Completed; backend 11366 tests passed, frontend 3362 tests passed, typecheck/lint/i18n/build passed; browser visual verification not performed. See `docs/plan/colsland-project-workspace.md`.
   - [x] 1. Project models, permissions, error codes and access helpers
   - [x] 2. Project, member and agent APIs

@@ -2659,9 +2659,9 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "project_asset_restored": {"en": "Asset restored", "zh": "文件已恢复"},
     "project_created": {"en": "Project created successfully", "zh": "项目创建成功"},
     "project_deleted": {"en": "Project deleted successfully", "zh": "项目删除成功"},
-    "project_document_conflict": {
-        "en": "Document was updated elsewhere. Reload the latest content or overwrite it.",
-        "zh": "文档已在其他窗口更新，请加载最新内容或覆盖保存",
+    "project_document_not_ready": {
+        "en": "Document collaboration is starting. Retry in a moment.",
+        "zh": "文档协作正在初始化，请稍后重试",
     },
     "project_document_created": {"en": "Document created", "zh": "文档已创建"},
     "project_document_deleted": {

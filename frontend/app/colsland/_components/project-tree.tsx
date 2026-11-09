@@ -7,21 +7,17 @@ import {
   ChevronDown,
   ChevronRight,
   Download,
-  File as FileIcon,
-  FileArchive,
-  FileImage,
   FilePlus2,
-  FileSpreadsheet,
   FileText,
   Folder,
   FolderOpen,
   FolderPlus,
   Pencil,
-  Presentation,
   RotateCcw,
   Trash2,
   Upload,
 } from 'lucide-react'
+import { FileTypeIcon } from '@/components/file-type-icon'
 import {
   colslandApi,
   type FileTreeNode,
@@ -61,17 +57,6 @@ function collectFolderIds(folders: FileTreeNode[]): string[] {
     folder.id,
     ...collectFolderIds(folder.children),
   ])
-}
-
-function assetIcon(contentType: string) {
-  if (contentType.startsWith('image/')) return FileImage
-  if (contentType.includes('spreadsheet') || contentType.includes('csv')) return FileSpreadsheet
-  if (contentType.includes('presentation')) return Presentation
-  if (contentType.includes('zip') || contentType.includes('compressed')) return FileArchive
-  if (contentType.includes('pdf') || contentType.startsWith('text/') || contentType.includes('word')) {
-    return FileText
-  }
-  return FileIcon
 }
 
 export function ProjectTree() {
@@ -179,10 +164,23 @@ export function ProjectTree() {
     })
   }
 
-  const deleteAsset = (asset: ProjectAsset) => {
+  const deleteAsset = async (asset: ProjectAsset) => {
+    let usage = 0
+    try {
+      usage = (await colslandApi.getAssetUsage(projectId, asset.asset_id))
+        .document_count
+    } catch {
+      usage = 0
+    }
     setConfirmRequest({
       title: t('moveToTrash'),
-      description: t('deleteAssetConfirm', { name: asset.original_name }),
+      description:
+        usage > 0
+          ? t('deleteAssetUsedConfirm', {
+              name: asset.original_name,
+              count: usage,
+            })
+          : t('deleteAssetConfirm', { name: asset.original_name }),
       confirmLabel: t('moveToTrash'),
       onConfirm: async () => {
         await colslandApi.deleteAsset(projectId, asset.id)
@@ -373,7 +371,6 @@ export function ProjectTree() {
   }
 
   const renderAsset = (asset: ProjectAsset, depth: number) => {
-    const Icon = assetIcon(asset.content_type)
     const active = activeAssetId === asset.id
     return (
       <li
@@ -395,7 +392,11 @@ export function ProjectTree() {
             router.push(`/colsland/projects/${projectId}/files/${asset.id}`)
           }}
         >
-          <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <FileTypeIcon
+            filename={asset.original_name}
+            mimeType={asset.content_type}
+            className="size-3.5 shrink-0"
+          />
           <span className="truncate text-xs">{asset.original_name}</span>
         </button>
         <Button
@@ -728,9 +729,10 @@ export function ProjectTree() {
                   <ul className="divide-y rounded-lg border">
                     {trashData.assets.map(asset => (
                       <li key={asset.id} className="flex items-center gap-2 p-2">
-                        <FileIcon
-                          className="size-3.5 shrink-0 text-muted-foreground"
-                          aria-hidden="true"
+                        <FileTypeIcon
+                          filename={asset.original_name}
+                          mimeType={asset.content_type}
+                          className="size-3.5 shrink-0"
                         />
                         <span className="min-w-0 flex-1 truncate text-xs">
                           {asset.original_name}

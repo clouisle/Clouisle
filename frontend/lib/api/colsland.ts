@@ -106,6 +106,16 @@ export interface FileTree {
   total_documents: number
 }
 
+export interface ProjectAssetMediaUrl {
+  url: string
+  expires_at: number
+}
+
+export interface ProjectAssetUsage {
+  document_count: number
+  documents: { id: string; title: string }[]
+}
+
 export interface ProjectAsset {
   id: string
   asset_id: string
@@ -171,6 +181,14 @@ export interface ProjectDocumentSaveInput {
   title: string
   content: Record<string, unknown>[]
   revision: number
+}
+
+export interface ProjectDocumentCollabTicket {
+  ticket: string
+  room: string
+  can_edit: boolean
+  bootstrap_required: boolean
+  expires_in: number
 }
 
 const base = '/colsland/projects'
@@ -260,12 +278,18 @@ export const colslandApi = {
     return api.get<PageData<ProjectAsset>>(`${base}/${projectId}/assets`, { params })
   },
 
-  uploadAsset(projectId: string, file: File, folderId?: string | null) {
+  uploadAsset(
+    projectId: string,
+    file: File,
+    folderId?: string | null,
+    options: { silent?: boolean } = {},
+  ) {
     const formData = new FormData()
     formData.append('file', file)
     if (folderId) formData.append('folder_id', folderId)
     return api.post<ProjectAsset>(`${base}/${projectId}/assets`, formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
+      silent: options.silent,
     })
   },
 
@@ -275,6 +299,24 @@ export const colslandApi = {
 
   deleteAsset(projectId: string, assetId: string) {
     return api.delete<{ asset_id: string }>(`${base}/${projectId}/assets/${assetId}`)
+  },
+
+  getAssetMediaUrl(projectId: string, assetId: string) {
+    return api.get<ProjectAssetMediaUrl>(
+      `${base}/${projectId}/assets/${assetId}/media-url`,
+    )
+  },
+
+  getAssetUsage(projectId: string, assetId: string) {
+    return api.get<ProjectAssetUsage>(
+      `${base}/${projectId}/assets/${assetId}/usage`,
+    )
+  },
+
+  importAssetFromUrl(projectId: string, url: string) {
+    return api.post<ProjectAsset>(`${base}/${projectId}/assets/import-url`, {
+      url,
+    })
   },
 
   listDocuments(projectId: string, params: { trash?: boolean; page?: number; page_size?: number } = {}) {
@@ -296,6 +338,36 @@ export const colslandApi = {
     return api.put<ProjectDocument>(
       `${base}/${projectId}/documents/${documentId}`,
       input,
+      { silent: true },
+    )
+  },
+
+  /** Refresh the derived JSON snapshot; the Yjs update log is authoritative. */
+  saveDocumentSnapshot(
+    projectId: string,
+    documentId: string,
+    content: Record<string, unknown>[],
+  ) {
+    return api.put<ProjectDocument>(
+      `${base}/${projectId}/documents/${documentId}`,
+      { content },
+      { silent: true },
+    )
+  },
+
+  createDocumentTicket(projectId: string, documentId: string) {
+    return api.post<ProjectDocumentCollabTicket>(
+      `${base}/${projectId}/documents/${documentId}/collab-ticket`,
+      {},
+      { silent: true },
+    )
+  },
+
+  /** Give back an unused bootstrap claim so another editor can seed the doc. */
+  releaseDocumentTicket(projectId: string, documentId: string) {
+    return api.delete<{ document_id: string }>(
+      `${base}/${projectId}/documents/${documentId}/collab-ticket`,
+      undefined,
       { silent: true },
     )
   },

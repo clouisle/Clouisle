@@ -61,6 +61,28 @@ class Settings(BaseSettings):
     REDIS_PORT: int = 6379
     REDIS_PASSWORD: str | None = None
 
+    # Colsland real-time collaboration. Rooms live in the API workers and are
+    # synchronized between them through Redis, so no extra service is needed.
+    COLLAB_TICKET_TTL_SECONDS: int = 120
+    COLLAB_BOOTSTRAP_CLAIM_SECONDS: int = 5
+    COLLAB_COMPACT_THRESHOLD: int = 1024
+    # Hard limits for a single collaboration message and for the whole Yjs
+    # state of one document. The snapshot API is capped at 8 MiB; the Yjs log
+    # must not grow beyond a comparable bound because every worker hosting the
+    # document keeps a full copy in memory.
+    COLLAB_MAX_UPDATE_BYTES: int = 1024 * 1024
+    COLLAB_MAX_AWARENESS_BYTES: int = 64 * 1024
+    COLLAB_MAX_STATE_BYTES: int = 8 * 1024 * 1024
+    # Long-lived sockets re-check project access on this interval so a removed
+    # member or demoted role cannot keep writing.
+    COLLAB_AUTH_RECHECK_SECONDS: int = 60
+    # Bound collaboration database work per worker so editing cannot starve
+    # HTTP requests sharing the same Tortoise pool.
+    COLLAB_DB_CONCURRENCY: int = 2
+    COLLAB_SEND_TIMEOUT_SECONDS: float = 5.0
+    # Lifetime of signed URLs minted for protected project media.
+    COLLAB_MEDIA_URL_TTL_SECONDS: int = 1800
+
     # Celery
     CELERY_VISIBILITY_TIMEOUT_SECONDS: int = 3600
     KB_PROCESSING_RECOVERY_AFTER_SECONDS: int = 600
