@@ -436,17 +436,30 @@ COLLAB_TICKET_TTL_SECONDS=120
 COLLAB_BOOTSTRAP_CLAIM_SECONDS=5
 ```
 
-#### COLLAB_COMPACT_THRESHOLD
+#### COLLAB_CHECKPOINT_EVERY_UPDATES
 
-**Description**: Update-row count at which a document's Yjs updates are merged into one row
+**Description**: Number of new Yjs updates after which a replay checkpoint is written. Checkpoints are derived indexes; they never delete operation-log rows. Retention and archiving are configured in **Admin → Storage settings** (`document_history_retention_days`, `document_history_archive_enabled`).
 
 **Required**: No
 
-**Default**: `1024`
+**Default**: `500`
 
 **Example**:
 ```bash
-COLLAB_COMPACT_THRESHOLD=1024
+COLLAB_CHECKPOINT_EVERY_UPDATES=500
+```
+
+#### COLLAB_CHECKPOINT_INTERVAL_SECONDS
+
+**Description**: Maximum interval between replay checkpoints for an open room with new updates.
+
+**Required**: No
+
+**Default**: `300`
+
+**Example**:
+```bash
+COLLAB_CHECKPOINT_INTERVAL_SECONDS=300
 ```
 
 #### COLLAB_MAX_UPDATE_BYTES

@@ -42,6 +42,8 @@
         "@uiw/react-markdown-preview": "^5.2.1",
         "@uiw/react-md-editor": "^4.1.1",
         "@xyflow/react": "^12.11.2",
+        "@y/prosemirror": "^2.0.0-15",
+        "@y/y": "14.0.0-rc.29",
         "ai": "^7.0.41",
         "axios": "^1.18.1",
         "class-variance-authority": "^0.7.1",
@@ -56,6 +58,7 @@
         "input-otp": "^1.4.2",
         "intl-messageformat": "^12.1.0",
         "katex": "^0.18.1",
+        "lib0": "1.0.0-rc.36",
         "lucide-react": "^1.27.0",
         "mermaid": "^12.0.0",
         "motion": "^13.0.0",
@@ -935,6 +938,12 @@
     "@xyflow/react": ["@xyflow/react@12.11.2", "", { "dependencies": { "@xyflow/system": "0.0.79", "classcat": "^5.0.3", "zustand": "^4.4.0" }, "peerDependencies": { "@types/react": ">=17", "@types/react-dom": ">=17", "react": ">=17", "react-dom": ">=17" }, "optionalPeers": ["@types/react", "@types/react-dom"] }, "sha512-eLAlDWJfWnQEhJwGMjlWdAXO9eYllKpliUmPQlAmOLxz6mExXuzMVDUKLMquixgkrtmMFFtug3jGKmYYld12cA=="],
 
     "@xyflow/system": ["@xyflow/system@0.0.79", "", { "dependencies": { "@types/d3-drag": "^3.0.7", "@types/d3-interpolate": "^3.0.4", "@types/d3-selection": "^3.0.10", "@types/d3-transition": "^3.0.8", "@types/d3-zoom": "^3.0.8", "d3-drag": "^3.0.0", "d3-interpolate": "^3.0.1", "d3-selection": "^3.0.0", "d3-zoom": "^3.0.0" } }, "sha512-czLyOh91NF0hIzbNzwi8I6GlqG23BHh2435OddfI6uiaLH3xdrdygO93gqgH1Bv9mhy8XPFQJOBn1FTq4LvEWA=="],
+
+    "@y/prosemirror": ["@y/prosemirror@2.0.0-15", "", { "dependencies": { "@y/y": "^14.0.0-rc.26", "lib0": "^1.0.0-rc.32" }, "peerDependencies": { "@y/protocols": "^1.0.6-rc.1", "prosemirror-model": "^1.7.1", "prosemirror-state": "^1.2.3", "prosemirror-transform": "^1.8.0", "prosemirror-view": "^1.9.10" } }, "sha512-711VRqaOtu4Mc7aIcxiJsjCEdDm2GnVRiOA/hQotk3DmIFIcettqhzPpjDBsF6UyKfD02jFJFbbvUZYibJuqIg=="],
+
+    "@y/protocols": ["@y/protocols@1.0.6-rc.1", "", { "dependencies": { "lib0": "^1.0.0-rc.1" }, "peerDependencies": { "@y/y": "*" } }, "sha512-e/qs7hXcLk/SeNitxMXv2ymozyWFTULwbJEi7cAf/K/iXw9nGwGXHrR5TNluQ/bMwOX1cwuUT0hjEojkfH0gsA=="],
+
+    "@y/y": ["@y/y@14.0.0-rc.29", "", { "dependencies": { "lib0": "^1.0.0-rc.35" } }, "sha512-A4W9Bnrfj7N7IgampoaMSygJlzShLkWZ2uqKjx92tsEqGnbjpfr7jFP1i3zQ37h3L1cXIeipr9QDneUrZHuDjA=="],
 
     "abbrev": ["abbrev@2.0.0", "", {}, "sha512-6/mh1E2u2YgEsCHdY0Yx5oW+61gZU+1vXaoiHHrpKeuRNNgFvS+/jrwHiQhB5apAf5oB7UB7E19ol2R2LKH8hQ=="],
 

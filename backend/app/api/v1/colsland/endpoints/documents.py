@@ -32,7 +32,6 @@ from app.models.colsland import (
     ProjectDocument,
     ProjectDocumentCollab,
     ProjectDocumentMedia,
-    ProjectDocumentYUpdate,
 )
 from app.models.user import User
 from app.schemas.colsland import (
@@ -364,7 +363,7 @@ async def _claim_bootstrap(document_id: UUID) -> bool:
     converted to Yjs in the browser. The first editor claims a short lease so
     two clients cannot seed the same document concurrently.
     """
-    if await ProjectDocumentYUpdate.filter(document_id=document_id).exists():
+    if await has_updates(document_id):
         return False
 
     await ProjectDocumentCollab.get_or_create(document_id=document_id)

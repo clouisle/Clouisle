@@ -8,14 +8,42 @@ from logging import Logger, getLogger
 from uuid import UUID
 
 from anyio import Lock, sleep
-from pycrdt import Doc, Map, YMessageType, read_message
+from pycrdt import Doc, Map, YMessageType, YSyncMessageType, read_message
 from pycrdt.websocket.yroom import YRoom
 from pycrdt.websocket.websocket_server import WebsocketServer
 from tortoise.expressions import F, Q, Subquery
 
+from app.collab.attribution import (
+    claim_operation_group,
+    classify_local_transaction,
+    observe_client_ids,
+    structs_owned_by,
+)
 from app.collab.bus import AWARENESS_PREFIX, UPDATE_PREFIX, CollabBus
 from app.collab.channel import WRITE_SUBTYPES, AuthorizedChannel
-from app.collab.store import append_update, db_slot, forget_document, load_updates
+from app.collab.context import (
+    current_channel,
+    current_connection_id,
+    current_connection_user_id,
+)
+from app.collab.protocol import (
+    LOCAL_TRANSACTION_SUBTYPE,
+    OPERATION_GROUP_SUBTYPE,
+    YUpdateSource,
+    introduces_new_structs,
+    split_operation_group_payload,
+    state_vector_client_ids,
+    update_client_ids,
+)
+from app.collab.store import (
+    append_update,
+    create_checkpoint,
+    db_slot,
+    first_update_id,
+    forget_document,
+    load_state,
+    start_checkpoint_clock,
+)
 from app.core.config import settings
 from app.core.timezone import now_utc
 from app.models.colsland import (
@@ -25,6 +53,12 @@ from app.models.colsland import (
 )
 
 TITLE_MAX_LENGTH = 255
+# Standard "internal error" close: the client's edit was not persisted, so it
+# must retry instead of assuming the update reached the document.
+CLOSE_PERSISTENCE_FAILED = 1011
+# The frame announced a group id but could not carry one. Nothing was
+# persisted and the client must not assume the edit reached the document.
+CLOSE_INVALID_FRAME = 4400
 METADATA_FLUSH_INTERVAL_SECONDS = 1.0
 STATE_SIZE_CHECK_EVERY = 30
 STATS_LOG_INTERVAL_SECONDS = 60
@@ -45,17 +79,21 @@ class CollabWebsocketServer(WebsocketServer):
         self,
         *,
         bus: CollabBus,
-        compact_threshold: int = 1024,
         log: Logger | None = None,
     ) -> None:
         super().__init__(log=log)
         self._bus = bus
-        self._compact_threshold = compact_threshold
         self._room_locks: dict[str, Lock] = {}
         self._projects: dict[str, UUID] = {}
         self._state_checks: dict[str, int] = {}
         self._dirty: set[str] = set()
         self.authors: dict[str, UUID] = {}
+        # Room-scoped cache of the durable group binding. ``_groups`` maps a
+        # declared group to its owner; ``_group_connections`` records which
+        # socket is currently using it. A same-user reconnect may take over;
+        # a different user never can.
+        self._groups: dict[str, dict[UUID, UUID]] = {}
+        self._group_connections: dict[str, dict[UUID, UUID | None]] = {}
 
     def _lock_for(self, name: str) -> Lock:
         lock = self._room_locks.get(name)
@@ -72,10 +110,18 @@ class CollabWebsocketServer(WebsocketServer):
         if name is not None:
             self.authors.pop(name, None)
             self._dirty.discard(name)
+            self._groups.pop(name, None)
+            self._group_connections.pop(name, None)
             self._projects.pop(name, None)
             self._state_checks.pop(name, None)
             self._room_locks.pop(name, None)
             document_id = UUID(name)
+            try:
+                await create_checkpoint(document_id, force=True)
+            except Exception:  # pragma: no cover - database outage path
+                self.log.exception(
+                    "Failed to checkpoint collaboration document %s on close", name
+                )
             await self._bus.unsubscribe(document_id)
             forget_document(document_id)
         await super().delete_room(name=name)
@@ -108,8 +154,26 @@ class CollabWebsocketServer(WebsocketServer):
             exception_handler=self.exception_handler,
             log=self.log,
         )
-        for update in await load_updates(document_id):
+        checkpoint_state, updates = await load_state(document_id)
+        if checkpoint_state is not None:
+            room.ydoc.apply_update(checkpoint_state)
+        elif updates:
+            # Seed a baseline checkpoint at the first update so the newest
+            # document is never invisible in history before the first interval.
+            first_id = await first_update_id(document_id)
+            if first_id is not None:
+                await create_checkpoint(
+                    document_id, force=True, through_id=first_id, reason="auto"
+                )
+        for update in updates:
             room.ydoc.apply_update(update)
+        # Every client id already present in the document is observed without
+        # an owner, so legacy structs can never be claimed by a user who
+        # connects later. Bound ids keep their owner.
+        await observe_client_ids(
+            document_id, state_vector_client_ids(room.ydoc.get_state())
+        )
+        start_checkpoint_clock(document_id)
         if len(room.ydoc.get_update()) > settings.COLLAB_MAX_STATE_BYTES:
             raise CollabStateTooLarge(name)
         room.on_message = partial(self._handle_client_message, name)
@@ -119,26 +183,223 @@ class CollabWebsocketServer(WebsocketServer):
         room.ready = True
         return room
 
-    async def _persist_update(self, document_id: UUID, update: bytes) -> None:
+    async def _persist_update(
+        self,
+        document_id: UUID,
+        update: bytes,
+        *,
+        source: YUpdateSource,
+        author_id: UUID | None,
+        client_ids: list[int] | None = None,
+        operation_group_id: UUID | None = None,
+    ) -> None:
+        """Append the event; failures propagate so the caller can fail closed."""
+        await append_update(
+            document_id,
+            update,
+            source=source,
+            author_id=author_id,
+            client_ids=client_ids,
+            operation_group_id=operation_group_id,
+        )
+
+    async def _close_failed_sender(self, code: int = CLOSE_PERSISTENCE_FAILED) -> None:
+        channel = current_channel.get()
+        if channel is None:
+            return
         try:
-            await append_update(document_id, update)
-        except Exception:  # pragma: no cover - database outage path
-            self.log.exception(
-                "Failed to persist collaboration update for %s", document_id
+            await channel.close(code)
+        except Exception:  # pragma: no cover - socket already gone
+            self.log.exception("Failed to close collaboration socket")
+
+    async def _classify_update(
+        self,
+        document_id: UUID,
+        subtype: int,
+        update: bytes,
+        sender_id: UUID | None,
+        room: YRoom | None = None,
+    ) -> tuple[YUpdateSource, UUID | None, list[int] | None]:
+        """Decide provenance strictly from the frame and the payload.
+
+        A sync step reply or a plain sync update is never attributable: the
+        payload may contain structs authored by another client. Only an
+        explicit local transaction whose Yjs client ids are exclusively bound
+        to the sending user is credited to that user.
+        """
+        if subtype in (LOCAL_TRANSACTION_SUBTYPE, OPERATION_GROUP_SUBTYPE):
+            client_ids = update_client_ids(update)
+            verified = sender_id is not None and await classify_local_transaction(
+                document_id, sender_id, client_ids
             )
+            if not verified:
+                self.log.info(
+                    "Unverified local transaction for %s from client ids %s",
+                    document_id,
+                    client_ids,
+                )
+            return (
+                YUpdateSource.LOCAL_TRANSACTION,
+                sender_id if verified else None,
+                client_ids,
+            )
+        # A sync payload normally repeats structures the document already has.
+        # When it introduces new ones (a reloaded client pushing its state) the
+        # content is real and must stay in history; it may only be credited to
+        # the sender when every one of those client ids is already bound to
+        # them. Otherwise it is a content-bearing but unattributed operation.
+        current_state = room.ydoc.get_state() if room is not None else b""
+        if room is not None and introduces_new_structs(update, current_state):
+            client_ids = update_client_ids(update)
+            verified = sender_id is not None and await structs_owned_by(
+                document_id, sender_id, client_ids or []
+            )
+            return (
+                YUpdateSource.SYNC_CONTENT,
+                sender_id if verified else None,
+                client_ids,
+            )
+        if subtype == YSyncMessageType.SYNC_STEP2:
+            return YUpdateSource.SYNC_STEP2, None, None
+        return YUpdateSource.SYNC_UPDATE, None, None
+
+    async def _resolve_operation_group(
+        self,
+        name: str,
+        document_id: UUID,
+        group_id: UUID | None,
+        sender_id: UUID | None,
+        connection_id: UUID | None,
+    ) -> UUID | None:
+        """Return the group id the sender may use, or ``None`` to drop it.
+
+        The group is a client-declared label, never proof of authorship. The
+        first authenticated user to send it becomes its permanent owner; a
+        different user reusing the id is refused (the update is still stored,
+        just without a group). The same user may resume the group on a new
+        connection after a reconnect, which is why the durable binding is
+        user-scoped while the live connection is only tracked here.
+        """
+        if group_id is None or sender_id is None:
+            return None
+        groups = self._groups.setdefault(name, {})
+        connections = self._group_connections.setdefault(name, {})
+        owner = groups.get(group_id)
+        if owner is None:
+            if not await claim_operation_group(document_id, group_id, sender_id):
+                self.log.info(
+                    "Refusing operation group %s for %s: already owned by another user",
+                    group_id,
+                    document_id,
+                )
+                return None
+            groups[group_id] = sender_id
+            connections[group_id] = connection_id
+            return group_id
+        if owner != sender_id:
+            self.log.info(
+                "Refusing operation group %s for %s: sender %s is not the owner",
+                group_id,
+                document_id,
+                sender_id,
+            )
+            return None
+        if connections.get(group_id) != connection_id:
+            self.log.info(
+                "Operation group %s resumed for %s on a new connection",
+                group_id,
+                document_id,
+            )
+            connections[group_id] = connection_id
+        return group_id
 
     async def _handle_client_message(self, name: str, message: bytes) -> bool:
-        """Persist local updates, publish them to peers, and relay presence."""
+        """Persist content updates, publish them to peers, and relay presence."""
         if len(message) > 2 and message[0] == YMessageType.SYNC:
             if message[1] in WRITE_SUBTYPES:
-                update = read_message(message[2:])
+                body = message[2:]
+                group_id: UUID | None = None
+                update: bytes | None = None
+                if message[1] == OPERATION_GROUP_SUBTYPE:
+                    parsed = split_operation_group_payload(body)
+                    if parsed is None:
+                        # Fail closed: the client declared a group but did not
+                        # frame one, so nothing was persisted.
+                        self.log.info("Malformed operation group frame for %s", name)
+                        await self._close_failed_sender(CLOSE_INVALID_FRAME)
+                        return True
+                    group_id, update = parsed
+                else:
+                    update = read_message(body)
                 if update:
                     document_id = UUID(name)
-                    await asyncio.gather(
-                        self._persist_update(document_id, update),
-                        self._bus.publish(document_id, UPDATE_PREFIX + update),
-                    )
+                    sender_id = current_connection_user_id.get()
+                    try:
+                        source, author_id, client_ids = await self._classify_update(
+                            document_id,
+                            message[1],
+                            update,
+                            sender_id,
+                            self.rooms.get(name),
+                        )
+                        operation_group_id: UUID | None
+                        try:
+                            operation_group_id = await self._resolve_operation_group(
+                                name,
+                                document_id,
+                                group_id,
+                                sender_id,
+                                current_connection_id.get(),
+                            )
+                        except Exception:
+                            # The session label is optional metadata. Never drop
+                            # a real edit (fail-closed) because the group
+                            # registry could not be read or written; persist it
+                            # ungrouped instead.
+                            self.log.exception(
+                                "Could not resolve operation group for %s", name
+                            )
+                            operation_group_id = None
+                        # Persist (and therefore observe unowned client ids)
+                        # before fan-out. If this fails, nothing may be
+                        # published or applied: close the sender so it can
+                        # retry instead of silently losing the edit.
+                        await self._persist_update(
+                            document_id,
+                            update,
+                            source=source,
+                            author_id=author_id,
+                            client_ids=client_ids,
+                            operation_group_id=operation_group_id,
+                        )
+                    except Exception:  # pragma: no cover - database outage path
+                        self.log.exception(
+                            "Refusing unpersisted collaboration update for %s",
+                            name,
+                        )
+                        await self._close_failed_sender()
+                        return True
+                    if author_id is not None:
+                        self.note_author(name, author_id)
+                    await self._bus.publish(document_id, UPDATE_PREFIX + update)
                     self._dirty.add(name)
+                if message[1] in (
+                    LOCAL_TRANSACTION_SUBTYPE,
+                    OPERATION_GROUP_SUBTYPE,
+                ):
+                    # pycrdt's sync handler only knows subtypes 0-2 and would
+                    # raise while logging a local transaction. Apply it
+                    # ourselves (which broadcasts it to local clients) and
+                    # tell the room the message was handled.
+                    room = self.rooms.get(name)
+                    if room is not None and update:
+                        try:
+                            room.ydoc.apply_update(update)
+                        except Exception:  # pragma: no cover - malformed frame
+                            self.log.exception(
+                                "Failed to apply local transaction for %s", name
+                            )
+                    return True
         elif message[0] == YMessageType.AWARENESS:
             await self._bus.publish(UUID(name), AWARENESS_PREFIX + message)
         return False
@@ -183,7 +444,10 @@ class CollabWebsocketServer(WebsocketServer):
         """Replay the persisted log into every local room (idempotent)."""
         for name, room in list(self.rooms.items()):
             try:
-                for update in await load_updates(UUID(name)):
+                checkpoint_state, updates = await load_state(UUID(name))
+                if checkpoint_state is not None:
+                    room.ydoc.apply_update(checkpoint_state)
+                for update in updates:
                     room.ydoc.apply_update(update)
             except Exception:  # pragma: no cover - database outage path
                 self.log.exception("Failed to resync collaboration room %s", name)
@@ -207,8 +471,20 @@ class CollabWebsocketServer(WebsocketServer):
                     await client.close(4403)
 
     def note_author(self, room: str, user_id: UUID) -> None:
-        """Remember who produced the latest update for snapshot attribution."""
+        """Remember the latest verified local editor for document metadata.
+
+        Never called for sync step replies or unverified updates: the document
+        ``updated_by`` field must not claim whoever happened to send a frame.
+        """
         self.authors[room] = user_id
+
+    async def checkpoint_rooms(self) -> None:
+        """Create interval checkpoints for open rooms with new updates."""
+        for name in list(self.rooms):
+            try:
+                await create_checkpoint(UUID(name))
+            except Exception:  # pragma: no cover - database outage path
+                self.log.exception("Collaboration checkpoint failed for %s", name)
 
     async def flush_dirty_rooms(self) -> None:
         for name in list(self._dirty):
@@ -289,11 +565,16 @@ async def run_metadata_flush(
     """Flush derived fields and emit periodic room statistics."""
     logger = log or getLogger(__name__)
     ticks = 0
+    checkpoint_every = max(
+        1, int(settings.COLLAB_CHECKPOINT_INTERVAL_SECONDS / interval)
+    )
     while True:
         await sleep(interval)
         ticks += 1
         try:
             await server.flush_dirty_rooms()
+            if ticks % checkpoint_every == 0:
+                await server.checkpoint_rooms()
             if ticks % int(STATS_LOG_INTERVAL_SECONDS / interval) == 0:
                 logger.info(
                     "Collaboration rooms=%s clients=%s dirty=%s",

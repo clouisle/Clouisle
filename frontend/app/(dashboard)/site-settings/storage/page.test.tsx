@@ -6,6 +6,8 @@ const settings = {
   audit_log_retention_days: 365,
   audit_log_archive_path: '/tmp/audit-archives',
   kb_document_max_upload_size_mb: 50,
+  document_history_retention_days: 365,
+  document_history_archive_enabled: true,
   upload_storage_backend: 'local',
   object_storage_endpoint: '',
   object_storage_bucket: '',
@@ -26,6 +28,7 @@ mock.module('lucide-react', () => ({
   Archive: () => null,
   Database: () => null,
   FileText: () => null,
+  History: () => null,
 }))
 mock.module('@/components/ui/card', () => ({
   Card: ({ children }: React.PropsWithChildren) => <section>{children}</section>,
@@ -124,6 +127,8 @@ afterEach(() => {
     audit_log_retention_days: 365,
     audit_log_archive_path: '/tmp/audit-archives',
     kb_document_max_upload_size_mb: 50,
+  document_history_retention_days: 365,
+  document_history_archive_enabled: true,
     upload_storage_backend: 'local',
     object_storage_endpoint: '',
     object_storage_bucket: '',

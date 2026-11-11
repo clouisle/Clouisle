@@ -228,6 +228,7 @@ test('renders zoom viewport with controls for image mode', async () => {
   await flush()
   expect(loadFile).toHaveBeenCalledTimes(1)
   expect(container.querySelector('img')).toBeTruthy()
+  expect(container.querySelector('[data-preview-zoom-content]')).not.toBeNull()
 })
 
 test('renders video preview for video files', async () => {
@@ -240,7 +241,14 @@ test('renders video preview for video files', async () => {
   )
   await flush()
   expect(loadFile).toHaveBeenCalledTimes(1)
-  expect(container.querySelector('video')).toBeTruthy()
+  const video = container.querySelector('video')
+  expect(video).toBeTruthy()
+  // Previews share the custom player, never the browser's native chrome.
+  expect(video?.hasAttribute('controls')).toBe(false)
+  expect(video?.closest('.colsland-media-view')).not.toBeNull()
+  expect(container.querySelector('.colsland-media-controls')).not.toBeNull()
+  // The player is not wrapped in the zoom viewport, so controls keep their size.
+  expect(container.querySelector('[data-preview-zoom-content]')).toBeNull()
 })
 
 test('keeps a loaded HTML artifact mounted during preview resizing', async () => {
@@ -307,6 +315,7 @@ test('streams video previews from a direct URL without loading a blob', async ()
     '/api/v1/upload/files/projects/2026/11/clip.mp4?sig=x',
   )
   expect(loadFile).not.toHaveBeenCalled()
+  expect(video?.hasAttribute('controls')).toBe(false)
 })
 
 test('renders audio preview for audio files', async () => {
@@ -319,7 +328,11 @@ test('renders audio preview for audio files', async () => {
   )
   await flush()
   expect(loadFile).toHaveBeenCalledTimes(1)
-  expect(container.querySelector('audio')).toBeTruthy()
+  const audio = container.querySelector('audio')
+  expect(audio).toBeTruthy()
+  expect(audio?.hasAttribute('controls')).toBe(false)
+  expect(audio?.closest('.colsland-media-view')).not.toBeNull()
+  expect(container.querySelector('.colsland-media-controls')).not.toBeNull()
 })
 
 test('renders markdown preview with streamdown', async () => {

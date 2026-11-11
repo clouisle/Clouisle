@@ -4,16 +4,13 @@ import { createRoot } from 'react-dom/client'
 
 import { FileTypeIcon } from '@/components/file-type-icon'
 import { requestMediaOpen } from './media-preview'
-
+import { armOrOpenMedia, selectEditorBlock } from './media-click'
 import {
-  EMPTY_PIXEL,
-  acquireMediaUrl,
-  externalMediaBlockedLabel,
-  getSignedMediaUrl,
-  isAllowedMediaUrl,
-  mediaUnavailableLabel,
-  releaseMediaUrl,
-} from './media'
+  AudioMediaView,
+  ImageMediaView,
+  VideoMediaView,
+  type MediaViewProps,
+} from './media-view'
 
 type AnyBlockSpec = (typeof defaultBlockSpecs)[keyof typeof defaultBlockSpecs]
 
@@ -21,6 +18,8 @@ interface MediaProps {
   url?: unknown
   assetId?: unknown
   name?: unknown
+  caption?: unknown
+  showPreview?: unknown
 }
 
 interface RenderResult {
@@ -38,137 +37,48 @@ interface MediaSpecShape {
   [key: string]: unknown
 }
 
-function elementTag(element: Element): string {
-  return element.tagName.toLowerCase()
+interface MediaBlock {
+  id: string
+  props: Record<string, unknown>
 }
 
-function setMediaSource(element: Element, source: string): void {
-  const tag = elementTag(element)
-  if (tag === 'img' || tag === 'video' || tag === 'audio') {
-    ;(element as HTMLImageElement | HTMLMediaElement).setAttribute(
-      'src',
-      source,
-    )
-    if (tag === 'video' || tag === 'audio') {
-      ;(element as HTMLMediaElement).load()
-    }
-    return
-  }
-  if (tag === 'a') {
-    ;(element as HTMLAnchorElement).href = source
-  }
+interface BlockUpdateEditor {
+  updateBlock(id: string, update: { props: Record<string, unknown> }): void
 }
 
-function replaceWithNote(
-  container: HTMLElement | DocumentFragment,
-  element: Element,
-  text: string,
-): void {
-  const documentRef = container.ownerDocument ?? globalThis.document
-  if (!documentRef) return
-  const note = documentRef.createElement('div')
-  note.className = 'colsland-media-unavailable'
-  note.textContent = text
-  element.replaceWith(note)
+function canUpdateBlocks(editor: unknown): editor is BlockUpdateEditor {
+  return (
+    typeof editor === 'object' &&
+    editor !== null &&
+    'updateBlock' in editor &&
+    typeof editor.updateBlock === 'function'
+  )
 }
 
-function bindMedia(
-  dom: HTMLElement | DocumentFragment,
-  props: MediaProps,
-  selector: string,
-): (() => void) | undefined {
-  const element = dom.querySelector(selector)
-  if (!element) return undefined
+function mediaProps(props: Record<string, unknown>): MediaProps {
+  return props as MediaProps
+}
 
-  const url = typeof props.url === 'string' ? props.url : ''
-  const assetId = typeof props.assetId === 'string' ? props.assetId : ''
-  if (!url && !assetId) return undefined
-  if (!assetId && !isAllowedMediaUrl(url)) {
-    replaceWithNote(dom, element, externalMediaBlockedLabel())
-    return undefined
-  }
-
-  const tag = elementTag(element)
-  const fallbackName = url
-    ? decodeURIComponent(url.split('/').pop()?.split('?')[0] ?? 'file')
-    : 'file'
-  const name =
-    typeof props.name === 'string' && props.name ? props.name : fallbackName
-  const openPreview = (event: Event) => {
-    event.preventDefault()
-    event.stopPropagation()
-    requestMediaOpen({ url, name, mime: '', assetId })
-  }
-  if (tag === 'img' || tag === 'a') {
-    element.addEventListener('click', openPreview)
-  }
-
-  // Do not let the browser request the protected URL before it is authorized.
-  if (tag === 'img') {
-    ;(element as HTMLImageElement).src = EMPTY_PIXEL
-  } else if (tag === 'video' || tag === 'audio') {
-    element.removeAttribute('src')
-    element.setAttribute('preload', 'metadata')
-  } else if (tag === 'a') {
-    element.setAttribute('href', '#')
-  }
-
-  let disposed = false
-  let refreshTimer: number | undefined
-  let release: (() => void) | null = null
-
-  const apply = async (forceRefresh = false) => {
-    try {
-      if (assetId) {
-        const signed = await getSignedMediaUrl(assetId, { force: forceRefresh })
-        if (disposed) return
-        setMediaSource(element, signed.url)
-        const delay = Math.max(
-          5_000,
-          signed.expiresAt * 1000 - Date.now() - 60_000,
-        )
-        refreshTimer = window.setTimeout(() => {
-          void apply(true)
-        }, delay)
-        return
-      }
-      const blobUrl = await acquireMediaUrl(url)
-      if (disposed) {
-        releaseMediaUrl(url)
-        return
-      }
-      release = () => releaseMediaUrl(url)
-      setMediaSource(element, blobUrl)
-    } catch {
-      if (!disposed) replaceWithNote(dom, element, mediaUnavailableLabel())
-    }
-  }
-
-  void apply()
-
-  return () => {
-    disposed = true
-    if (refreshTimer !== undefined) window.clearTimeout(refreshTimer)
-    if (tag === 'img' || tag === 'a') {
-      element.removeEventListener('click', openPreview)
-    }
-    release?.()
+function fallbackName(url: string): string {
+  if (!url) return 'file'
+  try {
+    return decodeURIComponent(url.split('/').pop()?.split('?')[0] ?? 'file')
+  } catch {
+    return 'file'
   }
 }
 
 function bindFileBlockIcon(
   dom: HTMLElement | DocumentFragment,
   props: MediaProps,
+  open: () => void,
 ): (() => void) | undefined {
   const host = dom.querySelector('.bn-file-icon') as HTMLElement | null
   const target = (dom.querySelector('.bn-file-name-with-icon') ??
     dom.querySelector('.bn-file-block-content-wrapper')) as HTMLElement | null
   const url = typeof props.url === 'string' ? props.url : ''
-  const fallbackName = url
-    ? decodeURIComponent(url.split('/').pop()?.split('?')[0] ?? 'file')
-    : 'file'
   const name =
-    typeof props.name === 'string' && props.name ? props.name : fallbackName
+    typeof props.name === 'string' && props.name ? props.name : fallbackName(url)
   const assetId = typeof props.assetId === 'string' ? props.assetId : ''
 
   let unmountIcon: (() => void) | undefined
@@ -188,7 +98,7 @@ function bindFileBlockIcon(
   const onClick = (event: Event) => {
     event.preventDefault()
     event.stopPropagation()
-    requestMediaOpen({ url, name, mime: '', assetId })
+    open()
   }
   if (target && (url || assetId)) {
     target.addEventListener('click', onClick, true)
@@ -201,10 +111,135 @@ function bindFileBlockIcon(
   }
 }
 
-function withAuthenticatedMedia(
-  base: AnyBlockSpec,
-  selector: string,
-): AnyBlockSpec {
+type MediaKind = 'image' | 'audio' | 'video'
+
+const MEDIA_VIEWS = {
+  image: ImageMediaView,
+  audio: AudioMediaView,
+  video: VideoMediaView,
+} as const
+
+const MEDIA_DEFAULT_NAMES: Record<MediaKind, string> = {
+  image: 'image',
+  audio: 'audio',
+  video: 'video',
+}
+
+/**
+ * Render image/audio/video blocks with the project's own media views.
+ *
+ * BlockNote's default audio and video renderers expose the browser's native
+ * player chrome; these views render their own controls, loading and error
+ * states, and route every source through the authenticated media resolver.
+ * The block prop schema is left untouched so existing documents keep loading.
+ */
+function withMediaView(base: AnyBlockSpec, kind: MediaKind): AnyBlockSpec {
+  const spec = base as unknown as MediaSpecShape
+  return {
+    ...spec,
+    config: {
+      ...spec.config,
+      propSchema: {
+        ...(spec.config.propSchema ?? {}),
+        assetId: { default: '' },
+      },
+    },
+    implementation: {
+      ...spec.implementation,
+      render(
+        this: { blockContentDOMAttributes?: Record<string, string> },
+        block: MediaBlock,
+        editor: unknown,
+      ): RenderResult {
+        const props = mediaProps(block.props)
+        const url = typeof props.url === 'string' ? props.url : ''
+        const assetId = typeof props.assetId === 'string' ? props.assetId : ''
+        const name =
+          typeof props.name === 'string' && props.name
+            ? props.name
+            : kind === 'image'
+              ? fallbackName(url) || MEDIA_DEFAULT_NAMES.image
+              : MEDIA_DEFAULT_NAMES[kind]
+        const caption = typeof props.caption === 'string' ? props.caption : ''
+        const showPreview = props.showPreview !== false
+        const dom = document.createElement('div')
+        dom.className = 'colsland-media-block'
+        // The default specs' render is wrapped by BlockNote, which stamps the
+        // block content class and `data-content-type`; a replaced render owns
+        // that step so the preview/history selectors keep working.
+        for (const [name, value] of Object.entries(
+          this.blockContentDOMAttributes ?? {},
+        )) {
+          if (name === 'class') dom.className = `${dom.className} ${value}`.trim()
+          else dom.setAttribute(name, value)
+        }
+        if (!dom.hasAttribute('data-content-type')) {
+          dom.setAttribute('data-content-type', kind)
+        }
+        dom.setAttribute('contenteditable', 'false')
+        // The editor's context menu and file navigation read the block's
+        // source from these attributes; the replaced render must keep them.
+        dom.dataset.url = url
+        dom.dataset.name = name
+        if (assetId) dom.dataset.assetId = assetId
+        const root = createRoot(dom)
+        const updater = canUpdateBlocks(editor) ? editor : null
+        const request = () =>
+          requestMediaOpen({ url, name, mime: '', assetId })
+        const activate = () =>
+          armOrOpenMedia(
+            `${block.id}:${kind}`,
+            () => {
+              selectEditorBlock(editor, block.id)
+            },
+            request,
+          )
+        const viewProps: MediaViewProps = {
+          url,
+          assetId,
+          name,
+          caption,
+          onOpen: activate,
+          onCaptionChange: updater
+            ? (next: string) => updater.updateBlock(block.id, { props: { caption: next } })
+            : undefined,
+        }
+        /**
+         * A block that was explicitly set not to preview is shown as a compact
+         * entry that opens the file instead of an inline player.
+         */
+        if (!showPreview) {
+          const note = document.createElement('button')
+          note.type = 'button'
+          note.className = 'colsland-media-compact'
+          note.textContent = name
+          note.addEventListener('click', () => viewProps.onOpen?.())
+          dom.append(note)
+        } else {
+          const View = MEDIA_VIEWS[kind]
+          root.render(createElement(View, viewProps))
+        }
+        return {
+          dom,
+          destroy: () => {
+            // ProseMirror may destroy node views while React is rendering;
+            // unmounting synchronously triggers a React race warning.
+            setTimeout(() => root.unmount(), 0)
+          },
+        }
+      },
+    },
+  } as unknown as AnyBlockSpec
+}
+
+export const authenticatedMediaBlockSpecs: Record<string, AnyBlockSpec> = {
+  image: withMediaView(defaultBlockSpecs.image, 'image'),
+  audio: withMediaView(defaultBlockSpecs.audio, 'audio'),
+  video: withMediaView(defaultBlockSpecs.video, 'video'),
+  file: withAuthenticatedFile(defaultBlockSpecs.file),
+}
+
+function withAuthenticatedFile(base: AnyBlockSpec): AnyBlockSpec {
   const spec = base as unknown as MediaSpecShape
   const originalRender = spec.implementation.render
   if (!originalRender) return base
@@ -219,41 +254,38 @@ function withAuthenticatedMedia(
     },
     implementation: {
       ...spec.implementation,
-      render: function (
+      render(
         this: { blockContentDOMAttributes?: Record<string, string> },
-        block: { props: Record<string, unknown> },
+        block: MediaBlock,
         editor: unknown,
       ) {
-        // Default renderers read `this.blockContentDOMAttributes`; keep the
-        // context BlockNote passed to the spec.
         const result = originalRender.call(this, block, editor)
-        const mediaCleanup = bindMedia(
-          result.dom,
-          block.props as MediaProps,
-          selector,
-        )
-        const iconCleanup =
-          selector === 'a'
-            ? bindFileBlockIcon(result.dom, block.props as MediaProps)
-            : undefined
-        if (!mediaCleanup && !iconCleanup) return result
+        const props = block.props as MediaProps
+        const url = typeof props.url === 'string' ? props.url : ''
+        const name =
+          typeof props.name === 'string' && props.name
+            ? props.name
+            : fallbackName(url)
+        const assetId = typeof props.assetId === 'string' ? props.assetId : ''
+        const activate = () =>
+          armOrOpenMedia(
+            `${block.id}:file`,
+            () => {
+              selectEditorBlock(editor, block.id)
+            },
+            () => requestMediaOpen({ url, name, mime: '', assetId }),
+          )
+        const iconCleanup = bindFileBlockIcon(result.dom, props, activate)
+        if (!iconCleanup) return result
         const originalDestroy = result.destroy
         return {
           ...result,
           destroy: () => {
-            mediaCleanup?.()
-            iconCleanup?.()
+            iconCleanup()
             originalDestroy?.()
           },
         }
       },
     },
   } as unknown as AnyBlockSpec
-}
-
-export const authenticatedMediaBlockSpecs: Record<string, AnyBlockSpec> = {
-  image: withAuthenticatedMedia(defaultBlockSpecs.image, 'img'),
-  audio: withAuthenticatedMedia(defaultBlockSpecs.audio, 'audio'),
-  video: withAuthenticatedMedia(defaultBlockSpecs.video, 'video'),
-  file: withAuthenticatedMedia(defaultBlockSpecs.file, 'a'),
 }

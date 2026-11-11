@@ -305,7 +305,22 @@ class ProjectDocument(models.Model):
 
 
 class ProjectDocumentYUpdate(models.Model):
-    """Append-only Yjs update log for one Colsland document."""
+    """Append-only Yjs update log for one Colsland document.
+
+    This table is the primary history: one row per received update event. A
+    row is only author-attributed when it arrived as an explicit local
+    transaction whose Yjs client ids are bound to that user; sync step replies,
+    plain updates and legacy rows keep ``author_id`` NULL for history reads.
+
+    ``operation_conflict`` marks a byte-identical operation that reached the
+    log from distinct declared senders (for example two clients deleting the
+    same character). Such a row can never be attributed to one person.
+
+    ``operation_group_id`` is the client-declared editing session of a
+    subtype-4 local transaction. It is only stored when the row is attributed,
+    so an unverified payload can never label an operation; ownership of the
+    id itself is durable in ``ProjectDocumentOperationGroup``.
+    """
 
     id = fields.BigIntField(primary_key=True)
 
@@ -316,12 +331,261 @@ class ProjectDocumentYUpdate(models.Model):
     )
     document_id: UUID  # type: ignore[assignment]
 
+    author: fields.ForeignKeyRelation["User"] | None = fields.ForeignKeyField(
+        "models.User",
+        related_name="project_document_y_updates",
+        on_delete=fields.SET_NULL,
+        null=True,
+    )
+    author_id: UUID | None  # type: ignore[assignment]
+
+    client_id = fields.BigIntField(null=True)
+    # Every Yjs client id with structs in this update. ``client_id`` above is
+    # kept as the first id for backwards compatibility.
+    client_ids = fields.JSONField(default=list)  # type: ignore[assignment]
+    source = fields.CharField(max_length=32, null=True)
+    update_hash = fields.CharField(max_length=64, null=True)
+    operation_id = fields.UUIDField(null=True)
+    operation_conflict = fields.BooleanField(default=False)
+    # Client-declared editing-session group. Only persisted together with a
+    # verified author, so an unverified payload can never join an existing
+    # operation. No index belongs in Meta: startup schema generation runs
+    # before the compatibility migration adds this column to existing tables.
+    operation_group_id = fields.UUIDField(null=True)
     update = fields.BinaryField()
+    byte_size = fields.IntField(default=0)
     created_at = fields.DatetimeField(auto_now_add=True)
 
     class Meta:
         table = "project_document_y_updates"
         indexes = (("document", "id"),)
+
+
+class ProjectDocumentClient(models.Model):
+    """First-write-wins binding between a Yjs client id and its document user.
+
+    Yjs structs carry the client id that created them, so a user's own edits
+    can be recognised as long as no other user has claimed that id for this
+    document. The binding is never reassigned; a binding whose user was
+    deleted stays retired and can never be attributed again.
+    """
+
+    id = fields.UUIDField(primary_key=True)
+
+    document: fields.ForeignKeyRelation[ProjectDocument] = fields.ForeignKeyField(
+        "models.ProjectDocument",
+        related_name="client_bindings",
+        on_delete=fields.CASCADE,
+    )
+    document_id: UUID  # type: ignore[assignment]
+
+    client_id = fields.BigIntField()
+    user: fields.ForeignKeyRelation["User"] | None = fields.ForeignKeyField(
+        "models.User",
+        related_name="project_document_clients",
+        on_delete=fields.SET_NULL,
+        null=True,
+    )
+    user_id: UUID | None  # type: ignore[assignment]
+
+    created_at = fields.DatetimeField(auto_now_add=True)
+
+    class Meta:
+        table = "project_document_clients"
+        unique_together = (("document", "client_id"),)
+
+
+class ProjectDocumentOperationGroup(models.Model):
+    """Durable owner of one client-declared editing-session group.
+
+    The first authenticated socket that sends subtype 4 for a group claims it.
+    The binding survives room teardown and update-log archiving, so another
+    user can never attach updates to an already existing group, and a new
+    connection of the same user may still retransmit an old group after a
+    failure. The row is no attribution source by itself: every update is
+    verified individually against its Yjs client ids.
+    """
+
+    id = fields.UUIDField(primary_key=True)
+
+    document: fields.ForeignKeyRelation[ProjectDocument] = fields.ForeignKeyField(
+        "models.ProjectDocument",
+        related_name="operation_groups",
+        on_delete=fields.CASCADE,
+    )
+    document_id: UUID  # type: ignore[assignment]
+
+    group_id = fields.UUIDField()
+    user: fields.ForeignKeyRelation["User"] | None = fields.ForeignKeyField(
+        "models.User",
+        related_name="project_document_operation_groups",
+        on_delete=fields.SET_NULL,
+        null=True,
+    )
+    user_id: UUID | None  # type: ignore[assignment]
+    created_at = fields.DatetimeField(auto_now_add=True)
+    # Durable end event submitted by the client when the user leaves the
+    # document normally. It is never derived from a socket close: a crash or
+    # network failure leaves these NULL, and history reports the session as
+    # unknown instead of pretending it finished.
+    #
+    # ``ended_update_id`` is the newest update persisted when the end was
+    # accepted. Rows written later (for example a retransmit after reconnect,
+    # or a delayed offline flush) fall beyond it, so the session is treated as
+    # resumed rather than closed.
+    ended_at = fields.DatetimeField(null=True)
+    ended_update_id = fields.BigIntField(null=True)
+
+    class Meta:
+        table = "project_document_operation_groups"
+        unique_together = (("document", "group_id"),)
+
+
+class ProjectDocumentUpdateActor(models.Model):
+    """One declared author per update hash, retained beyond log archiving.
+
+    Byte-identical operations (concurrent deletes in particular) cannot be
+    attributed to one person. Counting distinct actors for a hash is therefore
+    how conflicts are detected and resolved; this table is never pruned by the
+    update-log retention task, so archived operations still resolve.
+    """
+
+    id = fields.UUIDField(primary_key=True)
+
+    document: fields.ForeignKeyRelation[ProjectDocument] = fields.ForeignKeyField(
+        "models.ProjectDocument",
+        related_name="update_actors",
+        on_delete=fields.CASCADE,
+    )
+    document_id: UUID  # type: ignore[assignment]
+
+    update_hash = fields.CharField(max_length=64)
+    author: fields.ForeignKeyRelation["User"] | None = fields.ForeignKeyField(
+        "models.User",
+        related_name="project_document_update_actors",
+        on_delete=fields.SET_NULL,
+        null=True,
+    )
+    author_id: UUID | None  # type: ignore[assignment]
+    created_at = fields.DatetimeField(auto_now_add=True)
+
+    class Meta:
+        table = "project_document_update_actors"
+        unique_together = (("document", "update_hash", "author"),)
+        indexes = (("document", "update_hash"),)
+
+
+class ProjectDocumentCheckpoint(models.Model):
+    """A replay shortcut: the full Yjs state through one update id.
+
+    Checkpoints are derived data. Removing one may make replay slower but can
+    never lose history, because the update log above remains authoritative.
+    """
+
+    id = fields.UUIDField(primary_key=True)
+
+    document: fields.ForeignKeyRelation[ProjectDocument] = fields.ForeignKeyField(
+        "models.ProjectDocument",
+        related_name="checkpoints",
+        on_delete=fields.CASCADE,
+    )
+    document_id: UUID  # type: ignore[assignment]
+
+    through_update_id = fields.BigIntField()
+    state = fields.BinaryField()
+    state_hash = fields.CharField(max_length=64)
+    size_bytes = fields.IntField(default=0)
+    # Legacy per-window editor aggregate. Never surfaced by the API: a
+    # byte-identical operation may be proven concurrent only after this
+    # checkpoint was written, so the aggregate can be stale.
+    editor_ids = fields.JSONField(default=list)  # type: ignore[assignment]
+    reason = fields.CharField(max_length=16, default="auto")
+    created_at = fields.DatetimeField(auto_now_add=True)
+
+    class Meta:
+        table = "project_document_checkpoints"
+        unique_together = (("document", "through_update_id"),)
+        indexes = (("document", "through_update_id"),)
+
+
+class ProjectDocumentUpdateArchive(models.Model):
+    """A cold-storage segment of the operation log.
+
+    The archive keeps the archived update rows readable by the history replay
+    path; deleting the hot rows is only safe after this record and its object
+    have both been written.
+    """
+
+    id = fields.UUIDField(primary_key=True)
+
+    document: fields.ForeignKeyRelation[ProjectDocument] = fields.ForeignKeyField(
+        "models.ProjectDocument",
+        related_name="update_archives",
+        on_delete=fields.CASCADE,
+    )
+    document_id: UUID  # type: ignore[assignment]
+
+    from_update_id = fields.BigIntField()
+    to_update_id = fields.BigIntField()
+    storage_key = fields.CharField(max_length=512)
+    size_bytes = fields.IntField(default=0)
+    # Number of update rows in this segment. Retained so a history total is a
+    # metadata sum instead of a full scan of every archived object. NULL on
+    # segments written before this field existed; they are counted lazily.
+    row_count = fields.IntField(null=True)
+    created_at = fields.DatetimeField(auto_now_add=True)
+
+    class Meta:
+        table = "project_document_update_archives"
+        unique_together = (("document", "from_update_id", "to_update_id"),)
+        indexes = (("document", "from_update_id"),)
+
+
+class ProjectDocumentVersionMarker(models.Model):
+    """A named bookmark on the operation log, not a copy of the document."""
+
+    id = fields.UUIDField(primary_key=True)
+
+    document: fields.ForeignKeyRelation[ProjectDocument] = fields.ForeignKeyField(
+        "models.ProjectDocument",
+        related_name="version_markers",
+        on_delete=fields.CASCADE,
+    )
+    document_id: UUID  # type: ignore[assignment]
+
+    through_update_id = fields.BigIntField()
+    checkpoint: fields.ForeignKeyRelation[ProjectDocumentCheckpoint] | None = (
+        fields.ForeignKeyField(
+            "models.ProjectDocumentCheckpoint",
+            related_name="markers",
+            on_delete=fields.SET_NULL,
+            null=True,
+        )
+    )
+    checkpoint_id: UUID | None  # type: ignore[assignment]
+
+    name = fields.CharField(max_length=255, default="")
+    created_by: fields.ForeignKeyRelation["User"] | None = fields.ForeignKeyField(
+        "models.User",
+        related_name="created_document_version_markers",
+        on_delete=fields.SET_NULL,
+        null=True,
+    )
+    created_by_id: UUID | None  # type: ignore[assignment]
+    restored_from: fields.ForeignKeyRelation["ProjectDocumentVersionMarker"] | None = (
+        fields.ForeignKeyField(
+            "models.ProjectDocumentVersionMarker",
+            related_name="restores",
+            on_delete=fields.SET_NULL,
+            null=True,
+        )
+    )
+    restored_from_id: UUID | None  # type: ignore[assignment]
+    created_at = fields.DatetimeField(auto_now_add=True)
+
+    class Meta:
+        table = "project_document_version_markers"
+        indexes = (("document", "through_update_id"),)
 
 
 class ProjectDocumentCollab(models.Model):

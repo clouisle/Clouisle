@@ -357,6 +357,13 @@ export {
   type ProjectCreateInput,
   type ProjectUpdateInput,
   type ProjectDocumentSaveInput,
+  type ProjectDocumentHistoryEntry,
+  type ProjectDocumentHistorySession,
+  type ProjectDocumentHistorySessionPage,
+  type ProjectDocumentHistorySessionEnd,
+  type ProjectDocumentVersionMarker,
+  type ProjectDocumentCheckpoint,
+  type ProjectDocumentHistoryUpdatePage,
   type UserBrief,
   type TeamBrief,
 } from './colsland'

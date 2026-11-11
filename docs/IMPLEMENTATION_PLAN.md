@@ -1,6 +1,36 @@
 # Implementation Plan
 
 ## Active
+- **colsland-user-session-history** — Net changes per user editing session. See `docs/plan/colsland-user-session-history.md`.
+  - [x] 1. Persist and query user edit sessions
+  - [x] 2. Show session final changes without intermediate steps
+  - [x] 3. Verify concurrent editing, disconnect and restore
+  - [x] 4. Keep history visible when the session endpoint is unavailable
+
+- **colsland-edit-sessions** — Implemented continuous editing groups without delaying collaborative updates. See `docs/plan/colsland-edit-sessions.md`.
+  - [x] 1. Persist and replay operation boundaries
+  - [x] 2. Display grouped history and coherent diffs
+  - [x] 3. Verify concurrent edits, disconnects and recovery
+
+- **colsland-character-attribution** — Implemented for declared local transactions; unknown for legacy, ambiguous and incomplete history. Attribution is not cryptographic proof. See `docs/plan/colsland-character-attribution.md`.
+  - [x] 1. Record authenticated connection and declared insertion/deletion operations
+  - [x] 2. Persist and replay attribution across sync and archives
+  - [x] 3. Render independently attributed text ranges in historical diffs
+  - [x] 4. Test concurrent editing, reconnect, restore and legacy history without browser sessions
+
+- **colsland-history-view** — Redesign the document history view around the operation timeline. See `docs/plan/colsland-history-view.md`.
+  - [x] 1. Feed paginated operation records into the version controller
+  - [x] 2. Build the full-screen preview, navigation, comparison and restore controls
+  - [x] 3. Verify selection, pagination, restore and access behavior
+
+- **colsland-document-history** — Implemented. History is the append-only Yjs operation log with author/time/clientID; checkpoints index it for time-point replay, named versions are markers, and retention/archiving is an admin storage setting. UI uses BlockNote 0.57's `YjsVersioningExtension`, `VersioningSidebar`, `DiffVersioningExtension` and `YAttributionMarks`; restore is a browser-applied Yjs edit merged back into the live document, so the log stays append-only. See `docs/plan/colsland-document-history.md`.
+  - [x] 1. Append-only update log with author/clientID; replace destructive compaction with checkpoints
+  - [x] 2. Checkpoints and time-point state reconstruction API (hot + archived updates)
+  - [x] 3. Named markers, history API/UI and arbitrary time-point selection
+  - [x] 4. Non-destructive restore: browser applies a Yjs edit, merges the preview fork, and records audit
+  - [x] 5. Attribution marks enabled; version rows expose editor ids; diffs show block-level changes
+  - [x] 6. Hot/archive retention via admin settings, daily Celery task, upload-storage archive read-back and docs
+
 - **colsland-media-blocks** — Completed. `image/audio/video/file` blocks plus a horizontal `mediaRow` for multi-file drops/pastes: uploads go through project assets; documents store stable protected URLs plus an optional `assetId`; renderers use short-lived signed URLs (authenticated blob fallback for legacy blocks); external URLs are blocked unless imported; snapshot writes record asset usage for trash warnings; the project sidebar and file blocks reuse the shared knowledge-base file icons, and editor uploads refresh the sidebar. See `docs/plan/colsland-media-blocks.md`.
   - [x] 1. Backend audio/video content types for project assets
   - [x] 2. Frontend uploadFile, authenticated media renderer, URL policy and blob cache

@@ -2663,6 +2663,22 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Document collaboration is starting. Retry in a moment.",
         "zh": "文档协作正在初始化，请稍后重试",
     },
+    "project_version_not_found": {
+        "en": "Document version not found",
+        "zh": "文档版本未找到",
+    },
+    "project_history_invalid": {
+        "en": "Invalid document history request",
+        "zh": "文档历史请求无效",
+    },
+    "project_history_archive_unavailable": {
+        "en": "Document history archive is unavailable; no events were omitted",
+        "zh": "文档历史归档暂不可用，未省略任何记录",
+    },
+    "project_history_session_not_found": {
+        "en": "Editing session not found or not owned by the current user",
+        "zh": "编辑会话不存在或不属于当前用户",
+    },
     "project_document_created": {"en": "Document created", "zh": "文档已创建"},
     "project_document_deleted": {
         "en": "Document moved to trash",

@@ -219,7 +219,8 @@ ydoc.getMap('document-meta').set('title', title)
 |---|---|---|
 | `COLLAB_TICKET_TTL_SECONDS` | `120` | 票证有效期 |
 | `COLLAB_BOOTSTRAP_CLAIM_SECONDS` | `5` | 首开引导租约 |
-| `COLLAB_COMPACT_THRESHOLD` | `1024` | 触发压缩的行数阈值 |
+| `COLLAB_CHECKPOINT_EVERY_UPDATES` | `500` | 写检查点的更新条数阈值（不删除历史） |
+| `COLLAB_CHECKPOINT_INTERVAL_SECONDS` | `300` | 检查点最大间隔 |
 
 ## 前端设计
 

@@ -11,6 +11,11 @@ import {
   createViewerLabels,
   ViewerI18nProvider,
 } from '@/components/extend/viewer-i18n'
+import {
+  AudioMediaView,
+  ImageMediaView,
+  VideoMediaView,
+} from '@/lib/collab/media-view'
 import { PreviewZoomViewport, type PreviewZoomFitMode } from './preview-zoom-viewport'
 import { getFilePreviewMode, type FilePreviewMode, type PreviewFile } from './file-preview-types'
 
@@ -207,8 +212,9 @@ function isTextMode(mode: FilePreviewMode): boolean {
 }
 function getZoomFitMode(mode: FilePreviewMode): PreviewZoomFitMode | null {
   switch (mode) {
+    // Video and audio players own the whole panel; scaling them would also
+    // magnify the custom controls and turn an audio-only MP4 into a giant card.
     case 'image':
-    case 'video':
       return 'contain'
     default:
       return null
@@ -486,11 +492,39 @@ export function FilePreviewPanel({
       </div>
     )
   } else if (mode === 'image' && previewUrl) {
-    body = <img src={previewUrl} alt={file.filename} className="block max-w-none object-contain p-6" />
+    body = (
+      <ImageMediaView
+        url={file.url ?? ''}
+        assetId=""
+        name={file.filename}
+        src={previewUrl}
+        className="colsland-media-preview-image block max-w-none p-6"
+      />
+    )
   } else if (mode === 'video' && previewUrl) {
-    body = <video src={previewUrl} controls playsInline className="block max-w-none bg-black object-contain" />
+    body = (
+      <div className="flex h-full w-full items-center justify-center">
+        <VideoMediaView
+          url={file.url ?? ''}
+          assetId=""
+          name={file.filename}
+          src={previewUrl}
+          className="colsland-media-preview-video h-full w-full"
+        />
+      </div>
+    )
   } else if (mode === 'audio' && previewUrl) {
-    body = <div className="flex h-full items-center justify-center p-8"><audio src={previewUrl} controls className="w-full max-w-xl" /></div>
+    body = (
+      <div className="flex h-full items-center justify-center p-8">
+        <AudioMediaView
+          url={file.url ?? ''}
+          assetId=""
+          name={file.filename}
+          src={previewUrl}
+          className="w-full max-w-xl"
+        />
+      </div>
+    )
   } else if (mode === 'pdf' && previewUrl) {
     body = (
       <PdfPreview

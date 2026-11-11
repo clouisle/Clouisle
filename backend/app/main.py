@@ -114,6 +114,7 @@ async def lifespan(app: FastAPI):
         init_assets_tables,
         init_colsland_document_folder_field,
         init_colsland_trash_fields,
+        init_colsland_history_fields,
         init_im_rich_media_columns,
         init_agent_run_fields,
         init_observability_run_error_index,
@@ -398,6 +399,11 @@ async def lifespan(app: FastAPI):
         await init_colsland_trash_fields()
     except Exception as e:
         logger.warning(f"Colsland trash fields migration failed: {e}")
+
+    try:
+        await init_colsland_history_fields()
+    except Exception as e:
+        logger.warning(f"Colsland history fields migration failed: {e}")
 
     try:
         await init_im_rich_media_columns()

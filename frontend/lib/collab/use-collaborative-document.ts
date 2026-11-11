@@ -16,6 +16,7 @@ import {
   unsupportedBlockTypes,
 } from './document-schema'
 import { resolveCollabUrl } from './collab-url'
+import { installLocalTransactionAttribution, type LocalTransactionAttribution } from './local-transaction'
 import { colorForUser, usersFromAwareness, type CollabUser } from './presence'
 
 const NOT_READY_CODE = 6716
@@ -126,19 +127,36 @@ export function useCollaborativeDocument({
   currentUser,
 }: CollaborativeDocumentInput): CollaborativeDocumentState & {
   setTitle: (value: string) => void
+  /** End the current edit session, e.g. right before naming or restoring a version. */
+  endLocalTransactionGroup: () => void
 } {
   const [state, setState] =
     React.useState<CollaborativeDocumentState>(INITIAL_STATE)
   const ydocRef = React.useRef<Y.Doc | null>(null)
+  const localTransactionsRef = React.useRef<LocalTransactionAttribution | null>(null)
+  // The page's edit session must survive a metadata refresh or a display-name
+  // update. Only an actual document change may tear down the provider.
+  const documentRef = React.useRef(document)
+  documentRef.current = document
+  const displayNameRef = React.useRef(currentUser.username)
+  displayNameRef.current = currentUser.username
+  const canEditRef = React.useRef(state.canEdit)
+  canEditRef.current = state.canEdit
+  const documentKey = document?.id
 
   React.useEffect(() => {
-    if (!document || !currentUser.id) return
+    const activeDocument = documentRef.current
+    if (!activeDocument || activeDocument.id !== documentId || !currentUser.id) return
     const controller = new AbortController()
     let cancelled = false
     let claimedBootstrap = false
     let ydoc: Y.Doc | null = null
     let provider: WebsocketProvider | null = null
     let syncUsers: (() => void) | null = null
+    let localTransactions: LocalTransactionAttribution | null = null
+    let onPageHide: (() => void) | null = null
+    // Only an editable session owns a group that the end endpoint accepts.
+    let sessionCanEdit = false
 
     const releaseClaim = () => {
       if (!claimedBootstrap) return
@@ -157,12 +175,13 @@ export function useCollaborativeDocument({
         )
         if (cancelled) return
 
+        sessionCanEdit = ticket.can_edit
         ydoc = new Y.Doc()
         const meta = ydoc.getMap<string>(DOCUMENT_META_KEY)
         if (ticket.bootstrap_required) {
           claimedBootstrap = true
           try {
-            const unsupported = unsupportedBlockTypes(document.content)
+            const unsupported = unsupportedBlockTypes(activeDocument.content)
             if (unsupported.length > 0) {
               throw new UnsupportedContentError(unsupported)
             }
@@ -171,7 +190,7 @@ export function useCollaborativeDocument({
             })
             const seed = blocksToYDoc(
               seedEditor,
-              blocksFromDocument(document.content),
+              blocksFromDocument(activeDocument.content),
               DOCUMENT_FRAGMENT,
             )
             Y.applyUpdate(ydoc, Y.encodeStateAsUpdate(seed))
@@ -180,20 +199,47 @@ export function useCollaborativeDocument({
             throw error
           }
         }
-        if (!meta.get('title') && document.title) {
-          meta.set('title', document.title)
+        if (!meta.get('title') && activeDocument.title) {
+          // Seed metadata from a separate Y.Doc. Writing it on `ydoc` before
+          // the provider exists would ship this client's id in SYNC_STEP2 as
+          // "seen, unowned", permanently preventing later local transactions
+          // from being attributed to this user.
+          const metaSeed = new Y.Doc()
+          try {
+            metaSeed.getMap<string>(DOCUMENT_META_KEY).set('title', activeDocument.title)
+            Y.applyUpdate(ydoc, Y.encodeStateAsUpdate(metaSeed))
+          } finally {
+            metaSeed.destroy()
+          }
         }
 
         provider = new WebsocketProvider(resolveCollabUrl(), documentId, ydoc, {
           // The ticket travels as a subprotocol so it never lands in URL logs.
           protocols: [ticket.ticket],
         })
+        // Only explicit local transactions can be attributed to this user;
+        // synced/merged payloads stay unknown in document history.
+        localTransactions = installLocalTransactionAttribution(provider, ydoc)
+        localTransactionsRef.current = localTransactions
+        const activeTransactions = localTransactions
+        // A real page leave is the only lifecycle event that ends the session
+        // on the server. Socket status, visibility and tab switches are not.
+        const pageHideHandler = () => {
+          if (!sessionCanEdit) return
+          void colslandApi.endDocumentEditSession(
+            projectId,
+            documentId,
+            activeTransactions.getGroupId(),
+          )
+        }
+        onPageHide = pageHideHandler
+        window.addEventListener('pagehide', pageHideHandler)
         // The provider owns the seed from here on; only a client that never
         // connected should hand the claim back explicitly.
         claimedBootstrap = false
         provider.awareness.setLocalStateField('user', {
           id: currentUser.id,
-          name: currentUser.username,
+          name: displayNameRef.current,
           color: colorForUser(currentUser.id),
         })
 
@@ -249,7 +295,7 @@ export function useCollaborativeDocument({
           synced: false,
           canEdit: ticket.can_edit,
           users: usersFromAwareness(provider.awareness.getStates()),
-          title: meta.get('title') || document.title,
+          title: meta.get('title') || activeDocument.title,
           error: null,
           unsupportedBlocks: [],
         })
@@ -278,20 +324,59 @@ export function useCollaborativeDocument({
       cancelled = true
       controller.abort()
       releaseClaim()
+      if (onPageHide) window.removeEventListener('pagehide', onPageHide)
       if (syncUsers) {
         provider?.awareness.off('change', syncUsers)
       }
       ydocRef.current = null
+      localTransactionsRef.current = null
+      // Leaving the document destroys this page's edit session. Only a real
+      // provider (not a StrictMode cleanup before the async ticket resolved)
+      // has a group to end; a viewer never owns one.
+      if (sessionCanEdit && localTransactions) {
+        void colslandApi.endDocumentEditSession(
+          projectId,
+          documentId,
+          localTransactions.getGroupId(),
+        )
+      }
+      // Connected updates were sent immediately; a later page visit opens a
+      // fresh group.
+      localTransactions?.dispose()
       provider?.destroy()
       ydoc?.destroy()
       // Drop the editor binding before a replacement document attaches.
       setState(INITIAL_STATE)
     }
-  }, [projectId, documentId, document, currentUser.id, currentUser.username])
+  }, [projectId, documentId, documentKey, currentUser.id])
+
+  // A display-name change must refresh presence without tearing down the
+  // provider (which would split the page's edit session).
+  React.useEffect(() => {
+    const provider = state.provider
+    if (!provider) return
+    provider.awareness.setLocalStateField('user', {
+      id: currentUser.id,
+      name: currentUser.username,
+      color: colorForUser(currentUser.id),
+    })
+  }, [state.provider, currentUser.id, currentUser.username])
 
   const setTitle = React.useCallback((value: string) => {
     ydocRef.current?.getMap<string>(DOCUMENT_META_KEY).set('title', value)
   }, [])
 
-  return { ...state, setTitle }
+  const endLocalTransactionGroup = React.useCallback(() => {
+    const attribution = localTransactionsRef.current
+    if (!attribution) return
+    const previousGroup = attribution.getGroupId()
+    attribution.endGroup()
+    // Naming or restoring is an explicit session boundary, so the server can
+    // record the old group's end now instead of waiting for page leave.
+    if (canEditRef.current) {
+      void colslandApi.endDocumentEditSession(projectId, documentId, previousGroup)
+    }
+  }, [projectId, documentId])
+
+  return { ...state, setTitle, endLocalTransactionGroup }
 }

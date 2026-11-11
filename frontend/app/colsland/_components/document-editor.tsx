@@ -411,6 +411,7 @@ export function DocumentEditor({ documentId }: { documentId: string }) {
       <RichEditor
         key={`${documentId}-collab`}
         documentId={documentId}
+        title={title}
         projectId={projectId}
         editable={editable}
         onEditorReady={onEditorReady}
@@ -422,6 +423,7 @@ export function DocumentEditor({ documentId }: { documentId: string }) {
             name: user.username,
             color: colorForUser(user.id),
           },
+          onVersionBoundary: collab.endLocalTransactionGroup,
         }}
         onChange={onContentChange}
       />

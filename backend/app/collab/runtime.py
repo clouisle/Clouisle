@@ -11,7 +11,6 @@ from app.collab.server import (
     run_auth_recheck,
     run_metadata_flush,
 )
-from app.core.config import settings
 
 
 class CollabRuntime:
@@ -19,10 +18,7 @@ class CollabRuntime:
 
     def __init__(self, *, bus: CollabBus | None = None) -> None:
         self.bus = bus or RedisCollabBus()
-        self.server = CollabWebsocketServer(
-            bus=self.bus,
-            compact_threshold=settings.COLLAB_COMPACT_THRESHOLD,
-        )
+        self.server = CollabWebsocketServer(bus=self.bus)
         self._server_task: asyncio.Task[None] | None = None
         self._flush_task: asyncio.Task[None] | None = None
         self._recheck_task: asyncio.Task[None] | None = None

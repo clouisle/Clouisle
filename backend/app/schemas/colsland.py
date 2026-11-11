@@ -211,3 +211,66 @@ class ProjectDocumentSummaryOut(BaseModel):
     updated_by: Optional[UserBrief] = None
     created_at: datetime
     updated_at: datetime
+
+
+class ProjectDocumentHistoryEntry(BaseModel):
+    """One update event from the append-only log.
+
+    ``author`` is only populated when ``author_verified`` is true; legacy and
+    sync-step rows are intentionally left unattributed.
+    """
+
+    id: int
+    operation_id: Optional[str] = None
+    author: Optional[UserBrief] = None
+    author_verified: bool = False
+    attribution: str = "unknown"
+    source: str = "legacy"
+    client_id: Optional[int] = None
+    client_ids: list[int] = Field(default_factory=list)
+    update_sha256: Optional[str] = None
+    operation_conflict: bool = False
+    # Client-declared editing session, stable across hot and archived rows.
+    # ``None`` for legacy rows, sync replies and unattributed updates.
+    operation_group_id: Optional[str] = None
+    byte_size: int = 0
+    created_at: datetime
+
+
+class ProjectDocumentHistoryUpdate(ProjectDocumentHistoryEntry):
+    """One replayable update event, ``update`` is standard base64."""
+
+    update: str
+
+
+class ProjectDocumentHistoryUpdatePage(BaseModel):
+    items: list[ProjectDocumentHistoryUpdate]
+    has_more: bool
+    next_after_id: int
+    through_update_id: int
+    missing_ranges: list[dict[str, int]] = Field(default_factory=list)
+
+
+class ProjectDocumentVersionMarkerCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+    through_update_id: Optional[int] = Field(default=None, ge=0)
+
+
+class ProjectDocumentVersionMarkerUpdate(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+
+
+class ProjectDocumentVersionMarkerOut(BaseModel):
+    id: UUID
+    document_id: UUID
+    through_update_id: int
+    checkpoint_id: Optional[UUID] = None
+    name: str
+    created_by: Optional[UserBrief] = None
+    restored_from_id: Optional[UUID] = None
+    created_at: datetime
+
+
+class ProjectDocumentRestoreRequest(BaseModel):
+    through_update_id: int = Field(ge=0)
+    marker_id: Optional[UUID] = None

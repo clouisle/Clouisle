@@ -4,14 +4,12 @@ import { createRoot } from 'react-dom/client'
 
 import { FileTypeIcon } from '@/components/file-type-icon'
 import { requestMediaOpen } from './media-preview'
+import { armOrOpenMedia, selectEditorBlock } from './media-click'
 import {
-  acquireMediaUrl,
-  externalMediaBlockedLabel,
-  getSignedMediaUrl,
-  isAllowedMediaUrl,
-  mediaUnavailableLabel,
-  releaseMediaUrl,
-} from './media'
+  AudioMediaView,
+  ImageMediaView,
+  VideoMediaView,
+} from './media-view'
 
 type AnyBlockSpec = (typeof defaultBlockSpecs)[keyof typeof defaultBlockSpecs]
 
@@ -92,68 +90,6 @@ function formatFileSize(bytes: number): string {
   return `${value.toFixed(value >= 10 || index === 0 ? 0 : 1)} ${units[index]}`
 }
 
-function createNote(documentRef: Document, text: string): HTMLElement {
-  const note = documentRef.createElement('div')
-  note.className = 'colsland-media-unavailable'
-  note.textContent = text
-  return note
-}
-
-function applyMediaSource(
-  element: HTMLElement,
-  item: MediaRowItem,
-  documentRef: Document,
-  cleanups: (() => void)[],
-): void {
-  let disposed = false
-  let release: (() => void) | null = null
-  let refreshTimer: number | undefined
-
-  const apply = async (force = false) => {
-    try {
-      let source: string
-      if (item.assetId) {
-        const signed = await getSignedMediaUrl(item.assetId, { force })
-        source = signed.url
-        const delay = Math.max(
-          5_000,
-          signed.expiresAt * 1000 - Date.now() - 60_000,
-        )
-        refreshTimer = window.setTimeout(() => void apply(true), delay)
-      } else if (isAllowedMediaUrl(item.url)) {
-        source = await acquireMediaUrl(item.url)
-        release = () => releaseMediaUrl(item.url)
-      } else {
-        element.replaceWith(createNote(documentRef, externalMediaBlockedLabel()))
-        return
-      }
-      if (disposed) {
-        release?.()
-        return
-      }
-      if (item.kind === 'file') {
-        element.setAttribute('href', source)
-      } else {
-        element.setAttribute('src', source)
-        if (item.kind === 'video' || item.kind === 'audio') {
-          ;(element as HTMLMediaElement).load()
-        }
-      }
-    } catch {
-      if (!disposed) {
-        element.replaceWith(createNote(documentRef, mediaUnavailableLabel()))
-      }
-    }
-  }
-
-  void apply()
-  cleanups.push(() => {
-    disposed = true
-    if (refreshTimer !== undefined) window.clearTimeout(refreshTimer)
-    release?.()
-  })
-}
-
 function mountFileIcon(
   host: HTMLElement,
   item: MediaRowItem,
@@ -190,15 +126,24 @@ function renderRowItem(
   wrapper.dataset.mediaAssetId = item.assetId
   wrapper.dataset.mediaKind = item.kind
 
-  const openPreview = (event?: Event) => {
-    event?.preventDefault()
-    event?.stopPropagation()
+  const requestPreview = () =>
     requestMediaOpen({
       url: item.url,
       name: item.name,
       mime: item.mime,
       assetId: item.assetId,
     })
+  // First click selects the row block; a second click opens the item.
+  const openPreview = (event?: Event) => {
+    event?.preventDefault()
+    event?.stopPropagation()
+    armOrOpenMedia(
+      `${block.id}:${index}`,
+      () => {
+        selectEditorBlock(editor, block.id)
+      },
+      requestPreview,
+    )
   }
 
   if (item.kind === 'file') {
@@ -232,21 +177,32 @@ function renderRowItem(
     card.append(info, iconHost)
     wrapper.append(card)
   } else {
-    const tagName = item.kind === 'image' ? 'img' : item.kind
-    const media = documentRef.createElement(tagName)
-    media.className = 'colsland-media-row-media'
-    if (item.kind === 'video' || item.kind === 'audio') {
-      media.setAttribute('controls', 'true')
-      media.setAttribute('preload', 'metadata')
-    } else {
-      media.setAttribute('alt', item.name)
-      media.addEventListener('click', openPreview)
-    }
+    const mediaHost = documentRef.createElement('div')
+    mediaHost.className = 'colsland-media-row-media'
+    const mediaRoot = createRoot(mediaHost)
+    const MediaView =
+      item.kind === 'image'
+        ? ImageMediaView
+        : item.kind === 'video'
+          ? VideoMediaView
+          : AudioMediaView
+    mediaRoot.render(
+      createElement(MediaView, {
+        url: item.url,
+        assetId: item.assetId,
+        name: item.name,
+        className: 'colsland-media-row-media-view',
+        onOpen: openPreview,
+      }),
+    )
+    cleanups.push(() => {
+      // Never unmount a React root while the editor is rendering.
+      setTimeout(() => mediaRoot.unmount(), 0)
+    })
     const label = documentRef.createElement('span')
     label.className = 'colsland-media-row-name'
     label.textContent = item.name
-    wrapper.append(media, label)
-    applyMediaSource(media, item, documentRef, cleanups)
+    wrapper.append(mediaHost, label)
   }
 
   const remove = documentRef.createElement('button')

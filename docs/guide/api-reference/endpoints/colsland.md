@@ -2,7 +2,7 @@
 
 Colsland documents are BlockNote rich-text documents inside a project workspace. The document body is stored twice:
 
-- **Authoritative**: an append-only Yjs update log (`project_document_y_updates`), replicated to editors over a WebSocket channel.
+- **Authoritative**: an append-only, author-attributed Yjs update log (`project_document_y_updates`), replicated to editors over a WebSocket channel. Periodic checkpoints index the log for fast time-point replay; they are derived data and never replace it.
 - **Derived**: the `content` JSON snapshot on the document row, used by list/export/API consumers. It can lag the live document by up to ten seconds.
 
 `title`, `revision` and `updated_at` on the document row are also derived from the collaboration service, which refreshes them about once per second while someone is editing.
@@ -26,6 +26,17 @@ Permissions follow the project role model: `owner` and `editor` can write, `view
 | `POST` | `/documents/{document_id}/restore` | Restore from trash |
 | `DELETE` | `/trash/documents/{document_id}` | Permanently delete |
 | `POST` | `/documents/{document_id}/collab-ticket` | Issue a collaboration WebSocket ticket |
+| `GET` | `/documents/{document_id}/history` | List update events with optional editing-session group ids, newest first |
+| `GET` | `/documents/{document_id}/history/sessions` | List one record per user editing session, newest first, across hot and archived log rows |
+| `POST` | `/documents/{document_id}/history/sessions/{group_id}/end` | Record an explicit normal leave for one editing session |
+| `GET` | `/documents/{document_id}/history/state` | Rebuild Yjs state at an update id or timestamp |
+| `GET` | `/documents/{document_id}/history/target` | Resolve a timestamp to the newest update id |
+| `GET` | `/documents/{document_id}/history/checkpoints` | List replay checkpoints |
+| `GET` | `/documents/{document_id}/history/markers` | List named versions |
+| `POST` | `/documents/{document_id}/history/markers` | Name a point and pin its checkpoint |
+| `PATCH` | `/documents/{document_id}/history/markers/{marker_id}` | Rename a named version |
+| `DELETE` | `/documents/{document_id}/history/markers/{marker_id}` | Delete a named version (owner/team admin) |
+| `POST` | `/documents/{document_id}/history/restore` | Record a browser-applied restore |
 | `POST` | `/assets` | Upload a project asset (image/document/audio/video) |
 | `GET` | `/assets/{asset_id}/media-url` | Mint a short-lived signed URL for a project asset (accepts the underlying asset id, or the project-asset link id for older blocks) |
 | `GET` | `/assets/{asset_id}/usage` | List documents whose snapshot references the asset (same id compatibility) |
@@ -130,6 +141,20 @@ Documents can contain `image`, `audio`, `video` and `file` blocks. They store on
 - After an upload from the editor, the client refreshes the project file tree so the new asset appears in the sidebar.
 - Clicking a file card, a media-row image, a file block or an image block navigates to the project file detail page (`/colsland/projects/{project_id}/files/{asset}`), exactly like clicking the asset in the sidebar. Video and audio keep their inline playback controls. Right-clicking inside the editor opens the shadcn context menu instead of the browser menu: file/image blocks and media-row items expose View, Download and (for row items) Delete; selected text exposes Copy, Paste, Bold, Italic, Underline and Strikethrough; empty areas expose Paste and Select all. The page resolves either the project-asset link id or the underlying asset id and renders the shared preview panel (image, PDF, DOCX, PPTX, XLSX/CSV, HTML/Markdown/text; unsupported types offer download). The preview loads through the authenticated asset URL, so protected files never become public. Document previews (image/PDF/Office/text) are capped at 20 MiB; video and audio previews bypass that cap by streaming a short-lived signed URL in the browser, so they are limited only by the 50 MiB asset upload limit.
 
+## 5. History and named versions
+
+The update log is the history. Local transactions may store the authenticated sender and Yjs client IDs; sync messages and legacy rows may have unknown authors. Viewers can list history but cannot write.
+
+- `GET /documents/{document_id}/history?before_id=&limit=` returns `{items, total, page, page_size}` ordered newest first. New local transactions include `operation_group_id`; one page visit is one group, so typing pauses, reconnects and retransmissions never split it, while naming a version or restoring one starts a new group. A retransmitted local transaction is stored once per author (the durable operation id/actor check also survives archival), so replay and session ranges are never duplicated. Raw updates remain individually persisted for realtime collaboration and replay; legacy or unattributed updates have no group id.
+- `GET /documents/{document_id}/history/sessions?before_id=&through_update_id=&limit=` returns `{items, has_more, next_before_id, total_sessions, through_update_id, latest_update_id}`. Each item is one verified author's editing session (`operation_group_id` plus author), with `start_update_id`, `end_update_id` (use it to load the state), `update_count`, `byte_size`, timestamps, `part`/`parts` and `boundaries`. A named version splits a session at its `through_update_id`; no item straddles a marker. Rows without a trustworthy group boundary (legacy history, ambiguous byte-identical operations) degrade to author-scoped five-minute buckets with `legacy: true` and are never folded into another user's session. Sync handshake payloads (`sync_content`, every client that sends its state on (re)connect) stay in the update log for replay but never form a record: they repeat content the document already has, so listing them would add an unknown editor for each page load. `before_id` is an exclusive cursor on `end_update_id`; pass the returned `through_update_id` back on later pages to keep a concurrent write from shifting sessions between pages. Sessions are merged across hot rows and archives; an unreadable archive segment fails the request with `6719` instead of returning a short list.
+- `POST /documents/{document_id}/history/sessions/{group_id}/end` records an explicit normal leave for the caller's editing session and returns `{group_id, ended_at, ended_update_id}`. It is authenticated, requires write access, and rejects another user's or an unknown group with `6720`. The client should send it with `fetch(..., {keepalive: true})` when the user really leaves (page unload or closing the editor), not on a reconnect, tab switch or network error. `navigator.sendBeacon` cannot attach the bearer header and must not be used. A crash, a dropped socket or an unload request that never arrives leaves `ended_at` NULL: history then keeps the session `unknown` and never pretends it finished. The close event is idempotent; any row persisted after `ended_update_id` (reconnect retransmit, delayed offline flush) means the session resumed and it is no longer reported closed.
+- `status` reflects only durable evidence: `closed` when the row range is covered by an explicit end event or by a later session of the same author, `open` when the session holds the newest retained edit row (trailing sync handshakes move the document forward but do not change that), `unknown` otherwise. `status_known` is false for `unknown`; leaving is never inferred from a WebSocket disconnect or idle time.
+- `GET /documents/{document_id}/history/state?at=<update_id|ISO timestamp>` returns the reconstructed Yjs state (`application/octet-stream`) with `ETag` and `X-History-Update-Id`. Omitting `at` returns the latest state. Replay picks the newest checkpoint at or before the target and applies the remaining log rows; archived rows are read back transparently.
+- `GET /documents/{document_id}/history/checkpoints` lists replay checkpoint metadata. Checkpoint editor IDs are not exposed as verified authors. Checkpoints are created at the first update, every `COLLAB_CHECKPOINT_EVERY_UPDATES` (500) or `COLLAB_CHECKPOINT_INTERVAL_SECONDS` (300), and when a room closes.
+- `POST /documents/{document_id}/history/markers` with `{name, through_update_id?}` creates a named version and pins a checkpoint at that update. Omitting `through_update_id` uses the latest update. Named versions are bookmarks: deleting one never deletes the operation log.
+- Restores are applied by the browser as ordinary Yjs edits (the target state is converted back to blocks), so every collaborator converges and the log keeps both the old and restored states. The client then calls `/history/restore` to record the operation; the endpoint rejects a marker whose update id does not match.
+- Retention is operational, not a version-count limit: **Admin → Storage settings** exposes `document_history_retention_days` (30–3650, default 365) and `document_history_archive_enabled`. A daily task archives older log segments to the configured upload storage backend (or deletes them when archiving is off), but only after a checkpoint covers them. Checkpoints pinned by named versions stay restorable.
+
 ## Error codes
 
 | Code | Meaning |
@@ -142,3 +167,7 @@ Documents can contain `image`, `audio`, `video` and `file` blocks. They store on
 | `6710` | Document content exceeds 8 MiB |
 | `6711` | Folder not found |
 | `6716` | Document collaboration is initializing; retry |
+| `6717` | Document version not found |
+| `6718` | Invalid history request (bad `at`, or update id not in this document) |
+| `6719` | Document history archive is temporarily unreadable; retry (history never returns a partial list) |
+| `6720` | Editing session not found or not owned by the current user |

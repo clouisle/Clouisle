@@ -24,7 +24,7 @@ async def test_same_document_loads_once_under_concurrent_access(monkeypatch):
         name = str(document.id)
 
         loads = 0
-        original = server_module.load_updates
+        original = server_module.load_state
 
         async def counting_load(document_id):
             nonlocal loads
@@ -32,7 +32,7 @@ async def test_same_document_loads_once_under_concurrent_access(monkeypatch):
             await asyncio.sleep(0.01)
             return await original(document_id)
 
-        monkeypatch.setattr(server_module, "load_updates", counting_load)
+        monkeypatch.setattr(server_module, "load_state", counting_load)
         server = CollabWebsocketServer(bus=InMemoryCollabBus(InMemoryBusHub()))
         task = asyncio.create_task(server.start())
         await server.started.wait()
@@ -62,7 +62,7 @@ async def test_different_documents_load_independently(monkeypatch):
 
         concurrent = 0
         peak = 0
-        original = server_module.load_updates
+        original = server_module.load_state
 
         async def tracking_load(document_id):
             nonlocal concurrent, peak
@@ -74,7 +74,7 @@ async def test_different_documents_load_independently(monkeypatch):
             finally:
                 concurrent -= 1
 
-        monkeypatch.setattr(server_module, "load_updates", tracking_load)
+        monkeypatch.setattr(server_module, "load_state", tracking_load)
         server = CollabWebsocketServer(bus=InMemoryCollabBus(InMemoryBusHub()))
         task = asyncio.create_task(server.start())
         await server.started.wait()

@@ -128,6 +128,101 @@ describe('colslandApi requests', () => {
     )
   })
 
+  it('pages user edit sessions with a pinned snapshot', async () => {
+    const get = spyOn(api, 'get').mockResolvedValue({
+      items: [],
+      has_more: false,
+      next_before_id: null,
+      total_sessions: 0,
+      through_update_id: 0,
+      latest_update_id: 0,
+    })
+
+    await colslandApi.listDocumentHistorySessions('project-1', 'document-1', {
+      before_id: 42,
+      through_update_id: 99,
+      limit: 30,
+    })
+    await colslandApi.listDocumentHistorySessions('project-1', 'document-1')
+
+    expect(get).toHaveBeenNthCalledWith(
+      1,
+      '/colsland/projects/project-1/documents/document-1/history/sessions',
+      {
+        params: { before_id: 42, through_update_id: 99, limit: 30 },
+        silent: true,
+      },
+    )
+    expect(get).toHaveBeenNthCalledWith(
+      2,
+      '/colsland/projects/project-1/documents/document-1/history/sessions',
+      { params: {}, silent: true },
+    )
+  })
+
+  it('ends a user edit session with an authenticated keepalive request', async () => {
+    spyOn(api, 'getBaseUrl').mockReturnValue('http://api.test/api/v1')
+    spyOn(api, 'getAuthHeaders').mockReturnValue({ Authorization: 'Bearer token' })
+    const body = {
+      data: { group_id: 'group-1', ended_at: '2026-01-02T10:00:00Z', ended_update_id: 42 },
+    }
+    const fetchSpy = mock(async () =>
+      new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }))
+    const originalFetch = globalThis.fetch
+    globalThis.fetch = fetchSpy as unknown as typeof fetch
+    try {
+      const result = await colslandApi.endDocumentEditSession(
+        'project-1',
+        'document-1',
+        'group-1',
+      )
+
+      expect(fetchSpy).toHaveBeenCalledWith(
+        'http://api.test/api/v1/colsland/projects/project-1/documents/document-1/history/sessions/group-1/end',
+        {
+          method: 'POST',
+          keepalive: true,
+          headers: { Authorization: 'Bearer token' },
+        },
+      )
+      expect(result).toEqual(body.data)
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
+
+  it('never throws when a session end cannot be sent', async () => {
+    spyOn(api, 'getBaseUrl').mockReturnValue('http://api.test/api/v1')
+    const auth = spyOn(api, 'getAuthHeaders').mockReturnValue({})
+    const fetchSpy = mock(async () => new Response('', { status: 200 }))
+    const originalFetch = globalThis.fetch
+    globalThis.fetch = fetchSpy as unknown as typeof fetch
+    try {
+      expect(
+        await colslandApi.endDocumentEditSession('project-1', 'document-1', 'group-1'),
+      ).toBeNull()
+      expect(fetchSpy).not.toHaveBeenCalled()
+
+      auth.mockReturnValue({ Authorization: 'Bearer token' })
+      fetchSpy.mockImplementation(async () => new Response('', { status: 404 }))
+      expect(
+        await colslandApi.endDocumentEditSession('project-1', 'document-1', 'group-1'),
+      ).toBeNull()
+
+      fetchSpy.mockImplementation(async () => {
+        throw new Error('offline')
+      })
+      expect(
+        await colslandApi.endDocumentEditSession('project-1', 'document-1', 'group-1'),
+      ).toBeNull()
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
+
   it('moves folders and assets through their project-scoped routes', async () => {
     const patch = spyOn(api, 'patch').mockResolvedValue({})
     const remove = spyOn(api, 'delete').mockResolvedValue({})

@@ -1,4 +1,4 @@
-import { api } from './client'
+import { api, ApiError } from './client'
 
 export interface PageData<T> {
   items: T[]
@@ -191,6 +191,131 @@ export interface ProjectDocumentCollabTicket {
   expires_in: number
 }
 
+export interface ProjectDocumentHistoryEntry {
+  id: number
+  /**
+   * Edit-session id shared by every local transaction of one page visit.
+   * `null` for legacy rows, sync relays and rejected group claims; such rows
+   * must be grouped conservatively (time bucket) instead of per update.
+   */
+  operation_group_id?: string | null
+  author?: UserBrief | null
+  client_id?: number | null
+  byte_size: number
+  created_at: string
+}
+
+/**
+ * One persisted user edit session (or one degraded legacy bucket) as the
+ * server aggregates it. Aggregation happens before pagination, so rows from a
+ * session stay together even when another author's updates interleave with
+ * them in the raw log.
+ */
+export interface ProjectDocumentHistorySession {
+  /** `group:<uuid>[:<part>]` or `bucket:<author|unknown>:<bucketStartMs>[:<part>]`. */
+  id: string
+  operation_group_id: string | null
+  /** Present only when `author_verified` is true. */
+  author?: UserBrief | null
+  attribution?: string | null
+  author_verified?: boolean
+  /** Null-group/degraded rows use the legacy time-bucket shape. */
+  legacy: boolean
+  /** Oldest raw update id belonging to this session. */
+  start_update_id: number
+  /** Newest raw update id belonging to this session; load state at this id. */
+  end_update_id: number
+  /** Alias of `end_update_id` for version snapshots. */
+  through_update_id: number
+  update_count: number
+  byte_size: number
+  started_at: string
+  ended_at: string
+  /**
+   * `open` contains the document's newest update; `closed` is proven finished
+   * because the same author started a later session; `unknown` cannot be
+   * proven either way and must render as no state.
+   */
+  status: 'open' | 'closed' | 'unknown'
+  status_known: boolean
+  /** A named-version boundary ends this segment. */
+  boundaries?: string[]
+  /** 1-based part number when a marker splits one group id. */
+  part?: number
+  parts?: number
+}
+
+export interface ProjectDocumentHistorySessionPage {
+  items: ProjectDocumentHistorySession[]
+  has_more: boolean
+  next_before_id?: number | null
+  total_sessions: number
+  /** Snapshot cap; pass it back while paging so concurrent writes cannot shift pages. */
+  through_update_id: number
+  latest_update_id: number
+}
+
+export interface ProjectDocumentHistorySessionEnd {
+  group_id: string
+  ended_at: string
+  ended_update_id: number
+}
+
+export interface ProjectDocumentHistoryUpdate {
+  id: number
+  /** Unique accepted operation; a replay of the same operation reuses it. */
+  operation_id?: string | null
+  /** Standard-base64 Yjs update. */
+  update: string
+  author?: UserBrief | null
+  /**
+   * True only when the backend proves every struct in this operation was
+   * authored by `author`. The client must never infer this from the sender.
+   */
+  author_verified?: boolean
+  /** `client_declared` | `ambiguous` | `unknown` (backend classification). */
+  attribution?: string | null
+  /** Editing session that authored this row; null for ungrouped rows. */
+  operation_group_id?: string | null
+  source?: string | null
+  client_id?: number | null
+  client_ids?: number[]
+  update_sha256?: string | null
+  operation_conflict?: boolean
+  byte_size?: number
+  created_at?: string | null
+}
+
+export interface ProjectDocumentHistoryUpdatePage {
+  items: ProjectDocumentHistoryUpdate[]
+  has_more?: boolean
+  next_after_id?: number | null
+  through_update_id?: number
+  /** Ids omitted because an archive segment was unreadable. */
+  missing_ranges?: Array<{ from_update_id: number; to_update_id: number }>
+}
+
+export interface ProjectDocumentCheckpoint {
+  id: string
+  through_update_id: number
+  created_at: string
+  reason: string
+  size_bytes: number
+  state_hash: string
+  editor_ids?: string[]
+}
+
+export interface ProjectDocumentVersionMarker {
+  id: string
+  document_id: string
+  through_update_id: number
+  checkpoint_id?: string | null
+  name: string
+  created_by?: UserBrief | null
+  restored_from_id?: string | null
+  created_at: string
+}
+
 const base = '/colsland/projects'
 
 export const colslandApi = {
@@ -370,6 +495,181 @@ export const colslandApi = {
       undefined,
       { silent: true },
     )
+  },
+
+  listDocumentHistory(
+    projectId: string,
+    documentId: string,
+    params: { before_id?: number; limit?: number } = {},
+  ) {
+    return api.get<PageData<ProjectDocumentHistoryEntry>>(
+      `${base}/${projectId}/documents/${documentId}/history`,
+      { params, silent: true },
+    )
+  },
+
+  /**
+   * Newest-first user edit sessions aggregated before pagination.
+   *
+   * `before_id` is exclusive on `end_update_id`. Pin `through_update_id` from
+   * the first page on every later page so concurrent writes cannot shift the
+   * result set between requests. Raw update rows remain available from
+   * `listDocumentHistoryUpdates` for replay and attribution.
+   */
+  listDocumentHistorySessions(
+    projectId: string,
+    documentId: string,
+    params: { before_id?: number; through_update_id?: number; limit?: number } = {},
+  ) {
+    return api.get<ProjectDocumentHistorySessionPage>(
+      `${base}/${projectId}/documents/${documentId}/history/sessions`,
+      { params, silent: true },
+    )
+  },
+
+  /**
+   * Record an explicit user-session end as best-effort page-leave telemetry.
+   *
+   * Uses `fetch(..., { keepalive: true })` because this may run from a
+   * `pagehide` handler or an unmount timer, when an ordinary axios request
+   * could be cancelled by navigation. It never throws: a missing token,
+   * offline tab, forbidden group (404/6720) or abort all leave the session
+   * status `unknown` on the server instead of faking a close locally.
+   */
+  endDocumentEditSession(
+    projectId: string,
+    documentId: string,
+    groupId: string,
+  ): Promise<ProjectDocumentHistorySessionEnd | null> {
+    const auth = api.getAuthHeaders()
+    if (!auth.Authorization || typeof fetch !== 'function') {
+      return Promise.resolve(null)
+    }
+    const url = `${api.getBaseUrl()}${base}/${projectId}/documents/${documentId}/history/sessions/${encodeURIComponent(groupId)}/end`
+    return fetch(url, {
+      method: 'POST',
+      keepalive: true,
+      headers: auth,
+    })
+      .then(async response => {
+        if (!response.ok) return null
+        const payload = (await response.json()) as { data?: ProjectDocumentHistorySessionEnd }
+        return payload.data ?? null
+      })
+      .catch(() => null)
+  },
+
+  /**
+   * Ascending slice of the raw Yjs operation log. `after_id` is exclusive and
+   * `through_id` inclusive; the response carries a verified author marker that
+   * the client must not infer from the connection sender.
+   */
+  listDocumentHistoryUpdates(
+    projectId: string,
+    documentId: string,
+    params: { after_id?: number; through_id?: number; limit?: number } = {},
+  ) {
+    return api.get<ProjectDocumentHistoryUpdatePage>(
+      `${base}/${projectId}/documents/${documentId}/history/updates`,
+      { params, silent: true },
+    )
+  },
+
+  listDocumentCheckpoints(
+    projectId: string,
+    documentId: string,
+    params: { before_id?: number; limit?: number } = {},
+  ) {
+    return api.get<ProjectDocumentCheckpoint[]>(
+      `${base}/${projectId}/documents/${documentId}/history/checkpoints`,
+      { params, silent: true },
+    )
+  },
+
+  listDocumentVersionMarkers(projectId: string, documentId: string) {
+    return api.get<ProjectDocumentVersionMarker[]>(
+      `${base}/${projectId}/documents/${documentId}/history/markers`,
+      { silent: true },
+    )
+  },
+
+  createDocumentVersionMarker(
+    projectId: string,
+    documentId: string,
+    input: { name: string; through_update_id?: number },
+  ) {
+    return api.post<ProjectDocumentVersionMarker>(
+      `${base}/${projectId}/documents/${documentId}/history/markers`,
+      input,
+      { silent: true },
+    )
+  },
+
+  renameDocumentVersionMarker(
+    projectId: string,
+    documentId: string,
+    markerId: string,
+    name: string,
+  ) {
+    return api.patch<ProjectDocumentVersionMarker>(
+      `${base}/${projectId}/documents/${documentId}/history/markers/${markerId}`,
+      { name },
+      { silent: true },
+    )
+  },
+
+  deleteDocumentVersionMarker(
+    projectId: string,
+    documentId: string,
+    markerId: string,
+  ) {
+    return api.delete<{ id: string }>(
+      `${base}/${projectId}/documents/${documentId}/history/markers/${markerId}`,
+      undefined,
+      { silent: true },
+    )
+  },
+
+  resolveDocumentHistoryTarget(
+    projectId: string,
+    documentId: string,
+    at?: string | number,
+  ) {
+    return api.get<{ through_update_id: number }>(
+      `${base}/${projectId}/documents/${documentId}/history/target`,
+      { params: at === undefined ? undefined : { at }, silent: true },
+    )
+  },
+
+  recordDocumentRestore(
+    projectId: string,
+    documentId: string,
+    input: { through_update_id: number; marker_id?: string | null },
+  ) {
+    return api.post<{ through_update_id: number; marker_id?: string | null }>(
+      `${base}/${projectId}/documents/${documentId}/history/restore`,
+      input,
+      { silent: true },
+    )
+  },
+
+  async getDocumentHistoryState(
+    projectId: string,
+    documentId: string,
+    at?: string | number,
+  ): Promise<{ bytes: Uint8Array; updateId: number }> {
+    const query = at === undefined ? '' : `?at=${encodeURIComponent(String(at))}`
+    const response = await fetch(
+      `${api.getBaseUrl()}${base}/${projectId}/documents/${documentId}/history/state${query}`,
+      { headers: api.getAuthHeaders(), cache: 'no-store' },
+    )
+    if (!response.ok) {
+      throw new ApiError(response.status, response.statusText || 'history_load_failed')
+    }
+    return {
+      bytes: new Uint8Array(await response.arrayBuffer()),
+      updateId: Number(response.headers.get('X-History-Update-Id') ?? 0),
+    }
   },
 
   deleteDocument(projectId: string, documentId: string) {

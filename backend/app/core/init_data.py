@@ -1464,6 +1464,124 @@ async def init_colsland_document_folder_field() -> None:
     logger.info("Colsland document folder column initialization complete")
 
 
+async def init_colsland_history_fields() -> None:
+    """Add operation-log attribution columns for existing Colsland databases.
+
+    Checkpoint, named-version, client-binding, update-actor and operation-group
+    tables are created by Tortoise's schema generation; only columns on the
+    pre-existing update table need ALTERs. Schema generation runs before this
+    function, so a new column must not be referenced by a Meta index here: the
+    column does not exist on an upgraded database yet.
+    """
+    conn = Tortoise.get_connection("default")
+    statements = (
+        """
+        ALTER TABLE project_document_y_updates
+            ADD COLUMN IF NOT EXISTS author_id UUID
+            REFERENCES users(id) ON DELETE SET NULL
+        """,
+        """
+        ALTER TABLE project_document_y_updates
+            ADD COLUMN IF NOT EXISTS client_id BIGINT
+        """,
+        """
+        ALTER TABLE project_document_y_updates
+            ADD COLUMN IF NOT EXISTS byte_size INTEGER NOT NULL DEFAULT 0
+        """,
+        """
+        ALTER TABLE project_document_y_updates
+            ADD COLUMN IF NOT EXISTS source VARCHAR(32)
+        """,
+        """
+        ALTER TABLE project_document_y_updates
+            ADD COLUMN IF NOT EXISTS client_ids JSONB NOT NULL DEFAULT '[]'::jsonb
+        """,
+        """
+        ALTER TABLE project_document_y_updates
+            ADD COLUMN IF NOT EXISTS update_hash VARCHAR(64)
+        """,
+        """
+        ALTER TABLE project_document_y_updates
+            ADD COLUMN IF NOT EXISTS operation_id UUID
+        """,
+        """
+        ALTER TABLE project_document_y_updates
+            ADD COLUMN IF NOT EXISTS operation_conflict BOOLEAN NOT NULL DEFAULT false
+        """,
+        """
+        ALTER TABLE project_document_y_updates
+            ADD COLUMN IF NOT EXISTS operation_group_id UUID
+        """,
+        """
+        ALTER TABLE project_document_operation_groups
+            ADD COLUMN IF NOT EXISTS ended_at TIMESTAMPTZ
+        """,
+        """
+        ALTER TABLE project_document_operation_groups
+            ADD COLUMN IF NOT EXISTS ended_update_id BIGINT
+        """,
+        """
+        ALTER TABLE project_document_checkpoints
+            ADD COLUMN IF NOT EXISTS editor_ids JSONB NOT NULL DEFAULT '[]'::jsonb
+        """,
+        """
+        ALTER TABLE project_document_update_archives
+            ADD COLUMN IF NOT EXISTS row_count INTEGER
+        """,
+    )
+    # Isolate each statement: one locked or absent table must not skip the
+    # remaining columns, since a missing column silently breaks every history
+    # read and makes the UI look empty.
+    for statement in statements:
+        try:
+            await execute_startup_migration_query(conn, statement)
+        except Exception:
+            logger.warning(
+                "Colsland history migration statement failed: %s",
+                " ".join(statement.split())[:160],
+                exc_info=True,
+            )
+    try:
+        # Best effort: on a large existing log this index can exceed the
+        # startup lock budget. History reads stay correct without it, but a
+        # deployment should create it during a maintenance window.
+        await execute_startup_migration_query(
+            conn,
+            """
+            CREATE INDEX IF NOT EXISTS idx_project_y_updates_document_hash
+                ON project_document_y_updates (document_id, update_hash)
+                WHERE update_hash IS NOT NULL
+            """,
+        )
+    except Exception:  # pragma: no cover - large-table / lock timeout path
+        logger.warning(
+            "Could not create project_document_y_updates history index; "
+            "create idx_project_y_updates_document_hash during maintenance",
+            exc_info=True,
+        )
+    try:
+        # Same best-effort policy as above. This index serves per-group lookups
+        # (latest update of a session, session closing) and keeps them from
+        # scanning the whole document log. It does not make the session list
+        # sublinear: archived segments live in object storage and still have to
+        # be read to recover exact group boundaries.
+        await execute_startup_migration_query(
+            conn,
+            """
+            CREATE INDEX IF NOT EXISTS idx_project_y_updates_document_group
+                ON project_document_y_updates (document_id, operation_group_id, id)
+                WHERE operation_group_id IS NOT NULL
+            """,
+        )
+    except Exception:  # pragma: no cover - large-table / lock timeout path
+        logger.warning(
+            "Could not create project_document_y_updates group index; "
+            "create idx_project_y_updates_document_group during maintenance",
+            exc_info=True,
+        )
+    logger.info("Colsland history fields initialization complete")
+
+
 async def init_im_rich_media_columns() -> None:
     """Add the IM attachment reference column and normalize message types.
 

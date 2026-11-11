@@ -55,126 +55,6 @@
   position: absolute;
 }
 
-.colsland-media-unavailable {
-  display: flex;
-  min-height: 64px;
-  align-items: center;
-  justify-content: center;
-  padding: 12px;
-  border: 1px dashed var(--border);
-  border-radius: 8px;
-  color: var(--muted-foreground);
-  font-size: 12px;
-}
-
-.colsland-media-row {
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  padding: 4px 0;
-}
-
-.colsland-media-row-item {
-  position: relative;
-  display: flex;
-  flex: 0 0 160px;
-  flex-direction: column;
-  gap: 4px;
-  padding: 6px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-}
-
-.colsland-media-row-media {
-  width: 100%;
-  height: 100px;
-  object-fit: cover;
-  border-radius: 4px;
-}
-
-.colsland-media-row-item-file {
-  flex: 0 0 280px;
-  width: 280px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-}
-
-.colsland-media-row-file-card {
-  display: flex;
-  width: 100%;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 12px;
-  border-radius: 12px;
-  background: var(--muted);
-  text-align: left;
-  transition: background-color 120ms ease;
-}
-
-.colsland-media-row-file-card:hover {
-  background: var(--accent);
-}
-
-.colsland-media-row-file-info {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  flex-direction: column;
-}
-
-.colsland-media-row-file-name {
-  display: -webkit-box;
-  overflow: hidden;
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-.colsland-media-row-file-size {
-  margin-top: 6px;
-  font-size: 11px;
-  color: var(--muted-foreground);
-}
-
-.colsland-media-row-file-icon {
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-}
-
-.colsland-media-row-name {
-  overflow: hidden;
-  font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.colsland-media-row-remove {
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  width: 18px;
-  height: 18px;
-  border-radius: 9999px;
-  background: var(--background);
-  color: var(--muted-foreground);
-  font-size: 12px;
-  line-height: 1;
-  opacity: 0;
-  transition: opacity 120ms ease;
-}
-
-.colsland-media-row-item:hover .colsland-media-row-remove,
-.colsland-media-row-remove:focus-visible {
-  opacity: 1;
-}
-
 /* Keep the shared file icon centered in BlockNote's 24px icon slot. */
 .colsland-rich-editor [data-file-block] .bn-file-name-with-icon {
   align-items: center;
@@ -192,11 +72,7 @@
 }
 
 /* Clickable media opens the file detail page; show a pointer cursor. */
-.colsland-rich-editor [data-content-type="file"] .bn-file-name-with-icon,
-.colsland-rich-editor [data-content-type="image"] .bn-visual-media,
-img.colsland-media-row-media,
-.colsland-media-row-file-card,
-.colsland-media-row-remove {
+.colsland-rich-editor [data-content-type="file"] .bn-file-name-with-icon {
   cursor: pointer;
 }
 
@@ -235,4 +111,161 @@ img.colsland-media-row-media,
 
 .colsland-rich-editor .bn-inline-content a:hover {
   background: color-mix(in srgb, var(--primary) 20%, transparent);
+}
+
+/* History preview: Feishu-style change marks. Inserted/deleted ranges get a
+   thin colored underline; the author/action chip floats above the line and
+   does not shift the document text. */
+.colsland-history-preview {
+  --colsland-diff-author: "";
+  --colsland-diff-insert-label: "";
+  --colsland-diff-delete-label: "";
+  --colsland-diff-color: #7c5cff;
+}
+
+/* Session comparison: the marks below show only this editor's net changes. */
+.colsland-history-session-note {
+  margin: 0 0 1.5rem;
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+}
+
+.colsland-history-preview ins[data-user-ids] > .bn-suggestion-mark,
+.colsland-history-preview [data-type="attributes"] > .bn-suggestion-mark {
+  position: relative;
+  background: transparent !important;
+  color: var(--colsland-diff-color) !important;
+  text-decoration: underline 2px solid var(--colsland-diff-color);
+  text-underline-offset: 4px;
+}
+
+
+/* Deleted blocks are represented by a translucent mask, never by BlockNote's
+   "DELETED" placeholder text. */
+.colsland-history-preview .bn-suggestion-node--delete > :first-child::before,
+.colsland-history-preview .bn-suggestion-node--delete .bn-block-content::before {
+  content: none !important;
+}
+
+.colsland-history-preview .bn-suggestion-node--delete .bn-block-content:not(:has(.bn-inline-content:not(.bn-source-block-popup *))) {
+  padding-top: 3px;
+}
+
+.colsland-history-preview del[data-inline="false"] {
+  display: block !important;
+  position: relative;
+  border-radius: 6px;
+}
+
+/* Inserted media blocks: the player is opaque, so the change tint must be an
+   overlay above it; the wrapper's own background never shows through. */
+.colsland-history-preview ins[data-inline="false"]:has(video, audio, .colsland-media-view) {
+  display: block !important;
+  position: relative;
+  border-radius: 6px;
+}
+
+.colsland-history-preview ins[data-inline="false"]:has(video, audio, .colsland-media-view)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border: 1px dashed color-mix(in srgb, var(--colsland-diff-color) 45%, transparent);
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--colsland-diff-color) 8%, transparent);
+  pointer-events: none;
+}
+
+/* Audio cards keep their own bar; it sits on the card, so it only needs a
+   divider instead of a scrim. */
+.colsland-history-preview .colsland-media-audio .colsland-media-controls {
+  border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--foreground) 6%, var(--background));
+}
+
+.colsland-history-preview del[data-inline="false"][data-colsland-empty-deleted] {
+  display: none !important;
+}
+
+.colsland-history-preview del[data-inline="false"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border: 1px dashed color-mix(in srgb, var(--colsland-diff-color) 35%, transparent);
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--colsland-diff-color) 10%, transparent);
+  pointer-events: none;
+}
+
+.colsland-history-preview del[data-user-ids] > .bn-suggestion-mark {
+  position: relative;
+  background: transparent !important;
+  color: color-mix(in srgb, var(--colsland-diff-color) 45%, var(--muted-foreground)) !important;
+  text-decoration: line-through 2px solid var(--colsland-diff-color);
+}
+
+/* BlockNote uses display: contents here; block-only changes still need a
+   local containing box for their author chip. Text changes use inline marks. */
+.colsland-history-preview ins[data-user-ids] > .bn-suggestion-node,
+.colsland-history-preview del[data-user-ids] > .bn-suggestion-node {
+  display: block !important;
+  position: relative;
+}
+
+.colsland-history-preview ins[data-user-ids] > .bn-suggestion-mark::before,
+.colsland-history-preview [data-type="attributes"] > .bn-suggestion-mark::before,
+.colsland-history-preview del[data-user-ids] > .bn-suggestion-mark::before,
+.colsland-history-preview ins[data-user-ids] > .bn-suggestion-node::before,
+.colsland-history-preview del[data-user-ids] > .bn-suggestion-node::before {
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  display: inline-flex;
+  align-items: center;
+  margin-bottom: 3px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--colsland-diff-color);
+  color: #fff;
+  font-size: 0.72em;
+  font-weight: 500;
+  line-height: 1.5;
+  white-space: nowrap;
+  vertical-align: baseline;
+  text-decoration: none;
+  pointer-events: none;
+}
+
+.colsland-history-preview ins[data-user-ids] > .bn-suggestion-mark::before,
+.colsland-history-preview [data-type="attributes"] > .bn-suggestion-mark::before,
+.colsland-history-preview ins[data-user-ids] > .bn-suggestion-node::before {
+  content: attr(data-colsland-diff-author, var(--colsland-diff-author)) " " var(--colsland-diff-insert-label);
+}
+
+.colsland-history-preview del[data-user-ids] > .bn-suggestion-mark::before,
+.colsland-history-preview del[data-user-ids] > .bn-suggestion-node::before {
+  content: attr(data-colsland-diff-author, var(--colsland-diff-author)) " " var(--colsland-diff-delete-label);
+  background: color-mix(in srgb, var(--colsland-diff-color) 16%, var(--background));
+  color: var(--colsland-diff-color);
+}
+
+/* A continuous replacement is a delete+insert cluster by one author. It keeps
+   one chip, which reports both actions instead of looking like a pure insert. */
+.colsland-history-preview .bn-suggestion-mark[data-colsland-diff-kind="both"]::before,
+.colsland-history-preview .bn-suggestion-node[data-colsland-diff-kind="both"]::before {
+  content: attr(data-colsland-diff-author, var(--colsland-diff-author)) " " var(--colsland-diff-insert-label) "/" var(--colsland-diff-delete-label);
+}
+
+/* One edit is split into several nested/adjacent marks by the Yjs renderer.
+   The first mark of a continuous run keeps the author chip; the rest must not
+   stack another label over the same sentence. The selectors mirror the label
+   rules' specificity so `content: none` actually wins. */
+.colsland-history-preview ins[data-colsland-diff-merged="true"] > .bn-suggestion-mark::before,
+.colsland-history-preview ins[data-colsland-diff-merged="true"] > .bn-suggestion-node::before,
+.colsland-history-preview del[data-colsland-diff-merged="true"] > .bn-suggestion-mark::before,
+.colsland-history-preview del[data-colsland-diff-merged="true"] > .bn-suggestion-node::before,
+.colsland-history-preview [data-type="attributes"][data-colsland-diff-merged="true"] > .bn-suggestion-mark::before,
+.colsland-history-preview [data-type="attributes"][data-colsland-diff-merged="true"] > .bn-suggestion-node::before {
+  content: none;
 }

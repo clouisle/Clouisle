@@ -33,7 +33,7 @@ mock.module('react', () => ({
 }))
 mock.module('next-intl', () => ({ useTranslations: () => (key: string, values?: { count?: number }) => values ? `${key}:${values.count}` : key }))
 mock.module('sonner', () => ({ toast: { success, error } }))
-mock.module('lucide-react', () => ({ Loader2: 'loader', Archive: 'archive', Database: 'database', FileText: 'file' }))
+mock.module('lucide-react', () => ({ Loader2: 'loader', Archive: 'archive', Database: 'database', FileText: 'file', History: 'history' }))
 mock.module('@/components/ui/card', () => ({ Card: components.Card, CardContent: components.CardContent, CardDescription: components.CardDescription, CardHeader: components.CardHeader, CardTitle: components.CardTitle }))
 mock.module('@/components/ui/input', () => ({ Input: components.Input }))
 mock.module('@/components/ui/switch', () => ({ Switch: components.Switch }))

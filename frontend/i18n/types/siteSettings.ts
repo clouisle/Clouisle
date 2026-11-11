@@ -592,6 +592,12 @@ export type SiteSettingsMessages = {
     auditLogStorageDescription: string
     auditLogRetentionDays: string
     auditLogRetentionDaysHint: string
+    documentHistoryStorage: string
+    documentHistoryStorageDescription: string
+    documentHistoryRetentionDays: string
+    documentHistoryRetentionDaysHint: string
+    documentHistoryArchiveEnabled: string
+    documentHistoryArchiveEnabledHint: string
     auditLogArchivePath: string
     auditLogArchivePathHint: string
     manualArchive: string

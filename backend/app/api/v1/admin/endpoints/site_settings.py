@@ -299,6 +299,21 @@ async def _validate_setting_value(
             )
         return
 
+    if key == "document_history_retention_days":
+        if (
+            not isinstance(value, int)
+            or isinstance(value, bool)
+            or value < 30
+            or value > 3650
+        ):
+            raise_validation_error()
+        return
+
+    if key == "document_history_archive_enabled":
+        if not isinstance(value, bool):
+            raise_validation_error()
+        return
+
     if key == "memory_async_extraction_enabled":
         if not isinstance(value, bool):
             raise_validation_error()

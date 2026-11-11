@@ -147,6 +147,24 @@ spec = {
 - 媒体块 `assetId` 可选 prop + 「被 N 篇文档引用」提示 + 删除前警告。
 - 外部 URL 一次性转存工具（显式确认、限制域名与大小）。
 
+## 当前实现补充：文档内自定义媒体视图
+
+- `frontend/lib/collab/media-view.tsx` 提供图片、音频、视频的统一 React 视图：自行绘制播放/暂停、进度、时间、静音、倍速菜单（0.5×–2×）与视频全屏，自行处理加载/失败/外部拦截状态，不再输出浏览器原生 `controls`。
+- 块渲染由 `media-specs.ts` 替换默认 render 并挂载上述视图，保留默认 propSchema（`caption`、`showPreview`、`previewWidth` 等），旧文档可继续加载；`showPreview: false` 渲染紧凑入口。媒体行复用同一视图。
+- 认证 URL 解析（签名刷新、blob 引用计数）统一走 `useMediaSource`，与原 `bindMedia`/`applyMediaSource` 行为一致。
+- 视频容器无画面轨道（仅有音轨的 MP4）在 `loadedmetadata` 后按 `videoWidth/videoHeight === 0` 判定，直接复用 `colsland-media-audio` 音频卡片结构与样式（文件名按钮 + 控制条 + 间距），与 `.m4a` 预览一致；媒体元素解码失败（`error`）显示明确失败提示，不保留卡死的播放器。
+- 预览页中同类型容器使用更高优先级的音频卡片样式，避免预览的全屏黑色布局覆盖无画面判定。
+- 会跳转详情页的媒体（文件块、图片、音频、媒体行条目）采用两步点击：首次点击选中所在块（`selectEditorBlock`），同一目标再次点击才打开；普通视频画面单击仍是播放/暂停。
+- 自定义媒体块 DOM 保留 `data-url` / `data-name` / `data-asset-id`，编辑器右键“查看文件”与文件跳转依赖这些属性解析目标；缺失时菜单不展示可查看入口。
+- 媒体样式只引用项目中已定义的颜色变量（`--muted` 等）；此前使用的 `--surface` 未定义，导致卡片背景透明。
+- 视频控制条以底部渐变遮罩叠加在画面上（白色控件），不再作为独立白条贴在文档背景上；音频卡片增加 1px 边框，避免与白色文档背景融为一体。
+- 倍速通过 `playbackRate` 同步与 `ratechange` 事件回显；小尺寸媒体行隐藏倍速入口，避免控制条拥挤。
+- 媒体行（多文件块）由横向滚动改为 `flex-wrap` 自动换行；文件卡改用 `flex: 1 1 200px` 且 `max-width: calc((100% - 16px) / 3)`，一行最多三张并随容器收缩，条目 `max-width: 100%` 避免裁切。
+- 媒体样式拆分到 `lib/collab/media-view.css`，由 `media-view.tsx` 引入，使文档块、媒体行与预览详情页无需加载编辑器样式即可使用。
+- 预览详情页（`components/file-preview/file-preview-panel.tsx`，Colsland 资产页与知识库预览共用）的图片/音频/视频改为同一套自定义视图：视频全屏铺满面板、控制条浮底，音频居中卡片，图片保留缩放视口。视频/音频不再包进缩放视口，避免无画面 MP4 的音频卡片被整体放大、控件尺寸失控。
+- 视频全屏以媒体容器（画面 + 控制条）为单位：`:fullscreen` 下画面 `object-fit: contain` 铺满黑底，控制条浮于底部；按钮在 `fullscreenchange` 后切换为退出全屏；不支持容器全屏时降级到 `webkitEnterFullscreen`，`requestFullscreen` 缺失或返回非 Promise 不再抛错。
+- 验证：`media-blocks.test.ts` 覆盖签名图片、视频/音频无原生 controls、自定义播放按钮触发 `play()`、媒体行视频、无画面 MP4 的音频式布局与解码失败提示、媒体行换行样式、全屏容器请求与 iOS 降级、预览音频卡片优先级；`file-preview-panel.test.tsx` 断言预览无原生 controls；三者与协作测试合计 140 项通过；文件块/图片/媒体行条目均验证首次点击只选中块、第二次才请求详情页。
+
 ## 测试策略
 
 **Happy path**

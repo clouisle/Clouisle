@@ -133,6 +133,26 @@ export type PlatformMessages = {
       savedAt: string
       unsavedChanges: string
       saveFailed: string
+      history: string
+      historyHint: string
+      historyBack: string
+      historyRestore: string
+      historyRestoreConfirm: string
+      historyPosition: string
+      historyPrevious: string
+      historyNext: string
+      historyCurrent: string
+      historyUnknownAuthor: string
+      historyLoading: string
+      historyEmpty: string
+      historyLoadMore: string
+      historyError: string
+      historyRetry: string
+      historyShowChanges: string
+      historyAdded: string
+      historyDeleted: string
+      historySessionNetChanges: string
+      historySessionOpen: string
       saveConflictTitle: string
       saveConflictDescription: string
       saveConflictBy: string

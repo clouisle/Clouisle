@@ -65,7 +65,10 @@ class Settings(BaseSettings):
     # synchronized between them through Redis, so no extra service is needed.
     COLLAB_TICKET_TTL_SECONDS: int = 120
     COLLAB_BOOTSTRAP_CLAIM_SECONDS: int = 5
-    COLLAB_COMPACT_THRESHOLD: int = 1024
+    # Checkpoints are replay shortcuts over the append-only update log. They
+    # never truncate history; retention is configured in site settings.
+    COLLAB_CHECKPOINT_EVERY_UPDATES: int = 500
+    COLLAB_CHECKPOINT_INTERVAL_SECONDS: int = 300
     # Hard limits for a single collaboration message and for the whole Yjs
     # state of one document. The snapshot API is capped at 8 MiB; the Yjs log
     # must not grow beyond a comparable bound because every worker hosting the
