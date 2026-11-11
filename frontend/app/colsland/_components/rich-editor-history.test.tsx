@@ -1169,6 +1169,66 @@ test('a deleted media block keeps a masked tombstone instead of vanishing', asyn
   }
 })
 
+test('a deleted embed block keeps a masked tombstone', async () => {
+  const seed = BlockNoteEditor.create({ schema: documentSchema })
+  const baselineDoc = BlockNoteYjs.blocksToYDoc(
+    seed,
+    [
+      {
+        id: 'block-1',
+        type: 'paragraph',
+        props: {},
+        content: [{ type: 'text', text: 'Start', styles: {} }],
+        children: [],
+      },
+      {
+        id: 'embed-1',
+        type: 'embed',
+        props: { url: 'https://example.com/page', title: '' },
+        children: [],
+      },
+    ] as never,
+    DOCUMENT_FRAGMENT,
+  )
+  const baseline = Y.encodeStateAsUpdate(baselineDoc)
+  baselineDoc.destroy()
+
+  const session = openCollaborativeSession(baseline, 353_535, 'Ada')
+  try {
+    await settleEditor()
+    session.editor.removeBlocks(
+      session.editor.document.filter(block => block.id === 'embed-1'),
+    )
+    await settleEditor()
+
+    const target = Y.encodeStateAsUpdate(session.ydoc)
+    const entries = session.updates.map((update, index) =>
+      historyEntry(index + 1, update, 'user-1', 'Ada'),
+    )
+    const preview = renderPreview(baseline, target, entries)
+    try {
+      for (
+        let attempt = 0;
+        attempt < 100 && !preview.root.querySelector('.colsland-embed-card');
+        attempt += 1
+      ) {
+        await new Promise(resolve => setTimeout(resolve, 0))
+      }
+      // The editor's MutationObserver re-runs this after React mounts the block
+      // content; mirror that here before checking the tombstone.
+      hideEmptyDeletedBlocks(preview.root)
+      const tombstone = preview.root.querySelector('del[data-inline="false"]')
+      expect(tombstone).not.toBeNull()
+      expect(tombstone?.hasAttribute('data-colsland-empty-deleted')).toBe(false)
+      expect(tombstone?.querySelector('.colsland-embed-card')).not.toBeNull()
+    } finally {
+      preview.close()
+    }
+  } finally {
+    session.close()
+  }
+})
+
 test('a complete replay carries the verified user id', () => {
   expect(renderAttributedDiff(true)).toBe('["user-1"]')
 })
@@ -1178,8 +1238,9 @@ test('an incomplete replay drops every attribution to unknown', () => {
   expect(renderAttributedDiff(false)).toBe('[]')
 })
 
-test('opens the version history sidebar from the history button', async () => {
+test('opens the version history sidebar from the parent toolbar action', async () => {
   const stateRequests: Array<string | number | undefined> = []
+  let openHistory: (() => void) | null = null
   const seed = BlockNoteEditor.create({ schema: documentSchema })
   const baselineDoc = BlockNoteYjs.blocksToYDoc(
     seed,
@@ -1292,18 +1353,20 @@ test('opens the version history sidebar from the history button', async () => {
               provider,
               user: { name: 'Ada', color: '#3366ff' },
             }}
+            onHistoryAction={open => {
+              openHistory = open
+            }}
           />
         </NextIntlClientProvider>,
       )
     })
 
-    const button = host.querySelector<HTMLButtonElement>('button[aria-label="History"]')
-    expect(button).not.toBeNull()
+    expect(openHistory).not.toBeNull()
     await act(async () => {
-      button?.click()
+      openHistory?.()
       await new Promise(resolve => setTimeout(resolve, 20))
     })
-    expect(host.querySelector('[data-testid="history-toolbar"]')).not.toBeNull()
+    expect(host.querySelector('[data-testid="history-back"]')).not.toBeNull()
     expect(host.querySelector('[data-testid="history-timeline"]')).not.toBeNull()
     // The preview is read-only: edits on the forked doc are discarded by
     // merge({ keepChanges: false }), so the surface must not accept input.
@@ -1324,7 +1387,7 @@ test('opens the version history sidebar from the history button', async () => {
       await new Promise(resolve => setTimeout(resolve, 0))
     })
     expect(stateRequests).toContain(200)
-    expect(host.querySelector('[data-testid="history-toolbar"]')?.textContent).toContain('Record 2/2')
+    expect(host.querySelector('[data-testid="history-position"]')?.textContent).toContain('2 / 2')
     await act(async () => {
       await new Promise(resolve => setTimeout(resolve, 20))
     })
@@ -1341,9 +1404,9 @@ test('opens the version history sidebar from the history button', async () => {
       'ins[data-user-ids] > .bn-suggestion-mark, ins[data-user-ids] > .bn-suggestion-node',
     )
     expect(authoredMark?.dataset.colslandDiffAuthor).toBe('Ada')
-    const back = host.querySelector<HTMLButtonElement>('[data-testid="history-toolbar"] button')
+    const back = host.querySelector<HTMLButtonElement>('[data-testid="history-back"]')
     await act(async () => back?.click())
-    expect(host.querySelector('[data-testid="history-toolbar"]')).toBeNull()
+    expect(host.querySelector('[data-testid="history-back"]')).toBeNull()
     expect(
       host.querySelector<HTMLElement>('.ProseMirror')?.getAttribute('contenteditable'),
     ).toBe('true')

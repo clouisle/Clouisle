@@ -8,7 +8,16 @@ import type { VersionStorage, VersioningController } from '@blocknote/core/exten
 import { en, zh } from '@blocknote/core/locales'
 import { withCollaboration, YjsVersioningExtension } from '@blocknote/core/yjs'
 import { YAttributionMarksExtension } from '@blocknote/core/y'
-import { useCreateBlockNote } from '@blocknote/react'
+import {
+  SuggestionMenuController,
+  getDefaultReactSlashMenuItems,
+  useCreateBlockNote,
+  type DefaultReactSuggestionItem,
+} from '@blocknote/react'
+import {
+  filterSuggestionItems,
+  insertOrUpdateBlockForSlashMenu,
+} from '@blocknote/core'
 import { BlockNoteView } from '@blocknote/mantine'
 import type { WebsocketProvider } from 'y-websocket'
 import type * as Y from 'yjs'
@@ -37,7 +46,7 @@ import {
   Copy,
   Download,
   Eye,
-  History,
+  Globe,
   Italic,
   SquareDashedMousePointer,
   Strikethrough,
@@ -62,6 +71,8 @@ import {
   createHistoryDiffBridge,
   HistoryDiffExtension,
 } from '@/lib/collab/history-diff-extension'
+import { setMediaReadOnly } from '@/lib/collab/media-view'
+import { insertPastedEmbed } from '@/lib/collab/embed-view'
 import { VersionHistoryPanel } from './version-history-panel'
 import {
   contextBlockId,
@@ -69,6 +80,10 @@ import {
   selectionPositions,
 } from './editor-context-menu'
 import { colslandApi } from '@/lib/api'
+import type { ProjectMember } from '@/lib/api/colsland'
+
+/** Member names rarely change while a document is open. */
+const MEMBERS_CACHE_MS = 60_000
 
 const HISTORY_ATTRIBUTION_MARK_SELECTOR =
   'ins[data-user-ids], del[data-user-ids], [data-type="attributes"][data-user-ids]'
@@ -312,6 +327,8 @@ export interface RichEditorProps {
   onChange?: (content: Record<string, unknown>[]) => void
   onEditorReady?: (editor: BlockNoteEditor) => void
   onAssetUploaded?: () => void
+  /** Registers the history action so a parent toolbar can render the button. */
+  onHistoryAction?: (open: (() => void) | null) => void
 }
 
 export function RichEditor({
@@ -324,6 +341,7 @@ export function RichEditor({
   onChange,
   onEditorReady,
   onAssetUploaded,
+  onHistoryAction,
 }: RichEditorProps) {
   const locale = useLocale()
   const t = useTranslations('platform.colslandWorkspace')
@@ -363,13 +381,30 @@ export function RichEditor({
   const editorRef = React.useRef<BlockNoteEditor | null>(null)
   const collabYdoc = collaboration?.ydoc ?? null
 
+  // Author labels are resolved repeatedly while browsing history; share one
+  // member request per project instead of refetching the whole roster.
+  const membersRequestRef = React.useRef<
+    Map<string, { promise: Promise<ProjectMember[]>; at: number }>
+  >(new Map())
+
   const resolveUsers = React.useCallback(
     async (userIds: string[]) => {
       if (!projectId) {
         return userIds.map(id => ({ id, username: id, avatarUrl: '' }))
       }
       try {
-        const members = await colslandApi.listMembers(projectId)
+        const cache = membersRequestRef.current
+        let request = cache.get(projectId)
+        if (!request || Date.now() - request.at > MEMBERS_CACHE_MS) {
+          const promise = colslandApi.listMembers(projectId)
+          request = { promise, at: Date.now() }
+          cache.set(projectId, request)
+          // A transient failure must not stick for the whole session.
+          void promise.catch(() => {
+            if (cache.get(projectId) === request) cache.delete(projectId)
+          })
+        }
+        const members = await request.promise
         const byId = new Map(members.map(member => [member.user_id, member]))
         return userIds.map(id => {
           const member = byId.get(id)
@@ -449,11 +484,20 @@ export function RichEditor({
     [collabYdoc, historyStorage, resolveUsers, historyDiffBridge],
   )
 
+  // Custom blocks appear in the slash menu; give the embed block a label.
+  const blockDictionary = React.useMemo(() => {
+    const base = locale.startsWith('zh') ? zh : en
+    return {
+      ...base,
+      slash_menu: { ...base.slash_menu, embed: t('embedBlock') },
+    }
+  }, [locale, t])
+
   const editor = useCreateBlockNote(
     collaboration
       ? withCollaboration({
           schema: documentSchema,
-          dictionary: locale.startsWith('zh') ? zh : en,
+          dictionary: blockDictionary,
           extensions,
           uploadFile,
           collaboration: {
@@ -464,15 +508,34 @@ export function RichEditor({
         })
       : {
           schema: documentSchema,
-          dictionary: locale.startsWith('zh') ? zh : en,
+          dictionary: blockDictionary,
           initialContent: initialContent?.length
             ? (initialContent as unknown as PartialBlock[])
             : undefined,
           extensions,
           uploadFile,
         },
-    [locale, documentId, collaboration?.ydoc, uploadFile, extensions],
+    [documentId, collaboration?.ydoc, uploadFile, extensions, blockDictionary],
   )
+
+  // The default slash menu only lists BlockNote's own blocks; add the web
+  // embed entry so it can be inserted from the editor.
+  const slashMenuItems = React.useMemo<DefaultReactSuggestionItem[]>(() => {
+    const embed: DefaultReactSuggestionItem = {
+      title: t('embedBlock'),
+      subtext: t('embedBlockDescription'),
+      icon: <Globe />,
+      aliases: ['embed', 'iframe', 'web', 'url', '嵌入', '网页'],
+      onItemClick: () => {
+        // Replace the slash-menu trigger paragraph with the embed block.
+        insertOrUpdateBlockForSlashMenu(
+          editor as never,
+          { type: 'embed' } as never,
+        )
+      },
+    }
+    return [embed, ...getDefaultReactSlashMenuItems(editor)]
+  }, [editor, t])
 
   React.useEffect(() => {
     editorRef.current = editor
@@ -488,6 +551,12 @@ export function RichEditor({
   const [historyOpen, setHistoryOpen] = React.useState(false)
   // History previews are read-only forks; deleting there would be discarded.
   const canEditDocument = editable && !historyOpen
+
+  React.useEffect(() => {
+    // Read-only previews must not fetch media metadata or bytes.
+    setMediaReadOnly(!editable || historyOpen)
+    return () => setMediaReadOnly(false)
+  }, [editable, historyOpen])
 
   const versioning = editor.getExtension('versioning') as
     | VersioningController
@@ -574,6 +643,12 @@ export function RichEditor({
       setHistoryOpen(false)
     }
   }, [versioning])
+
+  React.useEffect(() => {
+    if (!collaboration || !versioning) return
+    onHistoryAction?.(openHistory)
+    return () => onHistoryAction?.(null)
+  }, [collaboration, versioning, openHistory, onHistoryAction])
 
   const dropRef = React.useRef<HTMLDivElement | null>(null)
   const [contextMenu, setContextMenu] =
@@ -716,15 +791,26 @@ export function RichEditor({
     }
 
     const onPaste = (event: ClipboardEvent) => {
+      if (!editable) return
+      const target = event.target as HTMLElement | null
+      // The embed block's URL input extracts the iframe source itself.
+      if (target?.closest('input, textarea')) return
       const files = Array.from(event.clipboardData?.files ?? [])
-      if (files.length < 2) return
-      event.preventDefault()
-      event.stopPropagation()
-      void insertMediaRowFromFiles(
-        editor,
-        files,
-        editor.getTextCursorPosition().block as unknown as TargetBlock,
-      )
+      if (files.length >= 2) {
+        event.preventDefault()
+        event.stopPropagation()
+        void insertMediaRowFromFiles(
+          editor,
+          files,
+          editor.getTextCursorPosition().block as unknown as TargetBlock,
+        )
+        return
+      }
+      // A copied "<iframe ...>" tag becomes an embed block pointing at its src.
+      if (insertPastedEmbed(editor, event.clipboardData)) {
+        event.preventDefault()
+        event.stopPropagation()
+      }
     }
 
     element.addEventListener('drop', onDrop, true)
@@ -791,30 +877,22 @@ export function RichEditor({
                 )}
               </p>
             )}
-            {collaboration && !historyOpen && (
-              <div className="absolute right-2 top-2 z-20 flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={openHistory}
-                  aria-label={t('history')}
-                  title={t('history')}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-border/70 bg-background/90 px-2.5 py-1.5 text-xs text-muted-foreground shadow-sm backdrop-blur transition-colors hover:text-foreground"
-                >
-                  <History className="size-3.5" aria-hidden="true" />
-                  {t('history')}
-                </button>
-              </div>
-            )}
             <BlockNoteView
               key={`${documentId}-${locale}`}
               className="colsland-rich-editor"
               editor={editor}
               editable={editable}
               theme={resolvedTheme === 'dark' ? 'dark' : 'light'}
+              slashMenu={false}
               onChange={() =>
                 onChange?.(editor.document as Record<string, unknown>[])
               }
-            />
+            >
+              <SuggestionMenuController
+                triggerCharacter="/"
+                getItems={async query => filterSuggestionItems(slashMenuItems, query)}
+              />
+            </BlockNoteView>
           </div>
         </div>
       </ContextMenuTrigger>

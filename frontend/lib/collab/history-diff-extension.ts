@@ -332,6 +332,7 @@ const CONTENT_BEARING_TYPES = new Set([
   'video',
   'file',
   'mediaRow',
+  'embed',
   'table',
   'divider',
   'codeBlock',

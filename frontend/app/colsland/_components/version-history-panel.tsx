@@ -2,9 +2,20 @@
 
 import * as React from 'react'
 import { useLocale, useTranslations } from 'next-intl'
+import {
+  ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
+  RotateCcw,
+} from 'lucide-react'
 import type { VersioningController, VersionSelection } from '@blocknote/core/extensions'
 
 import { Button } from '@/components/ui/button'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Switch } from '@/components/ui/switch'
 import { colorForUser } from '@/lib/collab/presence'
@@ -58,6 +69,49 @@ export function VersionHistoryPanel({ controller, canRestore, onClose }: Version
       .catch(() => setError(true))
   }, [controller])
 
+  const loadMoreSentinelRef = React.useRef<HTMLDivElement | null>(null)
+  const loadingMoreRef = React.useRef(false)
+  const historyState = state.mode === 'versions' ? state : null
+
+  // Infinite scroll: reaching the bottom loads the next page without a button.
+  React.useEffect(() => {
+    const sentinel = loadMoreSentinelRef.current
+    if (!sentinel || !historyState?.nextCursor) return
+    if (typeof IntersectionObserver === 'undefined') return
+    const scrollRoot = sentinel.closest('[data-slot="scroll-area-viewport"]')
+    const observer = new IntersectionObserver(
+      entries => {
+        if (!entries.some(entry => entry.isIntersecting)) return
+        if (loadingMoreRef.current) return
+        if (
+          historyState.history.status === 'pending'
+          || historyState.pending
+          || historyState.restoring
+        ) {
+          return
+        }
+        loadingMoreRef.current = true
+        controller
+          .loadMore()
+          .then(result => setError(result.status === 'error'))
+          .catch(() => setError(true))
+          .finally(() => {
+            loadingMoreRef.current = false
+          })
+      },
+      { root: scrollRoot, rootMargin: '160px' },
+    )
+    observer.observe(sentinel)
+    return () => observer.disconnect()
+  }, [
+    controller,
+    historyState,
+    historyState?.nextCursor,
+    historyState?.history.status,
+    historyState?.pending,
+    historyState?.restoring,
+  ])
+
   const timeline = React.useMemo(() => {
     const dayFormatter = new Intl.DateTimeFormat(locale, { dateStyle: 'long' })
     const timeFormatter = new Intl.DateTimeFormat(locale, { timeStyle: 'short' })
@@ -94,110 +148,195 @@ export function VersionHistoryPanel({ controller, canRestore, onClose }: Version
 
   return (
     <>
-      <header
-        className="fixed inset-x-0 top-0 z-[62] flex h-16 items-center gap-2 border-b bg-background px-4 sm:gap-4"
-        data-testid="history-toolbar"
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={onClose}
+              data-testid="history-back"
+              aria-label={t('historyBack')}
+              className="fixed left-6 top-6 z-[62] h-9 w-9 border border-input bg-card shadow-sm"
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            </Button>
+          }
+        />
+        <TooltipContent side="bottom">{t('historyBack')}</TooltipContent>
+      </Tooltip>
+      <Button
+        type="button"
+        variant="ghost"
+        onClick={() => void restore()}
+        disabled={!canRestore || selected < 0 || busy}
+        data-testid="history-restore"
+        className="fixed right-[calc(16rem+1.5rem)] top-6 z-[62] h-9 gap-2 border border-input bg-card px-3 text-sm font-medium shadow-sm hover:bg-accent sm:right-[calc(20rem+1.5rem)]"
       >
-        <Button type="button" variant="ghost" size="sm" onClick={onClose}>
-          ← {t('historyBack')}
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          onClick={() => void restore()}
-          disabled={!canRestore || selected < 0 || busy}
-        >
-          {t('historyRestore')}
-        </Button>
-        <div className="ml-auto flex items-center gap-2">
-          <span className="text-sm text-muted-foreground">
-            {t('historyPosition', { current: selected + 2, total: rows.length + 1 })}
-          </span>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={selected < 0 || busy}
-            onClick={() => navigate(selected - 1)}
-          >
-            {t('historyPrevious')}
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={selected + 1 >= rows.length || busy}
-            onClick={() => navigate(selected + 1)}
-          >
-            {t('historyNext')}
-          </Button>
-        </div>
-      </header>
+        <span className="flex size-6 items-center justify-center rounded-md bg-primary/10 text-primary">
+          <RotateCcw className="h-4 w-4" aria-hidden="true" />
+        </span>
+        {t('historyRestore')}
+      </Button>
       <aside
-        className="fixed bottom-0 right-0 top-16 z-[62] flex w-64 flex-col border-l bg-background sm:w-80"
+        className="fixed bottom-0 right-0 top-0 z-[62] flex w-64 flex-col border-l bg-background sm:w-80"
         data-testid="history-timeline"
       >
-        <h2 className="border-b px-5 py-4 font-semibold">{t('history')}</h2>
-        <ScrollArea className="min-h-0 flex-1">
-          <Button
-            type="button"
-            variant="ghost"
-            disabled={busy}
-            onClick={() => navigate(-1)}
-            className={cn(
-              'h-auto w-full justify-start rounded-none border-b px-5 py-4 text-left',
-              selected === -1 && 'border-l-2 border-l-primary bg-accent',
-            )}
-          >
-            <span className="font-medium text-primary">{t('historyCurrent')}</span>
-          </Button>
-          {timeline.map(({ row, day, time, showDay }, index) => {
-            const authors = (
-              (row.metadata as { authors?: Array<{ username?: string; id?: string }> } | undefined)
-                ?.authors ?? []
-            ).slice(0, 3)
-            return (
-              <React.Fragment key={row.id}>
-                {showDay && (
-                  <div className="border-b bg-muted/30 px-5 py-2 text-xs text-muted-foreground">
-                    {day}
-                  </div>
+        <div className="flex items-center justify-between gap-2 border-b px-4 py-2.5">
+          <h2 className="font-semibold">{t('history')}</h2>
+          <div className="flex items-center gap-1" data-testid="history-pager">
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    className="size-7"
+                    aria-label={t('historyPrevious')}
+                    disabled={selected < 0 || busy}
+                    onClick={() => navigate(selected - 1)}
+                  >
+                    <ChevronLeft className="size-4" aria-hidden="true" />
+                  </Button>
+                }
+              />
+              <TooltipContent side="bottom">{t('historyPrevious')}</TooltipContent>
+            </Tooltip>
+            <span
+              className="min-w-10 text-center text-xs tabular-nums text-muted-foreground"
+              data-testid="history-position"
+            >
+              {selected + 2} / {rows.length + 1}
+            </span>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    className="size-7"
+                    aria-label={t('historyNext')}
+                    disabled={selected + 1 >= rows.length || busy}
+                    onClick={() => navigate(selected + 1)}
+                  >
+                    <ChevronRight className="size-4" aria-hidden="true" />
+                  </Button>
+                }
+              />
+              <TooltipContent side="bottom">{t('historyNext')}</TooltipContent>
+            </Tooltip>
+          </div>
+        </div>
+        <ScrollArea className="min-h-0 flex-1" data-testid="history-records">
+          <div className="relative px-3 py-2">
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute bottom-4 left-[25px] top-4 z-[1] w-px bg-border"
+            />
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => navigate(-1)}
+              className={cn(
+                'relative h-auto w-full justify-start rounded-md px-3 py-2.5 pl-9 text-left font-normal transition-colors hover:bg-accent/60',
+                selected === -1 && 'bg-accent',
+              )}
+            >
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'absolute left-[9px] top-4 z-[2] size-2 rounded-full border-2',
+                  selected === -1
+                    ? 'border-primary bg-primary'
+                    : 'border-border bg-background',
                 )}
-                <Button
-                  type="button"
-                  variant="ghost"
-                  disabled={busy}
-                  onClick={() => navigate(index)}
+              />
+              <span className="flex flex-col items-start gap-1">
+                <span
                   className={cn(
-                    'h-auto w-full justify-start rounded-none border-b px-5 py-3 text-left font-normal',
-                    selected === index && 'border-l-2 border-l-primary bg-accent',
+                    'text-sm font-medium',
+                    selected === -1 ? 'text-primary' : 'text-foreground',
                   )}
                 >
-                  <span className="flex flex-col items-start gap-1">
-                    <span className="font-medium text-primary">{time}</span>
-                    {row.name && <span>{row.name}</span>}
-                    <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-                      {authors.length
-                        ? authors.map(author => (
-                            <span key={author.id ?? author.username} className="inline-flex items-center gap-1">
-                              <span
-                                className="size-2 rounded-full"
-                                style={{
-                                  backgroundColor: author.id
-                                    ? colorForUser(author.id)
-                                    : 'var(--muted-foreground)',
-                                }}
-                              />
-                              {author.username ?? t('historyUnknownAuthor')}
-                            </span>
-                          ))
-                        : t('historyUnknownAuthor')}
+                  {t('historyCurrent')}
+                </span>
+              </span>
+            </Button>
+            {timeline.map(({ row, day, time, showDay }, index) => {
+              const authors = (
+                (row.metadata as { authors?: Array<{ username?: string; id?: string }> } | undefined)
+                  ?.authors ?? []
+              ).slice(0, 3)
+              const active = selected === index
+              return (
+                <React.Fragment key={row.id}>
+                  {showDay && (
+                    <div className="mb-1 mt-4 pl-9 pr-2 text-[11px] font-medium tracking-wide text-muted-foreground">
+                      {day}
+                    </div>
+                  )}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={busy}
+                    onClick={() => navigate(index)}
+                    className={cn(
+                      'relative h-auto w-full justify-start rounded-md px-3 py-2.5 pl-9 text-left font-normal transition-colors hover:bg-accent/60',
+                      active && 'bg-accent',
+                    )}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        'absolute left-[9px] top-4 z-[2] size-2 rounded-full border-2',
+                        active
+                          ? 'border-primary bg-primary'
+                          : 'border-border bg-background',
+                      )}
+                    />
+                    <span className="flex min-w-0 flex-col items-start gap-1">
+                      <span className="flex w-full min-w-0 items-baseline gap-2">
+                        <span
+                          className={cn(
+                            'shrink-0 text-sm font-medium',
+                            active ? 'text-primary' : 'text-foreground',
+                          )}
+                        >
+                          {time}
+                        </span>
+                        {row.name && (
+                          <span className="truncate text-xs text-muted-foreground">
+                            {row.name}
+                          </span>
+                        )}
+                      </span>
+                      <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                        {authors.length
+                          ? authors.map(author => (
+                              <span key={author.id ?? author.username} className="inline-flex items-center gap-1">
+                                <span
+                                  className="size-2 rounded-full"
+                                  style={{
+                                    backgroundColor: author.id
+                                      ? colorForUser(author.id)
+                                      : 'var(--muted-foreground)',
+                                  }}
+                                />
+                                {author.username ?? t('historyUnknownAuthor')}
+                              </span>
+                            ))
+                          : t('historyUnknownAuthor')}
+                      </span>
                     </span>
-                  </span>
-                </Button>
-              </React.Fragment>
-            )
-          })}
+                  </Button>
+                </React.Fragment>
+              )
+            })}
+          </div>
           {state.history.status === 'pending' && (
             <p className="p-4 text-sm text-muted-foreground">{t('historyLoading')}</p>
           )}
@@ -205,20 +344,7 @@ export function VersionHistoryPanel({ controller, canRestore, onClose }: Version
             <p className="p-4 text-sm text-muted-foreground">{t('historyEmpty')}</p>
           )}
           {state.nextCursor && (
-            <Button
-              type="button"
-              variant="ghost"
-              className="w-full"
-              disabled={busy || state.history.status === 'pending'}
-              onClick={() =>
-                void controller
-                  .loadMore()
-                  .then(result => setError(result.status === 'error'))
-                  .catch(() => setError(true))
-              }
-            >
-              {t('historyLoadMore')}
-            </Button>
+            <div ref={loadMoreSentinelRef} className="h-1 w-full" aria-hidden="true" />
           )}
           {(error || state.history.status === 'error') && (
             <div role="alert" className="p-4 text-sm text-destructive">

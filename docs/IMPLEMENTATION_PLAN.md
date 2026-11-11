@@ -1,6 +1,11 @@
 # Implementation Plan
 
 ## Active
+- **colsland-embed-block** — Click-to-load web/video embeds in documents. See `docs/plan/colsland-embed-block.md`.
+  - [x] 1. Embed block, URL providers and sandboxed facade
+  - [x] 2. Slash-menu label, history tombstone and tests
+  - [ ] 3. Deployment `frame-src` CSP documentation
+
 - **colsland-user-session-history** — Net changes per user editing session. See `docs/plan/colsland-user-session-history.md`.
   - [x] 1. Persist and query user edit sessions
   - [x] 2. Show session final changes without intermediate steps

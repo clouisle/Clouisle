@@ -193,6 +193,9 @@ function renderRowItem(
         name: item.name,
         className: 'colsland-media-row-media-view',
         onOpen: openPreview,
+        // Row audio has no picture and no visible duration, so its metadata
+        // request is deferred until the reader presses play.
+        preload: item.kind === 'audio' ? 'none' : undefined,
       }),
     )
     cleanups.push(() => {

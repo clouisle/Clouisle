@@ -1,0 +1,158 @@
+.colsland-embed-block {
+  width: 100%;
+}
+
+.colsland-embed-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--muted);
+}
+
+.colsland-embed-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  background: var(--background);
+  color: var(--muted-foreground);
+}
+
+.colsland-embed-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.colsland-embed-meta {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.colsland-embed-title {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.colsland-embed-url {
+  overflow: hidden;
+  font-size: 11px;
+  color: var(--muted-foreground);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.colsland-embed-icon-button {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  color: var(--muted-foreground);
+}
+
+.colsland-embed-icon-button:hover {
+  background: var(--accent);
+  color: var(--foreground);
+}
+
+.colsland-embed-icon-button svg {
+  width: 14px;
+  height: 14px;
+}
+
+.colsland-embed-button {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--background);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.colsland-embed-button:hover {
+  background: var(--accent);
+}
+
+.colsland-embed-button svg {
+  width: 14px;
+  height: 14px;
+}
+
+.colsland-embed-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.colsland-embed-hint {
+  font-size: 10px;
+  line-height: 1.35;
+  color: var(--muted-foreground);
+}
+
+.colsland-embed-editor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+}
+
+.colsland-embed-input {
+  min-width: 0;
+  flex: 1;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--background);
+  font-size: 12px;
+  outline: none;
+}
+
+.colsland-embed-input:focus-visible {
+  border-color: var(--primary);
+}
+
+.colsland-embed-error {
+  width: 100%;
+  margin: 0;
+  font-size: 11px;
+  color: var(--destructive);
+}
+
+.colsland-embed-frame-wrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--muted);
+}
+
+.colsland-embed-frame {
+  width: 100%;
+  height: 100%;
+  border: 0;
+}

@@ -3,7 +3,7 @@
 import * as React from 'react'
 import { useRouter } from 'next/navigation'
 import { useTranslations } from 'next-intl'
-import { AlertTriangle, Check, Loader2, Upload } from 'lucide-react'
+import { AlertTriangle, Check, History, Loader2 } from 'lucide-react'
 import type { BlockNoteEditor } from '@blocknote/core'
 import { colslandApi, type ProjectDocument } from '@/lib/api'
 import { rememberColslandDocument } from '@/lib/colsland-recent'
@@ -16,10 +16,6 @@ import { usePermissions } from '@/hooks/use-permissions'
 import { useCollaborativeDocument } from '@/lib/collab/use-collaborative-document'
 import { colorForUser } from '@/lib/collab/presence'
 import { collectExternalMediaUrls } from '@/lib/collab/media'
-import {
-  insertMediaRowFromFiles,
-  type TargetBlock,
-} from '@/lib/collab/media-row-upload'
 import {
   setMediaOpenListener,
   type MediaOpenRequest,
@@ -74,7 +70,6 @@ export function DocumentEditor({ documentId }: { documentId: string }) {
   )
 
   const editorRef = React.useRef<BlockNoteEditor | null>(null)
-  const uploadInputRef = React.useRef<HTMLInputElement | null>(null)
 
   const collab = useCollaborativeDocument({
     projectId,
@@ -167,6 +162,11 @@ export function DocumentEditor({ documentId }: { documentId: string }) {
     editorRef.current = editor
   }, [])
 
+  const historyActionRef = React.useRef<(() => void) | null>(null)
+  const onHistoryAction = React.useCallback((open: (() => void) | null) => {
+    historyActionRef.current = open
+  }, [])
+
   React.useEffect(() => {
     setMediaOpenListener((request: MediaOpenRequest) => {
       const target = flattenAssets(fileTree).find(
@@ -184,19 +184,6 @@ export function DocumentEditor({ documentId }: { documentId: string }) {
   const onAssetUploaded = React.useCallback(() => {
     void refreshFileTree()
   }, [refreshFileTree])
-
-  const uploadManyFiles = React.useCallback(
-    async (event: React.ChangeEvent<HTMLInputElement>) => {
-      const files = Array.from(event.target.files ?? [])
-      event.target.value = ''
-      const editor = editorRef.current
-      if (!editor || files.length === 0) return
-      const target = editor.getTextCursorPosition()
-        .block as unknown as TargetBlock
-      await insertMediaRowFromFiles(editor, files, target)
-    },
-    [],
-  )
 
   const importMedia = React.useCallback(
     async (url: string) => {
@@ -331,25 +318,16 @@ export function DocumentEditor({ documentId }: { documentId: string }) {
           <span className="rounded-full border px-2 py-0.5">{t('readOnly')}</span>
         )}
         <span className="ml-auto inline-flex items-center gap-2.5">
-          {editable && (
-            <>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => uploadInputRef.current?.click()}
-              >
-                <Upload className="mr-1 size-3.5" aria-hidden="true" />
-                {t('uploadFiles')}
-              </Button>
-              <input
-                ref={uploadInputRef}
-                type="file"
-                multiple
-                hidden
-                onChange={event => void uploadManyFiles(event)}
-              />
-            </>
-          )}
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={t('history')}
+            title={t('history')}
+            onClick={() => historyActionRef.current?.()}
+          >
+            <History className="mr-1 size-3.5" aria-hidden="true" />
+            {t('history')}
+          </Button>
           <PresenceBar users={collab.users} />
           <span className="inline-flex items-center gap-1.5">
             {collab.status === 'disconnected' ? (
@@ -416,6 +394,7 @@ export function DocumentEditor({ documentId }: { documentId: string }) {
         editable={editable}
         onEditorReady={onEditorReady}
         onAssetUploaded={onAssetUploaded}
+        onHistoryAction={onHistoryAction}
         collaboration={{
           ydoc: collab.ydoc,
           provider: collab.provider,

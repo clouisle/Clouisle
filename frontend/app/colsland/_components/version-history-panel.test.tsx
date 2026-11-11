@@ -140,8 +140,8 @@ function versionsState(controller: VersioningController) {
 
 /** Timeline buttons without the "Show changes" switch. */
 function timelineRecords(host: HTMLElement): HTMLButtonElement[] {
-  const timeline = host.querySelector('[data-testid="history-timeline"]')
-  return Array.from(timeline?.querySelectorAll('button') ?? []).filter(
+  const records = host.querySelector('[data-testid="history-records"]')
+  return Array.from(records?.querySelectorAll('button') ?? []).filter(
     button => button.getAttribute('role') !== 'switch',
   )
 }
@@ -162,8 +162,8 @@ function changesToggle(host: HTMLElement): Element | null {
 
 test('opening the history panel shows current without a comparison', async () => {
   await withPanel(async ({ controller, displays, host }) => {
-    const toolbar = host.querySelector('[data-testid="history-toolbar"]')?.textContent ?? ''
-    expect(toolbar).toContain('Record 1/4')
+    const position = host.querySelector('[data-testid="history-position"]')?.textContent ?? ''
+    expect(position).toContain('1 / 4')
     expect(timelineRecords(host)[0]?.textContent).toContain('Current version')
     const state = versionsState(controller)
     expect(state.displayed).toEqual({ type: 'current' })
@@ -179,8 +179,8 @@ test('selecting a historical version still compares it with the older version', 
     expect(versionsState(controller).displayed).toEqual({ type: 'snapshot', id: '200' })
     expect(versionsState(controller).compareTo).toBe('150')
     expect(displays[displays.length - 1]?.comparison?.content).toBe('content of 150')
-    expect(host.querySelector('[data-testid="history-toolbar"]')?.textContent)
-      .toContain('Record 2/4')
+    expect(host.querySelector('[data-testid="history-position"]')?.textContent)
+      .toContain('2 / 4')
 
     // Turning the switch off keeps the selected version but removes the marks.
     await click(changesToggle(host))

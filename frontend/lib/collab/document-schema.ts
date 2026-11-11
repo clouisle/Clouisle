@@ -4,6 +4,7 @@ import {
   type PartialBlock,
 } from '@blocknote/core'
 
+import { embedBlockSpec } from './embed-view'
 import { authenticatedMediaBlockSpecs } from './media-specs'
 import { mediaRowSpec } from './media-row'
 
@@ -11,6 +12,7 @@ const documentBlockSpecs = {
   ...defaultBlockSpecs,
   ...authenticatedMediaBlockSpecs,
   mediaRow: mediaRowSpec,
+  embed: embedBlockSpec,
 } as typeof defaultBlockSpecs
 
 export const SUPPORTED_BLOCK_TYPES = new Set(Object.keys(documentBlockSpecs))

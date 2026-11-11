@@ -15,6 +15,7 @@ import {
   setMediaOpenListener,
   type MediaOpenRequest,
 } from '@/lib/collab/media-preview'
+import { setMediaReadOnly } from '@/lib/collab/media-view'
 
 beforeAll(() => {
   if (!GlobalRegistrator.isRegistered) {
@@ -30,7 +31,7 @@ afterEach(() => {
   revokeAllMediaUrls()
 })
 
-function waitFor(predicate: () => boolean, attempts = 50): Promise<void> {
+function waitFor(predicate: () => boolean, attempts = 200): Promise<void> {
   return new Promise((resolve, reject) => {
     let remaining = attempts
     const tick = () => {
@@ -267,6 +268,9 @@ describe('authenticated media blocks', () => {
           const img = element.querySelector('img')
           return Boolean(img?.getAttribute('src')?.includes('sig=x'))
         })
+        const renderedImage = element.querySelector<HTMLImageElement>('img')
+        expect(renderedImage?.getAttribute('loading')).toBe('lazy')
+        expect(renderedImage?.getAttribute('decoding')).toBe('async')
         expect(
           element.querySelector<HTMLInputElement>(
             '[data-content-type="image"] input.colsland-media-caption-input',
@@ -355,6 +359,9 @@ describe('authenticated media blocks', () => {
           mediaTargetFromBlock(element.querySelector('[data-content-type="audio"]'))?.assetId,
         ).toBe('asset-audio')
         expect(audio.hasAttribute('controls')).toBe(false)
+        // Inline players only fetch metadata; full media loads when played.
+        expect(video.getAttribute('preload')).toBe('metadata')
+        expect(audio.getAttribute('preload')).toBe('metadata')
         expect(
           element.querySelector('[data-content-type="video"] .colsland-media-controls'),
         ).not.toBeNull()
@@ -422,22 +429,90 @@ describe('authenticated media blocks', () => {
           mime: 'video/mp4',
           kind: 'video',
         },
+        {
+          url: '/api/v1/upload/files/projects/2026/11/c.mp3',
+          name: 'c.mp3',
+          assetId: 'asset-row-audio',
+          mime: 'audio/mpeg',
+          kind: 'audio',
+        },
       ]
       editor.insertBlocks(
         [{ type: 'mediaRow', props: { items: JSON.stringify(items) } } as never],
         editor.document[0],
         'after',
       )
-      await waitFor(() => Boolean(element.querySelector('video[src*="sig=x"]')))
+      await waitFor(
+        () =>
+          Boolean(element.querySelector('video[src*="sig=x"]'))
+          && Boolean(element.querySelector('.colsland-media-row-item[data-media-kind="audio"] audio')),
+      )
       const video = element.querySelector('video')!
       expect(video.hasAttribute('controls')).toBe(false)
       expect(
         element.querySelector('.colsland-media-row-media .colsland-media-controls'),
       ).not.toBeNull()
+      // Row audio shows no duration before play, so it skips metadata too.
+      const rowAudio = element.querySelector<HTMLAudioElement>(
+        '.colsland-media-row-item[data-media-kind="audio"] audio',
+      )
+      expect(rowAudio?.getAttribute('preload')).toBe('none')
     } finally {
       colslandApi.getAssetMediaUrl = original
       editor.unmount()
       element.remove()
+    }
+  })
+
+  test('read-only history previews skip media preload entirely', async () => {
+    setMediaContext({ projectId: 'project-1', canEdit: true })
+    const original = colslandApi.getAssetMediaUrl
+    colslandApi.getAssetMediaUrl = async () => ({
+      url: '/signed/readonly?sig=x',
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+    })
+    try {
+      const editor = BlockNoteEditor.create({ schema: documentSchema })
+      // The history preview raises this signal before rendering the diff.
+      setMediaReadOnly(true)
+      const element = document.createElement('div')
+      document.body.appendChild(element)
+      editor.mount(element)
+      try {
+        editor.insertBlocks(
+          [
+            {
+              type: 'video',
+              props: {
+                url: '/api/v1/upload/files/projects/2026/11/ro.mp4',
+                name: 'ro.mp4',
+                assetId: 'asset-ro-video',
+              },
+            },
+            {
+              type: 'audio',
+              props: {
+                url: '/api/v1/upload/files/projects/2026/11/ro.mp3',
+                name: 'ro.mp3',
+                assetId: 'asset-ro-audio',
+              },
+            },
+          ],
+          editor.document[0],
+          'after',
+        )
+        await waitFor(
+          () => element.querySelectorAll('video[src*="sig=x"], audio[src*="sig=x"]').length === 2,
+        )
+        expect(element.querySelector('video')?.getAttribute('preload')).toBe('none')
+        expect(element.querySelector('audio')?.getAttribute('preload')).toBe('none')
+      } finally {
+        setMediaReadOnly(false)
+        editor.unmount()
+        element.remove()
+      }
+    } finally {
+      colslandApi.getAssetMediaUrl = original
     }
   })
 

@@ -14,6 +14,36 @@ import {
   releaseMediaUrl,
 } from './media'
 
+
+/**
+ * Read-only surfaces (history previews, viewer-only documents) should not fetch
+ * media bytes up front. The signal lets already-mounted players drop their
+ * preload policy without remounting.
+ */
+let mediaReadOnly = false
+const mediaReadOnlyListeners = new Set<() => void>()
+
+export function setMediaReadOnly(value: boolean): void {
+  if (mediaReadOnly === value) return
+  mediaReadOnly = value
+  for (const listener of [...mediaReadOnlyListeners]) listener()
+}
+
+function subscribeMediaReadOnly(listener: () => void): () => void {
+  mediaReadOnlyListeners.add(listener)
+  return () => {
+    mediaReadOnlyListeners.delete(listener)
+  }
+}
+
+function useMediaReadOnly(): boolean {
+  return React.useSyncExternalStore(
+    subscribeMediaReadOnly,
+    () => mediaReadOnly,
+    () => false,
+  )
+}
+
 export type MediaSourceState =
   | { status: 'loading' }
   | { status: 'ready'; src: string }
@@ -160,6 +190,8 @@ export interface MediaViewProps extends MediaSourceProps {
   caption?: string
   onOpen?: () => void
   onCaptionChange?: (caption: string) => void
+  /** `none` skips the metadata request until the viewer presses play. */
+  preload?: 'none' | 'metadata'
 }
 
 function Caption({
@@ -228,7 +260,13 @@ export function ImageMediaView({
             }
           }}
         >
-          <img src={source.src} alt={label} draggable={false} />
+          <img
+            src={source.src}
+            alt={label}
+            draggable={false}
+            loading="lazy"
+            decoding="async"
+          />
         </div>
       ) : source.status === 'loading' ? (
         loadingNote()
@@ -446,7 +484,10 @@ export function VideoMediaView({
   caption,
   onOpen,
   onCaptionChange,
+  preload,
 }: MediaViewProps) {
+  const readOnly = useMediaReadOnly()
+  const resolvedPreload = preload ?? (readOnly ? 'none' : 'metadata')
   const source = useMediaSource(url, assetId, src)
   const [state, setState] = React.useState<PlaybackState>(INITIAL_PLAYBACK)
   // MP4 containers can carry audio only; until metadata arrives the shape is
@@ -532,7 +573,7 @@ export function VideoMediaView({
             <video
               ref={mediaRef}
               src={source.src}
-              preload="metadata"
+              preload={resolvedPreload}
               playsInline
               aria-label={caption || name}
               className="colsland-media-element"
@@ -597,7 +638,10 @@ export function AudioMediaView({
   caption,
   onOpen,
   onCaptionChange,
+  preload,
 }: MediaViewProps) {
+  const readOnly = useMediaReadOnly()
+  const resolvedPreload = preload ?? (readOnly ? 'none' : 'metadata')
   const source = useMediaSource(url, assetId, src)
   const [state, setState] = React.useState<PlaybackState>(INITIAL_PLAYBACK)
   const mediaRef = React.useRef<HTMLAudioElement | null>(null)
@@ -643,7 +687,7 @@ export function AudioMediaView({
             <audio
               ref={mediaRef}
               src={source.src}
-              preload="metadata"
+              preload={resolvedPreload}
               onPlay={event => sync(event.currentTarget)}
               onPause={event => sync(event.currentTarget)}
               onEnded={event => sync(event.currentTarget)}
