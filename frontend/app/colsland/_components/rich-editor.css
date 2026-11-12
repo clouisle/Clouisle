@@ -41,6 +41,7 @@
 /* BlockNote portals menus outside the editor element. Each color section has
    one heading and ten options; flow into a second column after the first. */
 .bn-color-picker-dropdown {
+  position: relative;
   display: grid;
   grid-auto-flow: column;
   grid-template-rows: repeat(11, auto);
@@ -48,6 +49,13 @@
   width: min(20rem, calc(100vw - 1rem));
   max-height: min(34rem, calc(100dvh - 1rem));
   overflow-y: auto;
+  box-sizing: border-box;
+}
+
+.bn-mantine .bn-color-picker-dropdown:has(> .colsland-custom-colors) {
+  /* Mantine sets an inline max-content width, which truncates custom labels. */
+  width: min(20rem, calc(100vw - 1rem)) !important;
+  padding-bottom: 32px;
 }
 
 .bn-color-picker-dropdown > :first-child:not([class]):not([data-test]) {
@@ -268,4 +276,79 @@
 .colsland-history-preview [data-type="attributes"][data-colsland-diff-merged="true"] > .bn-suggestion-mark::before,
 .colsland-history-preview [data-type="attributes"][data-colsland-diff-merged="true"] > .bn-suggestion-node::before {
   content: none;
+}
+
+/* Match the two columns of preset menu items without adding grid tracks. */
+.colsland-custom-colors {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  left: 2px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  background: var(--bn-colors-menu-background);
+}
+
+.colsland-custom-color {
+  position: relative;
+  display: flex;
+  height: 30px;
+  min-width: 0;
+  align-items: center;
+  padding: calc(var(--mantine-spacing-xs, 8px) / 1.5) var(--mantine-spacing-sm, 12px);
+  border-radius: var(--bn-border-radius-small);
+  box-sizing: border-box;
+  color: var(--bn-colors-menu-text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.colsland-custom-color:hover {
+  background: var(--bn-colors-hovered-background);
+  color: var(--bn-colors-hovered-text);
+}
+
+.colsland-custom-color:has(input:focus-visible) {
+  outline: 2px solid var(--bn-colors-selected-background);
+  outline-offset: -2px;
+}
+
+.colsland-custom-color-icon {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  box-sizing: border-box;
+  margin-inline-end: var(--mantine-spacing-xs, 8px);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.colsland-custom-color-title {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.colsland-custom-color-check {
+  visibility: hidden;
+  flex: 0 0 10px;
+  margin-inline-start: var(--mantine-spacing-xs, 8px);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.colsland-custom-color[data-selected="true"] .colsland-custom-color-check {
+  visibility: visible;
+}
+
+.colsland-custom-color input[type="color"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  cursor: pointer;
 }

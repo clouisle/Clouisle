@@ -171,7 +171,7 @@ test('pasting an iframe tag creates an embed block with its source', () => {
     })
     expect(inserted).toBe(true)
     const embed = mounted.editor.document.find((block) => block.type === 'embed')
-    expect(embed?.props).toEqual({
+    expect(embed?.props).toMatchObject({
       url: 'https://player.bilibili.com/player.html?bvid=BV1xx411c7mD',
       title: '',
     })

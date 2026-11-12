@@ -315,6 +315,13 @@ const embedImplementation = {
     if (!dom.hasAttribute('data-content-type')) {
       dom.setAttribute('data-content-type', 'embed')
     }
+    const textColor = block.props.customTextColor
+    const backgroundColor = block.props.customBackgroundColor
+    if (typeof textColor === 'string' && textColor) dom.style.color = textColor
+    if (typeof backgroundColor === 'string' && backgroundColor) {
+      dom.style.backgroundColor = backgroundColor
+      dom.classList.add('colsland-media-colored')
+    }
     const root = createRoot(dom)
     const updater = canUpdate(editor) ? editor : null
     let current = {
@@ -355,6 +362,8 @@ export const embedBlockSpec = createBlockSpec(
     propSchema: {
       url: { default: '' },
       title: { default: '' },
+      customTextColor: { default: '' },
+      customBackgroundColor: { default: '' },
     },
     content: 'none',
   },

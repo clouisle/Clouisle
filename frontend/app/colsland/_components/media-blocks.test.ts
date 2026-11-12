@@ -657,6 +657,125 @@ describe('authenticated media blocks', () => {
     }
   })
 
+  test('image and video blocks keep a persisted preview width and expose a resize handle', async () => {
+    setMediaContext({ projectId: 'project-1', canEdit: true })
+    const original = colslandApi.getAssetMediaUrl
+    colslandApi.getAssetMediaUrl = async () => ({
+      url: '/signed/sized?sig=x',
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+    })
+    try {
+      const editor = BlockNoteEditor.create({ schema: documentSchema })
+      const element = document.createElement('div')
+      document.body.appendChild(element)
+      editor.mount(element)
+      try {
+        editor.insertBlocks(
+          [
+            {
+              type: 'image',
+              props: {
+                url: '/api/v1/upload/files/projects/2026/11/a.png',
+                assetId: 'asset-sized-image',
+                previewWidth: 260,
+                customBackgroundColor: '#fee2e2',
+                customTextColor: '#b91c1c',
+              },
+            },
+            {
+              type: 'video',
+              props: {
+                url: '/api/v1/upload/files/projects/2026/11/b.mp4',
+                name: 'b.mp4',
+                assetId: 'asset-sized-video',
+                previewWidth: 320,
+                previewCentered: true,
+              },
+            },
+          ],
+          editor.document[0],
+          'after',
+        )
+        await waitFor(
+          () => element.querySelectorAll('img[src*="sig=x"], video[src*="sig=x"]').length === 2,
+        )
+        const imageView = element.querySelector<HTMLElement>(
+          '[data-content-type="image"] .colsland-media-view',
+        )
+        const videoView = element.querySelector<HTMLElement>(
+          '[data-content-type="video"] .colsland-media-view',
+        )
+        expect(imageView?.style.width).toBe('260px')
+        expect(videoView?.style.width).toBe('320px')
+        // Centering is opt-in per block, not implied by a custom width.
+        expect(imageView?.classList.contains('colsland-media-sized')).toBe(false)
+        const colored = element.querySelector<HTMLElement>(
+          '.colsland-media-block[data-content-type="image"]',
+        )
+        expect(colored?.style.backgroundColor).toMatch(/254, 226, 226|#fee2e2/i)
+        expect(colored?.style.color).toMatch(/185, 28, 28|#b91c1c/i)
+        expect(colored?.classList.contains('colsland-media-colored')).toBe(true)
+        expect(videoView?.classList.contains('colsland-media-sized')).toBe(true)
+        const handles = element.querySelectorAll(
+          '.colsland-media-resize[aria-label="Resize"]',
+        )
+        expect(handles).toHaveLength(2)
+
+        // Drag the image handle 60px left: width shrinks and is persisted.
+        const handle = handles[0] as HTMLElement
+        handle.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 500 }))
+        handle.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 440 }))
+        handle.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 440 }))
+        await waitFor(() => imageView?.style.width === '200px')
+        expect(imageView?.style.width).toBe('200px')
+        const resized = editor.document.find(block => block.type === 'image')
+        expect(resized?.props.previewWidth).toBe(200)
+      } finally {
+        editor.unmount()
+        element.remove()
+      }
+    } finally {
+      colslandApi.getAssetMediaUrl = original
+    }
+  })
+
+  test('read-only media blocks do not expose the resize handle', async () => {
+    setMediaContext({ projectId: 'project-1', canEdit: true })
+    const original = colslandApi.getAssetMediaUrl
+    colslandApi.getAssetMediaUrl = async () => ({
+      url: '/signed/readonly-size?sig=x',
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+    })
+    try {
+      const editor = BlockNoteEditor.create({ schema: documentSchema })
+      setMediaReadOnly(true)
+      const element = document.createElement('div')
+      document.body.appendChild(element)
+      editor.mount(element)
+      try {
+        editor.insertBlocks(
+          [{
+            type: 'image',
+            props: {
+              url: '/api/v1/upload/files/projects/2026/11/ro.png',
+              assetId: 'asset-readonly-size',
+            },
+          }],
+          editor.document[0],
+          'after',
+        )
+        await waitFor(() => Boolean(element.querySelector('img[src*="sig=x"]')))
+        expect(element.querySelectorAll('.colsland-media-resize')).toHaveLength(0)
+      } finally {
+        setMediaReadOnly(false)
+        editor.unmount()
+        element.remove()
+      }
+    } finally {
+      colslandApi.getAssetMediaUrl = original
+    }
+  })
+
   test('a video without a picture track renders as audio, and decode errors surface', async () => {
     setMediaContext({ projectId: 'project-1', canEdit: true })
     const original = colslandApi.getAssetMediaUrl

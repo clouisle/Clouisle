@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Colsland image and video blocks can be resized in the document with a right-edge drag handle: the width is stored as the block's `previewWidth` prop (minimum 160px), shared with collaborators and restored in history previews. Centering is a separate opt-in `previewCentered` block setting toggled from the block's drag-handle menu ("居中显示"/"取消居中") for image/video blocks, with a 16px icon, and the Delete item now carries a matching trash icon, so resized media is not centered implicitly; read-only previews hide the sizing handle.
 - The Colsland history sidebar is now a connected timeline: one continuous vertical rail (drawn above row highlights) with per-record nodes and plain day labels instead of separators; the selected record gets a rounded highlight and a filled primary node, earlier records load automatically on scroll without a "load more" button, and the header uses a compact pager (prev arrow · 1 / N · next arrow) whose icon buttons show tooltips.
 - The Colsland history view drops its fixed top bar: Back and Restore float as two independent buttons matching the workflow editor header: Back is a 36px icon button with `bg-card`, a 1px input border and a soft shadow (tooltip on hover), and Restore is a matching 36px card pill with the same border, a tinted icon tile and label at the top-right next to the sidebar, and the record counter plus Previous/Next now live in the history sidebar header.
 - The Colsland document header renders the History button directly (`onHistoryAction` from the editor) instead of a floating overlay, and the redundant "Upload files" button is removed; drag-and-drop and paste media uploads still work.
@@ -18,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fixed the Colsland inline color menu truncating custom color labels by giving its two columns enough width within the viewport.
 - Fixed the Colsland embed facade hint escaping the card (absolute `bottom` offset) and overlapping the next block; the hint is now a 10px muted line inside the card under the URL instead of a separate row.
 - Colsland history previews now paint inserted/deleted media highlights above the player surface and give the custom control bar a gray background with a top border, so videos read as changed blocks instead of blending into the document.
 - Fixed deleted media blocks disappearing from Colsland history: a media node carries its content without descendants, so the empty-tombstone filter wrongly dropped it. Deleted audio/video/image/file blocks now keep a masked tombstone with the author label.
@@ -39,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Colsland block and inline colors are customizable: the drag-handle "颜色" entry for media/embed blocks expands to preset swatches plus a native picker (stored as `customTextColor`/`customBackgroundColor`), and the formatting toolbar color picker offers custom text/background entries styled like its presets. Arbitrary hex values are persisted in BlockNote style marks and rendered through generated CSS rules; named presets still work unchanged.
 - Colsland documents can embed web pages and videos with a new `embed` block (insert it from the slash menu: `/` → "嵌入网页", or paste a copied `<iframe>` tag and its `src` becomes the block): the URL is stored on the block, Bilibili/YouTube/Vimeo links are converted to their player pages, and nothing is requested from the third party until the reader presses "Load page". The iframe runs sandboxed (`allow-scripts allow-same-origin allow-popups allow-presentation`, no top navigation/forms/downloads), all other schemes are rejected, read-only history previews keep the facade, and deleted embeds keep a masked tombstone. Deployments must allow the target origins in `frame-src`.
 - Colsland's editor right-click menu now has delete entries: a text selection can be deleted in place, and the block under the pointer (paragraph, heading, media, media row, or a nested block) can be removed. Both act on the exact right-clicked target, are offered only in editable documents, and leave the document valid when the last block is removed.
 - Colsland groups edits by a user's document visit rather than a short idle timeout, retaining immediate synchronization and per-update replay.

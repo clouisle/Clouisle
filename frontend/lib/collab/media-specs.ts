@@ -20,6 +20,10 @@ interface MediaProps {
   name?: unknown
   caption?: unknown
   showPreview?: unknown
+  previewWidth?: unknown
+  previewCentered?: unknown
+  customTextColor?: unknown
+  customBackgroundColor?: unknown
 }
 
 interface RenderResult {
@@ -142,6 +146,9 @@ function withMediaView(base: AnyBlockSpec, kind: MediaKind): AnyBlockSpec {
       propSchema: {
         ...(spec.config.propSchema ?? {}),
         assetId: { default: '' },
+        previewCentered: { default: false },
+        customTextColor: { default: '' },
+        customBackgroundColor: { default: '' },
       },
     },
     implementation: {
@@ -177,6 +184,16 @@ function withMediaView(base: AnyBlockSpec, kind: MediaKind): AnyBlockSpec {
           dom.setAttribute('data-content-type', kind)
         }
         dom.setAttribute('contenteditable', 'false')
+        if (typeof props.customTextColor === 'string' && props.customTextColor) {
+          dom.style.color = props.customTextColor
+        }
+        if (
+          typeof props.customBackgroundColor === 'string'
+          && props.customBackgroundColor
+        ) {
+          dom.style.backgroundColor = props.customBackgroundColor
+          dom.classList.add('colsland-media-colored')
+        }
         // The editor's context menu and file navigation read the block's
         // source from these attributes; the replaced render must keep them.
         dom.dataset.url = url
@@ -199,6 +216,18 @@ function withMediaView(base: AnyBlockSpec, kind: MediaKind): AnyBlockSpec {
           assetId,
           name,
           caption,
+          width:
+            kind === 'audio' || typeof props.previewWidth !== 'number'
+              ? undefined
+              : props.previewWidth,
+          centered: kind !== 'audio' && props.previewCentered === true,
+          onWidthChange:
+            updater && kind !== 'audio'
+              ? (next: number) =>
+                  updater.updateBlock(block.id, {
+                    props: { previewWidth: Math.round(next) },
+                  })
+              : undefined,
           onOpen: activate,
           onCaptionChange: updater
             ? (next: string) => updater.updateBlock(block.id, { props: { caption: next } })
@@ -250,6 +279,9 @@ function withAuthenticatedFile(base: AnyBlockSpec): AnyBlockSpec {
       propSchema: {
         ...(spec.config.propSchema ?? {}),
         assetId: { default: '' },
+        previewCentered: { default: false },
+        customTextColor: { default: '' },
+        customBackgroundColor: { default: '' },
       },
     },
     implementation: {

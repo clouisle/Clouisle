@@ -37,9 +37,37 @@
 }
 
 .colsland-media-view {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 4px;
+  max-width: 100%;
+}
+
+/* A manually sized block stays centered inside the editor column. */
+.colsland-media-sized {
+  margin-inline: auto;
+}
+
+/* Horizontal drag handle on the right edge; shown on hover/focus. */
+.colsland-media-resize {
+  position: absolute;
+  top: 50%;
+  right: -5px;
+  width: 10px;
+  height: 36px;
+  border-radius: 6px;
+  background: var(--border);
+  cursor: ew-resize;
+  opacity: 0.35;
+  transform: translateY(-50%);
+  transition: opacity 120ms ease;
+}
+
+.colsland-media-view:hover > .colsland-media-resize,
+.colsland-media-resize:active,
+.colsland-media-resize:focus-visible {
+  opacity: 1;
 }
 
 .colsland-media-surface {
@@ -502,4 +530,10 @@
 
 .colsland-media-preview-video.colsland-media-video .colsland-media-progress-fill {
   background: #fff;
+}
+
+/* Custom block colors keep a comfortable padding inside the tinted block. */
+.colsland-media-colored {
+  padding: 4px 6px;
+  border-radius: 8px;
 }

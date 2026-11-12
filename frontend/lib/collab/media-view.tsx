@@ -130,6 +130,7 @@ const CONTROL_LABELS = {
     exitFullscreen: 'Exit fullscreen',
     speed: 'Playback speed',
     caption: 'Caption',
+    resize: 'Resize',
   },
   zh: {
     play: '播放',
@@ -141,6 +142,7 @@ const CONTROL_LABELS = {
     exitFullscreen: '退出全屏',
     speed: '播放速度',
     caption: '说明',
+    resize: '调整大小',
   },
 } as const
 
@@ -188,6 +190,11 @@ export interface MediaSourceProps {
 
 export interface MediaViewProps extends MediaSourceProps {
   caption?: string
+  /** Persisted display width in pixels; omitted keeps the natural/full width. */
+  width?: number
+  onWidthChange?: (width: number) => void
+  /** Persisted alignment: only a centered block is horizontally centered. */
+  centered?: boolean
   onOpen?: () => void
   onCaptionChange?: (caption: string) => void
   /** `none` skips the metadata request until the viewer presses play. */
@@ -229,6 +236,73 @@ function Caption({
   )
 }
 
+const MIN_MEDIA_WIDTH = 160
+
+interface ResizeHandleProps {
+  onPointerDown: (event: React.PointerEvent<HTMLSpanElement>) => void
+  onPointerMove: (event: React.PointerEvent<HTMLSpanElement>) => void
+  onPointerUp: (event: React.PointerEvent<HTMLSpanElement>) => void
+  onPointerCancel: (event: React.PointerEvent<HTMLSpanElement>) => void
+}
+
+/** Horizontal drag on the right edge; the width is committed on pointer up. */
+function useResizeWidth(
+  width: number | undefined,
+  onWidthChange?: (width: number) => void,
+): { applied?: number; handle: ResizeHandleProps | null } {
+  const [committed, setCommitted] = React.useState<number | undefined>(width)
+  const [draft, setDraft] = React.useState<number | null>(null)
+  const start = React.useRef<{ x: number; width: number } | null>(null)
+  const draftRef = React.useRef<number | null>(null)
+
+  React.useEffect(() => {
+    setCommitted(width)
+  }, [width])
+
+  if (!onWidthChange) {
+    return { applied: committed ?? width, handle: null }
+  }
+
+  const begin = (event: React.PointerEvent<HTMLSpanElement>) => {
+    const parent = event.currentTarget.parentElement
+    const initial = committed ?? parent?.getBoundingClientRect().width ?? MIN_MEDIA_WIDTH
+    start.current = { x: event.clientX, width: initial }
+    setDraft(initial)
+    draftRef.current = initial
+    event.currentTarget.setPointerCapture?.(event.pointerId)
+    event.preventDefault()
+    event.stopPropagation()
+  }
+  const move = (event: React.PointerEvent<HTMLSpanElement>) => {
+    if (!start.current) return
+    const next = Math.max(
+      MIN_MEDIA_WIDTH,
+      Math.round(start.current.width + event.clientX - start.current.x),
+    )
+    setDraft(next)
+    draftRef.current = next
+  }
+  const end = () => {
+    if (start.current && draftRef.current != null) {
+      setCommitted(draftRef.current)
+      onWidthChange(draftRef.current)
+    }
+    start.current = null
+    draftRef.current = null
+    setDraft(null)
+  }
+
+  return {
+    applied: draft ?? committed ?? width,
+    handle: {
+      onPointerDown: begin,
+      onPointerMove: move,
+      onPointerUp: end,
+      onPointerCancel: end,
+    },
+  }
+}
+
 /** Image with our own loading/error frame and click-to-open affordance. */
 export function ImageMediaView({
   url,
@@ -236,15 +310,23 @@ export function ImageMediaView({
   name,
   className,
   src,
+  width,
+  onWidthChange,
+  centered = false,
   caption,
   onOpen,
   onCaptionChange,
 }: MediaViewProps) {
+  const readOnly = useMediaReadOnly()
   const source = useMediaSource(url, assetId, src)
+  const resize = useResizeWidth(width, readOnly ? undefined : onWidthChange)
   const label = caption || name
   const open = () => onOpen?.()
   return (
-    <div className={`colsland-media-view colsland-media-image ${className ?? ''}`}>
+    <div
+      className={`colsland-media-view colsland-media-image ${resize.applied && centered ? 'colsland-media-sized' : ''} ${className ?? ''}`}
+      style={resize.applied ? { width: `${resize.applied}px` } : undefined}
+    >
       {source.status === 'ready' ? (
         <div
           className="colsland-media-image-frame"
@@ -272,6 +354,15 @@ export function ImageMediaView({
         loadingNote()
       ) : (
         mediaNote(source.status)
+      )}
+      {resize.handle && (
+        <span
+          role="separator"
+          aria-orientation="vertical"
+          aria-label={controlLabel('resize')}
+          className="colsland-media-resize"
+          {...resize.handle}
+        />
       )}
       <Caption value={caption} onChange={onCaptionChange} />
     </div>
@@ -481,6 +572,9 @@ export function VideoMediaView({
   name,
   className,
   src,
+  width,
+  onWidthChange,
+  centered = false,
   caption,
   onOpen,
   onCaptionChange,
@@ -489,6 +583,7 @@ export function VideoMediaView({
   const readOnly = useMediaReadOnly()
   const resolvedPreload = preload ?? (readOnly ? 'none' : 'metadata')
   const source = useMediaSource(url, assetId, src)
+  const resize = useResizeWidth(width, readOnly ? undefined : onWidthChange)
   const [state, setState] = React.useState<PlaybackState>(INITIAL_PLAYBACK)
   // MP4 containers can carry audio only; until metadata arrives the shape is
   // unknown, so the black video surface is shown only once a picture exists.
@@ -555,7 +650,8 @@ export function VideoMediaView({
   // two previews share one layout, not a lookalike.
   return (
     <div
-      className={`colsland-media-view ${audioOnly ? 'colsland-media-audio' : 'colsland-media-video'} ${className ?? ''}`}
+      className={`colsland-media-view ${audioOnly ? 'colsland-media-audio' : 'colsland-media-video'} ${!audioOnly && resize.applied && centered ? 'colsland-media-sized' : ''} ${className ?? ''}`}
+      style={!audioOnly && resize.applied ? { width: `${resize.applied}px` } : undefined}
     >
       <div className="colsland-media-surface" ref={frameRef}>
         {source.status === 'ready' && !failed ? (
@@ -623,6 +719,15 @@ export function VideoMediaView({
           mediaNote('error')
         )}
       </div>
+      {!audioOnly && resize.handle && (
+        <span
+          role="separator"
+          aria-orientation="vertical"
+          aria-label={controlLabel('resize')}
+          className="colsland-media-resize"
+          {...resize.handle}
+        />
+      )}
       <Caption value={caption} onChange={onCaptionChange} />
     </div>
   )

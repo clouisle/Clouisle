@@ -3,16 +3,24 @@
 import * as React from 'react'
 import { useLocale, useTranslations } from 'next-intl'
 import { useTheme } from 'next-themes'
-import type { BlockNoteEditor, PartialBlock } from '@blocknote/core'
+import type { Block, BlockNoteEditor, PartialBlock } from '@blocknote/core'
 import type { VersionStorage, VersioningController } from '@blocknote/core/extensions'
 import { en, zh } from '@blocknote/core/locales'
 import { withCollaboration, YjsVersioningExtension } from '@blocknote/core/yjs'
 import { YAttributionMarksExtension } from '@blocknote/core/y'
 import {
+  AddBlockButton,
+  BlockColorsItem,
+  DragHandleButton,
+  DragHandleMenu,
+  SideMenu,
+  SideMenuController,
   SuggestionMenuController,
   getDefaultReactSlashMenuItems,
+  useComponentsContext,
   useCreateBlockNote,
   type DefaultReactSuggestionItem,
+  type SideMenuProps,
 } from '@blocknote/react'
 import {
   filterSuggestionItems,
@@ -41,6 +49,7 @@ import {
 } from '@/lib/collab/media-upload'
 import { toast } from 'sonner'
 import {
+  AlignCenter,
   Bold,
   ClipboardPaste,
   Copy,
@@ -73,6 +82,10 @@ import {
 } from '@/lib/collab/history-diff-extension'
 import { setMediaReadOnly } from '@/lib/collab/media-view'
 import { insertPastedEmbed } from '@/lib/collab/embed-view'
+import {
+  installCustomColorPicker,
+  installInlineColorStyles,
+} from '@/lib/collab/custom-inline-colors'
 import { VersionHistoryPanel } from './version-history-panel'
 import {
   contextBlockId,
@@ -279,6 +292,153 @@ export function mergeHistoryAttributionRuns(root: ParentNode): void {
     run = { authorKey, block, anchor: mark, end: mark, entries: [{ mark, target, kind }] }
   }
   finalize(run)
+}
+
+
+type CustomColorProp = 'customTextColor' | 'customBackgroundColor'
+
+const MEDIA_COLOR_TYPES = new Set([
+  'image',
+  'video',
+  'audio',
+  'file',
+  'embed',
+])
+
+const BACKGROUND_PRESETS = [
+  '#f8fafc',
+  '#fee2e2',
+  '#ffedd5',
+  '#fef9c3',
+  '#dcfce7',
+  '#dbeafe',
+  '#ede9fe',
+  '#fce7f3',
+]
+
+const TEXT_PRESETS = [
+  '#111827',
+  '#b91c1c',
+  '#c2410c',
+  '#a16207',
+  '#15803d',
+  '#1d4ed8',
+  '#6d28d9',
+  '#be185d',
+]
+
+interface ColorPaletteProps {
+  editor: BlockNoteEditor
+  block: Block
+  labels: {
+    title: string
+    text: string
+    background: string
+    custom: string
+    reset: string
+  }
+}
+
+/** Color swatches plus a native picker for arbitrary hex values. */
+function ColorPaletteItem({ editor, block, labels }: ColorPaletteProps) {
+  const [open, setOpen] = React.useState(false)
+  const props = block.props as Record<string, unknown>
+  const textColor =
+    typeof props.customTextColor === 'string' ? props.customTextColor : ''
+  const backgroundColor =
+    typeof props.customBackgroundColor === 'string'
+      ? props.customBackgroundColor
+      : ''
+  const setColor = (key: CustomColorProp, value: string) => {
+    editor.updateBlock(block, { props: { [key]: value } as never })
+  }
+  const sections: Array<{
+    key: CustomColorProp
+    label: string
+    presets: string[]
+    value: string
+  }> = [
+    {
+      key: 'customBackgroundColor',
+      label: labels.background,
+      presets: BACKGROUND_PRESETS,
+      value: backgroundColor,
+    },
+    {
+      key: 'customTextColor',
+      label: labels.text,
+      presets: TEXT_PRESETS,
+      value: textColor,
+    },
+  ]
+  // A flat panel inside the menu avoids the submenu hover-bridge closing the
+  // palette while the pointer moves onto it.
+  return (
+    <div>
+      <button
+        type="button"
+        className="flex w-full items-center justify-between rounded px-3 py-1.5 text-left text-sm hover:bg-accent"
+        onClick={event => {
+          event.preventDefault()
+          event.stopPropagation()
+          setOpen(value => !value)
+        }}
+      >
+        {labels.title}
+        <span aria-hidden="true" className="text-xs text-muted-foreground">
+          {open ? '▴' : '▾'}
+        </span>
+      </button>
+      {open && (
+        <div
+          className="w-56 space-y-2 px-3 pb-2 pt-1"
+          onPointerDown={event => event.stopPropagation()}
+          onClick={event => event.stopPropagation()}
+        >
+          {sections.map(section => (
+            <div key={section.key}>
+              <div className="mb-1 text-xs text-muted-foreground">
+                {section.label}
+              </div>
+              <div className="flex flex-wrap items-center gap-1">
+                {section.presets.map(color => (
+                  <button
+                    key={color}
+                    type="button"
+                    aria-label={color}
+                    title={color}
+                    className="size-5 rounded border border-border"
+                    style={{ backgroundColor: color }}
+                    onClick={() => setColor(section.key, color)}
+                  />
+                ))}
+                <label
+                  className="relative inline-flex size-5 cursor-pointer items-center justify-center rounded border border-dashed border-border text-xs text-muted-foreground"
+                  title={labels.custom}
+                >
+                  +
+                  <input
+                    type="color"
+                    value={section.value || '#ffffff'}
+                    aria-label={labels.custom}
+                    className="absolute inset-0 cursor-pointer opacity-0"
+                    onChange={event => setColor(section.key, event.target.value)}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="ml-1 text-xs text-muted-foreground underline underline-offset-2"
+                  onClick={() => setColor(section.key, '')}
+                >
+                  {labels.reset}
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
 }
 
 export interface RichEditorCollaboration {
@@ -537,6 +697,85 @@ export function RichEditor({
     return [embed, ...getDefaultReactSlashMenuItems(editor)]
   }, [editor, t])
 
+  // The side (drag-handle) menu has no block prop; track the last block the
+  // pointer was over so its items can act on that block.
+  const hoveredBlockIdRef = React.useRef<string | null>(null)
+
+  const SideMenuWithActions = React.useMemo(() => {
+    const CustomDragHandleMenu = () => {
+      const components = useComponentsContext()
+      const blockId = hoveredBlockIdRef.current
+      const block = blockId ? editor.getBlock(blockId) : undefined
+      const isMedia = block?.type === 'image' || block?.type === 'video'
+      const centered = Boolean(
+        (block?.props as Record<string, unknown> | undefined)?.previewCentered,
+      )
+      const dragLabels = editor.dictionary?.drag_handle
+      const MenuItem = components?.Generic.Menu.Item
+      const toggleCentered = () => {
+        if (!blockId || !isMedia) return
+        editor.updateBlock(blockId, {
+          props: { previewCentered: !centered } as never,
+        })
+      }
+      const removeBlock = () => {
+        if (!blockId) return
+        const block = editor.getBlock(blockId)
+        if (!block) return
+        const selected = editor.getSelection()?.blocks
+        const targets =
+          selected && selected.some(item => item.id === block.id)
+            ? selected
+            : [block]
+        editor.removeBlocks(targets)
+      }
+      const deleteLabel = dragLabels?.delete_menuitem ?? t('deleteBlock')
+      return (
+        <DragHandleMenu>
+          {MenuItem ? (
+            <MenuItem icon={<Trash2 size={16} />} onClick={removeBlock}>
+              {deleteLabel}
+            </MenuItem>
+          ) : (
+            deleteLabel
+          )}
+          {isMedia && MenuItem && (
+            <MenuItem
+              icon={<AlignCenter size={16} />}
+              onClick={toggleCentered}
+            >
+              {centered ? t('mediaUncenter') : t('mediaCenter')}
+            </MenuItem>
+          )}
+          {block && MEDIA_COLOR_TYPES.has(block.type) ? (
+            <ColorPaletteItem
+              editor={editor}
+              block={block}
+              labels={{
+                title: dragLabels?.colors_menuitem ?? t('colorText'),
+                text: t('colorText'),
+                background: t('colorBackground'),
+                custom: t('colorCustom'),
+                reset: t('colorDefault'),
+              }}
+            />
+          ) : (
+            <BlockColorsItem>
+              {dragLabels?.colors_menuitem ?? 'Colors'}
+            </BlockColorsItem>
+          )}
+        </DragHandleMenu>
+      )
+    }
+    const Menu = (props: SideMenuProps) => (
+      <SideMenu {...props} dragHandleMenu={CustomDragHandleMenu}>
+        <AddBlockButton />
+        <DragHandleButton dragHandleMenu={CustomDragHandleMenu} />
+      </SideMenu>
+    )
+    return Menu
+  }, [editor, t])
+
   React.useEffect(() => {
     editorRef.current = editor
     return () => {
@@ -557,6 +796,42 @@ export function RichEditor({
     setMediaReadOnly(!editable || historyOpen)
     return () => setMediaReadOnly(false)
   }, [editable, historyOpen])
+
+  // BlockNote only ships CSS for its named palette; register hex inline
+  // colors and add a custom picker to the built-in color popover.
+  React.useEffect(() => {
+    const root = editor.domElement
+    if (!root) return
+    const stopStyles = installInlineColorStyles(root)
+    const stopPicker = editable && !historyOpen
+      ? installCustomColorPicker(
+          (kind, hex) => {
+            editor.addStyles(
+              kind === 'text'
+                ? { textColor: hex as never }
+                : { backgroundColor: hex as never },
+            )
+            editor.focus()
+          },
+          {
+            custom: t('colorCustom'),
+            shortCustom: t('colorCustomShort'),
+            text: t('colorText'),
+            background: t('colorBackground'),
+          },
+          kind => {
+            const color = editor.getActiveStyles()[
+              kind === 'text' ? 'textColor' : 'backgroundColor'
+            ]
+            return typeof color === 'string' ? color : undefined
+          },
+        )
+      : null
+    return () => {
+      stopStyles()
+      stopPicker?.()
+    }
+  }, [editor, editable, historyOpen, t])
 
   const versioning = editor.getExtension('versioning') as
     | VersioningController
@@ -697,11 +972,12 @@ export function RichEditor({
         )
       }
 
+      const blockId = contextBlockId(target)
       setContextMenu({
         kind: media ? 'media' : hasSelection ? 'text' : 'general',
         media,
         rowItem,
-        blockId: contextBlockId(target),
+        blockId,
         canDeleteText: selectionPositionsRef.current !== null,
       })
     },
@@ -855,6 +1131,12 @@ export function RichEditor({
         <div
           ref={dropRef}
           onContextMenuCapture={handleContextMenu}
+          onPointerMoveCapture={event => {
+            const block = (event.target as HTMLElement | null)?.closest<HTMLElement>(
+              '[data-node-type="blockContainer"]',
+            )
+            if (block?.dataset.id) hoveredBlockIdRef.current = block.dataset.id
+          }}
           className={
             historyOpen
               ? 'colsland-history-preview fixed inset-0 z-[60] overflow-y-auto bg-background pb-10 pt-20 pr-0 sm:pr-80'
@@ -884,6 +1166,7 @@ export function RichEditor({
               editable={editable}
               theme={resolvedTheme === 'dark' ? 'dark' : 'light'}
               slashMenu={false}
+              sideMenu={false}
               onChange={() =>
                 onChange?.(editor.document as Record<string, unknown>[])
               }
@@ -892,6 +1175,7 @@ export function RichEditor({
                 triggerCharacter="/"
                 getItems={async query => filterSuggestionItems(slashMenuItems, query)}
               />
+              <SideMenuController sideMenu={SideMenuWithActions} />
             </BlockNoteView>
           </div>
         </div>
