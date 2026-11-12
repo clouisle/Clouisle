@@ -306,6 +306,30 @@ test('pasting into the URL field is not cancelled by the editor', async () => {
   }
 })
 
+test('committing a URL returns focus to the editor', async () => {
+  const mounted = mountEditor()
+  try {
+    mounted.editor.insertBlocks(
+      [{ type: 'embed' }] as never,
+      mounted.editor.document[0],
+      'after',
+    )
+    await settle()
+    const input = mounted.host.querySelector<HTMLInputElement>('.colsland-embed-input')!
+    input.focus()
+    setInputValue(input, 'https://example.com/page')
+    input.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+    )
+    await settle()
+    // The field unmounts on commit; focus must not fall back to <body>, or
+    // document shortcuts such as undo silently stop working.
+    expect(mounted.editor.domElement.contains(document.activeElement)).toBe(true)
+  } finally {
+    mounted.close()
+  }
+})
+
 test('the context-menu edit action switches the card to the URL field', async () => {
   const mounted = mountEditor()
   try {

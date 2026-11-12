@@ -353,6 +353,7 @@ interface EmbedBlock {
 interface EmbedEditor {
   updateBlock(id: string, update: { props: Record<string, unknown> }): void
   isEditable?: boolean
+  focus?: () => void
 }
 
 function canUpdate(editor: unknown): editor is EmbedEditor {
@@ -407,6 +408,9 @@ const embedImplementation = {
                 current = next
                 updater.updateBlock(block.id, { props: next })
                 renderView()
+                // Committing replaces the URL field; return focus to the editor
+                // so document shortcuts (undo/redo) keep working.
+                updater.focus?.()
               }
             : undefined,
         }),

@@ -28,17 +28,29 @@ export function registerInlineColor(value: string): void {
   registered.add(value)
   const documentRef = globalThis.document
   if (!documentRef) return
+  // Inline marks use data-style-type/data-value; block-level colors use
+  // data-text-color/data-background-color on the block content.
   styleTag(documentRef).textContent +=
-    `[data-style-type="textColor"][data-value="${value}"]{color:${value}}`
-    + `[data-style-type="backgroundColor"][data-value="${value}"]{background-color:${value}}`
+    `[data-style-type="textColor"][data-value="${value}"],`
+    + `.bn-block:has(> .bn-block-content[data-text-color="${value}"]){color:${value}}`
+    + `[data-style-type="backgroundColor"][data-value="${value}"],`
+    + `.bn-block:has(> .bn-block-content[data-background-color="${value}"]){background-color:${value}}`
 }
 
 /** Register colors already present in a rendered document and keep watching. */
 export function installInlineColorStyles(root: HTMLElement): () => void {
   const scan = () => {
-    root
-      .querySelectorAll<HTMLElement>('[data-style-type][data-value^="#"]')
-      .forEach(element => registerInlineColor(element.dataset.value ?? ''))
+    const register = (selector: string, reader: (element: HTMLElement) => string) => {
+      root.querySelectorAll<HTMLElement>(selector).forEach(element => {
+        registerInlineColor(reader(element))
+      })
+    }
+    register('[data-value^="#"]', element => element.dataset.value ?? '')
+    register('[data-text-color^="#"]', element => element.dataset.textColor ?? '')
+    register(
+      '[data-background-color^="#"]',
+      element => element.dataset.backgroundColor ?? '',
+    )
   }
   scan()
   const observer = new MutationObserver(scan)
@@ -46,7 +58,7 @@ export function installInlineColorStyles(root: HTMLElement): () => void {
     subtree: true,
     childList: true,
     attributes: true,
-    attributeFilter: ['data-value'],
+    attributeFilter: ['data-value', 'data-text-color', 'data-background-color'],
   })
   return () => observer.disconnect()
 }

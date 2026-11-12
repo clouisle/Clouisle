@@ -19,10 +19,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Colsland block colors now use one inline palette for every block type: the drag-handle "颜色" entry expands the same text/background swatches, native picker and reset for standard blocks (BlockNote `textColor`/`backgroundColor`) and media/embed blocks (custom hex props). Arbitrary hex block colors render through the same generated CSS rules as inline colors. The entry matches the other menu rows (16px leading palette icon aligned with the delete icon, 12px text, 30px height) and uses a chevron indicator instead of a text triangle.
 - Colsland embed blocks now have their own right-click menu: open the link in a new tab, change the link (switches the block to its URL field), and delete the block, instead of the generic paste/select-all menu.
 
 ### Fixed
 
+- Colsland's block drag-handle menu now opens into the document beside the handle instead of always over the left sidebar; floating-ui still flips it to the left when the viewport has no room on the right.
+- Fixed Colsland block menus on narrow screens: color submenus opened from the block handle now render on an opaque themed surface even when portaled outside the editor theme (document text no longer shows through), the submenu no longer stretches the parent block menu to its own height, and the media color palette shrinks and wraps to the menu width instead of overflowing it.
+- Committing an embed URL now returns focus to the editor; previously the URL field unmounted and focus fell to `<body>`, so document shortcuts such as undo stopped responding until the user clicked the document again.
 - Colsland embed blocks no longer need a second click to focus the URL field: the field handles its own mousedown so ProseMirror cannot steal focus on mouseup, and "Change link" now focuses and selects the URL immediately.
 - Pasting a bare URL on an empty Colsland paragraph now inserts an embed block (with its "Load page" button) instead of an inline link chip; URLs pasted inside running text keep the inline link behaviour.
 - Pasting into a Colsland embed's URL field works again: the field stops the paste event from reaching the editor, which was cancelling the browser's native paste; iframe tags are still extracted into the field.

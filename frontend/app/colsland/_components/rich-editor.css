@@ -38,19 +38,51 @@
   margin-block: 4px;
 }
 
+/* Menus opened at the block handle must stay inside narrow viewports. */
+.bn-mantine .bn-menu-dropdown {
+  max-width: calc(100vw - 1rem);
+  box-sizing: border-box;
+}
+
 /* BlockNote portals menus outside the editor element. Each color section has
-   one heading and ten options; flow into a second column after the first. */
+   one heading and ten options; flow into a second column after the first.
+   Submenus opened from the drag handle are portaled outside `.bn-mantine`, so
+   its theme variables are unavailable there; use the app theme as fallback or
+   the popup renders transparent over the document.
+   Do not set `position` here: Mantine positions floating dropdowns absolutely,
+   and making the submenu relative would put it in flow inside the parent menu
+   and stretch it to the submenu's height. */
+.bn-mantine .bn-color-picker-dropdown,
 .bn-color-picker-dropdown {
-  position: relative;
   display: grid;
   grid-auto-flow: column;
   grid-template-rows: repeat(11, auto);
   grid-auto-columns: minmax(0, 1fr);
   width: min(20rem, calc(100vw - 1rem));
+  max-width: calc(100vw - 1rem);
   max-height: min(34rem, calc(100dvh - 1rem));
   overflow-y: auto;
   box-sizing: border-box;
+  border: 1px solid var(--border, rgb(0 0 0 / 0.08));
+  border-radius: 8px;
+  background-color: var(--popover, var(--background, #fff));
+  color: var(--popover-foreground, var(--foreground, #111827));
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.12);
 }
+
+.bn-color-picker-dropdown .mantine-Menu-item:hover,
+.bn-color-picker-dropdown .mantine-Menu-item[aria-selected="true"] {
+  background-color: var(--accent, rgb(0 0 0 / 0.06));
+}
+
+/* The media block palette lives inside a menu clamped to the viewport; a fixed
+   width would overflow the menu on small screens. */
+.colsland-color-palette {
+  width: min(14rem, calc(100vw - 4rem));
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
 
 .bn-mantine .bn-color-picker-dropdown:has(> .colsland-custom-colors) {
   /* Mantine sets an inline max-content width, which truncates custom labels. */
@@ -298,14 +330,14 @@
   padding: calc(var(--mantine-spacing-xs, 8px) / 1.5) var(--mantine-spacing-sm, 12px);
   border-radius: var(--bn-border-radius-small);
   box-sizing: border-box;
-  color: var(--bn-colors-menu-text);
+  color: var(--bn-colors-menu-text, var(--foreground));
   font-size: 12px;
   cursor: pointer;
 }
 
 .colsland-custom-color:hover {
-  background: var(--bn-colors-hovered-background);
-  color: var(--bn-colors-hovered-text);
+  background: var(--bn-colors-hovered-background, var(--accent));
+  color: var(--bn-colors-hovered-text, var(--foreground));
 }
 
 .colsland-custom-color:has(input:focus-visible) {
@@ -319,6 +351,8 @@
   flex: 0 0 16px;
   box-sizing: border-box;
   margin-inline-end: var(--mantine-spacing-xs, 8px);
+  border: 1px solid var(--border);
+  border-radius: 4px;
   font-size: 12px;
   line-height: 16px;
 }

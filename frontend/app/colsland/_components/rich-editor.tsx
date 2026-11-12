@@ -10,8 +10,6 @@ import { withCollaboration, YjsVersioningExtension } from '@blocknote/core/yjs'
 import { YAttributionMarksExtension } from '@blocknote/core/y'
 import {
   AddBlockButton,
-  BlockColorsItem,
-  DragHandleButton,
   DragHandleMenu,
   SideMenu,
   SideMenuController,
@@ -19,10 +17,16 @@ import {
   getDefaultReactSlashMenuItems,
   useComponentsContext,
   useCreateBlockNote,
+  useDictionary,
+  useExtension,
+  useExtensionState,
+  usePortalElement,
   type DefaultReactSuggestionItem,
   type SideMenuProps,
 } from '@blocknote/react'
+import { SideMenuExtension } from '@blocknote/core/extensions'
 import {
+  blockHasType,
   filterSuggestionItems,
   insertOrUpdateBlockForSlashMenu,
 } from '@blocknote/core'
@@ -51,13 +55,16 @@ import { toast } from 'sonner'
 import {
   AlignCenter,
   Bold,
+  ChevronDown,
   ClipboardPaste,
   Copy,
   Download,
   ExternalLink,
   Eye,
   Globe,
+  GripVertical,
   Italic,
+  Palette,
   Pencil,
   SquareDashedMousePointer,
   Strikethrough,
@@ -87,6 +94,7 @@ import { insertPastedEmbed, insertPastedUrl } from '@/lib/collab/embed-view'
 import {
   installCustomColorPicker,
   installInlineColorStyles,
+  registerInlineColor,
 } from '@/lib/collab/custom-inline-colors'
 import { VersionHistoryPanel } from './version-history-panel'
 import {
@@ -298,8 +306,6 @@ export function mergeHistoryAttributionRuns(root: ParentNode): void {
 }
 
 
-type CustomColorProp = 'customTextColor' | 'customBackgroundColor'
-
 const MEDIA_COLOR_TYPES = new Set([
   'image',
   'video',
@@ -330,6 +336,8 @@ const TEXT_PRESETS = [
   '#be185d',
 ]
 
+const HEX_COLOR = /^#[0-9a-f]{6}$/i
+
 interface ColorPaletteProps {
   editor: BlockNoteEditor
   block: Block
@@ -342,59 +350,92 @@ interface ColorPaletteProps {
   }
 }
 
-/** Color swatches plus a native picker for arbitrary hex values. */
+/**
+ * One inline palette for every block. Media/embed blocks store arbitrary hex
+ * values in `customTextColor`/`customBackgroundColor`; standard blocks use
+ * BlockNote's `textColor`/`backgroundColor` props. Hex values render through
+ * the rules registered by `registerInlineColor`.
+ */
 function ColorPaletteItem({ editor, block, labels }: ColorPaletteProps) {
   const [open, setOpen] = React.useState(false)
   const props = block.props as Record<string, unknown>
-  const textColor =
-    typeof props.customTextColor === 'string' ? props.customTextColor : ''
-  const backgroundColor =
-    typeof props.customBackgroundColor === 'string'
-      ? props.customBackgroundColor
-      : ''
-  const setColor = (key: CustomColorProp, value: string) => {
-    editor.updateBlock(block, { props: { [key]: value } as never })
+  const isMedia = MEDIA_COLOR_TYPES.has(block.type)
+  const supportsText = blockHasType(block, editor, block.type, {
+    textColor: 'string',
+  })
+  const supportsBackground = blockHasType(block, editor, block.type, {
+    backgroundColor: 'string',
+  })
+
+  const read = (key: string) => {
+    const value = props[key]
+    return typeof value === 'string' && value !== 'default' ? value : ''
   }
+  const setColor = (key: string, value: string) => {
+    editor.updateBlock(block, { props: { [key]: value } as never })
+    registerInlineColor(value)
+  }
+
   const sections: Array<{
-    key: CustomColorProp
+    key: string
     label: string
     presets: string[]
     value: string
-  }> = [
-    {
-      key: 'customBackgroundColor',
+    reset: string
+    fallback: string
+  }> = []
+  if (isMedia || supportsBackground) {
+    const key = isMedia ? 'customBackgroundColor' : 'backgroundColor'
+    sections.push({
+      key,
       label: labels.background,
       presets: BACKGROUND_PRESETS,
-      value: backgroundColor,
-    },
-    {
-      key: 'customTextColor',
+      value: read(key),
+      reset: isMedia ? '' : 'default',
+      fallback: '#ffffff',
+    })
+  }
+  if (isMedia || supportsText) {
+    const key = isMedia ? 'customTextColor' : 'textColor'
+    sections.push({
+      key,
       label: labels.text,
       presets: TEXT_PRESETS,
-      value: textColor,
-    },
-  ]
+      value: read(key),
+      reset: isMedia ? '' : 'default',
+      fallback: '#111827',
+    })
+  }
+  if (sections.length === 0) return null
+
   // A flat panel inside the menu avoids the submenu hover-bridge closing the
   // palette while the pointer moves onto it.
   return (
     <div>
       <button
         type="button"
-        className="flex w-full items-center justify-between rounded px-3 py-1.5 text-left text-sm hover:bg-accent"
+        className="flex h-[30px] w-full items-center rounded px-3 text-left text-xs hover:bg-accent"
         onClick={event => {
           event.preventDefault()
           event.stopPropagation()
           setOpen(value => !value)
         }}
       >
-        {labels.title}
-        <span aria-hidden="true" className="text-xs text-muted-foreground">
-          {open ? '▴' : '▾'}
-        </span>
+        <Palette
+          aria-hidden="true"
+          className="me-2 size-4 shrink-0 text-muted-foreground"
+        />
+        <span className="flex-1">{labels.title}</span>
+        <ChevronDown
+          aria-hidden="true"
+          className={`size-3.5 text-muted-foreground transition-transform ${
+            open ? 'rotate-180' : ''
+          }`}
+        />
       </button>
       {open && (
         <div
-          className="w-56 space-y-2 px-3 pb-2 pt-1"
+          className="colsland-color-palette space-y-2 px-3 pb-2 pt-1"
           onPointerDown={event => event.stopPropagation()}
           onClick={event => event.stopPropagation()}
         >
@@ -410,7 +451,9 @@ function ColorPaletteItem({ editor, block, labels }: ColorPaletteProps) {
                     type="button"
                     aria-label={color}
                     title={color}
-                    className="size-5 rounded border border-border"
+                    className={`size-5 rounded border border-border ${
+                      section.value === color ? 'ring-2 ring-primary ring-offset-1' : ''
+                    }`}
                     style={{ backgroundColor: color }}
                     onClick={() => setColor(section.key, color)}
                   />
@@ -422,7 +465,7 @@ function ColorPaletteItem({ editor, block, labels }: ColorPaletteProps) {
                   +
                   <input
                     type="color"
-                    value={section.value || '#ffffff'}
+                    value={HEX_COLOR.test(section.value) ? section.value : section.fallback}
                     aria-label={labels.custom}
                     className="absolute inset-0 cursor-pointer opacity-0"
                     onChange={event => setColor(section.key, event.target.value)}
@@ -431,7 +474,7 @@ function ColorPaletteItem({ editor, block, labels }: ColorPaletteProps) {
                 <button
                   type="button"
                   className="ml-1 text-xs text-muted-foreground underline underline-offset-2"
-                  onClick={() => setColor(section.key, '')}
+                  onClick={() => setColor(section.key, section.reset)}
                 >
                   {labels.reset}
                 </button>
@@ -481,6 +524,45 @@ const EMPTY_CONTEXT_MENU: EditorContextMenuState = {
   rowItem: null,
   blockId: null,
   canDeleteText: false,
+}
+
+/**
+ * BlockNote hardcodes its drag-handle menu to open on the left, over the
+ * sidebar gutter. Open into the document instead; `flip`/`shift` still move it
+ * to the left when the viewport has no room on the right.
+ */
+function SideMenuDragHandle({ dragHandleMenu }: SideMenuProps) {
+  const Components = useComponentsContext()!
+  const portalElement = usePortalElement()
+  const dict = useDictionary()
+  const sideMenu = useExtension(SideMenuExtension)
+  const block = useExtensionState(SideMenuExtension, {
+    selector: state => state?.block,
+  })
+  if (block === undefined) return null
+  const Menu = dragHandleMenu || DragHandleMenu
+  return (
+    <Components.Generic.Menu.Root
+      onOpenChange={open => {
+        if (open) sideMenu.freezeMenu()
+        else sideMenu.unfreezeMenu()
+      }}
+      position="right-start"
+      portalElement={portalElement}
+    >
+      <Components.Generic.Menu.Trigger>
+        <Components.SideMenu.Button
+          label={dict.side_menu.drag_handle_label}
+          draggable
+          onDragStart={event => sideMenu.blockDragStart(event, block)}
+          onDragEnd={sideMenu.blockDragEnd}
+          className="bn-button"
+          icon={<GripVertical size={22} data-test="dragHandle" />}
+        />
+      </Components.Generic.Menu.Trigger>
+      <Menu />
+    </Components.Generic.Menu.Root>
+  )
 }
 
 export interface RichEditorProps {
@@ -753,7 +835,7 @@ export function RichEditor({
               {centered ? t('mediaUncenter') : t('mediaCenter')}
             </MenuItem>
           )}
-          {block && MEDIA_COLOR_TYPES.has(block.type) ? (
+          {block && (
             <ColorPaletteItem
               editor={editor}
               block={block}
@@ -765,10 +847,6 @@ export function RichEditor({
                 reset: t('colorDefault'),
               }}
             />
-          ) : (
-            <BlockColorsItem>
-              {dragLabels?.colors_menuitem ?? 'Colors'}
-            </BlockColorsItem>
           )}
         </DragHandleMenu>
       )
@@ -776,7 +854,7 @@ export function RichEditor({
     const Menu = (props: SideMenuProps) => (
       <SideMenu {...props} dragHandleMenu={CustomDragHandleMenu}>
         <AddBlockButton />
-        <DragHandleButton dragHandleMenu={CustomDragHandleMenu} />
+        <SideMenuDragHandle dragHandleMenu={CustomDragHandleMenu} />
       </SideMenu>
     )
     return Menu

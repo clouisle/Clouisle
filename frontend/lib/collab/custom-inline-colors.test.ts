@@ -19,6 +19,21 @@ function tick(): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, 0))
 }
 
+test('registers block-level hex colors for existing content', () => {
+  const root = document.createElement('div')
+  root.innerHTML =
+    '<div class="bn-block"><div class="bn-block-content" data-text-color="#0a0b0c" data-background-color="#0d0e0f">x</div></div>'
+  const stop = installInlineColorStyles(root)
+  const style = document.querySelector('style[data-colsland-inline-colors]')
+  expect(style?.textContent).toContain(
+    '.bn-block:has(> .bn-block-content[data-text-color="#0a0b0c"])',
+  )
+  expect(style?.textContent).toContain(
+    '.bn-block:has(> .bn-block-content[data-background-color="#0d0e0f"])',
+  )
+  stop()
+})
+
 test('renders hex style marks by registering a css rule', () => {
   const root = document.createElement('div')
   root.innerHTML =
