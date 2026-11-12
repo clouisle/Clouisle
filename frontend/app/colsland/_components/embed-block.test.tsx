@@ -6,6 +6,7 @@ import { documentSchema } from '@/lib/collab/document-schema'
 import {
   extractIframeSource,
   insertPastedEmbed,
+  insertPastedUrl,
   resolveEmbedUrl,
 } from '@/lib/collab/embed-view'
 
@@ -182,6 +183,172 @@ test('pasting an iframe tag creates an embed block with its source', () => {
     })
     expect(insertedPlain).toBe(true)
     expect(insertPastedEmbed(mounted.editor, { getData: () => 'plain text' })).toBe(false)
+  } finally {
+    mounted.close()
+  }
+})
+
+test('a bare URL pasted on an empty line becomes an embed block', async () => {
+  const mounted = mountEditor()
+  try {
+    await settle()
+    const inserted = insertPastedUrl(mounted.editor, {
+      getData: (type) =>
+        type === 'text/plain' ? 'https://macked.app/page/3' : '',
+    })
+    expect(inserted).toBe(true)
+    const embed = mounted.editor.document.find((block) => block.type === 'embed')
+    expect(embed?.props).toMatchObject({ url: 'https://macked.app/page/3' })
+    await settle()
+    expect(mounted.host.querySelector('.colsland-embed-card')).not.toBeNull()
+    expect(mounted.host.querySelector('.colsland-embed-button')).not.toBeNull()
+  } finally {
+    mounted.close()
+  }
+})
+
+test('URLs pasted inside text or with unsafe schemes keep their text behaviour', async () => {
+  const mounted = mountEditor()
+  try {
+    mounted.editor.insertInlineContent('See ')
+    expect(
+      insertPastedUrl(mounted.editor, {
+        getData: () => 'https://macked.app/page/3',
+      }),
+    ).toBe(false)
+    expect(
+      insertPastedUrl(mounted.editor, {
+        getData: () => 'See https://example.com/page',
+      }),
+    ).toBe(false)
+    expect(
+      insertPastedUrl(mounted.editor, { getData: () => 'javascript:alert(1)' }),
+    ).toBe(false)
+    expect(
+      insertPastedUrl(mounted.editor, { getData: () => 'ftp://example.com/file' }),
+    ).toBe(false)
+  } finally {
+    mounted.close()
+  }
+})
+
+test('the URL field keeps its mouse handling inside the editor', async () => {
+  const mounted = mountEditor()
+  try {
+    mounted.editor.insertBlocks(
+      [{ type: 'embed' }] as never,
+      mounted.editor.document[0],
+      'after',
+    )
+    await settle()
+    const input = mounted.host.querySelector<HTMLInputElement>('.colsland-embed-input')!
+    let editorMouseDowns = 0
+    const countEditorMouseDown = () => {
+      editorMouseDowns += 1
+    }
+    mounted.editor.domElement.addEventListener('mousedown', countEditorMouseDown)
+    // ProseMirror must not see this click: its mouseup handler would focus the
+    // editor and steal focus from the URL field.
+    input.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    expect(editorMouseDowns).toBe(0)
+    // Clicks elsewhere in the document still reach the editor normally.
+    mounted.host
+      .querySelector('.bn-inline-content')!
+      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    expect(editorMouseDowns).toBe(1)
+    mounted.editor.domElement.removeEventListener('mousedown', countEditorMouseDown)
+  } finally {
+    mounted.close()
+  }
+})
+
+test('pasting into the URL field is not cancelled by the editor', async () => {
+  const mounted = mountEditor()
+  try {
+    mounted.editor.insertBlocks(
+      [{ type: 'embed' }] as never,
+      mounted.editor.document[0],
+      'after',
+    )
+    await settle()
+    const input = mounted.host.querySelector<HTMLInputElement>('.colsland-embed-input')!
+    let editorPastes = 0
+    const countEditorPaste = () => {
+      editorPastes += 1
+    }
+    mounted.editor.domElement.addEventListener('paste', countEditorPaste)
+
+    const textPaste = new Event('paste', { bubbles: true, cancelable: true }) as ClipboardEvent
+    Object.defineProperty(textPaste, 'clipboardData', {
+      value: { getData: () => 'https://example.com/page' },
+    })
+    input.dispatchEvent(textPaste)
+    expect(editorPastes).toBe(0)
+    expect(textPaste.defaultPrevented).toBe(false)
+
+    // Iframe tags are still extracted by the field before the native paste.
+    const iframePaste = new Event('paste', { bubbles: true, cancelable: true }) as ClipboardEvent
+    Object.defineProperty(iframePaste, 'clipboardData', {
+      value: {
+        getData: (type: string) =>
+          type === 'text/html'
+            ? '<iframe src="https://example.com/embed"></iframe>'
+            : '',
+      },
+    })
+    input.dispatchEvent(iframePaste)
+    expect(iframePaste.defaultPrevented).toBe(true)
+    await settle(50)
+    expect(input.value).toBe('https://example.com/embed')
+    mounted.editor.domElement.removeEventListener('paste', countEditorPaste)
+  } finally {
+    mounted.close()
+  }
+})
+
+test('the context-menu edit action switches the card to the URL field', async () => {
+  const mounted = mountEditor()
+  try {
+    mounted.editor.insertBlocks(
+      [{ type: 'embed', props: { url: 'https://example.com/page' } }] as never,
+      mounted.editor.document[0],
+      'after',
+    )
+    await settle()
+    expect(
+      mounted.host
+        .querySelector('[data-content-type="embed"]')
+        ?.getAttribute('data-url'),
+    ).toBe('https://example.com/page')
+    expect(mounted.host.querySelector('.colsland-embed-input')).toBeNull()
+
+    mounted.host
+      .querySelector<HTMLElement>('.colsland-embed-root')!
+      .dispatchEvent(new CustomEvent('colsland-embed-edit'))
+    await settle(50)
+    const input = mounted.host.querySelector<HTMLInputElement>('.colsland-embed-input')
+    expect(input).not.toBeNull()
+    expect(document.activeElement).toBe(input!)
+  } finally {
+    mounted.close()
+  }
+})
+
+test('editing an existing embed focuses the URL field', async () => {
+  const mounted = mountEditor()
+  try {
+    mounted.editor.insertBlocks(
+      [{ type: 'embed', props: { url: 'https://example.com/page' } }] as never,
+      mounted.editor.document[0],
+      'after',
+    )
+    await settle()
+    mounted.host
+      .querySelector<HTMLButtonElement>('button[aria-label="Change link"]')!
+      .click()
+    await settle(50)
+    const input = mounted.host.querySelector<HTMLInputElement>('.colsland-embed-input')!
+    expect(document.activeElement).toBe(input)
   } finally {
     mounted.close()
   }

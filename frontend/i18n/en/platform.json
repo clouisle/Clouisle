@@ -155,6 +155,8 @@
       "importingMedia": "Importing…",
       "uploadFailed": "Upload failed",
       "viewFile": "View file",
+      "openLink": "Open in new tab",
+      "editLink": "Change link",
       "copyText": "Copy",
       "pasteText": "Paste",
       "selectAllText": "Select all",

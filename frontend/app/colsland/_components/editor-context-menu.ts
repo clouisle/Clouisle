@@ -43,6 +43,16 @@ export interface ContextMediaTarget {
 const MEDIA_CONTENT_TYPES = new Set(['file', 'image', 'video', 'audio'])
 
 /**
+ * Source URL of an embed block under the pointer. Embed renders expose it as
+ * `data-url`, mirroring the media blocks' contract.
+ */
+export function embedSourceFromBlock(block: Element | null): string | null {
+  if (!block || block.getAttribute('data-content-type') !== 'embed') return null
+  const url = (block.getAttribute('data-url') ?? '').trim()
+  return url || null
+}
+
+/**
  * Media source of a block under the pointer. Custom media renders must expose
  * `data-url`/`data-name`/`data-asset-id`; the menu has no other way to find
  * the file, so a block without them is not offered as viewable media.

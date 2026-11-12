@@ -155,6 +155,8 @@
       "importingMedia": "导入中…",
       "uploadFailed": "上传失败",
       "viewFile": "查看文件",
+      "openLink": "在新标签页打开",
+      "editLink": "修改链接",
       "copyText": "复制",
       "pasteText": "粘贴",
       "selectAllText": "全选",

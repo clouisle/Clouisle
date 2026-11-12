@@ -54,9 +54,11 @@ import {
   ClipboardPaste,
   Copy,
   Download,
+  ExternalLink,
   Eye,
   Globe,
   Italic,
+  Pencil,
   SquareDashedMousePointer,
   Strikethrough,
   Trash2,
@@ -81,7 +83,7 @@ import {
   HistoryDiffExtension,
 } from '@/lib/collab/history-diff-extension'
 import { setMediaReadOnly } from '@/lib/collab/media-view'
-import { insertPastedEmbed } from '@/lib/collab/embed-view'
+import { insertPastedEmbed, insertPastedUrl } from '@/lib/collab/embed-view'
 import {
   installCustomColorPicker,
   installInlineColorStyles,
@@ -89,6 +91,7 @@ import {
 import { VersionHistoryPanel } from './version-history-panel'
 import {
   contextBlockId,
+  embedSourceFromBlock,
   mediaTargetFromBlock,
   selectionPositions,
 } from './editor-context-menu'
@@ -452,7 +455,7 @@ export interface RichEditorCollaboration {
   onVersionBoundary?: () => void
 }
 
-type EditorContextMenuKind = 'media' | 'text' | 'general'
+type EditorContextMenuKind = 'media' | 'embed' | 'text' | 'general'
 
 interface EditorContextMenuState {
   kind: EditorContextMenuKind
@@ -462,6 +465,8 @@ interface EditorContextMenuState {
     mime: string
     assetId: string
   } | null
+  /** Embed block source under the pointer; empty for other blocks. */
+  embedUrl: string
   rowItem: HTMLElement | null
   /** Block under the pointer; the delete entry removes exactly this block. */
   blockId: string | null
@@ -472,6 +477,7 @@ interface EditorContextMenuState {
 const EMPTY_CONTEXT_MENU: EditorContextMenuState = {
   kind: 'general',
   media: null,
+  embedUrl: '',
   rowItem: null,
   blockId: null,
   canDeleteText: false,
@@ -938,6 +944,7 @@ export function RichEditor({
       const rowItem =
         target?.closest<HTMLElement>('[data-media-row-item="true"]') ?? null
       let media: EditorContextMenuState['media'] = null
+      let embedUrl = ''
       if (rowItem) {
         media = {
           url: rowItem.dataset.mediaUrl ?? '',
@@ -950,6 +957,10 @@ export function RichEditor({
           '[data-content-type="file"], [data-content-type="image"], [data-content-type="video"], [data-content-type="audio"]',
         )
         media = mediaTargetFromBlock(block ?? null)
+        embedUrl =
+          embedSourceFromBlock(
+            target?.closest<HTMLElement>('[data-content-type="embed"]') ?? null,
+          ) ?? ''
       }
 
       const selection = window.getSelection()
@@ -974,8 +985,9 @@ export function RichEditor({
 
       const blockId = contextBlockId(target)
       setContextMenu({
-        kind: media ? 'media' : hasSelection ? 'text' : 'general',
+        kind: media ? 'media' : embedUrl ? 'embed' : hasSelection ? 'text' : 'general',
         media,
+        embedUrl,
         rowItem,
         blockId,
         canDeleteText: selectionPositionsRef.current !== null,
@@ -1037,6 +1049,19 @@ export function RichEditor({
     [editor],
   )
 
+  const editEmbed = React.useCallback(
+    (blockId: string | null) => {
+      if (!blockId) return
+      // The embed view owns its editing state; signal it through the block DOM.
+      editor.domElement
+        ?.querySelector<HTMLElement>(
+          `[data-node-type="blockContainer"][data-id="${CSS.escape(blockId)}"] [data-content-type="embed"] .colsland-embed-root`,
+        )
+        ?.dispatchEvent(new CustomEvent('colsland-embed-edit'))
+    },
+    [editor],
+  )
+
   const applyStyle = React.useCallback(
     (style: { bold?: true; italic?: true; underline?: true; strike?: true }) => {
       restoreSelection()
@@ -1084,6 +1109,13 @@ export function RichEditor({
       }
       // A copied "<iframe ...>" tag becomes an embed block pointing at its src.
       if (insertPastedEmbed(editor, event.clipboardData)) {
+        event.preventDefault()
+        event.stopPropagation()
+        return
+      }
+      // A bare URL on an empty line becomes an embed too, instead of the
+      // editor's default inline link chip.
+      if (insertPastedUrl(editor, event.clipboardData)) {
         event.preventDefault()
         event.stopPropagation()
       }
@@ -1188,6 +1220,37 @@ export function RichEditor({
         />
       )}
       <ContextMenuContent className="min-w-44">
+          {contextMenu.kind === 'embed' && (
+            <>
+              <ContextMenuItem
+                onClick={() => {
+                  if (!contextMenu.embedUrl) return
+                  window.open(contextMenu.embedUrl, '_blank', 'noopener,noreferrer')
+                }}
+              >
+                <ExternalLink aria-hidden="true" />
+                {t('openLink')}
+              </ContextMenuItem>
+              {canEditDocument && contextMenu.blockId && (
+                <ContextMenuItem onClick={() => editEmbed(contextMenu.blockId)}>
+                  <Pencil aria-hidden="true" />
+                  {t('editLink')}
+                </ContextMenuItem>
+              )}
+              {canEditDocument && contextMenu.blockId && (
+                <>
+                  <ContextMenuSeparator />
+                  <ContextMenuItem
+                    variant="destructive"
+                    onClick={() => deleteContextBlock(contextMenu.blockId)}
+                  >
+                    <Trash2 aria-hidden="true" />
+                    {t('deleteBlock')}
+                  </ContextMenuItem>
+                </>
+              )}
+            </>
+          )}
           {contextMenu.kind === 'media' && contextMenu.media && (
             <>
               <ContextMenuItem

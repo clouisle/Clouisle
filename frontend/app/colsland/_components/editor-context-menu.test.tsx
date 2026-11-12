@@ -5,6 +5,7 @@ import { BlockNoteEditor } from '@blocknote/core'
 import { documentSchema } from '@/lib/collab/document-schema'
 import {
   contextBlockId,
+  embedSourceFromBlock,
   mediaTargetFromBlock,
   selectionPositions,
 } from './editor-context-menu'
@@ -152,4 +153,15 @@ test('only media blocks with a real source are viewable from the menu', () => {
   })
 
   expect(mediaTargetFromBlock(null)).toBeNull()
+})
+
+test('an embed block exposes its source URL to the context menu', () => {
+  const embed = document.createElement('div')
+  embed.setAttribute('data-content-type', 'embed')
+  embed.setAttribute('data-url', ' https://example.com/page ')
+  expect(embedSourceFromBlock(embed)).toBe('https://example.com/page')
+
+  expect(embedSourceFromBlock(document.createElement('div'))).toBeNull()
+  embed.removeAttribute('data-url')
+  expect(embedSourceFromBlock(embed)).toBeNull()
 })

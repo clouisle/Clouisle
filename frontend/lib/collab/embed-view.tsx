@@ -139,6 +139,31 @@ export function insertPastedEmbed(
   return true
 }
 
+/**
+ * Create an embed block from a bare URL pasted into an empty paragraph.
+ * Otherwise the editor's link paste rule turns it into an inline link chip;
+ * URLs pasted inside running text keep that inline behaviour.
+ */
+export function insertPastedUrl(
+  editor: unknown,
+  clipboard: ClipboardLike | null | undefined,
+): boolean {
+  if (!clipboard || !canInsertBlocks(editor)) return false
+  const value = clipboard.getData('text/plain').trim()
+  if (!value || /\s/.test(value) || !resolveEmbedUrl(value)) return false
+  const target = editor.getTextCursorPosition().block as {
+    type?: string
+    content?: unknown
+  }
+  const empty =
+    target?.type === 'paragraph' &&
+    (target.content === undefined ||
+      (Array.isArray(target.content) && target.content.length === 0))
+  if (!empty) return false
+  editor.insertBlocks([{ type: 'embed', props: { url: value } }], target, 'after')
+  return true
+}
+
 function hostLabel(raw: string): string {
   try {
     return new URL(raw).hostname.replace(/^www\./, '')
@@ -161,6 +186,8 @@ export function EmbedView({ url, title, editable = false, onChange }: EmbedViewP
   const [loaded, setLoaded] = React.useState(false)
   const [invalid, setInvalid] = React.useState(false)
 
+  const source = resolveEmbedUrl(url)
+
   React.useEffect(() => {
     setDraft(url)
     setEditing(!url)
@@ -168,7 +195,26 @@ export function EmbedView({ url, title, editable = false, onChange }: EmbedViewP
     setInvalid(false)
   }, [url])
 
-  const source = resolveEmbedUrl(url)
+  // ProseMirror handles clicks inside a node view on mouseup and calls
+  // view.focus(), which blurs the control the browser just focused. Keep the
+  // URL field's mousedown native so one click is enough to start typing.
+  React.useEffect(() => {
+    const input = inputRef.current
+    if (!input) return
+    const keepNativeFocus = (event: MouseEvent) => event.stopPropagation()
+    input.addEventListener('mousedown', keepNativeFocus)
+    return () => input.removeEventListener('mousedown', keepNativeFocus)
+  }, [editing, source])
+
+  // Opening the editor from the card's pencil should put the caret in the URL.
+  const wasEditingRef = React.useRef(editing)
+  React.useEffect(() => {
+    if (editing && !wasEditingRef.current) {
+      inputRef.current?.focus()
+      inputRef.current?.select()
+    }
+    wasEditingRef.current = editing
+  }, [editing])
 
   const commit = () => {
     // Read the DOM value: ProseMirror can swallow the synthetic input event in
@@ -181,8 +227,21 @@ export function EmbedView({ url, title, editable = false, onChange }: EmbedViewP
     setEditing(false)
   }
 
-  if (editing || !source) {
-    return (
+  const rootRef = React.useRef<HTMLDivElement | null>(null)
+  // The editor context menu switches the block into edit mode by dispatching
+  // this event; the menu lives outside this React root.
+  React.useEffect(() => {
+    const root = rootRef.current
+    if (!root) return
+    const startEditing = () => {
+      setEditing(true)
+      inputRef.current?.focus()
+    }
+    root.addEventListener('colsland-embed-edit', startEditing)
+    return () => root.removeEventListener('colsland-embed-edit', startEditing)
+  }, [])
+
+  const editorSurface = (
       <div className="colsland-embed-editor">
         <input
           ref={inputRef}
@@ -192,6 +251,10 @@ export function EmbedView({ url, title, editable = false, onChange }: EmbedViewP
           aria-label={embedLabel('placeholder')}
           onChange={event => setDraft(event.target.value)}
           onPaste={event => {
+            // ProseMirror handles paste on the editor root and cancels the
+            // browser default even when the event comes from this field; keep
+            // the native paste so text lands in the URL input.
+            event.stopPropagation()
             const html = event.clipboardData?.getData('text/html') ?? ''
             const text = event.clipboardData?.getData('text/plain') ?? ''
             const source = extractIframeSource(html) ?? extractIframeSource(text)
@@ -215,15 +278,13 @@ export function EmbedView({ url, title, editable = false, onChange }: EmbedViewP
         </button>
         {invalid && <p className="colsland-embed-error">{embedLabel('invalid')}</p>}
       </div>
-    )
-  }
+  )
 
-  if (loaded) {
-    return (
+  const frameSurface = (
       <div className="colsland-embed-frame-wrap">
         <iframe
           className="colsland-embed-frame"
-          src={source}
+          src={source ?? ''}
           title={title || hostLabel(url)}
           loading="lazy"
           referrerPolicy="strict-origin-when-cross-origin"
@@ -232,10 +293,9 @@ export function EmbedView({ url, title, editable = false, onChange }: EmbedViewP
           allowFullScreen
         />
       </div>
-    )
-  }
+  )
 
-  return (
+  const cardSurface = (
     <div className="colsland-embed-card">
       <span className="colsland-embed-icon" aria-hidden="true">
         <Globe />
@@ -273,6 +333,12 @@ export function EmbedView({ url, title, editable = false, onChange }: EmbedViewP
         <Play aria-hidden="true" />
         {embedLabel('load')}
       </button>
+    </div>
+  )
+
+  return (
+    <div className="colsland-embed-root" ref={rootRef}>
+      {editing || !source ? editorSurface : loaded ? frameSurface : cardSurface}
     </div>
   )
 }
@@ -329,6 +395,9 @@ const embedImplementation = {
       title: typeof block.props.title === 'string' ? block.props.title : '',
     }
     const renderView = () => {
+      // The editor context menu resolves the embed source from the block DOM.
+      if (current.url) dom.setAttribute('data-url', current.url)
+      else dom.removeAttribute('data-url')
       root.render(
         createElement(EmbedView, {
           ...current,
