@@ -15,6 +15,7 @@ import {
   SideMenuController,
   SuggestionMenuController,
   getDefaultReactSlashMenuItems,
+  useBlockNoteEditor,
   useComponentsContext,
   useCreateBlockNote,
   useDictionary,
@@ -32,7 +33,7 @@ import {
 } from '@blocknote/core'
 import { BlockNoteView } from '@blocknote/mantine'
 import type { WebsocketProvider } from 'y-websocket'
-import type * as Y from 'yjs'
+import * as Y from 'yjs'
 import '@blocknote/mantine/style.css'
 import './rich-editor.css'
 import { colslandShortcuts } from './editor-shortcuts'
@@ -348,6 +349,8 @@ interface ColorPaletteProps {
     custom: string
     reset: string
   }
+  /** Close the current undo group before a menu-driven edit. */
+  onBeforeChange?: () => void
 }
 
 /**
@@ -356,7 +359,7 @@ interface ColorPaletteProps {
  * BlockNote's `textColor`/`backgroundColor` props. Hex values render through
  * the rules registered by `registerInlineColor`.
  */
-function ColorPaletteItem({ editor, block, labels }: ColorPaletteProps) {
+function ColorPaletteItem({ editor, block, labels, onBeforeChange }: ColorPaletteProps) {
   const [open, setOpen] = React.useState(false)
   const props = block.props as Record<string, unknown>
   const isMedia = MEDIA_COLOR_TYPES.has(block.type)
@@ -372,6 +375,7 @@ function ColorPaletteItem({ editor, block, labels }: ColorPaletteProps) {
     return typeof value === 'string' && value !== 'default' ? value : ''
   }
   const setColor = (key: string, value: string) => {
+    onBeforeChange?.()
     editor.updateBlock(block, { props: { [key]: value } as never })
     registerInlineColor(value)
   }
@@ -415,6 +419,9 @@ function ColorPaletteItem({ editor, block, labels }: ColorPaletteProps) {
       <button
         type="button"
         className="flex h-[30px] w-full items-center rounded px-3 text-left text-xs hover:bg-accent"
+        // Keep the editor focused: the menu is portaled outside the editor,
+        // so focus here would swallow undo/copy shortcuts.
+        onMouseDown={event => event.preventDefault()}
         onClick={event => {
           event.preventDefault()
           event.stopPropagation()
@@ -455,6 +462,7 @@ function ColorPaletteItem({ editor, block, labels }: ColorPaletteProps) {
                       section.value === color ? 'ring-2 ring-primary ring-offset-1' : ''
                     }`}
                     style={{ backgroundColor: color }}
+                    onMouseDown={event => event.preventDefault()}
                     onClick={() => setColor(section.key, color)}
                   />
                 ))}
@@ -468,12 +476,18 @@ function ColorPaletteItem({ editor, block, labels }: ColorPaletteProps) {
                     value={HEX_COLOR.test(section.value) ? section.value : section.fallback}
                     aria-label={labels.custom}
                     className="absolute inset-0 cursor-pointer opacity-0"
-                    onChange={event => setColor(section.key, event.target.value)}
+                    onChange={event => {
+                      setColor(section.key, event.target.value)
+                      // The native picker takes focus; hand it back so the
+                      // keyboard shortcuts target the document again.
+                      editor.focus()
+                    }}
                   />
                 </label>
                 <button
                   type="button"
                   className="ml-1 text-xs text-muted-foreground underline underline-offset-2"
+                  onMouseDown={event => event.preventDefault()}
                   onClick={() => setColor(section.key, section.reset)}
                 >
                   {labels.reset}
@@ -535,6 +549,7 @@ function SideMenuDragHandle({ dragHandleMenu }: SideMenuProps) {
   const Components = useComponentsContext()!
   const portalElement = usePortalElement()
   const dict = useDictionary()
+  const editor = useBlockNoteEditor()
   const sideMenu = useExtension(SideMenuExtension)
   const block = useExtensionState(SideMenuExtension, {
     selector: state => state?.block,
@@ -544,8 +559,21 @@ function SideMenuDragHandle({ dragHandleMenu }: SideMenuProps) {
   return (
     <Components.Generic.Menu.Root
       onOpenChange={open => {
-        if (open) sideMenu.freezeMenu()
-        else sideMenu.unfreezeMenu()
+        if (open) {
+          sideMenu.freezeMenu()
+          return
+        }
+        sideMenu.unfreezeMenu()
+        // Closing the menu leaves focus on its trigger or <body>; without a
+        // focused editor, native copy/cut and undo shortcuts do nothing.
+        const active = document.activeElement
+        if (
+          !active ||
+          active === document.body ||
+          active.closest('.bn-menu-dropdown, .bn-side-menu')
+        ) {
+          editor.focus()
+        }
       }}
       position="right-start"
       portalElement={portalElement}
@@ -766,6 +794,41 @@ export function RichEditor({
     [documentId, collaboration?.ydoc, uploadFile, extensions, blockDictionary],
   )
 
+  // BlockNote's yUndo plugin destroys its UndoManager when the ProseMirror
+  // view is torn down, but React StrictMode remounts the view while reusing the
+  // editor state; the restored plugin state then points at a dead manager and
+  // undo is permanently empty. Keep a view-independent manager for shortcuts.
+  const manualUndoRef = React.useRef<Y.UndoManager | null>(null)
+  React.useEffect(() => {
+    if (!collabYdoc) return
+    const fragment = collabYdoc.getXmlFragment(DOCUMENT_FRAGMENT)
+    const plugins = editor.prosemirrorView?.state.plugins ?? []
+    const syncKey = plugins.find(plugin =>
+      String(
+        (plugin.spec.key as unknown as { key?: string } | undefined)?.key,
+      ).includes('y-sync'),
+    )?.spec.key
+    if (!syncKey) return
+    const manager = new Y.UndoManager(fragment, {
+      captureTimeout: 500,
+      trackedOrigins: new Set([syncKey]),
+      captureTransaction: transaction =>
+        transaction.meta.get('addToHistory') !== false,
+    })
+    manualUndoRef.current = manager
+    // Time-based grouping alone merges edits made in two places when the gap
+    // is short. A click is an explicit new editing step: close the group so
+    // each click-separated edit undoes on its own.
+    const stopCapturing = () => manager.stopCapturing()
+    const domElement = editor.domElement
+    domElement?.addEventListener('pointerdown', stopCapturing, true)
+    return () => {
+      domElement?.removeEventListener('pointerdown', stopCapturing, true)
+      manager.destroy()
+      manualUndoRef.current = null
+    }
+  }, [collabYdoc, editor])
+
   // The default slash menu only lists BlockNote's own blocks; add the web
   // embed entry so it can be inserted from the editor.
   const slashMenuItems = React.useMemo<DefaultReactSuggestionItem[]>(() => {
@@ -802,6 +865,7 @@ export function RichEditor({
       const MenuItem = components?.Generic.Menu.Item
       const toggleCentered = () => {
         if (!blockId || !isMedia) return
+        manualUndoRef.current?.stopCapturing()
         editor.updateBlock(blockId, {
           props: { previewCentered: !centered } as never,
         })
@@ -810,6 +874,7 @@ export function RichEditor({
         if (!blockId) return
         const block = editor.getBlock(blockId)
         if (!block) return
+        manualUndoRef.current?.stopCapturing()
         const selected = editor.getSelection()?.blocks
         const targets =
           selected && selected.some(item => item.id === block.id)
@@ -839,6 +904,7 @@ export function RichEditor({
             <ColorPaletteItem
               editor={editor}
               block={block}
+              onBeforeChange={() => manualUndoRef.current?.stopCapturing()}
               labels={{
                 title: dragLabels?.colors_menuitem ?? t('colorText'),
                 text: t('colorText'),
@@ -1235,8 +1301,62 @@ export function RichEditor({
     }
   }, [editor])
 
+  // Undo/redo must not depend on which element currently holds focus: menus
+  // and the embed URL field are portaled/focusable siblings of the editable
+  // area. Listen at window level and only claim events aimed at the editor (or
+  // at <body> when focus was lost), never at inputs, dialogs or other panels.
+  React.useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || !editor.isEditable) {
+        return
+      }
+      const key = event.key.toLowerCase()
+      if (key !== 'z' && key !== 'y') return
+      const target = event.target as HTMLElement | null
+      if (target?.closest('input, textarea, select, [role="dialog"]')) return
+      const active = document.activeElement as HTMLElement | null
+      const inEditor =
+        !active ||
+        active === document.body ||
+        (editor.domElement?.contains(active) ?? false) ||
+        target?.closest('[data-slot="context-menu-content"]') ||
+        active.closest('.bn-side-menu')
+      if (!inEditor) return
+      event.preventDefault()
+      event.stopPropagation()
+      const manager = manualUndoRef.current
+      const redo = key === 'y' || event.shiftKey
+      if (manager) {
+        if (redo) manager.redo()
+        else manager.undo()
+      } else if (redo) {
+        editor.redo()
+      } else {
+        editor.undo()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [editor])
+
   return (
-    <ContextMenu>
+    <ContextMenu
+      onOpenChange={open => {
+        if (open) return
+        const active = document.activeElement
+        // Right-clicking a block closes the menu onto <body>; hand focus back
+        // so document shortcuts keep working.
+        if (
+          !active ||
+          active === document.body ||
+          active.closest(
+            '[data-slot="context-menu-content"], [data-slot="context-menu-sub-content"]',
+          )
+        ) {
+          editor.focus()
+        }
+      }}
+    >
       <ContextMenuTrigger render={<div />}>
         <div
           ref={dropRef}

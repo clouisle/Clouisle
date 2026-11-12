@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Undo/redo work again in collaborative Colsland documents: React StrictMode remounts the editor view, and BlockNote's yUndo plugin destroyed its UndoManager on unmount while reusing the restored plugin state, leaving an empty undo stack. The editor now keeps its own view-independent Yjs UndoManager for shortcuts, handles both Cmd+Z and Ctrl+Z (plus Shift+Z / Y for redo) at window level, ignores inputs/dialogs/read-only previews, and returns focus to the editor when menus or the color palette take it. Clicking elsewhere in the document and applying colors from the block menu now close the current undo group, so separate edits undo one step at a time.
+- Closing the Colsland block drag-handle menu now returns focus to the editor, so native copy/cut and undo shortcuts keep working instead of targeting the menu or `<body>`.
 - Colsland's block drag-handle menu now opens into the document beside the handle instead of always over the left sidebar; floating-ui still flips it to the left when the viewport has no room on the right.
 - Fixed Colsland block menus on narrow screens: color submenus opened from the block handle now render on an opaque themed surface even when portaled outside the editor theme (document text no longer shows through), the submenu no longer stretches the parent block menu to its own height, and the media color palette shrinks and wraps to the menu width instead of overflowing it.
 - Committing an embed URL now returns focus to the editor; previously the URL field unmounted and focus fell to `<body>`, so document shortcuts such as undo stopped responding until the user clicked the document again.
