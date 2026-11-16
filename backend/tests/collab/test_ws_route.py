@@ -51,7 +51,9 @@ async def test_socket_closes_with_the_rejection_code(monkeypatch):
 
 @pytest.mark.anyio
 async def test_socket_accepts_the_ticket_from_the_subprotocol(monkeypatch):
-    identity = SimpleNamespace(user=SimpleNamespace(id=uuid4()), can_edit=True)
+    identity = SimpleNamespace(
+        user=SimpleNamespace(id=uuid4()), can_edit=True, mention_schema=True
+    )
 
     async def _authorize(ticket, _document_id):
         assert ticket == "subprotocol-ticket"
@@ -73,11 +75,14 @@ async def test_socket_accepts_the_ticket_from_the_subprotocol(monkeypatch):
     assert websocket.accepted is True
     assert websocket.subprotocol == "subprotocol-ticket"
     assert captured["channel"].read_only is False
+    assert captured["channel"].mention_schema is True
 
 
 @pytest.mark.anyio
 async def test_socket_marks_viewer_connections_read_only(monkeypatch):
-    identity = SimpleNamespace(user=SimpleNamespace(id=uuid4()), can_edit=False)
+    identity = SimpleNamespace(
+        user=SimpleNamespace(id=uuid4()), can_edit=False, mention_schema=True
+    )
 
     async def _authorize(_ticket, _document_id):
         return identity
@@ -97,3 +102,4 @@ async def test_socket_marks_viewer_connections_read_only(monkeypatch):
     channel = captured["channel"]
     assert channel.read_only is True
     assert channel.user_id == identity.user.id
+    assert channel.mention_schema is True

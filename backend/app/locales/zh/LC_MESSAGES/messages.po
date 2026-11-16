@@ -1807,6 +1807,12 @@ msgstr "文档索引失败"
 msgid "notify_kb_doc_indexed_content"
 msgstr "知识库 **{kb_name}** 中的文档 **{doc_name}** 已成功索引。分块数：{chunk_count}，Token 数：{token_count}。"
 
+msgid "notify_document_mention_content"
+msgstr "有人在文档中提到了您。\n\n打开文档查看相关内容。"
+
+msgid "notify_document_mention_title"
+msgstr "新的文档提及"
+
 msgid "notify_kb_batch_indexed_content"
 msgstr "知识库 **{kb_name}** 中的批量文档已成功索引，共处理完成 {count} 个文档。"
 

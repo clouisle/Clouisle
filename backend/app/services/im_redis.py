@@ -423,7 +423,7 @@ async def rebuild_unread_cache(
 
 async def publish_im_event(
     user_id: UUID, event_type: str, data: dict[str, Any]
-) -> None:
+) -> bool:
     """向用户的 Redis 分布式订阅频道广播实时事件（支持跨 API 节点分发）。"""
     user_str = str(user_id)
     channel = USER_EVENT_CHANNEL_PREFIX.format(user_str)
@@ -434,5 +434,7 @@ async def publish_im_event(
     try:
         r = await get_redis()
         await r.publish(channel, payload)
+        return True
     except Exception as exc:
         logger.warning("Redis publish_im_event failed for user %s: %s", user_str, exc)
+        return False

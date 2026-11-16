@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 from datetime import timedelta
 from typing import Any
@@ -22,7 +23,7 @@ from app.api.v1.colsland.presenters import (
     serialize_document,
     serialize_document_summary,
 )
-from app.collab.store import has_updates
+from app.collab.store import document_requires_mention_schema, has_updates
 from app.core.config import settings
 from app.core.timezone import now_utc
 from app.models.asset import Asset
@@ -36,7 +37,10 @@ from app.models.colsland import (
 from app.models.user import User
 from app.schemas.colsland import (
     ProjectDocumentCollabTicket,
+    ProjectDocumentCollabTicketRequest,
     ProjectDocumentCreate,
+    ProjectDocumentMentionCandidateOut,
+    ProjectDocumentMentionCandidatePageOut,
     ProjectDocumentMove,
     ProjectDocumentOut,
     ProjectDocumentSummaryOut,
@@ -56,6 +60,82 @@ from app.services.media_signing import storage_key_from_media_url
 router = APIRouter()
 
 MAX_DOCUMENT_CONTENT_BYTES = 8 * 1024 * 1024
+MENTION_CANDIDATE_DEFAULT_LIMIT = 20
+MENTION_CANDIDATE_MAX_LIMIT = 50
+
+
+def _encode_mention_cursor(username: str, user_id: UUID) -> str:
+    payload = json.dumps(
+        {"u": username, "i": str(user_id)}, separators=(",", ":")
+    ).encode("utf-8")
+    return base64.urlsafe_b64encode(payload).decode("ascii").rstrip("=")
+
+
+def _decode_mention_cursor(cursor: str) -> tuple[str, UUID]:
+    try:
+        padded = cursor + "=" * (-len(cursor) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(padded.encode("ascii")))
+        username = payload["u"]
+        raw_user_id = payload["i"]
+        if not isinstance(username, str) or not username:
+            raise ValueError("invalid_username")
+        if not isinstance(raw_user_id, str):
+            raise ValueError("invalid_user_id")
+        return username, UUID(raw_user_id)
+    except (KeyError, TypeError, ValueError):
+        raise BusinessError(
+            code=ResponseCode.BAD_REQUEST,
+            msg="Invalid cursor",
+            status_code=400,
+        ) from None
+
+
+async def _find_mention_candidates(
+    *,
+    project_id: UUID,
+    team_id: UUID,
+    current_user: User,
+    query: str,
+    cursor: str | None,
+    limit: int,
+) -> tuple[list[User], str | None]:
+    """List mentionable project members without per-candidate queries.
+
+    The SQL conditions mirror ``check_project_access(..., write=False)`` for a
+    project member: active team membership, an explicit project membership and
+    a global ``project:read`` grant. Team admins who never joined the project
+    are intentionally not candidates.
+    """
+    permitted_user_ids = User.filter(
+        roles__permissions__code__in=("project:read", "*")
+    ).values("id")
+    candidates = User.filter(
+        Q(is_superuser=True) | Q(id__in=Subquery(permitted_user_ids)),
+        is_active=True,
+        approval_status="approved",
+        project_memberships__project_id=project_id,
+        team_memberships__team_id=team_id,
+    ).exclude(id=current_user.id)
+
+    search = query.strip()
+    if search:
+        candidates = candidates.filter(username__icontains=search)
+
+    if cursor is not None:
+        last_username, last_user_id = _decode_mention_cursor(cursor)
+        candidates = candidates.filter(
+            Q(username__gt=last_username)
+            | Q(username=last_username, id__gt=last_user_id)
+        )
+
+    rows = await candidates.distinct().order_by("username", "id").limit(limit + 1)
+    page = rows[:limit]
+    next_cursor = (
+        _encode_mention_cursor(page[-1].username, page[-1].id)
+        if page and len(rows) > limit
+        else None
+    )
+    return page, next_cursor
 
 
 def _not_in_trashed_folder(project_id: UUID) -> Q:
@@ -72,6 +152,22 @@ def _not_in_trashed_folder(project_id: UUID) -> Q:
         ).values("id")
     )
     return Q(folder_id__isnull=True) | Q(folder_id__in=active_folder_ids)
+
+
+def _content_has_inline_mention(content: Any) -> bool:
+    """Whether a BlockNote JSON snapshot contains an inline mention node.
+
+    Only used before the first Yjs state exists: then the stored snapshot is
+    the exact content a bootstrap client would seed. Afterwards the Yjs state
+    is authoritative, so a stale snapshot must not decide access.
+    """
+    if isinstance(content, list):
+        return any(_content_has_inline_mention(item) for item in content)
+    if isinstance(content, dict):
+        if content.get("type") == "mention":
+            return True
+        return any(_content_has_inline_mention(value) for value in content.values())
+    return False
 
 
 def _document_or_404(document: ProjectDocument | None) -> ProjectDocument:
@@ -292,6 +388,59 @@ async def get_document(
     return success(data=serialize_document(_document_or_404(document)))
 
 
+@router.get(
+    "/{project_id}/documents/{document_id}/mention-candidates",
+    response_model=Response[ProjectDocumentMentionCandidatePageOut],
+)
+async def list_document_mention_candidates(
+    project_id: UUID,
+    document_id: UUID,
+    query: str = Query("", max_length=100),
+    cursor: str | None = Query(None, max_length=1024),
+    limit: int = Query(
+        MENTION_CANDIDATE_DEFAULT_LIMIT,
+        ge=1,
+        le=MENTION_CANDIDATE_MAX_LIMIT,
+    ),
+    current_user: User = Depends(deps.PermissionChecker("project:update")),
+) -> Any:
+    access = await check_project_access(project_id, current_user, write=True)
+    visible = await ProjectDocument.filter(
+        _not_in_trashed_folder(project_id),
+        id=document_id,
+        project_id=project_id,
+        deleted_at__isnull=True,
+    ).exists()
+    if not visible:
+        raise BusinessError(
+            code=ResponseCode.PROJECT_DOCUMENT_NOT_FOUND,
+            msg_key="project_document_not_found",
+            status_code=404,
+        )
+
+    candidates, next_cursor = await _find_mention_candidates(
+        project_id=project_id,
+        team_id=access.project.team_id,
+        current_user=current_user,
+        query=query,
+        cursor=cursor,
+        limit=limit,
+    )
+    return success(
+        data=ProjectDocumentMentionCandidatePageOut(
+            items=[
+                ProjectDocumentMentionCandidateOut(
+                    id=candidate.id,
+                    username=candidate.username,
+                    avatar_url=candidate.avatar_url,
+                )
+                for candidate in candidates
+            ],
+            next_cursor=next_cursor,
+        )
+    )
+
+
 @router.put(
     "/{project_id}/documents/{document_id}",
     response_model=Response[ProjectDocumentOut],
@@ -396,9 +545,16 @@ async def _claim_bootstrap(document_id: UUID) -> bool:
 async def create_collab_ticket(
     project_id: UUID,
     document_id: UUID,
+    ticket_in: ProjectDocumentCollabTicketRequest | None = None,
     current_user: User = Depends(deps.PermissionChecker("project:read")),
 ) -> Any:
-    """Issue a short-lived ticket for the collaboration WebSocket."""
+    """Issue a short-lived ticket for the collaboration WebSocket.
+
+    ``ticket_in.mention_schema`` is the client's opt-in to the inline-mention
+    schema. Legacy clients omit it and are refused before a ticket is signed
+    when the authoritative Yjs state already contains a mention node, because
+    an unknown inline node would be dropped or corrupted by their editor.
+    """
     access = await check_project_access(project_id, current_user)
     visible = await ProjectDocument.filter(
         id=document_id,
@@ -414,6 +570,32 @@ async def create_collab_ticket(
         )
 
     can_edit = access.effective_role in PROJECT_EDITOR_ROLES
+    mention_schema = ticket_in.mention_schema if ticket_in is not None else False
+    # Reject before ``_claim_bootstrap`` so a denied legacy editor never
+    # consumes the lease another (capable) editor needs.
+    if not mention_schema:
+        requires_mention_schema = await document_requires_mention_schema(document_id)
+        if not requires_mention_schema and not await has_updates(document_id):
+            # No Yjs state yet: the stored snapshot is what a bootstrap client
+            # would seed, so an inline mention there must block legacy clients
+            # too. Once state exists it is authoritative and the snapshot is
+            # only a derived, possibly stale cache.
+            snapshot_rows = await ProjectDocument.filter(id=document_id).values_list(
+                "content", flat=True
+            )
+            snapshot = snapshot_rows[0] if snapshot_rows else None
+            requires_mention_schema = _content_has_inline_mention(snapshot)
+        if requires_mention_schema:
+            raise BusinessError(
+                code=ResponseCode.BAD_REQUEST,
+                msg=(
+                    "This client cannot open a document that contains mentions. "
+                    "Refresh to update."
+                ),
+                status_code=426,
+                data={"reason": "client_schema_upgrade_required"},
+            )
+
     if can_edit:
         bootstrap_required = await _claim_bootstrap(document_id)
     else:
@@ -437,6 +619,7 @@ async def create_collab_ticket(
             "doc": str(document_id),
             "proj": str(project_id),
             "edit": can_edit,
+            "mention": mention_schema,
             "iat": issued_at,
             "exp": issued_at + timedelta(seconds=expires_in),
         },
@@ -449,6 +632,7 @@ async def create_collab_ticket(
             room=str(document_id),
             can_edit=can_edit,
             bootstrap_required=bootstrap_required,
+            mentions_enabled=settings.COLLAB_MENTIONS_ENABLED,
             expires_in=expires_in,
         )
     )

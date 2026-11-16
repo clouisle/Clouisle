@@ -1580,6 +1580,166 @@ async def init_colsland_history_fields() -> None:
             exc_info=True,
         )
     logger.info("Colsland history fields initialization complete")
+    await init_colsland_mention_event_fields()
+
+
+async def init_colsland_mention_event_fields() -> None:
+    """Backfill additive schema for the document mention delivery queue.
+
+    ``Tortoise.generate_schemas()`` creates the table on a fresh database but
+    never alters an existing one, so upgraded deployments need the new delivery
+    columns, uniqueness guards and due/lease indexes added explicitly. Every
+    statement is additive and isolated: one locked or absent table must not
+    skip the rest, and no statement drops data.
+    """
+    conn = Tortoise.get_connection("default")
+    statements = (
+        """
+        ALTER TABLE project_document_mention_events
+            ADD COLUMN IF NOT EXISTS document_id UUID
+        """,
+        """
+        ALTER TABLE project_document_mention_events
+            ADD COLUMN IF NOT EXISTS project_id UUID
+        """,
+        """
+        ALTER TABLE project_document_mention_events
+            ADD COLUMN IF NOT EXISTS team_id UUID
+        """,
+        """
+        ALTER TABLE project_document_mention_events
+            ADD COLUMN IF NOT EXISTS mention_id UUID
+        """,
+        """
+        ALTER TABLE project_document_mention_events
+            ADD COLUMN IF NOT EXISTS operation_id UUID
+        """,
+        """
+        ALTER TABLE project_document_mention_events
+            ADD COLUMN IF NOT EXISTS operation_group_id UUID
+        """,
+        """
+        ALTER TABLE project_document_mention_events
+            ADD COLUMN IF NOT EXISTS update_hash VARCHAR(64)
+        """,
+        """
+        ALTER TABLE project_document_mention_events
+            ADD COLUMN IF NOT EXISTS actor_id UUID
+        """,
+        """
+        ALTER TABLE project_document_mention_events
+            ADD COLUMN IF NOT EXISTS recipient_id UUID
+        """,
+        """
+        ALTER TABLE project_document_mention_events
+            ADD COLUMN IF NOT EXISTS through_update_id BIGINT
+        """,
+        """
+        ALTER TABLE project_document_mention_events
+            ADD COLUMN IF NOT EXISTS status VARCHAR(16) NOT NULL DEFAULT 'pending'
+        """,
+        """
+        ALTER TABLE project_document_mention_events
+            ADD COLUMN IF NOT EXISTS attempts INTEGER NOT NULL DEFAULT 0
+        """,
+        """
+        ALTER TABLE project_document_mention_events
+            ADD COLUMN IF NOT EXISTS next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        """,
+        """
+        ALTER TABLE project_document_mention_events
+            ADD COLUMN IF NOT EXISTS lease_expires_at TIMESTAMPTZ
+        """,
+        """
+        ALTER TABLE project_document_mention_events
+            ADD COLUMN IF NOT EXISTS notification_id UUID
+        """,
+        """
+        ALTER TABLE project_document_mention_events
+            ADD COLUMN IF NOT EXISTS delivered_at TIMESTAMPTZ
+        """,
+        """
+        ALTER TABLE project_document_mention_events
+            ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        """,
+        """
+        ALTER TABLE project_document_mention_events
+            ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        """,
+    )
+    for statement in statements:
+        try:
+            await execute_startup_migration_query(conn, statement)
+        except Exception:
+            logger.warning(
+                "Colsland mention event migration statement failed: %s",
+                " ".join(statement.split())[:160],
+                exc_info=True,
+            )
+
+    # A partially rolled-out table may have nullable delivery columns; the
+    # queue query requires non-null state.
+    for statement in (
+        """
+        UPDATE project_document_mention_events
+            SET status = 'pending'
+            WHERE status IS NULL
+        """,
+        """
+        UPDATE project_document_mention_events
+            SET attempts = 0
+            WHERE attempts IS NULL
+        """,
+        """
+        UPDATE project_document_mention_events
+            SET next_attempt_at = NOW()
+            WHERE next_attempt_at IS NULL
+        """,
+    ):
+        try:
+            await execute_startup_migration_query(conn, statement)
+        except Exception:  # pragma: no cover - absent table path
+            logger.warning(
+                "Colsland mention event normalization failed: %s",
+                " ".join(statement.split())[:160],
+                exc_info=True,
+            )
+
+    indexes = (
+        # Uniqueness is the durable idempotency boundary for delivery. The
+        # generated table already has these constraints; upgraded tables need
+        # explicit unique indexes.
+        """
+        CREATE UNIQUE INDEX IF NOT EXISTS
+            uidx_project_document_mention_events_document_mention
+            ON project_document_mention_events (document_id, mention_id)
+        """,
+        """
+        CREATE UNIQUE INDEX IF NOT EXISTS
+            uidx_project_document_mention_events_document_operation
+            ON project_document_mention_events (document_id, operation_id)
+        """,
+        """
+        CREATE INDEX IF NOT EXISTS
+            idx_project_document_mention_events_status_due
+            ON project_document_mention_events (status, next_attempt_at)
+        """,
+        """
+        CREATE INDEX IF NOT EXISTS
+            idx_project_document_mention_events_status_lease
+            ON project_document_mention_events (status, lease_expires_at)
+        """,
+    )
+    for statement in indexes:
+        try:
+            await execute_startup_migration_query(conn, statement)
+        except Exception:  # pragma: no cover - duplicate/locked table path
+            logger.warning(
+                "Colsland mention event index failed: %s",
+                " ".join(statement.split())[:160],
+                exc_info=True,
+            )
+    logger.info("Colsland mention event fields initialization complete")
 
 
 async def init_im_rich_media_columns() -> None:
@@ -3604,7 +3764,16 @@ async def init_db():
         },
     )
     if created:
-        all_perm = await Permission.get(code="*")
+        # A fresh database has no wildcard row yet; create it instead of
+        # aborting the remaining seed (site settings, tables, notifications).
+        all_perm, _ = await Permission.get_or_create(
+            code="*",
+            defaults={
+                "scope": "all",
+                "description": "All permissions",
+                "is_system": True,
+            },
+        )
         await super_admin_role.permissions.add(all_perm)
         logger.info(f"Created system role: {SUPER_ADMIN_ROLE}")
 

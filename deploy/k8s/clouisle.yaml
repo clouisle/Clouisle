@@ -412,11 +412,20 @@ spec:
                 configMapKeyRef:
                   name: clouisle-config
                   key: POSTGRES_DB
+        - name: bootstrap-db
+          image: registry.cn-shanghai.aliyuncs.com/clouisle/clouisle-backend:latest
+          imagePullPolicy: IfNotPresent
+          command: ["python", "main.py", "bootstrap-db"]
+          envFrom:
+            - configMapRef:
+                name: clouisle-config
+            - secretRef:
+                name: clouisle-secret
       containers:
         - name: api
           image: registry.cn-shanghai.aliyuncs.com/clouisle/clouisle-backend:latest
           imagePullPolicy: IfNotPresent
-          command: ["python", "main.py", "server", "-H", "0.0.0.0", "-w", "4", "--no-reload"]
+          command: ["python", "main.py", "server", "-H", "0.0.0.0", "-w", "4", "--no-reload", "--skip-bootstrap"]
           ports:
             - containerPort: 8000
           envFrom:
@@ -515,6 +524,15 @@ spec:
                 configMapKeyRef:
                   name: clouisle-config
                   key: POSTGRES_DB
+        - name: bootstrap-db
+          image: registry.cn-shanghai.aliyuncs.com/clouisle/clouisle-backend:latest
+          imagePullPolicy: IfNotPresent
+          command: ["python", "main.py", "bootstrap-db"]
+          envFrom:
+            - configMapRef:
+                name: clouisle-config
+            - secretRef:
+                name: clouisle-secret
       containers:
         - name: worker
           image: registry.cn-shanghai.aliyuncs.com/clouisle/clouisle-backend:latest
@@ -602,6 +620,15 @@ spec:
                 configMapKeyRef:
                   name: clouisle-config
                   key: POSTGRES_DB
+        - name: bootstrap-db
+          image: registry.cn-shanghai.aliyuncs.com/clouisle/clouisle-backend:latest
+          imagePullPolicy: IfNotPresent
+          command: ["python", "main.py", "bootstrap-db"]
+          envFrom:
+            - configMapRef:
+                name: clouisle-config
+            - secretRef:
+                name: clouisle-secret
       containers:
         - name: sandbox-worker
           image: registry.cn-shanghai.aliyuncs.com/clouisle/clouisle-sandbox-worker:latest
@@ -720,6 +747,15 @@ spec:
                 configMapKeyRef:
                   name: clouisle-config
                   key: POSTGRES_DB
+        - name: bootstrap-db
+          image: registry.cn-shanghai.aliyuncs.com/clouisle/clouisle-backend:latest
+          imagePullPolicy: IfNotPresent
+          command: ["python", "main.py", "bootstrap-db"]
+          envFrom:
+            - configMapRef:
+                name: clouisle-config
+            - secretRef:
+                name: clouisle-secret
       containers:
         - name: beat
           image: registry.cn-shanghai.aliyuncs.com/clouisle/clouisle-backend:latest

@@ -66,6 +66,7 @@ celery_app = Celery(
         "app.tasks.tool_oauth",
         "app.tasks.im",
         "app.tasks.document_history",
+        "app.tasks.document_mentions",
     ],
 )
 
@@ -119,8 +120,10 @@ celery_app.conf.task_routes = {
     "app.tasks.tool_approval.*": {"queue": "default"},
     "app.tasks.tool_oauth.*": {"queue": "default"},
     "app.tasks.im.*": {"queue": "default"},
+    "app.tasks.document_mentions.*": {"queue": "default"},
     "tasks.cleanup_expired_sandbox_sessions": {"queue": "sandbox"},
     "tasks.sweep_lost_agent_runs": {"queue": "default"},
+    "tasks.deliver_document_mention_notifications": {"queue": "default"},
     "tasks.expire_tool_approvals": {"queue": "default"},
     "tasks.archive_old_audit_logs": {"queue": "default"},
     "tasks.archive_document_history": {"queue": "default"},
@@ -162,6 +165,14 @@ celery_app.conf.beat_schedule = {
     "archive-document-history": {
         "task": "tasks.archive_document_history",
         "schedule": crontab(hour=3, minute=0),
+    },
+    # Turn committed document mentions into notifications/IM messages. The
+    # event row is the durable queue; a crashed worker's lease expires and the
+    # next run reclaims it.
+    "deliver-document-mention-notifications": {
+        "task": "tasks.deliver_document_mention_notifications",
+        "schedule": crontab(minute="*"),
+        "options": {"queue": "default"},
     },
     # Detect AgentRuns whose worker died and mark them INTERRUPTED. The run
     # lease is 60s, so sweeping every 2 minutes bounds how long a crash stays

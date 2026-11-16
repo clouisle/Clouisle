@@ -153,13 +153,14 @@ docker compose up -d
 docker compose ps
 ```
 
-**Expected services** (8 total — 5 application + 3 infrastructure):
+**Expected services** (9 total — 6 application + 3 infrastructure):
 
 ```
 NAME                     COMMAND                             SERVICE          STATUS
 clouisle-db-1            "postgres -c shared_…"              db               Up (healthy)
 clouisle-redis-1         "docker-entrypoint.s…"              redis            Up (healthy)
 clouisle-qdrant-1        "/qdrant/qdrant"                    qdrant           Up (healthy)
+clouisle-db-bootstrap-1  "python main.py bootstrap-db"       db-bootstrap     Exited (0)
 clouisle-api-1           "python main.py server…"            api              Up (healthy)
 clouisle-worker-1        "python main.py worker…"            worker           Up
 clouisle-sandbox-worker-1 "python main.py sandbox…"          sandbox-worker   Up
@@ -169,7 +170,13 @@ clouisle-frontend-1      "node server.js"                    frontend         Up
 
 ### Initialize Database
 
-No migration step is required — Clouisle uses Tortoise ORM and creates/updates tables automatically at startup (there is no Alembic). No admin seeding is needed either: **the first registered user automatically becomes a superuser** (bypasses registration restrictions and is assigned the Super Admin role).
+`db-bootstrap` runs `python main.py bootstrap-db` once per `docker compose up`; API and the other services start only after it exits successfully (`service_completed_successfully`). It applies schema compatibility migrations, creates missing tables and seeds default permissions/roles/settings. There is no Alembic. Every API worker starts with `--skip-bootstrap`, so DDL never runs concurrently in Gunicorn workers; concurrent bootstrap runs (for example several Pods) serialize on a PostgreSQL advisory lock.
+
+No admin seeding is needed: **the first registered user automatically becomes a superuser** (bypasses registration restrictions and is assigned the Super Admin role). To re-run the bootstrap manually:
+
+```bash
+docker compose run --rm db-bootstrap
+```
 
 ### Access Application
 
@@ -192,7 +199,8 @@ The production Compose file (`deploy/docker-compose.yml`) defines these services
 | `db` | `registry.cn-shanghai.aliyuncs.com/clouisle/clouisle-postgres-pg-search:0.24.3-pg17-alpine1` | `postgres -c shared_preload_libraries=pg_search,pg_stat_statements` | 5432 |
 | `redis` | `redis:7-alpine` | `redis-server --requirepass …` (when password set) | 6379 |
 | `qdrant` | `qdrant/qdrant:v1.18.3` | default | 6333 |
-| `api` | `registry.cn-shanghai.aliyuncs.com/clouisle/clouisle-backend:latest` | `python main.py server -H 0.0.0.0 -w 4 --no-reload` | 8000 |
+| `db-bootstrap` | `registry.cn-shanghai.aliyuncs.com/clouisle/clouisle-backend:latest` | `python main.py bootstrap-db` | — |
+| `api` | `registry.cn-shanghai.aliyuncs.com/clouisle/clouisle-backend:latest` | `python main.py server -H 0.0.0.0 -w 4 --no-reload --skip-bootstrap` | 8000 |
 | `worker` | `registry.cn-shanghai.aliyuncs.com/clouisle/clouisle-backend:latest` | `python main.py worker -c 4 -Q default,agent,knowledge,workflow` | — |
 | `sandbox-worker` | `registry.cn-shanghai.aliyuncs.com/clouisle/clouisle-sandbox-worker:latest` | `python main.py sandbox-worker -c ${SANDBOX_WORKER_CONCURRENCY:-1}` | — |
 | `beat` | `registry.cn-shanghai.aliyuncs.com/clouisle/clouisle-backend:latest` | `python main.py beat` | — |

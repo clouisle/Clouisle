@@ -9,6 +9,9 @@ mock.module('next-intl', () => ({
   useTranslations: () => (key: string) => key,
   useLocale: () => 'zh',
 }))
+mock.module('next/navigation', () => ({
+  useRouter: () => ({ push: mock(() => {}), replace: mock(() => {}) }),
+}))
 const element = ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => (
   <div {...props}>{children}</div>
 )

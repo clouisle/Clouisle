@@ -63,7 +63,7 @@ frontend 容器直接运行 Next.js standalone 服务（`node server.js`，端�
 
 | 镜像 | 服务 | 说明 |
 |------|------|------|
-| `clouisle-backend` | api, worker, beat | Python 3.13：API 服务、Celery worker、Celery beat |
+| `clouisle-backend` | api, worker, beat, db-bootstrap | Python 3.13：API 服务、Celery worker、Celery beat、一次性 schema 引导 |
 | `clouisle-sandbox-worker` | sandbox-worker | 沙箱任务执行和产物上传 |
 | `clouisle-frontend` | frontend | Next.js standalone（SSR） |
 
@@ -71,10 +71,13 @@ frontend 容器直接运行 Next.js standalone 服务（`node server.js`，端�
 
 | 服务 | 命令 | 副本数 |
 |------|------|--------|
-| api | `python main.py server -H 0.0.0.0 -w 4 --no-reload` | 1+ |
+| db-bootstrap | `python main.py bootstrap-db` | 每次部署执行一次 |
+| api | `python main.py server -H 0.0.0.0 -w 4 --no-reload --skip-bootstrap` | 1+ |
 | worker | `python main.py worker -c 4 -Q default,agent,knowledge,workflow` | 1+ |
 | sandbox-worker | `python main.py sandbox-worker -c ${SANDBOX_WORKER_CONCURRENCY:-1}` | 1+ |
 | beat | `python main.py beat` | **必须为 1** |
+
+> **重要**：启动 API 前必须先执行一次 `bootstrap-db`。它负责 schema 兼容迁移、建表和默认数据播种；完成后所有 API/worker 进程启动时不再执行 DDL。多 Pod 并发执行会在 PostgreSQL advisory lock 上串行等待。`python main.py server` 在 fork Gunicorn 之前也会自动执行一次，除非传入 `--skip-bootstrap`。
 
 > **重要**：beat 服务必须始终保持 1 个副本。运行多个 beat 会导致定时任务重复执行。
 

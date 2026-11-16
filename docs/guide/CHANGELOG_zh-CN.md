@@ -9,6 +9,19 @@
 
 ## [未发布]
 
+### 新增
+
+- 协屿文档现支持项目范围内的行内 `@成员`：可按权限搜索项目成员，持久投递个人系统通知至项目所属团队，消息中心可切换团队，独立工作区也提供消息入口；点击通知会在文档同步后定位提及。文档含提及时，不声明内联提及 schema 能力的旧客户端无法获取协作票证，已连接的旧客户端会在提及内容应用或转发前关闭。新提及由 `COLLAB_MENTIONS_ENABLED` 控制，须在全部 API worker 升级后再开启；票证响应返回该能力，关闭时对已提交意图仍返回 ACK。新旧 API worker 不得同时服务含提及的同一文档；回退到无法读取 `mention` 的客户端需维护窗口迁移。
+
+### 变更
+
+- 数据库 schema 迁移、建表与默认数据播种从 API lifespan 移出，改为一次性 `python main.py bootstrap-db`（Compose 服务、Helm hook Job、K8s initContainer）。Gunicorn worker 不再执行 DDL，`-w 4` 冷启动死锁随之消除；并发引导由 PostgreSQL advisory lock 串行化。`python main.py server` 默认在 fork 前执行引导，可通过 `--skip-bootstrap` 跳过；schema 缺失时 API 会以可操作的错误快速失败。
+
+### 修复
+
+- 消息中心事件流正常关闭后重新连接，并在重连后刷新未读数、会话列表和当前消息窗口；修复文档提及编辑器和国际化类型的 TypeScript 错误。
+- 连接保持在线时按周期重发未确认的文档提及，ACK 单独丢失不再让提及永久 pending；落后尝试也不会再把已投递或已失败的事件状态回退。
+
 ## [0.3.0] - 2026-11-01
 
 ### 修复

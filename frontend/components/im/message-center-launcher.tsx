@@ -50,6 +50,7 @@ export function MessageCenterLauncher() {
     if (!user?.id) return
     void fetchUnread()
     const unsubscribe = imApi.subscribeEvents({
+      onReconnect: () => void fetchUnread(),
       onNewMessage: () => void fetchUnread(),
       onConversationRead: () => void fetchUnread(),
     })

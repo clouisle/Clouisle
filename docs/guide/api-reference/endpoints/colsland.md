@@ -26,6 +26,7 @@ Permissions follow the project role model: `owner` and `editor` can write, `view
 | `POST` | `/documents/{document_id}/restore` | Restore from trash |
 | `DELETE` | `/trash/documents/{document_id}` | Permanently delete |
 | `POST` | `/documents/{document_id}/collab-ticket` | Issue a collaboration WebSocket ticket |
+| `GET` | `/documents/{document_id}/mention-candidates` | Search project members eligible for document mentions |
 | `GET` | `/documents/{document_id}/history` | List update events with optional editing-session group ids, newest first |
 | `GET` | `/documents/{document_id}/history/sessions` | List one record per user editing session, newest first, across hot and archived log rows |
 | `POST` | `/documents/{document_id}/history/sessions/{group_id}/end` | Record an explicit normal leave for one editing session |
@@ -71,6 +72,9 @@ A concurrent write can leave the snapshot temporarily older than the live Yjs do
 ```http
 POST /api/v1/colsland/projects/{project_id}/documents/{document_id}/collab-ticket
 Authorization: Bearer <token>
+Content-Type: application/json
+
+{"mention_schema": true}
 ```
 
 ```json
@@ -79,28 +83,51 @@ Authorization: Bearer <token>
   "room": "c2e0da43-63b5-478e-a318-d4ae7aeac366",
   "can_edit": true,
   "bootstrap_required": false,
+  "mentions_enabled": false,
   "expires_in": 120
 }
 ```
 
-- `ticket` is a 120-second JWT scoped to this user, project and document. It is the only credential the WebSocket accepts; never reuse the long-lived access token there.
-- `can_edit` mirrors the caller's effective project role at issue time.
-- `bootstrap_required` is `true` for the first editor of a document that has no Yjs state yet (legacy JSON-only documents). That client must convert the snapshot with BlockNote's `blocksToYDoc` and push it before connecting.
-- `409 PROJECT_DOCUMENT_NOT_READY (6716)` means another client currently holds the one-shot bootstrap claim. Retry after `data.retry_after_ms` (500 ms).
+`ticket` is a 120-second JWT scoped to this user, project and document. It is the only credential the WebSocket accepts; never reuse the long-lived access token there.
+
+`can_edit` mirrors the caller's effective project role at issue time.
+
+`bootstrap_required` is `true` for the first editor of a document that has no Yjs state yet (legacy JSON-only documents). That client must convert the snapshot with BlockNote's `blocksToYDoc` and push it before connecting.
+
+`mentions_enabled` controls whether the client offers new mentions. It is `false` by default; see [`COLLAB_MENTIONS_ENABLED`](../../deployment/environment-variables.md#collab_mentions_enabled) for the required two-stage rollout and rollback precautions. Existing mentions remain readable when disabled.
+
+Clients that support inline mentions must send `{"mention_schema": true}`. Older clients may omit the body or field while the document contains no mentions; when its authoritative collaborative state (or, before bootstrap, its snapshot) contains a mention, ticket creation fails with HTTP `426` and `data.reason = "client_schema_upgrade_required"`. Refresh to use a schema-compatible client.
+
+`409 PROJECT_DOCUMENT_NOT_READY (6716)` means another client currently holds the one-shot bootstrap claim. Retry after `data.retry_after_ms` (500 ms).
 
 Tickets are audited only by issuance; access is re-checked against the database when the socket connects.
 
 ---
 
-## 3. Collaboration WebSocket
+## 3. Mention candidates
+
+```http
+GET /api/v1/colsland/projects/{project_id}/documents/{document_id}/mention-candidates?query=ali&limit=20
+Authorization: Bearer <token>
+```
+
+Requires `project:update`, effective write access to the project, and an existing document outside the trash. `query` is an optional username substring (maximum 100 characters); `cursor` is an opaque pagination cursor (maximum 1024 characters); `limit` defaults to 20 and must be between 1 and 50.
+
+The response data contains `items` (`id`, `username`, and nullable `avatar_url`) and `next_cursor` (or `null`). Results are ordered by username and user ID. Candidates must be active, approved members of both the project and its team, and have global `project:read` permission (or be a superuser); the requesting user is excluded. Project viewers can be mentioned if they meet those rules. Team administrators who are not project members are not listed. Email addresses and other user fields are not returned.
+
+An invalid cursor returns HTTP `400`; a missing, deleted, or trashed document returns `404`.
+
+---
+
+## 4. Collaboration WebSocket
 
 ```
 wss://<host>/api/v1/colsland/collab/{document_id}
 Sec-WebSocket-Protocol: <ticket>
 ```
 
-- Protocol: y-websocket (Yjs sync + awareness).
-- Room: the document UUID. Any client without a valid ticket, project access, or a live document is closed before the handshake with `4401` / `4403` / `4404`.
+- Protocol: y-websocket (Yjs sync + awareness). Inline mention intents use a separate local-transaction frame and are acknowledged only after the update and durable mention event are committed.
+- Room: the document UUID. Any client without a valid ticket, project access, or a live document is closed before the handshake with `4401` / `4403` / `4404`. A client that does not advertise mention-schema support is closed with `4406` before a mention-bearing update is applied or relayed.
 - Awareness carries presence (`user: { id, name, color }`); BlockNote renders remote cursors from it.
 - Read-only tickets are accepted for live viewing, but the server drops sync updates from those connections. Viewers can never write, even by speaking the protocol directly.
 - The endpoint is served by every API worker. Room state lives in the worker handling the connection, updates are persisted to PostgreSQL, and Redis fans them out to the other workers hosting the same document. Reconnects replay the stored updates, so no sticky sessions are required. A `?ticket=` query parameter is still accepted for older clients; prefer the subprotocol so tickets stay out of URL logs.
@@ -113,7 +140,7 @@ The collab channel is the only WebSocket endpoint in Clouisle. Chat and workflow
 
 ---
 
-## 4. Media blocks
+## 5. Media blocks
 
 Documents can contain `image`, `audio`, `video` and `file` blocks. They store only a reference — never bytes, never a signed URL:
 
@@ -141,7 +168,7 @@ Documents can contain `image`, `audio`, `video` and `file` blocks. They store on
 - After an upload from the editor, the client refreshes the project file tree so the new asset appears in the sidebar.
 - Clicking a file card, a media-row image, a file block or an image block navigates to the project file detail page (`/colsland/projects/{project_id}/files/{asset}`), exactly like clicking the asset in the sidebar. Video and audio keep their inline playback controls. Right-clicking inside the editor opens the shadcn context menu instead of the browser menu: file/image blocks and media-row items expose View, Download and (for row items) Delete; selected text exposes Copy, Paste, Bold, Italic, Underline and Strikethrough; empty areas expose Paste and Select all. The page resolves either the project-asset link id or the underlying asset id and renders the shared preview panel (image, PDF, DOCX, PPTX, XLSX/CSV, HTML/Markdown/text; unsupported types offer download). The preview loads through the authenticated asset URL, so protected files never become public. Document previews (image/PDF/Office/text) are capped at 20 MiB; video and audio previews bypass that cap by streaming a short-lived signed URL in the browser, so they are limited only by the 50 MiB asset upload limit.
 
-## 5. History and named versions
+## 6. History and named versions
 
 The update log is the history. Local transactions may store the authenticated sender and Yjs client IDs; sync messages and legacy rows may have unknown authors. Viewers can list history but cannot write.
 

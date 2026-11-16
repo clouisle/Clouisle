@@ -3,7 +3,7 @@ from uuid import uuid4
 import pytest
 from pycrdt import YMessageType, YSyncMessageType, write_message
 
-from app.collab.channel import AuthorizedChannel
+from app.collab.channel import CLOSE_SCHEMA_UPGRADE_REQUIRED, AuthorizedChannel
 from app.collab.protocol import (
     LOCAL_TRANSACTION_SUBTYPE,
     OPERATION_GROUP_SUBTYPE,
@@ -178,3 +178,28 @@ async def test_truncated_operation_group_is_left_for_the_room_to_reject():
 
     assert [message async for message in wrapper] == [frame]
     assert closed == []
+
+
+@pytest.mark.anyio
+async def test_closed_channel_drops_room_broadcasts():
+    transport = FakeChannel([])
+    closed: list[int] = []
+
+    async def on_close(code: int) -> None:
+        closed.append(code)
+
+    wrapper = AuthorizedChannel(
+        transport,
+        room=str(uuid4()),
+        user_id=uuid4(),
+        read_only=False,
+        mention_schema=False,
+        on_close=on_close,
+    )
+
+    await wrapper.close(CLOSE_SCHEMA_UPGRADE_REQUIRED)
+    await wrapper.close(CLOSE_SCHEMA_UPGRADE_REQUIRED)
+    await wrapper.send(b"mention-update")
+
+    assert closed == [CLOSE_SCHEMA_UPGRADE_REQUIRED]
+    assert transport.sent == []

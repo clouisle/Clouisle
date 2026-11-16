@@ -87,11 +87,23 @@ class ProjectDocumentUpdate(BaseModel):
     revision: Optional[int] = Field(default=None, ge=0)
 
 
+class ProjectDocumentCollabTicketRequest(BaseModel):
+    """Collaboration schema capabilities the requesting client understands.
+
+    Requests that omit this body (or the field) are legacy clients. They may
+    still open documents whose persisted Yjs state has no inline ``mention``
+    nodes, but must never receive a ticket for a document that has one.
+    """
+
+    mention_schema: bool = False
+
+
 class ProjectDocumentCollabTicket(BaseModel):
     ticket: str
     room: str
     can_edit: bool
     bootstrap_required: bool
+    mentions_enabled: bool = False
     expires_in: int
 
 
@@ -211,6 +223,19 @@ class ProjectDocumentSummaryOut(BaseModel):
     updated_by: Optional[UserBrief] = None
     created_at: datetime
     updated_at: datetime
+
+
+class ProjectDocumentMentionCandidateOut(BaseModel):
+    """A project member eligible to be @mentioned in a document."""
+
+    id: UUID
+    username: str
+    avatar_url: Optional[str] = None
+
+
+class ProjectDocumentMentionCandidatePageOut(BaseModel):
+    items: list[ProjectDocumentMentionCandidateOut] = Field(default_factory=list)
+    next_cursor: Optional[str] = None
 
 
 class ProjectDocumentHistoryEntry(BaseModel):

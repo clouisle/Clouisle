@@ -148,6 +148,8 @@
       "loadEarlierMessages": "Load earlier messages",
       "noMessagesInConversation": "No messages in this conversation",
       "approvalCardTitle": "Pending Approval",
+      "documentMentionTitle": "Document mention",
+      "openMentionedDocument": "Open document",
       "inputPlaceholder": "Type a message... (Enter to send, Shift+Enter for new line)"
       ,
       "messagesMatched": "matched message(s)",

@@ -24,8 +24,13 @@ import {
   usePortalElement,
   type DefaultReactSuggestionItem,
   type SideMenuProps,
+  type SuggestionMenuProps,
 } from '@blocknote/react'
-import { SideMenuExtension } from '@blocknote/core/extensions'
+import {
+  SideMenuExtension,
+  SuggestionMenu,
+  type SuggestionMenuOptions,
+} from '@blocknote/core/extensions'
 import {
   blockHasType,
   filterSuggestionItems,
@@ -46,6 +51,16 @@ import {
   DOCUMENT_FRAGMENT,
   documentSchema,
 } from '@/lib/collab/document-schema'
+import {
+  beginMentionPreview,
+  canOpenMentionAfter,
+  setMentionLabels,
+  setMentionState,
+  type DeliverMention,
+  type MentionDeliveryResult,
+  type MentionPreview,
+} from '@/lib/collab/mention'
+import { randomUuid } from '@/lib/collab/local-transaction'
 import { revokeAllMediaUrls, setMediaContext } from '@/lib/collab/media'
 import {
   setMediaUploadListener,
@@ -105,10 +120,61 @@ import {
   selectionPositions,
 } from './editor-context-menu'
 import { colslandApi } from '@/lib/api'
-import type { ProjectMember } from '@/lib/api/colsland'
+import type {
+  ProjectDocumentMentionCandidate,
+  ProjectMember,
+} from '@/lib/api/colsland'
 
 /** Member names rarely change while a document is open. */
 const MEMBERS_CACHE_MS = 60_000
+/** One debounced @ query; stale responses are discarded by request id. */
+const MENTION_SEARCH_DEBOUNCE_MS = 150
+
+interface MentionSuggestionItem extends Omit<DefaultReactSuggestionItem, 'onItemClick'> {
+  /** Stable user id, also the delivery recipient. */
+  id: string
+  username: string
+  avatar_url?: string | null
+}
+
+function mentionCandidateIcon(
+  candidate: ProjectDocumentMentionCandidate,
+): React.ReactElement {
+  const fallback = (candidate.username || candidate.id).slice(0, 1).toUpperCase()
+  return (
+    <span className="colsland-mention-avatar" aria-hidden="true">
+      {candidate.avatar_url ? (
+        <img src={candidate.avatar_url} alt="" />
+      ) : (
+        fallback
+      )}
+    </span>
+  )
+}
+
+/**
+ * BlockNote's suggestion plugin has no Escape handling. Close only the `@`
+ * menu so Escape never swallows the key while the slash menu is open.
+ */
+function MentionMenuEscape() {
+  const suggestionMenu = useExtension(SuggestionMenu)
+  const state = useExtensionState(SuggestionMenu)
+  const open = Boolean(state?.show && state.triggerCharacter === '@')
+
+  React.useEffect(() => {
+    if (!open) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.isComposing) return
+      event.preventDefault()
+      event.stopPropagation()
+      suggestionMenu.closeMenu()
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [open, suggestionMenu])
+
+  return null
+}
 
 const HISTORY_ATTRIBUTION_MARK_SELECTOR =
   'ins[data-user-ids], del[data-user-ids], [data-type="attributes"][data-user-ids]'
@@ -510,6 +576,13 @@ export interface RichEditorCollaboration {
    * so later keystrokes start a new operation group in document history.
    */
   onVersionBoundary?: () => void
+  /**
+   * Sends one explicitly selected mention and resolves on a durable ACK.
+   * Absent for read-only/embedded editors, which disable the @ menu.
+   */
+  deliverMention?: DeliverMention
+  /** The initial Yjs handshake finished; the local snapshot is complete. */
+  synced?: boolean
 }
 
 type EditorContextMenuKind = 'media' | 'embed' | 'text' | 'general'
@@ -941,6 +1014,215 @@ export function RichEditor({
   // History previews are read-only forks; deleting there would be discarded.
   const canEditDocument = editable && !historyOpen
 
+  const mentionPendingRef = React.useRef<string | null>(null)
+  const [mentionPending, setMentionPending] = React.useState(false)
+  const [mentionSearchError, setMentionSearchError] = React.useState(false)
+  const mentionRequestIdRef = React.useRef(0)
+  const mountedRef = React.useRef(true)
+
+  React.useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      mentionRequestIdRef.current += 1
+      const pendingId = mentionPendingRef.current
+      if (pendingId) {
+        mentionPendingRef.current = null
+        setMentionState(pendingId, 'delivered')
+      }
+    }
+  }, [])
+
+  React.useEffect(() => {
+    setMentionLabels({ pending: t('mentionPending') })
+  }, [t])
+
+  const mentionEnabled =
+    editable &&
+    !historyOpen &&
+    Boolean(collaboration?.deliverMention) &&
+    (collaboration?.synced ?? true)
+
+  // Debounce one query and drop any response that a newer query superseded.
+  const getMentionItems = React.useCallback(
+    async (query: string): Promise<MentionSuggestionItem[]> => {
+      if (!projectId || !mentionEnabled) return []
+      const requestId = ++mentionRequestIdRef.current
+      const { promise, resolve } = Promise.withResolvers<void>()
+      setTimeout(resolve, MENTION_SEARCH_DEBOUNCE_MS)
+      await promise
+      if (
+        requestId !== mentionRequestIdRef.current ||
+        !mountedRef.current
+      ) {
+        return []
+      }
+      try {
+        const page = await colslandApi.searchDocumentMentionCandidates(
+          projectId,
+          documentId,
+          query.slice(0, 100),
+        )
+        if (
+          requestId !== mentionRequestIdRef.current ||
+          !mountedRef.current
+        ) {
+          return []
+        }
+        setMentionSearchError(false)
+        return page.items.map(candidate => ({
+          id: candidate.id,
+          username: candidate.username || candidate.id,
+          avatar_url: candidate.avatar_url,
+          title: candidate.username || candidate.id,
+          group: t('mentionCandidatesGroup'),
+          icon: mentionCandidateIcon(candidate),
+        }))
+      } catch {
+        if (
+          requestId === mentionRequestIdRef.current &&
+          mountedRef.current
+        ) {
+          setMentionSearchError(true)
+        }
+        return []
+      }
+    },
+    [projectId, documentId, mentionEnabled, t],
+  )
+
+  // `@` is only a command at a word boundary and never in code blocks. A
+  // pending mention also blocks a second fork: the editor is still isolated
+  // in the first mention's preview.
+  const shouldOpenMention = React.useCallback(
+    (
+      transaction: Parameters<
+        NonNullable<SuggestionMenuOptions['shouldOpen']>
+      >[0],
+    ) => {
+      if (!mentionEnabled || mentionPendingRef.current) return false
+      const { $from } = transaction.selection
+      if ($from.parent.type.name === 'codeBlock') return false
+      // The cursor is already after the typed `@`; inspect the character
+      // before it so `user@example.com` never opens the member menu while
+      // Chinese text (`你好@成员`) still does.
+      const end = Math.max(0, $from.parentOffset - 1)
+      const before = $from.parent.textBetween(
+        Math.max(0, end - 1),
+        end,
+        undefined,
+        '\ufffc',
+      )
+      return canOpenMentionAfter(before)
+    },
+    [mentionEnabled],
+  )
+
+  const handleMentionSelect = React.useCallback(
+    (item: MentionSuggestionItem) => {
+      const deliverMention = collaboration?.deliverMention
+      if (!deliverMention || !mentionEnabled || mentionPendingRef.current) {
+        return
+      }
+      const mentionId = randomUuid()
+      mentionPendingRef.current = mentionId
+      mentionRequestIdRef.current += 1
+      setMentionSearchError(false)
+      // Mark the node before it renders so the preview explains that no
+      // recipient has been notified yet.
+      setMentionState(mentionId, 'pending')
+      const preview: MentionPreview | null = beginMentionPreview(editor, {
+        mentionId,
+        userId: item.id,
+        label: item.username,
+      })
+      if (!preview) {
+        mentionPendingRef.current = null
+        setMentionState(mentionId, 'delivered')
+        toast.error(t('mentionInsertFailed'))
+        return
+      }
+      setMentionPending(true)
+
+      const finish = (result: MentionDeliveryResult | null) => {
+        const mounted = mountedRef.current
+        if (!mounted) {
+          if (mentionPendingRef.current === mentionId) {
+            mentionPendingRef.current = null
+          }
+          return
+        }
+        // The committed update only enters the live Y.Doc after the ACK;
+        // a rejection removes just this mention, keeping later edits.
+        setMentionState(mentionId, 'delivered')
+        if (result?.status === 'accepted') {
+          preview.commit(result.update)
+        } else {
+          preview.rollback()
+          toast.error(
+            result?.status === 'rejected'
+              ? t('mentionRejected')
+              : t('mentionUnavailable'),
+          )
+        }
+        if (mentionPendingRef.current === mentionId) {
+          mentionPendingRef.current = null
+        }
+        setMentionPending(false)
+        // The settlement change was suppressed while pending; publish the
+        // derived snapshot once the live document reflects the outcome.
+        queueMicrotask(() => {
+          if (!mountedRef.current) return
+          onChange?.(editor.document as Record<string, unknown>[])
+          editor.focus()
+        })
+      }
+
+      void deliverMention({
+        mentionId,
+        recipientId: item.id,
+        update: preview.update,
+      }).then(finish, () => finish(null))
+    },
+    [collaboration?.deliverMention, mentionEnabled, editor, onChange, t],
+  )
+
+  const MentionSuggestionMenu = React.useMemo(() => {
+    const Menu = (props: SuggestionMenuProps<MentionSuggestionItem>) => {
+      const Components = useComponentsContext()!
+      const { items, loadingState, selectedIndex, onItemClick } = props
+      const loading =
+        loadingState === 'loading-initial' || loadingState === 'loading'
+      return (
+        <Components.SuggestionMenu.Root
+          id="bn-suggestion-menu"
+          className="bn-suggestion-menu"
+        >
+          {items.map((item, index) => (
+            <Components.SuggestionMenu.Item
+              key={item.id}
+              id={`bn-suggestion-menu-item-${index}`}
+              isSelected={index === selectedIndex}
+              onClick={() => onItemClick?.(item)}
+              item={item}
+            />
+          ))}
+          {!loading && items.length === 0 && (
+            <Components.SuggestionMenu.EmptyItem className="bn-suggestion-menu-item">
+              {mentionSearchError
+                ? t('mentionSearchFailed')
+                : t('mentionNoResults')}
+            </Components.SuggestionMenu.EmptyItem>
+          )}
+          {loading && (
+            <Components.SuggestionMenu.Loader className="bn-suggestion-menu-loader" />
+          )}
+        </Components.SuggestionMenu.Root>
+      )
+    }
+    return Menu
+  }, [mentionSearchError, t])
+
   React.useEffect(() => {
     // Read-only previews must not fetch media metadata or bytes.
     setMediaReadOnly(!editable || historyOpen)
@@ -1053,6 +1335,9 @@ export function RichEditor({
   }, [editor, historyOpen, historyAuthorLabel, historyDiffBridge, historyListFormat])
 
   const openHistory = React.useCallback(() => {
+    // History is another fork of the same editor; it cannot open while the
+    // mention preview owns that fork.
+    if (mentionPendingRef.current) return
     try {
       const opened = versioning?.open()
       setHistoryOpen(Boolean(opened))
@@ -1312,6 +1597,13 @@ export function RichEditor({
       }
       const key = event.key.toLowerCase()
       if (key !== 'z' && key !== 'y') return
+      if (mentionPendingRef.current) {
+        // Undoing inside the fork would hide a mention that was already sent
+        // for confirmation, so the pending window is not undoable.
+        event.preventDefault()
+        event.stopPropagation()
+        return
+      }
       const target = event.target as HTMLElement | null
       if (target?.closest('input, textarea, select, [role="dialog"]')) return
       const active = document.activeElement as HTMLElement | null
@@ -1389,6 +1681,11 @@ export function RichEditor({
                 )}
               </p>
             )}
+            {mentionPending && (
+              <div role="status" className="colsland-mention-feedback">
+                {t('mentionSubmitting')}
+              </div>
+            )}
             <BlockNoteView
               key={`${documentId}-${locale}`}
               className="colsland-rich-editor"
@@ -1397,14 +1694,28 @@ export function RichEditor({
               theme={resolvedTheme === 'dark' ? 'dark' : 'light'}
               slashMenu={false}
               sideMenu={false}
-              onChange={() =>
+              onChange={() => {
+                // The derived snapshot must not record a mention the server
+                // has not confirmed; it is re-emitted after the ACK (or the
+                // rollback) settles.
+                if (mentionPendingRef.current) return
                 onChange?.(editor.document as Record<string, unknown>[])
-              }
+              }}
             >
               <SuggestionMenuController
                 triggerCharacter="/"
                 getItems={async query => filterSuggestionItems(slashMenuItems, query)}
               />
+              {mentionEnabled && (
+                <SuggestionMenuController
+                  triggerCharacter="@"
+                  shouldOpen={shouldOpenMention}
+                  getItems={getMentionItems}
+                  suggestionMenuComponent={MentionSuggestionMenu}
+                  onItemClick={handleMentionSelect}
+                />
+              )}
+              {mentionEnabled && <MentionMenuEscape />}
               <SideMenuController sideMenu={SideMenuWithActions} />
             </BlockNoteView>
           </div>

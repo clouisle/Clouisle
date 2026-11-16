@@ -314,7 +314,7 @@ The worker consumes the `default`, `agent`, `knowledge`, and `workflow` queues; 
 
 **Access Logs**:
 - Next.js standalone server logs (frontend; the container runs `node server.js` and does **not** include Nginx — `deploy/nginx/default.conf` is an optional external reverse-proxy example, not part of the image)
-- Gunicorn access logs (backend; production mode runs Gunicorn + `uvicorn.workers.UvicornWorker` via `python main.py server --no-reload`)
+- Gunicorn access logs (backend; production mode runs Gunicorn + `uvicorn.workers.UvicornWorker` via `python main.py server --no-reload`). Schema compatibility migrations, table creation and default seeding run once before Gunicorn forks (`bootstrap-db`, serialized by a PostgreSQL advisory lock); API workers only initialize connections and runtime tasks.
 - API endpoint usage
 
 ### Metrics

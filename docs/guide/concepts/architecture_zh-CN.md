@@ -295,7 +295,7 @@ Worker 消费 `default`、`agent`、`knowledge` 和 `workflow` 队列；持久�
 
 **访问日志**:
 - Next.js standalone 服务器日志（前端；容器只运行 `node server.js`，**不含 Nginx** —— `deploy/nginx/default.conf` 是可选的外部反向代理示例，不在镜像内）
-- Gunicorn 访问日志（后端；生产模式通过 `python main.py server --no-reload` 运行 Gunicorn + `uvicorn.workers.UvicornWorker`）
+- Gunicorn 访问日志（后端；生产模式通过 `python main.py server --no-reload` 运行 Gunicorn + `uvicorn.workers.UvicornWorker`）。schema 兼容迁移、建表与默认数据播种在 Gunicorn fork 之前一次性执行（`bootstrap-db`，由 PostgreSQL advisory lock 串行化）；API worker 只初始化连接和运行时任务。
 - API 端点使用情况
 
 ### 指标

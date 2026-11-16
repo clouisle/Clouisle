@@ -1,12 +1,14 @@
 import {
   BlockNoteSchema,
   defaultBlockSpecs,
+  defaultInlineContentSpecs,
   type PartialBlock,
 } from '@blocknote/core'
 
 import { embedBlockSpec } from './embed-view'
 import { authenticatedMediaBlockSpecs } from './media-specs'
 import { mediaRowSpec } from './media-row'
+import { mentionInlineSpec } from './mention'
 
 const documentBlockSpecs = {
   ...defaultBlockSpecs,
@@ -17,8 +19,18 @@ const documentBlockSpecs = {
 
 export const SUPPORTED_BLOCK_TYPES = new Set(Object.keys(documentBlockSpecs))
 
+// The custom inline spec is registered at runtime; the cast keeps the rest of
+// the editor typed against BlockNote's default inline schema, mirroring how
+// custom block specs are declared above. Call sites that insert mentions pass
+// the partial inline content through the schema-agnostic entry point.
+const documentInlineContentSpecs = {
+  ...defaultInlineContentSpecs,
+  mention: mentionInlineSpec,
+} as typeof defaultInlineContentSpecs
+
 export const documentSchema = BlockNoteSchema.create({
   blockSpecs: documentBlockSpecs,
+  inlineContentSpecs: documentInlineContentSpecs,
 })
 
 /** Shared-type names used inside the document's Y.Doc. */

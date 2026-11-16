@@ -2,15 +2,18 @@ import hashlib
 from uuid import uuid4
 
 import pytest
-from pycrdt import Doc, Text
+from pycrdt import Doc, Text, XmlElement, XmlFragment
 from tortoise import Tortoise
 
 from app.collab.attribution import claim_operation_group, classify_local_transaction
-from app.collab.protocol import YUpdateSource, update_client_ids
+from app.collab.mentions import MentionContext, MentionRejected
+from app.collab.protocol import MentionIntent, YUpdateSource, update_client_ids
 from app.collab.store import (
+    append_mention_update,
     append_update,
     build_state,
     create_checkpoint,
+    document_requires_mention_schema,
     has_updates,
     load_history_page,
     load_state,
@@ -22,10 +25,12 @@ from app.models.colsland import (
     ProjectDocument,
     ProjectDocumentCheckpoint,
     ProjectDocumentClient,
+    ProjectDocumentMentionEvent,
     ProjectDocumentOperationGroup,
     ProjectDocumentYUpdate,
+    ProjectMember,
 )
-from app.models.user import Team, User
+from app.models.user import Team, TeamMember, User
 
 
 async def _init_db() -> None:
@@ -34,7 +39,7 @@ async def _init_db() -> None:
 
 
 async def _create_document():
-    team = await Team.create(name="Colsland team")
+    team = await Team.create(name=f"Colsland team {uuid4()}")
     project = await Project.create(team_id=team.id, name="Launch")
     return await ProjectDocument.create(project_id=project.id, title="Draft")
 
@@ -169,6 +174,116 @@ async def _create_user() -> User:
         email=f"store_{uuid4().hex[:8]}@example.com",
         hashed_password="x",
     )
+
+
+def _mention_intent(actor_id, recipient_id, group_id=None):
+    mention_id = uuid4()
+    operation_id = uuid4()
+    doc = Doc()
+    state = doc.get_state()
+    doc.get("document-store", type=XmlFragment).children.append(
+        XmlElement(
+            "mention",
+            attributes={
+                "mentionId": str(mention_id),
+                "userId": str(recipient_id),
+                "label": "recipient",
+            },
+        )
+    )
+    return MentionIntent(
+        operation_id=operation_id,
+        operation_group_id=group_id or uuid4(),
+        mention_id=mention_id,
+        recipient_id=recipient_id,
+        update=doc.get_update(state),
+    )
+
+
+@pytest.mark.anyio
+async def test_append_mention_update_is_atomic_and_idempotent():
+    await _init_db()
+    try:
+        team = await Team.create(name="Mention team")
+        project = await Project.create(team_id=team.id, name="Mention project")
+        document = await ProjectDocument.create(project_id=project.id, title="Draft")
+        actor = await _create_user()
+        recipient = await _create_user()
+        await TeamMember.create(team_id=team.id, user_id=actor.id)
+        await TeamMember.create(team_id=team.id, user_id=recipient.id)
+        await ProjectMember.create(project_id=project.id, user_id=actor.id)
+        await ProjectMember.create(project_id=project.id, user_id=recipient.id)
+        intent = _mention_intent(actor.id, recipient.id)
+        context = MentionContext(project.id, team.id, actor.id, recipient.id, 0)
+
+        first = await append_mention_update(
+            document.id, intent, context, Doc().get_update()
+        )
+        replay = await append_mention_update(
+            document.id, intent, context, Doc().get_update()
+        )
+
+        assert first.inserted is True
+        assert replay == type(first)(inserted=False, update_id=first.update_id)
+        assert await ProjectDocumentYUpdate.filter(document_id=document.id).count() == 1
+        event = await ProjectDocumentMentionEvent.get(document_id=document.id)
+        assert event.mention_id == intent.mention_id
+        assert event.recipient_id == recipient.id
+        assert event.actor_id == actor.id
+        assert event.through_update_id == first.update_id
+        assert event.status == "pending"
+        binding = await ProjectDocumentClient.get(document_id=document.id)
+        assert binding.user_id == actor.id
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_append_mention_update_rejects_extra_content_without_partial_rows():
+    await _init_db()
+    try:
+        team = await Team.create(name="Mention team")
+        project = await Project.create(team_id=team.id, name="Mention project")
+        document = await ProjectDocument.create(project_id=project.id, title="Draft")
+        actor = await _create_user()
+        recipient = await _create_user()
+        intent = _mention_intent(actor.id, recipient.id)
+        malicious = Doc()
+        state = malicious.get_state()
+        root = malicious.get("document-store", type=XmlFragment)
+        root.children.append(
+            XmlElement(
+                "mention",
+                attributes={
+                    "mentionId": str(intent.mention_id),
+                    "userId": str(intent.recipient_id),
+                    "label": "recipient",
+                },
+            )
+        )
+        root.children.append("hidden content")
+        intent = type(intent)(
+            operation_id=intent.operation_id,
+            operation_group_id=intent.operation_group_id,
+            mention_id=intent.mention_id,
+            recipient_id=intent.recipient_id,
+            update=malicious.get_update(state),
+        )
+        context = MentionContext(project.id, team.id, actor.id, recipient.id, 0)
+
+        with pytest.raises(MentionRejected, match="update_changes_other_content"):
+            await append_mention_update(
+                document.id, intent, context, Doc().get_update()
+            )
+
+        assert await ProjectDocumentYUpdate.filter(document_id=document.id).count() == 0
+        assert (
+            await ProjectDocumentMentionEvent.filter(document_id=document.id).count()
+            == 0
+        )
+        assert await ProjectDocumentClient.filter(document_id=document.id).count() == 0
+    finally:
+        await Tortoise.close_connections()
 
 
 @pytest.mark.anyio
@@ -465,5 +580,53 @@ async def test_conflict_index_marks_a_row_even_when_the_peer_is_off_page():
         assert [(item.attribution, item.author_id) for item in resolved] == [
             ("ambiguous", None)
         ]
+    finally:
+        await Tortoise.close_connections()
+
+
+def _mention_update() -> bytes:
+    doc = Doc()
+    doc.get("document-store", type=XmlFragment).children.append(
+        XmlElement(
+            "mention",
+            attributes={
+                "mentionId": str(uuid4()),
+                "userId": str(uuid4()),
+                "label": "reader",
+            },
+        )
+    )
+    return doc.get_update()
+
+
+def _plain_update() -> bytes:
+    doc = Doc()
+    doc.get("document-store", type=XmlFragment).children.append(
+        XmlElement("paragraph", attributes={"label": "plain"})
+    )
+    return doc.get_update()
+
+
+@pytest.mark.anyio
+async def test_document_requires_mention_schema_reads_checkpoint_and_update_log():
+    await _init_db()
+    try:
+        document = await _create_document()
+        assert await document_requires_mention_schema(document.id) is False
+
+        await append_update(document.id, _plain_update())
+        assert await document_requires_mention_schema(document.id) is False
+        await create_checkpoint(document.id, force=True, reason="marker")
+        assert await document_requires_mention_schema(document.id) is False
+
+        # A mention after the checkpoint must be found in the update log.
+        await append_update(document.id, _mention_update())
+        assert await document_requires_mention_schema(document.id) is True
+
+        # A checkpoint that already contains the node must be found directly.
+        mentioned = await _create_document()
+        await append_update(mentioned.id, _mention_update())
+        await create_checkpoint(mentioned.id, force=True, reason="marker")
+        assert await document_requires_mention_schema(mentioned.id) is True
     finally:
         await Tortoise.close_connections()

@@ -386,3 +386,65 @@
   opacity: 0;
   cursor: pointer;
 }
+
+/* Document @mentions ------------------------------------------------------ */
+
+.colsland-mention {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  margin: 0 1px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--bn-colors-highlights-blue-background, #ddebf1);
+  color: var(--bn-colors-highlights-blue-text, #0b6e99);
+  font-weight: 500;
+  white-space: nowrap;
+  user-select: all;
+}
+
+.colsland-mention-label {
+  overflow: hidden;
+  max-width: 18ch;
+  text-overflow: ellipsis;
+}
+
+.colsland-mention[data-mention-state="pending"] {
+  outline: 1px dashed currentColor;
+  outline-offset: 1px;
+}
+
+.colsland-mention-status {
+  font-size: 9px;
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  opacity: 0.75;
+  text-transform: uppercase;
+}
+
+.colsland-mention-feedback {
+  margin-bottom: 8px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+
+.colsland-mention-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--bn-colors-hovered-background, var(--accent));
+  color: var(--bn-colors-menu-text, var(--foreground));
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.colsland-mention-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}

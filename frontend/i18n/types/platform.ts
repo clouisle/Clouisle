@@ -145,7 +145,6 @@ export type PlatformMessages = {
       historyUnknownAuthor: string
       historyLoading: string
       historyEmpty: string
-      historyLoadMore: string
       historyError: string
       historyRetry: string
       historyShowChanges: string
@@ -157,9 +156,11 @@ export type PlatformMessages = {
       saveConflictDescription: string
       saveConflictBy: string
       reloadLatest: string
+      collabUpgradeRequired: string
       overwrite: string
       documentUnavailable: string
       openingDocument: string
+      mentionNotFound: string
       noDocumentsTitle: string
       noDocumentsDescription: string
     }

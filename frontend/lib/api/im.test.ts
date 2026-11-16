@@ -75,4 +75,36 @@ describe('imApi', () => {
     expect(onConversationRead).toHaveBeenCalledWith({ conversation_id: 'c1', last_read_seq: 5 })
     fetchMock.mockRestore()
   })
+
+  test('reconnects after a cleanly closed event stream', async () => {
+    const originalTimeout = globalThis.setTimeout
+    const timer = spyOn(globalThis, 'setTimeout').mockImplementation(((callback: TimerHandler, delay?: number) =>
+      originalTimeout(callback, delay === 3000 ? 0 : delay)) as typeof setTimeout)
+    const encoder = new TextEncoder()
+    let calls = 0
+    const fetchMock = spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      calls += 1
+      const stream = new ReadableStream({
+        start(controller) {
+          if (calls === 1) controller.close()
+          else controller.enqueue(encoder.encode('event: new_message\ndata: {"id":"after-reconnect"}\n\n'))
+        },
+      })
+      return new Response(stream)
+    })
+    const { promise, resolve } = Promise.withResolvers<void>()
+    const onReconnect = mock(() => {})
+    const onNewMessage = mock(() => resolve())
+    const unsubscribe = imApi.subscribeEvents({ onNewMessage, onReconnect })
+    try {
+      await promise
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+      expect(onNewMessage).toHaveBeenCalledWith({ id: 'after-reconnect' })
+      expect(onReconnect).toHaveBeenCalledTimes(1)
+    } finally {
+      unsubscribe()
+      fetchMock.mockRestore()
+      timer.mockRestore()
+    }
+  })
 })

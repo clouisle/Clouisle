@@ -4,6 +4,7 @@ import * as React from 'react'
 import { useLocale, useTranslations } from 'next-intl'
 import {
   Bell,
+  FileText,
   Image as ImageIcon,
   Loader2,
   Paperclip,
@@ -125,6 +126,40 @@ function AttachmentBubble({ attachment }: { attachment: ImAttachment }) {
 }
 
 
+/** Structured target of a Colsland document mention notification. */
+export interface DocumentMentionTarget {
+  projectId: string
+  documentId: string
+  mentionId: string
+}
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+function uuidValue(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const normalized = value.trim().toLowerCase()
+  return UUID_PATTERN.test(normalized) ? normalized : null
+}
+
+/**
+ * Only structured ids from `payload.data` are trusted. `payload.link_url` is
+ * display metadata and is never used for navigation.
+ */
+function documentMentionTarget(
+  payload: Record<string, unknown> | null | undefined,
+): DocumentMentionTarget | null {
+  if (!payload || payload.type !== 'colsland.document_mention') return null
+  const data = payload.data
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null
+  const fields = data as Record<string, unknown>
+  const projectId = uuidValue(fields.project_id)
+  const documentId = uuidValue(fields.document_id)
+  const mentionId = uuidValue(fields.mention_id)
+  if (!projectId || !documentId || !mentionId) return null
+  return { projectId, documentId, mentionId }
+}
+
 interface MessageRowProps {
   message: ImMessage
   isMe: boolean
@@ -134,6 +169,7 @@ interface MessageRowProps {
   isTarget: boolean
   locale: string
   onPauseResolved: () => void
+  onOpenDocumentMention?: (target: DocumentMentionTarget) => void
 }
 
 /**
@@ -149,9 +185,14 @@ const MessageRow = React.memo(function MessageRow({
   isTarget,
   locale,
   onPauseResolved,
+  onOpenDocumentMention,
 }: MessageRowProps) {
   const t = useTranslations('notifications.im')
   const currentDate = new Date(msg.created_at)
+  const mentionTarget =
+    msg.msg_type === 'system_notice'
+      ? documentMentionTarget(msg.payload)
+      : null
   const pauseData =
     msg.payload && typeof msg.payload === 'object'
       ? (msg.payload.data as Record<string, unknown> | undefined) ||
@@ -201,7 +242,31 @@ const MessageRow = React.memo(function MessageRow({
         id={`im-msg-${msg.id}`}
         className={cn('flex flex-col', isMe ? 'items-end' : 'items-start')}
       >
-        {msg.msg_type === 'card' && pauseReqId && workflowId && runId ? (
+        {mentionTarget ? (
+          <div
+            data-testid="im-document-mention"
+            className="w-full max-w-2xl space-y-3 rounded-xl border bg-card p-4 shadow-xs"
+          >
+            <div className="flex items-center gap-2 text-xs font-semibold text-primary">
+              <FileText className="size-4" aria-hidden="true" />
+              {t('documentMentionTitle')}
+            </div>
+            <div className="prose prose-xs max-w-none text-xs dark:prose-invert [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
+              <Streamdown>{msg.content}</Streamdown>
+            </div>
+            {onOpenDocumentMention && (
+              <div className="border-t pt-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => onOpenDocumentMention(mentionTarget)}
+                >
+                  {t('openMentionedDocument')}
+                </Button>
+              </div>
+            )}
+          </div>
+        ) : msg.msg_type === 'card' && pauseReqId && workflowId && runId ? (
           <div className="w-full max-w-2xl space-y-3 rounded-xl border bg-card p-4 shadow-xs">
             <div className="flex items-center gap-2 text-xs font-semibold text-primary">
               <ShieldAlert className="size-4" />
@@ -254,18 +319,27 @@ interface ChatWindowProps {
   conversation: ImConversation | null
   currentUserId: string
   incomingMessage?: ImMessage | null
+  reconnectVersion?: number
   targetSeq?: number | null
   targetMessageId?: string | null
   onMessageSent?: () => void
+  /**
+   * Called with the validated ids of a `colsland.document_mention` system
+   * message. The owner of the dialog is responsible for navigation; the raw
+   * `link_url` is deliberately never surfaced.
+   */
+  onOpenDocumentMention?: (target: DocumentMentionTarget) => void
 }
 
 export function ChatWindow({
   conversation,
   currentUserId,
   incomingMessage,
+  reconnectVersion,
   targetSeq,
   targetMessageId,
   onMessageSent,
+  onOpenDocumentMention,
 }: ChatWindowProps) {
   const locale = useLocale()
   const t = useTranslations('notifications.im')
@@ -322,7 +396,8 @@ export function ChatWindow({
       id: string,
       seqTarget?: number | null,
       watermark?: number | null,
-      unreadCount?: number
+      unreadCount?: number,
+      markAsRead = true,
     ) => {
       const token = ++loadTokenRef.current
       const isAround = Boolean(seqTarget)
@@ -371,7 +446,7 @@ export function ChatWindow({
         // - 未读数超出本次已加载窗口时不标记，避免清掉未加载消息的未读状态
         const unreadWithinWindow =
           unreadCount === undefined || unreadCount <= resp.messages.length
-        if (!isAround && unreadWithinWindow) {
+        if (markAsRead && !isAround && unreadWithinWindow) {
           await imApi.markRead(id)
         }
       } catch (err) {
@@ -421,6 +496,12 @@ export function ChatWindow({
     loadInitialMessages(convId, null, watermark, conversation.unread_count)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [convId, targetSeq, loadInitialMessages])
+
+  React.useEffect(() => {
+    if (reconnectVersion && convId && !aroundSeqViewRef.current) {
+      void loadInitialMessages(convId, null, null, conversation?.unread_count, false)
+    }
+  }, [reconnectVersion, convId, loadInitialMessages, conversation?.unread_count])
 
   // 切换至可回复会话时自动聚焦输入框
   React.useEffect(() => {
@@ -790,6 +871,7 @@ export function ChatWindow({
                   )}
                   locale={locale}
                   onPauseResolved={handlePauseResolved}
+                  onOpenDocumentMention={onOpenDocumentMention}
                 />
               )
             })

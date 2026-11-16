@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 import { useOptionalColslandTransition } from '@/components/layout/colsland-transition'
+import { MessageCenterLauncher } from '@/components/im/message-center-launcher'
 import { PanelLeftOpen } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -93,6 +94,10 @@ export function WorkspaceFrame({ children }: { children: React.ReactNode }) {
           <div className={isFileRoute ? 'h-full min-h-0' : 'mx-auto w-full max-w-4xl px-4 py-4 sm:px-6'}>
             {children}
           </div>
+        </div>
+        {/* 独立工作区自带消息中心入口：贴右下角，避开左上侧栏开关与侧栏内容 */}
+        <div className="fixed bottom-4 right-4 z-30">
+          <MessageCenterLauncher />
         </div>
       </SidebarInset>
     </SidebarProvider>

@@ -1807,6 +1807,12 @@ msgstr "Document indexing failed"
 msgid "notify_kb_doc_indexed_content"
 msgstr "Document **{doc_name}** in knowledge base **{kb_name}** has been indexed successfully. Chunks: {chunk_count}, Tokens: {token_count}."
 
+msgid "notify_document_mention_content"
+msgstr "You were mentioned in a document.\n\nOpen the document to view the conversation."
+
+msgid "notify_document_mention_title"
+msgstr "New document mention"
+
 msgid "notify_kb_batch_indexed_content"
 msgstr "Batch documents in knowledge base **{kb_name}** have been indexed successfully, with a total of {count} document(s) processed."
 

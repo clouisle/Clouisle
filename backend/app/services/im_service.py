@@ -320,7 +320,22 @@ async def get_or_create_system_conversation(
         return conv
 
     try:
-        async with in_transaction():
+        async with in_transaction() as connection:
+            # Nullable user2 does not enforce uniqueness for system chats.
+            # Serialize creation for this recipient across database workers.
+            await User.filter(id=user_id).using_db(connection).select_for_update().get()
+            conv = (
+                await ImConversation.filter(
+                    team_id=team_id,
+                    type=ImConversationType.SYSTEM,
+                    user1_id=user_id,
+                )
+                .using_db(connection)
+                .first()
+            )
+            if conv:
+                await _ensure_participants(conv.id, [user_id], is_pinned=True)
+                return conv
             conv = await ImConversation.create(
                 team_id=team_id,
                 type=ImConversationType.SYSTEM,
@@ -377,7 +392,7 @@ async def _count_unread_messages(
 
 
 async def _rebuild_unread_cache_versioned(
-    user_id: UUID, snapshots: list[tuple[UUID, int]]
+    user_id: UUID, snapshots: list[tuple[UUID, int]], *, require_cache: bool = False
 ) -> tuple[int, dict[str, int]]:
     """按数据库快照重建缓存；版本变化（并发 increment/read）时重算重试。
 
@@ -397,10 +412,14 @@ async def _rebuild_unread_cache_versioned(
             user_id, total, conv_map, expected_version=version
         ):
             return total, conv_map
+    if require_cache:
+        raise RuntimeError("Could not rebuild unread cache")
     return total, conv_map
 
 
-async def _rebuild_unread_cache_from_db(user_id: UUID) -> dict[str, int]:
+async def _rebuild_unread_cache_from_db(
+    user_id: UUID, *, require_cache: bool = False
+) -> dict[str, int]:
     """按数据库消息全量重算并写入用户未读缓存（排除本人发送的消息）。"""
     participants = (
         await ImConversationParticipant.filter(user_id=user_id)
@@ -409,7 +428,9 @@ async def _rebuild_unread_cache_from_db(user_id: UUID) -> dict[str, int]:
     )
 
     snapshots = [(p.conversation.id, p.last_read_seq) for p in participants]
-    _total, conv_unread = await _rebuild_unread_cache_versioned(user_id, snapshots)
+    _total, conv_unread = await _rebuild_unread_cache_versioned(
+        user_id, snapshots, require_cache=require_cache
+    )
     return conv_unread
 
 
@@ -646,6 +667,178 @@ async def send_system_message(
         await im_redis.publish_im_event(recipient_user_id, "new_message", msg_dict)
 
         return msg
+
+
+async def _ensure_participants_in_transaction(
+    connection: Any,
+    conversation_id: UUID,
+    user_ids: list[UUID],
+    is_pinned: bool = False,
+) -> None:
+    """Create missing participant rows inside the caller's transaction."""
+    existing = set(
+        await ImConversationParticipant.filter(
+            conversation_id=conversation_id, user_id__in=user_ids
+        )
+        .using_db(connection)
+        .values_list("user_id", flat=True)
+    )
+    for user_id in user_ids:
+        if user_id in existing:
+            continue
+        await ImConversationParticipant(
+            conversation_id=conversation_id,
+            user_id=user_id,
+            is_pinned=is_pinned,
+        ).save(using_db=connection)
+
+
+async def create_system_message_in_transaction(
+    connection: Any,
+    conversation: ImConversation,
+    recipient_user_id: UUID,
+    *,
+    content: str,
+    client_msg_id: str,
+    msg_type: ImMessageType = ImMessageType.SYSTEM_NOTICE,
+    payload: dict | None = None,
+) -> tuple[ImMessage, bool]:
+    """Write one idempotent system message inside the caller's transaction.
+
+    The conversation row is locked and ``seq`` is allocated from database state
+    (``latest_seq`` and ``MAX(seq)``), never from the Redis counter. A retried
+    delivery therefore finds either the committed message or the next free
+    sequence, and a crash can never hand one sequence to two messages.
+    ``client_msg_id`` is the retry key; the caller's durable event lock
+    serializes concurrent attempts for the same delivery.
+
+    Returns ``(message, created)`` where ``created`` is False when the message
+    already existed and only derived state needs refreshing.
+    """
+    locked = (
+        await ImConversation.filter(id=conversation.id)
+        .using_db(connection)
+        .select_for_update()
+        .first()
+    )
+    if locked is None:
+        raise ValueError("im_conversation_missing")
+
+    existing = (
+        await ImMessage.filter(conversation_id=locked.id, client_msg_id=client_msg_id)
+        .using_db(connection)
+        .first()
+    )
+    if existing is not None:
+        return existing, False
+
+    latest = (
+        await ImMessage.filter(conversation_id=locked.id)
+        .using_db(connection)
+        .order_by("-seq")
+        .first()
+    )
+    seq = max(locked.latest_seq or 0, latest.seq if latest is not None else 0) + 1
+
+    message = ImMessage(
+        conversation_id=locked.id,
+        sender_id=None,
+        client_msg_id=client_msg_id,
+        seq=seq,
+        msg_type=msg_type,
+        content=content,
+        payload=payload,
+        status=ImMessageStatus.NORMAL,
+    )
+    await message.save(using_db=connection)
+
+    await _ensure_participants_in_transaction(
+        connection, locked.id, [recipient_user_id], is_pinned=True
+    )
+
+    locked.last_message_content = _strip_markdown_summary(content, 200)
+    locked.last_message_at = now_utc()
+    locked.latest_seq = seq
+    await locked.save(
+        using_db=connection,
+        update_fields=[
+            "last_message_content",
+            "last_message_at",
+            "latest_seq",
+            "updated_at",
+        ],
+    )
+    return message, True
+
+
+def _system_message_event(message: ImMessage) -> dict[str, Any]:
+    """Build the realtime broadcast payload for a system message."""
+    msg_type = (
+        message.msg_type.value
+        if hasattr(message.msg_type, "value")
+        else str(message.msg_type)
+    )
+    return {
+        "id": str(message.id),
+        "conversation_id": str(message.conversation_id),
+        "sender_id": None,
+        "client_msg_id": message.client_msg_id,
+        "seq": message.seq,
+        "msg_type": msg_type,
+        "content": message.content,
+        "payload": message.payload,
+        "created_at": message.created_at.isoformat(),
+    }
+
+
+async def refresh_system_message_side_effects(
+    recipient_user_id: UUID, message: ImMessage
+) -> bool:
+    """Recompute derived unread state from the database after a committed insert.
+
+    A blind increment cannot distinguish a retried delivery from a new one, so
+    the user's unread counters are rebuilt from message rows instead. Redis and
+    SSE are acceleration only: failures are reported to the caller so the
+    durable event can retry them, and never roll back database truth.
+    """
+    healthy = True
+    try:
+        # The database allocated this sequence directly; keep the Redis counter
+        # (used by the ordinary messaging path) at or above it so a later
+        # writer never reuses a committed seq.
+        from app.services.im_system_bridge import _raise_conversation_seq_counter
+
+        if not await _raise_conversation_seq_counter(
+            message.conversation_id, message.seq
+        ):
+            healthy = False
+    except Exception as exc:
+        healthy = False
+        logger.warning(
+            "Failed to raise seq counter for conversation %s: %s",
+            message.conversation_id,
+            exc,
+        )
+    try:
+        await _rebuild_unread_cache_from_db(recipient_user_id, require_cache=True)
+    except Exception as exc:
+        healthy = False
+        logger.warning(
+            "Failed to rebuild unread cache for user %s: %s", recipient_user_id, exc
+        )
+    try:
+        if not await im_redis.publish_im_event(
+            recipient_user_id, "new_message", _system_message_event(message)
+        ):
+            healthy = False
+    except Exception as exc:
+        healthy = False
+        logger.warning(
+            "Failed to publish system message for user %s: %s",
+            recipient_user_id,
+            exc,
+        )
+    return healthy
 
 
 async def list_conversations(team_id: UUID, user_id: UUID) -> list[dict[str, Any]]:

@@ -149,6 +149,8 @@ export type NotificationsMessages = {
       loadEarlierMessages: string
       noMessagesInConversation: string
       approvalCardTitle: string
+      documentMentionTitle: string
+      openMentionedDocument: string
       inputPlaceholder: string
       messagesMatched: string
       sectionConversations: string

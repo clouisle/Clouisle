@@ -410,6 +410,16 @@ REDIS_PASSWORD=secure_password_here
 
 Colsland document collaboration runs inside the API workers. Rooms are synchronized between workers through Redis, so no separate service or port is required.
 
+#### COLLAB_MENTIONS_ENABLED
+
+**Description**: Permit new document mention intents and expose the mention menu. Defaults to `false`. Deploy all API workers and schema-aware clients first; enable only after old workers have stopped. Restart all API workers consistently when changing it. In the Helm chart set `extraEnv.COLLAB_MENTIONS_ENABLED: "true"`; the value is not part of the default `config` map. During the rollout, route both ticket requests and WebSocket upgrades to upgraded instances only: a ticket issued by an old instance carries no mention capability and is rejected with HTTP `403` by an upgraded instance when the document contains mentions. Existing mentions remain readable, and already committed intents may be replayed when disabled. This setting does not make old workers safe to run against documents containing mentions; do not roll back to an incompatible editor or server without a maintenance-window migration.
+
+**Default**: `false`
+
+```bash
+COLLAB_MENTIONS_ENABLED=true
+```
+
 #### COLLAB_TICKET_TTL_SECONDS
 
 **Description**: Lifetime of a document collaboration ticket (the JWT sent as the WebSocket subprotocol)

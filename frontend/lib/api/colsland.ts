@@ -145,6 +145,18 @@ export interface ProjectDocument extends ProjectDocumentSummary {
   content_version: number
 }
 
+/** One project member who may be @mentioned in a document. */
+export interface ProjectDocumentMentionCandidate {
+  id: string
+  username: string
+  avatar_url?: string | null
+}
+
+export interface ProjectDocumentMentionCandidatePage {
+  items: ProjectDocumentMentionCandidate[]
+  next_cursor?: string | null
+}
+
 export interface ProjectCreateInput {
   team_id: string
   name: string
@@ -188,7 +200,17 @@ export interface ProjectDocumentCollabTicket {
   room: string
   can_edit: boolean
   bootstrap_required: boolean
+  mentions_enabled?: boolean
   expires_in: number
+}
+
+export interface ProjectDocumentCollabTicketInput {
+  /**
+   * The collaborative schema this client can represent. Clients that omit it
+   * are legacy and must not receive a ticket for a document that already
+   * contains inline mention nodes.
+   */
+  mention_schema?: boolean
 }
 
 export interface ProjectDocumentHistoryEntry {
@@ -459,6 +481,32 @@ export const colslandApi = {
     return api.get<ProjectDocument>(`${base}/${projectId}/documents/${documentId}`)
   },
 
+  /**
+   * Search project members eligible for an @mention in this document.
+   *
+   * The server only returns explicit project members with current read access
+   * and never exposes email; errors are surfaced inside the mention menu
+   * instead of as a global toast.
+   */
+  searchDocumentMentionCandidates(
+    projectId: string,
+    documentId: string,
+    query: string,
+    cursor?: string | null,
+  ) {
+    return api.get<ProjectDocumentMentionCandidatePage>(
+      `${base}/${projectId}/documents/${documentId}/mention-candidates`,
+      {
+        params: {
+          query,
+          limit: 20,
+          ...(cursor ? { cursor } : {}),
+        },
+        silent: true,
+      },
+    )
+  },
+
   saveDocument(projectId: string, documentId: string, input: ProjectDocumentSaveInput) {
     return api.put<ProjectDocument>(
       `${base}/${projectId}/documents/${documentId}`,
@@ -480,10 +528,14 @@ export const colslandApi = {
     )
   },
 
-  createDocumentTicket(projectId: string, documentId: string) {
+  createDocumentTicket(
+    projectId: string,
+    documentId: string,
+    input: ProjectDocumentCollabTicketInput = {},
+  ) {
     return api.post<ProjectDocumentCollabTicket>(
       `${base}/${projectId}/documents/${documentId}/collab-ticket`,
-      {},
+      input,
       { silent: true },
     )
   },

@@ -9,6 +9,19 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Colsland documents now support project-scoped inline `@mentions` with permission-filtered member search, durable notification delivery to the recipient's project-team system conversation, message-center team switching, a workspace message-center entry, and navigation to the selected mention after document sync. Clients that do not advertise inline-mention schema support are refused when the document contains mentions; legacy live sockets are closed before mention-bearing updates are applied or relayed. New mentions stay disabled until `COLLAB_MENTIONS_ENABLED` is enabled after every API worker is upgraded; the ticket response exposes this capability and committed intents are still acknowledged when disabled. Old and new API workers must not serve the same mention-bearing document, and rollback to a client that cannot read `mention` requires a maintenance-window migration.
+
+### Changed
+
+- Database schema migrations, table creation and default seeding moved out of the API lifespan into a one-shot `python main.py bootstrap-db` step (Compose service, Helm hook Job, K8s initContainer). Gunicorn workers no longer run DDL, which removes the cold-start deadlock with `-w 4`; concurrent bootstraps serialize on a PostgreSQL advisory lock. `python main.py server` runs the bootstrap before forking unless `--skip-bootstrap` is passed, and the API fails fast with an actionable error when the schema is missing.
+
+### Fixed
+
+- Reconnect the message-center event stream when the server closes it cleanly, and refresh unread counts, conversations and the current message window after reconnection. Fix TypeScript errors in the document-mention editor and locale types.
+- Resend an unacknowledged document mention while the socket stays connected, so a dropped ACK no longer leaves the mention pending forever; a late attempt can no longer overwrite a delivered or failed mention event status.
+
 ## [0.3.0] - 2026-11-01
 
 ### Fixed

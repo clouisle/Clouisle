@@ -4,16 +4,26 @@ from uuid import uuid4
 
 import jwt
 import pytest
+from pycrdt import Doc, XmlElement, XmlFragment
 from tortoise import Tortoise
 
 from app.collab import auth
 from app.core.config import settings
 from app.core.timezone import now_utc
-from app.models.colsland import Project, ProjectDocument
+from app.models.colsland import Project, ProjectDocument, ProjectDocumentYUpdate
 from app.models.user import Team, User
 
 
-def _ticket(*, user_id, project_id, document_id, edit=True, expires_in=120, doc=None):
+def _ticket(
+    *,
+    user_id,
+    project_id,
+    document_id,
+    edit=True,
+    expires_in=120,
+    doc=None,
+    mention_schema=False,
+):
     issued_at = now_utc()
     return jwt.encode(
         {
@@ -23,6 +33,7 @@ def _ticket(*, user_id, project_id, document_id, edit=True, expires_in=120, doc=
             "doc": doc or str(document_id),
             "proj": str(project_id),
             "edit": edit,
+            "mention": mention_schema,
             "iat": issued_at,
             "exp": issued_at + timedelta(seconds=expires_in),
         },
@@ -52,7 +63,12 @@ async def test_decode_ticket_returns_identity_claims():
     token = _ticket(
         user_id=user_id, project_id=project_id, document_id=document_id, edit=True
     )
-    assert auth.decode_ticket(token, document_id) == (user_id, project_id, True)
+    assert auth.decode_ticket(token, document_id) == (
+        user_id,
+        project_id,
+        True,
+        False,
+    )
 
 
 @pytest.mark.anyio
@@ -123,6 +139,48 @@ async def test_authorize_keeps_edit_for_live_editor(monkeypatch):
         token = _ticket(user_id=user.id, project_id=project.id, document_id=document.id)
         identity = await auth.authorize(token, document.id)
         assert identity.can_edit is True
+        assert identity.mention_schema is False
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_authorize_blocks_legacy_ticket_for_mention_state(monkeypatch):
+    user, project, document = await _setup()
+    try:
+        monkeypatch.setattr(auth, "check_project_access", _access("editor"))
+        state = Doc()
+        state.get("document-store", type=XmlFragment).children.append(
+            XmlElement(
+                "mention",
+                attributes={
+                    "mentionId": str(uuid4()),
+                    "userId": str(uuid4()),
+                    "label": "reader",
+                },
+            )
+        )
+        await ProjectDocumentYUpdate.create(
+            document_id=document.id, update=state.get_update()
+        )
+
+        legacy = _ticket(
+            user_id=user.id, project_id=project.id, document_id=document.id
+        )
+        with pytest.raises(auth.CollabRejected) as error:
+            await auth.authorize(legacy, document.id)
+        assert error.value.code == auth.CLOSE_FORBIDDEN
+        assert error.value.reason == "client_schema_upgrade_required"
+
+        capable = _ticket(
+            user_id=user.id,
+            project_id=project.id,
+            document_id=document.id,
+            mention_schema=True,
+        )
+        identity = await auth.authorize(capable, document.id)
+        assert identity.can_edit is True
+        assert identity.mention_schema is True
     finally:
         await Tortoise.close_connections()
 

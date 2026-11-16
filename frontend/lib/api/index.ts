@@ -352,6 +352,8 @@ export {
   type ProjectAsset,
   type ProjectDocument,
   type ProjectDocumentSummary,
+  type ProjectDocumentMentionCandidate,
+  type ProjectDocumentMentionCandidatePage,
   type TrashFolder,
   type TrashData,
   type ProjectCreateInput,

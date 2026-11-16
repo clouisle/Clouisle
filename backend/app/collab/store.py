@@ -24,23 +24,39 @@ from uuid import UUID, uuid4, uuid5
 from weakref import WeakValueDictionary
 
 from anyio import Lock, Semaphore
-from pycrdt import Doc
+from pycrdt import Doc, XmlElement, XmlFragment, XmlText
 from tortoise import Tortoise
 from tortoise.exceptions import IntegrityError
 from tortoise.expressions import Q
 from tortoise.transactions import in_transaction
 
 from app.collab.attribution import observe_client_ids
-from app.collab.protocol import YUpdateSource, update_client_ids
+from app.collab.protocol import (
+    MentionIntent,
+    MentionOperationConflict,
+    YUpdateSource,
+    update_client_ids,
+)
 from app.core.config import settings
 from app.core.timezone import now_utc
 from app.models.colsland import (
+    ProjectDocument,
     ProjectDocumentCheckpoint,
+    ProjectDocumentClient,
     ProjectDocumentCollab,
+    ProjectDocumentMentionEvent,
     ProjectDocumentOperationGroup,
     ProjectDocumentUpdateArchive,
     ProjectDocumentUpdateActor,
     ProjectDocumentYUpdate,
+)
+
+from app.collab.mentions import (
+    DOCUMENT_FRAGMENT,
+    MENTION_TAG,
+    MentionContext,
+    MentionRejected,
+    validate_mention_update_for_context,
 )
 
 logger = getLogger(__name__)
@@ -399,6 +415,52 @@ async def load_state(document_id: UUID) -> tuple[bytes | None, list[bytes]]:
     return (bytes(checkpoint.state) if checkpoint else None), updates
 
 
+def doc_contains_mention(doc: Doc) -> bool:
+    """Walk the document fragment for inline ``mention`` elements."""
+    root = doc.get(DOCUMENT_FRAGMENT, type=XmlFragment)
+    stack: list[XmlFragment | XmlElement | XmlText] = [root]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, XmlText):
+            continue
+        if isinstance(node, XmlElement) and node.tag == MENTION_TAG:
+            return True
+        stack.extend(node.children)
+    return False
+
+
+def state_contains_mention(checkpoint: bytes | None, updates: list[bytes]) -> bool:
+    """Whether a checkpoint plus its following updates contain a mention node.
+
+    A state that cannot be decoded is treated as mention-bearing (fail closed)
+    so callers never release collaborators into content they cannot inspect.
+    """
+    if checkpoint is None and not updates:
+        return False
+
+    doc = Doc()
+    try:
+        if checkpoint is not None:
+            doc.apply_update(checkpoint)
+        for update in updates:
+            doc.apply_update(update)
+        return doc_contains_mention(doc)
+    except Exception:
+        logger.warning("Unable to inspect Yjs state for inline mentions", exc_info=True)
+        return True
+
+
+async def document_requires_mention_schema(document_id: UUID) -> bool:
+    """Whether the authoritative Yjs state contains an inline mention node.
+
+    Reads the checkpoint plus the update log after it, never the derived JSON
+    snapshot, so a stale snapshot cannot let a legacy client read a document
+    whose collaborative body already contains a node it cannot represent.
+    """
+    checkpoint, updates = await load_state(document_id)
+    return state_contains_mention(checkpoint, updates)
+
+
 async def build_state(
     document_id: UUID, *, through_id: int | None = None
 ) -> tuple[bytes, int | None]:
@@ -622,6 +684,185 @@ async def _append_attributed_once(
             operation_conflict=operation_conflict,
             operation_group_id=operation_group_id,
         )
+
+
+@dataclass(frozen=True, slots=True)
+class MentionAppendResult:
+    inserted: bool
+    update_id: int
+
+
+async def get_mention_replay(
+    document_id: UUID, intent: MentionIntent, actor_id: UUID
+) -> MentionAppendResult | None:
+    """Return the committed result for an identical retry, without rechecking ACLs."""
+    event = await ProjectDocumentMentionEvent.filter(
+        document_id=document_id, operation_id=intent.operation_id
+    ).first()
+    if event is None:
+        return None
+
+    update_hash = hashlib.sha256(intent.update).hexdigest()
+    if (
+        event.mention_id != intent.mention_id
+        or event.recipient_id != intent.recipient_id
+        or event.actor_id != actor_id
+        or event.operation_group_id != intent.operation_group_id
+        or event.update_hash != update_hash
+    ):
+        raise MentionOperationConflict("operation_id_reused")
+    return MentionAppendResult(inserted=False, update_id=event.through_update_id)
+
+
+async def append_mention_update(
+    document_id: UUID,
+    intent: MentionIntent,
+    context: MentionContext,
+    current_state: bytes,
+) -> MentionAppendResult:
+    """Commit the mention update, client binding and durable event atomically."""
+    started = time.perf_counter()
+    update_hash = hashlib.sha256(intent.update).hexdigest()
+    try:
+        async with db_slot(), in_transaction() as connection:
+            dialect = Tortoise.get_connection("default").capabilities.dialect
+            if dialect == "postgres":
+                await connection.execute_query_dict(
+                    "SELECT pg_advisory_xact_lock(hashtext($1))",
+                    [f"{document_id}:mention-intents"],
+                )
+
+            existing = (
+                await ProjectDocumentMentionEvent.filter(
+                    document_id=document_id, operation_id=intent.operation_id
+                )
+                .using_db(connection)
+                .first()
+            )
+            if existing is not None:
+                if (
+                    existing.mention_id != intent.mention_id
+                    or existing.recipient_id != context.recipient_id
+                    or existing.actor_id != context.actor_id
+                    or existing.operation_group_id != intent.operation_group_id
+                    or existing.update_hash != update_hash
+                ):
+                    raise MentionOperationConflict("operation_id_reused")
+                return MentionAppendResult(
+                    inserted=False, update_id=existing.through_update_id
+                )
+
+            if (
+                await ProjectDocumentMentionEvent.filter(
+                    document_id=document_id, mention_id=intent.mention_id
+                )
+                .using_db(connection)
+                .exists()
+            ):
+                raise MentionOperationConflict("mention_id_reused")
+
+            document = (
+                await ProjectDocument.filter(
+                    id=document_id,
+                    project_id=context.project_id,
+                    deleted_at__isnull=True,
+                    folder__deleted_at__isnull=True,
+                    project__deleted_at__isnull=True,
+                )
+                .using_db(connection)
+                .first()
+            )
+            if document is None:
+                raise MentionRejected("unavailable")
+
+            context = validate_mention_update_for_context(
+                current_state, intent, context
+            )
+
+            binding = (
+                await ProjectDocumentClient.filter(
+                    document_id=document_id, client_id=context.client_id
+                )
+                .using_db(connection)
+                .first()
+            )
+            if binding is not None and binding.user_id != context.actor_id:
+                raise MentionRejected("client_id_unavailable")
+            if binding is None:
+                await ProjectDocumentClient(
+                    document_id=document_id,
+                    client_id=context.client_id,
+                    user_id=context.actor_id,
+                ).save(using_db=connection)
+
+            group = (
+                await ProjectDocumentOperationGroup.filter(
+                    document_id=document_id, group_id=intent.operation_group_id
+                )
+                .using_db(connection)
+                .first()
+            )
+            if group is not None and group.user_id != context.actor_id:
+                raise MentionRejected("operation_group_unavailable")
+            if group is None:
+                await ProjectDocumentOperationGroup(
+                    document_id=document_id,
+                    group_id=intent.operation_group_id,
+                    user_id=context.actor_id,
+                ).save(using_db=connection)
+
+            await ProjectDocumentUpdateActor(
+                document_id=document_id,
+                update_hash=update_hash,
+                author_id=context.actor_id,
+            ).save(using_db=connection)
+            row = ProjectDocumentYUpdate(
+                document_id=document_id,
+                update=intent.update,
+                author_id=context.actor_id,
+                client_id=context.client_id,
+                client_ids=[context.client_id],
+                source=YUpdateSource.LOCAL_TRANSACTION.value,
+                update_hash=update_hash,
+                operation_id=intent.operation_id,
+                operation_conflict=False,
+                operation_group_id=intent.operation_group_id,
+                byte_size=len(intent.update),
+            )
+            await row.save(using_db=connection)
+            event = ProjectDocumentMentionEvent(
+                document_id=document_id,
+                project_id=context.project_id,
+                team_id=context.team_id,
+                mention_id=intent.mention_id,
+                operation_id=intent.operation_id,
+                operation_group_id=intent.operation_group_id,
+                update_hash=update_hash,
+                through_update_id=row.id,
+                actor_id=context.actor_id,
+                recipient_id=context.recipient_id,
+                status="pending",
+                attempts=0,
+                next_attempt_at=now_utc(),
+            )
+            await event.save(using_db=connection)
+    except MentionRejected:
+        raise
+
+    _append_counts[document_id] = _append_counts.get(document_id, 0) + 1
+    if (
+        _append_counts[document_id] % max(1, settings.COLLAB_CHECKPOINT_EVERY_UPDATES)
+        == 0
+    ):
+        await create_checkpoint(document_id)
+    elapsed = time.perf_counter() - started
+    if elapsed > SLOW_DB_LOG_SECONDS:
+        logger.warning(
+            "Slow collaboration mention append for %s: %.0f ms",
+            document_id,
+            elapsed * 1000,
+        )
+    return MentionAppendResult(inserted=True, update_id=row.id)
 
 
 async def append_update(

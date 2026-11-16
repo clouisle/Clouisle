@@ -9,6 +9,7 @@ import {
   documentSchema,
   unsupportedBlockTypes,
 } from './document-schema'
+import { mentionInlineSpec } from './mention'
 
 beforeAll(() => {
   if (!GlobalRegistrator.isRegistered) {
@@ -131,5 +132,65 @@ describe('unsupported block detection', () => {
         { type: 'paragraph', content: 'Body' },
       ]),
     ).toEqual([])
+  })
+})
+
+describe('mention inline content', () => {
+  const mention = {
+    mentionId: '33333333-3333-4333-8333-333333333333',
+    userId: '44444444-4444-4444-8444-444444444444',
+    label: 'Ada',
+  }
+
+  test('round-trips mention identity and label through Yjs', () => {
+    const editor = BlockNoteEditor.create({ schema: documentSchema })
+    const seed = blocksToYDoc(
+      editor,
+      [
+        {
+          type: 'paragraph',
+          content: [{ type: 'mention', props: mention }],
+        },
+      ] as never,
+      DOCUMENT_FRAGMENT,
+    )
+    const ydoc = new Y.Doc()
+    Y.applyUpdate(ydoc, Y.encodeStateAsUpdate(seed))
+
+    const blocks = yDocToBlocks(editor, ydoc, DOCUMENT_FRAGMENT)
+    const serialized = JSON.stringify(blocks)
+    expect(serialized).toContain('"type":"mention"')
+    expect(serialized).toContain(mention.mentionId)
+    expect(serialized).toContain(mention.userId)
+    expect(serialized).toContain(mention.label)
+  })
+
+  test('exports mentions as plain @name text', () => {
+    const implementation = mentionInlineSpec.implementation
+    const toExternalHTML = implementation.toExternalHTML as unknown as (
+      inlineContent: { type: string; props: Record<string, string> },
+      editor: unknown,
+    ) => { dom: HTMLElement | DocumentFragment } | undefined
+    const output = toExternalHTML({ type: 'mention', props: mention }, null)
+    expect(output?.dom.textContent).toBe('@Ada')
+  })
+
+  test('plain @text and pasted HTML never become a mention node', () => {
+    const editor = BlockNoteEditor.create({ schema: documentSchema })
+    const seed = blocksToYDoc(
+      editor,
+      [{ type: 'paragraph', content: '@Ada hello' }],
+      DOCUMENT_FRAGMENT,
+    )
+    const ydoc = new Y.Doc()
+    Y.applyUpdate(ydoc, Y.encodeStateAsUpdate(seed))
+    const blocks = yDocToBlocks(editor, ydoc, DOCUMENT_FRAGMENT)
+    expect(JSON.stringify(blocks)).not.toContain('"type":"mention"')
+
+    const implementation = mentionInlineSpec.implementation
+    const parse = implementation.parse as unknown as (
+      el: HTMLElement,
+    ) => unknown
+    expect(parse(document.createElement('span'))).toBeUndefined()
   })
 })

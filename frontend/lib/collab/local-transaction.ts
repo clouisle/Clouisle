@@ -61,7 +61,8 @@ interface PendingFrame {
   group: Uint8Array
 }
 
-function uuidToBytes(id: string): Uint8Array {
+/** Canonical UUID string → the network-order bytes used by application frames. */
+export function uuidToBytes(id: string): Uint8Array {
   const hex = id.replace(/-/g, '')
   const bytes = new Uint8Array(16)
   for (let index = 0; index < 16; index += 1) {
@@ -87,9 +88,14 @@ function randomUuidFallback(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
 }
 
+/** Generate one canonical UUID (v4 fallback when `crypto.randomUUID` is absent). */
+export function randomUuid(): string {
+  return globalThis.crypto?.randomUUID?.() ?? randomUuidFallback()
+}
+
 /** Create one edit-session id. A new page load always starts a fresh session. */
 export function createOperationGroup(): OperationGroup {
-  const id = globalThis.crypto?.randomUUID?.() ?? randomUuidFallback()
+  const id = randomUuid()
   return { id, bytes: uuidToBytes(id) }
 }
 

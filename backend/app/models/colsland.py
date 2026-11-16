@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from enum import Enum
 from typing import TYPE_CHECKING
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from tortoise import fields, models
 
@@ -359,6 +359,63 @@ class ProjectDocumentYUpdate(models.Model):
     class Meta:
         table = "project_document_y_updates"
         indexes = (("document", "id"),)
+
+
+class ProjectDocumentMentionEvent(models.Model):
+    """Durable, idempotent delivery intent for one document mention."""
+
+    id = fields.UUIDField(primary_key=True, default=uuid4)
+
+    document: fields.ForeignKeyRelation[ProjectDocument] = fields.ForeignKeyField(
+        "models.ProjectDocument",
+        related_name="mention_events",
+        on_delete=fields.CASCADE,
+    )
+    document_id: UUID  # type: ignore[assignment]
+    project: fields.ForeignKeyRelation[Project] = fields.ForeignKeyField(
+        "models.Project",
+        related_name="document_mention_events",
+        on_delete=fields.CASCADE,
+    )
+    project_id: UUID  # type: ignore[assignment]
+    team_id = fields.UUIDField()
+
+    mention_id = fields.UUIDField()
+    operation_id = fields.UUIDField()
+    operation_group_id = fields.UUIDField(null=True)
+    update_hash = fields.CharField(max_length=64)
+
+    actor: fields.ForeignKeyRelation["User"] | None = fields.ForeignKeyField(
+        "models.User",
+        related_name="authored_project_document_mentions",
+        on_delete=fields.SET_NULL,
+        null=True,
+    )
+    actor_id: UUID | None  # type: ignore[assignment]
+    recipient: fields.ForeignKeyRelation["User"] = fields.ForeignKeyField(
+        "models.User",
+        related_name="received_project_document_mentions",
+        on_delete=fields.CASCADE,
+    )
+    recipient_id: UUID  # type: ignore[assignment]
+
+    through_update_id = fields.BigIntField()
+    status = fields.CharField(max_length=16, default="pending")
+    attempts = fields.IntField(default=0)
+    next_attempt_at = fields.DatetimeField(auto_now_add=True)
+    lease_expires_at = fields.DatetimeField(null=True)
+    notification_id = fields.UUIDField(null=True)
+    delivered_at = fields.DatetimeField(null=True)
+    created_at = fields.DatetimeField(auto_now_add=True)
+    updated_at = fields.DatetimeField(auto_now=True)
+
+    class Meta:
+        table = "project_document_mention_events"
+        unique_together = (
+            ("document", "mention_id"),
+            ("document", "operation_id"),
+        )
+        indexes = (("status", "next_attempt_at"), ("status", "lease_expires_at"))
 
 
 class ProjectDocumentClient(models.Model):

@@ -21,6 +21,10 @@ logger = logging.getLogger(__name__)
 CHANNEL_PREFIX = "colsland:collab:"
 ORIGIN_LENGTH = 16
 UPDATE_PREFIX = b"U"
+# A committed inline-mention delta. Receivers must close legacy-schema clients
+# before applying it so they never relay an unknown node; the distinct prefix
+# couples the close to the update atomically (a lost message applies neither).
+MENTION_UPDATE_PREFIX = b"M"
 AWARENESS_PREFIX = b"A"
 
 Receiver = Callable[[UUID, bytes], Awaitable[None]]

@@ -7,20 +7,28 @@ from functools import partial
 from logging import Logger, getLogger
 from uuid import UUID
 
-from anyio import Lock, sleep
+from anyio import Lock, create_task_group, sleep
 from pycrdt import Doc, Map, YMessageType, YSyncMessageType, read_message
 from pycrdt.websocket.yroom import YRoom
 from pycrdt.websocket.websocket_server import WebsocketServer
 from tortoise.expressions import F, Q, Subquery
-
 from app.collab.attribution import (
     claim_operation_group,
     classify_local_transaction,
     observe_client_ids,
     structs_owned_by,
 )
-from app.collab.bus import AWARENESS_PREFIX, UPDATE_PREFIX, CollabBus
-from app.collab.channel import WRITE_SUBTYPES, AuthorizedChannel
+from app.collab.bus import (
+    AWARENESS_PREFIX,
+    MENTION_UPDATE_PREFIX,
+    UPDATE_PREFIX,
+    CollabBus,
+)
+from app.collab.channel import (
+    CLOSE_SCHEMA_UPGRADE_REQUIRED,
+    AuthorizedChannel,
+    WRITE_SUBTYPES,
+)
 from app.collab.context import (
     current_channel,
     current_connection_id,
@@ -28,21 +36,30 @@ from app.collab.context import (
 )
 from app.collab.protocol import (
     LOCAL_TRANSACTION_SUBTYPE,
+    MENTION_INTENT_SUBTYPE,
     OPERATION_GROUP_SUBTYPE,
+    MentionOperationConflict,
     YUpdateSource,
+    create_mention_ack_message,
     introduces_new_structs,
+    split_mention_intent_payload,
     split_operation_group_payload,
     state_vector_client_ids,
     update_client_ids,
 )
 from app.collab.store import (
+    append_mention_update,
     append_update,
     create_checkpoint,
     db_slot,
+    doc_contains_mention,
+    document_requires_mention_schema,
     first_update_id,
     forget_document,
+    get_mention_replay,
     load_state,
     start_checkpoint_clock,
+    state_contains_mention,
 )
 from app.core.config import settings
 from app.core.timezone import now_utc
@@ -51,6 +68,8 @@ from app.models.colsland import (
     ProjectDocument,
     ProjectDocumentCollab,
 )
+
+from app.collab.mentions import MentionRejected, validate_mention_permissions
 
 TITLE_MAX_LENGTH = 255
 # Standard "internal error" close: the client's edit was not persisted, so it
@@ -125,6 +144,40 @@ class CollabWebsocketServer(WebsocketServer):
             await self._bus.unsubscribe(document_id)
             forget_document(document_id)
         await super().delete_room(name=name)
+
+    async def serve(self, channel: AuthorizedChannel) -> None:
+        """Admit an authenticated channel, then serve it in its document room.
+
+        Admission shares the per-document lock with mention application, so a
+        legacy socket can never slip between "the room state has no mention"
+        and the first mention-bearing update.
+        """
+        if self._task_group is None:
+            raise RuntimeError(
+                "The WebsocketServer is not running: use `async with websocket_server:` or "
+                "`await websocket_server.start()`"
+            )
+
+        try:
+            async with create_task_group():
+                room = await self.get_room(channel.path)
+                await self.start_room(room)
+                if not await self._admit(channel, room):
+                    return
+                await room.serve(channel)
+                if self.auto_clean_rooms and not room.clients:
+                    await self.delete_room(room=room)
+        except Exception as exception:
+            self._handle_exception(exception)
+
+    async def _admit(self, channel: AuthorizedChannel, room: YRoom) -> bool:
+        """Register a channel only if it can safely receive the current state."""
+        async with self._lock_for(channel.path):
+            if not channel.mention_schema and doc_contains_mention(room.ydoc):
+                await channel.close(CLOSE_SCHEMA_UPGRADE_REQUIRED)
+                return False
+            room.clients.add(channel)
+            return True
 
     async def get_room(self, name: str) -> YRoom:
         room = self.rooms.get(name)
@@ -314,8 +367,11 @@ class CollabWebsocketServer(WebsocketServer):
         return group_id
 
     async def _handle_client_message(self, name: str, message: bytes) -> bool:
-        """Persist content updates, publish them to peers, and relay presence."""
+        """Persist content updates before fan-out and handle mention intents."""
         if len(message) > 2 and message[0] == YMessageType.SYNC:
+            if message[1] == MENTION_INTENT_SUBTYPE:
+                await self._handle_mention_intent(name, message[2:])
+                return True
             if message[1] in WRITE_SUBTYPES:
                 body = message[2:]
                 group_id: UUID | None = None
@@ -323,8 +379,6 @@ class CollabWebsocketServer(WebsocketServer):
                 if message[1] == OPERATION_GROUP_SUBTYPE:
                     parsed = split_operation_group_payload(body)
                     if parsed is None:
-                        # Fail closed: the client declared a group but did not
-                        # frame one, so nothing was persisted.
                         self.log.info("Malformed operation group frame for %s", name)
                         await self._close_failed_sender(CLOSE_INVALID_FRAME)
                         return True
@@ -342,7 +396,6 @@ class CollabWebsocketServer(WebsocketServer):
                             sender_id,
                             self.rooms.get(name),
                         )
-                        operation_group_id: UUID | None
                         try:
                             operation_group_id = await self._resolve_operation_group(
                                 name,
@@ -352,18 +405,10 @@ class CollabWebsocketServer(WebsocketServer):
                                 current_connection_id.get(),
                             )
                         except Exception:
-                            # The session label is optional metadata. Never drop
-                            # a real edit (fail-closed) because the group
-                            # registry could not be read or written; persist it
-                            # ungrouped instead.
                             self.log.exception(
                                 "Could not resolve operation group for %s", name
                             )
                             operation_group_id = None
-                        # Persist (and therefore observe unowned client ids)
-                        # before fan-out. If this fails, nothing may be
-                        # published or applied: close the sender so it can
-                        # retry instead of silently losing the edit.
                         await self._persist_update(
                             document_id,
                             update,
@@ -372,10 +417,9 @@ class CollabWebsocketServer(WebsocketServer):
                             client_ids=client_ids,
                             operation_group_id=operation_group_id,
                         )
-                    except Exception:  # pragma: no cover - database outage path
+                    except Exception:
                         self.log.exception(
-                            "Refusing unpersisted collaboration update for %s",
-                            name,
+                            "Refusing unpersisted collaboration update for %s", name
                         )
                         await self._close_failed_sender()
                         return True
@@ -383,26 +427,98 @@ class CollabWebsocketServer(WebsocketServer):
                         self.note_author(name, author_id)
                     await self._bus.publish(document_id, UPDATE_PREFIX + update)
                     self._dirty.add(name)
-                if message[1] in (
-                    LOCAL_TRANSACTION_SUBTYPE,
-                    OPERATION_GROUP_SUBTYPE,
-                ):
-                    # pycrdt's sync handler only knows subtypes 0-2 and would
-                    # raise while logging a local transaction. Apply it
-                    # ourselves (which broadcasts it to local clients) and
-                    # tell the room the message was handled.
-                    room = self.rooms.get(name)
-                    if room is not None and update:
-                        try:
-                            room.ydoc.apply_update(update)
-                        except Exception:  # pragma: no cover - malformed frame
-                            self.log.exception(
-                                "Failed to apply local transaction for %s", name
-                            )
-                    return True
+                room = self.rooms.get(name)
+                if room is not None and update:
+                    async with self._lock_for(name):
+                        if any(
+                            isinstance(client, AuthorizedChannel)
+                            and not client.mention_schema
+                            for client in getattr(room, "clients", ())
+                        ) and state_contains_mention(room.ydoc.get_update(), [update]):
+                            await self._close_legacy_clients(name, room)
+                        room.ydoc.apply_update(update)
+                # Apply all write subtypes here, under the admission lock;
+                # YRoom must not apply the same sync frame after the lock exits.
+                return True
         elif message[0] == YMessageType.AWARENESS:
             await self._bus.publish(UUID(name), AWARENESS_PREFIX + message)
         return False
+
+    async def _close_legacy_clients(self, name: str, room: YRoom) -> None:
+        """Close collaborators whose editor cannot represent inline mentions.
+
+        Called before a mention-bearing update is applied to the room, on both
+        the writer's worker and workers receiving it from the bus. The channel
+        is marked closed synchronously, so a broadcast that still iterates the
+        room's client set cannot deliver that update to it.
+        """
+        for client in list(getattr(room, "clients", ())):
+            if not isinstance(client, AuthorizedChannel) or client.mention_schema:
+                continue
+            try:
+                await client.close(CLOSE_SCHEMA_UPGRADE_REQUIRED)
+            except Exception:  # pragma: no cover - socket already gone
+                self.log.exception(
+                    "Failed to close legacy-schema collaborator for %s", name
+                )
+
+    async def _handle_mention_intent(self, name: str, payload: bytes) -> None:
+        intent = split_mention_intent_payload(payload)
+        channel = current_channel.get()
+        sender_id = current_connection_user_id.get()
+        if intent is None or channel is None or sender_id is None:
+            await self._close_failed_sender(CLOSE_INVALID_FRAME)
+            return
+
+        document_id = UUID(name)
+        room = self.rooms.get(name)
+        if room is None:
+            await self._close_failed_sender(CLOSE_INVALID_FRAME)
+            return
+
+        try:
+            result = await get_mention_replay(document_id, intent, sender_id)
+            if result is None:
+                if not settings.COLLAB_MENTIONS_ENABLED:
+                    raise MentionRejected("mentions_disabled")
+                context = await validate_mention_permissions(
+                    document_id, sender_id, intent.recipient_id
+                )
+                result = await append_mention_update(
+                    document_id, intent, context, room.ydoc.get_update()
+                )
+        except MentionOperationConflict:
+            await channel.send(
+                create_mention_ack_message(intent.operation_id, error_code=2)
+            )
+            return
+        except MentionRejected:
+            await channel.send(
+                create_mention_ack_message(intent.operation_id, error_code=1)
+            )
+            return
+        except Exception:
+            self.log.exception("Refusing unpersisted document mention for %s", name)
+            await self._close_failed_sender()
+            return
+        try:
+            # Re-applying a committed Yjs delta is idempotent. Retries therefore
+            # repair both a missed ACK and a partial cross-worker fan-out.
+            async with self._lock_for(name):
+                await self._close_legacy_clients(name, room)
+                room.ydoc.apply_update(intent.update)
+            await self._bus.publish(document_id, MENTION_UPDATE_PREFIX + intent.update)
+            await channel.send(
+                create_mention_ack_message(intent.operation_id, update=intent.update)
+            )
+            self._dirty.add(name)
+            self.note_author(name, sender_id)
+        except Exception:
+            self.log.exception(
+                "Mention persisted but WebSocket acknowledgement/fan-out failed for %s",
+                name,
+            )
+            await self._close_failed_sender()
 
     async def handle_bus_message(self, document_id: UUID, payload: bytes) -> None:
         """Apply an update published by another worker to the local room."""
@@ -413,10 +529,18 @@ class CollabWebsocketServer(WebsocketServer):
         if room is None:
             return
         kind, body = payload[:1], payload[1:]
-        if kind == UPDATE_PREFIX:
-            room.ydoc.apply_update(body)
-            # Persistence and the derived title/revision flush belong to the
-            # worker that received the update; other workers only relay it.
+        if kind in (UPDATE_PREFIX, MENTION_UPDATE_PREFIX):
+            async with self._lock_for(name):
+                if kind == MENTION_UPDATE_PREFIX or (
+                    any(
+                        isinstance(client, AuthorizedChannel)
+                        and not client.mention_schema
+                        for client in getattr(room, "clients", ())
+                    )
+                    and state_contains_mention(room.ydoc.get_update(), [body])
+                ):
+                    await self._close_legacy_clients(name, room)
+                room.ydoc.apply_update(body)
         elif kind == AWARENESS_PREFIX:
             await self._relay_awareness(room, body)
 
@@ -445,10 +569,15 @@ class CollabWebsocketServer(WebsocketServer):
         for name, room in list(self.rooms.items()):
             try:
                 checkpoint_state, updates = await load_state(UUID(name))
-                if checkpoint_state is not None:
-                    room.ydoc.apply_update(checkpoint_state)
-                for update in updates:
-                    room.ydoc.apply_update(update)
+                async with self._lock_for(name):
+                    if state_contains_mention(checkpoint_state, updates):
+                        # A missed bus mention must not be replayed into a room
+                        # that still holds legacy-schema sockets.
+                        await self._close_legacy_clients(name, room)
+                    if checkpoint_state is not None:
+                        room.ydoc.apply_update(checkpoint_state)
+                    for update in updates:
+                        room.ydoc.apply_update(update)
             except Exception:  # pragma: no cover - database outage path
                 self.log.exception("Failed to resync collaboration room %s", name)
 
@@ -460,6 +589,25 @@ class CollabWebsocketServer(WebsocketServer):
             project_id = self._projects.get(name)
             if project_id is None or not room.clients:
                 continue
+            legacy = [
+                client
+                for client in list(room.clients)
+                if isinstance(client, AuthorizedChannel) and not client.mention_schema
+            ]
+            if legacy:
+                # Safety net for a mention the bus did not deliver: once the
+                # authoritative state proves the schema mismatch, no legacy
+                # socket may stay attached even if it is idle.
+                try:
+                    requires_mention_schema = await document_requires_mention_schema(
+                        UUID(name)
+                    )
+                except Exception:  # pragma: no cover - database outage path
+                    self.log.exception("Could not verify mention schema for %s", name)
+                else:
+                    if requires_mention_schema:
+                        for client in legacy:
+                            await client.close(CLOSE_SCHEMA_UPGRADE_REQUIRED)
             for client in list(room.clients):
                 if not isinstance(client, AuthorizedChannel):
                     continue

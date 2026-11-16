@@ -15,9 +15,16 @@ local transactions of one uninterrupted editing session share a group id, so
 history can fold a burst of keystrokes into one logical operation. The group
 id never grants attribution: it is only persisted for an update whose client
 ids were already verified.
+
+An application-level mention-intent subtype carries one user-selected mention
+and its isolated update. The server writes that update and a durable delivery
+event together before acknowledging it or broadcasting the update. Ordinary
+sync frames never carry mention intent.
 """
 
 from __future__ import annotations
+
+from dataclasses import dataclass
 
 from enum import Enum
 from uuid import UUID
@@ -49,6 +56,83 @@ LOCAL_TRANSACTION_SUBTYPE = 3
 # session it belongs to. The payload is ``16 raw UUID bytes + Yjs update``.
 OPERATION_GROUP_SUBTYPE = 4
 OPERATION_GROUP_ID_LENGTH = 16
+
+MENTION_INTENT_SUBTYPE = 5
+MENTION_ACK_SUBTYPE = 6
+MENTION_INTENT_FIXED_LENGTH = 64
+
+
+@dataclass(frozen=True, slots=True)
+class MentionIntent:
+    operation_id: UUID
+    operation_group_id: UUID
+    mention_id: UUID
+    recipient_id: UUID
+    update: bytes
+
+
+class MentionOperationConflict(ValueError):
+    """An operation or mention id was replayed with different contents."""
+
+
+def create_mention_intent_message(
+    *,
+    operation_id: UUID,
+    operation_group_id: UUID,
+    mention_id: UUID,
+    recipient_id: UUID,
+    update: bytes,
+) -> bytes:
+    """Frame one isolated mention update with stable retry identifiers."""
+    return (
+        bytes([YMessageType.SYNC, MENTION_INTENT_SUBTYPE])
+        + operation_id.bytes
+        + operation_group_id.bytes
+        + mention_id.bytes
+        + recipient_id.bytes
+        + write_message(update)
+    )
+
+
+def split_mention_intent_payload(payload: bytes) -> MentionIntent | None:
+    """Decode a fixed identity header and exactly one length-prefixed update."""
+    if len(payload) <= MENTION_INTENT_FIXED_LENGTH:
+        return None
+    try:
+        length, position = _read_var_uint(payload, MENTION_INTENT_FIXED_LENGTH)
+        end = position + length
+        if end != len(payload):
+            return None
+        return MentionIntent(
+            operation_id=UUID(bytes=payload[:16]),
+            operation_group_id=UUID(bytes=payload[16:32]),
+            mention_id=UUID(bytes=payload[32:48]),
+            recipient_id=UUID(bytes=payload[48:64]),
+            update=bytes(payload[position:end]),
+        )
+    except (IndexError, ValueError):
+        return None
+
+
+def create_mention_ack_message(
+    operation_id: UUID, *, update: bytes | None = None, error_code: int = 0
+) -> bytes:
+    """Frame a durable acceptance with its update, or a permanent rejection."""
+    if update is not None:
+        return (
+            bytes([YMessageType.SYNC, MENTION_ACK_SUBTYPE])
+            + operation_id.bytes
+            + b"\x01"
+            + write_message(update)
+        )
+    if not 0 < error_code < 256:
+        raise ValueError("mention ACK error code must fit one byte")
+    return (
+        bytes([YMessageType.SYNC, MENTION_ACK_SUBTYPE])
+        + operation_id.bytes
+        + b"\x00"
+        + bytes([error_code])
+    )
 
 
 def create_local_transaction_message(update: bytes) -> bytes:

@@ -17,6 +17,11 @@ import {
 } from './document-schema'
 import { resolveCollabUrl } from './collab-url'
 import { installLocalTransactionAttribution, type LocalTransactionAttribution } from './local-transaction'
+import {
+  installMentionDelivery,
+  type DeliverMention,
+  type MentionDelivery,
+} from './mention'
 import { colorForUser, usersFromAwareness, type CollabUser } from './presence'
 
 const NOT_READY_CODE = 6716
@@ -24,7 +29,7 @@ const RETRY_INITIAL_MS = 500
 const RETRY_MAX_MS = 5000
 
 export type CollabConnectionStatus = 'connecting' | 'connected' | 'disconnected'
-export type CollabError = 'unavailable' | 'failed' | 'unsupported' | null
+export type CollabError = 'unavailable' | 'failed' | 'unsupported' | 'upgrade-required' | null
 
 export interface CollaborativeDocumentState {
   ydoc: Y.Doc | null
@@ -32,6 +37,7 @@ export interface CollaborativeDocumentState {
   status: CollabConnectionStatus
   synced: boolean
   canEdit: boolean
+  mentionsEnabled: boolean
   users: CollabUser[]
   title: string
   error: CollabError
@@ -51,6 +57,7 @@ const INITIAL_STATE: CollaborativeDocumentState = {
   status: 'connecting',
   synced: false,
   canEdit: false,
+  mentionsEnabled: false,
   users: [],
   title: '',
   error: null,
@@ -102,7 +109,9 @@ async function requestTicket(
   for (;;) {
     if (signal.aborted) throw abortError()
     try {
-      return await colslandApi.createDocumentTicket(projectId, documentId)
+      return await colslandApi.createDocumentTicket(projectId, documentId, {
+        mention_schema: true,
+      })
     } catch (error) {
       if (error instanceof ApiError && error.code === NOT_READY_CODE) {
         const retryAfter = (error.data as { retry_after_ms?: number } | null)
@@ -129,11 +138,18 @@ export function useCollaborativeDocument({
   setTitle: (value: string) => void
   /** End the current edit session, e.g. right before naming or restoring a version. */
   endLocalTransactionGroup: () => void
+  /**
+   * Deliver one user-selected mention through the isolated mention-intent
+   * frame. Resolves only on a durable server ACK, never on a reconnect or an
+   * ordinary Yjs sync step.
+   */
+  deliverMention: DeliverMention
 } {
   const [state, setState] =
     React.useState<CollaborativeDocumentState>(INITIAL_STATE)
   const ydocRef = React.useRef<Y.Doc | null>(null)
   const localTransactionsRef = React.useRef<LocalTransactionAttribution | null>(null)
+  const mentionDeliveryRef = React.useRef<MentionDelivery | null>(null)
   // The page's edit session must survive a metadata refresh or a display-name
   // update. Only an actual document change may tear down the provider.
   const documentRef = React.useRef(document)
@@ -154,6 +170,7 @@ export function useCollaborativeDocument({
     let provider: WebsocketProvider | null = null
     let syncUsers: (() => void) | null = null
     let localTransactions: LocalTransactionAttribution | null = null
+    let mentionDelivery: MentionDelivery | null = null
     let onPageHide: (() => void) | null = null
     // Only an editable session owns a group that the end endpoint accepts.
     let sessionCanEdit = false
@@ -222,6 +239,13 @@ export function useCollaborativeDocument({
         localTransactions = installLocalTransactionAttribution(provider, ydoc)
         localTransactionsRef.current = localTransactions
         const activeTransactions = localTransactions
+        // Mention intents reuse this page's edit session and share its
+        // reconnect/retry lifetime, but have their own explicit ACK.
+        mentionDelivery = installMentionDelivery(
+          provider,
+          () => activeTransactions.getGroupId(),
+        )
+        mentionDeliveryRef.current = mentionDelivery
         // A real page leave is the only lifecycle event that ends the session
         // on the server. Socket status, visibility and tab switches are not.
         const pageHideHandler = () => {
@@ -294,6 +318,7 @@ export function useCollaborativeDocument({
           status: 'connecting',
           synced: false,
           canEdit: ticket.can_edit,
+          mentionsEnabled: ticket.mentions_enabled === true,
           users: usersFromAwareness(provider.awareness.getStates()),
           title: meta.get('title') || activeDocument.title,
           error: null,
@@ -311,9 +336,17 @@ export function useCollaborativeDocument({
           return
         }
         const unavailable = error instanceof ApiError && error.code === 404
+        const upgradeRequired =
+          error instanceof ApiError &&
+          (error.data as { reason?: string } | null)?.reason ===
+            'client_schema_upgrade_required'
         setState(current => ({
           ...current,
-          error: unavailable ? 'unavailable' : 'failed',
+          error: unavailable
+            ? 'unavailable'
+            : upgradeRequired
+              ? 'upgrade-required'
+              : 'failed',
         }))
       }
     }
@@ -330,6 +363,7 @@ export function useCollaborativeDocument({
       }
       ydocRef.current = null
       localTransactionsRef.current = null
+      mentionDeliveryRef.current = null
       // Leaving the document destroys this page's edit session. Only a real
       // provider (not a StrictMode cleanup before the async ticket resolved)
       // has a group to end; a viewer never owns one.
@@ -342,6 +376,7 @@ export function useCollaborativeDocument({
       }
       // Connected updates were sent immediately; a later page visit opens a
       // fresh group.
+      mentionDelivery?.dispose()
       localTransactions?.dispose()
       provider?.destroy()
       ydoc?.destroy()
@@ -378,5 +413,16 @@ export function useCollaborativeDocument({
     }
   }, [projectId, documentId])
 
-  return { ...state, setTitle, endLocalTransactionGroup }
+  const deliverMention = React.useCallback<DeliverMention>(
+    input => {
+      const delivery = mentionDeliveryRef.current
+      if (!delivery) {
+        return Promise.resolve({ status: 'unavailable' as const })
+      }
+      return delivery.deliver(input)
+    },
+    [],
+  )
+
+  return { ...state, setTitle, endLocalTransactionGroup, deliverMention }
 }

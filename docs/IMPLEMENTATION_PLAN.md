@@ -1,6 +1,21 @@
 # Implementation Plan
 
 ## Active
+- **db-bootstrap-extraction** — Done. Schema bootstrap moved out of the API lifespan into `python main.py bootstrap-db` (advisory-lock serialized), wired into Compose, Helm and static K8s; Gunicorn `-w 4` cold start no longer deadlocks. See `docs/plan/db-bootstrap-extraction.md`.
+  - [x] 1. Extract bootstrap sequence into `app/core/db_bootstrap.py` with advisory lock
+  - [x] 2. Add `bootstrap-db` command, pre-fork server bootstrap and `--skip-bootstrap`
+  - [x] 3. Trim lifespan to connection init, schema validation and runtime tasks
+  - [x] 4. Update Compose, Helm, static K8s and deployment docs
+  - [x] 5. Verify empty/existing DBs, concurrent serialization, failure gates and regressions
+
+- **colsland-document-mentions** — Implemented behind a default-off `COLLAB_MENTIONS_ENABLED` gate. Isolated PostgreSQL/Redis verification covers concurrency, Redis outage, provider ACK-loss reconnect, cross-worker convergence, Celery crash points after commit, real broker visibility-timeout redelivery, a three-version rolling-upgrade drill, and a Gunicorn + nginx load-balanced drain. Browser checks confirm the gated `@` menu and notification navigation. Rolling out still requires: deploy schema-aware client and backend with the gate off, restart every API worker, route tickets and WebSockets to upgraded instances while old ones drain, then enable. Mixed old/new workers are unsafe; never roll back to a client that cannot read `mention`. The Gunicorn `-w 4` cold-start schema deadlock is fixed by the `db-bootstrap-extraction` item. See `docs/plan/colsland-document-mentions.md`.
+  - [x] 1. Add mention inline schema and initial editor UX
+  - [x] 2. Search eligible project members and enforce access
+  - [x] 3. Implement mention-intent frame, atomic event persistence, durable ACK, replay handling and ACK-loss retransmission
+  - [x] 4. Add durable notification delivery and deduplicated IM message persistence
+  - [x] 5. Add message-center navigation, workspace entry, mention targeting, legacy-schema guards and refresh guidance
+  - [x] 6. Complete provider reconnect, worker-crash recovery, cross-worker convergence, rolling-upgrade/rollback drill and regression records
+
 - **colsland-embed-block** — Click-to-load web/video embeds in documents. See `docs/plan/colsland-embed-block.md`.
   - [x] 1. Embed block, URL providers and sandboxed facade
   - [x] 2. Slash-menu label, history tombstone and tests

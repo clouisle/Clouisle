@@ -213,6 +213,7 @@ export function PlatformHeader() {
   React.useEffect(() => {
     if (!user?.id) return
     const unsubscribe = imApi.subscribeEvents({
+      onReconnect: () => void fetchUnread(),
       onNewMessage: () => {
         fetchUnread()
       },

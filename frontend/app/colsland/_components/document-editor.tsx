@@ -1,10 +1,11 @@
 'use client'
 
 import * as React from 'react'
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 import { AlertTriangle, Check, History, Loader2 } from 'lucide-react'
 import type { BlockNoteEditor } from '@blocknote/core'
+import { toast } from 'sonner'
 import { colslandApi, type ProjectDocument } from '@/lib/api'
 import { rememberColslandDocument } from '@/lib/colsland-recent'
 import {
@@ -27,6 +28,60 @@ import { PresenceBar } from './presence-bar'
 import { useWorkspace } from './workspace-context'
 
 const SNAPSHOT_DEBOUNCE_MS = 10_000
+const MENTION_HIGHLIGHT_MS = 2_400
+const MENTION_RENDER_TIMEOUT_MS = 3_000
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** Only a well-formed uuid from the route may drive the lookup. */
+function normalizeMentionId(value: string | null): string | null {
+  if (!value) return null
+  const normalized = value.trim().toLowerCase()
+  return UUID_PATTERN.test(normalized) ? normalized : null
+}
+
+/**
+ * Find the rendered mention node by comparing `dataset.mentionId` directly.
+ * The id must never be interpolated into a selector.
+ */
+function findMentionNode(
+  root: HTMLElement,
+  mentionId: string,
+): HTMLElement | null {
+  const nodes = root.querySelectorAll<HTMLElement>('[data-mention-id]')
+  for (const node of nodes) {
+    if (node.dataset.mentionId?.toLowerCase() === mentionId) return node
+  }
+  return null
+}
+
+/** Briefly outline and focus a mention without changing editor state. */
+function highlightMention(node: HTMLElement): () => void {
+  const previousTabIndex = node.getAttribute('tabindex')
+  const previousOutline = node.style.outline
+  const previousOutlineOffset = node.style.outlineOffset
+
+  node.setAttribute('tabindex', '-1')
+  node.style.outline = '2px solid var(--primary)'
+  node.style.outlineOffset = '2px'
+  node.focus({ preventScroll: true })
+  node.scrollIntoView({ behavior: 'smooth', block: 'center' })
+
+  const timer = window.setTimeout(() => {
+    node.style.outline = previousOutline
+    node.style.outlineOffset = previousOutlineOffset
+    if (previousTabIndex === null) node.removeAttribute('tabindex')
+    else node.setAttribute('tabindex', previousTabIndex)
+  }, MENTION_HIGHLIGHT_MS)
+
+  return () => {
+    window.clearTimeout(timer)
+    node.style.outline = previousOutline
+    node.style.outlineOffset = previousOutlineOffset
+    if (previousTabIndex === null) node.removeAttribute('tabindex')
+    else node.setAttribute('tabindex', previousTabIndex)
+  }
+}
 
 interface BlockLike {
   id: string
@@ -58,6 +113,12 @@ function rewriteMediaUrl(
 export function DocumentEditor({ documentId }: { documentId: string }) {
   const t = useTranslations('platform.colslandWorkspace')
   const router = useRouter()
+  const searchParams = useSearchParams()
+  const mentionTargetId = React.useMemo(
+    () => normalizeMentionId(searchParams.get('mention')),
+    [searchParams],
+  )
+  const mentionNotFoundMessage = mentionTargetId ? t('mentionNotFound') : ''
   const { projectId, project, fileTree, refreshFileTree } = useWorkspace()
   const { user } = usePermissions()
   const [doc, setDoc] = React.useState<ProjectDocument | null>(null)
@@ -70,6 +131,9 @@ export function DocumentEditor({ documentId }: { documentId: string }) {
   )
 
   const editorRef = React.useRef<BlockNoteEditor | null>(null)
+  const editorSectionRef = React.useRef<HTMLElement | null>(null)
+  const [editorReady, setEditorReady] = React.useState(false)
+  const handledMentionRef = React.useRef<string | null>(null)
 
   const collab = useCollaborativeDocument({
     projectId,
@@ -160,7 +224,74 @@ export function DocumentEditor({ documentId }: { documentId: string }) {
 
   const onEditorReady = React.useCallback((editor: BlockNoteEditor) => {
     editorRef.current = editor
+    setEditorReady(true)
   }, [])
+
+  // Jump to a mention from a notification link once collaboration has synced
+  // and BlockNote has rendered the document. The node is found by scanning
+  // rendered mentions and comparing ids, never by building a selector.
+  React.useEffect(() => {
+    if (!mentionTargetId || !collab.synced || !editorReady) return
+    const root = editorSectionRef.current ?? editorRef.current?.domElement
+    if (!root) return
+
+    const handleKey = `${documentId}:${mentionTargetId}`
+    if (handledMentionRef.current === handleKey) return
+
+    let cancelled = false
+    let settled = false
+    let observer: MutationObserver | null = null
+    let timeout: ReturnType<typeof setTimeout> | null = null
+    let restoreHighlight: (() => void) | null = null
+
+    const stopWatching = () => {
+      observer?.disconnect()
+      observer = null
+      if (timeout) {
+        clearTimeout(timeout)
+        timeout = null
+      }
+    }
+
+    const reveal = (node: HTMLElement) => {
+      settled = true
+      stopWatching()
+      handledMentionRef.current = handleKey
+      restoreHighlight = highlightMention(node)
+    }
+
+    const scan = () => {
+      if (cancelled || settled) return
+      const node = findMentionNode(root, mentionTargetId)
+      if (node) reveal(node)
+    }
+
+    scan()
+    if (!cancelled && !settled) {
+      // Blocks can finish rendering a frame or two after the provider sync.
+      observer = new MutationObserver(scan)
+      observer.observe(root, { childList: true, subtree: true })
+      timeout = setTimeout(() => {
+        if (cancelled || settled) return
+        settled = true
+        stopWatching()
+        handledMentionRef.current = handleKey
+        toast.error(mentionNotFoundMessage)
+      }, MENTION_RENDER_TIMEOUT_MS)
+    }
+
+    return () => {
+      cancelled = true
+      stopWatching()
+      restoreHighlight?.()
+    }
+  }, [
+    mentionTargetId,
+    mentionNotFoundMessage,
+    collab.synced,
+    editorReady,
+    documentId,
+  ])
 
   const historyActionRef = React.useRef<(() => void) | null>(null)
   const onHistoryAction = React.useCallback((open: (() => void) | null) => {
@@ -238,6 +369,17 @@ export function DocumentEditor({ documentId }: { documentId: string }) {
       </div>
     )
   }
+  if (collab.error === 'upgrade-required') {
+    return (
+      <div className="mx-auto flex min-h-[60vh] w-full max-w-md flex-col items-center justify-center gap-3 px-6 text-center">
+        <AlertTriangle
+          className="size-5 text-destructive"
+          aria-hidden="true"
+        />
+        <p className="text-sm font-medium">{t('collabUpgradeRequired')}</p>
+      </div>
+    )
+  }
 
   if (collab.error === 'failed') {
     return (
@@ -270,7 +412,10 @@ export function DocumentEditor({ documentId }: { documentId: string }) {
   )
 
   return (
-    <section className="mx-auto w-full max-w-4xl px-5 pb-36 pt-14 sm:px-12 sm:pt-16">
+    <section
+      ref={editorSectionRef}
+      className="mx-auto w-full max-w-4xl px-5 pb-36 pt-14 sm:px-12 sm:pt-16"
+    >
       <div className="mb-6 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <span className="max-w-48 truncate" title={project?.name}>
           {project?.name}
@@ -403,6 +548,8 @@ export function DocumentEditor({ documentId }: { documentId: string }) {
             color: colorForUser(user.id),
           },
           onVersionBoundary: collab.endLocalTransactionGroup,
+          deliverMention: collab.mentionsEnabled ? collab.deliverMention : undefined,
+          synced: collab.synced,
         }}
         onChange={onContentChange}
       />

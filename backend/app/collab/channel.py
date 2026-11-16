@@ -15,8 +15,10 @@ from app.collab.context import (
 )
 from app.collab.protocol import (
     LOCAL_TRANSACTION_SUBTYPE,
+    MENTION_INTENT_SUBTYPE,
     OPERATION_GROUP_ID_LENGTH,
     OPERATION_GROUP_SUBTYPE,
+    split_mention_intent_payload,
 )
 from app.core.config import settings
 
@@ -29,10 +31,14 @@ WRITE_SUBTYPES = frozenset(
         YSyncMessageType.SYNC_UPDATE,
         LOCAL_TRANSACTION_SUBTYPE,
         OPERATION_GROUP_SUBTYPE,
+        MENTION_INTENT_SUBTYPE,
     }
 )
 
 CLOSE_PAYLOAD_TOO_LARGE = 4409
+# A live socket whose editor cannot represent inline mention nodes is closed
+# before the room applies a mention-bearing update.
+CLOSE_SCHEMA_UPGRADE_REQUIRED = 4406
 
 
 class AuthorizedChannel:
@@ -45,6 +51,7 @@ class AuthorizedChannel:
         room: str,
         user_id: UUID | None,
         read_only: bool,
+        mention_schema: bool = False,
         on_close: Callable[[int], Awaitable[None]] | None = None,
         max_update_bytes: int | None = None,
         max_awareness_bytes: int | None = None,
@@ -54,6 +61,8 @@ class AuthorizedChannel:
         self.user_id = user_id
         self.connection_id = uuid4()
         self.read_only = read_only
+        self.mention_schema = mention_schema
+        self._closed = False
         self._on_close = on_close
         self._max_update_bytes = (
             max_update_bytes
@@ -73,6 +82,12 @@ class AuthorizedChannel:
         return self.room
 
     async def send(self, message: bytes) -> None:
+        # Once closed, a room broadcast may still iterate this channel until
+        # ``YRoom.serve`` unwinds and removes it. Dropping here guarantees a
+        # legacy-schema socket never receives state from the update that
+        # triggered its close.
+        if self._closed:
+            return
         await self._channel.send(message)
 
     async def recv(self) -> bytes:
@@ -91,7 +106,11 @@ class AuthorizedChannel:
             return message
 
     async def close(self, code: int = 1000) -> None:
-        """Close the underlying socket, e.g. on payload or authorization failure."""
+        """Close the underlying socket, e.g. on payload or schema mismatch."""
+        if self._closed:
+            return
+        # Set before awaiting the transport close so concurrent sends drop.
+        self._closed = True
         if self._on_close is not None:
             await self._on_close(code)
 
@@ -109,6 +128,9 @@ class AuthorizedChannel:
             return len(message) > self._max_awareness_bytes
         if message[0] != YMessageType.SYNC or message[1] not in WRITE_SUBTYPES:
             return False
+        if message[1] == MENTION_INTENT_SUBTYPE:
+            intent = split_mention_intent_payload(message[2:])
+            return intent is None or len(intent.update) > self._max_update_bytes
         if message[1] == OPERATION_GROUP_SUBTYPE:
             body = message[2:]
             if len(body) < OPERATION_GROUP_ID_LENGTH:

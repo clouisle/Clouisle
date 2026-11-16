@@ -61,10 +61,29 @@ services:
   # ---------------------------------------------------------------------------
   # Application
   # ---------------------------------------------------------------------------
+  # One-shot schema bootstrap. Every other service waits for it, so no API
+  # worker ever runs DDL and concurrent pods serialize on an advisory lock.
+  db-bootstrap:
+    image: registry.cn-shanghai.aliyuncs.com/clouisle/clouisle-backend:latest
+    restart: "no"
+    command: ["python", "main.py", "bootstrap-db"]
+    env_file: .env
+    environment:
+      POSTGRES_SERVER: db
+      REDIS_HOST: redis
+      QDRANT_URL: http://qdrant:6333
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+
   api:
     image: registry.cn-shanghai.aliyuncs.com/clouisle/clouisle-backend:latest
     restart: unless-stopped
-    command: ["python", "main.py", "server", "-H", "0.0.0.0", "-w", "4", "--no-reload"]
+    command: ["python", "main.py", "server", "-H", "0.0.0.0", "-w", "4", "--no-reload", "--skip-bootstrap"]
     env_file: .env
     environment:
       API_BASE_URL: http://api:8000
@@ -92,6 +111,8 @@ services:
         condition: service_healthy
       qdrant:
         condition: service_healthy
+      db-bootstrap:
+        condition: service_completed_successfully
 
   worker:
     image: registry.cn-shanghai.aliyuncs.com/clouisle/clouisle-backend:latest
