@@ -61,6 +61,7 @@ import { cn, formatDateTime } from '@/lib/utils'
 import { APP_VERSION, BUILD_DATE, APP_NAME, GITHUB_URL, DOCS_URL, WEBSITE_URL, CHANGELOG_URL } from '@/lib/constants'
 import { DefaultSiteIcon } from '@/components/default-site-icon'
 import { useColslandTransition } from '@/components/layout/colsland-transition'
+import { useOpenConversationRequest } from '@/hooks/use-open-conversation'
 import { getBrandingVisibility } from '@/lib/theme-config'
 
 interface PlatformNavItem {
@@ -137,6 +138,12 @@ export function PlatformHeader() {
     siteSettings.theme_branding_display
   )
   const [messageCenterOpen, setMessageCenterOpen] = React.useState(false)
+  const openMessageCenter = React.useCallback(
+    () => setMessageCenterOpen(true),
+    [setMessageCenterOpen],
+  )
+  const { pendingConversationId, clearPendingConversation } =
+    useOpenConversationRequest(openMessageCenter)
 
 
   React.useEffect(() => {
@@ -730,6 +737,8 @@ export function PlatformHeader() {
           onOpenChange={setMessageCenterOpen}
           currentUserId={user.id}
           onUnreadUpdated={fetchUnread}
+          initialConversationId={pendingConversationId}
+          onInitialConversationHandled={clearPendingConversation}
         />
       )}
     </header>

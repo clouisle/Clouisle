@@ -5,6 +5,7 @@ import { Bell } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { authApi, imApi, type User } from '@/lib/api'
 import { useTeam } from '@/contexts/team-context'
+import { useOpenConversationRequest } from '@/hooks/use-open-conversation'
 import { Button } from '@/components/ui/button'
 import { MessageCenterDialog } from './message-center-dialog'
 
@@ -19,6 +20,9 @@ export function MessageCenterLauncher() {
   const [user, setUser] = React.useState<User | null>(null)
   const [open, setOpen] = React.useState(false)
   const [unread, setUnread] = React.useState(0)
+  const openMessageCenter = React.useCallback(() => setOpen(true), [setOpen])
+  const { pendingConversationId, clearPendingConversation } =
+    useOpenConversationRequest(openMessageCenter)
 
   React.useEffect(() => {
     authApi
@@ -81,6 +85,8 @@ export function MessageCenterLauncher() {
         onOpenChange={setOpen}
         currentUserId={user.id}
         onUnreadUpdated={fetchUnread}
+        initialConversationId={pendingConversationId}
+        onInitialConversationHandled={clearPendingConversation}
       />
     </>
   )

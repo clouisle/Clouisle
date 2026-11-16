@@ -536,6 +536,7 @@ export function DocumentEditor({ documentId }: { documentId: string }) {
         documentId={documentId}
         title={title}
         projectId={projectId}
+        projectTeamId={project?.team?.id}
         editable={editable}
         onEditorReady={onEditorReady}
         onAssetUploaded={onAssetUploaded}

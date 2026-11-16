@@ -356,6 +356,62 @@ test('MessageCenterDialog renders and mounts correctly when open', async () => {
   expect(renderer.root).toBeTruthy()
 })
 
+test('selects the conversation requested by a mention card', async () => {
+  const { imApi } = await import('@/lib/api')
+  const systemConv: ImConversation = {
+    id: 'conv-system',
+    type: 'system',
+    team_id: 'team-1',
+    is_pinned: true,
+    is_muted: false,
+    last_read_seq: 0,
+    latest_seq: 0,
+    unread_count: 0,
+    created_at: '2026-11-04T10:00:00Z',
+    updated_at: '2026-11-05T08:00:00Z',
+  }
+  const directConv: ImConversation = {
+    id: 'conv-from-mention',
+    type: 'direct',
+    team_id: 'team-1',
+    is_pinned: false,
+    is_muted: false,
+    last_read_seq: 0,
+    latest_seq: 0,
+    unread_count: 0,
+    peer: { id: 'user-bob', username: 'bob', full_name: 'Bob' },
+    created_at: '2026-11-04T10:00:00Z',
+    updated_at: '2026-11-05T08:00:00Z',
+  }
+
+  imApi.listConversations = mock(async () => [systemConv, directConv])
+  imApi.getMessages = mock(async () => ({ messages: [], has_more: false }))
+  imApi.markRead = mock(async () => ({ cleared: 0 }))
+  imApi.subscribeEvents = mock(() => () => {})
+  const handled = mock(() => {})
+
+  await act(async () => {
+    create(
+      <MessageCenterDialog
+        open
+        onOpenChange={() => {}}
+        currentUserId="user-alice"
+        initialConversationId={directConv.id}
+        onInitialConversationHandled={handled}
+      />,
+    )
+    await Promise.resolve()
+    await Promise.resolve()
+    await new Promise(resolve => setTimeout(resolve, 0))
+  })
+
+  expect(imApi.listConversations).toHaveBeenCalledWith('team-1')
+  expect(imApi.getMessages.mock.calls.map(call => call[0])).toEqual([
+    directConv.id,
+  ])
+  expect(handled.mock.calls.length).toBeGreaterThan(0)
+})
+
 test('ChatWindow renders unread divider before first unread message', async () => {
   const convWithUnread: ImConversation = {
     id: 'conv-with-unread',

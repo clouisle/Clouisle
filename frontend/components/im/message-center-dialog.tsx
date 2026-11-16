@@ -16,6 +16,9 @@ export interface MessageCenterDialogProps {
   onOpenChange: (open: boolean) => void
   currentUserId: string
   onUnreadUpdated?: () => void
+  /** Conversation to select after opening, e.g. from a mention profile card. */
+  initialConversationId?: string | null
+  onInitialConversationHandled?: () => void
 }
 
 export function MessageCenterDialog({
@@ -23,6 +26,8 @@ export function MessageCenterDialog({
   onOpenChange,
   currentUserId,
   onUnreadUpdated,
+  initialConversationId = null,
+  onInitialConversationHandled,
 }: MessageCenterDialogProps) {
   const t = useTranslations('notifications')
   const router = useRouter()
@@ -83,8 +88,19 @@ export function MessageCenterDialog({
 
   React.useEffect(() => {
     if (!open || !teamId) return
-    refreshConversations()
-  }, [open, teamId, refreshConversations])
+    const target = initialConversationId ?? undefined
+    void refreshConversations(target).then(items => {
+      // A stale/team-changed response returns undefined; keep the target until
+      // the effect re-runs for the right team.
+      if (target && items) onInitialConversationHandled?.()
+    })
+  }, [
+    open,
+    teamId,
+    initialConversationId,
+    refreshConversations,
+    onInitialConversationHandled,
+  ])
 
   // SSE 实时下推监听
   React.useEffect(() => {

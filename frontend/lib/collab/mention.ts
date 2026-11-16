@@ -123,8 +123,19 @@ function createMentionDom(
   dom.contentEditable = 'false'
   dom.dataset.mentionId = props.mentionId
   dom.dataset.userId = props.userId
+  dom.dataset.label = props.label
   const text = mentionText(props.label, props.userId)
   dom.title = text
+  if (withState) {
+    // A compact user card: avatar + name, still inline so sentences read
+    // naturally. The hover card is rendered by the editor, not exported.
+    const avatar = document.createElement('span')
+    avatar.className = 'colsland-mention-chip-avatar'
+    avatar.setAttribute('aria-hidden', 'true')
+    const displayName = (props.label.trim() || props.userId).trim()
+    avatar.textContent = (Array.from(displayName)[0] ?? '?').toUpperCase()
+    dom.append(avatar)
+  }
   const label = document.createElement('span')
   label.className = 'colsland-mention-label'
   label.textContent = text
