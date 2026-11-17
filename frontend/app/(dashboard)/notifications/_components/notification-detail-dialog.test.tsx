@@ -5,9 +5,12 @@ import { act, create } from "@/test-utils/rtl-renderer";
 mock.module("next-intl", () => ({
   useLocale: () => 'en',
   useTranslations: () => {
-    const translate = (key: string, options?: { defaultValue?: string }) =>
-      key.startsWith("admin.typeOptions.") ? options?.defaultValue || "" : key;
-    translate.has = (key: string) => !key.endsWith("webhook") && !key.endsWith("failed") && !key.endsWith("skipped")
+    const translate = (key: string) => {
+      if (key === 'admin.typeOptions.colsland_document_mention') return 'Collaborative document mention';
+      if (key.startsWith('admin.typeOptions.')) throw new Error(`Missing message: ${key}`);
+      return key;
+    };
+    translate.has = (key: string) => key === 'admin.typeOptions.colsland_document_mention' || (!key.startsWith('admin.typeOptions.') && !key.endsWith('webhook') && !key.endsWith('failed') && !key.endsWith('skipped'));
     return translate;
   },
 }));
@@ -125,6 +128,16 @@ test("renders notification metadata, link, and delivery outcomes", () => {
     target: "_blank",
     rel: "noopener noreferrer",
   });
+  act(() => renderer!.unmount());
+});
+
+test('renders the document mention type label', () => {
+  let renderer: ReturnType<typeof create>;
+  act(() => {
+    renderer = create(<NotificationDetailDialog notification={{ ...notification, type: 'colsland.document_mention' }} open onOpenChange={mock()} />);
+  });
+  const text = renderer!.root.findAllByType('div').map((node) => node.children.join('')).join(' ');
+  expect(text).toContain('Collaborative document mention');
   act(() => renderer!.unmount());
 });
 

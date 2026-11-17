@@ -105,6 +105,7 @@
         "quota_near_limit": "Quota near limit",
         "quota_exceeded": "Quota exceeded",
         "user_mention": "User mention",
+        "colsland_document_mention": "Collaborative document mention",
         "user_assigned": "User assigned"
       },
       "createScope": "Scope",

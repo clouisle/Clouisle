@@ -105,6 +105,7 @@
         "quota_near_limit": "配额接近上限",
         "quota_exceeded": "配额超限",
         "user_mention": "@ 提及",
+        "colsland_document_mention": "协作文档提及",
         "user_assigned": "任务指派"
       },
       "createScope": "范围",
