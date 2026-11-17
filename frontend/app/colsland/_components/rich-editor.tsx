@@ -83,6 +83,7 @@ import {
   Italic,
   Palette,
   Pencil,
+  Send,
   SquareDashedMousePointer,
   Strikethrough,
   Trash2,
@@ -1884,7 +1885,7 @@ export function RichEditor({
                   >
                     {(Array.from(mentionCard.label)[0] ?? '?').toUpperCase()}
                   </span>
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">
                       {mentionCard.label}
                     </p>
@@ -1892,18 +1893,28 @@ export function RichEditor({
                       {t('mentionCardMember')}
                     </p>
                   </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="size-8 flex-none"
+                    aria-label={t('mentionCardSendMessage')}
+                    title={
+                      mentionCard.sending
+                        ? t('mentionCardSending')
+                        : t('mentionCardSendMessage')
+                    }
+                    disabled={!projectTeamId || mentionCard.sending}
+                    onClick={() => void startMentionConversation()}
+                  >
+                    <Send
+                      className={
+                        mentionCard.sending ? 'size-4 animate-pulse' : 'size-4'
+                      }
+                      aria-hidden="true"
+                    />
+                  </Button>
                 </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  className="mt-3 w-full"
-                  disabled={!projectTeamId || mentionCard.sending}
-                  onClick={() => void startMentionConversation()}
-                >
-                  {mentionCard.sending
-                    ? t('mentionCardSending')
-                    : t('mentionCardSendMessage')}
-                </Button>
               </div>,
               document.body,
             )}
