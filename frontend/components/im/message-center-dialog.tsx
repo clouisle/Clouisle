@@ -226,7 +226,7 @@ export function MessageCenterDialog({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="w-[92vw] !max-w-5xl lg:!max-w-6xl h-[780px] max-h-[90vh] p-0 overflow-hidden flex flex-col gap-0 border shadow-2xl">
+        <DialogContent className="w-[92vw] !max-w-5xl lg:!max-w-6xl h-[780px] max-h-[90vh] p-0 overflow-hidden flex flex-col gap-0 border shadow-2xl [&>[data-slot=dialog-close]]:top-2">
           <DialogHeader className="sr-only">
             <DialogTitle>{t('title')}</DialogTitle>
           </DialogHeader>
