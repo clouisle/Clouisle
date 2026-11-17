@@ -6,6 +6,7 @@ const withNextIntl = createNextIntlPlugin('./i18n/request.ts');
 
 const nextConfig: NextConfig = {
   experimental: {
+    agentUpgrade: 'security',
     turbopackFileSystemCacheForDev: false,
   },
   // Enable standalone output for Docker deployment
