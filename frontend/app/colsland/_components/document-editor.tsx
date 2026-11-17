@@ -475,6 +475,7 @@ export function DocumentEditor({ documentId }: { documentId: string }) {
           </Button>
           <PresenceBar
             users={collab.users}
+            members={project?.members}
             projectTeamId={project?.team?.id}
             currentUserId={user?.id}
           />

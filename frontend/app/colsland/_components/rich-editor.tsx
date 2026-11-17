@@ -743,24 +743,29 @@ export function RichEditor({
     Map<string, { promise: Promise<ProjectMember[]>; at: number }>
   >(new Map())
 
+  const loadMembers = React.useCallback(async (): Promise<ProjectMember[]> => {
+    if (!projectId) return []
+    const cache = membersRequestRef.current
+    let request = cache.get(projectId)
+    if (!request || Date.now() - request.at > MEMBERS_CACHE_MS) {
+      const promise = colslandApi.listMembers(projectId)
+      request = { promise, at: Date.now() }
+      cache.set(projectId, request)
+      // A transient failure must not stick for the whole session.
+      void promise.catch(() => {
+        if (cache.get(projectId) === request) cache.delete(projectId)
+      })
+    }
+    return request.promise
+  }, [projectId])
+
   const resolveUsers = React.useCallback(
     async (userIds: string[]) => {
       if (!projectId) {
         return userIds.map(id => ({ id, username: id, avatarUrl: '' }))
       }
       try {
-        const cache = membersRequestRef.current
-        let request = cache.get(projectId)
-        if (!request || Date.now() - request.at > MEMBERS_CACHE_MS) {
-          const promise = colslandApi.listMembers(projectId)
-          request = { promise, at: Date.now() }
-          cache.set(projectId, request)
-          // A transient failure must not stick for the whole session.
-          void promise.catch(() => {
-            if (cache.get(projectId) === request) cache.delete(projectId)
-          })
-        }
-        const members = await request.promise
+        const members = await loadMembers()
         const byId = new Map(members.map(member => [member.user_id, member]))
         return userIds.map(id => {
           const member = byId.get(id)
@@ -775,7 +780,7 @@ export function RichEditor({
         return userIds.map(id => ({ id, username: id, avatarUrl: '', color: colorForUser(id) }))
       }
     },
-    [projectId],
+    [loadMembers, projectId],
   )
 
   const historyDiffBridge = React.useMemo(() => createHistoryDiffBridge(), [])
@@ -1051,6 +1056,7 @@ export function RichEditor({
     mentionId: string
     userId: string
     label: string
+    avatarUrl: string
     top: number
     left: number
     sending: boolean
@@ -1107,13 +1113,26 @@ export function RichEditor({
               mentionId,
               userId,
               label,
+              avatarUrl: '',
               top: rect.bottom + 6,
               left,
               sending: false,
             },
       )
+      void loadMembers()
+        .then(members => {
+          const avatarUrl =
+            members.find(member => member.user_id === userId)?.avatar_url ?? ''
+          if (!avatarUrl) return
+          setMentionCard(current =>
+            current && current.userId === userId
+              ? { ...current, avatarUrl }
+              : current,
+          )
+        })
+        .catch(() => undefined)
     },
-    [cancelMentionCardClose],
+    [cancelMentionCardClose, loadMembers],
   )
 
   const hideMentionCardIfLeft = React.useCallback(
@@ -1182,6 +1201,75 @@ export function RichEditor({
       toast.error(t('mentionCardSendFailed'))
     }
   }, [mentionCard, projectTeamId, t])
+
+  // Chips are plain DOM created by the Yjs inline spec, so hydrate their real
+  // avatars after the roster loads and after remote updates re-render them.
+  React.useEffect(() => {
+    if (!projectId) return
+    let cancelled = false
+    let avatarByUserId = new Map<string, string>()
+    let observer: MutationObserver | null = null
+    let timer: number | null = null
+
+    const decorate = () => {
+      timer = null
+      const root = editor.domElement
+      if (!root) return
+      for (const chip of root.querySelectorAll<HTMLElement>(
+        '.colsland-mention[data-user-id]',
+      )) {
+        const avatar =
+          chip.querySelector<HTMLElement>('.colsland-mention-chip-avatar')
+        if (!avatar) continue
+        const url = avatarByUserId.get(chip.dataset.userId ?? '') ?? ''
+        const existing = avatar.querySelector('img')
+        if (url) {
+          if (existing) {
+            if (existing.getAttribute('src') !== url) {
+              existing.setAttribute('src', url)
+            }
+            continue
+          }
+          const image = document.createElement('img')
+          image.src = url
+          image.alt = ''
+          avatar.textContent = ''
+          avatar.append(image)
+        } else if (existing) {
+          existing.remove()
+          const label = (chip.dataset.label || chip.textContent || '').replace(
+            /^@/,
+            '',
+          )
+          avatar.textContent = (Array.from(label.trim())[0] ?? '?').toUpperCase()
+        }
+      }
+    }
+    const schedule = () => {
+      if (timer !== null) return
+      timer = window.setTimeout(decorate, 200)
+    }
+
+    void loadMembers()
+      .then(members => {
+        if (cancelled) return
+        avatarByUserId = new Map(
+          members.map(member => [member.user_id, member.avatar_url ?? '']),
+        )
+        decorate()
+        const root = editor.domElement
+        if (!root) return
+        observer = new MutationObserver(schedule)
+        observer.observe(root, { childList: true, subtree: true })
+      })
+      .catch(() => undefined)
+
+    return () => {
+      cancelled = true
+      if (timer !== null) window.clearTimeout(timer)
+      observer?.disconnect()
+    }
+  }, [editor, loadMembers, projectId])
 
   const mentionEnabled =
     editable &&
@@ -1880,10 +1968,18 @@ export function RichEditor({
               >
                 <div className="flex items-center gap-3">
                   <span
-                    className="flex size-9 flex-none items-center justify-center rounded-full bg-muted text-sm font-semibold"
+                    className="flex size-9 flex-none items-center justify-center overflow-hidden rounded-full bg-muted text-sm font-semibold"
                     aria-hidden="true"
                   >
-                    {(Array.from(mentionCard.label)[0] ?? '?').toUpperCase()}
+                    {mentionCard.avatarUrl ? (
+                      <img
+                        src={mentionCard.avatarUrl}
+                        alt=""
+                        className="size-full object-cover"
+                      />
+                    ) : (
+                      (Array.from(mentionCard.label)[0] ?? '?').toUpperCase()
+                    )}
                   </span>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">
