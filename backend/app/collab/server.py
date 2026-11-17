@@ -492,7 +492,11 @@ class CollabWebsocketServer(WebsocketServer):
                 create_mention_ack_message(intent.operation_id, error_code=2)
             )
             return
-        except MentionRejected:
+        except MentionRejected as exc:
+            # The ACK only carries a generic rejection code; keep the reason in
+            # the server log so operators can tell eligibility from protocol
+            # failures. Reason strings never include document content.
+            self.log.info("Document mention rejected for %s: %s", name, exc)
             await channel.send(
                 create_mention_ack_message(intent.operation_id, error_code=1)
             )
