@@ -160,6 +160,7 @@
       "mentionRejected": "The mention was not delivered because the recipient is no longer eligible.",
       "mentionUnavailable": "The mention was not confirmed. Check your connection and try again.",
       "mentionCardMember": "Project member",
+      "presenceCardEditing": "Editing now",
       "mentionCardSendMessage": "Message",
       "mentionCardSending": "Opening…",
       "mentionCardSendFailed": "Could not open the conversation. Try again.",

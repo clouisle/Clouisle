@@ -160,6 +160,7 @@
       "mentionRejected": "提及未送达：接收者已不再符合条件。",
       "mentionUnavailable": "提及未确认，请检查网络后重试。",
       "mentionCardMember": "项目成员",
+      "presenceCardEditing": "正在编辑",
       "mentionCardSendMessage": "发消息",
       "mentionCardSending": "正在打开…",
       "mentionCardSendFailed": "无法打开会话，请稍后重试。",

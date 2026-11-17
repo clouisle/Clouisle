@@ -473,7 +473,11 @@ export function DocumentEditor({ documentId }: { documentId: string }) {
             <History className="mr-1 size-3.5" aria-hidden="true" />
             {t('history')}
           </Button>
-          <PresenceBar users={collab.users} />
+          <PresenceBar
+            users={collab.users}
+            projectTeamId={project?.team?.id}
+            currentUserId={user?.id}
+          />
           <span className="inline-flex items-center gap-1.5">
             {collab.status === 'disconnected' ? (
               <>
