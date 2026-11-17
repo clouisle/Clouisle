@@ -321,6 +321,38 @@ async def _reschedule_event(event_id: UUID) -> None:
     )
 
 
+async def _mention_notification_copy(
+    event: ProjectDocumentMentionEvent, recipient: User
+) -> tuple[str, str]:
+    """Name the actor, document and quoted context for the recipient."""
+    title = t("notify_document_mention_title", lang=recipient.locale)
+    document = await ProjectDocument.filter(id=event.document_id).first()
+    document_title = (document.title or "").strip() if document else ""
+    actor = await User.filter(id=event.actor_id).first() if event.actor_id else None
+    actor_name = (actor.username or "").strip() if actor else ""
+    if not actor_name:
+        actor_name = t("notify_document_mention_someone", lang=recipient.locale)
+    excerpt = (event.excerpt or "").strip()
+    if document_title and excerpt:
+        content = t(
+            "notify_document_mention_detail",
+            lang=recipient.locale,
+            actor=actor_name,
+            document=document_title,
+            excerpt=excerpt,
+        )
+    elif document_title:
+        content = t(
+            "notify_document_mention_where",
+            lang=recipient.locale,
+            actor=actor_name,
+            document=document_title,
+        )
+    else:
+        content = t("notify_document_mention_content", lang=recipient.locale)
+    return title, content
+
+
 async def _deliver_event(event_id: UUID) -> str:
     """Deliver one claimed event; returns the outcome name for counters."""
     event = await ProjectDocumentMentionEvent.filter(id=event_id).first()
@@ -388,8 +420,6 @@ async def _deliver_event(event_id: UUID) -> str:
         )
 
     notification_id = mention_notification_id(event)
-    title = t("notify_document_mention_title", lang=recipient.locale)
-    content = t("notify_document_mention_content", lang=recipient.locale)
     link_url = _document_link(event.project_id, event.document_id)
 
     async with in_transaction() as connection:
@@ -406,6 +436,7 @@ async def _deliver_event(event_id: UUID) -> str:
             await Notification.filter(id=notification_id).using_db(connection).first()
         )
         if notification is None:
+            title, content = await _mention_notification_copy(event, recipient)
             # Deliberately bypasses AutoNotificationService: the per-type
             # opt-out must not suppress a direct mention.
             notification = Notification(

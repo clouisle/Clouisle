@@ -159,6 +159,7 @@ sequenceDiagram
 **本轮验证**：独立 Celery worker（`-Q mentioncrash`）在真实代码边界 `SIGKILL` 自身，覆盖领取后、事务内、提交后刷新前、刷新中、`_mark_delivered` 前、`delivered` 后、刷新失败、租约被抢占的双投递、事务异常、重试预算和批量领取后崩溃。所有提交后切点最终为恰好一次通知/消息，`client_msg_id` 与 `(conversation_id, seq)` 无重复；批量用例序号 1,2,3 且 `latest_seq=3`；预算用例 attempts=9 转 `failed` 且无通知。
 **本轮修复**：租约被其他 worker 回收后，落后尝试的 `_reschedule_event`/`_cancel_event` 会先读后写并把 `delivered` 覆盖回 `pending`/`failed`/`cancelled`。新增 `_set_status_unless_terminal`（`exclude(status__in=TERMINAL_STATUSES)` 条件更新）供两者使用；新增终态不可回退回归，投递任务测试 10 项通过。
 **真实 broker 重投**：隔离 Redis（独立 db/队列）上把 `visibility_timeout` 设为 15s，worker A 领取后阻塞；未做任何显式投递，broker 自动把同一 task id 重投给 worker B。重投发生在业务租约仍有效时，B 的领取被租约过滤为 `claimed=0`，不写业务行、不增加 attempts；租约到期后由 beat 的正常任务 reclaim 并交付。最终 1 条通知、1 条消息、`latest_seq=1`，无重复。可见性超时是“可恢复资格”，实际恢复受 kombu `restore_visible` 节流影响（本次约 90s），不能当作重投 SLA。
+**通知可读性**：提交意图时从 `current_state + intent.update` 提取提及所在顶层块的纯文本（最多 200 字，空白折叠），存入事件 `excerpt` 列；投递时再取提及者用户名与当前文档标题，生成“{actor} 在《{document}》中提到了您：\n\n“{excerpt}”\n\n打开文档查看相关内容。”。历史事件 `excerpt` 为空时回退到原文案。内容只投递给通过的接收者，不再刻意省略标题/正文。
 - **验证**：隔离 PostgreSQL 上四路并发领取 12 条事件无重复；并发投递同一用户的两条事件产生一个系统会话和序号 1、2。真实停止 Redis 后事件保持待重试，恢复后投递成功且无重复。真实 Celery worker 已在领取事件后、消息事务阻塞时被强制终止，测试人为加速租约到期后恢复投递并确认一条消息；该验证不涵盖提交后的所有崩溃切点。前端 `tsc --noEmit` 发现提及候选类型、发送帧类型及重复翻译类型错误，修复后通过。
 - **重连验证**：在真实浏览器打开系统会话，使用网络离线模拟断开 SSE，离线期间通过隔离 PostgreSQL/Redis 投递提及通知；恢复网络后，无需关闭对话框即可看到新通知。消息中心测试覆盖同一路径（21 项通过），SSE 客户端测试单独运行 3 项通过。混合运行两类测试时 Bun 模块 mock 相互污染，合计运行失败，须隔离执行。
 - **已读保护**：重连补取不依据可能过期的未读数自动标记整个会话已读，避免遗漏窗口外消息；消息中心回归测试 21 项通过。
@@ -186,7 +187,7 @@ sequenceDiagram
 | 风险 | 缓解 |
 |---|---|
 | 派生快照滞后、同步重放被误当成新提及 | 事件只来自明确的本地提及意图，与 Yjs 更新同事务落库；按出现 ID 幂等 |
-| 权限变化导致通知泄密 | 仅允许当前项目成员；发起和投递各复核；通知不带正文/标题；打开时再次鉴权 |
+| 权限变化导致通知泄密 | 仅允许当前项目成员；发起和投递各复核；通知只投递给有权限的接收者，内容包含提及者、文档标题与提及所在段落摘要；打开时再次鉴权 |
 | 多 worker、握手顺序或崩溃丢/重通知 | ACK、持久化事件、数据库唯一键及可恢复投递；覆盖普通同步先行、ID 无主冲突和不同故障切点 |
 | IM 双路径重复或未读缓存错误 | 该类型统一桥接去重；消息/会话写入事务化，Redis 故障按数据库恢复 |
 | 旧编辑器破坏新行内节点 | 票证签发和 WebSocket 授权都会检查权威 Yjs 状态；房间 admission 关闭 legacy 连接，提及在本地 apply 前及跨 worker apply 前关闭 legacy socket，定期重验覆盖错过 Redis fan-out 的连接；部署仍须遵循先部署识别 schema 的版本、后开放提及的门槛。 |

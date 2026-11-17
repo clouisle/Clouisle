@@ -1810,6 +1810,15 @@ msgstr "知识库 **{kb_name}** 中的文档 **{doc_name}** 已成功索引。�
 msgid "notify_document_mention_content"
 msgstr "有人在文档中提到了您。\n\n打开文档查看相关内容。"
 
+msgid "notify_document_mention_detail"
+msgstr "{actor} 在《{document}》中提到了您：\n\n“{excerpt}”\n\n打开文档查看相关内容。"
+
+msgid "notify_document_mention_where"
+msgstr "{actor} 在《{document}》中提到了您。\n\n打开文档查看相关内容。"
+
+msgid "notify_document_mention_someone"
+msgstr "有人"
+
 msgid "notify_document_mention_title"
 msgstr "新的文档提及"
 

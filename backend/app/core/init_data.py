@@ -1624,6 +1624,10 @@ async def init_colsland_mention_event_fields() -> None:
         """,
         """
         ALTER TABLE project_document_mention_events
+            ADD COLUMN IF NOT EXISTS excerpt VARCHAR(280)
+        """,
+        """
+        ALTER TABLE project_document_mention_events
             ADD COLUMN IF NOT EXISTS actor_id UUID
         """,
         """

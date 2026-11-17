@@ -2,13 +2,17 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from pycrdt import Doc, XmlElement, XmlFragment, YMessageType, write_message
+from pycrdt import Doc, XmlElement, XmlFragment, XmlText, YMessageType, write_message
 from tortoise import Tortoise
 
 from app.collab.bus import MENTION_UPDATE_PREFIX, UPDATE_PREFIX
 from app.collab.channel import CLOSE_SCHEMA_UPGRADE_REQUIRED, AuthorizedChannel
 from app.collab.context import current_channel, current_connection_user_id
-from app.collab.mentions import MentionContext, validate_mention_permissions
+from app.collab.mentions import (
+    MentionContext,
+    mention_excerpt,
+    validate_mention_permissions,
+)
 from app.collab.protocol import MentionIntent, create_mention_intent_message
 from app.collab.server import CollabWebsocketServer
 from app.models.colsland import (
@@ -66,6 +70,39 @@ def _mention_intent(recipient_id) -> MentionIntent:
         recipient_id=recipient_id,
         update=update_doc.get_update(before),
     )
+
+
+def test_mention_excerpt_returns_the_containing_block_text():
+    base = Doc()
+    root = base.get("document-store", type=XmlFragment)
+    block = XmlElement("blockContainer")
+    root.children.append(block)
+    block.children.append(XmlText("请 "))
+
+    mention_id = uuid4()
+    recipient_id = uuid4()
+    edited = Doc()
+    edited.apply_update(base.get_update())
+    edited_block = edited.get("document-store", type=XmlFragment).children[0]
+    edited_block.children.append(
+        XmlElement(
+            "mention",
+            attributes={
+                "mentionId": str(mention_id),
+                "userId": str(recipient_id),
+                "label": "小明",
+            },
+        )
+    )
+    intent = MentionIntent(
+        operation_id=uuid4(),
+        operation_group_id=uuid4(),
+        mention_id=mention_id,
+        recipient_id=recipient_id,
+        update=edited.get_update(base.get_state()),
+    )
+
+    assert mention_excerpt(base.get_update(), intent) == "请 @小明"
 
 
 @pytest.mark.anyio

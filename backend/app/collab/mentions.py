@@ -192,6 +192,52 @@ async def validate_mention_permissions(
     )
 
 
+def mention_excerpt(
+    current_state: bytes, intent: MentionIntent, limit: int = 200
+) -> str | None:
+    """Plain text of the block that received the mention, for the notification."""
+    doc = Doc()
+    try:
+        doc.apply_update(current_state)
+        doc.apply_update(intent.update)
+    except Exception:
+        return None
+    root = doc.get(DOCUMENT_FRAGMENT, type=XmlFragment)
+    mention_id = str(intent.mention_id)
+    text = ""
+
+    def contains_mention(node: object) -> bool:
+        if isinstance(node, XmlElement) and node.tag == MENTION_TAG:
+            return node.attributes.get("mentionId") == mention_id
+        if isinstance(node, (XmlElement, XmlFragment)):
+            return any(contains_mention(child) for child in node.children)
+        return False
+
+    def node_text(node: object) -> str:
+        if isinstance(node, XmlText):
+            return str(node)
+        if isinstance(node, XmlElement):
+            if node.tag == MENTION_TAG:
+                label = node.attributes.get("label") or ""
+                return f"@{label}" if label else "@"
+            return "".join(node_text(child) for child in node.children)
+        if isinstance(node, XmlFragment):
+            return "".join(node_text(child) for child in node.children)
+        return ""
+
+    for block in root.children:
+        if contains_mention(block):
+            text = node_text(block)
+            break
+
+    normalized = " ".join(text.split())
+    if not normalized:
+        return None
+    if len(normalized) > limit:
+        normalized = normalized[: limit - 1].rstrip() + "…"
+    return normalized
+
+
 def validate_mention_update_for_context(
     current_state: bytes, intent: MentionIntent, context: MentionContext
 ) -> MentionContext:

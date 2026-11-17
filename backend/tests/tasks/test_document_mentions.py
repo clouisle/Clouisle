@@ -115,13 +115,16 @@ async def test_delivery_creates_one_notification_and_message(db):
     assert notification.data["mention_id"] == str(event.mention_id)
     assert notification.data["document_id"] == str(document.id)
     assert "Secret" not in notification.title
-    assert "Secret" not in notification.content
+    # The recipient is an authorized project member; the card names the actor,
+    # document and quoted context so the notification is readable on its own.
+    assert "Secret roadmap" in notification.content
+    assert "Someone" in notification.content
 
     client_msg_id = task.mention_message_client_msg_id(event)
     assert len(client_msg_id) <= 64
     messages = await ImMessage.filter(client_msg_id=client_msg_id).all()
     assert len(messages) == 1
-    assert "Secret" not in messages[0].content
+    assert "Secret roadmap" in messages[0].content
 
     conversation = await ImConversation.get(id=messages[0].conversation_id)
     assert conversation.latest_seq == messages[0].seq == 1
@@ -138,6 +141,35 @@ async def test_delivery_creates_one_notification_and_message(db):
     assert delivered.notification_id == notification.id
     assert delivered.lease_expires_at is None
     assert refresh.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_delivery_names_the_actor_and_quotes_the_mention_context(db):
+    _team, _recipient, _project, _document, event = await _seed_event()
+    actor = await User.create(
+        username=f"actor-{uuid4()}",
+        email=f"{uuid4()}@example.test",
+        hashed_password="x",
+    )
+    await ProjectDocumentMentionEvent.filter(id=event.id).update(
+        actor_id=actor.id,
+        excerpt="请 @recipient 看一下这段设计",
+    )
+    refresh = AsyncMock(return_value=True)
+
+    with patch.object(im_service, "refresh_system_message_side_effects", new=refresh):
+        result = await task._deliver_due_mention_events()
+
+    assert result["delivered"] == 1
+    notification = await Notification.get(type=DOCUMENT_MENTION_NOTIFICATION_TYPE)
+    assert actor.username in notification.content
+    assert "Secret roadmap" in notification.content
+    assert "请 @recipient 看一下这段设计" in notification.content
+    message = await ImMessage.get(
+        client_msg_id=task.mention_message_client_msg_id(event)
+    )
+    assert actor.username in message.content
+    assert "请 @recipient 看一下这段设计" in message.content
 
 
 @pytest.mark.asyncio

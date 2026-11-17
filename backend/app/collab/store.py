@@ -56,6 +56,7 @@ from app.collab.mentions import (
     MENTION_TAG,
     MentionContext,
     MentionRejected,
+    mention_excerpt,
     validate_mention_update_for_context,
 )
 
@@ -723,6 +724,10 @@ async def append_mention_update(
     """Commit the mention update, client binding and durable event atomically."""
     started = time.perf_counter()
     update_hash = hashlib.sha256(intent.update).hexdigest()
+    # Plain-text context is computed before the transaction: it is CPU-only and
+    # must not extend the row lock. Existing events keep NULL and fall back to
+    # the generic notification copy.
+    excerpt = mention_excerpt(current_state, intent)
     try:
         async with db_slot(), in_transaction() as connection:
             dialect = Tortoise.get_connection("default").capabilities.dialect
@@ -838,6 +843,7 @@ async def append_mention_update(
                 operation_id=intent.operation_id,
                 operation_group_id=intent.operation_group_id,
                 update_hash=update_hash,
+                excerpt=excerpt,
                 through_update_id=row.id,
                 actor_id=context.actor_id,
                 recipient_id=context.recipient_id,

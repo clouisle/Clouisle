@@ -1810,6 +1810,15 @@ msgstr "Document **{doc_name}** in knowledge base **{kb_name}** has been indexed
 msgid "notify_document_mention_content"
 msgstr "You were mentioned in a document.\n\nOpen the document to view the conversation."
 
+msgid "notify_document_mention_detail"
+msgstr "{actor} mentioned you in “{document}”:\n\n“{excerpt}”\n\nOpen the document to view it."
+
+msgid "notify_document_mention_where"
+msgstr "{actor} mentioned you in “{document}”.\n\nOpen the document to view it."
+
+msgid "notify_document_mention_someone"
+msgstr "Someone"
+
 msgid "notify_document_mention_title"
 msgstr "New document mention"
 

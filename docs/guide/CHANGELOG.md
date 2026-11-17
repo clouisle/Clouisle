@@ -11,6 +11,7 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Document mention notifications now name the actor, the document title and a quoted excerpt of the paragraph around the mention, so the message center is readable without opening the document.
 - Message-center navigation: document mentions now render as compact user chips; hovering one opens a profile card whose **Message** action creates or opens the direct conversation in the project's team.
 - Colsland documents now support project-scoped inline `@mentions` with permission-filtered member search, durable notification delivery to the recipient's project-team system conversation, message-center team switching, a workspace message-center entry, and navigation to the selected mention after document sync. Clients that do not advertise inline-mention schema support are refused when the document contains mentions; legacy live sockets are closed before mention-bearing updates are applied or relayed. New mentions stay disabled until `COLLAB_MENTIONS_ENABLED` is enabled after every API worker is upgraded; the ticket response exposes this capability and committed intents are still acknowledged when disabled. Old and new API workers must not serve the same mention-bearing document, and rollback to a client that cannot read `mention` requires a maintenance-window migration.
 

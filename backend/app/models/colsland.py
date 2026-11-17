@@ -384,6 +384,9 @@ class ProjectDocumentMentionEvent(models.Model):
     operation_id = fields.UUIDField()
     operation_group_id = fields.UUIDField(null=True)
     update_hash = fields.CharField(max_length=64)
+    # Plain-text excerpt of the block around the mention, captured when the
+    # intent is committed. NULL for events written before this field existed.
+    excerpt = fields.CharField(max_length=280, null=True)
 
     actor: fields.ForeignKeyRelation["User"] | None = fields.ForeignKeyField(
         "models.User",
