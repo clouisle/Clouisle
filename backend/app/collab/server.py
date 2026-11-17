@@ -34,14 +34,21 @@ from app.collab.context import (
     current_connection_id,
     current_connection_user_id,
 )
+from app.collab.mention_events import (
+    EVENT_STATUS_PENDING,
+    TERMINAL_STATUSES,
+)
 from app.collab.protocol import (
     LOCAL_TRANSACTION_SUBTYPE,
+    MENTION_BARRIER_SUBTYPE,
     MENTION_INTENT_SUBTYPE,
     OPERATION_GROUP_SUBTYPE,
     MentionOperationConflict,
     YUpdateSource,
     create_mention_ack_message,
+    create_mention_barrier_ack_message,
     introduces_new_structs,
+    split_mention_barrier_payload,
     split_mention_intent_payload,
     split_operation_group_payload,
     state_vector_client_ids,
@@ -57,6 +64,7 @@ from app.collab.store import (
     first_update_id,
     forget_document,
     get_mention_replay,
+    latest_update_id,
     load_state,
     start_checkpoint_clock,
     state_contains_mention,
@@ -67,6 +75,7 @@ from app.models.colsland import (
     ProjectAssetFolder,
     ProjectDocument,
     ProjectDocumentCollab,
+    ProjectDocumentMentionEvent,
 )
 
 from app.collab.mentions import MentionRejected, validate_mention_permissions
@@ -368,6 +377,12 @@ class CollabWebsocketServer(WebsocketServer):
 
     async def _handle_client_message(self, name: str, message: bytes) -> bool:
         """Persist content updates before fan-out and handle mention intents."""
+        if len(message) >= 2 and message[0] == YMessageType.SYNC:
+            if message[1] == MENTION_BARRIER_SUBTYPE:
+                # Checked before the generic sync path so a truncated barrier
+                # closes the socket instead of reaching pycrdt's dispatcher.
+                await self._handle_mention_barrier(name, message[2:])
+                return True
         if len(message) > 2 and message[0] == YMessageType.SYNC:
             if message[1] == MENTION_INTENT_SUBTYPE:
                 await self._handle_mention_intent(name, message[2:])
@@ -461,6 +476,59 @@ class CollabWebsocketServer(WebsocketServer):
                 self.log.exception(
                     "Failed to close legacy-schema collaborator for %s", name
                 )
+
+    async def _handle_mention_barrier(self, name: str, payload: bytes) -> None:
+        """Record the same-socket persistence point a leave-block release uses.
+
+        The room's ``on_message`` coroutine is awaited frame by frame, so every
+        earlier update on this connection (including delete sets, which never
+        advance a state vector) is already committed when this runs. The ACK
+        therefore certifies an ordering fact, not a client-supplied claim.
+        """
+        mention_id = split_mention_barrier_payload(payload)
+        channel = current_channel.get()
+        sender_id = current_connection_user_id.get()
+        if mention_id is None or channel is None or sender_id is None:
+            await self._close_failed_sender(CLOSE_INVALID_FRAME)
+            return
+        if name not in self.rooms:
+            await self._close_failed_sender(CLOSE_INVALID_FRAME)
+            return
+
+        durable = False
+        try:
+            event = await ProjectDocumentMentionEvent.filter(
+                document_id=UUID(name),
+                mention_id=mention_id,
+                actor_id=sender_id,
+            ).first()
+            if event is not None and event.status not in TERMINAL_STATUSES:
+                update_id = await latest_update_id(UUID(name))
+                if update_id is not None:
+                    now = now_utc()
+                    updated = await ProjectDocumentMentionEvent.filter(
+                        id=event.id, status=EVENT_STATUS_PENDING
+                    ).update(
+                        barrier_update_id=update_id,
+                        barrier_at=now,
+                        updated_at=now,
+                    )
+                    # A concurrent release may already have consumed this
+                    # barrier; a non-terminal event is still safe to release.
+                    durable = bool(updated) or event.status != EVENT_STATUS_PENDING
+        except Exception:
+            self.log.exception(
+                "Failed to record mention durability barrier for %s", name
+            )
+
+        try:
+            await channel.send(
+                create_mention_barrier_ack_message(mention_id, durable=durable)
+            )
+        except Exception:  # pragma: no cover - socket already gone
+            self.log.exception(
+                "Failed to acknowledge mention durability barrier for %s", name
+            )
 
     async def _handle_mention_intent(self, name: str, payload: bytes) -> None:
         intent = split_mention_intent_payload(payload)

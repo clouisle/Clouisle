@@ -420,6 +420,20 @@ Colsland document collaboration runs inside the API workers. Rooms are synchroni
 COLLAB_MENTIONS_ENABLED=true
 ```
 
+#### COLLAB_MENTION_IDLE_SECONDS
+
+**Default**: `20`. Inactivity period before a committed mention becomes eligible for delivery. Block edits extend the deadline; leaving the block can release it sooner. The periodic delivery sweep runs every minute, so fallback delivery can occur later than this interval.
+
+#### COLLAB_MENTION_MAX_WAIT_SECONDS
+
+**Default**: `600`. Maximum time continuous editing can defer a mention notification.
+
+#### COLLAB_MENTION_BARRIER_TTL_SECONDS
+
+**Default**: `60`. Lifetime of the same-WebSocket persistence barrier used before an early release. Expired barriers must be obtained again.
+
+The delayed-delivery semantics require the schema bootstrap and **all API and Celery workers** to be upgraded before enabling mentions. Older workers can deliver an insertion-time excerpt even after a mention is deleted.
+
 #### COLLAB_TICKET_TTL_SECONDS
 
 **Description**: Lifetime of a document collaboration ticket (the JWT sent as the WebSocket subprotocol)

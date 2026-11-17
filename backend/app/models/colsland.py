@@ -403,6 +403,13 @@ class ProjectDocumentMentionEvent(models.Model):
     recipient_id: UUID  # type: ignore[assignment]
 
     through_update_id = fields.BigIntField()
+    # Same-socket durability proof for a leave-block release: the latest
+    # update id persisted before the client's barrier frame was acknowledged.
+    barrier_update_id = fields.BigIntField(null=True)
+    barrier_at = fields.DatetimeField(null=True)
+    # Set once the author releases the event. Activity signals can no longer
+    # move ``next_attempt_at`` after this, so request reordering is harmless.
+    release_requested_at = fields.DatetimeField(null=True)
     status = fields.CharField(max_length=16, default="pending")
     attempts = fields.IntField(default=0)
     next_attempt_at = fields.DatetimeField(auto_now_add=True)

@@ -1588,9 +1588,17 @@ async def init_colsland_mention_event_fields() -> None:
 
     ``Tortoise.generate_schemas()`` creates the table on a fresh database but
     never alters an existing one, so upgraded deployments need the new delivery
-    columns, uniqueness guards and due/lease indexes added explicitly. Every
+    statements, uniqueness guards and due/lease indexes added explicitly. Every
     statement is additive and isolated: one locked or absent table must not
     skip the rest, and no statement drops data.
+
+    The barrier/release columns are nullable additions and the release marker
+    keeps ``status='pending'``. A worker from the previous release therefore
+    keeps claiming released rows instead of stranding them behind an unknown
+    status. However such a worker still quotes the insertion-time excerpt and
+    does not re-check the latest body, so the new delivery semantics are only
+    guaranteed once every worker runs this release; deploy workers before
+    enabling ``COLLAB_MENTIONS_ENABLED``.
     """
     conn = Tortoise.get_connection("default")
     statements = (
@@ -1625,6 +1633,18 @@ async def init_colsland_mention_event_fields() -> None:
         """
         ALTER TABLE project_document_mention_events
             ADD COLUMN IF NOT EXISTS excerpt VARCHAR(280)
+        """,
+        """
+        ALTER TABLE project_document_mention_events
+            ADD COLUMN IF NOT EXISTS barrier_update_id BIGINT
+        """,
+        """
+        ALTER TABLE project_document_mention_events
+            ADD COLUMN IF NOT EXISTS barrier_at TIMESTAMPTZ
+        """,
+        """
+        ALTER TABLE project_document_mention_events
+            ADD COLUMN IF NOT EXISTS release_requested_at TIMESTAMPTZ
         """,
         """
         ALTER TABLE project_document_mention_events

@@ -157,7 +157,7 @@
       "mentionNoResults": "没有匹配的项目成员",
       "mentionSearchFailed": "成员搜索失败，继续输入可重试。",
       "mentionInsertFailed": "无法插入该提及。",
-      "mentionRejected": "提及未送达：接收者已不再符合条件。",
+      "mentionRejected": "提及未被接受，请刷新页面后重试。",
       "mentionUnavailable": "提及未确认，请检查网络后重试。",
       "mentionCardMember": "项目成员",
       "presenceCardEditing": "正在编辑",

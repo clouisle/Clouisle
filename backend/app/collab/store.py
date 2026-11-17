@@ -17,7 +17,7 @@ import time
 from collections import defaultdict
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from logging import getLogger
 from typing import AsyncIterator
 from uuid import UUID, uuid4, uuid5
@@ -849,7 +849,11 @@ async def append_mention_update(
                 recipient_id=context.recipient_id,
                 status="pending",
                 attempts=0,
-                next_attempt_at=now_utc(),
+                # The event is armed but not due: it becomes due after the
+                # author stops editing for COLLAB_MENTION_IDLE_SECONDS. HTTP
+                # activity signals extend this persisted deadline.
+                next_attempt_at=now_utc()
+                + timedelta(seconds=settings.COLLAB_MENTION_IDLE_SECONDS),
             )
             await event.save(using_db=connection)
     except MentionRejected:

@@ -6,8 +6,10 @@ from uuid import uuid4
 
 import pytest
 import pytest_asyncio
+from pycrdt import Doc, XmlElement, XmlFragment, XmlText
 from tortoise import Tortoise
 
+from app.collab.store import append_update, build_state
 from app.core.timezone import now_utc
 from app.models.colsland import (
     Project,
@@ -47,6 +49,38 @@ async def db():
         await Tortoise.close_connections()
 
 
+async def _seed_mention_state(
+    document_id,
+    mention_id,
+    recipient_id,
+    *,
+    before_text: str = "",
+    after_text: str = "",
+) -> None:
+    """Persist one block whose paragraph directly contains the mention."""
+    doc = Doc()
+    root = doc.get("document-store", type=XmlFragment)
+    block = XmlElement("blockContainer")
+    root.children.append(block)
+    paragraph = XmlElement("paragraph")
+    block.children.append(paragraph)
+    if before_text:
+        paragraph.children.append(XmlText(before_text))
+    paragraph.children.append(
+        XmlElement(
+            "mention",
+            attributes={
+                "mentionId": str(mention_id),
+                "userId": str(recipient_id),
+                "label": "recipient",
+            },
+        )
+    )
+    if after_text:
+        paragraph.children.append(XmlText(after_text))
+    await append_update(document_id, doc.get_update())
+
+
 async def _seed_event(
     *,
     active: bool = True,
@@ -54,6 +88,9 @@ async def _seed_event(
     document_deleted: bool = False,
     mention_id=None,
     operation_id=None,
+    seed_mention: bool = True,
+    before_text: str = "",
+    after_text: str = "",
 ):
     team = await Team.create(name=f"Team {uuid4()}")
     recipient = await User.create(
@@ -74,11 +111,20 @@ async def _seed_event(
         title="Secret roadmap",
         deleted_at=now_utc() if document_deleted else None,
     )
+    mention_id = mention_id or uuid4()
+    if seed_mention:
+        await _seed_mention_state(
+            document.id,
+            mention_id,
+            recipient.id,
+            before_text=before_text,
+            after_text=after_text,
+        )
     event = await ProjectDocumentMentionEvent.create(
         document_id=document.id,
         project_id=project.id,
         team_id=team.id,
-        mention_id=mention_id or uuid4(),
+        mention_id=mention_id,
         operation_id=operation_id or uuid4(),
         update_hash="a" * 64,
         actor_id=None,
@@ -145,16 +191,15 @@ async def test_delivery_creates_one_notification_and_message(db):
 
 @pytest.mark.asyncio
 async def test_delivery_names_the_actor_and_quotes_the_mention_context(db):
-    team, _recipient, _project, _document, event = await _seed_event()
+    team, _recipient, _project, _document, event = await _seed_event(
+        before_text="请 ", after_text=" 看一下这段设计"
+    )
     actor = await User.create(
         username=f"actor-{uuid4()}",
         email=f"{uuid4()}@example.test",
         hashed_password="x",
     )
-    await ProjectDocumentMentionEvent.filter(id=event.id).update(
-        actor_id=actor.id,
-        excerpt="请 @recipient 看一下这段设计",
-    )
+    await ProjectDocumentMentionEvent.filter(id=event.id).update(actor_id=actor.id)
     refresh = AsyncMock(return_value=True)
 
     with patch.object(im_service, "refresh_system_message_side_effects", new=refresh):
@@ -242,6 +287,8 @@ async def test_concurrent_events_share_conversation_with_unique_increasing_seq(d
         document_id=document.id,
         project_id=project.id,
     )
+    # The moved event's mention node must exist in the target document.
+    await _seed_mention_state(document.id, second_event.mention_id, recipient.id)
 
     with patch.object(
         im_service,
@@ -444,6 +491,73 @@ async def test_legacy_backfill_skips_mention_notifications(db):
     messages = await ImMessage.all()
     assert len(messages) == 1
     assert messages[0].client_msg_id == f"legacy-notif-{ordinary.id}"
+
+
+@pytest.mark.asyncio
+async def test_mention_missing_from_latest_state_is_cancelled(db):
+    _team, _recipient, _project, _document, event = await _seed_event(
+        seed_mention=False
+    )
+    refresh = AsyncMock(return_value=True)
+
+    with patch.object(im_service, "refresh_system_message_side_effects", new=refresh):
+        result = await task._deliver_due_mention_events()
+
+    assert result["cancelled"] == 1
+    assert (
+        await Notification.filter(type=DOCUMENT_MENTION_NOTIFICATION_TYPE).count() == 0
+    )
+    assert await ImMessage.all().count() == 0
+    cancelled = await ProjectDocumentMentionEvent.get(id=event.id)
+    assert cancelled.status == task.EVENT_STATUS_CANCELLED
+    assert cancelled.notification_id is None
+    refresh.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_delivery_refreshes_excerpt_from_latest_persisted_block(db):
+    _team, _recipient, _project, document, event = await _seed_event(before_text="old ")
+    latest, _last_update_id = await build_state(document.id)
+    edited = Doc()
+    edited.apply_update(latest)
+    paragraph = edited.get("document-store", type=XmlFragment).children[0].children[0]
+    before = edited.get_state()
+    paragraph.children[0].insert(0, "NEW ")
+    await append_update(document.id, edited.get_update(before))
+
+    with patch.object(
+        im_service,
+        "refresh_system_message_side_effects",
+        new=AsyncMock(return_value=True),
+    ):
+        result = await task._deliver_due_mention_events()
+
+    assert result["delivered"] == 1
+    notification = await Notification.get(type=DOCUMENT_MENTION_NOTIFICATION_TYPE)
+    assert "NEW old @recipient" in notification.content
+    assert notification.data["excerpt"] == "NEW old @recipient"
+    delivered = await ProjectDocumentMentionEvent.get(id=event.id)
+    assert delivered.excerpt == "NEW old @recipient"
+
+
+@pytest.mark.asyncio
+async def test_cancel_does_not_overwrite_a_committed_dispatch(db):
+    _team, _recipient, _project, _document, event = await _seed_event(
+        seed_mention=False
+    )
+    notification_id = uuid4()
+    await ProjectDocumentMentionEvent.filter(id=event.id).update(
+        status=task.EVENT_STATUS_DISPATCHING,
+        notification_id=notification_id,
+        attempts=1,
+        lease_expires_at=now_utc() - timedelta(seconds=1),
+    )
+
+    await task._cancel_event(event.id, "mention_removed")
+
+    current = await ProjectDocumentMentionEvent.get(id=event.id)
+    assert current.status == task.EVENT_STATUS_DISPATCHING
+    assert current.notification_id == notification_id
 
 
 def test_task_wrapper_runs_on_worker_loop():

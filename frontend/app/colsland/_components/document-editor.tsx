@@ -557,6 +557,7 @@ export function DocumentEditor({ documentId }: { documentId: string }) {
           },
           onVersionBoundary: collab.endLocalTransactionGroup,
           deliverMention: collab.mentionsEnabled ? collab.deliverMention : undefined,
+          mentionBarrier: collab.mentionsEnabled ? collab.mentionBarrier : undefined,
           synced: collab.synced,
         }}
         onChange={onContentChange}

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import base64
 import json
-from datetime import timedelta
+import logging
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -23,7 +24,16 @@ from app.api.v1.colsland.presenters import (
     serialize_document,
     serialize_document_summary,
 )
-from app.collab.store import document_requires_mention_schema, has_updates
+from app.collab.mention_events import (
+    EVENT_STATUS_CANCELLED,
+    EVENT_STATUS_PENDING,
+)
+from app.collab.mentions import mention_exists_in_state
+from app.collab.store import (
+    build_state,
+    document_requires_mention_schema,
+    has_updates,
+)
 from app.core.config import settings
 from app.core.timezone import now_utc
 from app.models.asset import Asset
@@ -33,6 +43,8 @@ from app.models.colsland import (
     ProjectDocument,
     ProjectDocumentCollab,
     ProjectDocumentMedia,
+    ProjectDocumentMentionEvent,
+    ProjectDocumentYUpdate,
 )
 from app.models.user import User
 from app.schemas.colsland import (
@@ -41,6 +53,8 @@ from app.schemas.colsland import (
     ProjectDocumentCreate,
     ProjectDocumentMentionCandidateOut,
     ProjectDocumentMentionCandidatePageOut,
+    ProjectDocumentMentionNotificationOut,
+    ProjectDocumentMentionNotificationSignal,
     ProjectDocumentMove,
     ProjectDocumentOut,
     ProjectDocumentSummaryOut,
@@ -59,9 +73,18 @@ from app.services.media_signing import storage_key_from_media_url
 
 router = APIRouter()
 
+logger = logging.getLogger(__name__)
+
 MAX_DOCUMENT_CONTENT_BYTES = 8 * 1024 * 1024
 MENTION_CANDIDATE_DEFAULT_LIMIT = 20
 MENTION_CANDIDATE_MAX_LIMIT = 50
+
+
+def _as_utc(value: datetime) -> datetime:
+    """Treat a naive database timestamp as UTC (SQLite returns naive values)."""
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
 
 
 def _encode_mention_cursor(username: str, user_id: UUID) -> str:
@@ -439,6 +462,173 @@ async def list_document_mention_candidates(
             next_cursor=next_cursor,
         )
     )
+
+
+def _mention_notification_out(
+    event: ProjectDocumentMentionEvent,
+) -> ProjectDocumentMentionNotificationOut:
+    return ProjectDocumentMentionNotificationOut(
+        status=event.status,
+        notify_at=_as_utc(event.next_attempt_at),
+        max_notify_at=_as_utc(event.created_at)
+        + timedelta(seconds=settings.COLLAB_MENTION_MAX_WAIT_SECONDS),
+    )
+
+
+@router.post(
+    "/{project_id}/documents/{document_id}/mentions/{mention_id}/notification",
+    response_model=Response[ProjectDocumentMentionNotificationOut],
+)
+async def signal_document_mention_notification(
+    project_id: UUID,
+    document_id: UUID,
+    mention_id: UUID,
+    signal_in: ProjectDocumentMentionNotificationSignal,
+    current_user: User = Depends(deps.PermissionChecker("project:update")),
+) -> Any:
+    """Debounce or release one pending mention notification.
+
+    ``activity`` keeps a pending event's persisted due time at
+    ``now + IDLE`` (capped at ``created_at + MAX_WAIT``) while the author
+    keeps editing the block. ``release`` is only accepted after the author's
+    same-socket durability barrier proved that every preceding edit, including
+    a delete set, was persisted; it then makes the event due immediately.
+
+    Both signals are conditional single-statement updates, so a late
+    ``activity`` can never postpone a released event and concurrent duplicate
+    requests are idempotent. A released worker may already have claimed the
+    row; the response then reports that state instead of re-scheduling it.
+    """
+    await check_project_access(project_id, current_user, write=True)
+    visible = await ProjectDocument.filter(
+        _not_in_trashed_folder(project_id),
+        id=document_id,
+        project_id=project_id,
+        deleted_at__isnull=True,
+    ).exists()
+    if not visible:
+        raise BusinessError(
+            code=ResponseCode.PROJECT_DOCUMENT_NOT_FOUND,
+            msg_key="project_document_not_found",
+            status_code=404,
+        )
+
+    event = await ProjectDocumentMentionEvent.filter(
+        project_id=project_id,
+        document_id=document_id,
+        mention_id=mention_id,
+        actor_id=current_user.id,
+    ).first()
+    if event is None:
+        raise BusinessError(
+            code=ResponseCode.PROJECT_MENTION_NOTIFICATION_NOT_FOUND,
+            msg="Mention notification not found",
+            status_code=404,
+        )
+    if event.status != EVENT_STATUS_PENDING:
+        # Terminal, or already claimed by the delivery worker: report the
+        # current state instead of re-scheduling a non-pending event.
+        return success(data=_mention_notification_out(event))
+    if event.release_requested_at is not None:
+        # Duplicate release: the event is already due; never rebuild state or
+        # enqueue a second delivery on the idempotent path.
+        return success(data=_mention_notification_out(event))
+
+    now = now_utc()
+    if signal_in.signal == "activity":
+        cap = _as_utc(event.created_at) + timedelta(
+            seconds=settings.COLLAB_MENTION_MAX_WAIT_SECONDS
+        )
+        target = min(
+            now + timedelta(seconds=settings.COLLAB_MENTION_IDLE_SECONDS),
+            cap,
+        )
+        if (
+            event.status == EVENT_STATUS_PENDING
+            and _as_utc(event.next_attempt_at) > now
+            and _as_utc(event.next_attempt_at) < target
+        ):
+            await ProjectDocumentMentionEvent.filter(
+                id=event.id,
+                status=EVENT_STATUS_PENDING,
+                release_requested_at__isnull=True,
+                next_attempt_at__lt=target,
+            ).update(next_attempt_at=target, updated_at=now)
+            refreshed = await ProjectDocumentMentionEvent.filter(id=event.id).first()
+            if refreshed is not None:
+                event = refreshed
+        return success(data=_mention_notification_out(event))
+
+    barrier_stale = (
+        event.barrier_update_id is None
+        or event.barrier_at is None
+        or _as_utc(event.barrier_at)
+        < now - timedelta(seconds=settings.COLLAB_MENTION_BARRIER_TTL_SECONDS)
+    )
+    if not barrier_stale:
+        # An edit stored after the barrier means the barrier no longer covers
+        # the author's latest state (for example a delete that raced the ACK).
+        barrier_stale = await ProjectDocumentYUpdate.filter(
+            document_id=document_id,
+            author_id=current_user.id,
+            id__gt=event.barrier_update_id,
+        ).exists()
+    if barrier_stale:
+        raise BusinessError(
+            code=ResponseCode.PROJECT_MENTION_NOTIFICATION_NOT_DURABLE,
+            msg="Durability barrier is missing or stale; resend it before releasing",
+            status_code=409,
+            data={"reason": "stale_durability_barrier", "retry_after_ms": 100},
+        )
+
+    latest_state, _last_update_id = await build_state(document_id)
+    if not mention_exists_in_state(latest_state, event.mention_id, event.recipient_id):
+        # Only an unclaimed pending event may be cancelled here: a worker
+        # that already holds the lease (or committed the rows) owns the
+        # outcome, so a racing release must not overwrite it.
+        await ProjectDocumentMentionEvent.filter(
+            id=event.id,
+            status=EVENT_STATUS_PENDING,
+            release_requested_at__isnull=True,
+            notification_id__isnull=True,
+        ).update(
+            status=EVENT_STATUS_CANCELLED,
+            lease_expires_at=None,
+            next_attempt_at=now,
+            updated_at=now,
+        )
+        refreshed = await ProjectDocumentMentionEvent.filter(id=event.id).first()
+        if refreshed is not None:
+            event = refreshed
+        return success(data=_mention_notification_out(event))
+
+    released = await ProjectDocumentMentionEvent.filter(
+        id=event.id,
+        status=EVENT_STATUS_PENDING,
+        release_requested_at__isnull=True,
+    ).update(
+        release_requested_at=now,
+        next_attempt_at=now,
+        updated_at=now,
+    )
+    refreshed = await ProjectDocumentMentionEvent.filter(id=event.id).first()
+    if refreshed is not None:
+        event = refreshed
+    if released:
+        try:
+            from app.tasks.document_mentions import (
+                deliver_document_mention_notifications_task,
+            )
+
+            deliver_document_mention_notifications_task.delay()
+        except Exception:
+            # The persisted due time still makes the periodic beat task
+            # deliver the event; a broker outage only adds latency.
+            logger.warning(
+                "Could not enqueue document mention delivery; beat fallback applies",
+                exc_info=True,
+            )
+    return success(data=_mention_notification_out(event))
 
 
 @router.put(

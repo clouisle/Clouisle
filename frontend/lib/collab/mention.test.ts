@@ -183,6 +183,22 @@ describe('mention trigger boundary', () => {
 })
 
 describe('mention delivery', () => {
+  test('waits for the matching durability barrier acknowledgement', async () => {
+    const fake = fakeProvider()
+    const delivery = installMentionDelivery(fake.provider, () => GROUP_ID)
+    const result = delivery.barrier(MENTION_ID)
+    expect(Array.from(fake.sent[0].slice(0, 2))).toEqual([0, 7])
+    expect(uuidAt(fake.sent[0], 2)).toBe(MENTION_ID)
+    const encoder = encoding.createEncoder()
+    encoding.writeVarUint(encoder, 0)
+    encoding.writeVarUint(encoder, 8)
+    encoding.writeUint8Array(encoder, uuidToBytes(MENTION_ID))
+    encoding.writeUint8(encoder, 1)
+    dispatch(fake.provider, encoding.toUint8Array(encoder))
+    expect(await result).toBe(true)
+    delivery.dispose()
+  })
+
   test('sends one frame and resolves only after an accepted ACK', async () => {
     const fake = fakeProvider()
     const delivery = installMentionDelivery(fake.provider, () => GROUP_ID)

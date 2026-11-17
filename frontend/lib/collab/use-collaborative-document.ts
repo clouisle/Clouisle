@@ -144,6 +144,7 @@ export function useCollaborativeDocument({
    * ordinary Yjs sync step.
    */
   deliverMention: DeliverMention
+  mentionBarrier: (mentionId: string) => Promise<boolean>
 } {
   const [state, setState] =
     React.useState<CollaborativeDocumentState>(INITIAL_STATE)
@@ -424,5 +425,10 @@ export function useCollaborativeDocument({
     [],
   )
 
-  return { ...state, setTitle, endLocalTransactionGroup, deliverMention }
+  const mentionBarrier = React.useCallback(
+    (mentionId: string) => mentionDeliveryRef.current?.barrier(mentionId) ?? Promise.resolve(false),
+    [],
+  )
+
+  return { ...state, setTitle, endLocalTransactionGroup, deliverMention, mentionBarrier }
 }

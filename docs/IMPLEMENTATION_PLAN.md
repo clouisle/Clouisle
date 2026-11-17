@@ -15,6 +15,7 @@
   - [x] 4. Add durable notification delivery and deduplicated IM message persistence
   - [x] 5. Add message-center navigation, workspace entry, mention targeting, legacy-schema guards and refresh guidance
   - [x] 6. Complete provider reconnect, worker-crash recovery, cross-worker convergence, rolling-upgrade/rollback drill and regression records
+  - [x] 7. Defer mention notifications until block completion, with durable timeout and current-content validation; fix block-start insertion. See `docs/plan/colsland-mention-notification-timing.md`.
 
 - **colsland-embed-block** — Click-to-load web/video embeds in documents. See `docs/plan/colsland-embed-block.md`.
   - [x] 1. Embed block, URL providers and sandboxed facade

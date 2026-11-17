@@ -1,4 +1,5 @@
 import hashlib
+from datetime import timedelta
 from uuid import uuid4
 
 import pytest
@@ -20,6 +21,7 @@ from app.collab.store import (
     load_updates,
     resolve_history_attribution,
 )
+from app.core.config import settings
 from app.models.colsland import (
     Project,
     ProjectDocument,
@@ -232,6 +234,10 @@ async def test_append_mention_update_is_atomic_and_idempotent():
         assert event.actor_id == actor.id
         assert event.through_update_id == first.update_id
         assert event.status == "pending"
+        # auto_now_add must not clobber the explicit debounce deadline.
+        assert event.next_attempt_at >= event.created_at + timedelta(
+            seconds=settings.COLLAB_MENTION_IDLE_SECONDS
+        ) - timedelta(seconds=1)
         binding = await ProjectDocumentClient.get(document_id=document.id)
         assert binding.user_id == actor.id
     finally:

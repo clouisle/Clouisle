@@ -67,6 +67,15 @@ class Settings(BaseSettings):
     COLLAB_BOOTSTRAP_CLAIM_SECONDS: int = 5
     # Enable only after every API worker understands inline mention nodes.
     COLLAB_MENTIONS_ENABLED: bool = False
+    # A committed mention is armed for delivery only after its author stops
+    # editing. ``activity`` signals keep the persisted due time at
+    # ``now + IDLE`` while ``MAX_WAIT`` caps a single continuous edit session,
+    # so a crash or a closed tab can never postpone the notification forever.
+    COLLAB_MENTION_IDLE_SECONDS: int = 20
+    COLLAB_MENTION_MAX_WAIT_SECONDS: int = 600
+    # A leave-block release only counts while its same-socket durability
+    # barrier is fresh; a stale barrier cannot prove a later delete was stored.
+    COLLAB_MENTION_BARRIER_TTL_SECONDS: int = 60
     # Checkpoints are replay shortcuts over the append-only update log. They
     # never truncate history; retention is configured in site settings.
     COLLAB_CHECKPOINT_EVERY_UPDATES: int = 500

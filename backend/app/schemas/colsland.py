@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -236,6 +236,23 @@ class ProjectDocumentMentionCandidateOut(BaseModel):
 class ProjectDocumentMentionCandidatePageOut(BaseModel):
     items: list[ProjectDocumentMentionCandidateOut] = Field(default_factory=list)
     next_cursor: Optional[str] = None
+
+
+class ProjectDocumentMentionNotificationSignal(BaseModel):
+    """Client signal for one pending document mention notification.
+
+    ``activity`` is sent while the author keeps editing the mention's block;
+    ``release`` is sent after the same-socket durability barrier acknowledged
+    that every preceding edit (including delete sets) was persisted.
+    """
+
+    signal: Literal["activity", "release"]
+
+
+class ProjectDocumentMentionNotificationOut(BaseModel):
+    status: str
+    notify_at: datetime
+    max_notify_at: datetime
 
 
 class ProjectDocumentHistoryEntry(BaseModel):

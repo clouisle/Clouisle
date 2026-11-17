@@ -121,6 +121,7 @@ import {
   selectionPositions,
 } from './editor-context-menu'
 import { colslandApi, imApi } from '@/lib/api'
+import { ApiError } from '@/lib/api/client'
 import { requestOpenConversation } from '@/lib/im/open-conversation'
 import { MemberCardContent } from '@/components/im/member-card-content'
 import { useTeamRoles } from '@/hooks/use-team-roles'
@@ -586,6 +587,7 @@ export interface RichEditorCollaboration {
    * Absent for read-only/embedded editors, which disable the @ menu.
    */
   deliverMention?: DeliverMention
+  mentionBarrier?: (mentionId: string) => Promise<boolean>
   /** The initial Yjs handshake finished; the local snapshot is complete. */
   synced?: boolean
 }
@@ -1032,6 +1034,8 @@ export function RichEditor({
   const canEditDocument = editable && !historyOpen
 
   const mentionPendingRef = React.useRef<string | null>(null)
+  const checkMentionBlocksRef = React.useRef<() => void>(() => undefined)
+  const pendingMentionBlocksRef = React.useRef(new Map<string, string>())
   const [mentionPending, setMentionPending] = React.useState(false)
   const [mentionSearchError, setMentionSearchError] = React.useState(false)
   const mentionRequestIdRef = React.useRef(0)
@@ -1383,6 +1387,7 @@ export function RichEditor({
       if (!deliverMention || !mentionEnabled || mentionPendingRef.current) {
         return
       }
+      const mentionBlockId = editor.getTextCursorPosition().block.id
       const mentionId = randomUuid()
       mentionPendingRef.current = mentionId
       mentionRequestIdRef.current += 1
@@ -1415,7 +1420,9 @@ export function RichEditor({
         // a rejection removes just this mention, keeping later edits.
         setMentionState(mentionId, 'delivered')
         if (result?.status === 'accepted') {
+          pendingMentionBlocksRef.current.set(mentionId, mentionBlockId)
           preview.commit(result.update)
+          queueMicrotask(() => checkMentionBlocksRef.current())
         } else {
           preview.rollback()
           toast.error(
@@ -1443,7 +1450,7 @@ export function RichEditor({
         update: preview.update,
       }).then(finish, () => finish(null))
     },
-    [collaboration?.deliverMention, mentionEnabled, editor, onChange, t],
+    [collaboration, mentionEnabled, editor, onChange, t],
   )
 
   const MentionSuggestionMenu = React.useMemo(() => {
@@ -1816,6 +1823,61 @@ export function RichEditor({
       element.removeEventListener('paste', onPaste, true)
     }
   }, [editor, editable, projectId])
+
+  React.useEffect(() => {
+    const doc = collaboration?.ydoc
+    if (!doc || !projectId) return
+    let lastActivity = 0
+    const signal = (mentionId: string, kind: 'activity' | 'release') => {
+      const send = async () => {
+        for (let attempt = 0; attempt < (kind === 'release' ? 5 : 1); attempt++) {
+          if (kind === 'release' && !await collaboration?.mentionBarrier?.(mentionId)) return
+          try {
+            await colslandApi.signalDocumentMention(projectId, documentId, mentionId, kind)
+            return
+          } catch (error) {
+            if (kind === 'release' && error instanceof ApiError && error.code === 6722 && attempt < 4) {
+              const { promise, resolve } = Promise.withResolvers<void>()
+              window.setTimeout(resolve, 200)
+              await promise
+            } else {
+              return
+            }
+          }
+        }
+      }
+      void send()
+    }
+    const onSelection = () => {
+      if (mentionPendingRef.current) return
+      if (!editor.isFocused()) return
+      const currentBlock = editor.getTextCursorPosition().block.id
+      for (const [mentionId, blockId] of pendingMentionBlocksRef.current) {
+        if (blockId !== currentBlock) {
+          pendingMentionBlocksRef.current.delete(mentionId)
+          signal(mentionId, 'release')
+        }
+      }
+    }
+    checkMentionBlocksRef.current = onSelection
+    const onUpdate = (_update: Uint8Array, _origin: unknown, _doc: Y.Doc, transaction: Y.Transaction) => {
+      if (!transaction.local || !editor.isFocused() || mentionPendingRef.current) return
+      const now = Date.now()
+      if (now - lastActivity < 1000) return
+      const blockId = editor.getTextCursorPosition().block.id
+      for (const [mentionId, ownerBlock] of pendingMentionBlocksRef.current) {
+        if (blockId === ownerBlock) signal(mentionId, 'activity')
+      }
+      lastActivity = now
+    }
+    const unsubscribeSelection = editor.onSelectionChange(onSelection)
+    doc.on('update', onUpdate)
+    return () => {
+      checkMentionBlocksRef.current = () => undefined
+      unsubscribeSelection()
+      doc.off('update', onUpdate)
+    }
+  }, [collaboration, documentId, editor, projectId])
 
   React.useEffect(() => {
     const updateFocusedBlock = () => {

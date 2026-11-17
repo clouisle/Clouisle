@@ -157,7 +157,7 @@
       "mentionNoResults": "No matching project members",
       "mentionSearchFailed": "Member search failed. Keep typing to retry.",
       "mentionInsertFailed": "This mention could not be inserted.",
-      "mentionRejected": "The mention was not delivered because the recipient is no longer eligible.",
+      "mentionRejected": "The mention was not accepted. Refresh the page and try again.",
       "mentionUnavailable": "The mention was not confirmed. Check your connection and try again.",
       "mentionCardMember": "Project member",
       "presenceCardEditing": "Editing now",

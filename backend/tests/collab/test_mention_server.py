@@ -15,6 +15,7 @@ from app.collab.mentions import (
 )
 from app.collab.protocol import MentionIntent, create_mention_intent_message
 from app.collab.server import CollabWebsocketServer
+from app.collab.store import append_update, latest_update_id
 from app.models.colsland import (
     Project,
     ProjectDocument,
@@ -521,3 +522,101 @@ async def test_admission_rejects_legacy_channel_when_room_has_mention():
 
     assert await server._admit(capable, room) is True
     assert room.clients == {capable}
+
+
+@pytest.mark.anyio
+async def test_mention_barrier_acks_only_after_updates_are_persisted():
+    await Tortoise.init(db_url="sqlite://:memory:", modules={"models": ["app.models"]})
+    await Tortoise.generate_schemas()
+    try:
+        team = await Team.create(name=f"barrier-{uuid4().hex}")
+        project = await Project.create(team_id=team.id, name="Project")
+        document = await ProjectDocument.create(project_id=project.id, title="Draft")
+        actor = await User.create(
+            username=f"actor_{uuid4().hex[:8]}",
+            email=f"actor_{uuid4().hex[:8]}@example.com",
+            hashed_password="x",
+        )
+        recipient = await User.create(
+            username=f"recipient_{uuid4().hex[:8]}",
+            email=f"recipient_{uuid4().hex[:8]}@example.com",
+            hashed_password="x",
+        )
+        await append_update(document.id, Doc().get_update())
+        mention_id = uuid4()
+        event = await ProjectDocumentMentionEvent.create(
+            document_id=document.id,
+            project_id=project.id,
+            team_id=team.id,
+            mention_id=mention_id,
+            operation_id=uuid4(),
+            update_hash="c" * 64,
+            actor_id=actor.id,
+            recipient_id=recipient.id,
+            through_update_id=1,
+            status="pending",
+            attempts=0,
+        )
+        server = CollabWebsocketServer(bus=_FailOnceBus())
+        server.rooms[str(document.id)] = SimpleNamespace(ydoc=Doc())
+        channel = _Channel()
+        channel_token = current_channel.set(channel)
+        actor_token = current_connection_user_id.set(actor.id)
+        try:
+            await server._handle_mention_barrier(str(document.id), mention_id.bytes)
+        finally:
+            current_connection_user_id.reset(actor_token)
+            current_channel.reset(channel_token)
+
+        update_id = await latest_update_id(document.id)
+        refreshed = await ProjectDocumentMentionEvent.get(id=event.id)
+        assert channel.sent == [
+            bytes([YMessageType.SYNC, 8]) + mention_id.bytes + b"\x01"
+        ]
+        assert refreshed.barrier_update_id == update_id
+        assert refreshed.barrier_at is not None
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_mention_barrier_rejects_unknown_or_foreign_mention():
+    await Tortoise.init(db_url="sqlite://:memory:", modules={"models": ["app.models"]})
+    await Tortoise.generate_schemas()
+    try:
+        team = await Team.create(name=f"barrier-{uuid4().hex}")
+        project = await Project.create(team_id=team.id, name="Project")
+        document = await ProjectDocument.create(project_id=project.id, title="Draft")
+        actor = await User.create(
+            username=f"actor_{uuid4().hex[:8]}",
+            email=f"actor_{uuid4().hex[:8]}@example.com",
+            hashed_password="x",
+        )
+        server = CollabWebsocketServer(bus=_FailOnceBus())
+        server.rooms[str(document.id)] = SimpleNamespace(ydoc=Doc())
+        channel = _Channel()
+        mention_id = uuid4()
+        channel_token = current_channel.set(channel)
+        actor_token = current_connection_user_id.set(actor.id)
+        try:
+            await server._handle_mention_barrier(str(document.id), mention_id.bytes)
+        finally:
+            current_connection_user_id.reset(actor_token)
+            current_channel.reset(channel_token)
+
+        assert channel.sent == [
+            bytes([YMessageType.SYNC, 8]) + mention_id.bytes + b"\x00"
+        ]
+
+        channel.sent.clear()
+        channel_token = current_channel.set(channel)
+        actor_token = current_connection_user_id.set(actor.id)
+        try:
+            await server._handle_mention_barrier(str(document.id), b"short")
+        finally:
+            current_connection_user_id.reset(actor_token)
+            current_channel.reset(channel_token)
+        assert channel.sent == []
+        assert channel.closed == [4400]
+    finally:
+        await Tortoise.close_connections()

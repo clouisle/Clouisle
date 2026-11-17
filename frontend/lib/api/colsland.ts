@@ -507,6 +507,19 @@ export const colslandApi = {
     )
   },
 
+  signalDocumentMention(
+    projectId: string,
+    documentId: string,
+    mentionId: string,
+    signal: 'activity' | 'release',
+  ) {
+    return api.post(
+      `${base}/${projectId}/documents/${documentId}/mentions/${mentionId}/notification`,
+      { signal },
+      { silent: true },
+    )
+  },
+
   saveDocument(projectId: string, documentId: string, input: ProjectDocumentSaveInput) {
     return api.put<ProjectDocument>(
       `${base}/${projectId}/documents/${documentId}`,

@@ -29,6 +29,17 @@ from tortoise.expressions import F, Q
 from tortoise.transactions import in_transaction
 
 from app.api.v1.colsland.access import check_project_access
+from app.collab.mention_events import (
+    EVENT_STATUS_CANCELLED,
+    EVENT_STATUS_DELIVERED,
+    EVENT_STATUS_DISPATCHING,
+    EVENT_STATUS_FAILED,
+    EVENT_STATUS_PENDING,
+    EVENT_STATUS_PROCESSING,
+    TERMINAL_STATUSES,
+)
+from app.collab.mentions import mention_excerpt_from_state, mention_exists_in_state
+from app.collab.store import build_state
 from app.core.celery import celery_app
 from app.core.i18n import t
 from app.core.timezone import now_utc
@@ -54,17 +65,6 @@ from app.services.im_system_bridge import (
 )
 
 logger = logging.getLogger(__name__)
-
-EVENT_STATUS_PENDING = "pending"
-EVENT_STATUS_PROCESSING = "processing"
-EVENT_STATUS_DISPATCHING = "dispatching"
-EVENT_STATUS_DELIVERED = "delivered"
-EVENT_STATUS_CANCELLED = "cancelled"
-EVENT_STATUS_FAILED = "failed"
-
-TERMINAL_STATUSES = frozenset(
-    {EVENT_STATUS_DELIVERED, EVENT_STATUS_CANCELLED, EVENT_STATUS_FAILED}
-)
 
 # Lease covers the delivery transaction plus the post-commit cache refresh. A
 # worker that dies anywhere in that window is reclaimed after this long.
@@ -270,14 +270,26 @@ async def _set_status_unless_terminal(event_id: UUID, **fields: Any) -> bool:
 
 
 async def _cancel_event(event_id: UUID, reason: str) -> None:
-    """Cancel a delivery without ever logging document-identifying data."""
-    await _set_status_unless_terminal(
-        event_id,
-        status=EVENT_STATUS_CANCELLED,
-        lease_expires_at=None,
-        next_attempt_at=now_utc(),
+    """Cancel a delivery without ever logging document-identifying data.
+
+    ``notification_id IS NULL`` keeps a concurrent commit (which sets it in
+    the same transaction as the derived rows) from being overwritten by a
+    stale attempt whose lease expired.
+    """
+    updated = (
+        await ProjectDocumentMentionEvent.filter(
+            id=event_id, notification_id__isnull=True
+        )
+        .exclude(status__in=TERMINAL_STATUSES)
+        .update(
+            status=EVENT_STATUS_CANCELLED,
+            lease_expires_at=None,
+            next_attempt_at=now_utc(),
+            updated_at=now_utc(),
+        )
     )
-    logger.info("Document mention event %s cancelled: %s", event_id, reason)
+    if updated:
+        logger.info("Document mention event %s cancelled: %s", event_id, reason)
 
 
 async def _mark_dispatching(event_id: UUID) -> None:
@@ -430,6 +442,22 @@ async def _deliver_event(event_id: UUID) -> str:
         if not await _recipient_can_read(event, recipient):
             await _cancel_event(event_id, "recipient_ineligible")
             return "cancelled"
+        # The mention may have been deleted (or its recipient changed) while
+        # the event waited for the author to stop editing. Rebuild the latest
+        # persisted state and quote its current block text instead of the
+        # excerpt captured at insertion time.
+        latest_state, _last_update_id = await build_state(event.document_id)
+        if not mention_exists_in_state(
+            latest_state, event.mention_id, event.recipient_id
+        ):
+            await _cancel_event(event_id, "mention_removed")
+            return "cancelled"
+        excerpt = mention_excerpt_from_state(latest_state, event.mention_id)
+        if excerpt != event.excerpt:
+            await ProjectDocumentMentionEvent.filter(id=event.id).update(
+                excerpt=excerpt, updated_at=now_utc()
+            )
+            event.excerpt = excerpt
         conversation = await im_service.get_or_create_system_conversation(
             event.team_id, event.recipient_id
         )

@@ -38,7 +38,15 @@ def _canonical(
     omit_mention_id: str | None = None,
 ) -> tuple:
     if isinstance(node, XmlText):
-        return ("text", str(node), tuple(sorted(node.attributes)))
+        text = str(node)
+        if not text:
+            # ProseMirror has no text node for an empty block, but Yjs keeps a
+            # zero-length XmlText when an edit removes every character. Adding
+            # a mention at the start of such a block rewrites the paragraph and
+            # drops that node, which is not a content change: marks need
+            # characters to apply to, so nothing visible is removed.
+            return ()
+        return ("text", text, tuple(sorted(node.attributes)))
 
     if isinstance(node, XmlElement) and node.tag == MENTION_TAG:
         if node.attributes.get("mentionId") == omit_mention_id:
@@ -192,6 +200,57 @@ async def validate_mention_permissions(
     )
 
 
+def _node_text(node: object) -> str:
+    if isinstance(node, XmlText):
+        return str(node)
+    if isinstance(node, XmlElement):
+        if node.tag == MENTION_TAG:
+            label = node.attributes.get("label") or ""
+            return f"@{label}" if label else "@"
+        return "".join(_node_text(child) for child in node.children)
+    if isinstance(node, XmlFragment):
+        return "".join(_node_text(child) for child in node.children)
+    return ""
+
+
+def _parent_of_mention(
+    node: XmlFragment | XmlElement | XmlText, mention_id: str
+) -> XmlFragment | XmlElement | None:
+    """The element that directly contains the mention node.
+
+    BlockNote nests every block inside a root ``blockGroup`` and block
+    containers hold child blocks in their own ``blockGroup``. Taking a
+    top-level block would therefore include the whole document; the direct
+    parent is the paragraph/heading/cell that owns the mention.
+    """
+    if not isinstance(node, (XmlElement, XmlFragment)):
+        return None
+    for child in node.children:
+        if (
+            isinstance(child, XmlElement)
+            and child.tag == MENTION_TAG
+            and child.attributes.get("mentionId") == mention_id
+        ):
+            return node
+    for child in node.children:
+        found = _parent_of_mention(child, mention_id)
+        if found is not None:
+            return found
+    return None
+
+
+def _excerpt_for_mention(doc: Doc, mention_id: str, limit: int) -> str | None:
+    root = doc.get(DOCUMENT_FRAGMENT, type=XmlFragment)
+    parent = _parent_of_mention(root, mention_id)
+    text = _node_text(parent) if parent is not None else ""
+    normalized = " ".join(text.split())
+    if not normalized:
+        return None
+    if len(normalized) > limit:
+        normalized = normalized[: limit - 1].rstrip() + "…"
+    return normalized
+
+
 def mention_excerpt(
     current_state: bytes, intent: MentionIntent, limit: int = 200
 ) -> str | None:
@@ -202,51 +261,39 @@ def mention_excerpt(
         doc.apply_update(intent.update)
     except Exception:
         return None
-    root = doc.get(DOCUMENT_FRAGMENT, type=XmlFragment)
-    mention_id = str(intent.mention_id)
+    return _excerpt_for_mention(doc, str(intent.mention_id), limit)
 
-    def node_text(node: object) -> str:
-        if isinstance(node, XmlText):
-            return str(node)
-        if isinstance(node, XmlElement):
-            if node.tag == MENTION_TAG:
-                label = node.attributes.get("label") or ""
-                return f"@{label}" if label else "@"
-            return "".join(node_text(child) for child in node.children)
-        if isinstance(node, XmlFragment):
-            return "".join(node_text(child) for child in node.children)
-        return ""
 
-    def parent_text_of_mention(node: object) -> str | None:
-        """Text of the element that directly contains the mention.
+def _document_from_state(current_state: bytes) -> Doc:
+    doc = Doc()
+    doc.apply_update(current_state)
+    return doc
 
-        BlockNote nests every block inside a root ``blockGroup`` and block
-        containers hold child blocks in their own ``blockGroup``. Taking a
-        top-level block would therefore include the whole document; the
-        direct parent is the paragraph/heading/cell that owns the mention.
-        """
-        if isinstance(node, (XmlElement, XmlFragment)):
-            for child in node.children:
-                if (
-                    isinstance(child, XmlElement)
-                    and child.tag == MENTION_TAG
-                    and child.attributes.get("mentionId") == mention_id
-                ):
-                    return node_text(node)
-            for child in node.children:
-                found = parent_text_of_mention(child)
-                if found is not None:
-                    return found
+
+def mention_exists_in_state(
+    current_state: bytes, mention_id: UUID, recipient_id: UUID
+) -> bool:
+    """Whether the persisted state still contains this exact mention node.
+
+    Used by delivery-time verification: a stale excerpt or a deleted node must
+    never produce a notification.
+    """
+    doc = _document_from_state(current_state)
+    return any(
+        node_id == str(mention_id) and user_id == str(recipient_id)
+        for node_id, user_id, _label in _mention_nodes(doc)
+    )
+
+
+def mention_excerpt_from_state(
+    current_state: bytes, mention_id: UUID, limit: int = 200
+) -> str | None:
+    """Plain text of the block that currently contains the mention."""
+    try:
+        doc = _document_from_state(current_state)
+    except Exception:
         return None
-
-    text = parent_text_of_mention(root) or ""
-
-    normalized = " ".join(text.split())
-    if not normalized:
-        return None
-    if len(normalized) > limit:
-        normalized = normalized[: limit - 1].rstrip() + "…"
-    return normalized
+    return _excerpt_for_mention(doc, str(mention_id), limit)
 
 
 def validate_mention_update_for_context(

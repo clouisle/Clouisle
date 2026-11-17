@@ -61,6 +61,14 @@ MENTION_INTENT_SUBTYPE = 5
 MENTION_ACK_SUBTYPE = 6
 MENTION_INTENT_FIXED_LENGTH = 64
 
+# Same-socket ordering barrier for a leave-block notification release. Yjs
+# delete sets do not advance a state vector, so only frame ordering proves a
+# deletion was persisted. The server processes one connection's frames in
+# order and acknowledges the barrier after every preceding frame is stored.
+MENTION_BARRIER_SUBTYPE = 7
+MENTION_BARRIER_ACK_SUBTYPE = 8
+MENTION_BARRIER_ID_LENGTH = 16
+
 
 @dataclass(frozen=True, slots=True)
 class MentionIntent:
@@ -132,6 +140,27 @@ def create_mention_ack_message(
         + operation_id.bytes
         + b"\x00"
         + bytes([error_code])
+    )
+
+
+def create_mention_barrier_message(mention_id: UUID) -> bytes:
+    """Frame a same-socket durability barrier for one pending mention."""
+    return bytes([YMessageType.SYNC, MENTION_BARRIER_SUBTYPE]) + mention_id.bytes
+
+
+def split_mention_barrier_payload(payload: bytes) -> UUID | None:
+    """Decode the fixed 16-byte mention id of a barrier frame."""
+    if len(payload) != MENTION_BARRIER_ID_LENGTH:
+        return None
+    return UUID(bytes=payload)
+
+
+def create_mention_barrier_ack_message(mention_id: UUID, *, durable: bool) -> bytes:
+    """Acknowledge a durability barrier (``durable=False`` means unavailable)."""
+    return (
+        bytes([YMessageType.SYNC, MENTION_BARRIER_ACK_SUBTYPE])
+        + mention_id.bytes
+        + (b"\x01" if durable else b"\x00")
     )
 
 

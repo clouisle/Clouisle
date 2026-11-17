@@ -28,6 +28,8 @@ export function canOpenMentionAfter(previous: string): boolean {
 const MESSAGE_SYNC = 0
 export const MENTION_INTENT_SUBTYPE = 5
 export const MENTION_ACK_SUBTYPE = 6
+const MENTION_BARRIER_SUBTYPE = 7
+const MENTION_BARRIER_ACK_SUBTYPE = 8
 const MENTION_ID_BYTES = 16
 
 export type MentionDeliveryState = 'pending' | 'rejected' | 'delivered'
@@ -276,6 +278,7 @@ export type DeliverMention = (
 
 export interface MentionDelivery {
   deliver: DeliverMention
+  barrier: (mentionId: string) => Promise<boolean>
   dispose: () => void
 }
 
@@ -451,10 +454,12 @@ export function installMentionDelivery(
     // durable ACK, so it must never report a mention as delivered.
     return {
       deliver: () => Promise.resolve({ status: 'unavailable' }),
+      barrier: () => Promise.resolve(false),
       dispose: () => undefined,
     }
   }
   const pending = new Map<string, PendingMention>()
+  const barriers = new Map<string, { resolve: (durable: boolean) => void; cancel: () => void }>()
   const original = handlers[MESSAGE_SYNC]
   let disposed = false
 
@@ -484,6 +489,22 @@ export function installMentionDelivery(
     emitSynced,
     messageType,
   ) => {
+    if (decoding.peekVarUint(decoder) === MENTION_BARRIER_ACK_SUBTYPE) {
+      try {
+        decoding.readVarUint(decoder)
+        const mentionId = bytesToUuid(decoding.readUint8Array(decoder, MENTION_ID_BYTES))
+        const durable = decoding.readUint8(decoder) === 1
+        const pendingBarrier = barriers.get(mentionId)
+        if (pendingBarrier) {
+          barriers.delete(mentionId)
+          pendingBarrier.cancel()
+          pendingBarrier.resolve(durable)
+        }
+      } catch {
+        // Ignore malformed frames and let the timeout fall back to idle delivery.
+      }
+      return
+    }
     if (decoding.peekVarUint(decoder) === MENTION_ACK_SUBTYPE) {
       let ack: MentionAck | null = null
       try {
@@ -513,6 +534,23 @@ export function installMentionDelivery(
   provider.on('status', onStatus)
 
   return {
+    barrier: mentionId => {
+      if (disposed || !provider.wsconnected || !provider.ws || provider.ws.readyState !== 1 || barriers.has(mentionId)) {
+        return Promise.resolve(false)
+      }
+      const { promise, resolve } = Promise.withResolvers<boolean>()
+      const timer = setTimeout(() => {
+        barriers.delete(mentionId)
+        resolve(false)
+      }, 3000)
+      barriers.set(mentionId, { resolve, cancel: () => clearTimeout(timer) })
+      const encoder = encoding.createEncoder()
+      encoding.writeVarUint(encoder, MESSAGE_SYNC)
+      encoding.writeVarUint(encoder, MENTION_BARRIER_SUBTYPE)
+      encoding.writeUint8Array(encoder, uuidToBytes(mentionId))
+      send(new Uint8Array(encoding.toUint8Array(encoder)))
+      return promise
+    },
     deliver: input => {
       if (disposed) return Promise.resolve({ status: 'unavailable' })
       const operationId = randomUuid()
@@ -546,6 +584,11 @@ export function installMentionDelivery(
       if (handlers[MESSAGE_SYNC] === syncHandler) {
         handlers[MESSAGE_SYNC] = original
       }
+      for (const barrier of barriers.values()) {
+        barrier.cancel()
+        barrier.resolve(false)
+      }
+      barriers.clear()
       const records = [...pending.values()]
       pending.clear()
       for (const record of records) {
