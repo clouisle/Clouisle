@@ -204,14 +204,6 @@ def mention_excerpt(
         return None
     root = doc.get(DOCUMENT_FRAGMENT, type=XmlFragment)
     mention_id = str(intent.mention_id)
-    text = ""
-
-    def contains_mention(node: object) -> bool:
-        if isinstance(node, XmlElement) and node.tag == MENTION_TAG:
-            return node.attributes.get("mentionId") == mention_id
-        if isinstance(node, (XmlElement, XmlFragment)):
-            return any(contains_mention(child) for child in node.children)
-        return False
 
     def node_text(node: object) -> str:
         if isinstance(node, XmlText):
@@ -225,10 +217,29 @@ def mention_excerpt(
             return "".join(node_text(child) for child in node.children)
         return ""
 
-    for block in root.children:
-        if contains_mention(block):
-            text = node_text(block)
-            break
+    def parent_text_of_mention(node: object) -> str | None:
+        """Text of the element that directly contains the mention.
+
+        BlockNote nests every block inside a root ``blockGroup`` and block
+        containers hold child blocks in their own ``blockGroup``. Taking a
+        top-level block would therefore include the whole document; the
+        direct parent is the paragraph/heading/cell that owns the mention.
+        """
+        if isinstance(node, (XmlElement, XmlFragment)):
+            for child in node.children:
+                if (
+                    isinstance(child, XmlElement)
+                    and child.tag == MENTION_TAG
+                    and child.attributes.get("mentionId") == mention_id
+                ):
+                    return node_text(node)
+            for child in node.children:
+                found = parent_text_of_mention(child)
+                if found is not None:
+                    return found
+        return None
+
+    text = parent_text_of_mention(root) or ""
 
     normalized = " ".join(text.split())
     if not normalized:

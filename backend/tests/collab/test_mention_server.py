@@ -105,6 +105,49 @@ def test_mention_excerpt_returns_the_containing_block_text():
     assert mention_excerpt(base.get_update(), intent) == "请 @小明"
 
 
+def test_mention_excerpt_uses_only_the_containing_block():
+    base = Doc()
+    root = base.get("document-store", type=XmlFragment)
+    group = XmlElement("blockGroup")
+    root.children.append(group)
+
+    def add_paragraph(text: str) -> None:
+        container = XmlElement("blockContainer")
+        group.children.append(container)
+        paragraph = XmlElement("paragraph")
+        container.children.append(paragraph)
+        paragraph.children.append(XmlText(text))
+
+    add_paragraph("第一段内容")
+    add_paragraph("第二段内容 ")
+
+    mention_id = uuid4()
+    recipient_id = uuid4()
+    edited = Doc()
+    edited.apply_update(base.get_update())
+    edited_group = edited.get("document-store", type=XmlFragment).children[0]
+    edited_paragraph = edited_group.children[1].children[0]
+    edited_paragraph.children.append(
+        XmlElement(
+            "mention",
+            attributes={
+                "mentionId": str(mention_id),
+                "userId": str(recipient_id),
+                "label": "小明",
+            },
+        )
+    )
+    intent = MentionIntent(
+        operation_id=uuid4(),
+        operation_group_id=uuid4(),
+        mention_id=mention_id,
+        recipient_id=recipient_id,
+        update=edited.get_update(base.get_state()),
+    )
+
+    assert mention_excerpt(base.get_update(), intent) == "第二段内容 @小明"
+
+
 @pytest.mark.anyio
 async def test_mention_permissions_resolve_actual_project_team():
     await Tortoise.init(db_url="sqlite://:memory:", modules={"models": ["app.models"]})
