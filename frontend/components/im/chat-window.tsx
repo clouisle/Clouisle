@@ -208,6 +208,8 @@ interface MessageRowProps {
   isTarget: boolean
   locale: string
   currentUserId: string
+  senderName: string
+  senderAvatar?: string | null
   onPauseResolved: () => void
   onOpenDocumentMention?: (target: DocumentMentionTarget) => void
 }
@@ -225,6 +227,8 @@ const MessageRow = React.memo(function MessageRow({
   isTarget,
   locale,
   currentUserId,
+  senderName,
+  senderAvatar,
   onPauseResolved,
   onOpenDocumentMention,
 }: MessageRowProps) {
@@ -281,10 +285,15 @@ const MessageRow = React.memo(function MessageRow({
           </span>
         </div>
       )}
-      <div
-        id={`im-msg-${msg.id}`}
-        className={cn('flex flex-col', isMe ? 'items-end' : 'items-start')}
-      >
+      <div id={`im-msg-${msg.id}`} className={cn('flex w-full items-start gap-3', isMe && 'flex-row-reverse')}>
+        {!isSystem && (
+          <Avatar className="size-9 rounded-md after:rounded-md">
+            {senderAvatar && <AvatarImage src={senderAvatar} alt={senderName} className="rounded-md" />}
+            <AvatarFallback className="rounded-md text-xs">{senderName.slice(0, 2).toUpperCase()}</AvatarFallback>
+          </Avatar>
+        )}
+        <div className={cn('flex min-w-0 max-w-[75%] flex-col', isMe ? 'items-end' : 'items-start')}>
+          {!isSystem && !isMe && <span className="mb-1 text-xs text-muted-foreground">{senderName}</span>}
         {mentionInfo ? (
           <div
             data-testid="im-document-mention"
@@ -401,13 +410,15 @@ const MessageRow = React.memo(function MessageRow({
         ) : (
           <div
             className={cn(
-              'prose prose-sm max-w-none break-words rounded-2xl px-4 py-2.5 text-sm leading-relaxed transition-all duration-300 dark:prose-invert [&>*:first-child]:mt-0 [&>*:last-child]:mb-0',
+              'prose prose-sm relative max-w-none break-words rounded-lg px-3 py-2 text-sm leading-relaxed transition-all duration-300 dark:prose-invert [&>*:first-child]:mt-0 [&>*:last-child]:mb-0',
               isTarget && 'ring-2 ring-primary ring-offset-2 shadow-lg animate-pulse',
+              !isSystem && "before:absolute before:top-3 before:size-2.5 before:rotate-45 before:content-['']",
               isMe
-                ? 'rounded-br-xs bg-primary text-primary-foreground prose-headings:text-primary-foreground prose-p:text-primary-foreground prose-strong:text-primary-foreground prose-a:text-primary-foreground prose-code:text-primary-foreground prose-ul:text-primary-foreground prose-ol:text-primary-foreground'
+                ? 'bg-[#95ec95] text-[#171717] before:-right-1 prose-headings:text-inherit prose-p:text-inherit prose-strong:text-inherit prose-a:text-inherit prose-code:text-inherit dark:bg-emerald-800 dark:text-white dark:prose-invert'
                 : isSystem
-                  ? 'rounded-bl-xs border bg-muted/70 text-foreground'
-                  : 'rounded-bl-xs bg-muted text-foreground'
+                  ? 'border bg-muted/70 text-foreground'
+                  : 'bg-[#e9e9eb] text-foreground before:-left-1 before:bg-[#e9e9eb] dark:bg-muted dark:before:bg-muted',
+              isMe && 'before:bg-[#95ec95] dark:before:bg-emerald-800'
             )}
           >
             <Streamdown>{msg.content}</Streamdown>
@@ -421,6 +432,7 @@ const MessageRow = React.memo(function MessageRow({
             hour12: false,
           })}
         </span>
+        </div>
       </div>
     </React.Fragment>
   )
@@ -429,6 +441,8 @@ const MessageRow = React.memo(function MessageRow({
 interface ChatWindowProps {
   conversation: ImConversation | null
   currentUserId: string
+  currentUserName?: string
+  currentUserAvatar?: string | null
   incomingMessage?: ImMessage | null
   reconnectVersion?: number
   targetSeq?: number | null
@@ -445,6 +459,8 @@ interface ChatWindowProps {
 export function ChatWindow({
   conversation,
   currentUserId,
+  currentUserName,
+  currentUserAvatar,
   incomingMessage,
   reconnectVersion,
   targetSeq,
@@ -982,6 +998,8 @@ export function ChatWindow({
                   )}
                   locale={locale}
                   currentUserId={currentUserId}
+                  senderName={msg.sender_id === currentUserId ? (currentUserName || '') : (conversation.peer?.full_name || conversation.peer?.username || '')}
+                  senderAvatar={msg.sender_id === currentUserId ? currentUserAvatar : conversation.peer?.avatar_url}
                   onPauseResolved={handlePauseResolved}
                   onOpenDocumentMention={onOpenDocumentMention}
                 />

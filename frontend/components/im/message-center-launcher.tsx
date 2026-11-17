@@ -84,6 +84,8 @@ export function MessageCenterLauncher() {
         open={open}
         onOpenChange={setOpen}
         currentUserId={user.id}
+        currentUserName={user.username}
+        currentUserAvatar={user.avatar_url}
         onUnreadUpdated={fetchUnread}
         initialConversationId={pendingConversationId}
         onInitialConversationHandled={clearPendingConversation}

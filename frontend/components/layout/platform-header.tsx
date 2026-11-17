@@ -736,6 +736,8 @@ export function PlatformHeader() {
           open={messageCenterOpen}
           onOpenChange={setMessageCenterOpen}
           currentUserId={user.id}
+          currentUserName={user.username}
+          currentUserAvatar={user.avatar_url}
           onUnreadUpdated={fetchUnread}
           initialConversationId={pendingConversationId}
           onInitialConversationHandled={clearPendingConversation}

@@ -15,6 +15,8 @@ export interface MessageCenterDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   currentUserId: string
+  currentUserName?: string
+  currentUserAvatar?: string | null
   onUnreadUpdated?: () => void
   /** Conversation to select after opening, e.g. from a mention profile card. */
   initialConversationId?: string | null
@@ -26,6 +28,8 @@ export function MessageCenterDialog({
   onOpenChange,
   currentUserId,
   onUnreadUpdated,
+  currentUserName,
+  currentUserAvatar,
   initialConversationId = null,
   onInitialConversationHandled,
 }: MessageCenterDialogProps) {
@@ -261,6 +265,8 @@ export function MessageCenterDialog({
             <ChatWindow
               conversation={selectedConv}
               currentUserId={currentUserId}
+              currentUserName={currentUserName}
+              currentUserAvatar={currentUserAvatar}
               incomingMessage={liveMessage}
               reconnectVersion={reconnectVersion}
               targetSeq={targetJump?.seq}
