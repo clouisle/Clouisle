@@ -14,13 +14,15 @@ import {
 import { imApi, type ProjectMember } from '@/lib/api'
 import type { CollabUser } from '@/lib/collab/presence'
 import { requestOpenConversation } from '@/lib/im/open-conversation'
+import { useTeamRoles } from '@/hooks/use-team-roles'
 
 interface PresenceBarProps {
   users: CollabUser[]
-  /** Project roster; supplies the real avatar for each presence entry. */
+  /** Project roster; supplies the real avatar and project role per presence entry. */
   members?: ProjectMember[]
   /** Team that owns the project; enables the card's message action. */
   projectTeamId?: string
+  teamName?: string
   /** The message action is pointless for your own avatar. */
   currentUserId?: string
 }
@@ -29,10 +31,17 @@ export function PresenceBar({
   users,
   members = [],
   projectTeamId,
+  teamName,
   currentUserId,
 }: PresenceBarProps) {
   const t = useTranslations('platform.colslandWorkspace')
+  const tTeams = useTranslations('teams')
+  const teamRoles = useTeamRoles(projectTeamId)
   const [sendingTo, setSendingTo] = React.useState<string | null>(null)
+  const memberByUserId = React.useMemo(
+    () => new Map(members.map(member => [member.user_id, member] as const)),
+    [members],
+  )
   const avatarByUserId = React.useMemo(
     () =>
       new Map(
@@ -40,6 +49,16 @@ export function PresenceBar({
       ),
     [members],
   )
+
+  const roleLabelFor = (userId: string): string => {
+    const teamRole = teamRoles.get(userId)
+    if (teamRole) return tTeams(`roles.${teamRole}`)
+    const projectRole = memberByUserId.get(userId)?.role
+    if (projectRole === 'owner') return t('roleOwner')
+    if (projectRole === 'editor') return t('roleEditor')
+    if (projectRole === 'viewer') return t('roleViewer')
+    return t('mentionCardMember')
+  }
   if (users.length === 0) return null
   const visible = users.slice(0, 5)
   const overflow = users.length - visible.length
@@ -110,6 +129,9 @@ export function PresenceBar({
               </span>
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium">{user.name}</p>
+                <p className="truncate text-xs text-muted-foreground">
+                  {[teamName, roleLabelFor(user.id)].filter(Boolean).join(' · ')}
+                </p>
                 <p className="text-xs text-muted-foreground">
                   {t('presenceCardEditing')}
                 </p>

@@ -477,6 +477,7 @@ export function DocumentEditor({ documentId }: { documentId: string }) {
             users={collab.users}
             members={project?.members}
             projectTeamId={project?.team?.id}
+            teamName={project?.team?.name}
             currentUserId={user?.id}
           />
           <span className="inline-flex items-center gap-1.5">
@@ -542,6 +543,7 @@ export function DocumentEditor({ documentId }: { documentId: string }) {
         title={title}
         projectId={projectId}
         projectTeamId={project?.team?.id}
+        projectTeamName={project?.team?.name}
         editable={editable}
         onEditorReady={onEditorReady}
         onAssetUploaded={onAssetUploaded}

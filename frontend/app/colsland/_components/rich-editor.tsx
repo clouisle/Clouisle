@@ -124,9 +124,11 @@ import {
 import { colslandApi, imApi } from '@/lib/api'
 import { requestOpenConversation } from '@/lib/im/open-conversation'
 import { Button } from '@/components/ui/button'
+import { useTeamRoles } from '@/hooks/use-team-roles'
 import type {
   ProjectDocumentMentionCandidate,
   ProjectMember,
+  ProjectRole,
 } from '@/lib/api/colsland'
 
 /** Member names rarely change while a document is open. */
@@ -676,6 +678,7 @@ export interface RichEditorProps {
   projectId?: string
   /** Team that owns the project; used to start a DM from a mention card. */
   projectTeamId?: string
+  projectTeamName?: string
   initialContent?: Record<string, unknown>[]
   editable?: boolean
   collaboration?: RichEditorCollaboration
@@ -691,6 +694,7 @@ export function RichEditor({
   title,
   projectId,
   projectTeamId,
+  projectTeamName,
   initialContent,
   editable = true,
   collaboration,
@@ -701,6 +705,8 @@ export function RichEditor({
 }: RichEditorProps) {
   const locale = useLocale()
   const t = useTranslations('platform.colslandWorkspace')
+  const tTeams = useTranslations('teams')
+  const teamRoles = useTeamRoles(projectTeamId)
   const { resolvedTheme } = useTheme()
 
   React.useEffect(() => {
@@ -1057,6 +1063,7 @@ export function RichEditor({
     userId: string
     label: string
     avatarUrl: string
+    role: ProjectRole | ''
     top: number
     left: number
     sending: boolean
@@ -1114,6 +1121,7 @@ export function RichEditor({
               userId,
               label,
               avatarUrl: '',
+              role: '',
               top: rect.bottom + 6,
               left,
               sending: false,
@@ -1121,12 +1129,14 @@ export function RichEditor({
       )
       void loadMembers()
         .then(members => {
-          const avatarUrl =
-            members.find(member => member.user_id === userId)?.avatar_url ?? ''
-          if (!avatarUrl) return
+          const member = members.find(item => item.user_id === userId)
           setMentionCard(current =>
             current && current.userId === userId
-              ? { ...current, avatarUrl }
+              ? {
+                  ...current,
+                  avatarUrl: member?.avatar_url ?? '',
+                  role: member?.role ?? '',
+                }
               : current,
           )
         })
@@ -1270,6 +1280,22 @@ export function RichEditor({
       observer?.disconnect()
     }
   }, [editor, loadMembers, projectId])
+
+  const mentionCardTeamRole = mentionCard
+    ? teamRoles.get(mentionCard.userId)
+    : undefined
+  const mentionCardRole = mentionCardTeamRole
+    ? tTeams(`roles.${mentionCardTeamRole}`)
+    : mentionCard?.role === 'owner'
+      ? t('roleOwner')
+      : mentionCard?.role === 'editor'
+        ? t('roleEditor')
+        : mentionCard?.role === 'viewer'
+          ? t('roleViewer')
+          : t('mentionCardMember')
+  const mentionCardAffiliation = mentionCard
+    ? [projectTeamName, mentionCardRole].filter(Boolean).join(' · ')
+    : ''
 
   const mentionEnabled =
     editable &&
@@ -1985,8 +2011,8 @@ export function RichEditor({
                     <p className="truncate text-sm font-medium">
                       {mentionCard.label}
                     </p>
-                    <p className="text-xs text-muted-foreground">
-                      {t('mentionCardMember')}
+                    <p className="truncate text-xs text-muted-foreground">
+                      {mentionCardAffiliation}
                     </p>
                   </div>
                   <Button
