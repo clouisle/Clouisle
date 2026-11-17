@@ -24,6 +24,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { MentionMemberChip } from '@/components/im/mention-member-chip'
 import { cn } from '@/lib/utils'
 
 function isSameMessage(a: ImMessage, b: ImMessage): boolean {
@@ -160,6 +161,44 @@ function documentMentionTarget(
   return { projectId, documentId, mentionId }
 }
 
+export interface DocumentMentionInfo {
+  target: DocumentMentionTarget
+  actorId: string
+  actorName: string
+  actorAvatarUrl: string
+  teamId: string
+  teamName: string
+  projectName: string
+  documentTitle: string
+  excerpt: string
+}
+
+function textField(fields: Record<string, unknown>, key: string): string {
+  const value = fields[key]
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+function documentMentionInfo(
+  payload: Record<string, unknown> | null | undefined,
+): DocumentMentionInfo | null {
+  const target = documentMentionTarget(payload)
+  if (!target) return null
+  const fields = (payload?.data ?? {}) as Record<string, unknown>
+  const info: DocumentMentionInfo = {
+    target,
+    actorId: uuidValue(fields.actor_id) ?? '',
+    actorName: textField(fields, 'actor_username'),
+    actorAvatarUrl: textField(fields, 'actor_avatar_url'),
+    teamId: uuidValue(fields.team_id) ?? '',
+    teamName: textField(fields, 'team_name'),
+    projectName: textField(fields, 'project_name'),
+    documentTitle: textField(fields, 'document_title'),
+    excerpt: textField(fields, 'excerpt'),
+  }
+  // Old events only carry ids; keep the previous generic rendering for them.
+  return info.actorName || info.documentTitle ? info : null
+}
+
 interface MessageRowProps {
   message: ImMessage
   isMe: boolean
@@ -168,6 +207,7 @@ interface MessageRowProps {
   showUnreadDivider: boolean
   isTarget: boolean
   locale: string
+  currentUserId: string
   onPauseResolved: () => void
   onOpenDocumentMention?: (target: DocumentMentionTarget) => void
 }
@@ -184,11 +224,14 @@ const MessageRow = React.memo(function MessageRow({
   showUnreadDivider,
   isTarget,
   locale,
+  currentUserId,
   onPauseResolved,
   onOpenDocumentMention,
 }: MessageRowProps) {
   const t = useTranslations('notifications.im')
   const currentDate = new Date(msg.created_at)
+  const mentionInfo =
+    msg.msg_type === 'system_notice' ? documentMentionInfo(msg.payload) : null
   const mentionTarget =
     msg.msg_type === 'system_notice'
       ? documentMentionTarget(msg.payload)
@@ -242,7 +285,75 @@ const MessageRow = React.memo(function MessageRow({
         id={`im-msg-${msg.id}`}
         className={cn('flex flex-col', isMe ? 'items-end' : 'items-start')}
       >
-        {mentionTarget ? (
+        {mentionInfo ? (
+          <div
+            data-testid="im-document-mention"
+            className="w-full max-w-2xl space-y-3 rounded-xl border bg-card p-4 shadow-xs"
+          >
+            <div className="flex items-center gap-2 text-xs font-semibold text-primary">
+              <FileText className="size-4" aria-hidden="true" />
+              {t('documentMentionTitle')}
+            </div>
+            <div className="space-y-2 text-sm">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {mentionInfo.actorId && mentionInfo.actorName ? (
+                  <MentionMemberChip
+                    userId={mentionInfo.actorId}
+                    name={mentionInfo.actorName}
+                    avatarUrl={mentionInfo.actorAvatarUrl || null}
+                    teamId={mentionInfo.teamId || undefined}
+                    teamName={mentionInfo.teamName || undefined}
+                    currentUserId={currentUserId}
+                  />
+                ) : null}
+                <span className="text-muted-foreground">
+                  {mentionInfo.documentTitle
+                    ? t('documentMentionActorSuffix', {
+                        document: mentionInfo.documentTitle,
+                      })
+                    : t('documentMentionMentionedYou')}
+                </span>
+              </div>
+              {mentionInfo.projectName ? (
+                <p className="text-xs">
+                  <span className="text-muted-foreground">
+                    {t('documentMentionProject')}：
+                  </span>
+                  {mentionInfo.projectName}
+                </p>
+              ) : null}
+              {mentionInfo.documentTitle ? (
+                <p className="text-xs">
+                  <span className="text-muted-foreground">
+                    {t('documentMentionDocument')}：
+                  </span>
+                  {mentionInfo.documentTitle}
+                </p>
+              ) : null}
+              {mentionInfo.excerpt ? (
+                <div>
+                  <p className="text-xs text-muted-foreground">
+                    {t('documentMentionContent')}
+                  </p>
+                  <blockquote className="mt-1 rounded-md border-l-2 bg-muted/40 px-3 py-2 text-xs leading-relaxed text-foreground/90">
+                    “{mentionInfo.excerpt}”
+                  </blockquote>
+                </div>
+              ) : null}
+            </div>
+            {onOpenDocumentMention && (
+              <div className="border-t pt-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => onOpenDocumentMention(mentionInfo.target)}
+                >
+                  {t('openMentionedDocument')}
+                </Button>
+              </div>
+            )}
+          </div>
+        ) : mentionTarget ? (
           <div
             data-testid="im-document-mention"
             className="w-full max-w-2xl space-y-3 rounded-xl border bg-card p-4 shadow-xs"
@@ -870,6 +981,7 @@ export function ChatWindow({
                       (targetSeq && msg.seq === targetSeq)
                   )}
                   locale={locale}
+                  currentUserId={currentUserId}
                   onPauseResolved={handlePauseResolved}
                   onOpenDocumentMention={onOpenDocumentMention}
                 />

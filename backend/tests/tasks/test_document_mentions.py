@@ -145,7 +145,7 @@ async def test_delivery_creates_one_notification_and_message(db):
 
 @pytest.mark.asyncio
 async def test_delivery_names_the_actor_and_quotes_the_mention_context(db):
-    _team, _recipient, _project, _document, event = await _seed_event()
+    team, _recipient, _project, _document, event = await _seed_event()
     actor = await User.create(
         username=f"actor-{uuid4()}",
         email=f"{uuid4()}@example.test",
@@ -165,6 +165,13 @@ async def test_delivery_names_the_actor_and_quotes_the_mention_context(db):
     assert actor.username in notification.content
     assert "Secret roadmap" in notification.content
     assert "请 @recipient 看一下这段设计" in notification.content
+    assert notification.data["actor_id"] == str(actor.id)
+    assert notification.data["actor_username"] == actor.username
+    assert notification.data["team_id"] == str(team.id)
+    assert notification.data["team_name"] == team.name
+    assert notification.data["project_name"] == "Project"
+    assert notification.data["document_title"] == "Secret roadmap"
+    assert notification.data["excerpt"] == "请 @recipient 看一下这段设计"
     message = await ImMessage.get(
         client_msg_id=task.mention_message_client_msg_id(event)
     )

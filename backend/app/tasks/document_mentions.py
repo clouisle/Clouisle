@@ -45,7 +45,7 @@ from app.models.notification import (
     NotificationScope,
     NotificationSource,
 )
-from app.models.user import TeamMember, User
+from app.models.user import Team, TeamMember, User
 from app.schemas.response import BusinessError
 from app.services import im_service
 from app.services.im_system_bridge import (
@@ -323,11 +323,13 @@ async def _reschedule_event(event_id: UUID) -> None:
 
 async def _mention_notification_copy(
     event: ProjectDocumentMentionEvent, recipient: User
-) -> tuple[str, str]:
+) -> tuple[str, str, dict[str, str]]:
     """Name the actor, document and quoted context for the recipient."""
     title = t("notify_document_mention_title", lang=recipient.locale)
     document = await ProjectDocument.filter(id=event.document_id).first()
     document_title = (document.title or "").strip() if document else ""
+    project = await Project.filter(id=event.project_id).first()
+    team = await Team.filter(id=event.team_id).first()
     actor = await User.filter(id=event.actor_id).first() if event.actor_id else None
     actor_name = (actor.username or "").strip() if actor else ""
     if not actor_name:
@@ -350,7 +352,20 @@ async def _mention_notification_copy(
         )
     else:
         content = t("notify_document_mention_content", lang=recipient.locale)
-    return title, content
+    data = _notification_data(event)
+    data.update(
+        {
+            "team_id": str(event.team_id),
+            "team_name": team.name if team else "",
+            "project_name": project.name if project else "",
+            "document_title": document_title,
+            "excerpt": excerpt,
+            "actor_id": str(actor.id) if actor else "",
+            "actor_username": actor_name,
+            "actor_avatar_url": (actor.avatar_url or "") if actor else "",
+        }
+    )
+    return title, content, data
 
 
 async def _deliver_event(event_id: UUID) -> str:
@@ -436,7 +451,7 @@ async def _deliver_event(event_id: UUID) -> str:
             await Notification.filter(id=notification_id).using_db(connection).first()
         )
         if notification is None:
-            title, content = await _mention_notification_copy(event, recipient)
+            title, content, data = await _mention_notification_copy(event, recipient)
             # Deliberately bypasses AutoNotificationService: the per-type
             # opt-out must not suppress a direct mention.
             notification = Notification(
@@ -449,7 +464,7 @@ async def _deliver_event(event_id: UUID) -> str:
                 title=title,
                 content=content,
                 level=NotificationLevel.MEDIUM,
-                data=_notification_data(event),
+                data=data,
                 link_url=link_url,
                 created_at=now_utc(),
                 updated_at=now_utc(),

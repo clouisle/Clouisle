@@ -150,6 +150,11 @@ export type NotificationsMessages = {
       noMessagesInConversation: string
       approvalCardTitle: string
       documentMentionTitle: string
+      documentMentionActorSuffix: string
+      documentMentionMentionedYou: string
+      documentMentionProject: string
+      documentMentionDocument: string
+      documentMentionContent: string
       openMentionedDocument: string
       inputPlaceholder: string
       messagesMatched: string

@@ -2,15 +2,14 @@
 
 import * as React from 'react'
 import { useTranslations } from 'next-intl'
-import { Send } from 'lucide-react'
 import { toast } from 'sonner'
 
-import { Button } from '@/components/ui/button'
 import {
   HoverCard,
   HoverCardContent,
   HoverCardTrigger,
 } from '@/components/ui/hover-card'
+import { MemberCardContent } from '@/components/im/member-card-content'
 import { imApi, type ProjectMember } from '@/lib/api'
 import type { CollabUser } from '@/lib/collab/presence'
 import { requestOpenConversation } from '@/lib/im/open-conversation'
@@ -111,55 +110,20 @@ export function PresenceBar({
             )}
           </HoverCardTrigger>
           <HoverCardContent className="w-60 p-3" side="bottom" align="end">
-            <div className="flex items-center gap-3">
-              <span
-                className="flex size-9 flex-none items-center justify-center overflow-hidden rounded-full text-sm font-semibold text-white"
-                style={{ backgroundColor: user.color }}
-                aria-hidden="true"
-              >
-                {avatarByUserId.get(user.id) ? (
-                  <img
-                    src={avatarByUserId.get(user.id)}
-                    alt=""
-                    className="size-full object-cover"
-                  />
-                ) : (
-                  user.name.slice(0, 1).toUpperCase()
-                )}
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium">{user.name}</p>
-                <p className="truncate text-xs text-muted-foreground">
-                  {[teamName, roleLabelFor(user.id)].filter(Boolean).join(' · ')}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {t('presenceCardEditing')}
-                </p>
-              </div>
-              {user.id !== currentUserId && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="size-8 flex-none"
-                  aria-label={t('mentionCardSendMessage')}
-                  title={
-                    sendingTo === user.id
-                      ? t('mentionCardSending')
-                      : t('mentionCardSendMessage')
-                  }
-                  disabled={!projectTeamId || sendingTo !== null}
-                  onClick={() => void startConversation(user)}
-                >
-                  <Send
-                    className={
-                      sendingTo === user.id ? 'size-4 animate-pulse' : 'size-4'
-                    }
-                    aria-hidden="true"
-                  />
-                </Button>
-              )}
-            </div>
+            <MemberCardContent
+              name={user.name}
+              avatarUrl={avatarByUserId.get(user.id)}
+              color={user.color}
+              affiliation={[teamName, roleLabelFor(user.id)]
+                .filter(Boolean)
+                .join(' · ')}
+              statusLine={t('presenceCardEditing')}
+              sending={sendingTo === user.id}
+              canMessage={user.id !== currentUserId}
+              onSend={() => void startConversation(user)}
+              sendLabel={t('mentionCardSendMessage')}
+              sendingLabel={t('mentionCardSending')}
+            />
           </HoverCardContent>
         </HoverCard>
       ))}

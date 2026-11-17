@@ -83,7 +83,6 @@ import {
   Italic,
   Palette,
   Pencil,
-  Send,
   SquareDashedMousePointer,
   Strikethrough,
   Trash2,
@@ -123,7 +122,7 @@ import {
 } from './editor-context-menu'
 import { colslandApi, imApi } from '@/lib/api'
 import { requestOpenConversation } from '@/lib/im/open-conversation'
-import { Button } from '@/components/ui/button'
+import { MemberCardContent } from '@/components/im/member-card-content'
 import { useTeamRoles } from '@/hooks/use-team-roles'
 import type {
   ProjectDocumentMentionCandidate,
@@ -1992,51 +1991,16 @@ export function RichEditor({
                 onPointerEnter={cancelMentionCardClose}
                 onPointerLeave={scheduleMentionCardClose}
               >
-                <div className="flex items-center gap-3">
-                  <span
-                    className="flex size-9 flex-none items-center justify-center overflow-hidden rounded-full bg-muted text-sm font-semibold"
-                    aria-hidden="true"
-                  >
-                    {mentionCard.avatarUrl ? (
-                      <img
-                        src={mentionCard.avatarUrl}
-                        alt=""
-                        className="size-full object-cover"
-                      />
-                    ) : (
-                      (Array.from(mentionCard.label)[0] ?? '?').toUpperCase()
-                    )}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">
-                      {mentionCard.label}
-                    </p>
-                    <p className="truncate text-xs text-muted-foreground">
-                      {mentionCardAffiliation}
-                    </p>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="size-8 flex-none"
-                    aria-label={t('mentionCardSendMessage')}
-                    title={
-                      mentionCard.sending
-                        ? t('mentionCardSending')
-                        : t('mentionCardSendMessage')
-                    }
-                    disabled={!projectTeamId || mentionCard.sending}
-                    onClick={() => void startMentionConversation()}
-                  >
-                    <Send
-                      className={
-                        mentionCard.sending ? 'size-4 animate-pulse' : 'size-4'
-                      }
-                      aria-hidden="true"
-                    />
-                  </Button>
-                </div>
+                <MemberCardContent
+                  name={mentionCard.label}
+                  avatarUrl={mentionCard.avatarUrl}
+                  affiliation={mentionCardAffiliation}
+                  sending={mentionCard.sending}
+                  canMessage={Boolean(projectTeamId)}
+                  onSend={() => void startMentionConversation()}
+                  sendLabel={t('mentionCardSendMessage')}
+                  sendingLabel={t('mentionCardSending')}
+                />
               </div>,
               document.body,
             )}

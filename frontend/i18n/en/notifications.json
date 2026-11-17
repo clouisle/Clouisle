@@ -149,6 +149,11 @@
       "noMessagesInConversation": "No messages in this conversation",
       "approvalCardTitle": "Pending Approval",
       "documentMentionTitle": "Document mention",
+      "documentMentionActorSuffix": "mentioned you in “{document}”",
+      "documentMentionMentionedYou": "mentioned you",
+      "documentMentionProject": "Project",
+      "documentMentionDocument": "Document",
+      "documentMentionContent": "Mentioned content",
       "openMentionedDocument": "Open document",
       "inputPlaceholder": "Type a message... (Enter to send, Shift+Enter for new line)"
       ,
