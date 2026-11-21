@@ -29,10 +29,31 @@ _identity: ContextVar[RuntimeToolIdentity | None] = ContextVar(
     "tool_identity", default=None
 )
 _execution_id: ContextVar[UUID | None] = ContextVar("tool_execution_id", default=None)
+#: Durable run identity for the whole run execution, including context
+#: reconstruction between tool calls. Tool execution nests a fuller identity on
+#: top of it; authorization that must also cover multimodal rebuilds (for
+#: example a viewed document image replayed next round) reads this fallback.
+_run_id: ContextVar[UUID | None] = ContextVar("tool_run_id", default=None)
 
 
 def current_execution_id() -> UUID | None:
     return _execution_id.get()
+
+
+def current_run_id() -> UUID | None:
+    identity = _identity.get()
+    if identity is not None and identity.run_id is not None:
+        return identity.run_id
+    return _run_id.get()
+
+
+@contextmanager
+def run_identity_scope(run_id: UUID) -> Iterator[None]:
+    token = _run_id.set(run_id)
+    try:
+        yield
+    finally:
+        _run_id.reset(token)
 
 
 @contextmanager

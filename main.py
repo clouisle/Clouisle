@@ -87,19 +87,17 @@ def start_server(
     port: int = 8000,
     reload: bool = True,
     workers: int = 0,
-    skip_bootstrap: bool = False,
 ):
     """Start the FastAPI backend server.
 
     Dev mode (reload=True): single-process uvicorn with hot-reload.
     Production mode (reload=False): Gunicorn with UvicornWorker for
     multi-process, graceful shutdown, and worker management.
+
+    Schema initialization happens automatically in the API lifespan, so no
+    pre-fork migration step is needed.
     """
     os.chdir(BACKEND_DIR)
-
-    # One bootstrap per process tree, never one per Gunicorn worker.
-    if not skip_bootstrap:
-        run_database_bootstrap()
 
     if reload:
         import uvicorn
@@ -448,11 +446,6 @@ Examples:
         action="store_true",
         help="Disable auto-reload (use Gunicorn for production)",
     )
-    server_parser.add_argument(
-        "--skip-bootstrap",
-        action="store_true",
-        help="Skip the pre-fork database bootstrap (deployments run it as a Job)",
-    )
 
     # Bootstrap command
     subparsers.add_parser(
@@ -524,7 +517,6 @@ Examples:
             port=args.port,
             reload=not args.no_reload,
             workers=args.workers,
-            skip_bootstrap=args.skip_bootstrap,
         )
     elif args.command == "bootstrap-db":
         run_database_bootstrap()

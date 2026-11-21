@@ -62,6 +62,17 @@ import {
   type MentionPreview,
 } from '@/lib/collab/mention'
 import { randomUuid } from '@/lib/collab/local-transaction'
+import {
+  AGENT_MENTION_LABEL_MAX_LENGTH,
+  AGENT_MENTION_TYPE,
+  agentMentionRunRequest,
+  setAgentMentionLabels,
+  type AgentMentionRunRequest,
+} from '@/lib/collab/agent-mention'
+import {
+  setAgentTaskContext,
+  setAgentTaskLabels,
+} from '@/lib/collab/agent-task'
 import { revokeAllMediaUrls, setMediaContext } from '@/lib/collab/media'
 import {
   setMediaUploadListener,
@@ -126,6 +137,7 @@ import { requestOpenConversation } from '@/lib/im/open-conversation'
 import { MemberCardContent } from '@/components/im/member-card-content'
 import { useTeamRoles } from '@/hooks/use-team-roles'
 import type {
+  ProjectAgent,
   ProjectDocumentMentionCandidate,
   ProjectMember,
   ProjectRole,
@@ -135,10 +147,41 @@ import type {
 const MEMBERS_CACHE_MS = 60_000
 /** One debounced @ query; stale responses are discarded by request id. */
 const MENTION_SEARCH_DEBOUNCE_MS = 150
+/** BlockNote block ids are short alphanumeric tokens. */
+const RESULT_BLOCK_ID_ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789'
+
+/**
+ * Reserve a result-block id before creating the task. The id is stored with
+ * the task so a later document open can restore a block that a crash or a
+ * concurrent anchor deletion prevented from being inserted.
+ */
+function newAgentResultBlockId(existing: Set<string>): string {
+  const bytes = new Uint8Array(8)
+  for (;;) {
+    if (globalThis.crypto?.getRandomValues) {
+      globalThis.crypto.getRandomValues(bytes)
+    } else {
+      for (let index = 0; index < bytes.length; index += 1) {
+        bytes[index] = Math.floor(Math.random() * 256)
+      }
+    }
+    let id = ''
+    for (const byte of bytes) {
+      id += RESULT_BLOCK_ID_ALPHABET[byte % RESULT_BLOCK_ID_ALPHABET.length]
+    }
+    if (!existing.has(id)) return id
+  }
+}
 
 interface MentionSuggestionItem extends Omit<DefaultReactSuggestionItem, 'onItemClick'> {
-  /** Stable user id, also the delivery recipient. */
+  /**
+   * Members are delivered as mention intents; agents are only referenced and
+   * run later by an explicit user action.
+   */
+  kind: 'member' | 'agent'
+  /** Stable member user id or agent id. */
   id: string
+  agentId?: string
   username: string
   avatar_url?: string | null
 }
@@ -153,6 +196,24 @@ function mentionCandidateIcon(
         <img src={candidate.avatar_url} alt="" />
       ) : (
         fallback
+      )}
+    </span>
+  )
+}
+
+function agentCandidateIcon(
+  candidate: Pick<ProjectAgent, 'name' | 'avatar_url' | 'icon'>,
+): React.ReactElement {
+  const icon = (candidate.icon || candidate.avatar_url || '').trim()
+  const image = /^(https?:\/\/|\/)/i.test(icon)
+  return (
+    <span className="colsland-agent-suggestion-avatar" aria-hidden="true">
+      {image ? (
+        <img src={icon} alt="" />
+      ) : icon ? (
+        icon
+      ) : (
+        (candidate.name || 'A').slice(0, 1).toUpperCase()
       )}
     </span>
   )
@@ -588,6 +649,10 @@ export interface RichEditorCollaboration {
    */
   deliverMention?: DeliverMention
   mentionBarrier?: (mentionId: string) => Promise<boolean>
+  /**
+   * Send one isolated agentTask delta through the fenced-intent protocol.
+   * The live document only receives the block after the server acknowledges.
+   */
   /** The initial Yjs handshake finished; the local snapshot is complete. */
   synced?: boolean
 }
@@ -1058,6 +1123,164 @@ export function RichEditor({
     setMentionLabels({ pending: t('mentionPending') })
   }, [t])
 
+  // Project agents are candidates for an explicit document run. The list only
+  // drives suggestions; runtime and project access are still checked by the
+  // server when the Run action creates a task.
+  const [projectAgents, setProjectAgents] = React.useState<ProjectAgent[]>([])
+  React.useEffect(() => {
+    if (!projectId) {
+      setProjectAgents([])
+      return
+    }
+    let cancelled = false
+    const listAgents = colslandApi.listAgents
+    if (typeof listAgents !== 'function') {
+      setProjectAgents([])
+      return
+    }
+    void listAgents
+      .call(colslandApi, projectId)
+      .then(items => {
+        if (!cancelled) setProjectAgents(items)
+      })
+      .catch(() => {
+        if (!cancelled) setProjectAgents([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [projectId])
+
+  // Agent mentions store only identity; hydrate logos for existing and remote
+  // nodes from the current project list without changing collaborative state.
+  React.useEffect(() => {
+    const root = editor.domElement
+    if (!root) return
+    const byId = new Map(projectAgents.map(agent => [agent.agent_id, agent]))
+    let timer: number | undefined
+    const decorate = () => {
+      timer = undefined
+      for (const chip of root.querySelectorAll<HTMLElement>('.colsland-agent-mention[data-agent-id]')) {
+        const avatar = chip.querySelector<HTMLElement>('.colsland-agent-mention-avatar')
+        if (!avatar) continue
+        const agent = byId.get(chip.dataset.agentId ?? '')
+        const icon = (agent?.icon || agent?.avatar_url || '').trim()
+        const isImage = /^(https?:\/\/|\/)/i.test(icon)
+        const image = avatar.querySelector('img')
+        if (isImage) {
+          if (image?.getAttribute('src') === icon || avatar.dataset.failedIcon === icon) continue
+          const next = document.createElement('img')
+          next.src = icon
+          next.alt = ''
+          next.addEventListener('error', () => {
+            avatar.dataset.failedIcon = icon
+            next.remove()
+            avatar.textContent = (Array.from((chip.dataset.label || '').trim())[0] ?? '?').toUpperCase()
+          }, { once: true })
+          avatar.replaceChildren(next)
+        } else {
+          delete avatar.dataset.failedIcon
+          const text = icon || (Array.from((chip.dataset.label || '').trim())[0] ?? '?').toUpperCase()
+          if (image || avatar.textContent !== text) avatar.textContent = text
+        }
+      }
+    }
+    const observer = new MutationObserver(() => {
+      if (timer === undefined) timer = window.setTimeout(decorate, 200)
+    })
+    decorate()
+    observer.observe(root, { childList: true, subtree: true })
+    return () => {
+      observer.disconnect()
+      if (timer !== undefined) window.clearTimeout(timer)
+    }
+  }, [editor, projectAgents])
+
+  React.useEffect(() => {
+    setAgentMentionLabels({
+      run: t('agentMentionRun'),
+      badge: t('agentMentionBadge'),
+    })
+  }, [t])
+
+  React.useEffect(() => {
+    setAgentTaskLabels({
+      title: t('agentTaskTitle'),
+      agentFallback: t('agentTaskAgentFallback'),
+      initiatorLabel: name => t('agentTaskInitiator', { name }),
+      initiatorUnknown: t('agentTaskInitiatorUnknown'),
+      queued: t('agentTaskQueued'),
+      running: t('agentTaskRunning'),
+      waitingInput: t('agentTaskWaitingInput'),
+      waitingApproval: t('agentTaskWaitingApproval'),
+      cancelling: t('agentTaskCancelling'),
+      completed: t('agentTaskCompleted'),
+      failed: t('agentTaskFailed'),
+      cancelled: t('agentTaskCancelled'),
+      interrupted: t('agentTaskInterrupted'),
+      loading: t('agentTaskLoading'),
+      unavailable: t('agentTaskUnavailable'),
+      copy: t('agentTaskCopy'),
+      copied: t('agentTaskCopied'),
+      insertAsText: t('agentTaskInsertAsText'),
+      insertFailed: t('agentTaskInsertFailed'),
+      cancel: t('agentTaskCancel'),
+      cancelConfirm: t('agentTaskCancelConfirm'),
+      cancelFailed: t('agentTaskCancelFailed'),
+      deleteBlock: t('agentTaskDelete'),
+      deleteRunningConfirm: t('agentTaskDeleteRunningConfirm'),
+      deleteConfirm: t('agentTaskDeleteConfirm'),
+      cannotCancelRunning: t('agentTaskCannotCancelRunning'),
+      errorCodes: {
+        agent_unavailable: t('agentTaskErrorAgentUnavailable'),
+        document_unavailable: t('agentTaskErrorDocumentUnavailable'),
+        reading_failed: t('agentTaskErrorReadingFailed'),
+        model_failed: t('agentTaskErrorModelFailed'),
+        submission_interrupted: t('agentTaskErrorInterrupted'),
+        initiator_unavailable: t('agentTaskErrorInitiatorUnavailable'),
+        context_lost: t('agentTaskErrorContextLost'),
+        lock_busy: t('agentTaskErrorLockBusy'),
+        enqueue_failed: t('agentTaskErrorEnqueueFailed'),
+      },
+    })
+  }, [t])
+
+  // The block store has no i18n context; route their user-visible failures
+  // through the same toast surface as the editor.
+  React.useEffect(() => {
+    const onTaskError = (event: Event) => {
+      const message = (event as CustomEvent<{ message?: string }>).detail?.message
+      if (message) toast.error(message)
+    }
+    window.addEventListener('colsland-agent-task-toast', onTaskError)
+    return () =>
+      window.removeEventListener('colsland-agent-task-toast', onTaskError)
+  }, [])
+
+  // The block store must validate every mounted block against the current
+  // document and never offer mutations in read-only/history views.
+  React.useEffect(() => {
+    if (!projectId) {
+      setAgentTaskContext(null)
+      return
+    }
+    setAgentTaskContext({
+      projectId,
+      documentId,
+      canEdit: editable && !historyOpen,
+    })
+    return () => setAgentTaskContext(null)
+  }, [projectId, documentId, editable, historyOpen])
+
+  React.useEffect(() => {
+    const root = editor.domElement
+    if (!root) return
+    root.setAttribute(
+      'data-colsland-readonly',
+      editable && !historyOpen ? 'false' : 'true',
+    )
+  }, [editor, editable, historyOpen])
+
   // Hover card for a mention chip. The chip is plain DOM rendered by the Yjs
   // inline spec, so the card is driven by pointer delegation and portaled out
   // of the editor's scroll container.
@@ -1320,6 +1543,25 @@ export function RichEditor({
       ) {
         return []
       }
+      const normalized = query.trim().toLocaleLowerCase()
+      const agentItems: MentionSuggestionItem[] = projectAgents
+        .filter(agent => {
+          if (!normalized) return true
+          return (
+            (agent.name || '').toLocaleLowerCase().includes(normalized) ||
+            (agent.description || '').toLocaleLowerCase().includes(normalized)
+          )
+        })
+        .map(agent => ({
+          kind: 'agent',
+          id: agent.agent_id,
+          agentId: agent.agent_id,
+          username: agent.name || agent.agent_id,
+          avatar_url: agent.avatar_url,
+          title: agent.name || agent.agent_id,
+          group: t('agentMentionCandidatesGroup'),
+          icon: agentCandidateIcon(agent),
+        }))
       try {
         const page = await colslandApi.searchDocumentMentionCandidates(
           projectId,
@@ -1333,7 +1575,8 @@ export function RichEditor({
           return []
         }
         setMentionSearchError(false)
-        return page.items.map(candidate => ({
+        const memberItems: MentionSuggestionItem[] = page.items.map(candidate => ({
+          kind: 'member',
           id: candidate.id,
           username: candidate.username || candidate.id,
           avatar_url: candidate.avatar_url,
@@ -1341,6 +1584,7 @@ export function RichEditor({
           group: t('mentionCandidatesGroup'),
           icon: mentionCandidateIcon(candidate),
         }))
+        return [...agentItems, ...memberItems]
       } catch {
         if (
           requestId === mentionRequestIdRef.current &&
@@ -1348,10 +1592,10 @@ export function RichEditor({
         ) {
           setMentionSearchError(true)
         }
-        return []
+        return agentItems
       }
     },
-    [projectId, documentId, mentionEnabled, t],
+    [projectId, documentId, mentionEnabled, projectAgents, t],
   )
 
   // `@` is only a command at a word boundary and never in code blocks. A
@@ -1383,8 +1627,39 @@ export function RichEditor({
 
   const handleMentionSelect = React.useCallback(
     (item: MentionSuggestionItem) => {
+      if (!mentionEnabled || mentionPendingRef.current) {
+        return
+      }
+      if (item.kind === 'agent') {
+        // Selecting an agent only inserts a reference. No task is created
+        // here; the Run button next to the chip is the explicit action.
+        mentionRequestIdRef.current += 1
+        setMentionSearchError(false)
+        const agentId = item.agentId ?? item.id
+        try {
+          editor.insertInlineContent([
+            {
+              type: AGENT_MENTION_TYPE,
+              props: {
+                agentId,
+                mentionId: randomUuid(),
+                label: item.username.slice(0, AGENT_MENTION_LABEL_MAX_LENGTH),
+              },
+            },
+          ] as never)
+        } catch {
+          toast.error(t('agentMentionInsertFailed'))
+          return
+        }
+        queueMicrotask(() => {
+          if (!mountedRef.current) return
+          onChange?.(editor.document as Record<string, unknown>[])
+          editor.focus()
+        })
+        return
+      }
       const deliverMention = collaboration?.deliverMention
-      if (!deliverMention || !mentionEnabled || mentionPendingRef.current) {
+      if (!deliverMention) {
         return
       }
       const mentionBlockId = editor.getTextCursorPosition().block.id
@@ -1453,6 +1728,171 @@ export function RichEditor({
     [collaboration, mentionEnabled, editor, onChange, t],
   )
 
+  /* ---------------------------------------------------------------------- */
+  /* Document agent runs                                                    */
+  /* ---------------------------------------------------------------------- */
+
+
+  interface AgentInsertTarget {
+    id: string
+    props: Record<string, unknown>
+    children?: AgentInsertTarget[]
+  }
+
+  const documentHasAgentTask = React.useCallback(
+    (taskId: string): boolean => {
+      const walk = (blocks: readonly AgentInsertTarget[]): boolean =>
+        blocks.some(block => {
+          if (block.props.taskId === taskId) return true
+          return walk(block.children ?? [])
+        })
+      return walk(editor.document as unknown as AgentInsertTarget[])
+    },
+    [editor],
+  )
+
+  const documentBlockIds = React.useCallback((): Set<string> => {
+    const ids = new Set<string>()
+    const walk = (blocks: readonly AgentInsertTarget[]) => {
+      for (const block of blocks) {
+        ids.add(block.id)
+        walk(block.children ?? [])
+      }
+    }
+    walk(editor.document as unknown as AgentInsertTarget[])
+    return ids
+  }, [editor])
+
+  const documentHasBlockId = React.useCallback(
+    (blockId: string): boolean => documentBlockIds().has(blockId),
+    [documentBlockIds],
+  )
+
+  /**
+   * Insert the answer block with a normal editor write. The result block only
+   * carries the task id; the block itself renders the server's task projection.
+   */
+  const insertAgentTaskBlock = React.useCallback(
+    (taskId: string, resultBlockId: string, anchorBlockId: string | null): boolean => {
+      if (documentHasBlockId(resultBlockId) || documentHasAgentTask(taskId)) {
+        return false
+      }
+      const anchor = anchorBlockId ? editor.getBlock(anchorBlockId) : undefined
+      try {
+        if (anchor) {
+          editor.insertBlocks(
+            [{ id: resultBlockId, type: 'agentTask', props: { taskId } }] as never,
+            anchor,
+            'after',
+          )
+        } else if (editor.document.length) {
+          editor.insertBlocks(
+            [{ id: resultBlockId, type: 'agentTask', props: { taskId } }] as never,
+            editor.document.at(-1)!,
+            'after',
+          )
+        } else {
+          editor.insertBlocks(
+            [{ id: resultBlockId, type: 'agentTask', props: { taskId } }] as never,
+            undefined as never,
+            'before',
+          )
+        }
+      } catch {
+        return false
+      }
+      return true
+    },
+    [editor, documentHasAgentTask, documentHasBlockId],
+  )
+
+  const agentRunPendingRef = React.useRef(false)
+  const submitAgentRun = React.useCallback(async (target: AgentMentionRunRequest & { blockId: string }) => {
+    if (!projectId || agentRunPendingRef.current || !editable || historyOpen) return
+    const block = editor.getBlock(target.blockId)
+    const content = block?.content
+    const instruction = Array.isArray(content)
+      ? content.map(item => {
+          if (item.type === 'text') return item.text
+          if (item.type === 'link') return item.content.map(text => text.text).join('')
+          return ''
+        }).join('').trim()
+      : ''
+    if (!instruction) {
+      toast.error(t('agentRunInstructionRequired'))
+      return
+    }
+    agentRunPendingRef.current = true
+    const resultBlockId = newAgentResultBlockId(documentBlockIds())
+    try {
+      const created = await colslandApi.createDocumentAgentTask(
+        projectId,
+        documentId,
+        {
+          agent_id: target.agentId,
+          block_id: target.blockId,
+          mention_id: target.mentionId,
+          instruction,
+          anchor_block_id: target.blockId,
+          result_block_id: resultBlockId,
+        },
+      )
+      const resultBlockIdForTask = created.result_block_id || resultBlockId
+      if (insertAgentTaskBlock(created.task_id, resultBlockIdForTask, target.blockId)) {
+        onChange?.(editor.document as Record<string, unknown>[])
+        editor.focus()
+      }
+      toast.success(t('agentRunStarted'))
+    } catch (error) {
+      if (
+        error instanceof ApiError &&
+        [6201, 6701, 6702, 6705, 6706, 6716, 6725].includes(error.code)
+      ) {
+        toast.error(t('agentRunDenied'))
+      } else {
+        toast.error(t('agentRunFailed'))
+      }
+    } finally {
+      agentRunPendingRef.current = false
+    }
+  }, [
+    projectId,
+    documentId,
+    editable,
+    historyOpen,
+    documentBlockIds,
+    insertAgentTaskBlock,
+    editor,
+    onChange,
+    t,
+  ])
+
+  React.useEffect(() => {
+    const root = editor.domElement
+    if (!root) return
+    const onClick = (event: MouseEvent) => {
+      const request = agentMentionRunRequest(event.target)
+      if (!request || !editable || historyOpen || mentionPendingRef.current) return
+      event.preventDefault()
+      event.stopPropagation()
+      if (!projectId) {
+        toast.error(t('agentRunUnavailable'))
+        return
+      }
+      const blockId = (event.target as HTMLElement | null)
+        ?.closest<HTMLElement>('[data-node-type="blockContainer"]')
+        ?.getAttribute('data-id')
+      if (!blockId || !editor.getBlock(blockId)) {
+        toast.error(t('agentRunFailed'))
+        return
+      }
+      void submitAgentRun({ ...request, blockId })
+    }
+    root.addEventListener('click', onClick, true)
+    return () => root.removeEventListener('click', onClick, true)
+  }, [editor, editable, historyOpen, projectId, submitAgentRun, t])
+
+
   const MentionSuggestionMenu = React.useMemo(() => {
     const Menu = (props: SuggestionMenuProps<MentionSuggestionItem>) => {
       const Components = useComponentsContext()!
@@ -1466,7 +1906,7 @@ export function RichEditor({
         >
           {items.map((item, index) => (
             <Components.SuggestionMenu.Item
-              key={item.id}
+              key={`${item.kind}:${item.id}`}
               id={`bn-suggestion-menu-item-${index}`}
               isSelected={index === selectedIndex}
               onClick={() => onItemClick?.(item)}

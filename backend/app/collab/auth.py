@@ -8,7 +8,6 @@ from uuid import UUID
 import jwt
 
 from app.api.v1.colsland.access import PROJECT_EDITOR_ROLES, check_project_access
-from app.collab.store import document_requires_mention_schema
 from app.core.config import settings
 from app.models.colsland import ProjectDocument
 from app.models.user import User
@@ -38,15 +37,14 @@ class CollabIdentity:
 
     user: User
     can_edit: bool
-    mention_schema: bool
 
 
-def decode_ticket(token: str, document_id: UUID) -> tuple[UUID, UUID, bool, bool]:
+def decode_ticket(token: str, document_id: UUID) -> tuple[UUID, UUID, bool]:
     """Verify signature, expiry, audience and document scope of a ticket.
 
-    Returns ``(user_id, project_id, can_edit, mention_schema)``. Tickets
-    issued before the inline-mention capability existed have no ``mention``
-    claim and therefore decode as legacy clients.
+    Returns ``(user_id, project_id, can_edit)``. Schema capability claims from
+    older tickets are ignored: every client is expected to render the current
+    document schema.
     """
     try:
         payload = jwt.decode(
@@ -69,12 +67,7 @@ def decode_ticket(token: str, document_id: UUID) -> tuple[UUID, UUID, bool, bool
     except (KeyError, ValueError) as exc:
         raise CollabRejected(CLOSE_INVALID_TICKET, "invalid_ticket_claims") from exc
 
-    return (
-        user_id,
-        project_id,
-        bool(payload.get("edit")),
-        payload.get("mention") is True,
-    )
+    return user_id, project_id, bool(payload.get("edit"))
 
 
 async def revalidate(user_id: UUID, project_id: UUID, document_id: UUID) -> bool:
@@ -96,9 +89,7 @@ async def revalidate(user_id: UUID, project_id: UUID, document_id: UUID) -> bool
 
 async def authorize(token: str, document_id: UUID) -> CollabIdentity:
     """Resolve the ticket owner and re-check live project access."""
-    user_id, project_id, ticket_can_edit, mention_schema = decode_ticket(
-        token, document_id
-    )
+    user_id, project_id, ticket_can_edit = decode_ticket(token, document_id)
 
     user = await User.filter(id=user_id).prefetch_related("roles__permissions").first()
     if user is None:
@@ -118,11 +109,5 @@ async def authorize(token: str, document_id: UUID) -> CollabIdentity:
     if not visible:
         raise CollabRejected(CLOSE_DOCUMENT_NOT_FOUND, "document_not_found")
 
-    # A legacy ticket can race a mention inserted after it was issued (or be
-    # replayed within its TTL). Re-check the authoritative state here so no
-    # client that cannot represent inline mentions ever receives document data.
-    if not mention_schema and await document_requires_mention_schema(document_id):
-        raise CollabRejected(CLOSE_FORBIDDEN, "client_schema_upgrade_required")
-
     can_edit = ticket_can_edit and access.effective_role in PROJECT_EDITOR_ROLES
-    return CollabIdentity(user=user, can_edit=can_edit, mention_schema=mention_schema)
+    return CollabIdentity(user=user, can_edit=can_edit)

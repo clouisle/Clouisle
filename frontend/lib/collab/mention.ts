@@ -4,9 +4,8 @@ import { createInlineContentSpec, type BlockNoteEditor } from '@blocknote/core'
 import * as decoding from 'lib0/decoding'
 import * as encoding from 'lib0/encoding'
 import type { WebsocketProvider } from 'y-websocket'
-import { ySyncPluginKey } from 'y-prosemirror'
-import * as Y from 'yjs'
 
+import { beginIsolatedPreview } from './fork-preview'
 import { randomUuid, uuidToBytes } from './local-transaction'
 
 /** Inline node type carrying one user-selected document mention. */
@@ -292,36 +291,12 @@ export interface MentionDelivery {
  */
 export const MENTION_ACK_RETRY_MS = 3000
 
-interface YSyncState {
-  doc: Y.Doc
-  type: Y.XmlFragment
-}
-
-interface ForkController {
-  fork: (options?: { initialUpdate?: Uint8Array }) => void
-  merge: (options: { keepChanges: boolean }) => void
-}
-
-/**
- * One isolated local mention insertion.
- *
- * `update` is the fork-relative delta sent to the server; nothing in it is
- * present in the provider's main document until the caller commits an
- * acknowledged update. While pending, subsequent edits stay in the fork too,
- * so they can never be mistaken for content the server has accepted.
- */
 export interface MentionPreview {
   update: Uint8Array
   /** Discard the fork and apply the committed update with undo provenance. */
   commit: (committed: Uint8Array) => void
   /** Keep later edits but remove the rejected mention node. */
   rollback: () => void
-}
-
-function syncStateOf(editor: BlockNoteEditor): YSyncState | null {
-  const view = editor.prosemirrorView
-  if (!view) return null
-  return (ySyncPluginKey.getState(view.state) as YSyncState | undefined) ?? null
 }
 
 function removeMentionNode(editor: BlockNoteEditor, mentionId: string): void {
@@ -356,75 +331,22 @@ export function beginMentionPreview(
   editor: BlockNoteEditor,
   mention: { mentionId: string; userId: string; label: string },
 ): MentionPreview | null {
-  const collaboration = editor.getExtension('collaboration') as
-    | { fragment?: Y.XmlFragment }
-    | undefined
-  const mainFragment = collaboration?.fragment
-  if (!mainFragment) return null
-  const mainDoc = mainFragment.doc
-  const before = syncStateOf(editor)
-  if (!before || before.doc !== mainDoc) return null
-
-  const fork = editor.getExtension('yForkDoc') as
-    | ForkController
-    | undefined
-  if (!fork) return null
-
-  const mainStateVector = Y.encodeStateVector(mainDoc)
-  fork.fork()
-  const forked = syncStateOf(editor)
-  if (!forked || forked.doc === mainDoc) {
-    fork.merge({ keepChanges: false })
-    return null
-  }
-
-  const forkDoc = forked.doc
-  try {
-    editor.insertInlineContent([
-      {
-        type: MENTION_TYPE,
-        props: {
-          mentionId: mention.mentionId,
-          userId: mention.userId,
-          label: mention.label.slice(0, MENTION_LABEL_MAX_LENGTH),
+  return beginIsolatedPreview(
+    editor,
+    () => {
+      editor.insertInlineContent([
+        {
+          type: MENTION_TYPE,
+          props: {
+            mentionId: mention.mentionId,
+            userId: mention.userId,
+            label: mention.label.slice(0, MENTION_LABEL_MAX_LENGTH),
+          },
         },
-      },
-    ] as never)
-  } catch {
-    fork.merge({ keepChanges: false })
-    return null
-  }
-
-  const update = Y.encodeStateAsUpdate(forkDoc, mainStateVector)
-  if (update.length === 0) {
-    fork.merge({ keepChanges: false })
-    return null
-  }
-  const postInsertStateVector = Y.encodeStateVector(forkDoc)
-  let settled = false
-
-  return {
-    update,
-    commit: committed => {
-      if (settled) return
-      settled = true
-      // Later edits are replayed after the committed mention so they keep
-      // their causal dependency on the node the server accepted.
-      const tail = Y.encodeStateAsUpdate(forkDoc, postInsertStateVector)
-      fork.merge({ keepChanges: false })
-      const live = syncStateOf(editor)
-      if (!live) return
-      Y.applyUpdate(live.doc, committed, ySyncPluginKey)
-      if (tail.length > 0) Y.applyUpdate(live.doc, tail, ySyncPluginKey)
+      ] as never)
     },
-    rollback: () => {
-      if (settled) return
-      settled = true
-      // Keep anything typed after the mention; only the rejected node goes.
-      fork.merge({ keepChanges: true })
-      removeMentionNode(editor, mention.mentionId)
-    },
-  }
+    () => removeMentionNode(editor, mention.mentionId),
+  )
 }
 
 interface PendingMention {

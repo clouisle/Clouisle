@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 import pytest
+from pycrdt import Doc, Text
 from tortoise import Tortoise
 
 from app.api.v1.colsland.endpoints import history
@@ -47,9 +48,11 @@ def _access(project):
 
 
 async def _append(document, user, group_id):
+    doc = Doc()
+    doc.get("document-store", type=Text).insert(0, uuid4().hex)
     await append_update(
         document.id,
-        uuid4().bytes,
+        doc.get_update(),
         source=YUpdateSource.LOCAL_TRANSACTION,
         author_id=user.id,
         client_ids=[uuid4().int % 10**9],

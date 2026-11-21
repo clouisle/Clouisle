@@ -143,6 +143,7 @@ async def submit_chat_run(
     defer_dispatch: bool = False,
     tool_entrypoint: Any = None,
     tool_entrypoint_id: str | None = None,
+    document_task_id: UUID | None = None,
 ) -> RunSubmission:
     """Create the durable input row and enqueue one worker-owned run.
 
@@ -308,6 +309,22 @@ async def submit_chat_run(
         source_message_id=user_msg.id,
         api_key_id=getattr(api_key, "id", None),
     )
+    if document_task_id is not None:
+        # Link the run before any payload publication. A crash between the run
+        # row and this update is recoverable by the worker, which re-links by
+        # the persisted task id; a duplicate Run action can never pass the
+        # task's unique constraint.
+        from app.models.colsland import ProjectDocumentAgentTask
+
+        # ``state="queued"`` is the CAS: a cancellation that won the race must
+        # not be overwritten, and the caller then stops the queued run.
+        await ProjectDocumentAgentTask.filter(
+            id=document_task_id, run_id__isnull=True, state="queued"
+        ).update(
+            run_id=run.id,
+            conversation_id=conversation.id,
+            state="submitted",
+        )
     run.active_round_id = round_id
     await run.save(update_fields=["active_round_id"])
     payload = build_payload(
@@ -337,6 +354,7 @@ async def submit_chat_run(
         tool_entrypoint=entrypoint.value,
         tool_entrypoint_id=entrypoint_id,
         api_key_id=getattr(api_key, "id", None),
+        document_task_id=document_task_id,
     )
     run.worker_payload = payload
     await run.save(update_fields=["worker_payload"])

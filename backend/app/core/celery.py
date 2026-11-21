@@ -229,6 +229,12 @@ def init_tortoise(**kwargs):
             modules={"models": ["app.models"]},
             _enable_global_fallback=True,  # Enable global state for compatibility
         )
+        # A worker may be the first process on a fresh volume. Validate the
+        # schema and bootstrap it automatically (advisory-lock serialized)
+        # instead of requiring a separate deployment step.
+        from app.core.runtime_schema import ensure_runtime_schema
+
+        await ensure_runtime_schema()
 
     async def _recover_processing_documents():
         from datetime import datetime, timedelta, timezone

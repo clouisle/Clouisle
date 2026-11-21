@@ -16,6 +16,11 @@ from app.schemas.response import BusinessError
 
 DOCUMENT_FRAGMENT = "document-store"
 MENTION_TAG = "mention"
+# Agent task nodes belonging to the newer client schema. A legacy client that
+# cannot represent these would drop or corrupt them, so tickets are gated.
+AGENT_MENTION_TAG = "agentMention"
+AGENT_TASK_TAG = "agentTask"
+AGENT_NODE_TAGS = frozenset({AGENT_MENTION_TAG, AGENT_TASK_TAG})
 MENTION_LABEL_MAX_LENGTH = 50
 
 

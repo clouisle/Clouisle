@@ -1,6 +1,34 @@
 # Implementation Plan
 
 ## Active
+- **document-agent-attachments** — On-demand, authorized access to files and images in document Agent runs. See `docs/plan/document-agent-attachments.md`.
+  - [x] 1. Freeze document media identities and expose block metadata
+  - [x] 2. Attach snapshot resources to the run with durable authorization
+  - [x] 3. Reuse file and multimodal asset tools
+  - [x] 4. Verify isolation, recovery, limits and document behavior
+
+- **document-agent-result-display** — Simplify the document Agent result block to the answer and initiator. See `docs/plan/document-agent-result-display.md`.
+  - [x] 1. Expose the initiator in the authorized task projection
+  - [x] 2. Simplify the result block while retaining task controls
+  - [x] 3. Verify behavior and update documentation
+
+- **document-agent-result-reading** — Make completed Agent result blocks readable in later document-agent snapshots. See `docs/plan/document-agent-result-reading.md`.
+  - [x] 1. Resolve same-document completed results in snapshots
+  - [x] 2. Verify Yjs/JSON, authorization and snapshot limits
+  - [x] 3. Update documentation
+
+- **chat-history-source-boundary** — Separate interactive Chat history from document and API invocations while retaining Agent orchestration logs. See `docs/plan/chat-history-source-boundary.md`.
+  - [x] 1. Define and implement source-aware Chat history filtering
+  - [x] 2. Remove document-specific Chat displays and navigation
+  - [x] 3. Verify history, pagination and update documentation
+
+- **colsland-document-agents** — Completed and always on (the `COLLAB_DOCUMENT_AGENTS_ENABLED` gate was removed). Browser E2E and multi-worker drills done; release uses a full stop-and-restart, no rolling updates (verified 12/12). See `docs/plan/colsland-document-agents.md`.
+  - [x] 1. Design decisions, security boundaries and history contract
+  - [x] 2. Durable document tasks, snapshots and authorized reading tools
+  - [x] 3. Agent mentions and collaborative result blocks
+  - [x] 4. Agent orchestration history and Chat source separation
+  - [x] 5. Verification, documentation and deployment compatibility
+
 - **db-bootstrap-extraction** — Done. Schema bootstrap moved out of the API lifespan into `python main.py bootstrap-db` (advisory-lock serialized), wired into Compose, Helm and static K8s; Gunicorn `-w 4` cold start no longer deadlocks. See `docs/plan/db-bootstrap-extraction.md`.
   - [x] 1. Extract bootstrap sequence into `app/core/db_bootstrap.py` with advisory lock
   - [x] 2. Add `bootstrap-db` command, pre-fork server bootstrap and `--skip-bootstrap`
@@ -8,7 +36,7 @@
   - [x] 4. Update Compose, Helm, static K8s and deployment docs
   - [x] 5. Verify empty/existing DBs, concurrent serialization, failure gates and regressions
 
-- **colsland-document-mentions** — Implemented behind a default-off `COLLAB_MENTIONS_ENABLED` gate. Isolated PostgreSQL/Redis verification covers concurrency, Redis outage, provider ACK-loss reconnect, cross-worker convergence, Celery crash points after commit, real broker visibility-timeout redelivery, a three-version rolling-upgrade drill, and a Gunicorn + nginx load-balanced drain. Browser checks confirm the gated `@` menu and notification navigation. Rolling out still requires: deploy schema-aware client and backend with the gate off, restart every API worker, route tickets and WebSockets to upgraded instances while old ones drain, then enable. Mixed old/new workers are unsafe; never roll back to a client that cannot read `mention`. The Gunicorn `-w 4` cold-start schema deadlock is fixed by the `db-bootstrap-extraction` item. See `docs/plan/colsland-document-mentions.md`.
+- **colsland-document-mentions** — Completed and always on (the `COLLAB_MENTIONS_ENABLED` gate was removed). Isolated PostgreSQL/Redis verification covers concurrency, Redis outage, provider ACK-loss reconnect, cross-worker convergence, Celery crash points after commit, real broker visibility-timeout redelivery and a load-balanced drain. Publish with a full stop-and-restart; mixed old/new workers are unsafe because old builds lack the `mention` schema gate. See `docs/plan/colsland-document-mentions.md`.
   - [x] 1. Add mention inline schema and initial editor UX
   - [x] 2. Search eligible project members and enforce access
   - [x] 3. Implement mention-intent frame, atomic event persistence, durable ACK, replay handling and ACK-loss retransmission

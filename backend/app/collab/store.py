@@ -15,11 +15,11 @@ import hashlib
 import json
 import time
 from collections import defaultdict
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from logging import getLogger
-from typing import AsyncIterator
 from uuid import UUID, uuid4, uuid5
 from weakref import WeakValueDictionary
 
@@ -52,6 +52,7 @@ from app.models.colsland import (
 )
 
 from app.collab.mentions import (
+    AGENT_NODE_TAGS,
     DOCUMENT_FRAGMENT,
     MENTION_TAG,
     MentionContext,
@@ -92,7 +93,7 @@ ATTRIBUTION_UNKNOWN = "unknown"
 
 
 _checkpoint_locks: dict[UUID, Lock] = {}
-_append_locks: WeakValueDictionary[tuple[UUID, str], Lock] = WeakValueDictionary()
+_write_locks: WeakValueDictionary[UUID, Lock] = WeakValueDictionary()
 _db_semaphore: Semaphore | None = None
 _append_counts: dict[UUID, int] = {}
 _last_checkpoint_at: dict[UUID, float] = {}
@@ -119,16 +120,6 @@ def _lock_for(document_id: UUID) -> Lock:
         lock = Lock()
         _checkpoint_locks[document_id] = lock
     return lock
-
-
-def _append_lock_for(document_id: UUID, update_hash: str) -> Lock:
-    """Serialize identical operations inside this process.
-
-    The database advisory lock covers other workers; this one also makes
-    same-process retransmits atomic on SQLite, where advisory locks do not
-    exist. Locks are weakly held, so they disappear once no append uses them.
-    """
-    return _append_locks.setdefault((document_id, update_hash), Lock())
 
 
 def start_checkpoint_clock(document_id: UUID) -> None:
@@ -430,6 +421,54 @@ def doc_contains_mention(doc: Doc) -> bool:
     return False
 
 
+def doc_contains_agent_node(doc: Doc) -> bool:
+    """Walk the document fragment for inline agent mentions or task blocks."""
+    root = doc.get(DOCUMENT_FRAGMENT, type=XmlFragment)
+    stack: list[XmlFragment | XmlElement | XmlText] = [root]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, XmlText):
+            continue
+        if isinstance(node, XmlElement) and node.tag in AGENT_NODE_TAGS:
+            return True
+        stack.extend(node.children)
+    return False
+
+
+def state_contains_agent_node(checkpoint: bytes | None, updates: list[bytes]) -> bool:
+    """Whether a checkpoint plus its following updates contain agent nodes.
+
+    A state that cannot be decoded is treated as agent-bearing (fail closed),
+    exactly like the mention check.
+    """
+    if checkpoint is None and not updates:
+        return False
+
+    doc = Doc()
+    try:
+        if checkpoint is not None:
+            doc.apply_update(checkpoint)
+        for update in updates:
+            doc.apply_update(update)
+        return doc_contains_agent_node(doc)
+    except Exception:
+        logger.warning(
+            "Unable to inspect Yjs state for agent task nodes", exc_info=True
+        )
+        return True
+
+
+async def document_requires_agent_schema(document_id: UUID) -> bool:
+    """Whether the authoritative Yjs state contains agent task nodes.
+
+    Reads the checkpoint plus the update log, never the derived JSON snapshot,
+    so a stale cache cannot let a legacy client open a document it would
+    corrupt.
+    """
+    checkpoint, updates = await load_state(document_id)
+    return state_contains_agent_node(checkpoint, updates)
+
+
 def state_contains_mention(checkpoint: bytes | None, updates: list[bytes]) -> bool:
     """Whether a checkpoint plus its following updates contain a mention node.
 
@@ -558,9 +597,10 @@ async def _insert_attributed_update(
     operation_id: UUID,
     operation_conflict: bool,
     operation_group_id: UUID | None,
-) -> bool:
+) -> int | None:
     """Insert one attributed update unless this exact operation is stored.
 
+    Returns the new row id, or ``None`` when the operation is already stored.
     ``operation_id`` is deterministic for (document, author, update hash), and
     the actor row (document, hash, author) survives log archiving. Checking
     both means a retransmitted frame is recognized even after retention moved
@@ -568,7 +608,9 @@ async def _insert_attributed_update(
     cannot extend a session past an explicit end or inflate session counts.
 
     The dedupe is author-scoped, so a byte-identical operation from another
-    sender still inserts and still goes through conflict detection.
+    sender still inserts and still goes through conflict detection. The caller
+    holds the document write fence, which makes the preceding absence check
+    and this insert atomic across workers.
     """
     if (
         await ProjectDocumentYUpdate.filter(
@@ -577,7 +619,7 @@ async def _insert_attributed_update(
         .using_db(connection)
         .exists()
     ):
-        return False
+        return None
     if (
         await ProjectDocumentUpdateActor.filter(
             document_id=document_id,
@@ -587,11 +629,11 @@ async def _insert_attributed_update(
         .using_db(connection)
         .exists()
     ):
-        return False
+        return None
 
     # Record the actor first: inside a transaction it commits together with
     # the row, and it is what later retransmits (including archived ones) are
-    # matched against. The per-hash lock makes the preceding absence check and
+    # matched against. The write fence makes the preceding absence check and
     # this insert atomic, so a unique-constraint failure here would indicate
     # real corruption; on PostgreSQL continuing after it would also leave the
     # transaction aborted.
@@ -612,7 +654,7 @@ async def _insert_attributed_update(
         .values_list("author_id", flat=True)
     }
     conflict = operation_conflict or len(actors) > 1
-    await ProjectDocumentYUpdate(
+    row = ProjectDocumentYUpdate(
         document_id=document_id,
         update=update,
         author_id=author_id,
@@ -624,7 +666,8 @@ async def _insert_attributed_update(
         operation_conflict=conflict,
         operation_group_id=operation_group_id,
         byte_size=len(update),
-    ).save(using_db=connection)
+    )
+    await row.save(using_db=connection)
     if conflict:
         await (
             ProjectDocumentYUpdate.filter(
@@ -633,58 +676,7 @@ async def _insert_attributed_update(
             .using_db(connection)
             .update(operation_conflict=True)
         )
-    return True
-
-
-async def _append_attributed_once(
-    document_id: UUID,
-    *,
-    update: bytes,
-    source_value: str,
-    author_id: UUID,
-    client_ids: list[int],
-    update_hash: str,
-    operation_id: UUID,
-    operation_conflict: bool,
-    operation_group_id: UUID | None,
-) -> bool:
-    """Append an attributed update exactly once, atomically per operation."""
-    async with _append_lock_for(document_id, update_hash):
-        dialect = Tortoise.get_connection("default").capabilities.dialect
-        if dialect == "postgres":
-            async with in_transaction() as connection:
-                # Serialize identical operations across workers. The advisory
-                # lock is transaction-scoped and also covers the cross-author
-                # conflict check: a second sender waits until the first actor
-                # and row are committed, so it always sees the conflict.
-                await connection.execute_query_dict(
-                    "SELECT pg_advisory_xact_lock(hashtext($1))",
-                    [f"{document_id}:{update_hash}"],
-                )
-                return await _insert_attributed_update(
-                    connection,
-                    document_id=document_id,
-                    update=update,
-                    source_value=source_value,
-                    author_id=author_id,
-                    client_ids=client_ids,
-                    update_hash=update_hash,
-                    operation_id=operation_id,
-                    operation_conflict=operation_conflict,
-                    operation_group_id=operation_group_id,
-                )
-        return await _insert_attributed_update(
-            None,
-            document_id=document_id,
-            update=update,
-            source_value=source_value,
-            author_id=author_id,
-            client_ids=client_ids,
-            update_hash=update_hash,
-            operation_id=operation_id,
-            operation_conflict=operation_conflict,
-            operation_group_id=operation_group_id,
-        )
+    return int(row.id)
 
 
 @dataclass(frozen=True, slots=True)
@@ -719,24 +711,16 @@ async def append_mention_update(
     document_id: UUID,
     intent: MentionIntent,
     context: MentionContext,
-    current_state: bytes,
 ) -> MentionAppendResult:
-    """Commit the mention update, client binding and durable event atomically."""
+    """Commit the mention update, client binding and durable event atomically.
+
+    The event and the Yjs row commit together so a retried intent finds the
+    committed event instead of appending twice.
+    """
     started = time.perf_counter()
     update_hash = hashlib.sha256(intent.update).hexdigest()
-    # Plain-text context is computed before the transaction: it is CPU-only and
-    # must not extend the row lock. Existing events keep NULL and fall back to
-    # the generic notification copy.
-    excerpt = mention_excerpt(current_state, intent)
     try:
         async with db_slot(), in_transaction() as connection:
-            dialect = Tortoise.get_connection("default").capabilities.dialect
-            if dialect == "postgres":
-                await connection.execute_query_dict(
-                    "SELECT pg_advisory_xact_lock(hashtext($1))",
-                    [f"{document_id}:mention-intents"],
-                )
-
             existing = (
                 await ProjectDocumentMentionEvent.filter(
                     document_id=document_id, operation_id=intent.operation_id
@@ -780,6 +764,8 @@ async def append_mention_update(
             if document is None:
                 raise MentionRejected("unavailable")
 
+            current_state, _through_id = await build_state(document_id)
+            excerpt = mention_excerpt(current_state, intent)
             context = validate_mention_update_for_context(
                 current_state, intent, context
             )
@@ -900,9 +886,7 @@ async def append_update(
     Retransmission is idempotent: an attributed update whose
     ``(document, author, operation_id)`` was already accepted is not written
     again. The check uses the hot log and the archive-surviving actor row, so
-    a reconnect flush cannot extend a session past its explicit end. The dedupe
-    is author-scoped and runs under a hash lock, so it neither hides a
-    cross-author conflict nor races across workers.
+    a reconnect flush cannot extend a session past its explicit end.
     """
     started = time.perf_counter()
     source_value = YUpdateSource(source).value if source is not None else None
@@ -921,14 +905,14 @@ async def append_update(
         if author_id is not None
         else uuid4()
     )
-    async with db_slot():
-        inserted = True
+    async with db_slot(), in_transaction() as connection:
+        inserted_id: int | None = None
         if author_id is None:
             # Every client id in an unattributed payload is now known to
             # exist in this document. Record it without an owner so a later
             # local-transaction replay cannot claim it.
             await observe_client_ids(document_id, resolved_client_ids)
-            await ProjectDocumentYUpdate.create(
+            row = ProjectDocumentYUpdate(
                 document_id=document_id,
                 update=update,
                 author_id=None,
@@ -941,9 +925,12 @@ async def append_update(
                 operation_group_id=None,
                 byte_size=len(update),
             )
+            await row.save(using_db=connection)
+            inserted_id = int(row.id)
         else:
-            inserted = await _append_attributed_once(
-                document_id,
+            inserted_id = await _insert_attributed_update(
+                connection,
+                document_id=document_id,
                 update=update,
                 source_value=source_value,
                 author_id=author_id,
@@ -955,25 +942,34 @@ async def append_update(
             )
 
         if document_id not in _bootstrapped:
-            await _mark_bootstrapped(document_id)
+            await _mark_bootstrapped(document_id, connection)
     elapsed = time.perf_counter() - started
     if elapsed > SLOW_DB_LOG_SECONDS:
         logger.warning(
             "Slow collaboration append for %s: %.0f ms", document_id, elapsed * 1000
         )
 
-    if inserted:
+    if inserted_id is not None:
         count = _append_counts.get(document_id, 0) + 1
         _append_counts[document_id] = count
         if count % max(1, settings.COLLAB_CHECKPOINT_EVERY_UPDATES) == 0:
             await create_checkpoint(document_id)
 
 
-async def _mark_bootstrapped(document_id: UUID) -> None:
+async def _mark_bootstrapped(document_id: UUID, connection=None) -> None:
+    """Record the first persisted update inside the caller's transaction.
+
+    ``using_db(None)`` falls back to the default connection, so the standalone
+    callers keep working while the write-fence path stays in one transaction.
+    """
     await ProjectDocumentCollab.get_or_create(document_id=document_id)
-    updated = await ProjectDocumentCollab.filter(
-        document_id=document_id, bootstrapped_at__isnull=True
-    ).update(bootstrapped_at=now_utc(), claim_expires_at=None)
+    updated = (
+        await ProjectDocumentCollab.filter(
+            document_id=document_id, bootstrapped_at__isnull=True
+        )
+        .using_db(connection)
+        .update(bootstrapped_at=now_utc(), claim_expires_at=None)
+    )
     if updated:
         _bootstrapped.add(document_id)
 

@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 import pytest
+from pycrdt import Doc, Text
 from tortoise import Tortoise
 
 from app.collab import store as collab_store
@@ -61,6 +62,14 @@ async def _claim(document: ProjectDocument, group_id, user: User) -> None:
     )
 
 
+def _yjs_payload(label: str) -> bytes:
+    """A real v1 update; the write fence refuses opaque placeholder bytes."""
+    doc = Doc()
+    text = doc.get("document-store", type=Text)
+    text.insert(0, label)
+    return doc.get_update()
+
+
 async def _append(
     document: ProjectDocument,
     *,
@@ -70,7 +79,7 @@ async def _append(
     payload: bytes | None = None,
     client_id: int | None = None,
 ) -> int:
-    update = payload if payload is not None else uuid4().bytes
+    update = payload if payload is not None else _yjs_payload(uuid4().hex)
     await append_update(
         document.id,
         update,
@@ -368,7 +377,7 @@ async def test_retransmit_after_explicit_end_does_not_reopen_the_session():
         document, first, _second = await _create_document()
         group_id = uuid4()
         await _claim(document, group_id, first)
-        payload = b"pending-frame-from-the-socket"
+        payload = _yjs_payload("pending-frame-from-the-socket")
 
         await append_update(
             document.id,
@@ -412,7 +421,7 @@ async def test_retransmit_is_deduped_by_the_archive_surviving_actor():
         document, first, _second = await _create_document()
         group_id = uuid4()
         await _claim(document, group_id, first)
-        payload = b"already-archived-frame"
+        payload = _yjs_payload("already-archived-frame")
 
         await append_update(
             document.id,
@@ -454,7 +463,7 @@ async def test_concurrent_retransmits_insert_exactly_one_row():
         document, first, _second = await _create_document()
         group_id = uuid4()
         await _claim(document, group_id, first)
-        payload = b"same-frame-in-flight"
+        payload = _yjs_payload("same-frame-in-flight")
 
         await asyncio.gather(
             *[
@@ -620,7 +629,7 @@ async def test_sessions_withhold_ambiguous_operations_from_the_author():
         await _claim(document, first_group, first)
         # Byte-identical operations from two senders cannot be credited to
         # either one.
-        shared_update = b"identical-delete-set"
+        shared_update = _yjs_payload("identical-delete-set")
         await _append(
             document, author=first, group_id=first_group, payload=shared_update
         )

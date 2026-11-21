@@ -111,6 +111,7 @@ def build_payload(
     tool_entrypoint: str | None = None,
     tool_entrypoint_id: str | None = None,
     api_key_id: UUID | None = None,
+    document_task_id: UUID | None = None,
 ) -> dict[str, Any]:
     """Serializable run payload: primitives + reloadable ids only."""
     return {
@@ -153,6 +154,9 @@ def build_payload(
         "tool_entrypoint": tool_entrypoint,
         "tool_entrypoint_id": tool_entrypoint_id,
         "api_key_id": str(api_key_id) if api_key_id else None,
+        # Trusted run scope persisted by the document task submitter. Models
+        # can never choose another document: the worker loads the task by id.
+        "document_task_id": str(document_task_id) if document_task_id else None,
     }
 
 
@@ -706,8 +710,27 @@ async def _load_authorized_tools(
     """
     from app.services.tool_context import tool_identity_scope
 
+    from app.services.document_agent import (
+        DOCUMENT_TOOL_DEFINITIONS,
+        load_document_context,
+        set_document_context,
+    )
+
+    # A document task is the only way document snapshot tools become visible.
+    # The task id comes from the persisted payload, never from model input.
+    document_context = await load_document_context(payload)
+    set_document_context(document_context)
     with tool_identity_scope(_run_tool_identity(payload)):
         tools_openai = await _load_tools(agent, user_id=user_id)
+        if document_context is not None:
+            from app.api.v1.endpoints.chat_helpers.asset_tools import build_asset_tools
+
+            existing = {tool.get("function", {}).get("name") for tool in tools_openai}
+            for definition in [*DOCUMENT_TOOL_DEFINITIONS, *build_asset_tools()]:
+                name = definition["function"]["name"]
+                if name not in existing:
+                    tools_openai.append(definition)
+                    existing.add(name)
         if _history_override_has_tool_result_ref(
             payload.get("history_override")
         ) or _history_override_has_tool_result(payload.get("history_override")):
@@ -733,6 +756,11 @@ async def _load_authorized_tools(
             agent=agent,
             user_id=user_id,
         )
+        if document_context is not None:
+            # Snapshot tools must be visible from the first turn: the task
+            # prompt tells the model to read before answering. Discovery would
+            # otherwise hide them behind load_tool.
+            discovery = None
     return tools_openai, tools, discovery
 
 
@@ -796,11 +824,19 @@ def _bind_execute_tool_call(discovery: Any):
     authorization, connections and approval stay on exactly one boundary.
     """
     from app.api.v1.endpoints.chat_tools import execute_tool_call
+    from app.services.document_agent import (
+        DOCUMENT_TOOL_NAMES,
+        execute_document_tool,
+    )
 
     if discovery is None:
         return execute_tool_call
 
     async def execute_with_discovery(tool_name: str, arguments: Any, **kwargs: Any):
+        # Snapshot tools are authorized by the run-scoped task context, not by
+        # the agent's discovered catalog, so discovery must not hide them.
+        if tool_name in DOCUMENT_TOOL_NAMES:
+            return await execute_document_tool(tool_name, arguments)
         if discovery.handles(tool_name):
             return await discovery.execute(tool_name, arguments)
         if not discovery.is_visible(tool_name):
@@ -1703,6 +1739,10 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
             model_used=loop_context.model_used,
             locale=payload.get("locale"),
         )
+        if payload.get("document_task_id"):
+            from app.services.document_agent import store_document_task_result
+
+            await store_document_task_result(payload, canonical.id)
         completed, completed_claimed = await _transition_active_run(
             run,
             AgentRunStatus.COMPLETED,

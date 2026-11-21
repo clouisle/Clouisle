@@ -63,7 +63,7 @@ The frontend container runs the Next.js standalone server directly (`node server
 
 | Image | Services | Description |
 |-------|----------|-------------|
-| `clouisle-backend` | api, worker, beat, db-bootstrap | Python 3.13 — API server, Celery worker, Celery beat, one-shot schema bootstrap |
+| `clouisle-backend` | api, worker, beat | Python 3.13 — API server, Celery worker, Celery beat |
 | `clouisle-sandbox-worker` | sandbox-worker | Sandbox task execution and artifact upload |
 | `clouisle-frontend` | frontend | Next.js standalone (SSR) |
 
@@ -71,13 +71,12 @@ The backend image is shared across three services, and sandbox execution uses a 
 
 | Service | Command | Replicas |
 |---------|---------|----------|
-| db-bootstrap | `python main.py bootstrap-db` | one-shot per deploy |
-| api | `python main.py server -H 0.0.0.0 -w 4 --no-reload --skip-bootstrap` | 1+ |
+| api | `python main.py server -H 0.0.0.0 -w 4 --no-reload` | 1+ |
 | worker | `python main.py worker -c 4 -Q default,agent,knowledge,workflow` | 1+ |
 | sandbox-worker | `python main.py sandbox-worker -c ${SANDBOX_WORKER_CONCURRENCY:-1}` | 1+ |
 | beat | `python main.py beat` | **Exactly 1** |
 
-> **Important**: Run `bootstrap-db` once before starting the API. It applies schema compatibility migrations, creates missing tables and seeds defaults; every API/worker process may then start without touching the schema. Concurrent invocations (several Pods) serialize on a PostgreSQL advisory lock. `python main.py server` also runs it before forking Gunicorn unless `--skip-bootstrap` is passed.
+> **Note**: There is no separate migration step. API and Celery worker startup validate the schema and, only when required tables are missing, run the same idempotent bootstrap automatically (serialized by a PostgreSQL advisory lock). Normal restarts perform validation only, with no DDL; no manual command is required.
 
 > **Important**: The beat service must always run exactly 1 replica. Running multiple beat instances will cause duplicate scheduled tasks.
 

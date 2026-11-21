@@ -37,7 +37,6 @@ export interface CollaborativeDocumentState {
   status: CollabConnectionStatus
   synced: boolean
   canEdit: boolean
-  mentionsEnabled: boolean
   users: CollabUser[]
   title: string
   error: CollabError
@@ -57,7 +56,6 @@ const INITIAL_STATE: CollaborativeDocumentState = {
   status: 'connecting',
   synced: false,
   canEdit: false,
-  mentionsEnabled: false,
   users: [],
   title: '',
   error: null,
@@ -111,6 +109,7 @@ async function requestTicket(
     try {
       return await colslandApi.createDocumentTicket(projectId, documentId, {
         mention_schema: true,
+        agent_task_schema: true,
       })
     } catch (error) {
       if (error instanceof ApiError && error.code === NOT_READY_CODE) {
@@ -145,6 +144,10 @@ export function useCollaborativeDocument({
    */
   deliverMention: DeliverMention
   mentionBarrier: (mentionId: string) => Promise<boolean>
+  /**
+   * Send one isolated agentTask delta through the fenced-intent protocol.
+   * Resolves with the server-committed update only after it is durable.
+   */
 } {
   const [state, setState] =
     React.useState<CollaborativeDocumentState>(INITIAL_STATE)
@@ -319,7 +322,6 @@ export function useCollaborativeDocument({
           status: 'connecting',
           synced: false,
           canEdit: ticket.can_edit,
-          mentionsEnabled: ticket.mentions_enabled === true,
           users: usersFromAwareness(provider.awareness.getStates()),
           title: meta.get('title') || activeDocument.title,
           error: null,
@@ -377,6 +379,8 @@ export function useCollaborativeDocument({
       }
       // Connected updates were sent immediately; a later page visit opens a
       // fresh group.
+      // Handlers wrap each other in install order; dispose in reverse so each
+      // restores the handler it originally wrapped.
       mentionDelivery?.dispose()
       localTransactions?.dispose()
       provider?.destroy()
@@ -430,5 +434,11 @@ export function useCollaborativeDocument({
     [],
   )
 
-  return { ...state, setTitle, endLocalTransactionGroup, deliverMention, mentionBarrier }
+  return {
+    ...state,
+    setTitle,
+    endLocalTransactionGroup,
+    deliverMention,
+    mentionBarrier,
+  }
 }

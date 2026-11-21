@@ -1,32 +1,71 @@
-"""Cheap startup validation that the database has been bootstrapped.
+"""Startup schema check with automatic bootstrap.
 
-The API no longer creates tables or runs migrations; that is a single
-deployment step (``python main.py bootstrap-db``). This module only proves the
-expected schema is present so a misconfigured deployment fails fast with an
-actionable message instead of serving errors.
+``python main.py server`` bootstraps before Gunicorn forks, but the API must
+also work when it is started directly (uvicorn/gunicorn) or when a deployment
+skipped its pre-start step. Startup therefore validates the schema and, only
+when required tables are missing, runs the same idempotent bootstrap under the
+cross-process advisory lock. Normal restarts skip all DDL.
 """
 
 from __future__ import annotations
 
+import logging
+
 from tortoise import connections
 
-# Representative tables from each schema era. Absence means the deployment
-# skipped its bootstrap step.
-REQUIRED_TABLES = ("users", "agents", "agent_runs", "site_settings")
+logger = logging.getLogger(__name__)
+
+# Representative tables from each schema era. Absence means the database was
+# never bootstrapped or a release added a table that has not been created yet.
+REQUIRED_TABLES = (
+    "users",
+    "agents",
+    "agent_runs",
+    "site_settings",
+    "project_document_agent_assets",
+)
 
 
 class DatabaseNotBootstrapped(RuntimeError):
-    """Raised when the API starts against a database without the schema."""
+    """Raised when automatic bootstrap could not produce the required schema."""
 
 
-async def validate_runtime_schema() -> None:
+async def missing_required_tables() -> list[str]:
     database = connections.get("default")
+    missing: list[str] = []
     for table in REQUIRED_TABLES:
         try:
             await database.execute_query(f'SELECT 1 FROM "{table}" LIMIT 0')
-        except Exception as exc:
-            raise DatabaseNotBootstrapped(
-                f'Required table "{table}" is missing or unreadable. '
-                "Run `python main.py bootstrap-db` against this database before "
-                "starting the API."
-            ) from exc
+        except Exception:
+            missing.append(table)
+    return missing
+
+
+async def validate_runtime_schema() -> None:
+    missing = await missing_required_tables()
+    if missing:
+        raise DatabaseNotBootstrapped(
+            "Required tables are missing or unreadable: "
+            + ", ".join(missing)
+            + ". Automatic database bootstrap did not complete."
+        )
+
+
+async def ensure_runtime_schema() -> None:
+    """Validate the schema, bootstrapping automatically when it is absent."""
+    if not await missing_required_tables():
+        return
+
+    from app.core.db_bootstrap import bootstrap_lock, run_bootstrap_steps
+
+    logger.warning(
+        "Database schema is incomplete; running automatic bootstrap "
+        "(idempotent, serialized across processes)"
+    )
+    async with bootstrap_lock():
+        # Another process may have finished while this one waited for the lock.
+        if not await missing_required_tables():
+            return
+        await run_bootstrap_steps()
+
+    await validate_runtime_schema()

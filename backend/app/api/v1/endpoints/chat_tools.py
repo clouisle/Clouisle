@@ -6,6 +6,7 @@ import json
 import logging
 from typing import TYPE_CHECKING, Any
 
+from app.llm.errors import InvalidRequestError
 from app.services.citations import stable_citation_id, with_rag_citation_ids
 
 if TYPE_CHECKING:
@@ -339,6 +340,10 @@ async def _execute_asset_tool(
     except RuntimeError as exc:
         logger.warning("Asset tool storage error: %s", exc)
         return json.dumps({"error": t("file_not_found")}, ensure_ascii=False)
+    except InvalidRequestError as exc:
+        # A model-input or document-selection limitation is actionable; do not
+        # collapse it into a generic execution failure.
+        return json.dumps({"error": str(exc)}, ensure_ascii=False)
     except Exception as exc:
         logger.exception("Asset tool failed: %s", exc)
         return json.dumps({"error": t("tool_execution_failed")}, ensure_ascii=False)
@@ -832,6 +837,16 @@ async def execute_tool_call(
     if tool_name == "ask_user":
         # In-band interaction, not an external execution: no approval gate.
         return await tool_registry.execute(tool_name, arguments)
+
+    from app.services.document_agent import (
+        DOCUMENT_TOOL_NAMES,
+        execute_document_tool,
+    )
+
+    if tool_name in DOCUMENT_TOOL_NAMES:
+        # Read-only snapshot tools are scoped by the worker-established task
+        # context and re-authorize on every call; no stored-tool approval path.
+        return await execute_document_tool(tool_name, arguments)
 
     from app.services.error_messages import exception_to_user_message
 

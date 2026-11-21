@@ -218,12 +218,8 @@ async def test_append_mention_update_is_atomic_and_idempotent():
         intent = _mention_intent(actor.id, recipient.id)
         context = MentionContext(project.id, team.id, actor.id, recipient.id, 0)
 
-        first = await append_mention_update(
-            document.id, intent, context, Doc().get_update()
-        )
-        replay = await append_mention_update(
-            document.id, intent, context, Doc().get_update()
-        )
+        first = await append_mention_update(document.id, intent, context)
+        replay = await append_mention_update(document.id, intent, context)
 
         assert first.inserted is True
         assert replay == type(first)(inserted=False, update_id=first.update_id)
@@ -278,9 +274,7 @@ async def test_append_mention_update_rejects_extra_content_without_partial_rows(
         context = MentionContext(project.id, team.id, actor.id, recipient.id, 0)
 
         with pytest.raises(MentionRejected, match="update_changes_other_content"):
-            await append_mention_update(
-                document.id, intent, context, Doc().get_update()
-            )
+            await append_mention_update(document.id, intent, context)
 
         assert await ProjectDocumentYUpdate.filter(document_id=document.id).count() == 0
         assert (

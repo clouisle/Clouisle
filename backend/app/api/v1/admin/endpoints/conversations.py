@@ -197,9 +197,16 @@ async def list_all_conversations(
         .limit(page_size)
     )
 
+    from app.services.document_agent_source import resolve_document_sources
+
+    sources = await resolve_document_sources(
+        [conv.id for conv in conversations], current_user
+    )
+
     # Build response with additional info
     conv_list = []
     for conv in conversations:
+        source = sources.get(conv.id)
         conv_data = {
             "id": str(conv.id),
             "agent_id": str(conv.agent_id),
@@ -209,6 +216,7 @@ async def list_all_conversations(
             "message_count": conv.message_count,
             "created_at": conv.created_at,
             "updated_at": conv.updated_at,
+            "document_source": source.model_dump() if source else None,
             # Extra fields for admin view
             "user_id": str(conv.user_id) if conv.user_id else None,
             "user_name": conv.user.username if conv.user else None,

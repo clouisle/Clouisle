@@ -65,8 +65,6 @@ class Settings(BaseSettings):
     # synchronized between them through Redis, so no extra service is needed.
     COLLAB_TICKET_TTL_SECONDS: int = 120
     COLLAB_BOOTSTRAP_CLAIM_SECONDS: int = 5
-    # Enable only after every API worker understands inline mention nodes.
-    COLLAB_MENTIONS_ENABLED: bool = False
     # A committed mention is armed for delivery only after its author stops
     # editing. ``activity`` signals keep the persisted due time at
     # ``now + IDLE`` while ``MAX_WAIT`` caps a single continuous edit session,

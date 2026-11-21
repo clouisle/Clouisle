@@ -37,10 +37,13 @@ def run_agent_task(self, payload: dict) -> dict:
     run_id = UUID(payload["run_id"])
 
     async def _execute() -> dict:
-        run = await get_run(run_id)
-        if not run:
-            return {"status": "error", "error": "run_not_found"}
-        return await run_agent_round(payload)
+        from app.services.tool_context import run_identity_scope
+
+        with run_identity_scope(run_id):
+            run = await get_run(run_id)
+            if not run:
+                return {"status": "error", "error": "run_not_found"}
+            return await run_agent_round(payload)
 
     try:
         return _run_async(_execute())

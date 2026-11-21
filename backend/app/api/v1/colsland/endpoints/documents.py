@@ -31,23 +31,29 @@ from app.collab.mention_events import (
 from app.collab.mentions import mention_exists_in_state
 from app.collab.store import (
     build_state,
-    document_requires_mention_schema,
     has_updates,
 )
 from app.core.config import settings
 from app.core.timezone import now_utc
 from app.models.asset import Asset
+from app.models.agent_run import AgentRun
 from app.models.colsland import (
     ProjectAsset,
     ProjectAssetFolder,
     ProjectDocument,
+    ProjectDocumentAgentTask,
     ProjectDocumentCollab,
     ProjectDocumentMedia,
     ProjectDocumentMentionEvent,
+    ProjectDocumentUpdateArchive,
     ProjectDocumentYUpdate,
 )
 from app.models.user import User
 from app.schemas.colsland import (
+    ProjectDocumentAgentTaskCancelOut,
+    ProjectDocumentAgentTaskCreate,
+    ProjectDocumentAgentTaskOut,
+    ProjectDocumentAgentTaskStartOut,
     ProjectDocumentCollabTicket,
     ProjectDocumentCollabTicketRequest,
     ProjectDocumentCreate,
@@ -191,6 +197,39 @@ def _content_has_inline_mention(content: Any) -> bool:
             return True
         return any(_content_has_inline_mention(value) for value in content.values())
     return False
+
+
+def _content_has_agent_nodes(content: Any) -> bool:
+    """Whether a BlockNote JSON snapshot contains agent task/mention nodes.
+
+    Only used when no Yjs state exists yet; afterwards the update log is
+    authoritative and a stale JSON cache must not decide this.
+    """
+    if isinstance(content, list):
+        return any(_content_has_agent_nodes(item) for item in content)
+    if isinstance(content, dict):
+        if content.get("type") in {"agentMention", "agentTask"}:
+            return True
+        return any(_content_has_agent_nodes(value) for value in content.values())
+    return False
+
+
+def _content_has_agent_task_blocks(content: Any) -> bool:
+    """Whether a BlockNote JSON snapshot contains an Agent result block."""
+    if isinstance(content, list):
+        return any(_content_has_agent_task_blocks(item) for item in content)
+    if isinstance(content, dict):
+        if content.get("type") == "agentTask":
+            return True
+        return any(_content_has_agent_task_blocks(value) for value in content.values())
+    return False
+
+
+async def _document_has_authoritative_state(document_id: UUID) -> bool:
+    """Whether persisted collaborative state exists beyond the JSON cache."""
+    return await has_updates(document_id) or await ProjectDocumentUpdateArchive.filter(
+        document_id=document_id
+    ).exists()
 
 
 def _document_or_404(document: ProjectDocument | None) -> ProjectDocument:
@@ -646,6 +685,22 @@ async def update_document(
     access = await check_project_access(project_id, current_user, write=True)
     if document_in.content is not None:
         _validate_content_size(document_in.content)
+        # Before the first Yjs update, this JSON is exactly the seed a
+        # bootstrap client materializes, so an Agent result block here would
+        # bypass the fenced intent. Once state exists the snapshot is only a
+        # derived cache and legal write-back must keep working.
+        if _content_has_agent_task_blocks(
+            document_in.content
+        ) and not await _document_has_authoritative_state(document_id):
+            raise BusinessError(
+                code=ResponseCode.PROJECT_DOCUMENT_CONFLICT,
+                msg=(
+                    "Agent task blocks cannot be introduced through the JSON "
+                    "snapshot before the document has collaborative state."
+                ),
+                status_code=409,
+                data={"reason": "agent_task_snapshot_unverified"},
+            )
 
     fields: dict[str, Any] = {
         "updated_by_id": current_user.id,
@@ -702,7 +757,7 @@ async def _claim_bootstrap(document_id: UUID) -> bool:
     converted to Yjs in the browser. The first editor claims a short lease so
     two clients cannot seed the same document concurrently.
     """
-    if await has_updates(document_id):
+    if await _document_has_authoritative_state(document_id):
         return False
 
     await ProjectDocumentCollab.get_or_create(document_id=document_id)
@@ -738,13 +793,7 @@ async def create_collab_ticket(
     ticket_in: ProjectDocumentCollabTicketRequest | None = None,
     current_user: User = Depends(deps.PermissionChecker("project:read")),
 ) -> Any:
-    """Issue a short-lived ticket for the collaboration WebSocket.
-
-    ``ticket_in.mention_schema`` is the client's opt-in to the inline-mention
-    schema. Legacy clients omit it and are refused before a ticket is signed
-    when the authoritative Yjs state already contains a mention node, because
-    an unknown inline node would be dropped or corrupted by their editor.
-    """
+    """Issue a short-lived ticket for the collaboration WebSocket."""
     access = await check_project_access(project_id, current_user)
     visible = await ProjectDocument.filter(
         id=document_id,
@@ -760,38 +809,13 @@ async def create_collab_ticket(
         )
 
     can_edit = access.effective_role in PROJECT_EDITOR_ROLES
-    mention_schema = ticket_in.mention_schema if ticket_in is not None else False
-    # Reject before ``_claim_bootstrap`` so a denied legacy editor never
-    # consumes the lease another (capable) editor needs.
-    if not mention_schema:
-        requires_mention_schema = await document_requires_mention_schema(document_id)
-        if not requires_mention_schema and not await has_updates(document_id):
-            # No Yjs state yet: the stored snapshot is what a bootstrap client
-            # would seed, so an inline mention there must block legacy clients
-            # too. Once state exists it is authoritative and the snapshot is
-            # only a derived, possibly stale cache.
-            snapshot_rows = await ProjectDocument.filter(id=document_id).values_list(
-                "content", flat=True
-            )
-            snapshot = snapshot_rows[0] if snapshot_rows else None
-            requires_mention_schema = _content_has_inline_mention(snapshot)
-        if requires_mention_schema:
-            raise BusinessError(
-                code=ResponseCode.BAD_REQUEST,
-                msg=(
-                    "This client cannot open a document that contains mentions. "
-                    "Refresh to update."
-                ),
-                status_code=426,
-                data={"reason": "client_schema_upgrade_required"},
-            )
 
     if can_edit:
         bootstrap_required = await _claim_bootstrap(document_id)
     else:
         # Viewers can never seed: the read-only channel drops their updates.
         # Make them wait until an editor has materialized the Yjs state.
-        if not await has_updates(document_id):
+        if not await _document_has_authoritative_state(document_id):
             raise BusinessError(
                 code=ResponseCode.PROJECT_DOCUMENT_NOT_READY,
                 msg_key="project_document_not_ready",
@@ -809,7 +833,6 @@ async def create_collab_ticket(
             "doc": str(document_id),
             "proj": str(project_id),
             "edit": can_edit,
-            "mention": mention_schema,
             "iat": issued_at,
             "exp": issued_at + timedelta(seconds=expires_in),
         },
@@ -822,7 +845,6 @@ async def create_collab_ticket(
             room=str(document_id),
             can_edit=can_edit,
             bootstrap_required=bootstrap_required,
-            mentions_enabled=settings.COLLAB_MENTIONS_ENABLED,
             expires_in=expires_in,
         )
     )
@@ -1018,4 +1040,528 @@ async def purge_trashed_document(
     return success(
         data={"document_id": str(document.id)},
         msg_key="project_document_purged",
+    )
+
+
+# ============ Document agent tasks ============
+
+
+def _require_project_agent_callable(agent: Any) -> None:
+    """Mirror the project candidate rules at execution time.
+
+    A project link is not enough: unpublishing an agent, or changing it to
+    private, must stop new document runs even while the link row remains.
+    """
+    from app.models.agent import AgentStatus, AgentVisibility
+
+    if agent.status != AgentStatus.PUBLISHED:
+        raise BusinessError(
+            code=ResponseCode.AGENT_NOT_PUBLISHED,
+            msg_key="agent_not_published",
+            status_code=400,
+        )
+    if agent.visibility not in (AgentVisibility.TEAM, AgentVisibility.PUBLIC):
+        raise BusinessError(
+            code=ResponseCode.PROJECT_AGENT_NOT_AVAILABLE,
+            msg_key="project_agent_not_available",
+            status_code=400,
+        )
+
+
+def _agent_task_or_404(
+    task: ProjectDocumentAgentTask | None,
+) -> ProjectDocumentAgentTask:
+    if task is None:
+        raise BusinessError(
+            code=ResponseCode.PROJECT_AGENT_TASK_NOT_FOUND,
+            msg_key="project_agent_task_not_found",
+            status_code=404,
+        )
+    return task
+
+
+def _task_status(task: ProjectDocumentAgentTask, run: "AgentRun | None") -> str:
+    """Map the durable AgentRun to the block-visible task status."""
+    from app.models.agent_run import AgentRunStatus
+
+    if run is not None:
+        if run.status == AgentRunStatus.WAITING:
+            return (
+                "waiting_input"
+                if run.pending_tool_name == "ask_user"
+                else "waiting_approval"
+            )
+        if run.status == AgentRunStatus.STOPPING:
+            return "cancelling"
+        return {
+            AgentRunStatus.QUEUED: "queued",
+            AgentRunStatus.RUNNING: "running",
+            AgentRunStatus.COMPLETING: "running",
+            AgentRunStatus.COMPLETED: "completed",
+            AgentRunStatus.FAILED: "failed",
+            AgentRunStatus.STOPPED: "cancelled",
+            AgentRunStatus.INTERRUPTED: "interrupted",
+        }.get(run.status, "running")
+    if task.state == "failed":
+        return "failed"
+    if task.state == "cancelled":
+        return "cancelled"
+    # Crash window: the task row committed but no run was ever linked. Only
+    # report interrupted after a short grace period so an in-flight submit
+    # is not mislabelled.
+    age = now_utc() - _as_utc(task.created_at)
+    if age.total_seconds() > 60:
+        return "interrupted"
+    return "queued"
+
+
+async def _task_run(task: ProjectDocumentAgentTask) -> "AgentRun | None":
+    from app.models.agent_run import AgentRun
+
+    if task.run_id is None:
+        return None
+    return await AgentRun.get_or_none(id=task.run_id)
+
+
+READING_POSITION_LIMIT = 50
+READING_LABEL_CHARS = 80
+
+
+async def _reading_positions(task: ProjectDocumentAgentTask) -> dict[str, Any]:
+    """Safe, ordered list of the positions a run actually read.
+
+    Labels come from the frozen snapshot (short preview) rather than the raw
+    tool arguments or results, so this projection cannot leak tool payloads.
+    The endpoint already requires project/document read access.
+    """
+    from app.models.colsland import ProjectDocumentAgentRead
+
+    rows = (
+        await ProjectDocumentAgentRead.filter(task_id=task.id)
+        .order_by("created_at", "id")
+        .values_list("block_ids", flat=True)
+    )
+    snapshot = {
+        str(block.get("id")): block
+        for block in (task.snapshot_blocks or [])
+        if isinstance(block, dict) and block.get("id")
+    }
+    locations: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    truncated = False
+    for block_ids in rows:
+        if not isinstance(block_ids, list):
+            continue
+        for raw_id in block_ids:
+            block_id = str(raw_id)
+            if not block_id or block_id in seen:
+                continue
+            if len(locations) >= READING_POSITION_LIMIT:
+                truncated = True
+                break
+            seen.add(block_id)
+            block = snapshot.get(block_id)
+            title = None
+            chars = None
+            if block is not None:
+                text = " ".join(str(block.get("text") or "").split())
+                title = text[:READING_LABEL_CHARS] or None
+                chars = len(str(block.get("text") or ""))
+            locations.append({"block_id": block_id, "title": title, "chars": chars})
+        if truncated:
+            break
+    return {"locations": locations, "locations_truncated": truncated}
+
+
+async def _task_out(
+    *,
+    task: ProjectDocumentAgentTask,
+    run: "AgentRun | None",
+    current_user: User,
+    effective_role: str,
+) -> dict[str, Any]:
+    from app.models.agent import Agent, Message
+
+    status = _task_status(task, run)
+    agent = await Agent.get_or_none(id=task.agent_id)
+    initiator_username = None
+    if task.initiator_id is not None:
+        initiator = await User.get_or_none(id=task.initiator_id)
+        if initiator is not None:
+            initiator_username = initiator.username
+    is_initiator = task.initiator_id == current_user.id
+    can_manage = is_initiator or effective_role in PROJECT_EDITOR_ROLES
+
+    result = None
+    if status == "completed":
+        text = task.result_text
+        if text is None and run is not None and run.canonical_message_id:
+            message = await Message.get_or_none(id=run.canonical_message_id)
+            if message is not None and isinstance(message.content, str):
+                text = message.content
+        if text is not None:
+            result = {"text": text, "format": "markdown"}
+
+    reading_positions = await _reading_positions(task)
+
+    error_code = None
+    if status in {"failed", "interrupted"}:
+        error_code = (run.error_code if run is not None else None) or task.error_code
+        if status == "interrupted" and run is None and error_code is None:
+            error_code = "submission_interrupted"
+
+    return {
+        "id": task.id,
+        "status": status,
+        "instruction": task.instruction,
+        "agent_id": task.agent_id,
+        "agent_name": agent.name if agent is not None else None,
+        "agent_icon": agent.icon if agent is not None else None,
+        "initiator_username": initiator_username,
+        "result": result,
+        "reading": {
+            "calls": task.read_calls,
+            "blocks": task.read_blocks,
+            "chars": task.read_chars,
+            "truncated": task.read_truncated,
+            **reading_positions,
+        },
+        "error_code": error_code,
+        "created_at": task.created_at,
+        "updated_at": run.updated_at if run is not None else task.updated_at,
+        "can_view_chat": bool(is_initiator and task.conversation_id),
+        # Document readers never receive the run, tool calls or reasoning.
+        "conversation_id": (
+            task.conversation_id if is_initiator and task.conversation_id else None
+        ),
+        "can_manage": can_manage,
+    }
+
+
+async def _visible_document(project_id: UUID, document_id: UUID) -> ProjectDocument:
+    document = await ProjectDocument.filter(
+        _not_in_trashed_folder(project_id),
+        id=document_id,
+        project_id=project_id,
+        deleted_at__isnull=True,
+    ).first()
+    return _document_or_404(document)
+
+
+@router.post(
+    "/{project_id}/documents/{document_id}/agent-tasks",
+    response_model=Response[ProjectDocumentAgentTaskStartOut],
+)
+async def create_document_agent_task(
+    *,
+    project_id: UUID,
+    document_id: UUID,
+    task_in: ProjectDocumentAgentTaskCreate,
+    current_user: User = Depends(deps.PermissionChecker("project:update")),
+) -> Any:
+    """Start one explicit document-agent run.
+
+    The task row is inserted before the AgentRun submission, so the run always
+    has a durable task to attach its result to. The caller creates the task
+    exactly once; there is no request-level dedupe.
+    """
+    from app.api.v1.endpoints.agents import check_agent_access
+    from app.collab.store import build_state
+    from app.models.colsland import ProjectAgent
+    from app.models.user import User as UserModel
+    from app.services.agent_submission import submit_chat_run
+    from app.services.document_agent import (
+        DocumentSnapshotTooLarge,
+        blocks_from_json,
+        blocks_from_yjs,
+        build_snapshot,
+        build_task_message,
+        resolve_agent_result_blocks,
+    )
+
+    access = await check_project_access(project_id, current_user, write=True)
+    document = await _visible_document(project_id, document_id)
+
+    link = await ProjectAgent.filter(
+        project_id=project_id, agent_id=task_in.agent_id
+    ).first()
+    if link is None:
+        raise BusinessError(
+            code=ResponseCode.PROJECT_AGENT_NOT_FOUND,
+            msg_key="project_agent_not_found",
+            status_code=404,
+        )
+    agent = await check_agent_access(task_in.agent_id, current_user)
+    _require_project_agent_callable(agent)
+    if str(agent.team_id) != str(access.project.team_id):
+        # A project-scoped link can only name an agent of the same team.
+        raise BusinessError(
+            code=ResponseCode.PROJECT_AGENT_NOT_AVAILABLE,
+            msg_key="project_agent_not_available",
+            status_code=400,
+        )
+
+    state: bytes | None = None
+    update_id: int | None = None
+    # The JSON snapshot is a derived cache. Use it only when there is provably
+    # no authoritative state at all: no hot update rows, no checkpoint and no
+    # archived segment. Anything else must be rebuilt from the Yjs log.
+    bootstrapped = await _document_has_authoritative_state(document.id)
+    if bootstrapped:
+        state, update_id = await build_state(document.id)
+        if update_id is None:
+            # An authoritative document with no replayable update id is not an
+            # empty document; refuse instead of freezing stale JSON content.
+            raise BusinessError(
+                code=ResponseCode.PROJECT_DOCUMENT_NOT_READY,
+                msg_key="project_document_not_ready",
+                status_code=409,
+                data={"retry_after_ms": 500},
+            )
+    source_blocks = (
+        blocks_from_yjs(state, include_agent_tasks=True)
+        if state is not None
+        else blocks_from_json(document.content, include_agent_tasks=True)
+    )
+    source_blocks = await resolve_agent_result_blocks(
+        source_blocks, document_id=document.id, project_id=project_id
+    )
+    from app.services.document_agent_assets import freeze_snapshot_media_blocks
+
+    source_blocks = await freeze_snapshot_media_blocks(
+        source_blocks, project_id=project_id
+    )
+    try:
+        blocks, snapshot_hash = build_snapshot(
+            title=document.title or "",
+            content=document.content,
+            state=state,
+            update_id=update_id,
+            blocks=source_blocks,
+        )
+    except DocumentSnapshotTooLarge as exc:
+        # Never send a truncated snapshot: the model would treat a partial
+        # document as the complete input.
+        raise BusinessError(
+            code=ResponseCode.PROJECT_AGENT_SNAPSHOT_TOO_LARGE,
+            msg_key="project_agent_snapshot_too_large",
+            status_code=413,
+            data={
+                "size_bytes": exc.size,
+                "max_bytes": exc.max_bytes,
+                "blocks": exc.blocks,
+            },
+        ) from exc
+    result_block_id = (task_in.result_block_id or task_in.block_id or "").strip()
+    instruction = task_in.instruction.strip()
+    if not instruction:
+        raise BusinessError(
+            code=ResponseCode.VALIDATION_ERROR,
+            msg_key="validation_error",
+            data={"field": "instruction"},
+        )
+
+    task = await ProjectDocumentAgentTask.create(
+        document_id=document.id,
+        project_id=project_id,
+        team_id=access.project.team_id,
+        operation_id=uuid4(),
+        mention_id=task_in.mention_id,
+        block_id=result_block_id,
+        anchor_block_id=task_in.anchor_block_id,
+        agent_id=task_in.agent_id,
+        initiator_id=current_user.id,
+        instruction=instruction,
+        state="queued",
+        snapshot_title=document.title or "",
+        snapshot_update_id=update_id,
+        snapshot_hash=snapshot_hash,
+        snapshot_blocks=blocks,
+    )
+    message = build_task_message(
+        instruction=instruction,
+        title=document.title or "",
+        blocks=blocks,
+        anchor_block_id=task.anchor_block_id,
+        block_id=task.block_id,
+    )
+    from app.schemas.agent import ChatRequest
+
+    initiator = await UserModel.get_or_none(id=current_user.id)
+    if initiator is None or not initiator.is_active:
+        await ProjectDocumentAgentTask.filter(id=task.id).update(
+            state="failed", error_code="initiator_unavailable"
+        )
+        raise BusinessError(
+            code=ResponseCode.INACTIVE_USER, msg_key="inactive_user", status_code=401
+        )
+
+    try:
+        submission = await submit_chat_run(
+            task_in.agent_id,
+            ChatRequest(message=message),
+            initiator,
+            defer_dispatch=True,
+            document_task_id=task.id,
+        )
+    except Exception as exc:
+        from app.models.agent_run import AgentRunStatus
+        from app.services.agent_run_store import transition_run_if_status
+
+        linked = await ProjectDocumentAgentTask.get_or_none(id=task.id)
+        if linked is not None and linked.run_id is not None:
+            linked_run = await _task_run(linked)
+            if linked_run is not None:
+                await transition_run_if_status(
+                    linked_run,
+                    AgentRunStatus.QUEUED,
+                    AgentRunStatus.FAILED,
+                    error_code="submission_failed",
+                    error_message=str(exc),
+                )
+        await ProjectDocumentAgentTask.filter(id=task.id).update(
+            state="failed", error_code="submission_failed"
+        )
+        logger.exception("Document agent task %s submission failed: %s", task.id, exc)
+        raise
+
+    # ``submit_chat_run`` already linked the run while it held the submission
+    # path. Re-read the row: a cancellation may have won in between, in which
+    # case the queued run must be stopped instead of dispatched.
+    current = await ProjectDocumentAgentTask.get_or_none(id=task.id)
+    if current is None or current.state == "cancelled":
+        from app.services.agent_run_store import stop_queued_run
+
+        await stop_queued_run(submission.run_id)
+        if current is not None:
+            task.state = "cancelled"
+        return success(
+            data=ProjectDocumentAgentTaskStartOut(
+                task_id=task.id,
+                status="cancelled",
+                conversation_id=None,
+                result_block_id=task.block_id,
+            )
+        )
+    task.conversation_id = current.conversation_id or submission.conversation_id
+    task.run_id = current.run_id or submission.run_id
+    task.state = current.state
+
+    try:
+        await submission.dispatch()
+    except Exception:
+        # ``apply_async`` can raise after the broker accepted the message
+        # (lost response / timeout). The run may therefore already be queued
+        # or running, so a QUEUED -> FAILED transition here could either lose
+        # a successful submission or race a worker that is already executing.
+        # Keep the run QUEUED and let the periodic sweeper re-publish it; the
+        # worker claims queued runs atomically and a duplicate delivery for a
+        # RUNNING run returns without touching it. Task state stays
+        # ``submitted`` so the sweeper still selects it.
+        logger.warning(
+            "Document agent task %s dispatch uncertain; leaving run %s QUEUED "
+            "for sweeper recovery",
+            task.id,
+            submission.run_id,
+            exc_info=True,
+        )
+
+    run = await _task_run(task)
+    return success(
+        data=ProjectDocumentAgentTaskStartOut(
+            task_id=task.id,
+            status=_task_status(task, run),
+            conversation_id=submission.conversation_id,
+            result_block_id=task.block_id,
+        )
+    )
+
+
+@router.get(
+    "/{project_id}/documents/{document_id}/agent-tasks/{task_id}",
+    response_model=Response[ProjectDocumentAgentTaskOut],
+)
+async def get_document_agent_task(
+    project_id: UUID,
+    document_id: UUID,
+    task_id: UUID,
+    current_user: User = Depends(deps.PermissionChecker("project:read")),
+) -> Any:
+    """Read the task block state. Document readers only get safe fields."""
+    access = await check_project_access(project_id, current_user)
+    await _visible_document(project_id, document_id)
+    task = await ProjectDocumentAgentTask.filter(
+        id=task_id, document_id=document_id, project_id=project_id
+    ).first()
+    _agent_task_or_404(task)
+    assert task is not None
+    run = await _task_run(task)
+    data = await _task_out(
+        task=task,
+        run=run,
+        current_user=current_user,
+        effective_role=access.effective_role,
+    )
+    return success(data=ProjectDocumentAgentTaskOut.model_validate(data))
+
+
+@router.post(
+    "/{project_id}/documents/{document_id}/agent-tasks/{task_id}/cancel",
+    response_model=Response[ProjectDocumentAgentTaskCancelOut],
+)
+async def cancel_document_agent_task(
+    project_id: UUID,
+    document_id: UUID,
+    task_id: UUID,
+    current_user: User = Depends(deps.PermissionChecker("project:read")),
+) -> Any:
+    """Request cancellation; only the initiator or an editor may do so."""
+    from app.models.agent_run import AgentRunStatus
+    from app.services.agent_run_store import (
+        stop_queued_run,
+        stop_waiting_run,
+        transition_run_if_status,
+    )
+
+    access = await check_project_access(project_id, current_user)
+    await _visible_document(project_id, document_id)
+    task = await ProjectDocumentAgentTask.filter(
+        id=task_id, document_id=document_id, project_id=project_id
+    ).first()
+    _agent_task_or_404(task)
+    assert task is not None
+    if (
+        task.initiator_id != current_user.id
+        and access.effective_role not in PROJECT_EDITOR_ROLES
+    ):
+        raise BusinessError(
+            code=ResponseCode.PROJECT_ACCESS_DENIED,
+            msg_key="project_access_denied",
+            status_code=403,
+        )
+
+    run = await _task_run(task)
+    if run is None:
+        await ProjectDocumentAgentTask.filter(
+            id=task.id, state__in=["queued", "submitted"]
+        ).update(state="cancelled")
+        return success(
+            data=ProjectDocumentAgentTaskCancelOut(task_id=task.id, status="cancelled")
+        )
+
+    if run.status == AgentRunStatus.WAITING:
+        await stop_waiting_run(run.id)
+    elif run.status == AgentRunStatus.QUEUED:
+        await stop_queued_run(run.id)
+    elif run.status == AgentRunStatus.RUNNING:
+        await transition_run_if_status(
+            run, AgentRunStatus.RUNNING, AgentRunStatus.STOPPING
+        )
+
+    current = await _task_run(task)
+    return success(
+        data=ProjectDocumentAgentTaskCancelOut(
+            task_id=task.id,
+            status=_task_status(task, current),
+        )
     )

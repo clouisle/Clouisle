@@ -1,0 +1,155 @@
+import { Window } from 'happy-dom'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test'
+import * as React from 'react'
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+
+import { colslandApi, type DocumentAgentTask } from '@/lib/api/colsland'
+
+const window = new Window({ url: 'https://example.test/colsland' })
+globalThis.window = window as unknown as Window & typeof globalThis
+globalThis.document = window.document as unknown as Document
+globalThis.navigator = window.navigator as unknown as Navigator
+globalThis.IS_REACT_ACT_ENVIRONMENT = true
+
+interface FakeEditor {
+  isEditable: boolean
+  removeBlocks: (blocks: unknown[]) => void
+  insertBlocks: (blocks: unknown[], reference: unknown, placement: 'after') => unknown
+  tryParseMarkdownToBlocks: (markdown: string) => unknown[]
+}
+
+type AgentTaskViewComponent = React.ComponentType<{
+  taskId: string
+  editor: FakeEditor | null
+  blockId: string
+}>
+
+const fakeEditor: FakeEditor = {
+  isEditable: true,
+  removeBlocks: () => undefined,
+  insertBlocks: () => undefined,
+  tryParseMarkdownToBlocks: () => [],
+}
+
+let AgentTaskView: AgentTaskViewComponent
+let setAgentTaskContext: (
+  next: { projectId: string; documentId: string; canEdit: boolean } | null,
+) => void
+
+const getTask = mock<(projectId: string, documentId: string, taskId: string) => Promise<DocumentAgentTask>>()
+
+let container: HTMLDivElement
+let root: Root
+
+beforeAll(async () => {
+  // The block module evaluates BlockNote specs and CSS imports, so it must be
+  // loaded after the happy-dom globals above exist; a static import would hoist.
+  const taskModule = await import('./agent-task')
+  AgentTaskView = taskModule.AgentTaskView as unknown as AgentTaskViewComponent
+  setAgentTaskContext = taskModule.setAgentTaskContext
+  spyOn(colslandApi, 'getDocumentAgentTask').mockImplementation(
+    (projectId, documentId, taskId) => getTask(projectId, documentId, taskId),
+  )
+})
+
+beforeEach(() => {
+  getTask.mockReset()
+  setAgentTaskContext({ projectId: 'project-1', documentId: 'document-1', canEdit: true })
+})
+
+afterEach(() => {
+  act(() => root?.unmount())
+  container?.remove()
+})
+
+afterAll(() => {
+  setAgentTaskContext(null)
+})
+
+function renderView(taskId: string) {
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+  act(() => {
+    root.render(
+      React.createElement(AgentTaskView, {
+        taskId,
+        editor: fakeEditor,
+        blockId: 'result-block',
+      }),
+    )
+  })
+}
+
+async function waitForText(text: string): Promise<void> {
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    if (container.textContent?.includes(text)) return
+    const { promise, resolve } = Promise.withResolvers<void>()
+    setTimeout(resolve, 5)
+    await act(async () => {
+      await promise
+    })
+  }
+  throw new Error(`Expected "${text}" in ${container.textContent ?? ''}`)
+}
+
+const completedTask: DocumentAgentTask = {
+  id: 'task-completed',
+  status: 'completed',
+  agent_id: 'agent-1',
+  agent_name: 'Writer',
+  initiator_username: 'alice',
+  result: { text: 'The final answer.', format: 'text' },
+  can_view_chat: false,
+  can_manage: false,
+}
+
+describe('AgentTaskView', () => {
+  test('shows the reply and caller identity without instruction or reading details', async () => {
+    getTask.mockResolvedValue({
+      ...completedTask,
+      // Legacy projection fields must not leak into the simplified view.
+      instruction: 'Summarize the whole document.',
+    } as DocumentAgentTask)
+    renderView(completedTask.id)
+
+    await waitForText('The final answer.')
+
+    expect(container.textContent).toContain('Writer')
+    expect(container.textContent).toContain('Started by alice')
+    expect(container.textContent).toContain('Copy result')
+    expect(container.textContent).not.toContain('Summarize the whole document.')
+    expect(container.textContent).not.toContain('Read 3 blocks')
+    expect(container.textContent).not.toContain('Read locations')
+    expect(container.textContent).not.toContain('Instruction')
+  })
+
+  test('uses the localized fallback when the caller is unknown', async () => {
+    getTask.mockResolvedValue({
+      ...completedTask,
+      id: 'task-unknown-initiator',
+      initiator_username: null,
+    })
+    renderView('task-unknown-initiator')
+
+    await waitForText('Started by unknown user')
+  })
+
+  test('keeps running status, cancel and delete actions', async () => {
+    getTask.mockResolvedValue({
+      ...completedTask,
+      id: 'task-running',
+      status: 'running',
+      result: null,
+      can_manage: true,
+    })
+    renderView('task-running')
+
+    await waitForText('Cancel task')
+
+    expect(container.textContent).toContain('Running')
+    expect(container.textContent).toContain('Delete block')
+    expect(container.textContent).not.toContain('The final answer.')
+  })
+})

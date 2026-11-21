@@ -193,7 +193,6 @@ async def test_closed_channel_drops_room_broadcasts():
         room=str(uuid4()),
         user_id=uuid4(),
         read_only=False,
-        mention_schema=False,
         on_close=on_close,
     )
 

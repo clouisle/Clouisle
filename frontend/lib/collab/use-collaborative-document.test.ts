@@ -205,26 +205,6 @@ test('reports an explicit editor upgrade state for legacy-schema tickets', async
   mounted.unmount()
 })
 
-test('enables mentions only when the ticket explicitly permits them', async () => {
-  const disabled = mount()
-  await waitFor(() => expect(disabled.result.current.ydoc).not.toBeNull())
-  expect(disabled.result.current.mentionsEnabled).toBe(false)
-  disabled.unmount()
-
-  createDocumentTicket.mockImplementationOnce(async () => ({
-    ticket: 'ticket-1',
-    room: 'room-1',
-    can_edit: true,
-    bootstrap_required: false,
-    mentions_enabled: true,
-    expires_in: 60,
-  }))
-  const enabled = mount()
-  await waitFor(() => expect(enabled.result.current.ydoc).not.toBeNull())
-  expect(enabled.result.current.mentionsEnabled).toBe(true)
-  enabled.unmount()
-})
-
 test('a reconnect keeps the edit session and leaving the page starts a new one', async () => {
   createDocumentTicket.mockClear()
   endDocumentEditSession.mockClear()

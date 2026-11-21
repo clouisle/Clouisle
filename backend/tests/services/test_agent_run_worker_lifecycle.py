@@ -307,7 +307,10 @@ def test_sweep_lost_agent_runs_task_reports_marked_count(monkeypatch):
 
     result = agent_task.sweep_lost_agent_runs_task.run(max_age_seconds=90)
 
-    assert result == {"marked": 3, "expired_interactions": 1}
+    assert result == {
+        "marked": 3,
+        "expired_interactions": 1,
+    }
     sweep.assert_awaited_once_with(max_age_seconds=90)
     expire.assert_awaited_once_with()
 
@@ -330,7 +333,10 @@ def test_sweep_lost_agent_runs_task_survives_interaction_expiry_failure(monkeypa
 
     result = agent_task.sweep_lost_agent_runs_task.run()
 
-    assert result == {"marked": 2, "expired_interactions": 0}
+    assert result == {
+        "marked": 2,
+        "expired_interactions": 0,
+    }
 
 
 def test_sweep_lost_agent_runs_task_reraises_so_beat_retries(monkeypatch):

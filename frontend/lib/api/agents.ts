@@ -1410,7 +1410,7 @@ export const publicAgentsApi = {
     const token = typeof window !== 'undefined' ? localStorage.getItem('access_token') : null
     const { page = 1, pageSize = 50 } = params
     
-    const response = await fetch(`${API_BASE_URL}/agents/${agentId}/conversations?page=${page}&page_size=${pageSize}`, {
+    const response = await fetch(`${API_BASE_URL}/agents/${agentId}/conversations?page=${page}&page_size=${pageSize}&exclude_external=true`, {
       headers: {
         'Content-Type': 'application/json',
         ...(token && { Authorization: `Bearer ${token}` }),
@@ -1433,7 +1433,7 @@ export const publicAgentsApi = {
   getConversation: async (conversationId: string): Promise<ConversationWithMessages> => {
     const token = typeof window !== 'undefined' ? localStorage.getItem('access_token') : null
     
-    const response = await fetch(`${API_BASE_URL}/agents/conversations/${conversationId}`, {
+    const response = await fetch(`${API_BASE_URL}/agents/conversations/${conversationId}?exclude_external=true`, {
       headers: {
         'Content-Type': 'application/json',
         ...(token && { Authorization: `Bearer ${token}` }),

@@ -83,7 +83,6 @@ Content-Type: application/json
   "room": "c2e0da43-63b5-478e-a318-d4ae7aeac366",
   "can_edit": true,
   "bootstrap_required": false,
-  "mentions_enabled": false,
   "expires_in": 120
 }
 ```
@@ -94,7 +93,7 @@ Content-Type: application/json
 
 `bootstrap_required` is `true` for the first editor of a document that has no Yjs state yet (legacy JSON-only documents). That client must convert the snapshot with BlockNote's `blocksToYDoc` and push it before connecting.
 
-`mentions_enabled` controls whether the client offers new mentions. It is `false` by default; see [`COLLAB_MENTIONS_ENABLED`](../../deployment/environment-variables.md#collab_mentions_enabled) for the required two-stage rollout and rollback precautions. Existing mentions remain readable when disabled.
+Mentions and Agent result blocks are always available; no ticket flag enables them. See [Collaboration](../../deployment/environment-variables.md#collaboration) for the full stop-and-restart deployment requirement.
 
 Clients that support inline mentions must send `{"mention_schema": true}`. Older clients may omit the body or field while the document contains no mentions; when its authoritative collaborative state (or, before bootstrap, its snapshot) contains a mention, ticket creation fails with HTTP `426` and `data.reason = "client_schema_upgrade_required"`. Refresh to use a schema-compatible client.
 

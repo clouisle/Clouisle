@@ -122,3 +122,111 @@ async def test_oversized_content_is_rejected_before_writing():
 
     assert error.value.code == ResponseCode.PROJECT_DOCUMENT_TOO_LARGE
     filter_mock.assert_not_called()
+
+
+def agent_task(*, initiator_id):
+    now = datetime.now(UTC)
+    return SimpleNamespace(
+        id=uuid4(),
+        agent_id=uuid4(),
+        initiator_id=initiator_id,
+        run_id=None,
+        state="queued",
+        instruction="Write the summary",
+        result_text=None,
+        error_code=None,
+        block_id="block-1",
+        anchor_block_id=None,
+        conversation_id=None,
+        created_at=now,
+        updated_at=now,
+        read_calls=0,
+        read_blocks=0,
+        read_chars=0,
+        read_truncated=False,
+    )
+
+
+async def task_projection(task, *, current_user):
+    with (
+        patch("app.models.agent.Agent.get_or_none", AsyncMock(return_value=None)),
+        patch.object(
+            documents,
+            "_reading_positions",
+            AsyncMock(return_value={"locations": [], "locations_truncated": False}),
+        ),
+    ):
+        return await documents._task_out(
+            task=task,
+            run=None,
+            current_user=current_user,
+            effective_role="viewer",
+        )
+
+
+@pytest.mark.anyio
+async def test_task_projection_exposes_initiator_username_only():
+    current_user = user()
+    task = agent_task(initiator_id=uuid4())
+    initiator = SimpleNamespace(
+        id=task.initiator_id,
+        username="alice",
+        email="alice@example.com",
+    )
+
+    with patch.object(
+        documents.User, "get_or_none", AsyncMock(return_value=initiator)
+    ) as lookup:
+        projected = await task_projection(task, current_user=current_user)
+
+    lookup.assert_awaited_once_with(id=task.initiator_id)
+    assert projected["initiator_username"] == "alice"
+    # The projection must not leak the initiator's account email.
+    assert "email" not in projected
+    assert "alice@example.com" not in repr(projected)
+
+
+@pytest.mark.anyio
+async def test_task_projection_returns_null_when_initiator_was_deleted():
+    current_user = user()
+    task = agent_task(initiator_id=uuid4())
+
+    with patch.object(
+        documents.User, "get_or_none", AsyncMock(return_value=None)
+    ) as lookup:
+        projected = await task_projection(task, current_user=current_user)
+
+    lookup.assert_awaited_once_with(id=task.initiator_id)
+    assert projected["initiator_username"] is None
+
+
+@pytest.mark.anyio
+async def test_task_projection_skips_lookup_without_initiator_id():
+    current_user = user()
+    task = agent_task(initiator_id=None)
+
+    with patch.object(documents.User, "get_or_none", AsyncMock()) as lookup:
+        projected = await task_projection(task, current_user=current_user)
+
+    lookup.assert_not_awaited()
+    assert projected["initiator_username"] is None
+
+
+def test_task_out_schema_accepts_initiator_username():
+    from app.schemas.colsland import ProjectDocumentAgentTaskOut
+
+    now = datetime.now(UTC)
+    out = ProjectDocumentAgentTaskOut.model_validate(
+        {
+            "id": uuid4(),
+            "status": "queued",
+            "instruction": "Write the summary",
+            "agent_id": uuid4(),
+            "created_at": now,
+            "updated_at": now,
+            "can_view_chat": False,
+            "can_manage": False,
+            "initiator_username": "alice",
+        }
+    )
+    assert out.initiator_username == "alice"

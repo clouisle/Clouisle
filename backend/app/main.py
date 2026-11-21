@@ -72,12 +72,13 @@ async def lifespan(app: FastAPI):
         modules={"models": ["app.models"]},
         _enable_global_fallback=True,  # Enable global state for compatibility
     )
-    from app.core.runtime_schema import validate_runtime_schema
+    from app.core.runtime_schema import ensure_runtime_schema
 
-    # Schema changes and seeding belong to `python main.py bootstrap-db`.
-    # Validate cheaply here so an un-bootstrapped database fails fast instead
-    # of serving 500s from every endpoint.
-    await validate_runtime_schema()
+    # Normal restarts only validate the schema. A database that was never
+    # bootstrapped (fresh volume, direct uvicorn/gunicorn start, skipped
+    # pre-start step) is bootstrapped here automatically under the advisory
+    # lock, so deployments never require a separate migration command.
+    await ensure_runtime_schema()
 
     # Validate upload storage after site settings are initialized.
     from app.api.v1.endpoints.upload import validate_upload_storage_config

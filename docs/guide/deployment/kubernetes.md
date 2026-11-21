@@ -54,7 +54,7 @@ helm upgrade --install clouisle deploy/helm/clouisle \
 
 The single-file manifest `deploy/k8s/clouisle.yaml` is available as a fallback for non-Helm environments. `deploy/install.sh` (`CLOUISLE_DEPLOYMENT=k8s`) generates a separate, secret-filled copy (mode `0600`) for review and manual application.
 
-Both deployment modes apply the database schema before any workload starts. The Helm chart runs `python main.py bootstrap-db` as a `pre-install,pre-upgrade` Job; a failed Job fails the release. The single-file manifest runs the same command as a `bootstrap-db` initContainer on the api, worker, beat and sandbox-worker pods. Concurrent bootstraps serialize on a PostgreSQL advisory lock, and the API command passes `--skip-bootstrap` so its Gunicorn workers never execute DDL. If the schema is missing, API startup now fails with `Required table ... Run python main.py bootstrap-db`, instead of silently creating it.
+Neither deployment mode runs a separate migration step. API and Celery worker startup validate the schema and, only when required tables are missing, run the same idempotent bootstrap automatically; concurrent processes serialize on a PostgreSQL advisory lock. Normal restarts perform validation only, with no DDL.
 
 
 ## Prerequisites
@@ -555,16 +555,10 @@ spec:
               valueFrom: { configMapKeyRef: { name: clouisle-config, key: POSTGRES_USER } }
             - name: POSTGRES_DB
               valueFrom: { configMapKeyRef: { name: clouisle-config, key: POSTGRES_DB } }
-        - name: bootstrap-db
-          image: registry.cn-shanghai.aliyuncs.com/clouisle/clouisle-backend:latest
-          command: ["python", "main.py", "bootstrap-db"]
-          envFrom:
-            - configMapRef: { name: clouisle-config }
-            - secretRef: { name: clouisle-secret }
       containers:
         - name: api
           image: registry.cn-shanghai.aliyuncs.com/clouisle/clouisle-backend:latest
-          command: ["python", "main.py", "server", "-H", "0.0.0.0", "-w", "4", "--no-reload", "--skip-bootstrap"]
+          command: ["python", "main.py", "server", "-H", "0.0.0.0", "-w", "4", "--no-reload"]
           ports:
             - containerPort: 8000
           envFrom:

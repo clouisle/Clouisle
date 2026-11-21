@@ -59,7 +59,6 @@ async def document_collab_socket(websocket: WebSocket, document_id: UUID) -> Non
         room=str(document_id),
         user_id=identity.user.id,
         read_only=not identity.can_edit,
-        mention_schema=identity.mention_schema,
         on_close=lambda code: websocket.close(code=code),
     )
     try:

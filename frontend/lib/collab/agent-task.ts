@@ -1,0 +1,630 @@
+'use client'
+
+import { createBlockSpec, defaultBlockSpecs } from '@blocknote/core'
+import * as React from 'react'
+import { createElement } from 'react'
+import { createRoot } from 'react-dom/client'
+import { Streamdown } from 'streamdown'
+
+import { colslandApi, type DocumentAgentTask } from '@/lib/api/colsland'
+import { ApiError } from '@/lib/api/client'
+import { agentTaskDeleteDecision } from './agent-task-actions'
+import './agent-task.css'
+
+type AnyBlockSpec = (typeof defaultBlockSpecs)[keyof typeof defaultBlockSpecs]
+
+/**
+ * Result block for one document agent task.
+ *
+ * The block stores exactly one property, `taskId`. Status, result, caller
+ * identity and permissions are never persisted in the document: every mount
+ * (including paste, undo/redo and history restore) reads the server's safe
+ * projection. That projection is also the validation: a task that does not
+ * exist or does not belong to this document renders as unavailable and is
+ * never created, resumed or re-run from here.
+ */
+export const AGENT_TASK_TYPE = 'agentTask'
+
+export interface AgentTaskBlockLabels {
+  title: string
+  agentFallback: string
+  /** Caller identity line; `name` is already resolved by the caller. */
+  initiatorLabel: (name: string) => string
+  /** Shown when the server cannot resolve the caller (e.g. deleted user). */
+  initiatorUnknown: string
+  queued: string
+  running: string
+  waitingInput: string
+  waitingApproval: string
+  cancelling: string
+  completed: string
+  failed: string
+  cancelled: string
+  interrupted: string
+  loading: string
+  unavailable: string
+  copy: string
+  copied: string
+  insertAsText: string
+  insertFailed: string
+  cancel: string
+  cancelConfirm: string
+  cancelFailed: string
+  deleteBlock: string
+  deleteRunningConfirm: string
+  deleteConfirm: string
+  cannotCancelRunning: string
+  errorCodes: Record<string, string>
+}
+
+let labels: AgentTaskBlockLabels = {
+  title: 'Agent task',
+  agentFallback: 'Agent',
+  initiatorLabel: name => `Started by ${name}`,
+  initiatorUnknown: 'unknown user',
+  queued: 'Queued',
+  running: 'Running',
+  waitingInput: 'Waiting for input',
+  waitingApproval: 'Waiting for approval',
+  cancelling: 'Cancelling',
+  completed: 'Completed',
+  failed: 'Failed',
+  cancelled: 'Cancelled',
+  interrupted: 'Interrupted',
+  loading: 'Loading agent result…',
+  unavailable: 'This agent result is unavailable.',
+  copy: 'Copy result',
+  copied: 'Copied',
+  insertAsText: 'Insert into document',
+  insertFailed: 'Could not insert the result.',
+  cancel: 'Cancel task',
+  cancelConfirm: 'Cancel this running task?',
+  cancelFailed: 'Could not cancel the task.',
+  deleteBlock: 'Delete block',
+  deleteRunningConfirm: 'This task is still running. Cancel it and delete the block?',
+  deleteConfirm: 'Delete this agent result block?',
+  cannotCancelRunning:
+    'Only the person who started this run or a project editor can cancel it; the running block cannot be deleted.',
+  errorCodes: {},
+}
+
+export function setAgentTaskLabels(next: AgentTaskBlockLabels): void {
+  labels = next
+}
+
+export interface AgentTaskContext {
+  projectId: string
+  documentId: string
+  /** Only an editable, live document may insert the result into its body. */
+  canEdit: boolean
+}
+
+let context: AgentTaskContext | null = null
+const contextListeners = new Set<() => void>()
+
+/** Bind the current editor document; every block validates against it. */
+export function setAgentTaskContext(next: AgentTaskContext | null): void {
+  context = next
+  for (const listener of contextListeners) listener()
+}
+
+/** Follow context changes so blocks mounted before the editor effect settle. */
+export function subscribeAgentTaskContext(listener: () => void): () => void {
+  contextListeners.add(listener)
+  return () => {
+    contextListeners.delete(listener)
+  }
+}
+
+const ACTIVE_STATUSES = new Set([
+  'queued',
+  'running',
+  'waiting_input',
+  'waiting_approval',
+  'cancelling',
+])
+
+export function isActiveAgentTask(status: string | undefined): boolean {
+  return Boolean(status && ACTIVE_STATUSES.has(status))
+}
+
+export function agentTaskStatusLabel(
+  status: DocumentAgentTask['status'],
+  dictionary: AgentTaskBlockLabels = labels,
+): string {
+  switch (status) {
+    case 'queued':
+      return dictionary.queued
+    case 'running':
+      return dictionary.running
+    case 'waiting_input':
+      return dictionary.waitingInput
+    case 'waiting_approval':
+      return dictionary.waitingApproval
+    case 'cancelling':
+      return dictionary.cancelling
+    case 'completed':
+      return dictionary.completed
+    case 'cancelled':
+      return dictionary.cancelled
+    case 'interrupted':
+      return dictionary.interrupted
+    case 'failed':
+    default:
+      return dictionary.failed
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Shared authoritative store                                                 */
+/* -------------------------------------------------------------------------- */
+
+interface TaskEntry {
+  task: DocumentAgentTask | null
+  state: 'loading' | 'ready' | 'unavailable'
+  listeners: Set<(task: DocumentAgentTask | null, state: TaskEntry['state']) => void>
+  timer?: ReturnType<typeof setTimeout>
+  inFlight: boolean
+}
+
+const entries = new Map<string, TaskEntry>()
+const POLL_ACTIVE_MS = 2500
+
+function taskKey(projectId: string, documentId: string, taskId: string): string {
+  return `${projectId}\u0000${documentId}\u0000${taskId}`
+}
+
+function notify(entry: TaskEntry): void {
+  for (const listener of entry.listeners) {
+    listener(entry.task, entry.state)
+  }
+}
+
+function schedule(entry: TaskEntry, projectId: string, documentId: string, taskId: string): void {
+  clearTimeout(entry.timer)
+  entry.timer = undefined
+  if (entry.listeners.size === 0) return
+  const active = entry.state === 'loading' || isActiveAgentTask(entry.task?.status)
+  if (!active) return
+  entry.timer = setTimeout(() => {
+    entry.timer = undefined
+    void load(taskKey(projectId, documentId, taskId), projectId, documentId, taskId)
+  }, POLL_ACTIVE_MS)
+}
+
+async function load(
+  key: string,
+  projectId: string,
+  documentId: string,
+  taskId: string,
+): Promise<void> {
+  const entry = entries.get(key)
+  if (!entry || entry.inFlight || entry.listeners.size === 0) return
+  entry.inFlight = true
+  try {
+    const task = await colslandApi.getDocumentAgentTask(projectId, documentId, taskId)
+    entry.task = task
+    entry.state = 'ready'
+  } catch (error) {
+    // A block pasted from another document, a deleted task or revoked access
+    // is permanently unavailable. A transport/5xx failure keeps the loading
+    // state so the poll retries instead of claiming the task is gone.
+    const permanent =
+      error instanceof ApiError &&
+      (error.code === 403 ||
+        error.code === 404 ||
+        (error.code >= 4000 && error.code < 5000))
+    if (permanent) {
+      entry.task = null
+      entry.state = 'unavailable'
+    } else {
+      entry.state = 'loading'
+    }
+  } finally {
+    entry.inFlight = false
+    const current = entries.get(key)
+    if (!current) return
+    notify(current)
+    schedule(current, projectId, documentId, taskId)
+  }
+}
+
+/**
+ * Subscribe one block to one task. Multiple blocks for the same task share a
+ * single poll loop. Callers get the last known snapshot immediately.
+ */
+export function subscribeAgentTask(
+  projectId: string,
+  documentId: string,
+  taskId: string,
+  listener: (task: DocumentAgentTask | null, state: TaskEntry['state']) => void,
+): () => void {
+  const key = taskKey(projectId, documentId, taskId)
+  let entry = entries.get(key)
+  if (!entry) {
+    entry = {
+      task: null,
+      state: 'loading',
+      listeners: new Set(),
+      timer: undefined,
+      inFlight: false,
+    }
+    entries.set(key, entry)
+  }
+  entry.listeners.add(listener)
+  listener(entry.task, entry.state)
+  if (!entry.timer && !entry.inFlight && entry.state === 'loading') {
+    void load(key, projectId, documentId, taskId)
+  } else {
+    schedule(entry, projectId, documentId, taskId)
+  }
+  return () => {
+    const current = entries.get(key)
+    if (!current) return
+    current.listeners.delete(listener)
+    if (current.listeners.size === 0) {
+      clearTimeout(current.timer)
+      current.timer = undefined
+      entries.delete(key)
+    }
+  }
+}
+
+/** Force an immediate refresh, e.g. after cancel or an approval completes. */
+export function refreshAgentTask(
+  projectId: string,
+  documentId: string,
+  taskId: string,
+): void {
+  const key = taskKey(projectId, documentId, taskId)
+  const entry = entries.get(key)
+  if (!entry) return
+  clearTimeout(entry.timer)
+  entry.timer = undefined
+  void load(key, projectId, documentId, taskId)
+}
+
+/* -------------------------------------------------------------------------- */
+/* Block view                                                                 */
+/* -------------------------------------------------------------------------- */
+
+interface TaskBlock {
+  id: string
+  props: { taskId?: string }
+}
+
+interface TaskEditor {
+  removeBlocks: (blocks: unknown[]) => void
+  insertBlocks: (blocks: unknown[], reference: unknown, placement: 'after') => unknown
+  /** BlockNote's own Markdown → block conversion (tables, code, lists, ...). */
+  tryParseMarkdownToBlocks: (markdown: string) => unknown[]
+  isEditable?: boolean
+}
+
+function canEdit(editor: unknown): editor is TaskEditor {
+  return (
+    typeof editor === 'object' &&
+    editor !== null &&
+    'removeBlocks' in editor &&
+    'insertBlocks' in editor
+  )
+}
+
+function statusTone(status: string | undefined): string {
+  if (status === 'completed') return 'is-completed'
+  if (status === 'failed') return 'is-failed'
+  if (status === 'cancelled' || status === 'interrupted') return 'is-stopped'
+  if (isActiveAgentTask(status)) return 'is-active'
+  return ''
+}
+
+/** Exported for unit tests; production mounts it through the block spec. */
+export function AgentTaskView({
+  taskId,
+  editor,
+  blockId,
+}: {
+  taskId: string
+  editor: TaskEditor | null
+  blockId: string
+}): React.ReactElement {
+  const [activeContext, setActiveContext] = React.useState<AgentTaskContext | null>(context)
+  const [task, setTask] = React.useState<DocumentAgentTask | null>(null)
+  const [state, setState] = React.useState<'loading' | 'ready' | 'unavailable'>('loading')
+  const [copied, setCopied] = React.useState(false)
+  const [busy, setBusy] = React.useState(false)
+  const [confirmCancel, setConfirmCancel] = React.useState(false)
+  const [confirmDelete, setConfirmDelete] = React.useState(false)
+
+  React.useEffect(() => {
+    setActiveContext(context)
+    return subscribeAgentTaskContext(() => setActiveContext(context))
+  }, [])
+
+  const projectId = activeContext?.projectId ?? ''
+  const documentId = activeContext?.documentId ?? ''
+
+  React.useEffect(() => {
+    if (!projectId || !documentId) {
+      setTask(null)
+      setState('loading')
+      return
+    }
+    return subscribeAgentTask(projectId, documentId, taskId, (next, nextState) => {
+      setTask(next)
+      setState(nextState)
+    })
+  }, [projectId, documentId, taskId])
+
+  const editable = Boolean(editor && editor.isEditable !== false && activeContext?.canEdit)
+  const errorLabel = task?.error_code
+    ? labels.errorCodes[task.error_code] ?? labels.failed
+    : labels.failed
+
+  const copy = () => {
+    const text = task?.result?.text ?? ''
+    if (!text) return
+    void navigator.clipboard.writeText(text).then(
+      () => {
+        setCopied(true)
+        setTimeout(() => setCopied(false), 1500)
+      },
+      () => undefined,
+    )
+  }
+
+  const insertAsText = () => {
+    const text = task?.result?.text ?? ''
+    if (!text || !editor || !editable) return
+    try {
+      // Use BlockNote's Markdown parser so headings, lists, tables and code
+      // blocks keep their structure instead of degrading to plain paragraphs.
+      const blocks = editor.tryParseMarkdownToBlocks(text)
+      if (blocks.length === 0) throw new Error('empty markdown')
+      editor.insertBlocks(blocks, blockId, 'after')
+    } catch {
+      window.dispatchEvent(new CustomEvent('colsland-agent-task-toast', {
+        detail: { message: labels.insertFailed },
+      }))
+    }
+  }
+
+  const cancelTask = async () => {
+    if (busy) return
+    setBusy(true)
+    try {
+      await colslandApi.cancelDocumentAgentTask(projectId, documentId, taskId)
+      setConfirmCancel(false)
+      refreshAgentTask(projectId, documentId, taskId)
+    } catch {
+      window.dispatchEvent(new CustomEvent('colsland-agent-task-toast', {
+        detail: { message: labels.cancelFailed },
+      }))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const remove = async () => {
+    if (!editor) return
+    const decision = agentTaskDeleteDecision({
+      status: task?.status,
+      canManage: Boolean(task?.can_manage),
+      confirmed: confirmDelete,
+    })
+    if (decision === 'confirm') {
+      setConfirmDelete(true)
+      return
+    }
+    if (decision === 'blocked') {
+      // A running task the caller cannot cancel must not be orphaned by
+      // deleting its only visible result block.
+      setConfirmDelete(false)
+      window.dispatchEvent(
+        new CustomEvent('colsland-agent-task-toast', {
+          detail: { message: labels.cannotCancelRunning },
+        }),
+      )
+      return
+    }
+    if (isActiveAgentTask(task?.status)) {
+      setBusy(true)
+      try {
+        await colslandApi.cancelDocumentAgentTask(projectId, documentId, taskId)
+      } catch {
+        // Cancellation failed: keep the block so the run stays visible and
+        // the user never sees a false removal.
+        setConfirmDelete(false)
+        window.dispatchEvent(
+          new CustomEvent('colsland-agent-task-toast', {
+            detail: { message: labels.cancelFailed },
+          }),
+        )
+        return
+      } finally {
+        setBusy(false)
+      }
+    }
+    editor.removeBlocks([{ id: blockId }])
+  }
+
+  const children: React.ReactElement[] = []
+
+  if (!projectId || !documentId || state === 'loading') {
+    children.push(createElement('div', { key: 'loading', className: 'colsland-agent-task-muted' }, labels.loading))
+  } else if (state === 'unavailable' || !task) {
+    children.push(
+      createElement('div', { key: 'unavailable', className: 'colsland-agent-task-muted' }, labels.unavailable),
+    )
+  } else {
+    const statusLabel = task.status === 'failed' ? errorLabel : agentTaskStatusLabel(task.status)
+    const initiatorName = task.initiator_username?.trim() || labels.initiatorUnknown
+    children.push(
+      createElement(
+        'div',
+        { key: 'head', className: 'colsland-agent-task-head' },
+        createElement('span', { className: 'colsland-agent-task-agent' }, task.agent_name || labels.agentFallback),
+        createElement(
+          'span',
+          { className: `colsland-agent-task-status ${statusTone(task.status)}` },
+          createElement('span', { className: 'colsland-agent-task-dot', 'aria-hidden': 'true' }),
+          statusLabel,
+        ),
+        task.can_manage && isActiveAgentTask(task.status)
+          ? createElement(
+              'button',
+              {
+                type: 'button',
+                className: 'colsland-agent-task-action is-manage',
+                disabled: busy,
+                onClick: confirmCancel ? () => void cancelTask() : () => setConfirmCancel(true),
+              },
+              confirmCancel ? labels.cancelConfirm : labels.cancel,
+            )
+          : null,
+      ),
+      createElement(
+        'div',
+        { key: 'initiator', className: 'colsland-agent-task-initiator' },
+        labels.initiatorLabel(initiatorName),
+      ),
+    )
+
+    if (task.status === 'completed' && task.result?.text) {
+      children.push(
+        createElement(
+          'div',
+          { key: 'result', className: 'colsland-agent-task-section' },
+          task.result.format === 'markdown'
+            ? createElement(
+                'div',
+                { className: 'colsland-agent-task-result is-markdown' },
+                createElement(Streamdown, null, task.result.text),
+              )
+            : createElement(
+                'div',
+                { className: 'colsland-agent-task-result' },
+                task.result.text,
+              ),
+        ),
+      )
+    }
+    if (task.status === 'failed' || task.status === 'cancelled' || task.status === 'interrupted') {
+      children.push(
+        createElement(
+          'div',
+          { key: 'error', className: 'colsland-agent-task-error' },
+          task.status === 'failed' ? errorLabel : agentTaskStatusLabel(task.status),
+        ),
+      )
+    }
+
+    const actions: React.ReactElement[] = []
+    if (task.status === 'completed' && task.result?.text) {
+      actions.push(
+        createElement('button', {
+          key: 'copy',
+          type: 'button',
+          className: 'colsland-agent-task-link',
+          onClick: copy,
+        }, copied ? labels.copied : labels.copy),
+      )
+      if (editable) {
+        actions.push(
+          createElement('button', {
+            key: 'insert',
+            type: 'button',
+            className: 'colsland-agent-task-link is-edit',
+            onClick: insertAsText,
+          }, labels.insertAsText),
+        )
+      }
+    }
+    if (editor) {
+      actions.push(
+        createElement('button', {
+          key: 'delete',
+          type: 'button',
+          className: 'colsland-agent-task-link is-danger is-manage',
+          onClick: () => void remove(),
+        }, confirmDelete
+          ? (isActiveAgentTask(task.status) ? labels.deleteRunningConfirm : labels.deleteConfirm)
+          : labels.deleteBlock),
+      )
+    }
+    if (actions.length > 0) {
+      children.push(createElement('div', { key: 'actions', className: 'colsland-agent-task-actions' }, ...actions))
+    }
+  }
+
+  return createElement(
+    'div',
+    {
+      className: `colsland-agent-task ${statusTone(task?.status)}`,
+      'data-agent-task-id': taskId,
+      'data-agent-task-status': task?.status ?? state,
+    },
+    createElement('div', { className: 'colsland-agent-task-title' }, labels.title),
+    ...children,
+  )
+}
+
+const implementation = {
+  render(
+    this: { blockContentDOMAttributes?: Record<string, string> },
+    block: TaskBlock,
+    editor: unknown,
+  ) {
+    const dom = document.createElement('div')
+    dom.className = 'colsland-agent-task-block'
+    for (const [name, value] of Object.entries(this.blockContentDOMAttributes ?? {})) {
+      if (name === 'class') dom.className = `${dom.className} ${value}`.trim()
+      else dom.setAttribute(name, value)
+    }
+    if (!dom.hasAttribute('data-content-type')) {
+      dom.setAttribute('data-content-type', 'agentTask')
+    }
+    const root = createRoot(dom)
+    const taskId = typeof block.props.taskId === 'string' ? block.props.taskId : ''
+    if (!taskId) {
+      root.render(
+        createElement('div', { className: 'colsland-agent-task colsland-agent-task-muted' }, labels.unavailable),
+      )
+    } else {
+      root.render(
+        createElement(AgentTaskView, {
+          taskId,
+          editor: canEdit(editor) ? editor : null,
+          blockId: block.id,
+        }),
+      )
+    }
+    return {
+      dom,
+      destroy: () => {
+        // ProseMirror may destroy node views while React is rendering.
+        setTimeout(() => root.unmount(), 0)
+      },
+    }
+  },
+  parse: () => undefined,
+  toExternalHTML() {
+    // The document JSON snapshot deliberately excludes task content; exports
+    // get an inert marker instead of a live status that could be stale.
+    const dom = document.createElement('div')
+    dom.className = 'colsland-agent-task-export'
+    dom.textContent = labels.title
+    return { dom }
+  },
+}
+
+export const agentTaskBlockSpec = createBlockSpec(
+  {
+    type: AGENT_TASK_TYPE,
+    propSchema: {
+      taskId: { default: '' },
+    },
+    content: 'none',
+  },
+  implementation,
+)() as unknown as AnyBlockSpec

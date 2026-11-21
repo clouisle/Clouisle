@@ -6,7 +6,7 @@ from pycrdt import Doc, XmlElement, XmlFragment, XmlText, YMessageType, write_me
 from tortoise import Tortoise
 
 from app.collab.bus import MENTION_UPDATE_PREFIX, UPDATE_PREFIX
-from app.collab.channel import CLOSE_SCHEMA_UPGRADE_REQUIRED, AuthorizedChannel
+from app.collab.channel import AuthorizedChannel
 from app.collab.context import current_channel, current_connection_user_id
 from app.collab.mentions import (
     MentionContext,
@@ -214,7 +214,6 @@ async def test_replaying_committed_mention_recovers_ack_and_fanout_after_acl_rev
             return context
 
         monkeypatch.setattr("app.collab.server.validate_mention_permissions", authorize)
-        monkeypatch.setattr("app.collab.server.settings.COLLAB_MENTIONS_ENABLED", False)
         bus = _FailOnceBus()
         server = CollabWebsocketServer(bus=bus)
         room = SimpleNamespace(ydoc=Doc())
@@ -232,27 +231,6 @@ async def test_replaying_committed_mention_recovers_ack_and_fanout_after_acl_rev
         actor_token = current_connection_user_id.set(actor.id)
         try:
             await server._handle_mention_intent(str(document.id), payload)
-            assert (
-                channel.sent[-1]
-                == bytes([YMessageType.SYNC, 6])
-                + intent.operation_id.bytes
-                + b"\x00\x01"
-            )
-            assert (
-                await ProjectDocumentMentionEvent.filter(
-                    document_id=document.id
-                ).count()
-                == 0
-            )
-            channel.sent.clear()
-            monkeypatch.setattr(
-                "app.collab.server.settings.COLLAB_MENTIONS_ENABLED", True
-            )
-            await server._handle_mention_intent(str(document.id), payload)
-            monkeypatch.setattr(
-                "app.collab.server.settings.COLLAB_MENTIONS_ENABLED", False
-            )
-            await server._handle_mention_intent(str(document.id), payload)
         finally:
             current_connection_user_id.reset(actor_token)
             current_channel.reset(channel_token)
@@ -260,9 +238,22 @@ async def test_replaying_committed_mention_recovers_ack_and_fanout_after_acl_rev
         expected_ack_prefix = (
             bytes([YMessageType.SYNC, 6]) + intent.operation_id.bytes + b"\x01"
         )
-        assert len(channel.sent) == 1
-        assert all(message.startswith(expected_ack_prefix) for message in channel.sent)
+        # The first fan-out attempt fails after the row is committed: no ACK is
+        # sent and the socket closes, which is what a client retries on.
+        assert channel.sent == []
         assert channel.closed == [1011]
+
+        # The retry replays the committed operation, needs no new ACL check,
+        # and finally delivers the ACK.
+        channel_token = current_channel.set(channel)
+        actor_token = current_connection_user_id.set(actor.id)
+        try:
+            await server._handle_mention_intent(str(document.id), payload)
+        finally:
+            current_connection_user_id.reset(actor_token)
+            current_channel.reset(channel_token)
+        assert len(channel.sent) == 1
+        assert channel.sent[0].startswith(expected_ack_prefix)
         assert permission_checks == 1
         assert bus.attempts == 2
         assert bus.delivered == [(document.id, MENTION_UPDATE_PREFIX + intent.update)]
@@ -309,8 +300,7 @@ async def _record(target: list[int], code: int) -> None:
 
 
 @pytest.mark.anyio
-async def test_mention_commit_closes_legacy_room_clients_before_apply(monkeypatch):
-    monkeypatch.setattr("app.collab.server.settings.COLLAB_MENTIONS_ENABLED", True)
+async def test_mention_commit_applies_the_update_to_the_room(monkeypatch):
     await Tortoise.init(db_url="sqlite://:memory:", modules={"models": ["app.models"]})
     await Tortoise.generate_schemas()
     try:
@@ -351,7 +341,6 @@ async def test_mention_commit_closes_legacy_room_clients_before_apply(monkeypatc
             room=str(document.id),
             user_id=uuid4(),
             read_only=False,
-            mention_schema=False,
             on_close=close_legacy,
         )
         capable = AuthorizedChannel(
@@ -359,7 +348,6 @@ async def test_mention_commit_closes_legacy_room_clients_before_apply(monkeypatc
             room=str(document.id),
             user_id=uuid4(),
             read_only=False,
-            mention_schema=True,
             on_close=lambda code: _record(capable_closed, code),
         )
         room.clients = {legacy, capable}
@@ -382,20 +370,20 @@ async def test_mention_commit_closes_legacy_room_clients_before_apply(monkeypatc
             current_connection_user_id.reset(actor_token)
             current_channel.reset(channel_token)
 
-        # The legacy socket was closed while the room state was still clean,
-        # and only the capable socket stayed attached.
-        assert mention_seen_at_close == [False]
+        # Every attached socket stays open and the room applies the committed
+        # mention exactly once.
+        assert mention_seen_at_close == []
         assert capable_closed == []
+        assert legacy_closed == []
         assert _has_mention(room.ydoc) is True
         assert bus.delivered == [(document.id, MENTION_UPDATE_PREFIX + intent.update)]
-        assert legacy_closed == [CLOSE_SCHEMA_UPGRADE_REQUIRED]
         assert sender.sent
     finally:
         await Tortoise.close_connections()
 
 
 @pytest.mark.anyio
-async def test_mention_bus_message_closes_legacy_clients_before_apply():
+async def test_mention_bus_message_applies_to_every_local_client():
     document_id = uuid4()
     server = CollabWebsocketServer(bus=_RecordingBus())
     room = SimpleNamespace(ydoc=Doc(), clients=set())
@@ -410,7 +398,6 @@ async def test_mention_bus_message_closes_legacy_clients_before_apply():
         room=str(document_id),
         user_id=uuid4(),
         read_only=False,
-        mention_schema=False,
         on_close=close_legacy,
     )
     capable = AuthorizedChannel(
@@ -418,7 +405,6 @@ async def test_mention_bus_message_closes_legacy_clients_before_apply():
         room=str(document_id),
         user_id=uuid4(),
         read_only=False,
-        mention_schema=True,
         on_close=lambda code: _record(capable_closed, code),
     )
     room.clients = {legacy, capable}
@@ -427,13 +413,13 @@ async def test_mention_bus_message_closes_legacy_clients_before_apply():
     intent = _mention_intent(uuid4())
     await server.handle_bus_message(document_id, MENTION_UPDATE_PREFIX + intent.update)
 
-    assert mention_seen_at_close == [False]
+    assert mention_seen_at_close == []
     assert capable_closed == []
     assert _has_mention(room.ydoc) is True
 
 
 @pytest.mark.anyio
-async def test_plain_local_update_closes_legacy_before_applying_mention(monkeypatch):
+async def test_plain_local_update_applies_a_mention(monkeypatch):
     document_id = uuid4()
     server = CollabWebsocketServer(bus=_RecordingBus())
     room = SimpleNamespace(ydoc=Doc(), clients=set())
@@ -451,7 +437,6 @@ async def test_plain_local_update_closes_legacy_before_applying_mention(monkeypa
         room=str(document_id),
         user_id=uuid4(),
         read_only=False,
-        mention_schema=False,
         on_close=close_legacy,
     )
     room.clients = {legacy}
@@ -461,67 +446,22 @@ async def test_plain_local_update_closes_legacy_before_applying_mention(monkeypa
         str(document_id), b"\x00\x02" + write_message(update)
     )
     assert handled is True
-    assert seen == [(CLOSE_SCHEMA_UPGRADE_REQUIRED, False)]
+    assert seen == []
     assert _has_mention(room.ydoc)
 
 
 @pytest.mark.anyio
-async def test_plain_bus_update_closes_legacy_before_applying_mention():
+async def test_plain_bus_update_applies_a_mention_to_the_local_room():
     document_id = uuid4()
     server = CollabWebsocketServer(bus=_RecordingBus())
     room = SimpleNamespace(ydoc=Doc(), clients=set())
-    seen = []
-
-    async def close_legacy(code):
-        seen.append((code, _has_mention(room.ydoc)))
-
-    legacy = AuthorizedChannel(
-        _Underlying(),
-        room=str(document_id),
-        user_id=uuid4(),
-        read_only=False,
-        mention_schema=False,
-        on_close=close_legacy,
-    )
-    room.clients = {legacy}
     server.rooms[str(document_id)] = room
+
     await server.handle_bus_message(
         document_id, UPDATE_PREFIX + _mention_intent(uuid4()).update
     )
-    assert seen == [(CLOSE_SCHEMA_UPGRADE_REQUIRED, False)]
+
     assert _has_mention(room.ydoc)
-
-
-@pytest.mark.anyio
-async def test_admission_rejects_legacy_channel_when_room_has_mention():
-    server = CollabWebsocketServer(bus=_RecordingBus())
-    room = SimpleNamespace(ydoc=Doc(), clients=set())
-    intent = _mention_intent(uuid4())
-    room.ydoc.apply_update(intent.update)
-
-    legacy_closed: list[int] = []
-    legacy = AuthorizedChannel(
-        _Underlying(),
-        room=str(uuid4()),
-        user_id=uuid4(),
-        read_only=False,
-        mention_schema=False,
-        on_close=lambda code: _record(legacy_closed, code),
-    )
-    capable = AuthorizedChannel(
-        _Underlying(),
-        room=legacy.room,
-        user_id=uuid4(),
-        read_only=False,
-        mention_schema=True,
-    )
-
-    assert await server._admit(legacy, room) is False
-    assert legacy_closed == [CLOSE_SCHEMA_UPGRADE_REQUIRED]
-    assert room.clients == set()
-
-    assert await server._admit(capable, room) is True
-    assert room.clients == {capable}
 
 
 @pytest.mark.anyio

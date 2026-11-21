@@ -517,16 +517,27 @@ async def _rehydrate_asset_view_marker(
     ) != str(conversation.id):
         raise BusinessError(code=4040, msg_key="file_not_found", status_code=404)
 
-    asset, part, resolved_marker = await resolve_view_content(
-        marker["ref"],
-        scope_type=AssetScopeType.CONVERSATION,
-        scope_id=conversation.id,
-        user=user,
-        model_config=model_config,
-        agent=agent,
-        extracted_text=bool(marker.get("extracted_text")),
-        selection=marker.get("selection"),
-    )
+    try:
+        asset, part, resolved_marker = await resolve_view_content(
+            marker["ref"],
+            scope_type=AssetScopeType.CONVERSATION,
+            scope_id=conversation.id,
+            user=user,
+            model_config=model_config,
+            agent=agent,
+            extracted_text=bool(marker.get("extracted_text")),
+            selection=marker.get("selection"),
+        )
+    except BusinessError:
+        from app.services.document_agent_assets import is_document_bound_ref
+
+        if await is_document_bound_ref(
+            scope_type=AssetScopeType.CONVERSATION,
+            scope_id=conversation.id,
+            ref=marker["ref"],
+        ):
+            return None
+        raise
     resolved = json.loads(resolved_marker)
     if (
         str(asset.id) != marker.get("asset_id")

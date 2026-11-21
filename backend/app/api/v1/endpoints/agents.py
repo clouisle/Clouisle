@@ -51,6 +51,10 @@ from app.schemas.response import (
 )
 from app.services.audit_log import AuditLogService
 from app.services.auto_notification import AutoNotificationService
+from app.services.conversation_origin import (
+    external_conversation_ids,
+    is_external_conversation,
+)
 from app.models.notification import AutoNotificationType
 from app.core.i18n import t, get_default_language
 from app.core.timezone import now_utc
@@ -1106,9 +1110,16 @@ async def list_agent_conversations(
     sort_by: str = Query("updated_at"),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
+    exclude_external: bool = False,
     current_user: User = Depends(deps.PermissionChecker("conversation:read")),
 ) -> Any:
-    """List conversations for an agent (only user's own conversations)."""
+    """List conversations for an agent (only user's own conversations).
+
+    ``exclude_external`` is the Chat history switch: it removes conversations
+    that originated from a Colsland document task or an external API call
+    before counting and paginating. The Agent orchestration history keeps the
+    default (``False``) and sees every conversation.
+    """
     agent = await check_agent_access(agent_id, current_user)
 
     query = Conversation.filter(agent_id=agent_id, user=current_user)
@@ -1126,9 +1137,23 @@ async def list_agent_conversations(
         if sort_by in {"created_at", "updated_at", "message_count"}
         else "updated_at"
     )
+
+    if exclude_external:
+        hidden_ids = await external_conversation_ids(
+            await query.values_list("id", flat=True)
+        )
+        if hidden_ids:
+            query = query.exclude(id__in=list(hidden_ids))
+
     total = await query.count()
     skip = (page - 1) * page_size
     conversations = await query.order_by(f"-{sort_field}").offset(skip).limit(page_size)
+
+    from app.services.document_agent_source import resolve_document_sources
+
+    sources = await resolve_document_sources(
+        [conv.id for conv in conversations], current_user
+    )
 
     # Add agent info to each conversation
     conv_list = []
@@ -1136,6 +1161,8 @@ async def list_agent_conversations(
         conv_data = ConversationListOut.model_validate(conv).model_dump()
         conv_data["agent_name"] = agent.name
         conv_data["agent_icon"] = agent.icon
+        source = sources.get(conv.id)
+        conv_data["document_source"] = source.model_dump() if source else None
         conv_list.append(conv_data)
 
     return success(
@@ -1165,12 +1192,20 @@ async def list_my_conversations(
     skip = (page - 1) * page_size
     conversations = await query.prefetch_related("agent").offset(skip).limit(page_size)
 
+    from app.services.document_agent_source import resolve_document_sources
+
+    sources = await resolve_document_sources(
+        [conv.id for conv in conversations], current_user
+    )
+
     conv_list = []
     for conv in conversations:
         conv_data = ConversationListOut.model_validate(conv).model_dump()
         related_agent = conv.agent
         conv_data["agent_name"] = related_agent.name if related_agent else None
         conv_data["agent_icon"] = related_agent.icon if related_agent else None
+        source = sources.get(conv.id)
+        conv_data["document_source"] = source.model_dump() if source else None
         conv_list.append(conv_data)
 
     return success(
@@ -1190,8 +1225,14 @@ async def list_my_conversations(
 async def get_conversation(
     conversation_id: UUID,
     current_user: User = Depends(deps.PermissionChecker("conversation:read")),
+    exclude_external: bool = False,
 ) -> Any:
-    """Get conversation with messages."""
+    """Get conversation with messages.
+
+    ``exclude_external`` is passed by the Chat page so a ``?conversation=``
+    deep link cannot open a document/API conversation that the Chat list
+    already hides. The orchestration history keeps the default (``False``).
+    """
     conversation = (
         await Conversation.filter(
             id=conversation_id,
@@ -1202,6 +1243,13 @@ async def get_conversation(
     )
 
     if not conversation:
+        raise BusinessError(
+            code=ResponseCode.CONVERSATION_NOT_FOUND,
+            msg_key="conversation_not_found",
+            status_code=404,
+        )
+
+    if exclude_external and await is_external_conversation(conversation.id):
         raise BusinessError(
             code=ResponseCode.CONVERSATION_NOT_FOUND,
             msg_key="conversation_not_found",
@@ -1269,6 +1317,10 @@ async def get_conversation(
         .first()
     )
     conv_data["active_run_id"] = active_run.id if active_run else None
+    from app.services.document_agent_source import resolve_document_source
+
+    detail_source = await resolve_document_source(conversation.id, current_user)
+    conv_data["document_source"] = detail_source.model_dump() if detail_source else None
     conv_data["messages"] = messages_out
 
     return success(data=conv_data)

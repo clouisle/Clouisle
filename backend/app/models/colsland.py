@@ -12,9 +12,10 @@ from uuid import UUID, uuid4
 
 from tortoise import fields, models
 
+from app.models.asset import Asset, AssetScopeRef, AssetScopeType
+
 if TYPE_CHECKING:
     from app.models.agent import Agent
-    from app.models.asset import Asset
     from app.models.user import Team, User
 
 
@@ -707,3 +708,161 @@ class ProjectDocumentMedia(models.Model):
         table = "project_document_media"
         unique_together = (("document", "asset"),)
         indexes = (("asset",), ("project_id",))
+
+
+class ProjectDocumentAgentTask(models.Model):
+    """One explicit document-agent run started from an inline mention.
+
+    The task is the durable identity shared by the editor block, the AgentRun
+    and the chat conversation. ``operation_id`` is the client's retry key:
+    ``(document, operation_id)`` is unique, so retransmitting the same explicit
+    Run action returns this row instead of executing again. The snapshot is
+    frozen at creation and every read tool serves only from it.
+    """
+
+    id = fields.UUIDField(primary_key=True, default=uuid4)
+
+    document: fields.ForeignKeyRelation[ProjectDocument] = fields.ForeignKeyField(
+        "models.ProjectDocument",
+        related_name="agent_tasks",
+        on_delete=fields.CASCADE,
+    )
+    document_id: UUID  # type: ignore[assignment]
+    project: fields.ForeignKeyRelation[Project] = fields.ForeignKeyField(
+        "models.Project",
+        related_name="document_agent_tasks",
+        on_delete=fields.CASCADE,
+    )
+    project_id: UUID  # type: ignore[assignment]
+    team_id = fields.UUIDField()
+
+    operation_id = fields.UUIDField()
+    mention_id = fields.UUIDField()
+    block_id = fields.CharField(max_length=128)
+    anchor_block_id = fields.CharField(max_length=128, null=True)
+
+    # Agent is not a FK: deleting an agent must not silently delete the
+    # document's audit trail or the conversation pointer.
+    agent_id = fields.UUIDField()
+    initiator: fields.ForeignKeyRelation["User"] | None = fields.ForeignKeyField(
+        "models.User",
+        related_name="document_agent_tasks",
+        on_delete=fields.SET_NULL,
+        null=True,
+    )
+    initiator_id: UUID | None  # type: ignore[assignment]
+
+    conversation_id = fields.UUIDField(null=True)
+    run_id = fields.UUIDField(null=True)
+
+    instruction = fields.TextField()
+    # queued -> submitted -> terminal states are derived from the AgentRun.
+    # Kept only to describe the crash window before a run row is linked.
+    state = fields.CharField(max_length=16, default="queued")
+    error_code = fields.CharField(max_length=64, null=True)
+
+    snapshot_title = fields.CharField(max_length=255, default="")
+    snapshot_update_id = fields.BigIntField(null=True)
+    snapshot_hash = fields.CharField(max_length=64)
+    snapshot_blocks = fields.JSONField(default=list)  # type: ignore[assignment]
+
+    # Final answer, copied from the canonical message when the run completes.
+    # Kept on the task so deleting/editing the chat conversation cannot forge
+    # or silently change the document block's saved result.
+    result_text = fields.TextField(null=True)
+
+    read_calls = fields.IntField(default=0)
+    read_blocks = fields.IntField(default=0)
+    read_chars = fields.IntField(default=0)
+    read_truncated = fields.BooleanField(default=False)
+
+    created_at = fields.DatetimeField(auto_now_add=True)
+    updated_at = fields.DatetimeField(auto_now=True)
+
+    class Meta:
+        table = "project_document_agent_tasks"
+        indexes = (
+            ("document", "created_at"),
+            ("conversation_id",),
+            ("run_id",),
+        )
+
+
+class ProjectDocumentAgentAsset(models.Model):
+    """A document snapshot resource exposed to exactly one agent run.
+
+    The binding is the authorization provenance for an ``AssetScopeRef`` that
+    was created on demand by a document task. A conversation-scoped ref alone
+    outlives the run and must never keep granting access after the document,
+    the resource or the initiator's access changes, so every ref resolution
+    revalidates the binding against the current run and snapshot.
+    """
+
+    id = fields.UUIDField(primary_key=True, default=uuid4)
+
+    task: fields.ForeignKeyRelation[ProjectDocumentAgentTask] = fields.ForeignKeyField(
+        "models.ProjectDocumentAgentTask",
+        related_name="asset_bindings",
+        on_delete=fields.CASCADE,
+    )
+    task_id: UUID  # type: ignore[assignment]
+    run_id = fields.UUIDField()
+
+    document_id = fields.UUIDField()
+    project_id = fields.UUIDField()
+    block_id = fields.CharField(max_length=128)
+
+    scope_ref: fields.ForeignKeyRelation["AssetScopeRef"] = fields.ForeignKeyField(
+        "models.AssetScopeRef",
+        related_name="document_agent_bindings",
+        on_delete=fields.CASCADE,
+    )
+    scope_ref_id: UUID  # type: ignore[assignment]
+    scope_type = fields.CharEnumField(AssetScopeType, max_length=32)
+    scope_id = fields.UUIDField()
+    ref = fields.CharField(max_length=4)
+
+    asset: fields.ForeignKeyRelation["Asset"] = fields.ForeignKeyField(
+        "models.Asset",
+        related_name="document_agent_bindings",
+        on_delete=fields.CASCADE,
+    )
+    asset_id: UUID  # type: ignore[assignment]
+    # Frozen when the binding is created. A later byte change must not be
+    # served under the snapshot's authorization.
+    asset_checksum = fields.CharField(max_length=64)
+    snapshot_hash = fields.CharField(max_length=64)
+
+    created_at = fields.DatetimeField(auto_now_add=True)
+
+    class Meta:
+        table = "project_document_agent_assets"
+        unique_together = (("task", "block_id", "asset"),)
+        indexes = (
+            ("scope_type", "scope_id", "ref"),
+            ("run_id",),
+            ("document_id",),
+        )
+
+
+class ProjectDocumentAgentRead(models.Model):
+    """One read-only snapshot tool call, retained for task audit."""
+
+    id = fields.UUIDField(primary_key=True, default=uuid4)
+
+    task: fields.ForeignKeyRelation[ProjectDocumentAgentTask] = fields.ForeignKeyField(
+        "models.ProjectDocumentAgentTask",
+        related_name="reads",
+        on_delete=fields.CASCADE,
+    )
+    task_id: UUID  # type: ignore[assignment]
+
+    tool_name = fields.CharField(max_length=32)
+    block_ids = fields.JSONField(default=list)  # type: ignore[assignment]
+    chars = fields.IntField(default=0)
+    snapshot_update_id = fields.BigIntField(null=True)
+    created_at = fields.DatetimeField(auto_now_add=True)
+
+    class Meta:
+        table = "project_document_agent_reads"
+        indexes = (("task", "created_at"),)

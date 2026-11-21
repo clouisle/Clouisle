@@ -1,4 +1,4 @@
-// GENERATED — 2026-11-08T10:49:32.344Z
+// GENERATED — 2026-11-20T04:38:36.488Z
 // Source: i18n/en/platform.json
 export type PlatformMessages = {
   platform: {
@@ -133,12 +133,65 @@ export type PlatformMessages = {
       savedAt: string
       unsavedChanges: string
       saveFailed: string
+      collabConnecting: string
+      collabSynced: string
+      collabReconnecting: string
+      collabOffline: string
       history: string
+      embedBlock: string
+      embedBlockDescription: string
+      mediaCenter: string
+      mediaUncenter: string
+      colorText: string
+      colorBackground: string
+      colorCustom: string
+      colorCustomShort: string
+      colorDefault: string
       historyHint: string
+      collabLoadFailed: string
+      collabUpgradeRequired: string
+      collabUnsupportedTitle: string
+      collabUnsupportedDescription: string
+      mentionNotFound: string
+      mentionCandidatesGroup: string
+      mentionPending: string
+      mentionSubmitting: string
+      mentionNoResults: string
+      mentionSearchFailed: string
+      mentionInsertFailed: string
+      mentionRejected: string
+      mentionUnavailable: string
+      mentionCardMember: string
+      presenceCardEditing: string
+      mentionCardSendMessage: string
+      mentionCardSending: string
+      mentionCardSendFailed: string
+      externalMediaTitle: string
+      externalMediaDescription: string
+      importMedia: string
+      importingMedia: string
+      uploadFailed: string
+      viewFile: string
+      openLink: string
+      editLink: string
+      copyText: string
+      pasteText: string
+      selectAllText: string
+      deleteText: string
+      deleteBlock: string
+      boldText: string
+      italicText: string
+      underlineText: string
+      strikethroughText: string
+      removeFromRow: string
+      deleteAssetUsedConfirm: string
+      documentUnavailable: string
+      openingDocument: string
+      noDocumentsTitle: string
+      noDocumentsDescription: string
       historyBack: string
       historyRestore: string
       historyRestoreConfirm: string
-      historyPosition: string
       historyPrevious: string
       historyNext: string
       historyCurrent: string
@@ -152,17 +205,63 @@ export type PlatformMessages = {
       historyDeleted: string
       historySessionNetChanges: string
       historySessionOpen: string
-      saveConflictTitle: string
-      saveConflictDescription: string
-      saveConflictBy: string
-      reloadLatest: string
-      collabUpgradeRequired: string
-      overwrite: string
-      documentUnavailable: string
-      openingDocument: string
-      mentionNotFound: string
-      noDocumentsTitle: string
-      noDocumentsDescription: string
+      agentMentionCandidatesGroup: string
+      agentMentionBadge: string
+      agentMentionRun: string
+      agentMentionInsertFailed: string
+      agentTaskTitle: string
+      agentTaskAgentFallback: string
+      agentTaskInitiator: string
+      agentTaskInitiatorUnknown: string
+      agentTaskQueued: string
+      agentTaskRunning: string
+      agentTaskWaitingInput: string
+      agentTaskWaitingApproval: string
+      agentTaskCancelling: string
+      agentTaskCompleted: string
+      agentTaskFailed: string
+      agentTaskCancelled: string
+      agentTaskInterrupted: string
+      agentTaskLoading: string
+      agentTaskUnavailable: string
+      agentTaskCopy: string
+      agentTaskCopied: string
+      agentTaskInsertAsText: string
+      agentTaskInsertFailed: string
+      agentTaskCancel: string
+      agentTaskCancelConfirm: string
+      agentTaskCancelFailed: string
+      agentTaskDelete: string
+      agentTaskDeleteRunningConfirm: string
+      agentTaskDeleteConfirm: string
+      agentTaskErrorAgentUnavailable: string
+      agentTaskErrorDocumentUnavailable: string
+      agentTaskErrorReadingFailed: string
+      agentTaskErrorModelFailed: string
+      agentRunUnavailable: string
+      agentRunDialogTitle: string
+      agentRunDialogDescription: string
+      agentRunInstructionLabel: string
+      agentRunInstructionPlaceholder: string
+      agentRunHint: string
+      agentRunConfirm: string
+      agentRunStarting: string
+      agentRunInstructionRequired: string
+      agentRunStarted: string
+      agentRunDeduplicated: string
+      agentRunConflict: string
+      agentRunDenied: string
+      agentRunAgentUnavailable: string
+      agentRunFailed: string
+      agentBlockNotFound: string
+      agentRunSnapshotTooLarge: string
+      agentTaskErrorInterrupted: string
+      agentTaskErrorInitiatorUnavailable: string
+      agentTaskErrorContextLost: string
+      agentTaskErrorLockBusy: string
+      agentTaskErrorEnqueueFailed: string
+      agentRunNotReady: string
+      agentTaskCannotCancelRunning: string
     }
     profile: {
       title: string

@@ -51,7 +51,6 @@ class AuthorizedChannel:
         room: str,
         user_id: UUID | None,
         read_only: bool,
-        mention_schema: bool = False,
         on_close: Callable[[int], Awaitable[None]] | None = None,
         max_update_bytes: int | None = None,
         max_awareness_bytes: int | None = None,
@@ -61,7 +60,6 @@ class AuthorizedChannel:
         self.user_id = user_id
         self.connection_id = uuid4()
         self.read_only = read_only
-        self.mention_schema = mention_schema
         self._closed = False
         self._on_close = on_close
         self._max_update_bytes = (

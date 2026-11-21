@@ -119,8 +119,18 @@ async def authorize_output_asset(
         scope_type=AssetScopeType.CONVERSATION,
         scope_id=conversation_id,
         asset_id=asset.id,
-    ).exists()
-    if not scoped:
+    ).first()
+    if scoped is not None:
+        from app.services.document_agent_assets import document_bound_ref_denied
+
+        if await document_bound_ref_denied(
+            scope_type=AssetScopeType.CONVERSATION,
+            scope_id=conversation_id,
+            ref=scoped.ref,
+            user_id=user.id,
+        ):
+            scoped = None
+    if scoped is None:
         scoped = await MessageAsset.filter(
             asset_id=asset.id, message__conversation_id=conversation_id
         ).exists()

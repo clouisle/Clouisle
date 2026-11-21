@@ -25,6 +25,11 @@ UPDATE_PREFIX = b"U"
 # before applying it so they never relay an unknown node; the distinct prefix
 # couples the close to the update atomically (a lost message applies neither).
 MENTION_UPDATE_PREFIX = b"M"
+# Agent-task block updates must reach workers that still hold clients which
+# cannot represent the new node, so they close those sockets before applying.
+# The byte must not collide with awareness ("A"), or awareness payloads would
+# be applied to the room document as Yjs updates.
+AGENT_TASK_UPDATE_PREFIX = b"T"
 AWARENESS_PREFIX = b"A"
 
 Receiver = Callable[[UUID, bytes], Awaitable[None]]

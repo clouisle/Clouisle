@@ -43,6 +43,7 @@ mock.module('@/lib/api', () => {
     chatStream: mock(),
     startRun: undefined,
     streamRun: undefined,
+    getConversation: mock(),
     getRunStatus: mock(),
     getRunEvents: mock(),
     postRunInput: mock(),
@@ -73,6 +74,7 @@ const { useChat } = await import('./use-chat')
 
 const chatStream = agentsApi.chatStream as ReturnType<typeof mock>
 const parseStream = parseSSEStream as ReturnType<typeof mock>
+const getConversation = agentsApi.getConversation as ReturnType<typeof mock>
 const getRunStatus = agentsApi.getRunStatus as typeof chatStream
 const getRunEvents = agentsApi.getRunEvents as typeof chatStream
 const stopRun = agentsApi.stopRun as typeof chatStream
@@ -114,6 +116,7 @@ describe('useChat', () => {
     effects = []
     chatStream.mockReset()
     parseStream.mockReset()
+    getConversation.mockReset()
     getRunStatus.mockReset()
     getRunEvents.mockReset()
     stopRun.mockReset()
@@ -352,5 +355,111 @@ describe('useChat', () => {
     })
     expect(hook.runStatus).toBe('completed')
     Object.defineProperty(globalThis, 'window', { configurable: true, value: originalWindow })
+  })
+
+  test('restores a waiting ask_user run from the URL-opened conversation without a local snapshot', async () => {
+    const originalWindow = globalThis.window
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: {
+        sessionStorage: {
+          getItem: () => null,
+          setItem: () => undefined,
+          removeItem: () => undefined,
+        },
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      },
+    })
+    getConversation.mockResolvedValue({
+      messages: [],
+      active_run_id: 'run-1',
+    })
+    getRunStatus.mockResolvedValue({
+      id: 'run-1',
+      agent_id: 'agent-1',
+      conversation_id: 'conversation-1',
+      mode: 'send',
+      status: 'waiting',
+      pending_tool_call_id: 'call-ask',
+      pending_tool_name: 'ask_user',
+      pending_tool_input: {
+        questions: [
+          { id: 'target', question: 'Where?', options: ['cloud'], required: true },
+        ],
+      },
+    })
+    getRunEvents.mockResolvedValue([])
+
+    const options = { agentId: 'agent-1', conversationId: 'conversation-1' }
+    let hook = useRenderedChat(options)
+    try {
+      runEffects()
+      for (let step = 0; step < 12; step += 1) await Promise.resolve()
+      await new Promise(resolve => setTimeout(resolve, 0))
+      for (let step = 0; step < 12; step += 1) await Promise.resolve()
+      hook = rerender(options)
+
+      // A fresh browser has no local run snapshot: the conversation detail's
+      // active_run_id is the only way back to the waiting interaction.
+      expect(getConversation).toHaveBeenCalledWith('conversation-1')
+      expect(getRunStatus).toHaveBeenCalledWith('agent-1', 'run-1')
+      expect(hook.runStatus).toBe('waiting')
+      expect(hook.pendingAskUserToolCallId).toBe('call-ask')
+      expect(hook.pendingToolApproval).toBeNull()
+    } finally {
+      hook.reset()
+      Object.defineProperty(globalThis, 'window', { configurable: true, value: originalWindow })
+    }
+  })
+
+  test('restores a pending tool approval from the URL-opened conversation without a local snapshot', async () => {
+    const originalWindow = globalThis.window
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: {
+        sessionStorage: {
+          getItem: () => null,
+          setItem: () => undefined,
+          removeItem: () => undefined,
+        },
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      },
+    })
+    getConversation.mockResolvedValue({ messages: [], active_run_id: 'run-1' })
+    getRunStatus.mockResolvedValue({
+      id: 'run-1',
+      agent_id: 'agent-1',
+      conversation_id: 'conversation-1',
+      mode: 'send',
+      status: 'waiting',
+      pending_tool_call_id: 'call-1',
+      pending_tool_name: 'tool:delete',
+      pending_tool_input: {
+        interaction_kind: 'tool_approval',
+        execution_id: 'execution-1',
+        tool_description: 'Delete the selected event',
+      },
+    })
+    getRunEvents.mockResolvedValue([])
+
+    const options = { agentId: 'agent-1', conversationId: 'conversation-1' }
+    let hook = useRenderedChat(options)
+    try {
+      runEffects()
+      for (let step = 0; step < 12; step += 1) await Promise.resolve()
+      await new Promise(resolve => setTimeout(resolve, 0))
+      for (let step = 0; step < 12; step += 1) await Promise.resolve()
+      hook = rerender(options)
+
+      expect(getRunStatus).toHaveBeenCalledWith('agent-1', 'run-1')
+      expect(hook.runStatus).toBe('waiting')
+      expect(hook.pendingToolApproval?.executionId).toBe('execution-1')
+      expect(hook.pendingAskUserToolCallId).toBeNull()
+    } finally {
+      hook.reset()
+      Object.defineProperty(globalThis, 'window', { configurable: true, value: originalWindow })
+    }
   })
 })

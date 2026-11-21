@@ -15,7 +15,6 @@ from app.models.colsland import (
     ProjectDocumentYUpdate,
 )
 from app.models.user import Team
-from app.schemas.colsland import ProjectDocumentCollabTicketRequest
 from app.schemas.response import BusinessError, ResponseCode
 
 
@@ -244,49 +243,6 @@ def _mention_state() -> bytes:
 
 
 @pytest.mark.anyio
-async def test_legacy_ticket_denied_for_mention_in_bootstrap_snapshot(monkeypatch):
-    project, document = await _setup()
-    try:
-        await ProjectDocument.filter(id=document.id).update(
-            content=[
-                {
-                    "type": "paragraph",
-                    "content": [
-                        {
-                            "type": "mention",
-                            "props": {
-                                "mentionId": str(uuid4()),
-                                "userId": str(uuid4()),
-                                "label": "reader",
-                            },
-                        }
-                    ],
-                }
-            ]
-        )
-        monkeypatch.setattr(documents, "check_project_access", _access("editor"))
-
-        with pytest.raises(BusinessError) as error:
-            await documents.create_collab_ticket(
-                project_id=project.id,
-                document_id=document.id,
-                current_user=SimpleNamespace(id=uuid4()),
-            )
-        assert error.value.status_code == 426
-        assert error.value.data == {"reason": "client_schema_upgrade_required"}
-
-        capable = await documents.create_collab_ticket(
-            project_id=project.id,
-            document_id=document.id,
-            ticket_in=ProjectDocumentCollabTicketRequest(mention_schema=True),
-            current_user=SimpleNamespace(id=uuid4()),
-        )
-        assert capable["data"].bootstrap_required is True
-    finally:
-        await Tortoise.close_connections()
-
-
-@pytest.mark.anyio
 async def test_legacy_ticket_allows_document_without_mentions(monkeypatch):
     project, document = await _setup()
     try:
@@ -303,41 +259,6 @@ async def test_legacy_ticket_allows_document_without_mentions(monkeypatch):
         ticket = result["data"]
         assert ticket.bootstrap_required is False
         assert ticket.can_edit is True
-        claims = jwt.decode(
-            ticket.ticket,
-            settings.SECRET_KEY,
-            algorithms=[settings.ALGORITHM],
-            audience="colsland-collab",
-        )
-        assert claims["mention"] is False
-    finally:
-        await Tortoise.close_connections()
-
-
-@pytest.mark.anyio
-async def test_legacy_ticket_denied_when_state_has_mention(monkeypatch):
-    project, document = await _setup()
-    try:
-        await ProjectDocumentYUpdate.create(
-            document_id=document.id, update=_mention_state()
-        )
-        for role in ("editor", "viewer"):
-            monkeypatch.setattr(documents, "check_project_access", _access(role))
-            with pytest.raises(BusinessError) as error:
-                await documents.create_collab_ticket(
-                    project_id=project.id,
-                    document_id=document.id,
-                    current_user=SimpleNamespace(id=uuid4()),
-                )
-            assert error.value.status_code == 426
-            assert error.value.code == ResponseCode.BAD_REQUEST
-            assert error.value.data == {"reason": "client_schema_upgrade_required"}
-
-        # A denied editor must not have consumed another editor's lease.
-        assert (
-            await ProjectDocumentCollab.filter(document_id=document.id).exists()
-            is False
-        )
     finally:
         await Tortoise.close_connections()
 
@@ -354,70 +275,18 @@ async def test_capable_ticket_allows_document_with_mention(monkeypatch):
         editor = await documents.create_collab_ticket(
             project_id=project.id,
             document_id=document.id,
-            ticket_in=ProjectDocumentCollabTicketRequest(mention_schema=True),
             current_user=SimpleNamespace(id=uuid4()),
         )
-        claims = jwt.decode(
-            editor["data"].ticket,
-            settings.SECRET_KEY,
-            algorithms=[settings.ALGORITHM],
-            audience="colsland-collab",
-        )
-        assert claims["mention"] is True
         assert editor["data"].bootstrap_required is False
 
         monkeypatch.setattr(documents, "check_project_access", _access("viewer"))
         viewer = await documents.create_collab_ticket(
             project_id=project.id,
             document_id=document.id,
-            ticket_in=ProjectDocumentCollabTicketRequest(mention_schema=True),
             current_user=SimpleNamespace(id=uuid4()),
         )
         assert viewer["data"].can_edit is False
         assert viewer["data"].bootstrap_required is False
-    finally:
-        await Tortoise.close_connections()
-
-
-@pytest.mark.anyio
-async def test_ticket_reports_mentions_gate_independently_of_client_capability(
-    monkeypatch,
-):
-    """The gate flag controls insertion only; capable clients keep read access."""
-    project, document = await _setup()
-    try:
-        await ProjectDocumentYUpdate.create(
-            document_id=document.id, update=_text_state("plain text")
-        )
-        monkeypatch.setattr(documents, "check_project_access", _access("editor"))
-        monkeypatch.setattr(documents.settings, "COLLAB_MENTIONS_ENABLED", False)
-
-        disabled = await documents.create_collab_ticket(
-            project_id=project.id,
-            document_id=document.id,
-            ticket_in=ProjectDocumentCollabTicketRequest(mention_schema=True),
-            current_user=SimpleNamespace(id=uuid4()),
-        )
-        assert disabled["data"].mentions_enabled is False
-        assert disabled["data"].can_edit is True
-        assert (
-            jwt.decode(
-                disabled["data"].ticket,
-                settings.SECRET_KEY,
-                algorithms=[settings.ALGORITHM],
-                audience="colsland-collab",
-            )["mention"]
-            is True
-        )
-
-        monkeypatch.setattr(documents.settings, "COLLAB_MENTIONS_ENABLED", True)
-        enabled = await documents.create_collab_ticket(
-            project_id=project.id,
-            document_id=document.id,
-            ticket_in=ProjectDocumentCollabTicketRequest(mention_schema=True),
-            current_user=SimpleNamespace(id=uuid4()),
-        )
-        assert enabled["data"].mentions_enabled is True
     finally:
         await Tortoise.close_connections()
 
@@ -428,3 +297,11 @@ def _long_ago():
     from app.core.timezone import now_utc
 
     return now_utc() - timedelta(minutes=5)
+
+
+def _agent_state(tag: str) -> bytes:
+    doc = Doc()
+    doc.get("document-store", type=XmlFragment).children.append(
+        XmlElement(tag, attributes={"blockId": str(uuid4())})
+    )
+    return doc.get_update()

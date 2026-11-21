@@ -1597,8 +1597,8 @@ async def init_colsland_mention_event_fields() -> None:
     keeps claiming released rows instead of stranding them behind an unknown
     status. However such a worker still quotes the insertion-time excerpt and
     does not re-check the latest body, so the new delivery semantics are only
-    guaranteed once every worker runs this release; deploy workers before
-    enabling ``COLLAB_MENTIONS_ENABLED``.
+    guaranteed once every worker runs this release. Publish document mentions
+    with a full stop-and-restart rather than a rolling update.
     """
     conn = Tortoise.get_connection("default")
     statements = (

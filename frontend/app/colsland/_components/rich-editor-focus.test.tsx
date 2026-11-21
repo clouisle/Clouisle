@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from 'bun:test'
+import { afterAll, beforeAll, expect, spyOn, test } from 'bun:test'
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
 import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -6,6 +6,7 @@ import { NextIntlClientProvider } from 'next-intl'
 import platformMessages from '@/i18n/en/platform.json'
 import type { BlockNoteEditor } from '@blocknote/core'
 import { RichEditor } from './rich-editor'
+import { colslandApi } from '@/lib/api/colsland'
 
 beforeAll(() => { if (!GlobalRegistrator.isRegistered) GlobalRegistrator.register({ url: 'http://localhost' }) })
 afterAll(async () => { if (GlobalRegistrator.isRegistered) await GlobalRegistrator.unregister() })
@@ -144,6 +145,103 @@ test('undo also works when focus has fallen back to the page body', async () => 
     await new Promise(resolve => setTimeout(resolve, 50))
     expect(current.prosemirrorView.state.doc.textContent).not.toContain('ghi')
   } finally {
+    await act(async () => root.unmount())
+    host.remove()
+  }
+})
+
+test('running an agent submits its block text immediately and ignores repeated clicks while pending', async () => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+  let finish!: (value: Awaited<ReturnType<typeof colslandApi.createDocumentAgentTask>>) => void
+  const request = spyOn(colslandApi, 'createDocumentAgentTask').mockImplementation(
+    () => new Promise(resolve => { finish = resolve }),
+  )
+  try {
+    await act(async () => root.render(
+      <NextIntlClientProvider locale="en" timeZone="UTC" messages={platformMessages}>
+        <RichEditor documentId="document-1" projectId="project-1" initialContent={[
+          { id: 'block-1', type: 'paragraph', content: [
+            { type: 'agentMention', props: { agentId: 'agent-1', mentionId: 'mention-1', label: 'Agent' } },
+            { type: 'text', text: ' Summarize this document ', styles: {} },
+          ] },
+        ]} />
+      </NextIntlClientProvider>,
+    ))
+    const button = host.querySelector<HTMLElement>('[data-agent-mention-run]')
+    expect(button).not.toBeNull()
+    await act(async () => { button!.click(); button!.click() })
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(request.mock.calls[0]?.[2]).toMatchObject({
+      agent_id: 'agent-1', block_id: 'block-1', mention_id: 'mention-1',
+      instruction: 'Summarize this document',
+    })
+    expect(document.querySelector('.colsland-agent-run-dialog')).toBeNull()
+    await act(async () => finish({ task_id: 'task-1', status: 'queued' }))
+  } finally {
+    request.mockRestore()
+    await act(async () => root.unmount())
+    host.remove()
+  }
+})
+
+test('running an agent without block text does not submit a task', async () => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+  const request = spyOn(colslandApi, 'createDocumentAgentTask')
+  try {
+    await act(async () => root.render(
+      <NextIntlClientProvider locale="en" timeZone="UTC" messages={platformMessages}>
+        <RichEditor documentId="document-1" projectId="project-1" initialContent={[
+          { id: 'block-1', type: 'paragraph', content: [
+            { type: 'agentMention', props: { agentId: 'agent-1', mentionId: 'mention-1', label: 'Agent' } },
+          ] },
+        ]} />
+      </NextIntlClientProvider>,
+    ))
+    const button = host.querySelector<HTMLElement>('[data-agent-mention-run]')
+    expect(button).not.toBeNull()
+    await act(async () => button!.click())
+    expect(request).not.toHaveBeenCalled()
+  } finally {
+    request.mockRestore()
+    await act(async () => root.unmount())
+    host.remove()
+  }
+})
+
+test('existing agent mentions display project icons and handle image failure', async () => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+  const agents = spyOn(colslandApi, 'listAgents').mockResolvedValue([
+    { id: 'link-1', agent_id: 'agent-1', name: 'Agent', icon: '/logo.png', status: 'published', visibility: 'team', created_at: '' },
+    { id: 'link-2', agent_id: 'agent-2', name: 'Writer', icon: '🤖', status: 'published', visibility: 'team', created_at: '' },
+  ])
+  try {
+    await act(async () => root.render(
+      <NextIntlClientProvider locale="en" timeZone="UTC" messages={platformMessages}>
+        <RichEditor documentId="document-1" projectId="project-1" initialContent={[{
+          id: 'block-1', type: 'paragraph', content: [
+            { type: 'agentMention', props: { agentId: 'agent-1', mentionId: 'mention-1', label: 'Agent' } },
+            { type: 'agentMention', props: { agentId: 'agent-2', mentionId: 'mention-2', label: 'Writer' } },
+          ],
+        }]} />
+      </NextIntlClientProvider>,
+    ))
+    const first = host.querySelector<HTMLElement>('[data-agent-id="agent-1"] .colsland-agent-mention-avatar')!
+    const second = host.querySelector<HTMLElement>('[data-agent-id="agent-2"] .colsland-agent-mention-avatar')!
+    expect(first.querySelector('img')?.getAttribute('src')).toBe('/logo.png')
+    expect(second.textContent).toBe('🤖')
+    await act(async () => first.querySelector('img')!.dispatchEvent(new Event('error')))
+    expect(first.textContent).toBe('A')
+  } finally {
+    agents.mockRestore()
     await act(async () => root.unmount())
     host.remove()
   }

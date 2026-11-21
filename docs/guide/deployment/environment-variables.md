@@ -410,15 +410,9 @@ REDIS_PASSWORD=secure_password_here
 
 Colsland document collaboration runs inside the API workers. Rooms are synchronized between workers through Redis, so no separate service or port is required.
 
-#### COLLAB_MENTIONS_ENABLED
+These two document features are always available in this release; no environment variable enables or disables them.
 
-**Description**: Permit new document mention intents and expose the mention menu. Defaults to `false`. Deploy all API workers and schema-aware clients first; enable only after old workers have stopped. Restart all API workers consistently when changing it. In the Helm chart set `extraEnv.COLLAB_MENTIONS_ENABLED: "true"`; the value is not part of the default `config` map. During the rollout, route both ticket requests and WebSocket upgrades to upgraded instances only: a ticket issued by an old instance carries no mention capability and is rejected with HTTP `403` by an upgraded instance when the document contains mentions. Existing mentions remain readable, and already committed intents may be replayed when disabled. This setting does not make old workers safe to run against documents containing mentions; do not roll back to an incompatible editor or server without a maintenance-window migration.
-
-**Default**: `false`
-
-```bash
-COLLAB_MENTIONS_ENABLED=true
-```
+**Deployment requirement**: publish with a **full stop-and-restart** rather than a rolling update. Stop every API/WebSocket worker and Celery worker, then start the new build. This release does not negotiate editor schemas: every client is expected to render the current document schema (inline mentions and Agent blocks) and there is no per-document capability check. Reconnecting clients restore all state from the persisted update log. Before rolling back to a build that cannot represent those nodes, remove every `agentMention` / `agentTask` block from the affected documents. See `docs/plan/colsland-document-agents.md` and `docs/plan/colsland-document-mentions.md` for the drill results.
 
 #### COLLAB_MENTION_IDLE_SECONDS
 

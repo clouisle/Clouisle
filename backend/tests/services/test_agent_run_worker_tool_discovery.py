@@ -513,6 +513,38 @@ async def test_discovery_build_reuses_the_run_tool_identity_scope(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_document_run_exposes_snapshot_and_asset_tools(monkeypatch):
+    from app.services import agent_run_worker as worker
+    from app.services import document_agent
+
+    async def no_tools(agent, user_id=None):
+        return []
+
+    async def context(_payload):
+        return SimpleNamespace()
+
+    monkeypatch.setattr(worker, "_load_tools", no_tools)
+    monkeypatch.setattr(document_agent, "load_document_context", context)
+    monkeypatch.setattr(document_agent, "set_document_context", lambda _value: None)
+
+    tools_openai, _tools, discovery = await worker._load_authorized_tools(
+        {
+            "run_id": str(uuid4()),
+            "document_task_id": str(uuid4()),
+        },
+        SimpleNamespace(team_id="team-1", enable_attachments=False),
+        user_id="user-1",
+        non_stream=False,
+    )
+
+    names = [tool["function"]["name"] for tool in tools_openai]
+    assert "document_attach_block" in names
+    assert "view_asset" in names
+    assert "read_asset" in names
+    assert discovery is None
+
+
+@pytest.mark.asyncio
 async def test_no_tools_and_no_result_reference_keeps_tool_list_empty(monkeypatch):
     from app.services import agent_run_worker as worker
 

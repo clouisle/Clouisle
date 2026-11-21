@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Any, Literal, Optional
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 DEFAULT_PROJECT_ROLE = "editor"
 
@@ -96,6 +96,7 @@ class ProjectDocumentCollabTicketRequest(BaseModel):
     """
 
     mention_schema: bool = False
+    agent_task_schema: bool = False
 
 
 class ProjectDocumentCollabTicket(BaseModel):
@@ -103,7 +104,6 @@ class ProjectDocumentCollabTicket(BaseModel):
     room: str
     can_edit: bool
     bootstrap_required: bool
-    mentions_enabled: bool = False
     expires_in: int
 
 
@@ -316,3 +316,94 @@ class ProjectDocumentVersionMarkerOut(BaseModel):
 class ProjectDocumentRestoreRequest(BaseModel):
     through_update_id: int = Field(ge=0)
     marker_id: Optional[UUID] = None
+
+
+class ProjectDocumentAgentTaskCreate(BaseModel):
+    """Explicit Run action for an agent mention in a document."""
+
+    agent_id: UUID
+    # ``result_block_id`` is the BlockNote block id the client will insert for
+    # the answer. ``block_id`` is accepted as the earlier name; at least one
+    # must be present and both map to the same durable column.
+    result_block_id: Optional[str] = Field(default=None, min_length=1, max_length=128)
+    block_id: Optional[str] = Field(default=None, min_length=1, max_length=128)
+    mention_id: UUID
+    instruction: str = Field(min_length=1, max_length=16000)
+    anchor_block_id: Optional[str] = Field(default=None, max_length=128)
+
+    @model_validator(mode="after")
+    def validate_result_block(self) -> "ProjectDocumentAgentTaskCreate":
+        if not (self.result_block_id or self.block_id):
+            raise ValueError("result_block_id or block_id is required")
+        return self
+
+
+class ProjectDocumentAgentTaskResultOut(BaseModel):
+    text: str
+    format: Literal["markdown"] = "markdown"
+
+
+class ProjectDocumentAgentTaskReadingPositionOut(BaseModel):
+    block_id: str
+    # First line / short preview from the frozen snapshot, never tool output.
+    title: Optional[str] = None
+    chars: Optional[int] = None
+
+
+class ProjectDocumentAgentTaskReadingOut(BaseModel):
+    calls: int = 0
+    blocks: int = 0
+    chars: int = 0
+    truncated: bool = False
+    # Which document positions were read, in first-read order. Visible only
+    # through the document-authorized task detail projection.
+    locations: list[ProjectDocumentAgentTaskReadingPositionOut] = Field(
+        default_factory=list
+    )
+    locations_truncated: bool = False
+
+
+class ProjectDocumentAgentTaskOut(BaseModel):
+    id: UUID
+    status: Literal[
+        "queued",
+        "running",
+        "waiting_input",
+        "waiting_approval",
+        "cancelling",
+        "completed",
+        "failed",
+        "cancelled",
+        "interrupted",
+    ]
+    instruction: str
+    agent_id: UUID
+    agent_name: Optional[str] = None
+    agent_icon: Optional[str] = None
+    # Display name of the caller who started the run. Null once that user no
+    # longer exists; the projection never exposes email or account details.
+    initiator_username: Optional[str] = None
+    result: Optional[ProjectDocumentAgentTaskResultOut] = None
+    reading: Optional[ProjectDocumentAgentTaskReadingOut] = None
+    error_code: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
+    can_view_chat: bool
+    can_manage: bool
+    # Stable block navigation ids; safe for every document reader.
+    anchor_block_id: Optional[str] = None
+    result_block_id: Optional[str] = None
+    # Only populated when ``can_view_chat`` is true.
+    conversation_id: Optional[UUID] = None
+
+
+class ProjectDocumentAgentTaskStartOut(BaseModel):
+    task_id: UUID
+    status: str
+    conversation_id: Optional[UUID] = None
+    result_block_id: Optional[str] = None
+
+
+class ProjectDocumentAgentTaskCancelOut(BaseModel):
+    task_id: UUID
+    status: str

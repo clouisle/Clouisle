@@ -265,6 +265,39 @@ async def test_search_asset_requires_query():
 
 
 @pytest.mark.asyncio
+async def test_view_asset_reports_model_input_limitation(monkeypatch):
+    from app.llm.errors import InvalidRequestError
+
+    asset = _asset(ctype="image/png", orig="photo.png")
+    monkeypatch.setattr(
+        "app.services.asset_access.resolve_authorized_asset_ref",
+        AsyncMock(return_value=asset),
+    )
+    monkeypatch.setattr(
+        "app.services.asset_view.resolve_view_content",
+        AsyncMock(
+            side_effect=InvalidRequestError(
+                "Model adapter does not support image input"
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        "app.api.v1.endpoints.chat_helpers.model_utils.resolve_agent_chat_model",
+        AsyncMock(return_value=SimpleNamespace(model=SimpleNamespace())),
+    )
+
+    result = await _execute_asset_tool(
+        "view_asset",
+        {"ref": "abcd"},
+        agent=_agent(),
+        user=_user(),
+        conversation_id=str(uuid4()),
+    )
+
+    assert json.loads(result)["error"] == "Model adapter does not support image input"
+
+
+@pytest.mark.asyncio
 async def test_view_asset_validates_ref_without_materializing_bytes(monkeypatch):
     asset = _asset(ctype="image/png", orig="photo.png")
     from app.models.asset import AssetScopeType

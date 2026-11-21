@@ -4,8 +4,7 @@ from uuid import uuid4
 import pytest
 
 import app.collab.auth as auth_module
-import app.collab.server as server_module
-from app.collab.channel import CLOSE_SCHEMA_UPGRADE_REQUIRED, AuthorizedChannel
+from app.collab.channel import AuthorizedChannel
 from app.collab.server import CollabWebsocketServer
 
 from tests.collab.fakes import InMemoryBusHub, InMemoryCollabBus
@@ -68,21 +67,3 @@ async def test_allowed_connection_stays_open(monkeypatch):
     await server.revalidate_connections()
 
     assert closed == []
-
-
-@pytest.mark.anyio
-async def test_legacy_schema_connection_is_closed_when_state_has_mention(monkeypatch):
-    closed: list[int] = []
-    server, document_id, _project_id = _server_with_client(closed)
-
-    async def has_mention(_document_id):
-        return True
-
-    async def allowed(*_args, **_kwargs):
-        return True
-
-    monkeypatch.setattr(server_module, "document_requires_mention_schema", has_mention)
-    monkeypatch.setattr(auth_module, "revalidate", allowed)
-    await server.revalidate_connections()
-
-    assert closed == [CLOSE_SCHEMA_UPGRADE_REQUIRED]

@@ -8,6 +8,8 @@ import {
 import { embedBlockSpec } from './embed-view'
 import { authenticatedMediaBlockSpecs } from './media-specs'
 import { mediaRowSpec } from './media-row'
+import { agentMentionInlineSpec } from './agent-mention'
+import { agentTaskBlockSpec } from './agent-task'
 import { mentionInlineSpec } from './mention'
 
 const documentBlockSpecs = {
@@ -15,6 +17,7 @@ const documentBlockSpecs = {
   ...authenticatedMediaBlockSpecs,
   mediaRow: mediaRowSpec,
   embed: embedBlockSpec,
+  agentTask: agentTaskBlockSpec,
 } as typeof defaultBlockSpecs
 
 export const SUPPORTED_BLOCK_TYPES = new Set(Object.keys(documentBlockSpecs))
@@ -26,6 +29,7 @@ export const SUPPORTED_BLOCK_TYPES = new Set(Object.keys(documentBlockSpecs))
 const documentInlineContentSpecs = {
   ...defaultInlineContentSpecs,
   mention: mentionInlineSpec,
+  agentMention: agentMentionInlineSpec,
 } as typeof defaultInlineContentSpecs
 
 export const documentSchema = BlockNoteSchema.create({

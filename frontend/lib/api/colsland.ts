@@ -200,7 +200,6 @@ export interface ProjectDocumentCollabTicket {
   room: string
   can_edit: boolean
   bootstrap_required: boolean
-  mentions_enabled?: boolean
   expires_in: number
 }
 
@@ -211,6 +210,87 @@ export interface ProjectDocumentCollabTicketInput {
    * contains inline mention nodes.
    */
   mention_schema?: boolean
+  /**
+   * This client can render `agentMention` inline nodes and `agentTask` blocks.
+   * A legacy client that omits the flag must never open a document that
+   * contains them.
+   */
+  agent_task_schema?: boolean
+}
+
+/** Authoritative lifecycle of one document agent task. */
+export type DocumentAgentTaskStatus =
+  | 'queued'
+  | 'running'
+  | 'waiting_input'
+  | 'waiting_approval'
+  | 'cancelling'
+  | 'completed'
+  | 'failed'
+  | 'cancelled'
+  | 'interrupted'
+
+export interface DocumentAgentTaskResult {
+  text: string
+  format?: string | null
+}
+
+/**
+ * Safe projection of one document agent task.
+ *
+ * Document readers only ever receive the final result, the caller's display
+ * name and safe status. `conversation_id` (and therefore the chat entry) is
+ * present only when the caller may view the initiator's conversation;
+ * `can_manage` gates cancel and other owner-only actions. The server never
+ * sends run ids, tool calls or reasoning here.
+ */
+export interface DocumentAgentTask {
+  id: string
+  status: DocumentAgentTaskStatus
+  agent_id: string
+  agent_name?: string | null
+  agent_icon?: string | null
+  /** Display name of the user who started the run; null once deleted. */
+  initiator_username?: string | null
+  /** Present only when `status === 'completed'`. */
+  result?: DocumentAgentTaskResult | null
+  /** Safe enum; never contains internal error text. */
+  error_code?: string | null
+  created_at?: string
+  updated_at?: string
+  can_view_chat: boolean
+  can_manage: boolean
+  /** Non-null only when `can_view_chat` is true. */
+  conversation_id?: string | null
+  /** Mention block used as the insertion anchor; safe for document readers. */
+  anchor_block_id?: string | null
+  /**
+   * Stable BlockNote id the client reserved for the result block before the
+   * task was created. Used to restore a missing block after a crash.
+   */
+  result_block_id?: string | null
+}
+
+export interface DocumentAgentTaskCreateInput {
+  agent_id: string
+  /** BlockNote block that contains the agent reference (max 128 chars). */
+  block_id: string
+  mention_id: string
+  instruction: string
+  anchor_block_id?: string
+  /**
+   * BlockNote id reserved for the result block. Generating it before the
+   * request lets a later document open restore the block even when the page
+   * closed between task creation and local insertion.
+   */
+  result_block_id?: string
+}
+
+export interface DocumentAgentTaskCreated {
+  task_id: string
+  status: DocumentAgentTaskStatus
+  conversation_id?: string | null
+  result_block_id?: string | null
 }
 
 export interface ProjectDocumentHistoryEntry {
@@ -549,6 +629,49 @@ export const colslandApi = {
     return api.post<ProjectDocumentCollabTicket>(
       `${base}/${projectId}/documents/${documentId}/collab-ticket`,
       input,
+      { silent: true },
+    )
+  },
+
+  /**
+   * Start one explicit document agent run.
+   *
+   * Only a user action may call this; rendering, paste, undo/redo and history
+   * restore must never do so.
+   */
+  createDocumentAgentTask(
+    projectId: string,
+    documentId: string,
+    input: DocumentAgentTaskCreateInput,
+  ) {
+    return api.post<DocumentAgentTaskCreated>(
+      `${base}/${projectId}/documents/${documentId}/agent-tasks`,
+      input,
+      { silent: true },
+    )
+  },
+
+  /** Read the safe, server-authoritative projection of one task. */
+  getDocumentAgentTask(
+    projectId: string,
+    documentId: string,
+    taskId: string,
+  ) {
+    return api.get<DocumentAgentTask>(
+      `${base}/${projectId}/documents/${documentId}/agent-tasks/${taskId}`,
+      { silent: true },
+    )
+  },
+
+  /** Cancel a running task; only the initiator or an authorized editor may. */
+  cancelDocumentAgentTask(
+    projectId: string,
+    documentId: string,
+    taskId: string,
+  ) {
+    return api.post<{ task_id: string; status: DocumentAgentTaskStatus }>(
+      `${base}/${projectId}/documents/${documentId}/agent-tasks/${taskId}/cancel`,
+      undefined,
       { silent: true },
     )
   },

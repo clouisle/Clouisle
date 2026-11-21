@@ -2652,6 +2652,30 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Project agent not found",
         "zh": "项目智能体未找到",
     },
+    "project_agent_snapshot_too_large": {
+        "en": "This document is too large to send to an agent as one fixed snapshot",
+        "zh": "该文档过大，无法作为固定快照发送给智能体",
+    },
+    "project_agent_task_lease_lost": {
+        "en": "The recovery lease for this result block is no longer yours",
+        "zh": "该结果块的恢复租约已不属于你",
+    },
+    "project_agent_task_result_duplicate": {
+        "en": "The document contains more than one result block for this agent task",
+        "zh": "文档中存在多个属于该智能体任务的结果块",
+    },
+    "project_agent_task_result_missing": {
+        "en": "The document does not contain this agent result block yet",
+        "zh": "文档中尚不存在该智能体结果块",
+    },
+    "project_agent_task_conflict": {
+        "en": "This operation id was already used with different task content",
+        "zh": "该操作 ID 已被用于不同的任务内容",
+    },
+    "project_agent_task_not_found": {
+        "en": "Document agent task not found",
+        "zh": "文档智能体任务未找到",
+    },
     "project_agent_removed": {"en": "Project agent removed", "zh": "项目智能体已移除"},
     "project_asset_deleted": {"en": "Asset moved to trash", "zh": "文件已移入回收站"},
     "project_asset_not_found": {"en": "Asset not found", "zh": "资产未找到"},
@@ -2690,6 +2714,18 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "zh": "文档已永久删除",
     },
     "project_document_restored": {"en": "Document restored", "zh": "文档已恢复"},
+    "project_mention_notification_not_found": {
+        "en": "Mention notification not found",
+        "zh": "提及通知未找到",
+    },
+    "project_mention_notification_not_durable": {
+        "en": "Mention notification is not durable yet",
+        "zh": "提及通知尚未持久化",
+    },
+    "project_document_conflict": {
+        "en": "The document snapshot contains agent task blocks that cannot be verified",
+        "zh": "文档快照包含无法验证的智能体任务块",
+    },
     "project_document_too_large": {
         "en": "Document content is too large",
         "zh": "文档内容过大",

@@ -24,8 +24,8 @@ sync frames never carry mention intent.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 
+from dataclasses import dataclass
 from enum import Enum
 from uuid import UUID
 
@@ -153,6 +153,19 @@ def split_mention_barrier_payload(payload: bytes) -> UUID | None:
     if len(payload) != MENTION_BARRIER_ID_LENGTH:
         return None
     return UUID(bytes=payload)
+
+
+def _write_var_uint(value: int) -> bytes:
+    """Yjs varUint encoding (7 bits per byte, little-endian)."""
+    encoded = bytearray()
+    while True:
+        chunk = value & 0x7F
+        value >>= 7
+        if value:
+            encoded.append(chunk | 0x80)
+        else:
+            encoded.append(chunk)
+            return bytes(encoded)
 
 
 def create_mention_barrier_ack_message(mention_id: UUID, *, durable: bool) -> bytes:
