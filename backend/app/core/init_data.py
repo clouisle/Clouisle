@@ -1581,6 +1581,7 @@ async def init_colsland_history_fields() -> None:
         )
     logger.info("Colsland history fields initialization complete")
     await init_colsland_mention_event_fields()
+    await init_colsland_agent_task_fields()
 
 
 async def init_colsland_mention_event_fields() -> None:
@@ -1763,6 +1764,23 @@ async def init_colsland_mention_event_fields() -> None:
                 " ".join(statement.split())[:160],
                 exc_info=True,
             )
+
+
+async def init_colsland_agent_task_fields() -> None:
+    """Backfill additive schema for document agent task follow-ups."""
+    conn = Tortoise.get_connection("default")
+    statement = """
+        ALTER TABLE project_document_agent_tasks
+            ADD COLUMN IF NOT EXISTS parent_task_id UUID
+    """
+    try:
+        await execute_startup_migration_query(conn, statement)
+    except Exception:  # pragma: no cover - absent/locked table path
+        logger.warning(
+            "Colsland agent task column migration failed: %s",
+            " ".join(statement.split())[:160],
+            exc_info=True,
+        )
     logger.info("Colsland mention event fields initialization complete")
 
 

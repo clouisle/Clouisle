@@ -65,11 +65,15 @@ import { randomUuid } from '@/lib/collab/local-transaction'
 import {
   AGENT_MENTION_LABEL_MAX_LENGTH,
   AGENT_MENTION_TYPE,
+  agentMentionModeToggleRequest,
   agentMentionRunRequest,
+  getAgentMentionLabels,
   setAgentMentionLabels,
   type AgentMentionRunRequest,
 } from '@/lib/collab/agent-mention'
 import {
+  ensureAgentTaskLoaded,
+  isActiveAgentTask,
   setAgentTaskContext,
   setAgentTaskLabels,
 } from '@/lib/collab/agent-task'
@@ -1151,6 +1155,71 @@ export function RichEditor({
     }
   }, [projectId])
 
+  const forceNewMentionIdsRef = React.useRef<Set<string>>(new Set())
+  const decorateMentionsRef = React.useRef<(() => void) | null>(null)
+
+  const findPrecedingParentTaskId = React.useCallback(
+    async (blockId: string, agentId: string): Promise<string | undefined> => {
+      if (!projectId) return undefined
+      type SiblingBlock = {
+        id?: string
+        type?: string
+        props?: { taskId?: unknown }
+        content?: unknown
+        children?: SiblingBlock[]
+      }
+      const isEmptyParagraph = (block: SiblingBlock): boolean => {
+        if (block.type !== 'paragraph') return false
+        if (!Array.isArray(block.content)) return true
+        return block.content.every(item => {
+          if (typeof item === 'string') return item.trim() === ''
+          if (
+            typeof item === 'object' &&
+            item !== null &&
+            'type' in item &&
+            item.type === 'text' &&
+            'text' in item
+          ) {
+            return String(item.text ?? '').trim() === ''
+          }
+          return false
+        })
+      }
+      const findPrevSibling = (blocks: SiblingBlock[]): SiblingBlock | null => {
+        for (let i = 0; i < blocks.length; i += 1) {
+          const current = blocks[i]
+          if (current.id === blockId) {
+            for (let j = i - 1; j >= 0; j -= 1) {
+              if (!isEmptyParagraph(blocks[j])) return blocks[j]
+            }
+            return null
+          }
+          if (Array.isArray(current.children) && current.children.length > 0) {
+            const nested = findPrevSibling(current.children)
+            if (nested !== null) return nested
+          }
+        }
+        return null
+      }
+      const prev = findPrevSibling(editor.document as unknown as SiblingBlock[])
+      const prevTaskId =
+        prev?.type === 'agentTask' && typeof prev.props?.taskId === 'string'
+          ? prev.props.taskId.trim()
+          : ''
+      if (!prevTaskId) return undefined
+      const prevTask = await ensureAgentTaskLoaded(projectId, documentId, prevTaskId)
+      if (
+        prevTask &&
+        prevTask.agent_id === agentId &&
+        !isActiveAgentTask(prevTask.status)
+      ) {
+        return prevTask.id
+      }
+      return undefined
+    },
+    [editor, projectId, documentId],
+  )
+
   // Agent mentions store only identity; hydrate logos for existing and remote
   // nodes from the current project list without changing collaborative state.
   React.useEffect(() => {
@@ -1158,48 +1227,103 @@ export function RichEditor({
     if (!root) return
     const byId = new Map(projectAgents.map(agent => [agent.agent_id, agent]))
     let timer: number | undefined
+    let disposed = false
     const decorate = () => {
       timer = undefined
+      if (disposed) return
+      const mentionLabels = getAgentMentionLabels()
       for (const chip of root.querySelectorAll<HTMLElement>('.colsland-agent-mention[data-agent-id]')) {
         const avatar = chip.querySelector<HTMLElement>('.colsland-agent-mention-avatar')
-        if (!avatar) continue
-        const agent = byId.get(chip.dataset.agentId ?? '')
-        const icon = (agent?.icon || agent?.avatar_url || '').trim()
-        const isImage = /^(https?:\/\/|\/)/i.test(icon)
-        const image = avatar.querySelector('img')
-        if (isImage) {
-          if (image?.getAttribute('src') === icon || avatar.dataset.failedIcon === icon) continue
-          const next = document.createElement('img')
-          next.src = icon
-          next.alt = ''
-          next.addEventListener('error', () => {
-            avatar.dataset.failedIcon = icon
-            next.remove()
-            avatar.textContent = (Array.from((chip.dataset.label || '').trim())[0] ?? '?').toUpperCase()
-          }, { once: true })
-          avatar.replaceChildren(next)
-        } else {
-          delete avatar.dataset.failedIcon
-          const text = icon || (Array.from((chip.dataset.label || '').trim())[0] ?? '?').toUpperCase()
-          if (image || avatar.textContent !== text) avatar.textContent = text
+        if (avatar) {
+          const agent = byId.get(chip.dataset.agentId ?? '')
+          const icon = (agent?.icon || agent?.avatar_url || '').trim()
+          const isImage = /^(https?:\/\/|\/)/i.test(icon)
+          const image = avatar.querySelector('img')
+          if (isImage) {
+            if (image?.getAttribute('src') !== icon && avatar.dataset.failedIcon !== icon) {
+              const next = document.createElement('img')
+              next.src = icon
+              next.alt = ''
+              next.addEventListener('error', () => {
+                avatar.dataset.failedIcon = icon
+                next.remove()
+                avatar.textContent = (Array.from((chip.dataset.label || '').trim())[0] ?? '?').toUpperCase()
+              }, { once: true })
+              avatar.replaceChildren(next)
+            }
+          } else {
+            delete avatar.dataset.failedIcon
+            const text = icon || (Array.from((chip.dataset.label || '').trim())[0] ?? '?').toUpperCase()
+            if (image || avatar.textContent !== text) avatar.textContent = text
+          }
         }
+
+        const runBtn = chip.querySelector<HTMLElement>('[data-agent-mention-run]')
+        const blockId = chip
+          .closest<HTMLElement>('[data-node-type="blockContainer"]')
+          ?.getAttribute('data-id')
+        const agentId = chip.dataset.agentId?.trim() ?? ''
+        const mentionId = chip.dataset.agentMentionId?.trim() ?? ''
+        if (!runBtn || !blockId || !agentId || !mentionId) continue
+
+        void findPrecedingParentTaskId(blockId, agentId).then(parentTaskId => {
+          if (disposed || !chip.isConnected) return
+          const existingToggle = chip.querySelector<HTMLButtonElement>('[data-agent-mention-toggle]')
+          if (!parentTaskId) {
+            delete chip.dataset.agentMentionMode
+            runBtn.classList.remove('is-continue')
+            if (runBtn.textContent !== mentionLabels.run) {
+              runBtn.textContent = mentionLabels.run
+            }
+            existingToggle?.remove()
+            return
+          }
+          const isContinue = !forceNewMentionIdsRef.current.has(mentionId)
+          chip.dataset.agentMentionMode = isContinue ? 'continue' : 'new'
+          runBtn.classList.toggle('is-continue', isContinue)
+          const nextRunText = isContinue
+            ? (mentionLabels.runContinue ?? mentionLabels.run)
+            : mentionLabels.run
+          if (runBtn.textContent !== nextRunText) runBtn.textContent = nextRunText
+
+          const toggleBtn = existingToggle ?? document.createElement('button')
+          if (!existingToggle) {
+            toggleBtn.type = 'button'
+            toggleBtn.className = 'colsland-agent-mention-mode-toggle'
+            toggleBtn.dataset.agentMentionToggle = 'true'
+            toggleBtn.contentEditable = 'false'
+            toggleBtn.addEventListener('mousedown', event => event.preventDefault())
+            chip.append(toggleBtn)
+          }
+          const toggleText = isContinue
+            ? (mentionLabels.switchToNew ?? 'New chat')
+            : (mentionLabels.switchToContinue ?? 'Continue previous')
+          if (toggleBtn.textContent !== toggleText) toggleBtn.textContent = toggleText
+          toggleBtn.title = toggleText
+        })
       }
     }
+    decorateMentionsRef.current = decorate
     const observer = new MutationObserver(() => {
       if (timer === undefined) timer = window.setTimeout(decorate, 200)
     })
     decorate()
     observer.observe(root, { childList: true, subtree: true })
     return () => {
+      disposed = true
+      decorateMentionsRef.current = null
       observer.disconnect()
       if (timer !== undefined) window.clearTimeout(timer)
     }
-  }, [editor, projectAgents])
+  }, [editor, projectAgents, findPrecedingParentTaskId, t])
 
   React.useEffect(() => {
     setAgentMentionLabels({
       run: t('agentMentionRun'),
       badge: t('agentMentionBadge'),
+      runContinue: t('agentMentionRunContinue'),
+      switchToNew: t('agentMentionSwitchToNew'),
+      switchToContinue: t('agentMentionSwitchToContinue'),
     })
   }, [t])
 
@@ -1224,6 +1348,8 @@ export function RichEditor({
       copied: t('agentTaskCopied'),
       insertAsText: t('agentTaskInsertAsText'),
       insertFailed: t('agentTaskInsertFailed'),
+      followUp: t('agentTaskFollowUp'),
+      continuedBadge: t('agentTaskContinuedBadge'),
       cancel: t('agentTaskCancel'),
       cancelConfirm: t('agentTaskCancelConfirm'),
       cancelFailed: t('agentTaskCancelFailed'),
@@ -1825,6 +1951,9 @@ export function RichEditor({
     agentRunPendingRef.current = true
     const resultBlockId = newAgentResultBlockId(documentBlockIds())
     try {
+      const parentTaskId = forceNewMentionIdsRef.current.has(target.mentionId)
+        ? undefined
+        : await findPrecedingParentTaskId(target.blockId, target.agentId)
       const created = await colslandApi.createDocumentAgentTask(
         projectId,
         documentId,
@@ -1835,6 +1964,7 @@ export function RichEditor({
           instruction,
           anchor_block_id: target.blockId,
           result_block_id: resultBlockId,
+          ...(parentTaskId ? { parent_task_id: parentTaskId } : {}),
         },
       )
       const resultBlockIdForTask = created.result_block_id || resultBlockId
@@ -1844,7 +1974,9 @@ export function RichEditor({
       }
       toast.success(t('agentRunStarted'))
     } catch (error) {
-      if (
+      if (error instanceof ApiError && error.code === 6724) {
+        toast.error(t('agentTaskParentRunning'))
+      } else if (
         error instanceof ApiError &&
         [6201, 6701, 6702, 6705, 6706, 6716, 6725].includes(error.code)
       ) {
@@ -1861,6 +1993,7 @@ export function RichEditor({
     editable,
     historyOpen,
     documentBlockIds,
+    findPrecedingParentTaskId,
     insertAgentTaskBlock,
     editor,
     onChange,
@@ -1868,9 +2001,73 @@ export function RichEditor({
   ])
 
   React.useEffect(() => {
+    const onFollowUp = (event: Event) => {
+      if (!editable || historyOpen) return
+      const detail = (
+        event as CustomEvent<{
+          blockId?: string
+          agentId?: string
+          agentName?: string
+        }>
+      ).detail
+      if (!detail?.blockId || !detail?.agentId) return
+      const targetBlock = editor.getBlock(detail.blockId)
+      if (!targetBlock) return
+      const newBlockId = newAgentResultBlockId(documentBlockIds())
+      const mentionId = randomUuid()
+      const label = (detail.agentName || t('agentTaskAgentFallback'))
+        .trim()
+        .slice(0, AGENT_MENTION_LABEL_MAX_LENGTH)
+      try {
+        editor.insertBlocks(
+          [
+            {
+              id: newBlockId,
+              type: 'paragraph',
+              content: [
+                {
+                  type: AGENT_MENTION_TYPE,
+                  props: {
+                    agentId: detail.agentId,
+                    mentionId,
+                    label,
+                  },
+                },
+                ' ',
+              ],
+            } as never,
+          ],
+          targetBlock,
+          'after',
+        )
+        onChange?.(editor.document as Record<string, unknown>[])
+        editor.setTextCursorPosition(newBlockId, 'end')
+        editor.focus()
+      } catch {
+        toast.error(t('agentMentionInsertFailed'))
+      }
+    }
+    window.addEventListener('colsland-agent-task-followup', onFollowUp)
+    return () => window.removeEventListener('colsland-agent-task-followup', onFollowUp)
+  }, [editor, editable, historyOpen, documentBlockIds, onChange, t])
+
+  React.useEffect(() => {
     const root = editor.domElement
     if (!root) return
     const onClick = (event: MouseEvent) => {
+      const toggle = agentMentionModeToggleRequest(event.target)
+      if (toggle) {
+        if (!editable || historyOpen) return
+        event.preventDefault()
+        event.stopPropagation()
+        if (forceNewMentionIdsRef.current.has(toggle.mentionId)) {
+          forceNewMentionIdsRef.current.delete(toggle.mentionId)
+        } else {
+          forceNewMentionIdsRef.current.add(toggle.mentionId)
+        }
+        decorateMentionsRef.current?.()
+        return
+      }
       const request = agentMentionRunRequest(event.target)
       if (!request || !editable || historyOpen || mentionPendingRef.current) return
       event.preventDefault()

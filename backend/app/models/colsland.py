@@ -740,6 +740,7 @@ class ProjectDocumentAgentTask(models.Model):
     mention_id = fields.UUIDField()
     block_id = fields.CharField(max_length=128)
     anchor_block_id = fields.CharField(max_length=128, null=True)
+    parent_task_id = fields.UUIDField(null=True)
 
     # Agent is not a FK: deleting an agent must not silently delete the
     # document's audit trail or the conversation pointer.

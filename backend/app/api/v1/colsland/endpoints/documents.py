@@ -227,9 +227,10 @@ def _content_has_agent_task_blocks(content: Any) -> bool:
 
 async def _document_has_authoritative_state(document_id: UUID) -> bool:
     """Whether persisted collaborative state exists beyond the JSON cache."""
-    return await has_updates(document_id) or await ProjectDocumentUpdateArchive.filter(
-        document_id=document_id
-    ).exists()
+    return (
+        await has_updates(document_id)
+        or await ProjectDocumentUpdateArchive.filter(document_id=document_id).exists()
+    )
 
 
 def _document_or_404(document: ProjectDocument | None) -> ProjectDocument:
@@ -1229,6 +1230,7 @@ async def _task_out(
         "error_code": error_code,
         "created_at": task.created_at,
         "updated_at": run.updated_at if run is not None else task.updated_at,
+        "parent_task_id": getattr(task, "parent_task_id", None),
         "can_view_chat": bool(is_initiator and task.conversation_id),
         # Document readers never receive the run, tool calls or reasoning.
         "conversation_id": (
@@ -1301,6 +1303,67 @@ async def create_document_agent_task(
             status_code=400,
         )
 
+    parent_task: ProjectDocumentAgentTask | None = None
+    reuse_conversation_id: UUID | None = None
+    previous_instruction: str | None = None
+    previous_result: str | None = None
+    if task_in.parent_task_id is not None:
+        from app.models.agent import Conversation, Message
+
+        parent_task = await ProjectDocumentAgentTask.filter(
+            id=task_in.parent_task_id,
+            document_id=document.id,
+            project_id=project_id,
+        ).first()
+        if parent_task is None:
+            raise BusinessError(
+                code=ResponseCode.PROJECT_AGENT_TASK_NOT_FOUND,
+                msg_key="project_agent_task_not_found",
+                status_code=404,
+            )
+        if str(parent_task.agent_id) != str(task_in.agent_id):
+            raise BusinessError(
+                code=ResponseCode.VALIDATION_ERROR,
+                msg_key="validation_error",
+                status_code=400,
+                data={"field": "parent_task_id"},
+            )
+        parent_run = await _task_run(parent_task)
+        parent_status = _task_status(parent_task, parent_run)
+        if parent_status in {
+            "queued",
+            "running",
+            "waiting_input",
+            "waiting_approval",
+            "cancelling",
+        }:
+            raise BusinessError(
+                code=ResponseCode.PROJECT_AGENT_TASK_CONFLICT,
+                msg_key="project_agent_task_conflict",
+                status_code=409,
+            )
+        if (
+            parent_task.initiator_id == current_user.id
+            and parent_task.conversation_id is not None
+            and await Conversation.filter(
+                id=parent_task.conversation_id,
+                agent_id=agent.id,
+                user_id=current_user.id,
+            ).exists()
+        ):
+            reuse_conversation_id = parent_task.conversation_id
+        else:
+            previous_instruction = parent_task.instruction
+            previous_result = parent_task.result_text
+            if (
+                previous_result is None
+                and parent_run is not None
+                and parent_run.canonical_message_id
+            ):
+                prev_msg = await Message.get_or_none(id=parent_run.canonical_message_id)
+                if prev_msg is not None and isinstance(prev_msg.content, str):
+                    previous_result = prev_msg.content
+
     state: bytes | None = None
     update_id: int | None = None
     # The JSON snapshot is a derived cache. Use it only when there is provably
@@ -1369,6 +1432,7 @@ async def create_document_agent_task(
         mention_id=task_in.mention_id,
         block_id=result_block_id,
         anchor_block_id=task_in.anchor_block_id,
+        parent_task_id=parent_task.id if parent_task is not None else None,
         agent_id=task_in.agent_id,
         initiator_id=current_user.id,
         instruction=instruction,
@@ -1384,6 +1448,12 @@ async def create_document_agent_task(
         blocks=blocks,
         anchor_block_id=task.anchor_block_id,
         block_id=task.block_id,
+        is_follow_up=parent_task is not None,
+        snapshot_changed=(
+            parent_task is None or snapshot_hash != parent_task.snapshot_hash
+        ),
+        previous_instruction=previous_instruction,
+        previous_result=previous_result,
     )
     from app.schemas.agent import ChatRequest
 
@@ -1401,6 +1471,7 @@ async def create_document_agent_task(
             task_in.agent_id,
             ChatRequest(message=message),
             initiator,
+            conversation_id=reuse_conversation_id,
             defer_dispatch=True,
             document_task_id=task.id,
         )

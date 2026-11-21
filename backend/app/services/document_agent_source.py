@@ -46,7 +46,9 @@ async def resolve_document_sources(
         # Unit tests that fake the conversation ORM have no live connection;
         # source enrichment is additive and must not break the list/detail.
         return {}
-    tasks = await ProjectDocumentAgentTask.filter(conversation_id__in=ids)
+    tasks = await ProjectDocumentAgentTask.filter(conversation_id__in=ids).order_by(
+        "created_at"
+    )
     if not tasks:
         return {}
 

@@ -10,6 +10,7 @@ const window = new Window({ url: 'https://example.test/colsland' })
 globalThis.window = window as unknown as Window & typeof globalThis
 globalThis.document = window.document as unknown as Document
 globalThis.navigator = window.navigator as unknown as Navigator
+globalThis.CustomEvent = window.CustomEvent as unknown as typeof CustomEvent
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
 interface FakeEditor {
@@ -151,5 +152,41 @@ describe('AgentTaskView', () => {
     expect(container.textContent).toContain('Running')
     expect(container.textContent).toContain('Delete block')
     expect(container.textContent).not.toContain('The final answer.')
+    expect(container.textContent).not.toContain('Follow up')
+  })
+
+  test('shows continued badge and dispatches follow-up event for completed tasks', async () => {
+    getTask.mockResolvedValue({
+      ...completedTask,
+      id: 'task-followup',
+      parent_task_id: 'task-parent',
+    })
+    const events: CustomEvent[] = []
+    const onFollowUp = (event: Event) => {
+      events.push(event as CustomEvent)
+    }
+    window.addEventListener('colsland-agent-task-followup', onFollowUp)
+    try {
+      renderView('task-followup')
+      await waitForText('Follow up')
+
+      expect(container.textContent).toContain('Continued')
+      const followUpBtn = Array.from(container.querySelectorAll('button')).find(
+        btn => btn.textContent === 'Follow up',
+      )
+      expect(followUpBtn).toBeDefined()
+      act(() => {
+        followUpBtn!.click()
+      })
+      expect(events).toHaveLength(1)
+      expect(events[0]?.detail).toEqual({
+        blockId: 'result-block',
+        taskId: 'task-followup',
+        agentId: 'agent-1',
+        agentName: 'Writer',
+      })
+    } finally {
+      window.removeEventListener('colsland-agent-task-followup', onFollowUp)
+    }
   })
 })

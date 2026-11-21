@@ -88,8 +88,23 @@
 }
 
 .colsland-agent-task-initiator {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   color: var(--muted-foreground);
   font-size: 12px;
+}
+
+.colsland-agent-task-continued {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+  padding: 0 6px;
+  color: var(--primary);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 16px;
 }
 
 .colsland-agent-task-muted {
@@ -204,9 +219,31 @@
   filter: brightness(1.05);
 }
 
+.colsland-agent-mention-run.is-continue {
+  background: color-mix(in srgb, var(--primary) 85%, #059669);
+}
+
+.colsland-agent-mention-mode-toggle {
+  margin-left: 1px;
+  border: 1px solid color-mix(in srgb, var(--primary) 30%, transparent);
+  border-radius: 4px;
+  background: transparent;
+  padding: 0 4px;
+  color: var(--primary);
+  font: inherit;
+  font-size: 10px;
+  line-height: 14px;
+  cursor: pointer;
+}
+
+.colsland-agent-mention-mode-toggle:hover {
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+}
+
 /* History previews and read-only documents never offer Run or destructive
    actions. The editor sets this attribute on its root. */
-[data-colsland-readonly='true'] .colsland-agent-mention-run {
+[data-colsland-readonly='true'] .colsland-agent-mention-run,
+[data-colsland-readonly='true'] .colsland-agent-mention-mode-toggle {
   display: none;
 }
 

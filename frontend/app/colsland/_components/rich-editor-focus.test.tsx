@@ -246,3 +246,84 @@ test('existing agent mentions display project icons and handle image failure', a
     host.remove()
   }
 })
+
+test('running an agent immediately after a completed task of the same agent reuses parent_task_id, and skips when separated by text', async () => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+  const getTask = spyOn(colslandApi, 'getDocumentAgentTask').mockResolvedValue({
+    id: 'task-prev',
+    status: 'completed',
+    agent_id: 'agent-1',
+    agent_name: 'Agent',
+    can_view_chat: true,
+    can_manage: true,
+  })
+  const request = spyOn(colslandApi, 'createDocumentAgentTask').mockResolvedValue({
+    task_id: 'task-next',
+    status: 'queued',
+    result_block_id: 'res-next',
+  })
+  try {
+    await act(async () => root.render(
+      <NextIntlClientProvider locale="en" timeZone="UTC" messages={platformMessages}>
+        <RichEditor documentId="document-1" projectId="project-1" initialContent={[
+          { id: 'prev-task-block', type: 'agentTask', props: { taskId: 'task-prev' } },
+          { id: 'empty-gap', type: 'paragraph', content: [] },
+          { id: 'followup-block', type: 'paragraph', content: [
+            { type: 'agentMention', props: { agentId: 'agent-1', mentionId: 'mention-2', label: 'Agent' } },
+            { type: 'text', text: ' Follow up question', styles: {} },
+          ] },
+          { id: 'separator-text', type: 'paragraph', content: [
+            { type: 'text', text: 'Some unrelated notes', styles: {} },
+          ] },
+          { id: 'fresh-block', type: 'paragraph', content: [
+            { type: 'agentMention', props: { agentId: 'agent-1', mentionId: 'mention-3', label: 'Agent' } },
+            { type: 'text', text: ' Fresh question', styles: {} },
+          ] },
+        ]} />
+      </NextIntlClientProvider>,
+    ))
+    const buttons = host.querySelectorAll<HTMLElement>('[data-agent-mention-run]')
+    expect(buttons.length).toBe(2)
+
+    // Wait for async chip decoration to mark the follow-up chip as Continue
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 20))
+    })
+    expect(buttons[0]!.textContent).toBe('Continue')
+    expect(buttons[0]!.classList.contains('is-continue')).toBe(true)
+    expect(buttons[1]!.textContent).toBe('Run')
+    const toggleBtn = host.querySelector<HTMLElement>('[data-agent-mention-toggle]')
+    expect(toggleBtn?.textContent).toBe('New chat')
+
+    await act(async () => { buttons[0]!.click() })
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(request.mock.calls[0]?.[2]).toMatchObject({
+      agent_id: 'agent-1',
+      block_id: 'followup-block',
+      parent_task_id: 'task-prev',
+    })
+
+    // Toggle to New chat and verify parent_task_id is omitted
+    await act(async () => { toggleBtn!.click() })
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 20))
+    })
+    expect(buttons[0]!.textContent).toBe('Run')
+    expect(buttons[0]!.classList.contains('is-continue')).toBe(false)
+    await act(async () => { buttons[0]!.click() })
+    expect(request).toHaveBeenCalledTimes(2)
+    expect(request.mock.calls[1]?.[2]?.parent_task_id).toBeUndefined()
+
+    await act(async () => { buttons[1]!.click() })
+    expect(request).toHaveBeenCalledTimes(3)
+    expect(request.mock.calls[2]?.[2]?.parent_task_id).toBeUndefined()
+  } finally {
+    getTask.mockRestore()
+    request.mockRestore()
+    await act(async () => root.unmount())
+    host.remove()
+  }
+})

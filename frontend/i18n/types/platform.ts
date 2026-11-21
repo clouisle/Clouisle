@@ -208,6 +208,9 @@ export type PlatformMessages = {
       agentMentionCandidatesGroup: string
       agentMentionBadge: string
       agentMentionRun: string
+      agentMentionRunContinue: string
+      agentMentionSwitchToNew: string
+      agentMentionSwitchToContinue: string
       agentMentionInsertFailed: string
       agentTaskTitle: string
       agentTaskAgentFallback: string
@@ -228,6 +231,9 @@ export type PlatformMessages = {
       agentTaskCopied: string
       agentTaskInsertAsText: string
       agentTaskInsertFailed: string
+      agentTaskFollowUp: string
+      agentTaskContinuedBadge: string
+      agentTaskParentRunning: string
       agentTaskCancel: string
       agentTaskCancelConfirm: string
       agentTaskCancelFailed: string

@@ -147,3 +147,36 @@ def test_tortoise_not_initialized_returns_empty_mapping():
         )
         == {}
     )
+
+
+@pytest.mark.anyio
+async def test_follow_up_tasks_resolve_source_to_latest_block(monkeypatch):
+    project, document, initiator, task, conversation_id = await _setup()
+    try:
+        follow_up = await ProjectDocumentAgentTask.create(
+            document_id=document.id,
+            project_id=project.id,
+            team_id=project.team_id,
+            operation_id=uuid4(),
+            mention_id=uuid4(),
+            block_id="follow-up-block",
+            anchor_block_id="follow-up-anchor",
+            parent_task_id=task.id,
+            agent_id=task.agent_id,
+            initiator_id=initiator.id,
+            instruction="Follow up",
+            state="submitted",
+            snapshot_title="Design snapshot",
+            snapshot_hash="0" * 64,
+            snapshot_blocks=[],
+            conversation_id=conversation_id,
+        )
+        monkeypatch.setattr(document_agent_source, "check_project_access", _allow())
+        sources = await document_agent_source.resolve_document_sources(
+            [conversation_id], initiator
+        )
+        source = sources[conversation_id]
+        assert source.task_id == follow_up.id
+        assert source.block_id == "follow-up-block"
+    finally:
+        await Tortoise.close_connections()

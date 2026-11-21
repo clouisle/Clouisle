@@ -47,6 +47,8 @@ export interface AgentTaskBlockLabels {
   copied: string
   insertAsText: string
   insertFailed: string
+  followUp?: string
+  continuedBadge?: string
   cancel: string
   cancelConfirm: string
   cancelFailed: string
@@ -77,6 +79,8 @@ let labels: AgentTaskBlockLabels = {
   copied: 'Copied',
   insertAsText: 'Insert into document',
   insertFailed: 'Could not insert the result.',
+  followUp: 'Follow up',
+  continuedBadge: 'Continued',
   cancel: 'Cancel task',
   cancelConfirm: 'Cancel this running task?',
   cancelFailed: 'Could not cancel the task.',
@@ -267,6 +271,22 @@ export function subscribeAgentTask(
       current.timer = undefined
       entries.delete(key)
     }
+  }
+}
+
+/** Return the cached task if ready, otherwise fetch it once without starting a poll loop. */
+export async function ensureAgentTaskLoaded(
+  projectId: string,
+  documentId: string,
+  taskId: string,
+): Promise<DocumentAgentTask | null> {
+  const entry = entries.get(taskKey(projectId, documentId, taskId))
+  if (entry?.state === 'ready' && entry.task) return entry.task
+  if (entry?.state === 'unavailable') return null
+  try {
+    return await colslandApi.getDocumentAgentTask(projectId, documentId, taskId)
+  } catch {
+    return null
   }
 }
 
@@ -487,6 +507,13 @@ export function AgentTaskView({
         'div',
         { key: 'initiator', className: 'colsland-agent-task-initiator' },
         labels.initiatorLabel(initiatorName),
+        task.parent_task_id
+          ? createElement(
+              'span',
+              { className: 'colsland-agent-task-continued' },
+              labels.continuedBadge ?? 'Continued',
+            )
+          : null,
       ),
     )
 
@@ -539,6 +566,27 @@ export function AgentTaskView({
           }, labels.insertAsText),
         )
       }
+    }
+    if (editable && !isActiveAgentTask(task.status)) {
+      actions.push(
+        createElement('button', {
+          key: 'followup',
+          type: 'button',
+          className: 'colsland-agent-task-link is-edit',
+          onClick: () => {
+            window.dispatchEvent(
+              new CustomEvent('colsland-agent-task-followup', {
+                detail: {
+                  blockId,
+                  taskId,
+                  agentId: task.agent_id,
+                  agentName: task.agent_name || labels.agentFallback,
+                },
+              }),
+            )
+          },
+        }, labels.followUp ?? 'Follow up'),
+      )
     }
     if (editor) {
       actions.push(

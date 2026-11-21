@@ -330,6 +330,7 @@ class ProjectDocumentAgentTaskCreate(BaseModel):
     mention_id: UUID
     instruction: str = Field(min_length=1, max_length=16000)
     anchor_block_id: Optional[str] = Field(default=None, max_length=128)
+    parent_task_id: Optional[UUID] = None
 
     @model_validator(mode="after")
     def validate_result_block(self) -> "ProjectDocumentAgentTaskCreate":
@@ -393,6 +394,7 @@ class ProjectDocumentAgentTaskOut(BaseModel):
     # Stable block navigation ids; safe for every document reader.
     anchor_block_id: Optional[str] = None
     result_block_id: Optional[str] = None
+    parent_task_id: Optional[UUID] = None
     # Only populated when ``can_view_chat`` is true.
     conversation_id: Optional[UUID] = None
 

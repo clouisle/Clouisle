@@ -22,13 +22,40 @@ interface AgentMentionLabels {
   run: string
   /** Accessible description of the reference, e.g. "Agent". */
   badge: string
+  runContinue?: string
+  switchToNew?: string
+  switchToContinue?: string
 }
 
-let labels: AgentMentionLabels = { run: 'Run', badge: 'Agent' }
+let labels: AgentMentionLabels = {
+  run: 'Run',
+  badge: 'Agent',
+  runContinue: 'Continue',
+  switchToNew: 'New chat',
+  switchToContinue: 'Continue previous',
+}
 
 /** Localize the visible chip. Called by the editor on locale changes. */
 export function setAgentMentionLabels(next: AgentMentionLabels): void {
-  labels = next
+  labels = { ...labels, ...next }
+}
+
+export function getAgentMentionLabels(): AgentMentionLabels {
+  return labels
+}
+
+export function agentMentionModeToggleRequest(
+  target: EventTarget | null,
+): { agentId: string; mentionId: string } | null {
+  const element = target as HTMLElement | null
+  const button = element?.closest?.<HTMLElement>('[data-agent-mention-toggle]')
+  if (!button) return null
+  const chip = button.closest<HTMLElement>('[data-agent-mention-id]')
+  if (!chip) return null
+  const agentId = chip.dataset.agentId?.trim() ?? ''
+  const mentionId = chip.dataset.agentMentionId?.trim() ?? ''
+  if (!agentId || !mentionId) return null
+  return { agentId, mentionId }
 }
 
 /**

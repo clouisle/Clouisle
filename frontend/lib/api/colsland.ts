@@ -269,6 +269,7 @@ export interface DocumentAgentTask {
    * task was created. Used to restore a missing block after a crash.
    */
   result_block_id?: string | null
+  parent_task_id?: string | null
 }
 
 export interface DocumentAgentTaskCreateInput {
@@ -278,6 +279,7 @@ export interface DocumentAgentTaskCreateInput {
   mention_id: string
   instruction: string
   anchor_block_id?: string
+  parent_task_id?: string
   /**
    * BlockNote id reserved for the result block. Generating it before the
    * request lets a later document open restore the block even when the page

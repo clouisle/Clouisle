@@ -230,3 +230,194 @@ def test_task_out_schema_accepts_initiator_username():
         }
     )
     assert out.initiator_username == "alice"
+
+
+@pytest.mark.anyio
+async def test_create_document_agent_task_follow_up_reuses_and_forks(monkeypatch):
+    from tortoise import Tortoise
+
+    from app.api.v1.endpoints import agents as agents_endpoint
+    from app.models.agent import Agent, Conversation
+    from app.models.agent_run import AgentRun, AgentRunMode, AgentRunStatus
+    from app.models.colsland import (
+        Project,
+        ProjectAgent,
+        ProjectDocument,
+        ProjectDocumentAgentTask,
+    )
+    from app.models.user import Team, User
+    from app.schemas.colsland import ProjectDocumentAgentTaskCreate
+    from app.schemas.response import BusinessError, ResponseCode
+    from app.services import agent_submission
+
+    await Tortoise.init(db_url="sqlite://:memory:", modules={"models": ["app.models"]})
+    await Tortoise.generate_schemas()
+    try:
+        team = await Team.create(name=f"t-{uuid4().hex[:8]}")
+        owner = await User.create(
+            username=f"owner_{uuid4().hex[:8]}",
+            email=f"owner_{uuid4().hex[:8]}@example.com",
+            hashed_password="x",
+            is_active=True,
+        )
+        collaborator = await User.create(
+            username=f"collab_{uuid4().hex[:8]}",
+            email=f"collab_{uuid4().hex[:8]}@example.com",
+            hashed_password="x",
+            is_active=True,
+        )
+        project = await Project.create(team_id=team.id, name="P")
+        doc = await ProjectDocument.create(
+            project_id=project.id, title="Doc", content=[]
+        )
+        agent = await Agent.create(
+            team_id=team.id,
+            name="Writer",
+            status="published",
+            visibility="team",
+            created_by=owner,
+        )
+        await ProjectAgent.create(project_id=project.id, agent_id=agent.id)
+        conv = await Conversation.create(agent=agent, user=owner)
+        parent_run = await AgentRun.create(
+            agent_id=agent.id,
+            conversation_id=conv.id,
+            user_id=owner.id,
+            mode=AgentRunMode.SEND,
+            status=AgentRunStatus.COMPLETED,
+        )
+        parent = await ProjectDocumentAgentTask.create(
+            document_id=doc.id,
+            project_id=project.id,
+            team_id=team.id,
+            operation_id=uuid4(),
+            mention_id=uuid4(),
+            block_id="result-1",
+            anchor_block_id="anchor-1",
+            agent_id=agent.id,
+            initiator_id=owner.id,
+            conversation_id=conv.id,
+            run_id=parent_run.id,
+            instruction="Initial instruction",
+            state="submitted",
+            result_text="Initial result",
+            snapshot_title="Doc",
+            snapshot_hash="same",
+            snapshot_blocks=[],
+        )
+
+        async def _allow_project(pid, u, *, write=False, manage=False):
+            return SimpleNamespace(effective_role="editor", project=project)
+
+        async def _allow_agent(aid, u):
+            return agent
+
+        monkeypatch.setattr(documents, "check_project_access", _allow_project)
+        monkeypatch.setattr(agents_endpoint, "check_agent_access", _allow_agent)
+        monkeypatch.setattr(
+            documents, "_require_project_agent_callable", lambda _a: None
+        )
+
+        captured: list[dict] = []
+
+        async def _fake_submit(agent_id, chat_in, user_obj, **kwargs):
+            captured.append(
+                {
+                    "conversation_id": kwargs.get("conversation_id"),
+                    "message": chat_in.message,
+                }
+            )
+            return SimpleNamespace(
+                run_id=uuid4(),
+                conversation_id=kwargs.get("conversation_id") or uuid4(),
+                dispatch=AsyncMock(),
+            )
+
+        monkeypatch.setattr(agent_submission, "submit_chat_run", _fake_submit)
+
+        # 1. Same initiator -> reuses parent.conversation_id
+        res = await documents.create_document_agent_task(
+            project_id=project.id,
+            document_id=doc.id,
+            task_in=ProjectDocumentAgentTaskCreate(
+                agent_id=agent.id,
+                result_block_id="result-2",
+                mention_id=uuid4(),
+                instruction="Make it shorter",
+                anchor_block_id="anchor-2",
+                parent_task_id=parent.id,
+            ),
+            current_user=owner,
+        )
+        assert res["data"].conversation_id == conv.id
+        assert captured[-1]["conversation_id"] == conv.id
+        assert "[Previous turn context]" not in captured[-1]["message"]
+
+        # 2. Collaborator -> forks new conversation with previous context injected
+        res_collab = await documents.create_document_agent_task(
+            project_id=project.id,
+            document_id=doc.id,
+            task_in=ProjectDocumentAgentTaskCreate(
+                agent_id=agent.id,
+                result_block_id="result-3",
+                mention_id=uuid4(),
+                instruction="Translate to English",
+                anchor_block_id="anchor-3",
+                parent_task_id=parent.id,
+            ),
+            current_user=collaborator,
+        )
+        assert res_collab["data"].conversation_id != conv.id
+        assert captured[-1]["conversation_id"] is None
+        assert "[Previous turn context]" in captured[-1]["message"]
+        assert "Initial instruction" in captured[-1]["message"]
+        assert "Initial result" in captured[-1]["message"]
+
+        # 3. Missing parent_task_id -> 404
+        with pytest.raises(BusinessError) as missing_exc:
+            await documents.create_document_agent_task(
+                project_id=project.id,
+                document_id=doc.id,
+                task_in=ProjectDocumentAgentTaskCreate(
+                    agent_id=agent.id,
+                    result_block_id="result-4",
+                    mention_id=uuid4(),
+                    instruction="Nope",
+                    parent_task_id=uuid4(),
+                ),
+                current_user=owner,
+            )
+        assert missing_exc.value.code == ResponseCode.PROJECT_AGENT_TASK_NOT_FOUND
+
+        # 4. Active parent task -> 409 conflict
+        running_parent = await ProjectDocumentAgentTask.create(
+            document_id=doc.id,
+            project_id=project.id,
+            team_id=team.id,
+            operation_id=uuid4(),
+            mention_id=uuid4(),
+            block_id="result-running",
+            agent_id=agent.id,
+            initiator_id=owner.id,
+            instruction="Still running",
+            state="queued",
+            snapshot_title="Doc",
+            snapshot_hash="same",
+            snapshot_blocks=[],
+        )
+        with pytest.raises(BusinessError) as conflict_exc:
+            await documents.create_document_agent_task(
+                project_id=project.id,
+                document_id=doc.id,
+                task_in=ProjectDocumentAgentTaskCreate(
+                    agent_id=agent.id,
+                    result_block_id="result-5",
+                    mention_id=uuid4(),
+                    instruction="Too early",
+                    parent_task_id=running_parent.id,
+                ),
+                current_user=owner,
+            )
+        assert conflict_exc.value.code == ResponseCode.PROJECT_AGENT_TASK_CONFLICT
+    finally:
+        await Tortoise.close_connections()
