@@ -1,4 +1,4 @@
-import { api } from './client'
+import { api, type ApiCallOptions } from './client'
 
 export interface PageData<T> {
   items: T[]
@@ -445,20 +445,21 @@ function createKnowledgeBasesApi(prefix: '/knowledge-bases' | '/admin/knowledge-
   /**
    * 获取单个文档
    */
-  getDocument: async (kbId: string, docId: string): Promise<Document> => {
-    return api.get<Document>(`${prefix}/${kbId}/documents/${docId}`)
+  getDocument: async (kbId: string, docId: string, options?: ApiCallOptions): Promise<Document> => {
+    return api.get<Document>(`${prefix}/${kbId}/documents/${docId}`, options)
   },
 
   /**
    * 上传文档
    */
-  uploadDocument: async (kbId: string, file: File): Promise<Document> => {
+  uploadDocument: async (kbId: string, file: File, options?: ApiCallOptions): Promise<Document> => {
     const formData = new FormData()
     formData.append('file', file)
     return api.post<Document>(`${prefix}/${kbId}/documents/upload`, formData, {
       headers: {
         'Content-Type': 'multipart/form-data',
       },
+      ...options,
     })
   },
 
@@ -492,7 +493,8 @@ function createKnowledgeBasesApi(prefix: '/knowledge-bases' | '/admin/knowledge-
     chunks: Array<{ content: string; chunk_index: number }>,
     batch?: { batch_id: string; batch_total: number },
     previewCleanText?: boolean,
-    previewVersion?: string | null
+    previewVersion?: string | null,
+    options?: ApiCallOptions,
   ): Promise<Document> => {
     return api.post<Document>(
       `${prefix}/${kbId}/documents/${docId}/process-with-chunks`,
@@ -502,7 +504,8 @@ function createKnowledgeBasesApi(prefix: '/knowledge-bases' | '/admin/knowledge-
         batch_total: batch?.batch_total,
         preview_clean_text: previewCleanText,
         preview_version: previewVersion,
-      }
+      },
+      options,
     )
   },
 

@@ -1,4 +1,4 @@
-import { api } from './client'
+import { api, type ApiCallOptions } from './client'
 
 export type McpConnectionMode = 'personal' | 'team'
 
@@ -174,7 +174,8 @@ export const toolMcpApi = {
 
   listTools: async (
     toolId: string,
-    { teamId, connection_mode, connection_id, maxItems, cursor, execution_id }: McpListParams
+    { teamId, connection_mode, connection_id, maxItems, cursor, execution_id }: McpListParams,
+    options?: ApiCallOptions,
   ): Promise<McpOperation<McpEnumeration<McpTool>>> =>
     api.get<McpOperation<McpEnumeration<McpTool>>>(
       queryUrl(`/tools/${toolId}/mcp/tools`, [
@@ -184,7 +185,8 @@ export const toolMcpApi = {
         ['max_items', maxItems],
         ['cursor', cursor],
         ['execution_id', execution_id],
-      ])
+      ]),
+      options,
     ),
 
   listResources: async (

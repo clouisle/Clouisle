@@ -1,4 +1,4 @@
-import { api } from '../client'
+import { api, type ApiCallOptions } from '../client'
 import type { PageData } from '../users'
 import type { Agent, AgentCreateInput, AgentListItem, AgentStatus, AgentUpdateInput, AgentVisibility } from '../agents'
 import type { ToolFilterOption } from '../tools'
@@ -27,7 +27,7 @@ export interface AdminAgentListParams {
 }
 
 export const adminAgentsApi = {
-  listPage: async (params: AdminAgentListParams = {}): Promise<PageData<AdminAgent>> => {
+  listPage: async (params: AdminAgentListParams = {}, options?: ApiCallOptions): Promise<PageData<AdminAgent>> => {
     const { page = 1, pageSize = 20, search, status, visibility, team_id, creator } = params
     const queryParams = new URLSearchParams()
     queryParams.append('page', String(page))
@@ -37,11 +37,11 @@ export const adminAgentsApi = {
     visibility?.forEach((value) => queryParams.append('visibility', value))
     team_id?.forEach((value) => queryParams.append('team_id', value))
     creator?.forEach((value) => queryParams.append('creator', value))
-    return api.get<PageData<AdminAgent>>(`/admin/agents?${queryParams.toString()}`)
+    return api.get<PageData<AdminAgent>>(`/admin/agents?${queryParams.toString()}`, options)
   },
 
-  getFilterOptions: async (): Promise<AdminAgentFilterOptions> =>
-    api.get<AdminAgentFilterOptions>('/admin/agents/filters'),
+  getFilterOptions: async (options?: ApiCallOptions): Promise<AdminAgentFilterOptions> =>
+    api.get<AdminAgentFilterOptions>('/admin/agents/filters', options),
 
   getById: async (id: string): Promise<AdminAgentDetail> =>
     api.get<AdminAgentDetail>(`/admin/agents/${id}`),
@@ -52,16 +52,16 @@ export const adminAgentsApi = {
   update: async (id: string, data: AgentUpdateInput): Promise<AdminAgentDetail> =>
     api.put<AdminAgentDetail>(`/admin/agents/${id}`, data),
 
-  publish: async (id: string): Promise<AdminAgentDetail> =>
-    api.post<AdminAgentDetail>(`/admin/agents/${id}/publish`),
+  publish: async (id: string, options?: ApiCallOptions): Promise<AdminAgentDetail> =>
+    api.post<AdminAgentDetail>(`/admin/agents/${id}/publish`, undefined, options),
 
-  unpublish: async (id: string): Promise<AdminAgentDetail> =>
-    api.post<AdminAgentDetail>(`/admin/agents/${id}/unpublish`),
+  unpublish: async (id: string, options?: ApiCallOptions): Promise<AdminAgentDetail> =>
+    api.post<AdminAgentDetail>(`/admin/agents/${id}/unpublish`, undefined, options),
 
-  duplicate: async (id: string): Promise<AdminAgentDetail> =>
-    api.post<AdminAgentDetail>(`/admin/agents/${id}/duplicate`),
+  duplicate: async (id: string, options?: ApiCallOptions): Promise<AdminAgentDetail> =>
+    api.post<AdminAgentDetail>(`/admin/agents/${id}/duplicate`, undefined, options),
 
-  delete: async (id: string): Promise<void> => {
-    await api.delete(`/admin/agents/${id}`)
+  delete: async (id: string, options?: ApiCallOptions): Promise<void> => {
+    await api.delete(`/admin/agents/${id}`, undefined, options)
   },
 }

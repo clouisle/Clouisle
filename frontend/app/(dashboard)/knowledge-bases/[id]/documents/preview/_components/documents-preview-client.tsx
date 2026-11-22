@@ -302,14 +302,17 @@ export function DocumentsPreviewClient({ knowledgeBaseId, documentIds }: Documen
             chunks,
             batch,
             docState.previewCleanText,
-            docState.previewVersion
+            docState.previewVersion,
+            { silent: true },
           )
         : await adminKnowledgeBasesApi.processDocumentWithChunks(
             knowledgeBaseId,
             docId,
             chunks,
             batch,
-            docState.previewCleanText
+            docState.previewCleanText,
+            undefined,
+            { silent: true },
           )
       // 更新文档状态 - API 返回的状态可能是 processing（因为 Celery 任务是异步的）
       setDocumentsState(prev => ({
@@ -340,7 +343,7 @@ export function DocumentsPreviewClient({ knowledgeBaseId, documentIds }: Documen
       }
       // 获取最新文档状态以显示错误信息
       try {
-        const docData = await adminKnowledgeBasesApi.getDocument(knowledgeBaseId, docId)
+        const docData = await adminKnowledgeBasesApi.getDocument(knowledgeBaseId, docId, { silent: true })
         setDocumentsState(prev => ({
           ...prev,
           [docId]: { ...prev[docId], document: docData, isProcessing: false }

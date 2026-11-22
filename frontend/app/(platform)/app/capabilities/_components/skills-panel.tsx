@@ -148,7 +148,10 @@ export function SkillsPanel() {
 
     setLoading(true)
     try {
-      const response = await skillsApi.list({ team_id: currentTeam.id, include_system: true })
+      const response = await skillsApi.list(
+        { team_id: currentTeam.id, include_system: true },
+        { silent: true },
+      )
       setSkills([...response.system, ...response.team])
     } catch (error) {
       toast.error(getErrorMessage(error))
@@ -209,7 +212,7 @@ export function SkillsPanel() {
 
     setPreviewLoading(true)
     try {
-      applyPreview(await skillsApi.previewZip(currentTeam.id, zipFile))
+      applyPreview(await skillsApi.previewZip(currentTeam.id, zipFile, { silent: true }))
     } catch (error) {
       toast.error(getErrorMessage(error))
     } finally {
@@ -226,7 +229,7 @@ export function SkillsPanel() {
         team_id: currentTeam.id,
         repo_url: gitUrl.trim(),
         ref: gitRef.trim() || null,
-      }))
+      }, { silent: true }))
     } catch (error) {
       toast.error(getErrorMessage(error))
     } finally {
@@ -264,7 +267,11 @@ export function SkillsPanel() {
 
     setInstallLoading(true)
     try {
-      const result = await skillsApi.install(preview.session_id, { items, is_enabled: true })
+      const result = await skillsApi.install(
+        preview.session_id,
+        { items, is_enabled: true },
+        { silent: true },
+      )
       if (result.errors.length > 0) {
         toast.error(result.errors.join('; '))
       } else {

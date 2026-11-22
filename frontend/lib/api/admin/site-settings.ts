@@ -100,8 +100,15 @@ export const siteSettingsApi = {
     return api.put<SiteSetting>(`/admin/site-settings/${key}`, { value })
   },
 
-  async bulkUpdate(settings: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const res = await api.put<SiteSettings>('/admin/site-settings', { settings })
+  /**
+   * `silent` suppresses the interceptor's generic toast for callers that
+   * surface the failure themselves (field errors or a precise message).
+   */
+  async bulkUpdate(
+    settings: Record<string, unknown>,
+    options?: { silent?: boolean },
+  ): Promise<Record<string, unknown>> {
+    const res = await api.put<SiteSettings>('/admin/site-settings', { settings }, options)
     return res.settings
   },
 
@@ -198,12 +205,16 @@ export const siteSettingsApi = {
   },
 
   async updateSecurity(data: Partial<SecuritySettings>): Promise<Record<string, unknown>> {
-    return this.bulkUpdate(data)
+    return this.bulkUpdate(data, { silent: true })
   },
 
 
   async archiveAuditLogs(): Promise<{ task_id: string; status: string }> {
-    return api.post<{ task_id: string; status: string }>('/admin/site-settings/archive-audit-logs', null)
+    return api.post<{ task_id: string; status: string }>(
+      '/admin/site-settings/archive-audit-logs',
+      null,
+      { silent: true },
+    )
   },
 
   async getArchiveTaskStatus(taskId: string): Promise<{ task_id: string; status: string; message?: string; result?: { status: string; archived_count?: number; retention_days?: number; cutoff_date?: string }; error?: string }> {
@@ -229,7 +240,7 @@ export const siteSettingsApi = {
   },
 
   async updateMemory(data: Partial<MemorySiteSettings>): Promise<Record<string, unknown>> {
-    return this.bulkUpdate(data)
+    return this.bulkUpdate(data, { silent: true })
   },
 
   async getKnowledgeBaseImages(): Promise<KnowledgeBaseImageSettings> {
@@ -247,7 +258,7 @@ export const siteSettingsApi = {
   },
 
   async updateKnowledgeBaseImages(data: Partial<KnowledgeBaseImageSettings>): Promise<Record<string, unknown>> {
-    return this.bulkUpdate(data)
+    return this.bulkUpdate(data, { silent: true })
   },
 
   async getWatermark(): Promise<WatermarkSettings> {
@@ -284,6 +295,6 @@ export const siteSettingsApi = {
   },
 
   async updateWatermark(data: Partial<WatermarkSettings>): Promise<Record<string, unknown>> {
-    return this.bulkUpdate(data)
+    return this.bulkUpdate(data, { silent: true })
   },
 }

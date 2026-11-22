@@ -278,7 +278,7 @@ describe('tool test panel', () => {
 
     expect(runButton(renderer).props.disabled).toBe(true)
     await act(async () => {})
-    expect(listTools).toHaveBeenCalledWith('tool-1', { teamId: 'team-1' })
+    expect(listTools).toHaveBeenCalledWith('tool-1', { teamId: 'team-1' }, { silent: true })
     expect(runButton(renderer).props.disabled).toBe(false)
     expect(JSON.stringify(renderer.toJSON())).toContain('Lookup term')
 
@@ -403,7 +403,7 @@ describe('tool test panel', () => {
 
     expect(listTools).toHaveBeenLastCalledWith('tool-1', {
       teamId: 'team-1', maxItems: 200, execution_id: 'exec-2',
-    })
+    }, { silent: true })
   })
 
   test('allows testing with the current user automatic connection and preserves fixed selection', async () => {

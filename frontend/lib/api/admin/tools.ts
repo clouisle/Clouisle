@@ -1,4 +1,4 @@
-import { api } from '../client'
+import { api, type ApiCallOptions } from '../client'
 import type { PageData } from '../users'
 import type {
   CodeExecuteRequest,
@@ -40,8 +40,8 @@ export const adminToolsApi = {
   getFilterOptions: async (): Promise<ToolFilterOptions> =>
     api.get<ToolFilterOptions>('/admin/tools/filters'),
 
-  getById: async (id: string): Promise<ToolDetail> =>
-    api.get<ToolDetail>(`/admin/tools/id/${id}`),
+  getById: async (id: string, options?: ApiCallOptions): Promise<ToolDetail> =>
+    api.get<ToolDetail>(`/admin/tools/id/${id}`, options),
 
   create: async (teamId: string, data: ToolCreateInput): Promise<ToolDetail> =>
     api.post<ToolDetail>('/admin/tools', data, { params: { team_id: teamId } }),

@@ -34,10 +34,11 @@ describe('adminAgentsApi', () => {
       creator: ['user-1', 'user-2'],
     })
 
-    expect(get).toHaveBeenNthCalledWith(1, '/admin/agents?page=1&page_size=20')
+    expect(get).toHaveBeenNthCalledWith(1, '/admin/agents?page=1&page_size=20', undefined)
     expect(get).toHaveBeenNthCalledWith(
       2,
-      '/admin/agents?page=2&page_size=50&search=chat+%26+code&status=draft&status=published&visibility=private&visibility=public&team_id=team-1&team_id=team-2&creator=user-1&creator=user-2'
+      '/admin/agents?page=2&page_size=50&search=chat+%26+code&status=draft&status=published&visibility=private&visibility=public&team_id=team-1&team_id=team-2&creator=user-1&creator=user-2',
+      undefined,
     )
   })
 
@@ -54,14 +55,14 @@ describe('adminAgentsApi', () => {
     await adminAgentsApi.duplicate('agent-1')
     await adminAgentsApi.delete('agent-1')
 
-    expect(get).toHaveBeenNthCalledWith(1, '/admin/agents/filters')
+    expect(get).toHaveBeenNthCalledWith(1, '/admin/agents/filters', undefined)
     expect(get).toHaveBeenNthCalledWith(2, '/admin/agents/agent-1')
     expect(post).toHaveBeenNthCalledWith(1, '/admin/agents', createInput)
     expect(put).toHaveBeenCalledWith('/admin/agents/agent-1', updateInput)
-    expect(post).toHaveBeenNthCalledWith(2, '/admin/agents/agent-1/publish')
-    expect(post).toHaveBeenNthCalledWith(3, '/admin/agents/agent-1/unpublish')
-    expect(post).toHaveBeenNthCalledWith(4, '/admin/agents/agent-1/duplicate')
-    expect(remove).toHaveBeenCalledWith('/admin/agents/agent-1')
+    expect(post).toHaveBeenNthCalledWith(2, '/admin/agents/agent-1/publish', undefined, undefined)
+    expect(post).toHaveBeenNthCalledWith(3, '/admin/agents/agent-1/unpublish', undefined, undefined)
+    expect(post).toHaveBeenNthCalledWith(4, '/admin/agents/agent-1/duplicate', undefined, undefined)
+    expect(remove).toHaveBeenCalledWith('/admin/agents/agent-1', undefined, undefined)
   })
 
   test('propagates request errors', async () => {

@@ -113,7 +113,7 @@ describe('AdminAgentsPanel search debounce', () => {
   test('collapses rapid search edits into a single page-one request after the debounce delay', async () => {
     await render()
     await act(async () => renderer.root.findAllByType('button').find((node) => text(node.props.children).includes('apps.admin.pagination.next'))!.props.onClick())
-    expect(listPage).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2, search: undefined }))
+    expect(listPage).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2, search: undefined }), { silent: true })
     const callsAfterPaging = listPage.mock.calls.length
 
     const search = () => renderer.root.findAllByType('input').find((input) => input.props.placeholder === 'apps.admin.agents.searchPlaceholder')!
@@ -128,6 +128,6 @@ describe('AdminAgentsPanel search debounce', () => {
 
     await waitForDebounce()
     expect(listPage.mock.calls.length).toBe(callsAfterPaging + 1)
-    expect(listPage).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, search: 'dai' }))
+    expect(listPage).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, search: 'dai' }), { silent: true })
   })
 })

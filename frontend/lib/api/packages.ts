@@ -1,4 +1,4 @@
-import { api, axiosInstance } from './client'
+import { api, axiosInstance, type ApiCallOptions } from './client'
 
 export type ClouisleResourceType = 'tool' | 'agent' | 'workflow' | 'knowledge_base'
 export type ClouisleDependencyStatus = 'resolved' | 'missing' | 'forbidden' | 'unsupported'
@@ -57,7 +57,7 @@ export interface ClouisleImportInstallResult {
 export interface PackagesApi {
   preview(teamId: string, file: File): Promise<ClouisleImportPreview>
   install(sessionId: string, input: ClouisleImportInstallRequest): Promise<ClouisleImportInstallResult>
-  export(resourceType: ClouisleResourceType, resourceId: string): Promise<{ blob: Blob; filename: string }>
+  export(resourceType: ClouisleResourceType, resourceId: string, options?: ApiCallOptions): Promise<{ blob: Blob; filename: string }>
 }
 
 function createPackagesApi(prefix: '/packages' | '/admin/packages'): PackagesApi {
@@ -76,9 +76,10 @@ function createPackagesApi(prefix: '/packages' | '/admin/packages'): PackagesApi
       return api.post<ClouisleImportInstallResult>(`${prefix}/import/${sessionId}/install`, input)
     },
 
-    async export(resourceType: ClouisleResourceType, resourceId: string): Promise<{ blob: Blob; filename: string }> {
+    async export(resourceType: ClouisleResourceType, resourceId: string, options?: ApiCallOptions): Promise<{ blob: Blob; filename: string }> {
       const response = await axiosInstance.get(`${prefix}/${resourceType}/${resourceId}/export`, {
         responseType: 'blob',
+        ...options,
       })
       const disposition = response.headers['content-disposition'] as string | undefined
       const filename = parseContentDispositionFilename(disposition) ?? `${resourceType}-${resourceId}.clouisle`

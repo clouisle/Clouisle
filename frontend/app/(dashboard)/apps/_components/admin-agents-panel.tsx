@@ -96,7 +96,7 @@ export function AdminAgentsPanel() {
   useEffect(() => {
     const loadTeams = async () => {
       try {
-        const data = await adminTeamsApi.getTeams(1, 100)
+        const data = await adminTeamsApi.getTeams(1, 100, undefined, { silent: true })
         setTeams(data.items)
       } catch (error) {
         toast.error(getErrorMessage(error))
@@ -117,8 +117,8 @@ export function AdminAgentsPanel() {
           visibility: selectedVisibilities.length > 0 ? selectedVisibilities as AdminAgent['visibility'][] : undefined,
           team_id: selectedTeams.length > 0 ? selectedTeams : undefined,
           creator: selectedCreators.length > 0 ? selectedCreators : undefined,
-        }),
-        adminAgentsApi.getFilterOptions(),
+        }, { silent: true }),
+        adminAgentsApi.getFilterOptions({ silent: true }),
       ])
       setAgents(agentsData.items)
       setSelectedAgents(new Set())
@@ -188,7 +188,7 @@ export function AdminAgentsPanel() {
 
   const handleExport = async (agent: AdminAgent) => {
     try {
-      const { blob, filename } = await adminPackagesApi.export('agent', agent.id)
+      const { blob, filename } = await adminPackagesApi.export('agent', agent.id, { silent: true })
       downloadBlob(blob, filename)
     } catch (error) {
       toast.error(getErrorMessage(error))
@@ -199,7 +199,7 @@ export function AdminAgentsPanel() {
     if (selectedAgentItems.length === 0) return
     if (!window.confirm(t('agents.bulkDeleteConfirm', { count: selectedAgentItems.length }))) return
     await runAction(
-      () => Promise.all(selectedAgentItems.map((agent) => adminAgentsApi.delete(agent.id))),
+      () => Promise.all(selectedAgentItems.map((agent) => adminAgentsApi.delete(agent.id, { silent: true }))),
       'actions.deleted'
     )
   }
@@ -207,7 +207,7 @@ export function AdminAgentsPanel() {
   const handleBulkPublish = async (publish: boolean) => {
     if (selectedAgentItems.length === 0) return
     await runAction(
-      () => Promise.all(selectedAgentItems.map((agent) => publish ? adminAgentsApi.publish(agent.id) : adminAgentsApi.unpublish(agent.id))),
+      () => Promise.all(selectedAgentItems.map((agent) => publish ? adminAgentsApi.publish(agent.id, { silent: true }) : adminAgentsApi.unpublish(agent.id, { silent: true }))),
       publish ? 'actions.published' : 'actions.unpublished'
     )
   }
@@ -325,13 +325,13 @@ export function AdminAgentsPanel() {
                         } />
                       </PermissionGuard>
                       <PermissionGuard permission="admin:app:publish">
-                        <DropdownMenuItem onClick={() => runAction(() => agent.status === 'published' ? adminAgentsApi.unpublish(agent.id) : adminAgentsApi.publish(agent.id), agent.status === 'published' ? 'actions.unpublished' : 'actions.published')}>
+                        <DropdownMenuItem onClick={() => runAction(() => agent.status === 'published' ? adminAgentsApi.unpublish(agent.id, { silent: true }) : adminAgentsApi.publish(agent.id, { silent: true }), agent.status === 'published' ? 'actions.unpublished' : 'actions.published')}>
                           <Send className="h-4 w-4" />
                           {agent.status === 'published' ? t('actions.unpublish') : t('actions.publish')}
                         </DropdownMenuItem>
                       </PermissionGuard>
                       <PermissionGuard permission="admin:app:duplicate">
-                        <DropdownMenuItem onClick={() => runAction(() => adminAgentsApi.duplicate(agent.id), 'actions.duplicated')}>
+                        <DropdownMenuItem onClick={() => runAction(() => adminAgentsApi.duplicate(agent.id, { silent: true }), 'actions.duplicated')}>
                           <Copy className="h-4 w-4" />
                           {t('actions.duplicate')}
                         </DropdownMenuItem>
@@ -347,7 +347,7 @@ export function AdminAgentsPanel() {
                           variant="destructive"
                           onClick={() => {
                             if (window.confirm(t('agents.deleteConfirm', { name: agent.name }))) {
-                              void runAction(() => adminAgentsApi.delete(agent.id), 'actions.deleted')
+                              void runAction(() => adminAgentsApi.delete(agent.id, { silent: true }), 'actions.deleted')
                             }
                           }}
                         >
