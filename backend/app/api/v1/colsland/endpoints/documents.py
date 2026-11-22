@@ -1181,6 +1181,7 @@ async def _task_out(
     current_user: User,
     effective_role: str,
     artifacts: list[dict[str, Any]] | None = None,
+    pending_videos: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     from app.models.agent import Agent, Message
 
@@ -1205,12 +1206,18 @@ async def _task_out(
             from app.services.document_agent_outputs import task_output_artifacts
 
             artifacts = (await task_output_artifacts([task])).get(task.id, [])
-        if text is not None or artifacts:
-            # A run may produce only files; the block still needs a result.
+        if pending_videos is None:
+            from app.services.document_pending_videos import task_pending_videos
+
+            pending_videos = (await task_pending_videos([task])).get(task.id, [])
+        if text is not None or artifacts or pending_videos:
+            # A run may produce only files or still-pending videos; the block
+            # still needs a result.
             result = {
                 "text": text or "",
                 "format": "markdown",
                 "artifacts": artifacts,
+                "pending_videos": pending_videos,
             }
 
     reading_positions = await _reading_positions(task)
@@ -1581,8 +1588,10 @@ async def list_document_agent_tasks(
         .limit(100)
     )
     from app.services.document_agent_outputs import task_output_artifacts
+    from app.services.document_pending_videos import task_pending_videos
 
     artifacts_by_task = await task_output_artifacts(tasks)
+    pending_by_task = await task_pending_videos(tasks)
     items: list[ProjectDocumentAgentTaskOut] = []
     for task in tasks:
         run = await _task_run(task)
@@ -1592,6 +1601,7 @@ async def list_document_agent_tasks(
             current_user=current_user,
             effective_role=access.effective_role,
             artifacts=artifacts_by_task.get(task.id, []),
+            pending_videos=pending_by_task.get(task.id, []),
         )
         items.append(ProjectDocumentAgentTaskOut.model_validate(data))
     return success(data=items)

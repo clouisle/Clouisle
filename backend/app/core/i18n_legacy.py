@@ -3851,6 +3851,18 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Video generation failed: {error}",
         "zh": "视频生成失败：{error}",
     },
+    "video_generation_failed_safe": {
+        "en": "Video generation failed. Please try again.",
+        "zh": "视频生成失败，请重试。",
+    },
+    "video_generation_output_unavailable": {
+        "en": "The generated video could not be added to this project.",
+        "zh": "生成的视频无法添加到当前项目。",
+    },
+    "video_generation_pending_expired": {
+        "en": "Video generation timed out before it finished.",
+        "zh": "视频生成超时，未能完成。",
+    },
     "video_generation_not_enabled_for_agent": {
         "en": "Video generation is not enabled for this agent",
         "zh": "当前智能体未启用视频生成",

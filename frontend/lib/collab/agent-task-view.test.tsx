@@ -1,5 +1,5 @@
 import { Window } from 'happy-dom'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, jest, mock, spyOn, test } from 'bun:test'
 import * as React from 'react'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -471,5 +471,117 @@ describe('AgentTaskView', () => {
       await promise
     })
     expect(onUploaded).toHaveBeenCalledTimes(1)
+  })
+
+  test('renders pending and failed videos for a pending-only completed result', async () => {
+    getTask.mockResolvedValue({
+      ...completedTask,
+      id: 'task-pending-videos',
+      result: {
+        text: '',
+        format: 'markdown',
+        artifacts: [],
+        pending_videos: [
+          { id: 'video-pending', status: 'pending', error: null },
+          { id: 'video-failed', status: 'failed', error: 'Generation timed out.' },
+        ],
+      },
+    })
+    renderView('task-pending-videos')
+
+    await waitForElement('[data-agent-task-pending-videos]')
+    await waitForText('Generating video…')
+
+    const items = container.querySelectorAll('[data-agent-task-pending-video-status]')
+    expect(items).toHaveLength(2)
+    expect(items[0]?.getAttribute('data-agent-task-pending-video-status')).toBe('pending')
+    expect(items[1]?.getAttribute('data-agent-task-pending-video-status')).toBe('failed')
+    expect(container.textContent).toContain('Videos')
+    expect(container.textContent).toContain('Video generation failed.')
+    expect(container.textContent).toContain('Generation timed out.')
+    // A pending-only result has no text to copy or insert.
+    expect(container.querySelector('[aria-label="Copy result"]')).toBeNull()
+    expect(container.querySelector('[aria-label="Insert into document"]')).toBeNull()
+  })
+
+  test('keeps polling across completion while a video is pending and refreshes the tree once it arrives', async () => {
+    jest.useFakeTimers()
+    try {
+      const onUploaded = mock(() => undefined)
+      setMediaUploadListener(onUploaded)
+      getTask.mockImplementationOnce(async () => ({
+        ...completedTask,
+        id: 'task-video-transition',
+        status: 'running' as const,
+        result: null,
+      }))
+      getTask.mockImplementationOnce(async () => ({
+        ...completedTask,
+        id: 'task-video-transition',
+        result: {
+          text: '',
+          format: 'markdown',
+          artifacts: [],
+          pending_videos: [
+            { id: 'video-1', status: 'pending' as const, error: null },
+            { id: 'video-2', status: 'failed' as const, error: 'Generation timed out.' },
+          ],
+        },
+      }))
+      getTask.mockResolvedValue({
+        ...completedTask,
+        id: 'task-video-transition',
+        result: {
+          text: '',
+          artifacts: [
+            { asset_id: 'asset-promoted', name: 'promoted.mp4', content_type: 'video/mp4', size: 2048 },
+          ],
+          pending_videos: [],
+        },
+      })
+
+      const settle = async () => {
+        await act(async () => {
+          for (let attempt = 0; attempt < 8; attempt += 1) await Promise.resolve()
+        })
+      }
+
+      renderView('task-video-transition')
+      await settle()
+      expect(container.textContent).toContain('Running')
+      expect(getTask).toHaveBeenCalledTimes(1)
+
+      // The run finishes with an unfinished provider video: polling must not
+      // stop just because the task status is now terminal.
+      await act(async () => {
+        jest.advanceTimersByTime(2500)
+        for (let attempt = 0; attempt < 8; attempt += 1) await Promise.resolve()
+      })
+      expect(getTask).toHaveBeenCalledTimes(2)
+      expect(container.textContent).toContain('Generating video…')
+      expect(container.querySelector('[data-agent-task-pending-videos]')).not.toBeNull()
+      expect(onUploaded).toHaveBeenCalledTimes(0)
+
+      // The provider finishes; the server promotes the video and the project
+      // tree is refreshed exactly once as the artifact appears.
+      await act(async () => {
+        jest.advanceTimersByTime(2500)
+        for (let attempt = 0; attempt < 8; attempt += 1) await Promise.resolve()
+      })
+      expect(getTask).toHaveBeenCalledTimes(3)
+      expect(container.textContent).not.toContain('Generating video…')
+      expect(container.querySelector('[data-agent-task-pending-videos]')).toBeNull()
+      expect(container.querySelector('[data-agent-task-artifacts]')).not.toBeNull()
+      expect(onUploaded).toHaveBeenCalledTimes(1)
+
+      // Once no pending entry remains, the poll loop stops.
+      await act(async () => {
+        jest.advanceTimersByTime(5000)
+        for (let attempt = 0; attempt < 8; attempt += 1) await Promise.resolve()
+      })
+      expect(getTask).toHaveBeenCalledTimes(3)
+    } finally {
+      jest.useRealTimers()
+    }
   })
 })

@@ -67,6 +67,7 @@ celery_app = Celery(
         "app.tasks.im",
         "app.tasks.document_history",
         "app.tasks.document_mentions",
+        "app.tasks.document_videos",
     ],
 )
 
@@ -124,6 +125,7 @@ celery_app.conf.task_routes = {
     "tasks.cleanup_expired_sandbox_sessions": {"queue": "sandbox"},
     "tasks.sweep_lost_agent_runs": {"queue": "default"},
     "tasks.deliver_document_mention_notifications": {"queue": "default"},
+    "tasks.recover_pending_document_videos": {"queue": "default"},
     "tasks.expire_tool_approvals": {"queue": "default"},
     "tasks.archive_old_audit_logs": {"queue": "default"},
     "tasks.archive_document_history": {"queue": "default"},
@@ -171,6 +173,13 @@ celery_app.conf.beat_schedule = {
     # next run reclaims it.
     "deliver-document-mention-notifications": {
         "task": "tasks.deliver_document_mention_notifications",
+        "schedule": crontab(minute="*"),
+        "options": {"queue": "default"},
+    },
+    # Provider video tasks persisted before inline polling. The row lease and
+    # next_poll_at schedule make this safe with several beat/worker processes.
+    "recover-pending-document-videos": {
+        "task": "tasks.recover_pending_document_videos",
         "schedule": crontab(minute="*"),
         "options": {"queue": "default"},
     },

@@ -22,7 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Document Agent result blocks display generated images, completed videos and exported sandbox files as project assets, using project-scoped access and independent storage copies. Videos still pending at the generation timeout fail explicitly rather than appearing as completed artifacts.
+- Document Agent result blocks display generated images, videos and exported sandbox files as project assets, using project-scoped access and independent storage copies. Pending video generations are recovered by a periodic worker and appear when ready; provider failures and the six-hour deadline are shown in the result block.
 - Colsland block colors now use one inline palette for every block type: the drag-handle "颜色" entry expands the same text/background swatches, native picker and reset for standard blocks (BlockNote `textColor`/`backgroundColor`) and media/embed blocks (custom hex props). Arbitrary hex block colors render through the same generated CSS rules as inline colors. The entry matches the other menu rows (16px leading palette icon aligned with the delete icon, 12px text, 30px height) and uses a chevron indicator instead of a text triangle.
 - Colsland embed blocks now have their own right-click menu: open the link in a new tab, change the link (switches the block to its URL field), and delete the block, instead of the generic paste/select-all menu.
 

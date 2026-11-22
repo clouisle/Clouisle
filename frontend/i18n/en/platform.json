@@ -281,7 +281,10 @@
       "agentTaskArtifacts": "Artifacts",
       "agentTaskArtifactPreview": "Preview {name}",
       "agentTaskArtifactDownload": "Download {name}",
-      "agentTaskArtifactDownloadFailed": "Could not download the artifact."
+      "agentTaskArtifactDownloadFailed": "Could not download the artifact.",
+      "agentTaskPendingVideos": "Videos",
+      "agentTaskVideoPending": "Generating video…",
+      "agentTaskVideoFailed": "Video generation failed."
     },
     "profile": {
       "title": "Profile",

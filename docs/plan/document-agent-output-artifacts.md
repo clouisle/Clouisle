@@ -17,13 +17,19 @@ Associate newly generated assets with the originating document task and project,
 - **Files modified**: document task API and schemas, frontend task types and result block.
 - **Specific logic**: expose only authorized project-linked artifact metadata; render images, playable videos and file links using existing authenticated project media facilities.
 - **Validation**: test result projection, unavailable/deleted assets and reader visibility, plus frontend rendering.
+### Stage 3: Durable asynchronous videos
+- **Files modified**: video generation tool, document task models and output services, Celery scheduling and task projection; result block and localized labels.
+- **Specific logic**: persist the exact task/run and provider task before returning pending; periodically claim and poll pending jobs, reauthorize and promote completed output idempotently, expose pending or failure state without leaking provider errors. Continue result-block polling until terminal.
+- **Validation**: test pending, completion, duplicate claims, worker recovery, provider failure, authorization revocation and artifact-only results without starting services or a browser.
 
-### Stage 3: Verification and documentation
+
+### Stage 4: Verification and documentation
 - **Files modified**: relevant tests, API documentation and changelog.
 - **Specific logic**: verify narrow backend and frontend scenarios; record actual results and deployment implications.
 - **Validation**: run targeted tests without launching services or a browser.
 - Current verification: 77 targeted backend tests and 12 frontend result-block tests pass; frontend TypeScript and ESLint checks and backend Ruff pass. No browser or running services were used.
-- Remaining: videos still pending at the tool timeout fail explicitly; durable asynchronous completion and attachment are not implemented. Sandbox workspace files must be explicitly exported using the artifact tool. Provider-returned existing internal URLs are rejected for document runs rather than silently omitted.
+- Asynchronous-video verification: 74 backend tests and 14 frontend result-block tests pass; backend Ruff, frontend TypeScript and ESLint pass. Browser and running-service verification were not performed.
+- Pending videos are polled by the default Celery queue once per minute until completion or the six-hour deadline; failed, stopped or interrupted Agent runs do not promote pending videos. Sandbox workspace files must be explicitly exported using the artifact tool. Provider-returned existing internal URLs are rejected unless they match the task's deterministic storage key.
 
 
 ## Testing Strategy

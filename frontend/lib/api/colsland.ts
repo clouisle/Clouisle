@@ -245,11 +245,29 @@ export interface DocumentAgentTaskArtifact {
   size: number
 }
 
+/**
+ * One video generation still owned by the durable task poller.
+ *
+ * A `pending` entry becomes an artifact (and then disappears from this list)
+ * once the provider finishes and the server promotes the output. `failed`
+ * entries are terminal and carry only a safe, displayable error.
+ */
+export interface DocumentAgentTaskPendingVideo {
+  id: string
+  status: 'pending' | 'failed'
+  error: string | null
+}
+
 export interface DocumentAgentTaskResult {
   /** Empty when the run produced artifacts but no visible text. */
   text: string
   format?: string | null
   artifacts?: DocumentAgentTaskArtifact[]
+  /**
+   * Videos the task is still generating after the agent run completed.
+   * Empty or absent when every generated video was already promoted.
+   */
+  pending_videos?: DocumentAgentTaskPendingVideo[]
 }
 
 /**

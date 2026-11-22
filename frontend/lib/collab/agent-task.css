@@ -445,3 +445,58 @@
   cursor: default;
   opacity: 0.5;
 }
+
+/* Videos the durable poller is still generating after the run completed. */
+.colsland-agent-task-pending-videos {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.colsland-agent-task-pending-videos-title {
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.colsland-agent-task-pending-videos-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.colsland-agent-task-pending-video {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--muted) 35%, transparent);
+  padding: 5px 8px;
+  font-size: 12px;
+}
+
+.colsland-agent-task-pending-video-icon {
+  flex-shrink: 0;
+  align-self: center;
+  color: var(--muted-foreground);
+}
+
+.colsland-agent-task-pending-video.is-failed .colsland-agent-task-pending-video-icon,
+.colsland-agent-task-pending-video.is-failed .colsland-agent-task-pending-video-text {
+  color: var(--destructive);
+}
+
+.colsland-agent-task-pending-video-error {
+  min-width: 0;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}

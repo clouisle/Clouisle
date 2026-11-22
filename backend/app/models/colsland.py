@@ -893,6 +893,76 @@ class ProjectDocumentAgentArtifact(models.Model):
         )
 
 
+class ProjectDocumentAgentPendingVideo(models.Model):
+    """A provider video task that outlived the document agent run.
+
+    The provider task id and the *resolved* model UUID are pinned when the
+    generation request returns pending. Recovery must poll the same provider
+    model even if the agent default changes later; ``response.model`` is a
+    provider-side name, never a database identity.
+
+    ``status`` is the only block-visible state (``pending``/``failed``). A
+    successful promotion deletes the row so the result block stops listing it.
+    The lease fields implement a CAS claim: only the worker holding
+    ``lease_token`` may finalize the row.
+    """
+
+    id = fields.UUIDField(primary_key=True, default=uuid4)
+
+    task: fields.ForeignKeyRelation[ProjectDocumentAgentTask] = fields.ForeignKeyField(
+        "models.ProjectDocumentAgentTask",
+        related_name="pending_videos",
+        on_delete=fields.CASCADE,
+    )
+    task_id: UUID  # type: ignore[assignment]
+    run_id = fields.UUIDField()
+    document_id = fields.UUIDField()
+    project_id = fields.UUIDField()
+    team_id = fields.UUIDField()
+    conversation_id = fields.UUIDField()
+
+    provider_task_id = fields.CharField(max_length=255)
+    model_id = fields.UUIDField()
+    model_provider = fields.CharField(max_length=64)
+    response_model = fields.CharField(max_length=255, null=True)
+
+    status = fields.CharField(max_length=16, default="pending")
+    error = fields.TextField(null=True)
+    # Frozen at submit so every retry writes the same deterministic object key,
+    # even if a later poll reports a different content type.
+    file_extension = fields.CharField(max_length=16, default=".mp4")
+
+    lease_token = fields.UUIDField(null=True)
+    lease_until = fields.DatetimeField(null=True)
+    attempts = fields.IntField(default=0)
+    deadline_at = fields.DatetimeField()
+    # Due time for the next provider poll. Ordering by this keeps a batch of
+    # slow generations from starving later rows indefinitely.
+    next_poll_at = fields.DatetimeField(null=True)
+
+    # Set before promotion so a crash after artifact commit is recognized
+    # instead of downloading the provider result again.
+    origin_asset: fields.ForeignKeyRelation["Asset"] | None = fields.ForeignKeyField(
+        "models.Asset",
+        related_name="document_pending_video_origins",
+        on_delete=fields.SET_NULL,
+        null=True,
+    )
+    origin_asset_id: UUID | None  # type: ignore[assignment]
+
+    created_at = fields.DatetimeField(auto_now_add=True)
+    updated_at = fields.DatetimeField(auto_now=True)
+
+    class Meta:
+        table = "project_document_agent_pending_videos"
+        unique_together = (("task", "model_id", "provider_task_id"),)
+        indexes = (
+            ("status", "lease_until"),
+            ("task", "created_at"),
+            ("run_id",),
+        )
+
+
 class ProjectDocumentAgentRead(models.Model):
     """One read-only snapshot tool call, retained for task audit."""
 

@@ -11,6 +11,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { colslandApi, type DocumentAgentTask } from '@/lib/api/colsland'
 import { ApiError } from '@/lib/api/client'
 import { AgentTaskArtifacts } from './agent-task-artifacts'
+import { AgentTaskPendingVideos } from './agent-task-pending-videos'
 import { agentTaskDeleteDecision } from './agent-task-actions'
 import { notifyMediaUploaded } from './media-upload'
 import './agent-task.css'
@@ -65,6 +66,9 @@ export interface AgentTaskBlockLabels {
   previewArtifact: (name: string) => string
   downloadArtifact: (name: string) => string
   artifactDownloadFailed: string
+  pendingVideos: string
+  pendingVideo: string
+  pendingVideoFailed: string
   errorCodes: Record<string, string>
 }
 
@@ -103,6 +107,9 @@ let labels: AgentTaskBlockLabels = {
   previewArtifact: name => `Preview ${name}`,
   downloadArtifact: name => `Download ${name}`,
   artifactDownloadFailed: 'Could not download the artifact.',
+  pendingVideos: 'Videos',
+  pendingVideo: 'Generating video…',
+  pendingVideoFailed: 'Video generation failed.',
   errorCodes: {},
 }
 
@@ -144,6 +151,16 @@ const ACTIVE_STATUSES = new Set([
 
 export function isActiveAgentTask(status: string | undefined): boolean {
   return Boolean(status && ACTIVE_STATUSES.has(status))
+}
+
+/**
+ * A completed run may still be generating videos. Keep the block's poll loop
+ * alive until every entry is terminal; only `pending` requires new snapshots,
+ * because a `failed` entry stays in the result forever.
+ */
+function hasPendingVideos(task: DocumentAgentTask | null): boolean {
+  if (task?.status !== 'completed') return false
+  return (task.result?.pending_videos ?? []).some(video => video.status === 'pending')
 }
 
 export function agentTaskStatusLabel(
@@ -202,7 +219,10 @@ function schedule(entry: TaskEntry, projectId: string, documentId: string, taskI
   clearTimeout(entry.timer)
   entry.timer = undefined
   if (entry.listeners.size === 0) return
-  const active = entry.state === 'loading' || isActiveAgentTask(entry.task?.status)
+  const active =
+    entry.state === 'loading' ||
+    isActiveAgentTask(entry.task?.status) ||
+    hasPendingVideos(entry.task)
   if (!active) return
   entry.timer = setTimeout(() => {
     entry.timer = undefined
@@ -420,6 +440,7 @@ export function AgentTaskView({
 
   const editable = Boolean(editor && editor.isEditable !== false && activeContext?.canEdit)
   const artifacts = task?.status === 'completed' ? (task.result?.artifacts ?? []) : []
+  const pendingVideos = task?.status === 'completed' ? (task.result?.pending_videos ?? []) : []
   const resultText = task?.result?.text ?? ''
   const errorLabel = task?.error_code
     ? labels.errorCodes[task.error_code] ?? labels.failed
@@ -559,7 +580,10 @@ export function AgentTaskView({
       ),
     )
 
-    if (task.status === 'completed' && (resultText || artifacts.length > 0)) {
+    if (
+      task.status === 'completed' &&
+      (resultText || artifacts.length > 0 || pendingVideos.length > 0)
+    ) {
       children.push(
         createElement(
           'div',
@@ -586,6 +610,17 @@ export function AgentTaskView({
                   preview: labels.previewArtifact,
                   download: labels.downloadArtifact,
                   downloadFailed: labels.artifactDownloadFailed,
+                },
+              })
+            : null,
+          pendingVideos.length > 0
+            ? createElement(AgentTaskPendingVideos, {
+                key: 'pending-videos',
+                videos: pendingVideos,
+                labels: {
+                  title: labels.pendingVideos,
+                  pending: labels.pendingVideo,
+                  failed: labels.pendingVideoFailed,
                 },
               })
             : null,

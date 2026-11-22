@@ -20,6 +20,7 @@ async def test_generate_schemas_creates_document_agent_task_tables():
         assert "project_document_agent_tasks" in tables
         assert "project_document_agent_reads" in tables
         assert "project_document_agent_artifacts" in tables
+        assert "project_document_agent_pending_videos" in tables
 
         _, task_columns = await conn.execute_query(
             "PRAGMA table_info(project_document_agent_tasks)"

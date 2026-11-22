@@ -348,11 +348,22 @@ class ProjectDocumentAgentTaskArtifactOut(BaseModel):
     size: int = Field(ge=0)
 
 
+class ProjectDocumentAgentTaskPendingVideoOut(BaseModel):
+    """One durable video task still waiting to become a project artifact."""
+
+    id: str
+    status: Literal["pending", "failed"]
+    error: Optional[str] = None
+
+
 class ProjectDocumentAgentTaskResultOut(BaseModel):
     # Empty is valid when the run produced only project artifacts.
     text: str
     format: Literal["markdown"] = "markdown"
     artifacts: list[ProjectDocumentAgentTaskArtifactOut] = Field(default_factory=list)
+    pending_videos: list[ProjectDocumentAgentTaskPendingVideoOut] = Field(
+        default_factory=list
+    )
 
 
 class ProjectDocumentAgentTaskReadingPositionOut(BaseModel):

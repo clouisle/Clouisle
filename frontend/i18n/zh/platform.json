@@ -281,7 +281,10 @@
       "agentTaskArtifacts": "产物",
       "agentTaskArtifactPreview": "预览 {name}",
       "agentTaskArtifactDownload": "下载 {name}",
-      "agentTaskArtifactDownloadFailed": "无法下载产物。"
+      "agentTaskArtifactDownloadFailed": "无法下载产物。",
+      "agentTaskPendingVideos": "视频",
+      "agentTaskVideoPending": "正在生成视频…",
+      "agentTaskVideoFailed": "视频生成失败。"
     },
     "profile": {
       "title": "个人资料",

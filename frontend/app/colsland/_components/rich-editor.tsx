@@ -1367,6 +1367,9 @@ export function RichEditor({
       previewArtifact: name => t('agentTaskArtifactPreview', { name }),
       downloadArtifact: name => t('agentTaskArtifactDownload', { name }),
       artifactDownloadFailed: t('agentTaskArtifactDownloadFailed'),
+      pendingVideos: t('agentTaskPendingVideos'),
+      pendingVideo: t('agentTaskVideoPending'),
+      pendingVideoFailed: t('agentTaskVideoFailed'),
       errorCodes: {
         agent_unavailable: t('agentTaskErrorAgentUnavailable'),
         document_unavailable: t('agentTaskErrorDocumentUnavailable'),

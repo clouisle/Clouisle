@@ -284,6 +284,9 @@ export type PlatformMessages = {
       agentTaskArtifactPreview: string
       agentTaskArtifactDownload: string
       agentTaskArtifactDownloadFailed: string
+      agentTaskPendingVideos: string
+      agentTaskVideoPending: string
+      agentTaskVideoFailed: string
     }
     profile: {
       title: string

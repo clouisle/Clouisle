@@ -709,6 +709,16 @@ class ModelManager:
             logger.exception(f"Video generation error: {e}")
             raise self._handle_error(e, model_config.provider, model_config.model_id)
 
+    async def resolve_video_model_id(self, model_id: str | None = None) -> str:
+        """Return the durable UUID of the video model that will run.
+
+        Callers that persist a pending provider task must pin this id: the
+        response's ``model`` field is provider-side metadata, and resolving a
+        default again later could select a different model.
+        """
+        model_config = await self._get_model_config(model_id, ModelType.TEXT_TO_VIDEO)
+        return str(model_config.id)
+
     async def get_video_status(
         self,
         task_id: str,
