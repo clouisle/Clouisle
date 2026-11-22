@@ -232,8 +232,20 @@ export type PlatformMessages = {
       agentTaskInsertAsText: string
       agentTaskInsertFailed: string
       agentTaskFollowUp: string
+      agentTaskViewChat: string
       agentTaskContinuedBadge: string
       agentTaskParentRunning: string
+      agentChatPanelTitle: string
+      agentChatPanelLocate: string
+      agentChatPanelOpenFull: string
+      agentChatPanelClose: string
+      agentChatPanelPlaceholder: string
+      agentChatPanelLoadFailed: string
+      agentChatPanelReadOnlyHint: string
+      agentChatPanelSwitchThread: string
+      agentChatPanelPublicThreadHint: string
+      agentChatPanelForkPlaceholder: string
+      agentChatPanelNoTasks: string
       agentTaskCancel: string
       agentTaskCancelConfirm: string
       agentTaskCancelFailed: string

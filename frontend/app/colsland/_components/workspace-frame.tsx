@@ -50,6 +50,7 @@ export function WorkspaceFrame({ children }: { children: React.ReactNode }) {
   const transition = useOptionalColslandTransition()
   const pathname = usePathname()
   const isFileRoute = pathname.includes('/files/')
+  const isDocumentRoute = pathname.includes('/documents/')
 
   React.useEffect(() => {
     if (!transition) return
@@ -91,7 +92,7 @@ export function WorkspaceFrame({ children }: { children: React.ReactNode }) {
       <SidebarInset>
         <FloatingSidebarTrigger />
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className={isFileRoute ? 'h-full min-h-0' : 'mx-auto w-full max-w-4xl px-4 py-4 sm:px-6'}>
+          <div className={isFileRoute ? 'h-full min-h-0' : isDocumentRoute ? 'w-full' : 'mx-auto w-full max-w-4xl px-4 py-4 sm:px-6'}>
             {children}
           </div>
         </div>

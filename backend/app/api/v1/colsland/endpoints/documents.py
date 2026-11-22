@@ -1230,6 +1230,8 @@ async def _task_out(
         "error_code": error_code,
         "created_at": task.created_at,
         "updated_at": run.updated_at if run is not None else task.updated_at,
+        "anchor_block_id": task.anchor_block_id,
+        "result_block_id": task.block_id,
         "parent_task_id": getattr(task, "parent_task_id", None),
         "can_view_chat": bool(is_initiator and task.conversation_id),
         # Document readers never receive the run, tool calls or reasoning.
@@ -1546,6 +1548,38 @@ async def create_document_agent_task(
             result_block_id=task.block_id,
         )
     )
+
+
+@router.get(
+    "/{project_id}/documents/{document_id}/agent-tasks",
+    response_model=Response[list[ProjectDocumentAgentTaskOut]],
+)
+async def list_document_agent_tasks(
+    project_id: UUID,
+    document_id: UUID,
+    current_user: User = Depends(deps.PermissionChecker("project:read")),
+) -> Any:
+    """List agent tasks for one document. Non-initiators only receive safe public fields."""
+    access = await check_project_access(project_id, current_user)
+    await _visible_document(project_id, document_id)
+    tasks = (
+        await ProjectDocumentAgentTask.filter(
+            project_id=project_id, document_id=document_id
+        )
+        .order_by("-created_at")
+        .limit(100)
+    )
+    items: list[ProjectDocumentAgentTaskOut] = []
+    for task in tasks:
+        run = await _task_run(task)
+        data = await _task_out(
+            task=task,
+            run=run,
+            current_user=current_user,
+            effective_role=access.effective_role,
+        )
+        items.append(ProjectDocumentAgentTaskOut.model_validate(data))
+    return success(data=items)
 
 
 @router.get(

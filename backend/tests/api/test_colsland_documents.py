@@ -419,5 +419,31 @@ async def test_create_document_agent_task_follow_up_reuses_and_forks(monkeypatch
                 current_user=owner,
             )
         assert conflict_exc.value.code == ResponseCode.PROJECT_AGENT_TASK_CONFLICT
+
+        # 5. List tasks: initiator sees conversation_id & can_view_chat; collaborator does not
+        owner_list = await documents.list_document_agent_tasks(
+            project_id=project.id,
+            document_id=doc.id,
+            current_user=owner,
+        )
+        collab_list = await documents.list_document_agent_tasks(
+            project_id=project.id,
+            document_id=doc.id,
+            current_user=collaborator,
+        )
+        assert len(owner_list["data"]) >= 3
+        owner_parent_item = next(
+            item for item in owner_list["data"] if item.id == parent.id
+        )
+        collab_parent_item = next(
+            item for item in collab_list["data"] if item.id == parent.id
+        )
+        assert owner_parent_item.can_view_chat is True
+        assert owner_parent_item.conversation_id == conv.id
+        assert owner_parent_item.result_block_id == "result-1"
+        assert collab_parent_item.can_view_chat is False
+        assert collab_parent_item.conversation_id is None
+        assert collab_parent_item.result is not None
+        assert collab_parent_item.result.text == "Initial result"
     finally:
         await Tortoise.close_connections()

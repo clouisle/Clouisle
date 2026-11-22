@@ -26,6 +26,10 @@ import { Input } from '@/components/ui/input'
 import { RichEditor } from './rich-editor'
 import { PresenceBar } from './presence-bar'
 import { useWorkspace } from './workspace-context'
+import {
+  DocumentAgentChatPanel,
+  type DocumentAgentChatTarget,
+} from './document-agent-chat-panel'
 
 const SNAPSHOT_DEBOUNCE_MS = 10_000
 const MENTION_HIGHLIGHT_MS = 2_400
@@ -155,12 +159,17 @@ export function DocumentEditor({ documentId }: { documentId: string }) {
   const [importingMedia, setImportingMedia] = React.useState<string | null>(
     null,
   )
+  const [agentChatTarget, setAgentChatTarget] =
+    React.useState<DocumentAgentChatTarget | null>(null)
 
   const editorRef = React.useRef<BlockNoteEditor | null>(null)
   const editorSectionRef = React.useRef<HTMLElement | null>(null)
   const [editorReady, setEditorReady] = React.useState(false)
   const handledMentionRef = React.useRef<string | null>(null)
   const handledBlockRef = React.useRef<string | null>(null)
+  const panelHighlightRef = React.useRef<(() => void) | null>(null)
+
+  React.useEffect(() => () => panelHighlightRef.current?.(), [])
 
   const collab = useCollaborativeDocument({
     projectId,
@@ -424,6 +433,43 @@ export function DocumentEditor({ documentId }: { documentId: string }) {
     [projectId, refreshFileTree],
   )
 
+  React.useEffect(() => {
+    const onOpenChat = (event: Event) => {
+      const detail = (event as CustomEvent<Partial<DocumentAgentChatTarget>>)
+        .detail
+      if (
+        !detail?.taskId ||
+        !detail?.blockId ||
+        !detail?.agentId
+      ) {
+        return
+      }
+      setAgentChatTarget({
+        taskId: detail.taskId,
+        blockId: detail.blockId,
+        agentId: detail.agentId,
+        agentName: detail.agentName || 'Agent',
+        conversationId: detail.conversationId ?? null,
+      })
+    }
+    window.addEventListener('colsland-agent-task-open-chat', onOpenChat)
+    return () =>
+      window.removeEventListener('colsland-agent-task-open-chat', onOpenChat)
+  }, [])
+
+  const locateBlock = React.useCallback((blockId: string) => {
+    const root = editorSectionRef.current
+    if (!root) return
+    const escaped = blockId.replace(/["\\]/g, '\\$&')
+    const el = root.querySelector<HTMLElement>(
+      `[data-node-type="blockContainer"][data-id="${escaped}"]`,
+    )
+    if (!el) return
+    panelHighlightRef.current?.()
+    panelHighlightRef.current = highlightMention(el)
+  }, [])
+
+
   if (loading) {
     return (
       <div className="flex min-h-[60vh] items-center justify-center">
@@ -493,6 +539,7 @@ export function DocumentEditor({ documentId }: { documentId: string }) {
   }
 
   const editable = collab.canEdit
+
   const treeDocument = flattenDocumentTree(fileTree).find(
     item => item.id === documentId,
   )
@@ -502,10 +549,11 @@ export function DocumentEditor({ documentId }: { documentId: string }) {
   )
 
   return (
-    <section
-      ref={editorSectionRef}
-      className="mx-auto w-full max-w-4xl px-5 pb-36 pt-14 sm:px-12 sm:pt-16"
-    >
+    <div className="flex min-h-0 w-full items-start">
+      <section
+        ref={editorSectionRef}
+        className="mx-auto min-w-0 w-full max-w-4xl flex-1 px-5 pb-36 pt-14 sm:px-12 sm:pt-16"
+      >
       <div className="mb-6 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <span className="max-w-48 truncate" title={project?.name}>
           {project?.name}
@@ -657,6 +705,16 @@ export function DocumentEditor({ documentId }: { documentId: string }) {
 
 
 
-    </section>
+      </section>
+      {agentChatTarget && (
+        <DocumentAgentChatPanel
+          projectId={projectId}
+          documentId={documentId}
+          target={agentChatTarget}
+          onClose={() => setAgentChatTarget(null)}
+          onLocateBlock={locateBlock}
+        />
+      )}
+    </div>
   )
 }

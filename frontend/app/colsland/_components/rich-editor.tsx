@@ -1349,6 +1349,7 @@ export function RichEditor({
       insertAsText: t('agentTaskInsertAsText'),
       insertFailed: t('agentTaskInsertFailed'),
       followUp: t('agentTaskFollowUp'),
+      viewChat: t('agentTaskViewChat'),
       continuedBadge: t('agentTaskContinuedBadge'),
       cancel: t('agentTaskCancel'),
       cancelConfirm: t('agentTaskCancelConfirm'),

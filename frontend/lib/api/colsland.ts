@@ -247,6 +247,7 @@ export interface DocumentAgentTaskResult {
 export interface DocumentAgentTask {
   id: string
   status: DocumentAgentTaskStatus
+  instruction?: string
   agent_id: string
   agent_name?: string | null
   agent_icon?: string | null
@@ -649,6 +650,14 @@ export const colslandApi = {
     return api.post<DocumentAgentTaskCreated>(
       `${base}/${projectId}/documents/${documentId}/agent-tasks`,
       input,
+      { silent: true },
+    )
+  },
+
+  /** List agent tasks for one document. Non-initiators only receive safe public fields. */
+  listDocumentAgentTasks(projectId: string, documentId: string) {
+    return api.get<DocumentAgentTask[]>(
+      `${base}/${projectId}/documents/${documentId}/agent-tasks`,
       { silent: true },
     )
   },
