@@ -2,9 +2,9 @@
 
 import * as React from 'react'
 import { useTranslations } from 'next-intl'
-import { Crosshair, X } from 'lucide-react'
+import { Crosshair, Loader2, X } from 'lucide-react'
 
-import { ChatContainer } from '@/components/chat/chat-container'
+import { ConversationMessageList } from '@/components/chat/conversation-message-list'
 import type { ChatMessage } from '@/components/chat/types'
 import { Button } from '@/components/ui/button'
 import {
@@ -101,7 +101,6 @@ export function DocumentAgentChatPanel({
   const [messages, setMessages] = React.useState<ChatMessage[]>([])
   const [loading, setLoading] = React.useState(true)
   const [loadError, setLoadError] = React.useState(false)
-  const [taskStatus, setTaskStatus] = React.useState<string | undefined>(undefined)
 
   const panelRef = React.useRef<HTMLElement | null>(null)
   const [availableWidth, setAvailableWidth] = React.useState(0)
@@ -132,7 +131,6 @@ export function DocumentAgentChatPanel({
     setCurrentTaskId(target.taskId)
     setCurrentBlockId(target.blockId)
     setConversationId(target.conversationId)
-    setTaskStatus(undefined)
   }, [target.taskId, target.blockId, target.conversationId])
 
   React.useEffect(() => {
@@ -195,7 +193,6 @@ export function DocumentAgentChatPanel({
       const nextStatus = task?.status
       const wasActive = isActiveAgentTask(prevStatusRef.current)
       prevStatusRef.current = nextStatus
-      setTaskStatus(nextStatus)
       if (
         task?.can_view_chat &&
         task.conversation_id &&
@@ -317,19 +314,21 @@ export function DocumentAgentChatPanel({
       )}
 
       <div className="flex min-h-0 min-w-0 w-full flex-1 flex-col overflow-hidden">
-        <ChatContainer
-          messages={messages}
-          isLoading={loading}
-          isStreaming={isActiveAgentTask(taskStatus)}
-          hideToolCalls={agent?.hide_tool_calls}
-          hideMessageActions={agent?.hide_message_actions}
-          hideReasoning={agent?.hide_reasoning}
-          hideCitations={agent ? !agent.enable_citations : false}
-          hideArtifactList={agent?.hide_artifact_list}
-          conversationId={conversationId}
-          showUserMessageScale
-          className="min-h-0 min-w-0 w-full flex-1"
-        />
+        {loading && messages.length === 0 ? (
+          <div className="flex flex-1 items-center justify-center">
+            <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+          </div>
+        ) : (
+          <ConversationMessageList
+            messages={messages}
+            hideToolCalls={agent?.hide_tool_calls}
+            hideMessageActions={agent?.hide_message_actions}
+            hideReasoning={agent?.hide_reasoning}
+            hideCitations={agent ? !agent.enable_citations : false}
+            conversationId={conversationId}
+            className="min-h-0 min-w-0 w-full flex-1"
+          />
+        )}
       </div>
     </aside>
   )

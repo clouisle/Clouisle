@@ -104,7 +104,7 @@ mock.module('@/components/ai-elements/chain-of-thought', () => ({
   ChainOfThought: ({ children, isStreaming, open, onOpenChange }: { children: React.ReactNode; isStreaming?: boolean; open?: boolean; onOpenChange?: (open: boolean) => void }) => <div data-chat-thought-process="true" data-streaming={String(Boolean(isStreaming))} data-open={String(Boolean(open))}><button type="button" onClick={() => onOpenChange?.(!open)}>toggle reasoning</button>{children}</div>,
   ChainOfThoughtContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   ChainOfThoughtHeader: ({ title }: { title: string }) => <h3>{title}</h3>,
-  ChainOfThoughtStep: ({ children, label, status }: { children?: React.ReactNode; label: React.ReactNode; status?: string }) => <div data-step-status={status}>{label}{children}</div>,
+  ChainOfThoughtStep: ({ children, label, status, collapsible }: { children?: React.ReactNode; label: React.ReactNode; status?: string; collapsible?: boolean }) => <div data-step-status={status} data-step-collapsible={String(Boolean(collapsible))}>{label}{children}</div>,
 }))
 mock.module('@/components/ai-elements/tool', () => ({
   Tool: ({ children, defaultOpen, className }: { children: React.ReactNode; defaultOpen?: boolean; className?: string }) => <div data-chat-tool-node="true" data-tool-default-open={String(Boolean(defaultOpen))} className={className}>{children}</div>,
@@ -685,6 +685,10 @@ describe('message behavior', () => {
     expect(container.textContent).toContain('chat.task.generating')
     expect(thought).not.toBeNull()
     expect(thought?.textContent).toContain('Inspecting evidence')
+    const reasoningStep = [...container.querySelectorAll('[data-step-collapsible]')]
+      .find((node) => node.textContent?.includes('Inspecting evidence'))
+    expect(reasoningStep?.getAttribute('data-step-collapsible')).toBe('true')
+    expect(reasoningStep?.querySelector('pre')?.className).toContain('max-h-64')
     expect(thought?.querySelector('h3')?.textContent).toBe('chat.reasoning.actionQueryingTool tool=Web search')
     expect([...container.querySelectorAll('[data-step-status]')].map((item) => item.getAttribute('data-step-status'))).toEqual(['complete', 'active', 'active', 'active', 'error', 'pending', 'error'])
     expect(container.querySelector('[data-streaming="true"]')).not.toBeNull()

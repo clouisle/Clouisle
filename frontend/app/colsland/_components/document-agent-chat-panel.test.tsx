@@ -24,7 +24,7 @@ globalThis.ResizeObserver = class {
 
 mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('next/link', () => ({ default: ({ children }: { children: React.ReactNode }) => children }))
-mock.module('@/components/chat/chat-container', () => ({ ChatContainer: ({ messages }: { messages: Array<{ parts: Array<{ text?: string }> }> }) => <div>{messages.map(message => message.parts.map(part => part.text))}</div> }))
+mock.module('@/components/chat/conversation-message-list', () => ({ ConversationMessageList: ({ messages }: { messages: Array<{ parts: Array<{ text?: string }> }> }) => <div>{messages.map(message => message.parts.map(part => part.text))}</div> }))
 mock.module('@/components/ui/tooltip', () => ({
   Tooltip: ({ children }: { children: React.ReactNode }) => children,
   TooltipTrigger: ({ render }: { render: React.ReactNode }) => render,

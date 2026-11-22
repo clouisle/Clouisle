@@ -1505,6 +1505,7 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
           steps.push(
             <ChainOfThoughtStep
               key={`reasoning-${index}`}
+              collapsible
               icon={Brain}
               label={part.state === 'streaming'
                 ? tReasoning('thinking')
@@ -1512,7 +1513,7 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
               status={part.state === 'streaming' ? 'active' : 'complete'}
             >
               {part.text && (
-                <pre className="text-xs text-muted-foreground/70 whitespace-pre-wrap break-words font-sans">
+                <pre className="max-h-64 overflow-y-auto text-xs text-muted-foreground/70 whitespace-pre-wrap break-words font-sans">
                   {part.text}
                 </pre>
               )}
