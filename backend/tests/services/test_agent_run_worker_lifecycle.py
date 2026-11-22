@@ -1643,6 +1643,196 @@ async def test_run_agent_round_execution_failure_checkpoints_before_failed_outco
 
 
 @pytest.mark.asyncio
+async def test_run_agent_round_failure_persists_partial_progress(monkeypatch):
+    async def _transition(run, _expected, status, **values):
+        if status == AgentRunStatus.FAILED:
+            run.status = status
+            run.error_message = values.get("error_message")
+            return run
+        return None
+
+    result = _round_result(
+        full_content="partial answer",
+        full_reasoning="partial reasoning",
+        duration_ms=1500,
+        first_token_ms=300,
+        final_round_index=4,
+        aggregate_input_tokens=10,
+        aggregate_output_tokens=5,
+        aggregate_total_input_tokens=15,
+    )
+    run, _stream, canonical = _prepare_full_round(
+        monkeypatch,
+        result=result,
+        transition=_transition,
+        loop_error=RuntimeError("boom"),
+    )
+
+    output = await run_agent_round(_round_payload(run))
+
+    assert output == {"status": AgentRunStatus.FAILED.value, "error": "boom"}
+    assert canonical.content == "partial answer"
+    assert canonical.reasoning_content == "partial reasoning"
+    assert canonical.round_status == MessageRoundStatus.ERROR
+    assert canonical.duration_ms == 1500
+    assert canonical.first_token_ms == 300
+    assert canonical.round_index == 4
+    assert canonical.token_usage["total_input"] == 15
+    assert canonical.is_manually_stopped is False
+    canonical.save.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_run_agent_round_failure_uses_error_text_for_empty_round(monkeypatch):
+    async def _transition(run, _expected, status, **values):
+        if status == AgentRunStatus.FAILED:
+            run.status = status
+            run.error_message = values.get("error_message")
+            return run
+        return None
+
+    run, _stream, canonical = _prepare_full_round(
+        monkeypatch,
+        result=_round_result(full_content="", full_reasoning=""),
+        transition=_transition,
+        loop_error=RuntimeError("model failed"),
+    )
+
+    await run_agent_round(_round_payload(run))
+
+    assert canonical.content == "model failed"
+    assert canonical.reasoning_content is None
+    assert canonical.round_status == MessageRoundStatus.ERROR
+    canonical.save.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_run_agent_round_failure_creates_canonical_before_publishing(monkeypatch):
+    from app.services import agent_run_worker as worker
+
+    async def _transition(run, _expected, status, **values):
+        if status == AgentRunStatus.FAILED:
+            run.status = status
+            run.error_message = values.get("error_message")
+            return run
+        return None
+
+    run, stream, canonical = _prepare_full_round(
+        monkeypatch,
+        result=_round_result(),
+        transition=_transition,
+        rebuild=RuntimeError("model not configured"),
+    )
+    user_id = uuid4()
+    user_message = SimpleNamespace(id=user_id, round_id=run.active_round_id)
+    monkeypatch.setattr(
+        worker.Message, "get_or_none", AsyncMock(return_value=user_message)
+    )
+    payload = _round_payload(run)
+    payload["user_message_id"] = str(user_id)
+
+    output = await run_agent_round(payload)
+
+    assert output == {
+        "status": AgentRunStatus.FAILED.value,
+        "error": "model not configured",
+    }
+    assert run.canonical_message_id == canonical.id
+    assert canonical.content == "model not configured"
+    assert canonical.round_status == MessageRoundStatus.ERROR
+    assert (
+        "run_end",
+        {"status": "failed", "message_id": str(canonical.id)},
+    ) in [
+        (call.args[0], call.args[1])
+        for call in stream.publish.await_args_list
+        if len(call.args) >= 2
+    ]
+
+
+@pytest.mark.asyncio
+async def test_finalize_failed_keeps_raced_terminal_winner(monkeypatch):
+    from app.services import agent_run_worker as worker
+
+    canonical = SimpleNamespace(
+        round_status=MessageRoundStatus.COMPLETED,
+        save=AsyncMock(),
+    )
+
+    await worker._finalize_failed(
+        canonical,
+        result=None,
+        model_used=None,
+        error_message="boom",
+    )
+
+    assert canonical.round_status == MessageRoundStatus.COMPLETED
+    canonical.save.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_finalize_failed_keeps_persisted_trace_without_error_text(monkeypatch):
+    from app.api.v1.endpoints import chat as chat_endpoints
+    from app.services import agent_run_worker as worker
+
+    canonical = SimpleNamespace(
+        id=uuid4(),
+        round_id=uuid4(),
+        conversation_id=uuid4(),
+        save=AsyncMock(),
+    )
+    monkeypatch.setattr(
+        chat_endpoints, "round_has_persisted_trace", AsyncMock(return_value=True)
+    )
+
+    await worker._finalize_failed(
+        canonical,
+        result=None,
+        model_used=None,
+        error_message="boom",
+    )
+
+    assert canonical.content == ""
+    assert canonical.round_status == MessageRoundStatus.ERROR
+    canonical.save.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_run_agent_round_reports_failure_when_error_persistence_fails(
+    monkeypatch,
+):
+    from app.services import agent_run_worker as worker
+
+    async def _transition(run, _expected, status, **_values):
+        if status == AgentRunStatus.FAILED:
+            run.status = status
+            return run
+        return None
+
+    run, stream, _canonical = _prepare_full_round(
+        monkeypatch,
+        result=_round_result(),
+        transition=_transition,
+        loop_error=RuntimeError("boom"),
+    )
+    monkeypatch.setattr(
+        worker, "_finalize_failed", AsyncMock(side_effect=RuntimeError("db down"))
+    )
+
+    output = await run_agent_round(_round_payload(run))
+
+    assert output == {"status": AgentRunStatus.FAILED.value, "error": "boom"}
+    assert (
+        "run_end",
+        {"status": "failed", "message_id": str(run.canonical_message_id)},
+    ) in [
+        (call.args[0], call.args[1])
+        for call in stream.publish.await_args_list
+        if len(call.args) >= 2
+    ]
+
+
+@pytest.mark.asyncio
 async def test_run_agent_round_without_sandbox_preserves_completion(monkeypatch):
     from app.services import agent_run_worker as worker
 

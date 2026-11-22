@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Agent chat errors remain visible after reloading the conversation: the background worker finalizes the assistant round as errored (keeping partial text, reasoning, timing and token usage), and conversation reloads return the failed run's error reason, so the diagnostic no longer exists only in the live stream.
 - Required legacy schema and data migration failures now prevent recording a successful startup revision; incomplete migrations are retried on startup and worker processes stop instead of consuming tasks against an incompatible schema.
 - Undo/redo work again in collaborative Colsland documents: React StrictMode remounts the editor view, and BlockNote's yUndo plugin destroyed its UndoManager on unmount while reusing the restored plugin state, leaving an empty undo stack. The editor now keeps its own view-independent Yjs UndoManager for shortcuts, handles both Cmd+Z and Ctrl+Z (plus Shift+Z / Y for redo) at window level, ignores inputs/dialogs/read-only previews, and returns focus to the editor when menus or the color palette take it. Clicking elsewhere in the document and applying colors from the block menu now close the current undo group, so separate edits undo one step at a time.
 - Closing the Colsland block drag-handle menu now returns focus to the editor, so native copy/cut and undo shortcuts keep working instead of targeting the menu or `<body>`.

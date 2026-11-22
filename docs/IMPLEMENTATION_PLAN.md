@@ -1,6 +1,11 @@
 # Implementation Plan
 
 ## Active
+- **agent-chat-error-persistence** — Persist failed Agent chat rounds so the error remains readable after a page refresh. See `docs/plan/agent-chat-error-persistence.md`.
+  - [x] 1. Persist terminal error state in the worker
+  - [x] 2. Serialize the run error for errored messages
+  - [x] 3. Frontend rendering from persisted error
+
 - **legacy-migration-failures** — Prevent required legacy migration failures from being recorded as successful. See `docs/plan/legacy-migration-failures.md`.
   - [x] 1. Make required initialization failures fatal
   - [x] 2. Preserve explicit fresh-database and optional-operation behavior

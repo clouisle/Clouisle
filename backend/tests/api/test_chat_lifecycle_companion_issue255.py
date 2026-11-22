@@ -7,6 +7,7 @@ import pytest
 
 from app.api.v1.endpoints import chat
 from app.models.agent import MessageRole, MessageRoundRole, MessageRoundStatus
+from app.models.agent_run import AgentRunStatus
 
 
 class _Query:
@@ -145,6 +146,96 @@ async def test_round_payloads_skip_steps_and_nest_them_under_final_message():
         {"id": final.id, "steps": [{"id": step.id}]},
     ]
     assert message_out.model_validate.call_count == 2
+
+
+@pytest.mark.anyio
+async def test_round_payloads_attach_newest_failed_run_error():
+    round_id = uuid4()
+    message = _message(
+        round_id=round_id,
+        round_role=MessageRoundRole.ASSISTANT_FINAL,
+        round_status=MessageRoundStatus.ERROR,
+    )
+    runs = [
+        {
+            "canonical_message_id": message.id,
+            "active_round_id": round_id,
+            "compression_events": None,
+            "status": "failed",
+            "error_message": "older failure",
+            "finished_at": "2026-01-01T00:00:00+00:00",
+        },
+        {
+            "canonical_message_id": message.id,
+            "active_round_id": round_id,
+            "compression_events": None,
+            "status": AgentRunStatus.FAILED,
+            "error_message": "newest failure",
+            "finished_at": "2026-01-02T00:00:00+00:00",
+        },
+        {
+            "canonical_message_id": message.id,
+            "active_round_id": round_id,
+            "compression_events": None,
+            "status": AgentRunStatus.COMPLETED,
+            "error_message": "ignored",
+            "finished_at": "2026-01-03T00:00:00+00:00",
+        },
+    ]
+    message_out = MagicMock()
+    message_out.model_validate.return_value = SimpleNamespace(
+        model_dump=lambda: {"id": message.id}
+    )
+
+    with (
+        patch.object(chat, "build_round_steps_map", AsyncMock(return_value={})),
+        patch.object(
+            chat._AgentRunModel,
+            "filter",
+            return_value=MagicMock(
+                annotate=MagicMock(
+                    return_value=SimpleNamespace(values=AsyncMock(return_value=runs))
+                )
+            ),
+        ),
+        patch.object(chat, "MessageOut", message_out),
+    ):
+        result = await chat.build_message_round_payloads([message])
+
+    assert result == [
+        {"id": message.id, "steps": None, "error_message": "newest failure"}
+    ]
+
+
+@pytest.mark.anyio
+async def test_round_payloads_leave_error_message_unset_without_failed_run():
+    round_id = uuid4()
+    message = _message(
+        round_id=round_id,
+        round_role=MessageRoundRole.ASSISTANT_FINAL,
+        round_status=MessageRoundStatus.ERROR,
+    )
+    message_out = MagicMock()
+    message_out.model_validate.return_value = SimpleNamespace(
+        model_dump=lambda: {"id": message.id}
+    )
+
+    with (
+        patch.object(chat, "build_round_steps_map", AsyncMock(return_value={})),
+        patch.object(
+            chat._AgentRunModel,
+            "filter",
+            return_value=MagicMock(
+                annotate=MagicMock(
+                    return_value=SimpleNamespace(values=AsyncMock(return_value=[]))
+                )
+            ),
+        ),
+        patch.object(chat, "MessageOut", message_out),
+    ):
+        result = await chat.build_message_round_payloads([message])
+
+    assert result == [{"id": message.id, "steps": None}]
 
 
 @pytest.mark.anyio

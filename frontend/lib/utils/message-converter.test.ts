@@ -549,6 +549,21 @@ describe('message converter', () => {
     })
   })
 
+  it('prefers the persisted run error over partial content', () => {
+    const converted = convertBackendMessage(message({
+      content: 'Partial answer',
+      reasoning_content: 'Partial reasoning',
+      round_status: 'error',
+      error_message: 'Provider unavailable',
+    }))
+
+    expect(converted?.metadata).toMatchObject({
+      isError: true,
+      preservedPartialProgress: true,
+      errorMessage: 'Provider unavailable',
+    })
+  })
+
   it('keeps empty failed assistant turns so the historical error diagnostic renders', () => {
     // A failure before content/reasoning/steps were persisted must not be
     // dropped: the UI renders the error banner from metadata alone.

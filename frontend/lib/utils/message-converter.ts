@@ -97,6 +97,8 @@ export interface BackendMessage {
   first_token_ms?: number | null
   is_manually_stopped?: boolean | null
   round_status?: 'completed' | 'max_iterations_reached' | 'manually_stopped' | 'error' | null
+  /** Terminal failure reason persisted with the failed run. */
+  error_message?: string | null
   steps?: BackendMessageStep[] | null
   compression_events?: Array<{ timestamp: string; payload: Record<string, unknown> }> | null
   created_at: string
@@ -435,7 +437,9 @@ export function convertBackendMessage(message: BackendMessage): ChatMessage | nu
         message.reasoning_content ||
         (message.steps && message.steps.length > 0)
       ),
-      errorMessage: message.round_status === 'error' ? (message.content || undefined) : undefined,
+      errorMessage: message.round_status === 'error'
+        ? (message.error_message || message.content || undefined)
+        : undefined,
     }
     const usage = message.token_usage
       ? {

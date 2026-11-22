@@ -779,6 +779,8 @@ class MessageOut(BaseModel):
     is_round_canonical: bool = False
     iteration_index: int | None = None
     round_status: str | None = None
+    # Terminal failure reason for errored canonical messages.
+    error_message: str | None = None
     steps: list[MessageRoundStep] | None = None
     compression_events: list[dict[str, Any]] | None = None
     # Version info

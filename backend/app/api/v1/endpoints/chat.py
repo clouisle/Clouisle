@@ -61,6 +61,7 @@ from app.schemas.agent import (
     WorkflowAssetRef,
 )
 from app.models.agent_run import AgentRun as _AgentRunModel
+from app.models.agent_run import AgentRunStatus
 
 from app.schemas.response import (
     Response,
@@ -681,12 +682,31 @@ async def build_message_round_payloads(messages: list[Message]) -> list[dict[str
         and message.round_role == MessageRoundRole.ASSISTANT_FINAL
     }
     events_by_message: dict[str, list[dict[str, Any]]] = {}
+    error_by_message: dict[str, str] = {}
     if final_rounds:
         runs = await (
             _AgentRunModel.filter(canonical_message_id__in=list(final_rounds))
             .annotate(compression_events=F("worker_payload__compression_events"))
-            .values("canonical_message_id", "active_round_id", "compression_events")
+            .values(
+                "canonical_message_id",
+                "active_round_id",
+                "compression_events",
+                "status",
+                "error_message",
+                "finished_at",
+            )
         )
+        latest_failed: dict[str, tuple[str, str]] = {}
+        for run in runs:
+            run_status = getattr(run.get("status"), "value", run.get("status"))
+            run_error = run.get("error_message")
+            if run_status == AgentRunStatus.FAILED.value and run_error:
+                failed_key = str(run["canonical_message_id"])
+                finished_at = str(run.get("finished_at") or "")
+                previous = latest_failed.get(failed_key)
+                if previous is None or finished_at >= previous[0]:
+                    latest_failed[failed_key] = (finished_at, str(run_error))
+        error_by_message = {key: value[1] for key, value in latest_failed.items()}
         for run in runs:
             compression_events = run.get("compression_events") or []
             if isinstance(compression_events, str):
@@ -716,6 +736,11 @@ async def build_message_round_payloads(messages: list[Message]) -> list[dict[str
             msg_data["steps"] = steps_by_round.get(message.round_id)
             if str(message.id) in events_by_message:
                 msg_data["compression_events"] = events_by_message[str(message.id)]
+        if (
+            getattr(message, "round_status", None) == MessageRoundStatus.ERROR
+            and str(message.id) in error_by_message
+        ):
+            msg_data["error_message"] = error_by_message[str(message.id)]
         payloads.append(msg_data)
     return payloads
 

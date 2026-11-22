@@ -1263,6 +1263,8 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
             await sandbox_gateway.finish_round(sandbox_session_id, sandbox_round_id)
 
     loop: AgentLoop | None = None
+    loop_context: AgentLoopContext | None = None
+    canonical: Message | None = None
     persisted_dependency_metrics = 0
 
     async def _persist_dependency_metrics() -> None:
@@ -1813,6 +1815,26 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
             raise LookupError("run not found") from exc
         if not transitioned:
             return {"status": failed.status.value, "error": error_message}
+        try:
+            failed_canonical = await _failure_canonical_message(
+                run=run,
+                payload=payload,
+                conversation=conversation,
+                canonical=canonical,
+            )
+            if failed_canonical is not None:
+                await _finalize_failed(
+                    failed_canonical,
+                    result=loop.result if loop is not None else None,
+                    model_used=(
+                        loop_context.model_used if loop_context is not None else None
+                    ),
+                    error_message=error_message,
+                )
+        except Exception:
+            # Error persistence is best-effort: the live client must still
+            # receive the failed run outcome.
+            logger.exception("Failed to persist error state for agent run %s", run.id)
         await stream.publish(
             "error",
             {"code": "run_failed", "msg": error_message},
@@ -1974,3 +1996,92 @@ async def _finalize_stopped(
     canonical.round_status = MessageRoundStatus.MANUALLY_STOPPED
     await canonical.save()
     await stream.publish("message_end", {"usage": {}})
+
+
+async def _failure_canonical_message(
+    *,
+    run: AgentRun,
+    payload: dict[str, Any],
+    conversation: Conversation | None,
+    canonical: Message | None,
+) -> Message | None:
+    """Resolve the assistant row that must carry a failed round.
+
+    Failures can happen before the worker created the placeholder (context
+    rebuild, model resolution, sandbox setup). The user message still exists,
+    so create the placeholder then to keep the error visible after a reload.
+    """
+    if canonical is not None:
+        return canonical
+    if run.canonical_message_id:
+        message = await Message.get_or_none(id=run.canonical_message_id)
+        if message is not None:
+            return message
+    raw_user_message_id = payload.get("user_message_id")
+    if not raw_user_message_id or conversation is None:
+        return None
+    try:
+        user_message = await Message.get_or_none(id=UUID(str(raw_user_message_id)))
+    except (TypeError, ValueError):
+        return None
+    if user_message is None:
+        return None
+    message = await _create_placeholder(conversation, user_message, run)
+    run.canonical_message_id = message.id
+    await run.save(update_fields=["canonical_message_id"])
+    return message
+
+
+async def _finalize_failed(
+    canonical: Message,
+    *,
+    result: AgentLoopResult | None,
+    model_used: str | None,
+    error_message: str,
+) -> None:
+    """Persist terminal error state so the failure survives a reload.
+
+    Partial text/reasoning produced before the failure stays visible. When the
+    round produced nothing at all, the error text becomes the message body so
+    the conversation still explains what happened.
+    """
+    from app.api.v1.endpoints.chat import round_has_persisted_trace
+
+    if getattr(canonical, "round_status", None) in (
+        MessageRoundStatus.COMPLETED,
+        MessageRoundStatus.MANUALLY_STOPPED,
+        MessageRoundStatus.MAX_ITERATIONS_REACHED,
+    ):
+        # A raced terminal winner already owns the final state.
+        return
+
+    content = result.full_content if result is not None else ""
+    reasoning = result.full_reasoning if result is not None else ""
+    has_progress = bool(content or reasoning)
+    if not has_progress and getattr(canonical, "round_id", None) is not None:
+        has_progress = await round_has_persisted_trace(canonical)
+
+    canonical.content = content if has_progress else (error_message or "")
+    canonical.reasoning_content = reasoning or None  # type: ignore[assignment]
+    if model_used:
+        canonical.model_used = model_used  # type: ignore[assignment]
+    if result is not None:
+        if result.duration_ms:
+            canonical.duration_ms = result.duration_ms
+        canonical.first_token_ms = result.first_token_ms
+        canonical.round_index = result.final_round_index
+        if (
+            result.aggregate_input_tokens
+            or result.aggregate_output_tokens
+            or result.aggregate_total_input_tokens
+        ):
+            canonical.token_usage = {
+                "prompt": result.aggregate_input_tokens,
+                "completion": result.aggregate_output_tokens,
+                "cache_read": result.aggregate_cache_read_tokens,
+                "cache_creation": result.aggregate_cache_creation_tokens,
+                "total_input": result.aggregate_total_input_tokens,
+            }
+    canonical.is_manually_stopped = False
+    canonical.round_status = MessageRoundStatus.ERROR
+    await canonical.save()

@@ -473,6 +473,8 @@ export interface Message {
   is_round_canonical?: boolean
   iteration_index?: number | null
   round_status?: MessageRoundStatus | null
+  /** Terminal failure reason persisted with the failed run. */
+  error_message?: string | null
   steps?: MessageRoundStep[] | null
   compression_events?: Array<{ timestamp: string; payload: Record<string, unknown> }> | null
   // Version fields
