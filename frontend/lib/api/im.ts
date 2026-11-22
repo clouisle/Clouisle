@@ -84,8 +84,8 @@ export const imApi = {
     return api.get('/im/conversations', { params: { team_id: teamId } })
   },
 
-  createDirectConversation: async (teamId: string, targetUserId: string): Promise<ImConversation> => {
-    return api.post('/im/conversations/direct', { team_id: teamId, target_user_id: targetUserId })
+  createDirectConversation: async (teamId: string, targetUserId: string, options?: { silent?: boolean }): Promise<ImConversation> => {
+    return api.post('/im/conversations/direct', { team_id: teamId, target_user_id: targetUserId }, options)
   },
 
   getMessages: async (

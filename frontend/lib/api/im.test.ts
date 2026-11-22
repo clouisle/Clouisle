@@ -21,7 +21,9 @@ describe('imApi', () => {
     expect(get).toHaveBeenCalledWith('/im/conversations', { params: { team_id: 'team-1' } })
 
     await imApi.createDirectConversation('team-1', 'user-2')
-    expect(post).toHaveBeenCalledWith('/im/conversations/direct', { team_id: 'team-1', target_user_id: 'user-2' })
+    expect(post).toHaveBeenCalledWith('/im/conversations/direct', { team_id: 'team-1', target_user_id: 'user-2' }, undefined)
+    await imApi.createDirectConversation('team-1', 'user-2', { silent: true })
+    expect(post).toHaveBeenLastCalledWith('/im/conversations/direct', { team_id: 'team-1', target_user_id: 'user-2' }, { silent: true })
 
     await imApi.getMessages('conv-1', { before_seq: 10, limit: 20 })
     expect(get).toHaveBeenCalledWith('/im/conversations/conv-1/messages', { params: { before_seq: 10, limit: 20 } })

@@ -50,7 +50,7 @@ export function MentionMemberChip({
     if (!teamId || !userId || sending) return
     setSending(true)
     try {
-      const conversation = await imApi.createDirectConversation(teamId, userId)
+      const conversation = await imApi.createDirectConversation(teamId, userId, { silent: true })
       requestOpenConversation({
         conversationId: conversation.id,
         teamId,

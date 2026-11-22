@@ -69,6 +69,7 @@ export function PresenceBar({
       const conversation = await imApi.createDirectConversation(
         projectTeamId,
         user.id,
+        { silent: true },
       )
       requestOpenConversation({
         conversationId: conversation.id,

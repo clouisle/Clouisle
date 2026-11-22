@@ -749,6 +749,7 @@ export interface RichEditorProps {
   /** Team that owns the project; used to start a DM from a mention card. */
   projectTeamId?: string
   projectTeamName?: string
+  currentUserId?: string
   initialContent?: Record<string, unknown>[]
   editable?: boolean
   collaboration?: RichEditorCollaboration
@@ -765,6 +766,7 @@ export function RichEditor({
   projectId,
   projectTeamId,
   projectTeamName,
+  currentUserId,
   initialContent,
   editable = true,
   collaboration,
@@ -1408,9 +1410,7 @@ export function RichEditor({
     )
   }, [editor, editable, historyOpen])
 
-  // Hover card for a mention chip. The chip is plain DOM rendered by the Yjs
-  // inline spec, so the card is driven by pointer delegation and portaled out
-  // of the editor's scroll container.
+  // Mention and task initiator cards share one click-triggered portal.
   interface MentionCardState {
     mentionId: string
     userId: string
@@ -1422,37 +1422,37 @@ export function RichEditor({
     sending: boolean
   }
   const mentionCardRef = React.useRef<HTMLDivElement | null>(null)
-  const mentionCardCloseTimerRef = React.useRef<number | null>(null)
   const [mentionCard, setMentionCard] = React.useState<MentionCardState | null>(
     null,
   )
 
-  const cancelMentionCardClose = React.useCallback(() => {
-    if (mentionCardCloseTimerRef.current !== null) {
-      window.clearTimeout(mentionCardCloseTimerRef.current)
-      mentionCardCloseTimerRef.current = null
-    }
-  }, [])
-
-  const scheduleMentionCardClose = React.useCallback(() => {
-    cancelMentionCardClose()
-    mentionCardCloseTimerRef.current = window.setTimeout(() => {
-      mentionCardCloseTimerRef.current = null
+  React.useEffect(() => {
+    if (!mentionCard) return
+    const dismiss = (event: MouseEvent) => {
+      const target = event.target as Node | null
+      if (target && mentionCardRef.current?.contains(target)) return
+      if ((target as Element | null)?.closest?.('.colsland-mention, .colsland-agent-task-initiator.is-clickable')) return
       setMentionCard(null)
-    }, 180)
-  }, [cancelMentionCardClose])
-
-  React.useEffect(() => () => cancelMentionCardClose(), [cancelMentionCardClose])
+    }
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMentionCard(null)
+    }
+    document.addEventListener('click', dismiss)
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('click', dismiss)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [mentionCard])
 
   const showMentionCardFor = React.useCallback(
     (target: EventTarget | null) => {
       const element = target as HTMLElement | null
-      const chip = element?.closest?.<HTMLElement>('.colsland-mention')
+      const chip = element?.closest?.<HTMLElement>('.colsland-mention, .colsland-agent-task-initiator.is-clickable')
       if (!chip) return
       const userId = chip.dataset.userId ?? ''
       const mentionId = chip.dataset.mentionId ?? ''
       if (!userId) return
-      cancelMentionCardClose()
       const raw =
         chip.dataset.label ||
         chip.querySelector('.colsland-mention-label')?.textContent ||
@@ -1465,10 +1465,8 @@ export function RichEditor({
         Math.min(rect.left, window.innerWidth - width - 8),
       )
       setMentionCard(current =>
-        current &&
-        current.mentionId === mentionId &&
-        current.top === rect.bottom + 6
-          ? current
+        current && current.mentionId === mentionId
+          ? null
           : {
               mentionId,
               userId,
@@ -1495,23 +1493,9 @@ export function RichEditor({
         })
         .catch(() => undefined)
     },
-    [cancelMentionCardClose, loadMembers],
+    [loadMembers],
   )
 
-  const hideMentionCardIfLeft = React.useCallback(
-    (event: React.PointerEvent) => {
-      const chip = (event.target as HTMLElement | null)?.closest?.<HTMLElement>(
-        '.colsland-mention',
-      )
-      if (!chip) return
-      const next = event.relatedTarget as Node | null
-      if (next && (chip.contains(next) || mentionCardRef.current?.contains(next))) {
-        return
-      }
-      scheduleMentionCardClose()
-    },
-    [scheduleMentionCardClose],
-  )
 
   // Keep the card anchored to its chip while the editor scrolls, instead of
   // closing it (auto-scrolling a card into view would otherwise dismiss it).
@@ -1519,7 +1503,7 @@ export function RichEditor({
   React.useEffect(() => {
     if (!activeMentionId) return
     const reposition = () => {
-      const chip = [...document.querySelectorAll<HTMLElement>('.colsland-mention')]
+      const chip = [...document.querySelectorAll<HTMLElement>('.colsland-mention, .colsland-agent-task-initiator.is-clickable')]
         .find(node => node.dataset.mentionId === activeMentionId)
       if (!chip) {
         setMentionCard(null)
@@ -1545,12 +1529,13 @@ export function RichEditor({
 
   const startMentionConversation = React.useCallback(async () => {
     const card = mentionCard
-    if (!card || !projectTeamId || card.sending) return
+    if (!card || !projectTeamId || !currentUserId || card.userId === currentUserId || card.sending) return
     setMentionCard(current => (current ? { ...current, sending: true } : current))
     try {
       const conversation = await imApi.createDirectConversation(
         projectTeamId,
         card.userId,
+        { silent: true },
       )
       requestOpenConversation({
         conversationId: conversation.id,
@@ -1563,7 +1548,7 @@ export function RichEditor({
       )
       toast.error(t('mentionCardSendFailed'))
     }
-  }, [mentionCard, projectTeamId, t])
+  }, [mentionCard, projectTeamId, currentUserId, t])
 
   // Chips are plain DOM created by the Yjs inline spec, so hydrate their real
   // avatars after the roster loads and after remote updates re-render them.
@@ -2612,8 +2597,7 @@ export function RichEditor({
         <div
           ref={dropRef}
           onContextMenuCapture={handleContextMenu}
-          onPointerOverCapture={event => showMentionCardFor(event.target)}
-          onPointerOutCapture={hideMentionCardIfLeft}
+          onClickCapture={event => showMentionCardFor(event.target)}
           onPointerMoveCapture={event => {
             const block = (event.target as HTMLElement | null)?.closest<HTMLElement>(
               '[data-node-type="blockContainer"]',
@@ -2688,15 +2672,13 @@ export function RichEditor({
                 aria-label={mentionCard.label}
                 className="fixed z-[90] w-[236px] rounded-xl border bg-popover p-3 text-popover-foreground shadow-lg"
                 style={{ top: mentionCard.top, left: mentionCard.left }}
-                onPointerEnter={cancelMentionCardClose}
-                onPointerLeave={scheduleMentionCardClose}
               >
                 <MemberCardContent
                   name={mentionCard.label}
                   avatarUrl={mentionCard.avatarUrl}
                   affiliation={mentionCardAffiliation}
                   sending={mentionCard.sending}
-                  canMessage={Boolean(projectTeamId)}
+                  canMessage={Boolean(projectTeamId && currentUserId && mentionCard.userId !== currentUserId)}
                   onSend={() => void startMentionConversation()}
                   sendLabel={t('mentionCardSendMessage')}
                   sendingLabel={t('mentionCardSending')}
