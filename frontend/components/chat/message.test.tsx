@@ -722,6 +722,26 @@ describe('message behavior', () => {
     expect(embedded.querySelector('[data-chat-tool-node="true"]')).not.toBeNull()
   })
 
+  test('localizes legacy persisted document tool names', () => {
+    const container = render(<Message
+      message={{
+        id: 'document-tools',
+        role: 'assistant',
+        parts: [
+          { type: 'tool-call', toolCallId: 'outline', toolName: 'document_outline', toolDisplayName: 'document_outline', input: {}, state: 'done' },
+          { type: 'tool-call', toolCallId: 'attach', toolName: 'document_attach_block', input: {}, state: 'done' },
+        ],
+      }}
+      chainOfThoughtOpen
+    />)
+
+    const trace = container.querySelector('[data-chat-thought-process="true"]')
+    expect(trace?.textContent).toContain('chat.message.documentOutlineTool')
+    expect(trace?.textContent).toContain('chat.message.documentAttachBlockTool')
+    expect(trace?.textContent).not.toContain('document_outline')
+    expect(trace?.textContent).not.toContain('document_attach_block')
+  })
+
   test('groups an unpaired tool result in the execution trace', () => {
     const container = render(<Message
       message={{

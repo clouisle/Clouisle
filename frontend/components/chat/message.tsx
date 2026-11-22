@@ -194,6 +194,13 @@ function getTraceToolIcon(name: string, isMcp: boolean, input?: Record<string, u
 
 
 const MCP_TOOL_NAME_PREFIX = 'mcp_'
+const DOCUMENT_TOOL_LABEL_KEYS: Record<string, string> = {
+  document_outline: 'documentOutlineTool',
+  document_search: 'documentSearchTool',
+  document_read_block: 'documentReadBlockTool',
+  document_read_section: 'documentReadSectionTool',
+  document_attach_block: 'documentAttachBlockTool',
+}
 
 /**
  * MCP invocations can arrive either as a dedicated part type or as a regular
@@ -553,6 +560,8 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
       if (name === 'discover_tools') return tTask('discoverTools')
       if (name === 'load_tools') return tTask('loadTools')
       if (name === 'unload_tools') return tTask('unloadTools')
+      const documentKey = DOCUMENT_TOOL_LABEL_KEYS[name]
+      if (documentKey && (!fallback || fallback === name)) return t(documentKey)
       return fallback || name
     }, [t, tTask])
     const [copied, setCopied] = React.useState(false)

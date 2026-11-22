@@ -1,4 +1,4 @@
-// GENERATED — 2026-11-08T10:49:32.340Z
+// GENERATED — 2026-11-22T15:30:19.211Z
 // Source: i18n/en/chat.json
 export type ChatMessages = {
   chat: {
@@ -166,6 +166,11 @@ export type ChatMessages = {
       toolCompleted: string
       toolFailed: string
       askUserTool: string
+      documentOutlineTool: string
+      documentSearchTool: string
+      documentReadBlockTool: string
+      documentReadSectionTool: string
+      documentAttachBlockTool: string
       askUserWaiting: string
       askUserAnswered: string
       askUserSkipped: string

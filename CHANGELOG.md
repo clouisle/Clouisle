@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Document Agent tool traces now show localized semantic names for the document snapshot tools (`document_outline`, `document_search`, `document_read_block`, `document_read_section`, `document_attach_block`) instead of their raw identifiers, matching the builtin, asset and custom tool labels; conversations persisted before this change are localized in the client as well.
 - The Document Agent chat panel now renders its conversation with the same read-only message list used by the Agent logs and activity history drawers, instead of the live chat container's scroll scale and streaming affordances; the panel cannot continue the conversation, so every read-only conversation view now shares one implementation.
 - Agent chat thought traces now collapse each reasoning step like tool steps: the reasoning text previously rendered beside the step title, truncating it and deforming the trace layout. Expanded reasoning is capped at 16rem with its own scroll area, so long thought text no longer forces a long page scroll.
 - Agent chat errors remain visible after reloading the conversation: the background worker finalizes the assistant round as errored (keeping partial text, reasoning, timing and token usage), and conversation reloads return the failed run's error reason, so the diagnostic no longer exists only in the live stream.

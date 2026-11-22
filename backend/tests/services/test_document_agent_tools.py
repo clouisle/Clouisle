@@ -628,3 +628,15 @@ async def test_completed_agent_results_are_readable_only_in_their_document(
         )
     finally:
         await Tortoise.close_connections()
+
+
+def test_document_tool_display_names_cover_every_snapshot_tool():
+    english = document_agent.document_tool_display_names("en")
+    chinese = document_agent.document_tool_display_names("zh")
+
+    assert set(english) == set(document_agent.DOCUMENT_TOOL_NAMES)
+    assert set(chinese) == set(document_agent.DOCUMENT_TOOL_NAMES)
+    assert english[document_agent.DOCUMENT_OUTLINE_TOOL] == "Document outline"
+    assert chinese[document_agent.DOCUMENT_OUTLINE_TOOL] == "文档大纲"
+    assert english[document_agent.DOCUMENT_ATTACH_TOOL] == "Attach document asset"
+    assert chinese[document_agent.DOCUMENT_ATTACH_TOOL] == "添加文档资源"

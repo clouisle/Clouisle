@@ -1126,6 +1126,21 @@ msgstr "文档更新成功"
 msgid "document_uploaded"
 msgstr "文档上传成功"
 
+msgid "document_tool_attach_block"
+msgstr "添加文档资源"
+
+msgid "document_tool_outline"
+msgstr "文档大纲"
+
+msgid "document_tool_read_block"
+msgstr "读取文档块"
+
+msgid "document_tool_read_section"
+msgstr "读取文档章节"
+
+msgid "document_tool_search"
+msgstr "搜索文档"
+
 msgid "email_already_registered"
 msgstr "邮箱已被注册"
 

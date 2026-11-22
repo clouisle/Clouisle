@@ -1550,6 +1550,36 @@ async def test_rebuild_context_restores_encrypted_pending_tool_calls(monkeypatch
 
 
 @pytest.mark.asyncio
+async def test_rebuild_context_localizes_document_tool_display_names(monkeypatch):
+    """Snapshot tools are labeled like configured tools, never by raw name."""
+    from app.services import agent_run_worker
+    from app.services.document_agent import set_document_context
+
+    agent = _resume_agent()
+    conversation = SimpleNamespace(id=uuid4(), user_id=uuid4())
+    user_msg = SimpleNamespace(id=uuid4(), rag_context=None, content="q")
+    _patch_resume_rebuild(monkeypatch, user_msg=user_msg)
+    monkeypatch.setattr(
+        "app.services.document_agent.load_document_context",
+        AsyncMock(return_value=SimpleNamespace()),
+    )
+
+    payload = _resume_payload(user_msg, locale="zh")
+    try:
+        loop_context, _loaded, _loop = await agent_run_worker._rebuild_context(
+            payload,
+            agent=agent,
+            conversation=conversation,
+            event_queue=asyncio.Queue(),
+        )
+    finally:
+        set_document_context(None)
+
+    assert loop_context.tool_display_names["document_outline"] == "文档大纲"
+    assert loop_context.tool_display_names["document_attach_block"] == "添加文档资源"
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("variant", ["absent", "none", "empty"])
 async def test_rebuild_context_without_pending_tool_calls_resumes_none(
     monkeypatch, variant

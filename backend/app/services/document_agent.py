@@ -75,6 +75,25 @@ DOCUMENT_TOOL_NAMES = frozenset(
     }
 )
 
+DOCUMENT_TOOL_DISPLAY_NAME_KEYS: dict[str, str] = {
+    DOCUMENT_OUTLINE_TOOL: "document_tool_outline",
+    DOCUMENT_SEARCH_TOOL: "document_tool_search",
+    DOCUMENT_READ_BLOCK_TOOL: "document_tool_read_block",
+    DOCUMENT_READ_SECTION_TOOL: "document_tool_read_section",
+    DOCUMENT_ATTACH_TOOL: "document_tool_attach_block",
+}
+
+
+def document_tool_display_names(locale: str | None = None) -> dict[str, str]:
+    """Localized display names for the snapshot tools of a document run."""
+    from app.core.i18n import t
+
+    return {
+        name: t(key, lang=locale)
+        for name, key in DOCUMENT_TOOL_DISPLAY_NAME_KEYS.items()
+    }
+
+
 # Tool names whose availability depends only on the frozen task snapshot, not on
 # the agent's configured tool list.
 DOCUMENT_TOOL_DEFINITIONS: list[dict[str, Any]] = [

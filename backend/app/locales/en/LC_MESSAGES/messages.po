@@ -1125,6 +1125,21 @@ msgstr "Document updated successfully"
 msgid "document_uploaded"
 msgstr "Document uploaded successfully"
 
+msgid "document_tool_attach_block"
+msgstr "Attach document asset"
+
+msgid "document_tool_outline"
+msgstr "Document outline"
+
+msgid "document_tool_read_block"
+msgstr "Read document block"
+
+msgid "document_tool_read_section"
+msgstr "Read document section"
+
+msgid "document_tool_search"
+msgstr "Search document"
+
 msgid "email_already_registered"
 msgstr "Email already registered"
 

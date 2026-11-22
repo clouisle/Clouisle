@@ -438,6 +438,15 @@ async def _rebuild_context(
     effective_locale = await resolve_language(payload.get("locale"))
     set_language(effective_locale)
     tool_display_names = await _load_tool_display_names(agent, effective_locale)
+    from app.services.document_agent import (
+        current_document_context,
+        document_tool_display_names,
+    )
+
+    # Snapshot tools exist only for a document run; label them like any other
+    # tool instead of letting the raw identifier leak into the persisted trace.
+    if current_document_context() is not None:
+        tool_display_names.update(document_tool_display_names(effective_locale))
     from app.models.asset import AssetScopeRef
 
     message_asset_links = (
