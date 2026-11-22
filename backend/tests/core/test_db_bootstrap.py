@@ -6,6 +6,7 @@ import pytest
 from tortoise import Tortoise
 
 from app.core import db_bootstrap
+from app.core import runtime_schema
 from app.core.runtime_schema import (
     DatabaseNotBootstrapped,
     ensure_runtime_schema,
@@ -90,19 +91,101 @@ async def test_startup_bootstraps_a_missing_schema_automatically(monkeypatch):
 
 
 @pytest.mark.anyio
-async def test_startup_skips_bootstrap_when_schema_is_complete(monkeypatch):
+async def test_existing_schema_without_revision_is_migrated_once(monkeypatch):
     await Tortoise.init(db_url="sqlite://:memory:", modules={"models": ["app.models"]})
     await Tortoise.generate_schemas()
     calls = 0
 
-    async def bootstrap_once() -> None:
+    async def migrate() -> None:
         nonlocal calls
         calls += 1
+        await Tortoise.get_connection("default").execute_query(
+            "ALTER TABLE users ADD COLUMN migration_probe INTEGER DEFAULT 7"
+        )
 
-    monkeypatch.setattr(db_bootstrap, "run_bootstrap_steps", bootstrap_once)
+    monkeypatch.setattr(db_bootstrap, "run_bootstrap_steps", migrate)
     try:
         await ensure_runtime_schema()
+        await ensure_runtime_schema()
+        _, rows = await Tortoise.get_connection("default").execute_query(
+            "PRAGMA table_info(users)"
+        )
+        assert "migration_probe" in {row["name"] for row in rows}
+        assert (
+            await runtime_schema.current_schema_revision()
+            == runtime_schema.SCHEMA_REVISION
+        )
+        assert calls == 1
     finally:
         await Tortoise.close_connections()
 
-    assert calls == 0
+
+@pytest.mark.anyio
+async def test_new_revision_runs_for_existing_tables_and_never_downgrades(monkeypatch):
+    await Tortoise.init(db_url="sqlite://:memory:", modules={"models": ["app.models"]})
+    await Tortoise.generate_schemas()
+    calls = 0
+
+    async def migrate() -> None:
+        nonlocal calls
+        calls += 1
+
+    monkeypatch.setattr(db_bootstrap, "run_bootstrap_steps", migrate)
+    try:
+        await ensure_runtime_schema()
+        monkeypatch.setattr(runtime_schema, "SCHEMA_REVISION", 2)
+        await ensure_runtime_schema()
+        assert await runtime_schema.current_schema_revision() == 2
+        monkeypatch.setattr(runtime_schema, "SCHEMA_REVISION", 1)
+        await ensure_runtime_schema()
+        assert await runtime_schema.current_schema_revision() == 2
+        assert calls == 2
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_failed_migration_does_not_record_revision_and_retries(monkeypatch):
+    await Tortoise.init(db_url="sqlite://:memory:", modules={"models": ["app.models"]})
+    await Tortoise.generate_schemas()
+    calls = 0
+
+    async def migrate() -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RuntimeError("migration failed")
+
+    monkeypatch.setattr(db_bootstrap, "run_bootstrap_steps", migrate)
+    try:
+        with pytest.raises(RuntimeError, match="migration failed"):
+            await ensure_runtime_schema()
+        assert await runtime_schema.current_schema_revision() is None
+        await ensure_runtime_schema()
+        assert (
+            await runtime_schema.current_schema_revision()
+            == runtime_schema.SCHEMA_REVISION
+        )
+        assert calls == 2
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_concurrent_startup_runs_one_revision(monkeypatch):
+    monkeypatch.setattr(db_bootstrap, "_SQLITE_LOCK", asyncio.Lock())
+    await Tortoise.init(db_url="sqlite://:memory:", modules={"models": ["app.models"]})
+    await Tortoise.generate_schemas()
+    calls = 0
+
+    async def migrate() -> None:
+        nonlocal calls
+        calls += 1
+        await asyncio.sleep(0.02)
+
+    monkeypatch.setattr(db_bootstrap, "run_bootstrap_steps", migrate)
+    try:
+        await asyncio.gather(ensure_runtime_schema(), ensure_runtime_schema())
+        assert calls == 1
+    finally:
+        await Tortoise.close_connections()

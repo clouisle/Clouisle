@@ -74,10 +74,8 @@ async def lifespan(app: FastAPI):
     )
     from app.core.runtime_schema import ensure_runtime_schema
 
-    # Normal restarts only validate the schema. A database that was never
-    # bootstrapped (fresh volume, direct uvicorn/gunicorn start, skipped
-    # pre-start step) is bootstrapped here automatically under the advisory
-    # lock, so deployments never require a separate migration command.
+    # Initialize or upgrade automatically under the cross-process lock when
+    # the database schema revision is missing or outdated.
     await ensure_runtime_schema()
 
     # Validate upload storage after site settings are initialized.

@@ -1,6 +1,11 @@
 # Implementation Plan
 
 ## Active
+- **automatic-schema-revisions** — Detect schema upgrades to existing tables automatically using a durable startup revision. See `docs/plan/automatic-schema-revisions.md`.
+  - [x] 1. Serialize and record startup schema revisions
+  - [x] 2. Test upgrades, failures, concurrency and newer revisions
+  - [x] 3. Update migration guidance and verification
+
 - **document-agent-output-artifacts** — Promote document Agent outputs to project assets and display them in result blocks. See `docs/plan/document-agent-output-artifacts.md`.
   - [x] 1. Persist generated artifacts as project assets with task provenance
   - [x] 2. Expose authorized artifact results and render media and files
