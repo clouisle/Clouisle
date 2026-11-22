@@ -1,6 +1,11 @@
 # Implementation Plan
 
 ## Active
+- **legacy-migration-failures** — Prevent required legacy migration failures from being recorded as successful. See `docs/plan/legacy-migration-failures.md`.
+  - [x] 1. Make required initialization failures fatal
+  - [x] 2. Preserve explicit fresh-database and optional-operation behavior
+  - [x] 3. Retry affected databases and verify failures, recovery and documentation
+
 - **automatic-schema-revisions** — Detect schema upgrades to existing tables automatically using a durable startup revision. See `docs/plan/automatic-schema-revisions.md`.
   - [x] 1. Serialize and record startup schema revisions
   - [x] 2. Test upgrades, failures, concurrency and newer revisions

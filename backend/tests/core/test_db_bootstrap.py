@@ -131,6 +131,7 @@ async def test_new_revision_runs_for_existing_tables_and_never_downgrades(monkey
         calls += 1
 
     monkeypatch.setattr(db_bootstrap, "run_bootstrap_steps", migrate)
+    monkeypatch.setattr(runtime_schema, "SCHEMA_REVISION", 1)
     try:
         await ensure_runtime_schema()
         monkeypatch.setattr(runtime_schema, "SCHEMA_REVISION", 2)
@@ -167,6 +168,27 @@ async def test_failed_migration_does_not_record_revision_and_retries(monkeypatch
             == runtime_schema.SCHEMA_REVISION
         )
         assert calls == 2
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_failed_legacy_retry_keeps_prior_revision(monkeypatch):
+    await Tortoise.init(db_url="sqlite://:memory:", modules={"models": ["app.models"]})
+    await Tortoise.generate_schemas()
+    monkeypatch.setattr(runtime_schema, "SCHEMA_REVISION", 1)
+    monkeypatch.setattr(db_bootstrap, "run_bootstrap_steps", lambda: asyncio.sleep(0))
+    try:
+        await ensure_runtime_schema()
+        monkeypatch.setattr(runtime_schema, "SCHEMA_REVISION", 2)
+
+        async def failed_migration() -> None:
+            raise RuntimeError("legacy migration failed")
+
+        monkeypatch.setattr(db_bootstrap, "run_bootstrap_steps", failed_migration)
+        with pytest.raises(RuntimeError, match="legacy migration failed"):
+            await ensure_runtime_schema()
+        assert await runtime_schema.current_schema_revision() == 1
     finally:
         await Tortoise.close_connections()
 

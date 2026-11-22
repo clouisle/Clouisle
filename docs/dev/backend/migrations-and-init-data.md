@@ -56,6 +56,8 @@ Register the helper in `run_bootstrap_steps()` in `app/core/db_bootstrap.py` at 
 
 Increment `SCHEMA_REVISION` in `app/core/runtime_schema.py` whenever adding a schema or data migration, including column-only changes. Existing databases without a revision run the initialization sequence once; future upgrades rerun it when the declared revision increases. Initialization and the revision write are serialized under the database lock, and the revision is recorded only after initialization and required-table validation succeed. Older binaries never downgrade a newer recorded revision. New critical migration helpers must propagate failures rather than log and ignore them. Keep changes compatible with concurrently running older versions during rolling upgrades.
 
+Required legacy schema and data migrations also propagate errors: a failed revision remains unapplied and is retried at the next startup. Helpers that need tables created by schema generation are deferred and retried afterward; unexpected missing prerequisites or migration errors must not be treated as success. Historical performance-only indexes may remain best-effort only where their absence does not change correctness and is explicitly documented in code.
+
 Test automatic initialization on both fresh and existing schemas, repeat startup for idempotence, exercise concurrent initialization, and verify that a critical failure blocks startup. No operator-run migration or bootstrap command should be required; if automation is unsafe or impossible, explain the risk and obtain explicit approval before introducing a manual step.
 
 ## Rules

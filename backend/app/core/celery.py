@@ -296,7 +296,13 @@ def init_tortoise(**kwargs):
 
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)
-    loop.run_until_complete(_init())
+    try:
+        loop.run_until_complete(_init())
+    except Exception as exc:
+        # Celery catches ordinary signal-handler exceptions and would otherwise
+        # let this worker consume tasks with an incompatible database schema.
+        logger.exception("Database initialization failed; stopping worker process")
+        raise SystemExit(1) from exc
     loop.run_until_complete(_recover_processing_documents())
     register_all_builtin_tools()
 

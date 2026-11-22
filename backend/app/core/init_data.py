@@ -17,6 +17,28 @@ STARTUP_MIGRATION_LOCK_TIMEOUT = "2s"
 STARTUP_MIGRATION_QUERY_TIMEOUT_SECONDS = 3
 
 
+async def _existing_tables(conn: Any, *table_names: str) -> set[str]:
+    """Return which of ``table_names`` exist in the public schema.
+
+    Startup migrations use this to skip tables that schema generation has not
+    created yet (a fresh database) instead of catching every SQL error. Real
+    DDL failures stay visible and abort the bootstrap revision.
+    """
+    quoted = ", ".join(f"'{name}'" for name in table_names)
+    _, rows = await conn.execute_query(
+        "SELECT table_name FROM information_schema.tables "
+        f"WHERE table_schema = 'public' AND table_name IN ({quoted})"
+    )
+    return {
+        row
+        if isinstance(row, str)
+        else row[0]
+        if isinstance(row, (tuple, list))
+        else row["table_name"]
+        for row in rows
+    }
+
+
 async def migrate_model_input_modalities() -> None:
     """Migrate legacy model vision booleans to canonical input modalities."""
     conn = Tortoise.get_connection("default")
@@ -276,6 +298,13 @@ async def init_workflow_tables():
         logger.info("Workflow tables already exist, skipping creation")
         return
 
+    existing = await _existing_tables(conn, "users", "teams")
+    if not {"users", "teams"} <= existing:
+        logger.info(
+            "Core tables are not created yet, deferring workflow tables to schema generation"
+        )
+        return
+
     logger.info("Creating workflow tables...")
 
     # Create workflows table
@@ -398,20 +427,23 @@ async def init_workflow_pause_requests_table():
             "Skipping workflow pause requests table for non-PostgreSQL database"
         )
         return
+    if "workflow_runs" not in await _existing_tables(conn, "workflow_runs"):
+        # A fresh database gets both workflow_runs and workflow_pause_requests
+        # from schema generation, including the columns below.
+        logger.info(
+            "workflow_runs is not created yet, deferring pause requests "
+            "migration to schema generation"
+        )
+        return
     # Existing workflow tables predate WorkflowRun.context_snapshot. Pause
     # resume pins the first-pass definition here, so older installations must
-    # gain the column before a pause request can be created. On a fresh
-    # database the tables do not exist yet (generate_schemas creates them),
-    # so the ALTERs are best-effort and must not block the CREATE below.
-    try:
-        await conn.execute_query(
-            """
-            ALTER TABLE workflow_runs
-            ADD COLUMN IF NOT EXISTS context_snapshot JSONB NOT NULL DEFAULT '{}'::jsonb
-            """
-        )
-    except Exception:
-        logger.debug("workflow_runs not ready yet; generate_schemas will create it")
+    # gain the column before a pause request can be created.
+    await conn.execute_query(
+        """
+        ALTER TABLE workflow_runs
+        ADD COLUMN IF NOT EXISTS context_snapshot JSONB NOT NULL DEFAULT '{}'::jsonb
+        """
+    )
 
     await conn.execute_query(
         """
@@ -434,30 +466,20 @@ async def init_workflow_pause_requests_table():
         )
         """
     )
-    # Older deployments already have the table without the description column;
-    # add it now so the model and schema match before generate_schemas.
-    try:
-        await conn.execute_query(
-            """
-            ALTER TABLE workflow_pause_requests
-            ADD COLUMN IF NOT EXISTS description TEXT
-            """
-        )
-    except Exception:
-        logger.debug(
-            "workflow_pause_requests not ready yet; generate_schemas will create it"
-        )
-    try:
-        await conn.execute_query(
-            """
-            ALTER TABLE workflow_pause_requests
-            ADD COLUMN IF NOT EXISTS approvals JSONB
-            """
-        )
-    except Exception:
-        logger.debug(
-            "workflow_pause_requests not ready yet; generate_schemas will create it"
-        )
+    # Older deployments already have the table without these columns; the
+    # generated table already contains them, so both ALTERs are no-ops there.
+    await conn.execute_query(
+        """
+        ALTER TABLE workflow_pause_requests
+        ADD COLUMN IF NOT EXISTS description TEXT
+        """
+    )
+    await conn.execute_query(
+        """
+        ALTER TABLE workflow_pause_requests
+        ADD COLUMN IF NOT EXISTS approvals JSONB
+        """
+    )
     await conn.execute_query(
         """
         CREATE INDEX IF NOT EXISTS idx_workflow_pause_requests_run_id
@@ -677,30 +699,27 @@ async def init_agent_tools_credentials():
         logger.info("tools_credentials column already exists")
 
     # Update existing agents with NULL tools_credentials (shouldn't happen with DEFAULT, but just in case)
-    try:
-        _, rows = await execute_startup_migration_query(
+    _, rows = await execute_startup_migration_query(
+        conn,
+        """
+        SELECT COUNT(*) AS null_count
+        FROM agents
+        WHERE tools_credentials IS NULL
+        """,
+    )
+    null_count = rows[0]["null_count"] if rows else 0
+    if null_count:
+        await execute_startup_migration_query(
             conn,
             """
-            SELECT COUNT(*) AS null_count
-            FROM agents
+            UPDATE agents
+            SET tools_credentials = '{}'::jsonb
             WHERE tools_credentials IS NULL
             """,
         )
-        null_count = rows[0]["null_count"] if rows else 0
-        if null_count:
-            await execute_startup_migration_query(
-                conn,
-                """
-                UPDATE agents
-                SET tools_credentials = '{}'::jsonb
-                WHERE tools_credentials IS NULL
-                """,
-            )
-            logger.info("Updated existing agents with default tools_credentials")
-        else:
-            logger.info("No agents require tools_credentials backfill")
-    except Exception as e:
-        logger.warning(f"Could not update existing agents: {e}")
+        logger.info("Updated existing agents with default tools_credentials")
+    else:
+        logger.info("No agents require tools_credentials backfill")
 
     logger.info("Agent tools_credentials migration complete")
 
@@ -1260,6 +1279,13 @@ async def init_conversation_context_summary_columns() -> None:
     logger.info("Initializing conversation context summary columns...")
 
     conn = Tortoise.get_connection("default")
+    if "conversations" not in await _existing_tables(conn, "conversations"):
+        # Fresh databases get these columns from schema generation, which runs
+        # after this pre-generation pass.
+        logger.info(
+            "Conversations table does not exist yet, skipping context summary migration"
+        )
+        return
     await execute_startup_migration_query(
         conn,
         "ALTER TABLE conversations ADD COLUMN IF NOT EXISTS context_summary_text TEXT",
@@ -1276,6 +1302,11 @@ async def init_conversation_memory_watermark_column() -> None:
     """Add memory extraction watermark column to conversations."""
     logger.info("Initializing conversation memory watermark column...")
     conn = Tortoise.get_connection("default")
+    if "conversations" not in await _existing_tables(conn, "conversations"):
+        logger.info(
+            "Conversations table does not exist yet, skipping memory watermark migration"
+        )
+        return
     await execute_startup_migration_query(
         conn,
         "ALTER TABLE conversations "
@@ -1288,6 +1319,16 @@ async def init_assets_tables() -> None:
     """Create durable Asset metadata and scoped reference tables."""
     logger.info("Initializing Asset tables...")
     conn = Tortoise.get_connection("default")
+
+    existing = await _existing_tables(conn, "users", "teams", "messages")
+    if not {"users", "teams", "messages"} <= existing:
+        # Fresh databases get these tables from schema generation, which runs
+        # after this pre-generation pass; creating them here would fail on the
+        # missing foreign-key targets.
+        logger.info(
+            "Core tables are not created yet, deferring asset tables to schema generation"
+        )
+        return
 
     await conn.execute_query("""
         CREATE TABLE IF NOT EXISTS assets (
@@ -1339,6 +1380,20 @@ async def init_assets_tables() -> None:
             ADD COLUMN representation_key VARCHAR(200)
             """,
         )
+    # Check the index independently: a startup that added the column but failed
+    # while creating the index must retry it on the next run. Fresh tables
+    # already have a UNIQUE constraint index covering the column.
+    _, indexes = await execute_startup_migration_query(
+        conn,
+        """
+        SELECT indexname FROM pg_indexes
+        WHERE schemaname = 'public'
+          AND tablename = 'assets'
+          AND indexdef LIKE '%(representation_key)%'
+        LIMIT 1
+        """,
+    )
+    if not indexes:
         await execute_startup_migration_query(
             conn,
             """
@@ -1474,6 +1529,26 @@ async def init_colsland_history_fields() -> None:
     column does not exist on an upgraded database yet.
     """
     conn = Tortoise.get_connection("default")
+    dialect = getattr(getattr(conn, "capabilities", None), "dialect", "")
+    if dialect != "postgres":
+        logger.info("Skipping Colsland history migration for non-PostgreSQL database")
+        return
+    required_tables = {
+        "project_document_y_updates",
+        "project_document_operation_groups",
+        "project_document_checkpoints",
+        "project_document_update_archives",
+    }
+    existing = await _existing_tables(conn, *required_tables)
+    missing_tables = required_tables - existing
+    if missing_tables:
+        # This runs after generate_schemas; a missing model table means schema
+        # generation did not complete and continuing would hide a broken
+        # migration.
+        raise RuntimeError(
+            "Colsland history migration requires generated tables: "
+            + ", ".join(sorted(missing_tables))
+        )
     statements = (
         """
         ALTER TABLE project_document_y_updates
@@ -1529,56 +1604,28 @@ async def init_colsland_history_fields() -> None:
             ADD COLUMN IF NOT EXISTS row_count INTEGER
         """,
     )
-    # Isolate each statement: one locked or absent table must not skip the
-    # remaining columns, since a missing column silently breaks every history
-    # read and makes the UI look empty.
     for statement in statements:
-        try:
-            await execute_startup_migration_query(conn, statement)
-        except Exception:
-            logger.warning(
-                "Colsland history migration statement failed: %s",
-                " ".join(statement.split())[:160],
-                exc_info=True,
-            )
-    try:
-        # Best effort: on a large existing log this index can exceed the
-        # startup lock budget. History reads stay correct without it, but a
-        # deployment should create it during a maintenance window.
-        await execute_startup_migration_query(
-            conn,
-            """
-            CREATE INDEX IF NOT EXISTS idx_project_y_updates_document_hash
-                ON project_document_y_updates (document_id, update_hash)
-                WHERE update_hash IS NOT NULL
-            """,
-        )
-    except Exception:  # pragma: no cover - large-table / lock timeout path
-        logger.warning(
-            "Could not create project_document_y_updates history index; "
-            "create idx_project_y_updates_document_hash during maintenance",
-            exc_info=True,
-        )
-    try:
-        # Same best-effort policy as above. This index serves per-group lookups
-        # (latest update of a session, session closing) and keeps them from
-        # scanning the whole document log. It does not make the session list
-        # sublinear: archived segments live in object storage and still have to
-        # be read to recover exact group boundaries.
-        await execute_startup_migration_query(
-            conn,
-            """
-            CREATE INDEX IF NOT EXISTS idx_project_y_updates_document_group
-                ON project_document_y_updates (document_id, operation_group_id, id)
-                WHERE operation_group_id IS NOT NULL
-            """,
-        )
-    except Exception:  # pragma: no cover - large-table / lock timeout path
-        logger.warning(
-            "Could not create project_document_y_updates group index; "
-            "create idx_project_y_updates_document_group during maintenance",
-            exc_info=True,
-        )
+        await execute_startup_migration_query(conn, statement)
+
+    # Both indexes serve the same history log. They are required: without them
+    # per-group lookups scan the whole document log, so a failure is fatal and
+    # the revision retries on the next startup.
+    await execute_startup_migration_query(
+        conn,
+        """
+        CREATE INDEX IF NOT EXISTS idx_project_y_updates_document_hash
+            ON project_document_y_updates (document_id, update_hash)
+            WHERE update_hash IS NOT NULL
+        """,
+    )
+    await execute_startup_migration_query(
+        conn,
+        """
+        CREATE INDEX IF NOT EXISTS idx_project_y_updates_document_group
+            ON project_document_y_updates (document_id, operation_group_id, id)
+            WHERE operation_group_id IS NOT NULL
+        """,
+    )
     logger.info("Colsland history fields initialization complete")
     await init_colsland_mention_event_fields()
     await init_colsland_agent_task_fields()
@@ -1602,6 +1649,19 @@ async def init_colsland_mention_event_fields() -> None:
     with a full stop-and-restart rather than a rolling update.
     """
     conn = Tortoise.get_connection("default")
+    dialect = getattr(getattr(conn, "capabilities", None), "dialect", "")
+    if dialect != "postgres":
+        logger.info(
+            "Skipping Colsland mention event migration for non-PostgreSQL database"
+        )
+        return
+    if "project_document_mention_events" not in await _existing_tables(
+        conn, "project_document_mention_events"
+    ):
+        raise RuntimeError(
+            "Colsland mention event migration requires the generated "
+            "project_document_mention_events table"
+        )
     statements = (
         """
         ALTER TABLE project_document_mention_events
@@ -1693,14 +1753,7 @@ async def init_colsland_mention_event_fields() -> None:
         """,
     )
     for statement in statements:
-        try:
-            await execute_startup_migration_query(conn, statement)
-        except Exception:
-            logger.warning(
-                "Colsland mention event migration statement failed: %s",
-                " ".join(statement.split())[:160],
-                exc_info=True,
-            )
+        await execute_startup_migration_query(conn, statement)
 
     # A partially rolled-out table may have nullable delivery columns; the
     # queue query requires non-null state.
@@ -1721,14 +1774,7 @@ async def init_colsland_mention_event_fields() -> None:
             WHERE next_attempt_at IS NULL
         """,
     ):
-        try:
-            await execute_startup_migration_query(conn, statement)
-        except Exception:  # pragma: no cover - absent table path
-            logger.warning(
-                "Colsland mention event normalization failed: %s",
-                " ".join(statement.split())[:160],
-                exc_info=True,
-            )
+        await execute_startup_migration_query(conn, statement)
 
     indexes = (
         # Uniqueness is the durable idempotency boundary for delivery. The
@@ -1756,31 +1802,30 @@ async def init_colsland_mention_event_fields() -> None:
         """,
     )
     for statement in indexes:
-        try:
-            await execute_startup_migration_query(conn, statement)
-        except Exception:  # pragma: no cover - duplicate/locked table path
-            logger.warning(
-                "Colsland mention event index failed: %s",
-                " ".join(statement.split())[:160],
-                exc_info=True,
-            )
+        await execute_startup_migration_query(conn, statement)
 
 
 async def init_colsland_agent_task_fields() -> None:
     """Backfill additive schema for document agent task follow-ups."""
     conn = Tortoise.get_connection("default")
+    dialect = getattr(getattr(conn, "capabilities", None), "dialect", "")
+    if dialect != "postgres":
+        logger.info(
+            "Skipping Colsland agent task migration for non-PostgreSQL database"
+        )
+        return
+    if "project_document_agent_tasks" not in await _existing_tables(
+        conn, "project_document_agent_tasks"
+    ):
+        raise RuntimeError(
+            "Colsland agent task migration requires the generated "
+            "project_document_agent_tasks table"
+        )
     statement = """
         ALTER TABLE project_document_agent_tasks
             ADD COLUMN IF NOT EXISTS parent_task_id UUID
     """
-    try:
-        await execute_startup_migration_query(conn, statement)
-    except Exception:  # pragma: no cover - absent/locked table path
-        logger.warning(
-            "Colsland agent task column migration failed: %s",
-            " ".join(statement.split())[:160],
-            exc_info=True,
-        )
+    await execute_startup_migration_query(conn, statement)
     logger.info("Colsland mention event fields initialization complete")
 
 
@@ -2058,6 +2103,12 @@ async def init_skills_table():
 
     conn = Tortoise.get_connection("default")
 
+    if not {"users", "teams"} <= await _existing_tables(conn, "users", "teams"):
+        logger.info(
+            "Core tables are not created yet, deferring skills tables to schema generation"
+        )
+        return
+
     await conn.execute_query("""
         CREATE TABLE IF NOT EXISTS skills (
             id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -2156,17 +2207,9 @@ async def init_tool_shares_table():
 
     conn = Tortoise.get_connection("default")
 
-    # Check if tool_shares table exists
-    _, rows = await conn.execute_query("""
-        SELECT table_name FROM information_schema.tables
-        WHERE table_schema = 'public' AND table_name = 'tool_shares'
-    """)
-
-    if rows:
-        logger.info("tool_shares table already exists, skipping creation")
-        return
-
-    logger.info("Creating tool_shares table...")
+    # Always run the IF NOT EXISTS group: a previous startup may have created
+    # the table and then failed before creating its indexes.
+    logger.info("Ensuring tool_shares table...")
 
     # Create tool_shares table
     await conn.execute_query("""
@@ -2205,17 +2248,9 @@ async def init_knowledge_base_shares_table():
 
     conn = Tortoise.get_connection("default")
 
-    # Check if knowledge_base_shares table exists
-    _, rows = await conn.execute_query("""
-        SELECT table_name FROM information_schema.tables
-        WHERE table_schema = 'public' AND table_name = 'knowledge_base_shares'
-    """)
-
-    if rows:
-        logger.info("knowledge_base_shares table already exists, skipping creation")
-        return
-
-    logger.info("Creating knowledge_base_shares table...")
+    # Always run the IF NOT EXISTS group: a previous startup may have created
+    # the table and then failed before creating its indexes.
+    logger.info("Ensuring knowledge_base_shares table...")
 
     # Create knowledge_base_shares table
     await conn.execute_query("""
@@ -2254,122 +2289,103 @@ async def init_notification_tables():
 
     conn = Tortoise.get_connection("default")
 
-    # Check if notifications table exists
-    _, rows = await conn.execute_query("""
-        SELECT table_name FROM information_schema.tables
-        WHERE table_schema = 'public' AND table_name = 'notifications'
+    # Always run the IF NOT EXISTS groups. Skipping when the notifications
+    # table exists would strand missing read/audit tables or indexes after a
+    # partially failed previous startup.
+    logger.info("Ensuring notification tables...")
+
+    await conn.execute_query("""
+        CREATE TABLE IF NOT EXISTS notifications (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            scope VARCHAR(20) NOT NULL,
+            team_id UUID REFERENCES teams(id) ON DELETE CASCADE,
+            user_id UUID REFERENCES users(id) ON DELETE CASCADE,
+            type VARCHAR(100) NOT NULL,
+            source VARCHAR(20) NOT NULL,
+            title VARCHAR(255) NOT NULL,
+            content TEXT NOT NULL,
+            level VARCHAR(20) NOT NULL,
+            data JSONB,
+            link_url VARCHAR(500),
+            status VARCHAR(20) NOT NULL DEFAULT 'active',
+            expires_at TIMESTAMPTZ,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
     """)
 
-    if not rows:
-        logger.info("Creating notification tables...")
-
-        await conn.execute_query("""
-            CREATE TABLE IF NOT EXISTS notifications (
-                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-                scope VARCHAR(20) NOT NULL,
-                team_id UUID REFERENCES teams(id) ON DELETE CASCADE,
-                user_id UUID REFERENCES users(id) ON DELETE CASCADE,
-                type VARCHAR(100) NOT NULL,
-                source VARCHAR(20) NOT NULL,
-                title VARCHAR(255) NOT NULL,
-                content TEXT NOT NULL,
-                level VARCHAR(20) NOT NULL,
-                data JSONB,
-                link_url VARCHAR(500),
-                status VARCHAR(20) NOT NULL DEFAULT 'active',
-                expires_at TIMESTAMPTZ,
-                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-            )
-        """)
-
-        await conn.execute_query("""
-            CREATE TABLE IF NOT EXISTS notification_reads (
-                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-                notification_id UUID NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
-                user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                read_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                UNIQUE(notification_id, user_id)
-            )
-        """)
-
-        await conn.execute_query("""
-            CREATE TABLE IF NOT EXISTS notification_audits (
-                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-                notification_id UUID NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
-                user_id UUID REFERENCES users(id) ON DELETE SET NULL,
-                action VARCHAR(20) NOT NULL,
-                meta JSONB,
-                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-            )
-        """)
-
-        await _execute_ddl(
-            conn,
-            """
-            CREATE INDEX IF NOT EXISTS idx_notifications_scope_created_at
-                ON notifications(scope, created_at);
-            CREATE INDEX IF NOT EXISTS idx_notifications_team_id_created_at
-                ON notifications(team_id, created_at);
-            CREATE INDEX IF NOT EXISTS idx_notifications_user_id_created_at
-                ON notifications(user_id, created_at);
-            CREATE INDEX IF NOT EXISTS idx_notifications_type_created_at
-                ON notifications(type, created_at);
-
-            CREATE INDEX IF NOT EXISTS idx_notification_reads_user_id_read_at
-                ON notification_reads(user_id, read_at);
-            CREATE INDEX IF NOT EXISTS idx_notification_reads_notification_id_user_id
-                ON notification_reads(notification_id, user_id);
-
-            CREATE INDEX IF NOT EXISTS idx_notification_audits_notification_id_created_at
-                ON notification_audits(notification_id, created_at);
-            CREATE INDEX IF NOT EXISTS idx_notification_audits_user_id_created_at
-                ON notification_audits(user_id, created_at);
-        """,
+    await conn.execute_query("""
+        CREATE TABLE IF NOT EXISTS notification_reads (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            notification_id UUID NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
+            user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            read_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            UNIQUE(notification_id, user_id)
         )
-
-        logger.info("Notification tables created")
-    else:
-        logger.info("Notification tables already exist")
-
-    # Check and create notification_deliveries table
-    _, rows = await conn.execute_query("""
-        SELECT table_name FROM information_schema.tables
-        WHERE table_schema = 'public' AND table_name = 'notification_deliveries'
     """)
 
-    if not rows:
-        logger.info("Creating notification_deliveries table...")
-
-        await conn.execute_query("""
-            CREATE TABLE IF NOT EXISTS notification_deliveries (
-                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-                notification_id UUID NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
-                channel VARCHAR(20) NOT NULL,
-                status VARCHAR(20) NOT NULL DEFAULT 'pending',
-                task_id VARCHAR(100),
-                error_message TEXT,
-                retry_count INT NOT NULL DEFAULT 0,
-                sent_at TIMESTAMPTZ,
-                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                UNIQUE(notification_id, channel)
-            )
-        """)
-
-        await _execute_ddl(
-            conn,
-            """
-            CREATE INDEX IF NOT EXISTS idx_notification_deliveries_notification_channel
-                ON notification_deliveries(notification_id, channel);
-            CREATE INDEX IF NOT EXISTS idx_notification_deliveries_status_created
-                ON notification_deliveries(status, created_at);
-        """,
+    await conn.execute_query("""
+        CREATE TABLE IF NOT EXISTS notification_audits (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            notification_id UUID NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
+            user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+            action VARCHAR(20) NOT NULL,
+            meta JSONB,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
+    """)
 
-        logger.info("notification_deliveries table created")
-    else:
-        logger.info("notification_deliveries table already exists")
+    await _execute_ddl(
+        conn,
+        """
+        CREATE INDEX IF NOT EXISTS idx_notifications_scope_created_at
+            ON notifications(scope, created_at);
+        CREATE INDEX IF NOT EXISTS idx_notifications_team_id_created_at
+            ON notifications(team_id, created_at);
+        CREATE INDEX IF NOT EXISTS idx_notifications_user_id_created_at
+            ON notifications(user_id, created_at);
+        CREATE INDEX IF NOT EXISTS idx_notifications_type_created_at
+            ON notifications(type, created_at);
+
+        CREATE INDEX IF NOT EXISTS idx_notification_reads_user_id_read_at
+            ON notification_reads(user_id, read_at);
+        CREATE INDEX IF NOT EXISTS idx_notification_reads_notification_id_user_id
+            ON notification_reads(notification_id, user_id);
+
+        CREATE INDEX IF NOT EXISTS idx_notification_audits_notification_id_created_at
+            ON notification_audits(notification_id, created_at);
+        CREATE INDEX IF NOT EXISTS idx_notification_audits_user_id_created_at
+            ON notification_audits(user_id, created_at);
+    """,
+    )
+
+    logger.info("Ensuring notification_deliveries table...")
+
+    await conn.execute_query("""
+        CREATE TABLE IF NOT EXISTS notification_deliveries (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            notification_id UUID NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
+            channel VARCHAR(20) NOT NULL,
+            status VARCHAR(20) NOT NULL DEFAULT 'pending',
+            task_id VARCHAR(100),
+            error_message TEXT,
+            retry_count INT NOT NULL DEFAULT 0,
+            sent_at TIMESTAMPTZ,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            UNIQUE(notification_id, channel)
+        )
+    """)
+
+    await _execute_ddl(
+        conn,
+        """
+        CREATE INDEX IF NOT EXISTS idx_notification_deliveries_notification_channel
+            ON notification_deliveries(notification_id, channel);
+        CREATE INDEX IF NOT EXISTS idx_notification_deliveries_status_created
+            ON notification_deliveries(status, created_at);
+    """,
+    )
 
     logger.info("Notification tables initialization complete")
 
@@ -2382,6 +2398,24 @@ async def fix_cascade_delete_policies():
     logger.info("Fixing CASCADE delete policies...")
 
     conn = Tortoise.get_connection("default")
+    existing = await _existing_tables(
+        conn,
+        "users",
+        "agents",
+        "workflows",
+        "tools",
+        "tool_shares",
+        "workflow_runs",
+        "conversations",
+        "teams",
+    )
+    if not {"users", "agents"} <= existing:
+        # A fresh database reaches schema generation after this migration;
+        # generate_schemas creates the tables with the correct constraints.
+        logger.info(
+            "Core tables are not created yet, skipping CASCADE policy migration"
+        )
+        return
 
     try:
         await conn.execute_query(
@@ -2390,122 +2424,134 @@ async def fix_cascade_delete_policies():
         # 1. Fix Agent.created_by: CASCADE -> SET NULL
         logger.info("Fixing agents.created_by_id foreign key...")
         await conn.execute_query("""
-            ALTER TABLE agents
-            DROP CONSTRAINT IF EXISTS agents_created_by_id_fkey;
-        """)
-        await conn.execute_query("""
-            ALTER TABLE agents
-            ADD CONSTRAINT agents_created_by_id_fkey
-            FOREIGN KEY (created_by_id) REFERENCES users(id) ON DELETE SET NULL;
+            DO $$
+            BEGIN
+                ALTER TABLE agents
+                DROP CONSTRAINT IF EXISTS agents_created_by_id_fkey;
+                ALTER TABLE agents
+                ADD CONSTRAINT agents_created_by_id_fkey
+                FOREIGN KEY (created_by_id) REFERENCES users(id) ON DELETE SET NULL;
+            END $$;
         """)
         logger.info("Fixed agents.created_by_id")
 
         # 2. Fix Workflow.created_by: CASCADE -> SET NULL
-        logger.info("Fixing workflows.created_by_id foreign key...")
-        await conn.execute_query("""
-            ALTER TABLE workflows
-            DROP CONSTRAINT IF EXISTS workflows_created_by_id_fkey;
-        """)
-        await conn.execute_query("""
-            ALTER TABLE workflows
-            ADD CONSTRAINT workflows_created_by_id_fkey
-            FOREIGN KEY (created_by_id) REFERENCES users(id) ON DELETE SET NULL;
-        """)
-        logger.info("Fixed workflows.created_by_id")
+        if "workflows" in existing:
+            logger.info("Fixing workflows.created_by_id foreign key...")
+            await conn.execute_query("""
+                DO $$
+                BEGIN
+                    ALTER TABLE workflows
+                    DROP CONSTRAINT IF EXISTS workflows_created_by_id_fkey;
+                    ALTER TABLE workflows
+                    ADD CONSTRAINT workflows_created_by_id_fkey
+                    FOREIGN KEY (created_by_id) REFERENCES users(id) ON DELETE SET NULL;
+                END $$;
+            """)
+            logger.info("Fixed workflows.created_by_id")
 
         # 3. Fix Tool.created_by: CASCADE -> SET NULL
-        logger.info("Fixing tools.created_by_id foreign key...")
-        await conn.execute_query("""
-            ALTER TABLE tools
-            DROP CONSTRAINT IF EXISTS tools_created_by_id_fkey;
-        """)
-        await conn.execute_query("""
-            ALTER TABLE tools
-            ADD CONSTRAINT tools_created_by_id_fkey
-            FOREIGN KEY (created_by_id) REFERENCES users(id) ON DELETE SET NULL;
-        """)
-        logger.info("Fixed tools.created_by_id")
+        if "tools" in existing:
+            logger.info("Fixing tools.created_by_id foreign key...")
+            await conn.execute_query("""
+                DO $$
+                BEGIN
+                    ALTER TABLE tools
+                    DROP CONSTRAINT IF EXISTS tools_created_by_id_fkey;
+                    ALTER TABLE tools
+                    ADD CONSTRAINT tools_created_by_id_fkey
+                    FOREIGN KEY (created_by_id) REFERENCES users(id) ON DELETE SET NULL;
+                END $$;
+            """)
+            logger.info("Fixed tools.created_by_id")
 
         # 4. Fix ToolShare.shared_by: CASCADE -> SET NULL
-        logger.info("Fixing tool_shares.shared_by_id foreign key...")
-        await conn.execute_query("""
-            ALTER TABLE tool_shares
-            DROP CONSTRAINT IF EXISTS tool_shares_shared_by_id_fkey;
-        """)
-        await conn.execute_query("""
-            ALTER TABLE tool_shares
-            ADD CONSTRAINT tool_shares_shared_by_id_fkey
-            FOREIGN KEY (shared_by_id) REFERENCES users(id) ON DELETE SET NULL;
-        """)
-        logger.info("Fixed tool_shares.shared_by_id")
+        if "tool_shares" in existing:
+            logger.info("Fixing tool_shares.shared_by_id foreign key...")
+            await conn.execute_query("""
+                DO $$
+                BEGIN
+                    ALTER TABLE tool_shares
+                    DROP CONSTRAINT IF EXISTS tool_shares_shared_by_id_fkey;
+                    ALTER TABLE tool_shares
+                    ADD CONSTRAINT tool_shares_shared_by_id_fkey
+                    FOREIGN KEY (shared_by_id) REFERENCES users(id) ON DELETE SET NULL;
+                END $$;
+            """)
+            logger.info("Fixed tool_shares.shared_by_id")
 
         # 5. Fix WorkflowRun.workflow: CASCADE -> SET NULL
-        logger.info("Fixing workflow_runs.workflow_id foreign key...")
-        await conn.execute_query("""
-            ALTER TABLE workflow_runs
-            DROP CONSTRAINT IF EXISTS workflow_runs_workflow_id_fkey;
-        """)
-        await conn.execute_query("""
-            ALTER TABLE workflow_runs
-            ADD CONSTRAINT workflow_runs_workflow_id_fkey
-            FOREIGN KEY (workflow_id) REFERENCES workflows(id) ON DELETE SET NULL;
-        """)
-        logger.info("Fixed workflow_runs.workflow_id")
+        if {"workflow_runs", "workflows"} <= existing:
+            logger.info("Fixing workflow_runs.workflow_id foreign key...")
+            await conn.execute_query("""
+                DO $$
+                BEGIN
+                    ALTER TABLE workflow_runs
+                    DROP CONSTRAINT IF EXISTS workflow_runs_workflow_id_fkey;
+                    ALTER TABLE workflow_runs
+                    ADD CONSTRAINT workflow_runs_workflow_id_fkey
+                    FOREIGN KEY (workflow_id) REFERENCES workflows(id) ON DELETE SET NULL;
+                END $$;
+            """)
+            logger.info("Fixed workflow_runs.workflow_id")
 
         # 6. Fix Conversation.agent: CASCADE -> SET NULL
-        logger.info("Fixing conversations.agent_id foreign key...")
-        await conn.execute_query("""
-            ALTER TABLE conversations
-            DROP CONSTRAINT IF EXISTS conversations_agent_id_fkey;
-        """)
-        await conn.execute_query("""
-            ALTER TABLE conversations
-            ADD CONSTRAINT conversations_agent_id_fkey
-            FOREIGN KEY (agent_id) REFERENCES agents(id) ON DELETE SET NULL;
-        """)
-        logger.info("Fixed conversations.agent_id")
+        if "conversations" in existing:
+            logger.info("Fixing conversations.agent_id foreign key...")
+            await conn.execute_query("""
+                DO $$
+                BEGIN
+                    ALTER TABLE conversations
+                    DROP CONSTRAINT IF EXISTS conversations_agent_id_fkey;
+                    ALTER TABLE conversations
+                    ADD CONSTRAINT conversations_agent_id_fkey
+                    FOREIGN KEY (agent_id) REFERENCES agents(id) ON DELETE SET NULL;
+                END $$;
+            """)
+            logger.info("Fixed conversations.agent_id")
 
         # 7. Add soft delete fields to teams table
-        logger.info("Adding soft delete fields to teams table...")
+        if "teams" in existing:
+            logger.info("Adding soft delete fields to teams table...")
 
-        # Check if is_deleted column exists
-        _, rows = await conn.execute_query("""
-            SELECT column_name FROM information_schema.columns
-            WHERE table_name = 'teams' AND column_name = 'is_deleted'
-        """)
-
-        if not rows:
-            await conn.execute_query("""
-                ALTER TABLE teams
-                ADD COLUMN is_deleted BOOLEAN NOT NULL DEFAULT FALSE;
+            # Check if is_deleted column exists
+            _, rows = await conn.execute_query("""
+                SELECT column_name FROM information_schema.columns
+                WHERE table_name = 'teams' AND column_name = 'is_deleted'
             """)
-            logger.info("Added is_deleted column to teams")
 
-        # Check if deleted_at column exists
-        _, rows = await conn.execute_query("""
-            SELECT column_name FROM information_schema.columns
-            WHERE table_name = 'teams' AND column_name = 'deleted_at'
-        """)
+            if not rows:
+                await conn.execute_query("""
+                    ALTER TABLE teams
+                    ADD COLUMN is_deleted BOOLEAN NOT NULL DEFAULT FALSE;
+                """)
+                logger.info("Added is_deleted column to teams")
 
-        if not rows:
-            await conn.execute_query("""
-                ALTER TABLE teams
-                ADD COLUMN deleted_at TIMESTAMPTZ NULL;
+            # Check if deleted_at column exists
+            _, rows = await conn.execute_query("""
+                SELECT column_name FROM information_schema.columns
+                WHERE table_name = 'teams' AND column_name = 'deleted_at'
             """)
-            logger.info("Added deleted_at column to teams")
 
-        # Check if deleted_by_id column exists
-        _, rows = await conn.execute_query("""
-            SELECT column_name FROM information_schema.columns
-            WHERE table_name = 'teams' AND column_name = 'deleted_by_id'
-        """)
+            if not rows:
+                await conn.execute_query("""
+                    ALTER TABLE teams
+                    ADD COLUMN deleted_at TIMESTAMPTZ NULL;
+                """)
+                logger.info("Added deleted_at column to teams")
 
-        if not rows:
-            await conn.execute_query("""
-                ALTER TABLE teams
-                ADD COLUMN deleted_by_id UUID NULL REFERENCES users(id) ON DELETE SET NULL;
+            # Check if deleted_by_id column exists
+            _, rows = await conn.execute_query("""
+                SELECT column_name FROM information_schema.columns
+                WHERE table_name = 'teams' AND column_name = 'deleted_by_id'
             """)
-            logger.info("Added deleted_by_id column to teams")
+
+            if not rows:
+                await conn.execute_query("""
+                    ALTER TABLE teams
+                    ADD COLUMN deleted_by_id UUID NULL REFERENCES users(id) ON DELETE SET NULL;
+                """)
+                logger.info("Added deleted_by_id column to teams")
 
         # 8. Add cumulative statistics fields
         logger.info("Adding cumulative statistics fields...")
@@ -2524,39 +2570,37 @@ async def fix_cascade_delete_policies():
             logger.info("Added total_tokens column to agents")
 
         # Add total_tokens to workflows table
-        _, rows = await conn.execute_query("""
-            SELECT column_name FROM information_schema.columns
-            WHERE table_name = 'workflows' AND column_name = 'total_tokens'
-        """)
-
-        if not rows:
-            await conn.execute_query("""
-                ALTER TABLE workflows
-                ADD COLUMN total_tokens BIGINT NOT NULL DEFAULT 0;
+        if "workflows" in existing:
+            _, rows = await conn.execute_query("""
+                SELECT column_name FROM information_schema.columns
+                WHERE table_name = 'workflows' AND column_name = 'total_tokens'
             """)
-            logger.info("Added total_tokens column to workflows")
+
+            if not rows:
+                await conn.execute_query("""
+                    ALTER TABLE workflows
+                    ADD COLUMN total_tokens BIGINT NOT NULL DEFAULT 0;
+                """)
+                logger.info("Added total_tokens column to workflows")
 
         # Add statistics fields to teams table
-        _, rows = await conn.execute_query("""
-            SELECT column_name FROM information_schema.columns
-            WHERE table_name = 'teams' AND column_name = 'total_conversations'
-        """)
-
-        if not rows:
-            await conn.execute_query("""
-                ALTER TABLE teams
-                ADD COLUMN total_conversations INT NOT NULL DEFAULT 0,
-                ADD COLUMN total_messages INT NOT NULL DEFAULT 0,
-                ADD COLUMN total_tokens BIGINT NOT NULL DEFAULT 0;
+        if "teams" in existing:
+            _, rows = await conn.execute_query("""
+                SELECT column_name FROM information_schema.columns
+                WHERE table_name = 'teams' AND column_name = 'total_conversations'
             """)
-            logger.info("Added statistics columns to teams")
+
+            if not rows:
+                await conn.execute_query("""
+                    ALTER TABLE teams
+                    ADD COLUMN total_conversations INT NOT NULL DEFAULT 0,
+                    ADD COLUMN total_messages INT NOT NULL DEFAULT 0,
+                    ADD COLUMN total_tokens BIGINT NOT NULL DEFAULT 0;
+                """)
+                logger.info("Added statistics columns to teams")
 
         logger.info("CASCADE delete policies fixed successfully")
 
-    except Exception as e:
-        logger.error(f"Error fixing CASCADE delete policies: {e}")
-        # Don't raise - allow app to continue even if migration fails
-        logger.warning("Continuing despite migration errors...")
     finally:
         await conn.execute_query("RESET lock_timeout")
 
@@ -2644,35 +2688,40 @@ async def init_memory_tables():
         logger.info("Memory tables already exist, checking for schema updates...")
 
         # Migrate embedding_model_id from UUID to VARCHAR(255)
-        try:
-            # Check current column type
-            _, col_info = await conn.execute_query("""
-                SELECT data_type FROM information_schema.columns
-                WHERE table_name = 'memory_entities' AND column_name = 'embedding_model_id'
-            """)
+        # Check current column type
+        _, col_info = await conn.execute_query("""
+            SELECT data_type FROM information_schema.columns
+            WHERE table_name = 'memory_entities' AND column_name = 'embedding_model_id'
+        """)
 
-            if col_info and col_info[0]["data_type"] == "uuid":
-                logger.info("Migrating embedding_model_id from UUID to VARCHAR(255)...")
-                await conn.execute_query("""
-                    ALTER TABLE memory_entities
-                    ALTER COLUMN embedding_model_id TYPE VARCHAR(255)
-                    USING embedding_model_id::text
-                """)
-                logger.info("Successfully migrated embedding_model_id to VARCHAR(255)")
-        except Exception as e:
-            logger.error(f"Failed to migrate embedding_model_id: {e}")
-
-        # Add embedding_dimension if missing
-        try:
+        if col_info and col_info[0]["data_type"] == "uuid":
+            logger.info("Migrating embedding_model_id from UUID to VARCHAR(255)...")
             await conn.execute_query("""
                 ALTER TABLE memory_entities
-                ADD COLUMN IF NOT EXISTS embedding_dimension INT
+                ALTER COLUMN embedding_model_id TYPE VARCHAR(255)
+                USING embedding_model_id::text
             """)
-            logger.info("Checked/added embedding_dimension to memory_entities")
-        except Exception as e:
-            logger.error(f"Failed to add embedding_dimension to memory_entities: {e}")
+            logger.info("Successfully migrated embedding_model_id to VARCHAR(255)")
 
-        return
+        # Add embedding_dimension if missing
+        await conn.execute_query("""
+            ALTER TABLE memory_entities
+            ADD COLUMN IF NOT EXISTS embedding_dimension INT
+        """)
+        logger.info("Checked/added embedding_dimension to memory_entities")
+
+    if "users" not in await _existing_tables(conn, "users"):
+        if not rows:
+            # Fresh databases get the memory tables from schema generation,
+            # which runs after this pre-generation pass.
+            logger.info(
+                "Users table does not exist yet, skipping memory table creation"
+            )
+            return
+        raise RuntimeError("memory_entities exists without the users table")
+    # Always ensure the whole table/index group. A previous startup may have
+    # created memory_entities and then failed before creating memory_relations
+    # or the indexes; the IF NOT EXISTS statements below retry those pieces.
     logger.info("Creating memory tables...")
 
     # Create memory_entities table
@@ -3047,29 +3096,27 @@ async def init_password_expiration():
 
     if not rows:
         logger.info("Adding password expiration fields to users table...")
-        try:
-            await conn.execute_query("""
-                ALTER TABLE users
-                ADD COLUMN password_changed_at TIMESTAMPTZ NULL,
-                ADD COLUMN password_expires_at TIMESTAMPTZ NULL,
-                ADD COLUMN force_password_change BOOLEAN NOT NULL DEFAULT FALSE,
-                ADD COLUMN password_expiration_exempt BOOLEAN NOT NULL DEFAULT FALSE,
-                ADD COLUMN password_expiration_notified_at TIMESTAMPTZ NULL
-            """)
-            logger.info("Added password expiration fields to users table")
-
-            # Initialize password_changed_at = created_at for existing users
-            await conn.execute_query("""
-                UPDATE users
-                SET password_changed_at = created_at
-                WHERE password_changed_at IS NULL AND auth_source = 'local'
-            """)
-            logger.info("Initialized password_changed_at for existing users")
-        except Exception as e:
-            logger.error(f"Could not add password expiration fields: {e}")
-            raise
+        await conn.execute_query("""
+            ALTER TABLE users
+            ADD COLUMN password_changed_at TIMESTAMPTZ NULL,
+            ADD COLUMN password_expires_at TIMESTAMPTZ NULL,
+            ADD COLUMN force_password_change BOOLEAN NOT NULL DEFAULT FALSE,
+            ADD COLUMN password_expiration_exempt BOOLEAN NOT NULL DEFAULT FALSE,
+            ADD COLUMN password_expiration_notified_at TIMESTAMPTZ NULL
+        """)
+        logger.info("Added password expiration fields to users table")
     else:
         logger.info("Password expiration fields already exist")
+
+    # Backfill outside the column-existence branch: if an earlier startup added
+    # the columns but failed before this UPDATE, the next startup must retry it
+    # instead of silently leaving password_changed_at NULL.
+    await conn.execute_query("""
+        UPDATE users
+        SET password_changed_at = created_at
+        WHERE password_changed_at IS NULL AND auth_source = 'local'
+    """)
+    logger.info("Initialized password_changed_at for existing users")
 
     # Check if password_history table exists
     _, tables = await conn.execute_query("""
@@ -3079,28 +3126,25 @@ async def init_password_expiration():
 
     if not tables:
         logger.info("Creating password_history table...")
-        try:
-            await conn.execute_query("""
-                CREATE TABLE IF NOT EXISTS password_history (
-                    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-                    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                    hashed_password VARCHAR(255) NOT NULL,
-                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-                )
-            """)
-            logger.info("Created password_history table")
-
-            # Create index for better query performance
-            await conn.execute_query("""
-                CREATE INDEX IF NOT EXISTS idx_password_history_user_id
-                ON password_history(user_id, created_at DESC)
-            """)
-            logger.info("Created password_history index")
-        except Exception as e:
-            logger.error(f"Could not create password_history table: {e}")
-            raise
+        await conn.execute_query("""
+            CREATE TABLE IF NOT EXISTS password_history (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                hashed_password VARCHAR(255) NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        """)
+        logger.info("Created password_history table")
     else:
         logger.info("password_history table already exists")
+
+    # Create the index outside the table-existence branch so a startup that
+    # created the table but failed here retries it on the next revision.
+    await conn.execute_query("""
+        CREATE INDEX IF NOT EXISTS idx_password_history_user_id
+        ON password_history(user_id, created_at DESC)
+    """)
+    logger.info("password_history index ready")
 
     logger.info("Password expiration migration complete")
 
@@ -3268,14 +3312,17 @@ async def init_chunk_status():
             ALTER TABLE document_chunks
             ADD COLUMN IF NOT EXISTS status VARCHAR(20) NOT NULL DEFAULT 'embedded'
         """)
-        # Change default for new rows to 'pending'
-        await conn.execute_query("""
-            ALTER TABLE document_chunks
-            ALTER COLUMN status SET DEFAULT 'pending'
-        """)
         logger.info("status field added successfully")
     else:
         logger.info("status field already exists, skipping")
+
+    # Retarget the default outside the column-existence branch: if an earlier
+    # startup added the column but failed here, new chunks would otherwise keep
+    # the legacy 'embedded' default forever.
+    await conn.execute_query("""
+        ALTER TABLE document_chunks
+        ALTER COLUMN status SET DEFAULT 'pending'
+    """)
 
     # Check if error_message column exists
     _, rows = await conn.execute_query("""
@@ -3299,6 +3346,13 @@ async def init_chunk_status():
 async def init_workflow_run_page_config() -> None:
     """Add the workflow run-page presentation configuration field."""
     conn = Tortoise.get_connection("default")
+    if "workflows" not in await _existing_tables(conn, "workflows"):
+        # Fresh databases get the column from schema generation, which runs
+        # later in the bootstrap sequence.
+        logger.info(
+            "Workflows table does not exist yet, skipping run_page_config migration"
+        )
+        return
     await execute_startup_migration_query(
         conn,
         """
@@ -3587,6 +3641,12 @@ async def init_clouisle_import_sessions_table():
         logger.info("Clouisle import sessions table already exists, ensured columns")
         return
 
+    if not {"users", "teams"} <= await _existing_tables(conn, "users", "teams"):
+        logger.info(
+            "Core tables are not created yet, deferring import sessions table to schema generation"
+        )
+        return
+
     await conn.execute_query("""
         CREATE TABLE IF NOT EXISTS clouisle_import_sessions (
             id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -3626,6 +3686,10 @@ async def init_clouisle_import_sessions_table():
 async def drop_obsolete_retrieval_evaluation_tables():
     """Remove the retired persistent retrieval evaluation schema."""
     conn = Tortoise.get_connection("default")
+    if conn.capabilities.dialect != "postgres":
+        # The DO block and ALTER TABLE ... IF EXISTS syntax are Postgres-only.
+        logger.info("Skipping retrieval evaluation cleanup for non-PostgreSQL database")
+        return
     await execute_startup_migration_query(
         conn,
         """
@@ -3707,74 +3771,25 @@ async def init_db():
     Initialize database with default permissions and roles.
     The first registered user will be promoted to Super Admin automatically.
     """
-    # IMPORTANT: Run schema migrations FIRST, before other initializations
-    # This ensures columns exist before Tortoise validates the schema
-    try:
-        await init_user_locale_field()
-    except Exception as e:
-        logger.warning(f"User locale migration failed (may be first run): {e}")
-
-    try:
-        await init_agent_attachment_fields()
-    except Exception as e:
-        logger.warning(f"Agent attachment migration failed (may be first run): {e}")
-
-    try:
-        await init_agent_tools_credentials()
-    except Exception as e:
-        logger.warning(
-            f"Agent tools_credentials migration failed (may be first run): {e}"
-        )
-
-    try:
-        await init_agent_powered_by_text()
-    except Exception as e:
-        logger.warning(
-            f"Agent powered_by_text migration failed (may be first run): {e}"
-        )
+    # Schema migrations also run in db_bootstrap.run_bootstrap_steps before
+    # schema generation. This pass covers the post-generation upgrade path;
+    # every helper skips absent tables explicitly, so a failure here is a real
+    # migration failure and must prevent the schema revision from being
+    # recorded as complete.
+    await init_user_locale_field()
+    await init_agent_attachment_fields()
+    await init_agent_tools_credentials()
+    await init_agent_powered_by_text()
 
     await migrate_model_input_modalities()
-    try:
-        await init_message_history_index()
-    except Exception as e:
-        logger.warning(
-            f"Message history index migration failed (may be first run): {e}"
-        )
-
-    try:
-        await init_permission_is_system_field()
-    except Exception as e:
-        logger.warning(f"Permission is_system migration failed (may be first run): {e}")
-
-    try:
-        await drop_model_provider_uniqueness()
-    except Exception as e:
-        logger.warning(
-            f"Model provider uniqueness migration failed (may be first run): {e}"
-        )
-
+    await init_message_history_index()
+    await init_permission_is_system_field()
+    await drop_model_provider_uniqueness()
     await init_model_provider_display_name()
-
-    try:
-        await init_kb_rerank_fields()
-    except Exception as e:
-        logger.warning(f"KB rerank migration failed (may be first run): {e}")
-    try:
-        await init_kb_visibility_fields()
-    except Exception as e:
-        logger.warning(f"KB visibility migration failed (may be first run): {e}")
-
-    try:
-        await init_clouisle_import_sessions_table()
-    except Exception as e:
-        logger.warning(
-            f"Clouisle import sessions migration failed (may be first run): {e}"
-        )
-
-    try:
-        await drop_obsolete_retrieval_evaluation_tables()
-    except Exception as e:
-        logger.warning(f"Retrieval evaluation cleanup failed (may be first run): {e}")
+    await init_kb_rerank_fields()
+    await init_kb_visibility_fields()
+    await init_clouisle_import_sessions_table()
+    await drop_obsolete_retrieval_evaluation_tables()
 
     # 1. Initialize Permissions
     logger.info("Initializing permissions from SystemPermissions...")
@@ -4059,8 +4074,7 @@ async def init_db():
     # 5. Initialize notification tables
     await init_notification_tables()
 
-    # 6. Initialize agent tools_credentials field
-    await init_agent_tools_credentials()
+    # 6. agent tools_credentials field already ensured by the migration pass above
 
     # 7. Initialize tool_shares table
     await init_tool_shares_table()

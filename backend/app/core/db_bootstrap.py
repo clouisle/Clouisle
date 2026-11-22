@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 
 import asyncpg
 from tortoise import Tortoise, connections
@@ -52,8 +52,53 @@ async def bootstrap_lock() -> AsyncIterator[None]:
         await connection.close()
 
 
+async def _missing_tables(*names: str) -> list[str]:
+    """Return the requested legacy tables that do not exist yet."""
+    from app.core.tool_approval_caller_migration import existing_tables
+
+    present = await existing_tables(connections.get("default"), names)
+    return [name for name in names if name not in present]
+
+
+async def _run_required_migration(
+    label: str,
+    migration: Callable[[], Awaitable[None]],
+    *,
+    requires: tuple[str, ...] = (),
+) -> bool:
+    """Run one migration whose failure must abort startup.
+
+    Returns ``False`` when a prerequisite table does not exist yet, so the
+    caller can run the helper again after ``Tortoise.generate_schemas()``
+    creates it. ``requires`` is only used by helpers that alter tables created
+    later by schema generation. On a brand-new database absence is expected;
+    on a partially upgraded database the deferred retry still applies the
+    helper, so no column or backfill is silently skipped.
+
+    Do not add a broad ``except`` here. A helper that is genuinely optional
+    must make that decision explicitly (for example by returning for a
+    non-PostgreSQL dialect) instead of hiding a schema or data error.
+    """
+    if requires:
+        missing = await _missing_tables(*requires)
+        if missing:
+            logger.info(
+                "Deferring %s: table(s) %s do not exist yet",
+                label,
+                ", ".join(missing),
+            )
+            return False
+    await migration()
+    return True
+
+
 async def run_bootstrap_steps() -> None:
-    """Apply every schema migration, generate missing tables and seed data."""
+    """Apply every required schema migration, generate tables and seed data.
+
+    Migrations run in their historical order. Required failures propagate to
+    ``ensure_runtime_schema`` so a schema revision is recorded only after the
+    complete sequence (including validation) succeeds.
+    """
     from app.core.integration_migration import (
         initialize_integrations,
         migrate_integration_schema,
@@ -134,263 +179,241 @@ async def run_bootstrap_steps() -> None:
         init_db,
     )
 
-    try:
-        await init_user_locale_field()
-    except Exception as e:
-        logger.warning(f"User locale migration failed: {e}")
+    deferred: list[tuple[str, Callable[[], Awaitable[None]]]] = []
 
-    try:
-        await init_agent_attachment_fields()
-    except Exception as e:
-        logger.warning(f"Agent attachment migration failed: {e}")
-    try:
-        await init_agent_tools_credentials()
-    except Exception as e:
-        logger.warning(f"Agent tools_credentials migration failed: {e}")
+    async def required(
+        label: str,
+        migration: Callable[[], Awaitable[None]],
+        *,
+        requires: tuple[str, ...] = (),
+    ) -> None:
+        if not await _run_required_migration(label, migration, requires=requires):
+            deferred.append((label, migration))
 
-    try:
-        await init_agent_powered_by_text()
-    except Exception as e:
-        logger.warning(f"Agent powered_by_text migration failed: {e}")
-    try:
-        await init_tool_database_config()
-    except Exception as e:
-        logger.warning(f"Tool database_config migration failed: {e}")
-    try:
-        await init_tool_type_field()
-    except Exception as e:
-        logger.warning(f"Tool type migration failed: {e}")
-
-    try:
-        await fix_cascade_delete_policies()
-    except Exception as e:
-        logger.warning(f"CASCADE delete policies migration failed: {e}")
-
-    try:
-        await init_workflow_visibility_field()
-    except Exception as e:
-        logger.warning(f"Workflow visibility migration failed: {e}")
-
-    try:
-        await init_agent_visibility_values()
-    except Exception as e:
-        logger.warning(f"Agent visibility normalization failed: {e}")
-
-    try:
-        await init_agent_streaming_config()
-    except Exception as e:
-        logger.warning(f"Agent streaming_config migration failed: {e}")
-
-    try:
-        await init_agent_context_compression_config()
-    except Exception as e:
-        logger.warning(f"Agent context_compression_config migration failed: {e}")
-
-    try:
-        await init_message_manual_stop_field()
-    except Exception as e:
-        logger.warning(f"Message manual stop migration failed: {e}")
-
-    try:
-        await init_message_first_token_field()
-    except Exception as e:
-        logger.warning(f"Message first token migration failed: {e}")
-
-    try:
-        await init_message_round_fields()
-    except Exception as e:
-        logger.warning(f"Message round metadata migration failed: {e}")
-
-    try:
-        await init_message_branch_parent_field()
-    except Exception as e:
-        logger.warning(f"Message branch parent migration failed: {e}")
-
-    try:
-        await init_feishu_placeholder_emails()
-    except Exception as e:
-        logger.warning(f"Feishu placeholder email migration failed: {e}")
-
-    try:
-        await init_message_history_index()
-    except Exception as e:
-        logger.warning(f"Message history index migration failed: {e}")
-
-    try:
-        await init_conversation_context_summary_columns()
-    except Exception as e:
-        logger.warning(f"Conversation context summary migration failed: {e}")
-
-    try:
-        await init_conversation_memory_watermark_column()
-    except Exception as e:
-        logger.warning(f"Conversation memory watermark migration failed: {e}")
-
-    try:
-        await init_agent_run_fields()
-    except Exception:
-        logger.exception(
-            "AgentRun fields migration failed; refusing to start with an incompatible schema"
-        )
-        raise
-
-    try:
-        await init_agent_user_input_request()
-    except Exception as e:
-        logger.warning(f"Agent user input request migration failed: {e}")
-
-    try:
-        await init_agent_hide_tool_calls_field()
-    except Exception as e:
-        logger.warning(f"Agent hide_tool_calls migration failed: {e}")
-
-    try:
-        await init_agent_hide_message_actions_reasoning_fields()
-    except Exception as e:
-        logger.warning(
-            f"Agent hide_message_actions/hide_reasoning migration failed: {e}"
-        )
-    try:
-        await init_agent_enable_citations_field()
-    except Exception as e:
-        logger.warning(f"Agent enable_citations migration failed: {e}")
-
+    await required("user locale migration", init_user_locale_field, requires=("users",))
+    await required(
+        "agent attachment migration",
+        init_agent_attachment_fields,
+        requires=("agents",),
+    )
+    await required(
+        "agent tools_credentials migration",
+        init_agent_tools_credentials,
+        requires=("agents",),
+    )
+    await required(
+        "agent powered_by_text migration",
+        init_agent_powered_by_text,
+        requires=("agents",),
+    )
+    await required(
+        "tool database_config migration",
+        init_tool_database_config,
+        requires=("tools",),
+    )
+    await required("tool type migration", init_tool_type_field, requires=("tools",))
+    await required(
+        "CASCADE delete policies migration",
+        fix_cascade_delete_policies,
+        requires=(
+            "users",
+            "teams",
+            "agents",
+            "workflows",
+            "workflow_runs",
+            "tools",
+            "tool_shares",
+            "conversations",
+        ),
+    )
+    await required(
+        "workflow visibility migration",
+        init_workflow_visibility_field,
+        requires=("workflows",),
+    )
+    await required(
+        "agent visibility normalization",
+        init_agent_visibility_values,
+        requires=("agents",),
+    )
+    await required(
+        "agent streaming_config migration",
+        init_agent_streaming_config,
+        requires=("agents",),
+    )
+    await required(
+        "agent context_compression_config migration",
+        init_agent_context_compression_config,
+        requires=("agents",),
+    )
+    await required(
+        "message manual stop migration",
+        init_message_manual_stop_field,
+        requires=("messages",),
+    )
+    await required(
+        "message first token migration",
+        init_message_first_token_field,
+        requires=("messages",),
+    )
+    await required(
+        "message round metadata migration",
+        init_message_round_fields,
+        requires=("messages",),
+    )
+    await required(
+        "Feishu placeholder email migration",
+        init_feishu_placeholder_emails,
+        requires=("users",),
+    )
+    await required(
+        "conversation context summary migration",
+        init_conversation_context_summary_columns,
+        requires=("conversations",),
+    )
+    await required(
+        "conversation memory watermark migration",
+        init_conversation_memory_watermark_column,
+        requires=("conversations",),
+    )
     # Agent APIs require this column, so do not serve an incompatible schema.
-    await init_agent_hide_artifact_list_field()
+    await required(
+        "AgentRun fields migration", init_agent_run_fields, requires=("agent_runs",)
+    )
+    await required(
+        "Agent user input request migration",
+        init_agent_user_input_request,
+        requires=("agents",),
+    )
+    await required(
+        "Agent hide_tool_calls migration",
+        init_agent_hide_tool_calls_field,
+        requires=("agents",),
+    )
+    await required(
+        "Agent hide_message_actions/hide_reasoning migration",
+        init_agent_hide_message_actions_reasoning_fields,
+        requires=("agents",),
+    )
+    await required(
+        "Agent enable_citations migration",
+        init_agent_enable_citations_field,
+        requires=("agents",),
+    )
+    # Agent APIs require this column, so do not serve an incompatible schema.
+    await required(
+        "Agent hide_artifact_list migration",
+        init_agent_hide_artifact_list_field,
+        requires=("agents",),
+    )
 
-    try:
-        await init_memory_tables()
-    except Exception as e:
-        logger.warning(f"Memory tables migration failed: {e}")
-
-    try:
-        await init_agent_memory_fields()
-    except Exception as e:
-        logger.warning(f"Agent memory fields migration failed: {e}")
-    try:
-        await init_agent_media_generation_fields()
-    except Exception as e:
-        logger.warning(f"Agent media generation fields migration failed: {e}")
-
-    try:
-        await init_password_expiration()
-    except Exception as e:
-        logger.warning(f"Password expiration migration failed: {e}")
-
-    try:
-        await init_user_approval_status_field()
-    except Exception as e:
-        logger.warning(f"User approval_status migration failed: {e}")
-
-    try:
-        await init_totp_fields()
-    except Exception as e:
-        logger.warning(f"TOTP fields migration failed: {e}")
-
-    try:
-        await init_assets_tables()
-    except Exception as e:
-        logger.warning(f"Asset table migration failed: {e}")
-
-    try:
-        await init_permission_is_system_field()
-    except Exception as e:
-        logger.warning(f"Permission is_system field migration failed: {e}")
-
-    try:
-        await init_agent_kb_search_mode()
-    except Exception as e:
-        logger.warning(f"Agent KB search_mode field migration failed: {e}")
-
-    try:
-        await init_chunk_status()
-    except Exception as e:
-        logger.warning(f"Chunk status fields migration failed: {e}")
-
-    try:
-        await init_embed_config()
-    except Exception as e:
-        logger.warning(f"Embed config migration failed: {e}")
-
-    try:
-        await init_workflow_run_page_config()
-    except Exception as e:
-        logger.warning(f"Workflow run-page config migration failed: {e}")
-
-    try:
-        await revert_channel_id_to_model_id()
-    except Exception as e:
-        logger.warning(f"channel_id revert migration failed: {e}")
-
-    try:
-        await drop_model_provider_uniqueness()
-    except Exception as e:
-        logger.warning(f"Model provider uniqueness migration failed: {e}")
-
+    await required(
+        "Agent memory fields migration",
+        init_agent_memory_fields,
+        requires=("agents",),
+    )
+    await required(
+        "Agent media generation fields migration",
+        init_agent_media_generation_fields,
+        requires=("agents",),
+    )
+    await required(
+        "User approval_status migration",
+        init_user_approval_status_field,
+        requires=("users",),
+    )
+    await required("TOTP fields migration", init_totp_fields, requires=("users",))
+    await required(
+        "Permission is_system field migration",
+        init_permission_is_system_field,
+        requires=("permissions",),
+    )
+    await required(
+        "Agent KB search_mode field migration",
+        init_agent_kb_search_mode,
+        requires=("agent_knowledge_bases",),
+    )
+    await required(
+        "chunk status fields migration",
+        init_chunk_status,
+        requires=("document_chunks",),
+    )
+    # The helper itself skips tables that do not exist yet.
+    await init_embed_config()
+    await required(
+        "workflow run-page config migration",
+        init_workflow_run_page_config,
+        requires=("workflows",),
+    )
+    await required(
+        "channel_id revert migration",
+        revert_channel_id_to_model_id,
+        requires=("models",),
+    )
+    await required(
+        "model provider uniqueness migration",
+        drop_model_provider_uniqueness,
+        requires=("models",),
+    )
     await migrate_model_input_modalities()
-    try:
-        await init_kb_rerank_fields()
-    except Exception as e:
-        logger.warning(f"Knowledge base rerank migration failed: {e}")
+    await required(
+        "knowledge base rerank migration",
+        init_kb_rerank_fields,
+        requires=("knowledge_bases",),
+    )
+    await required(
+        "knowledge base visibility migration",
+        init_kb_visibility_fields,
+        requires=("knowledge_bases",),
+    )
+    await required(
+        "tool visibility migration",
+        init_tool_visibility_fields,
+        requires=("tools",),
+    )
+    # Idempotent cleanup of the retired evaluation schema; IF EXISTS keeps a
+    # fresh database a no-op, while an actual DDL failure must abort startup.
+    await drop_obsolete_retrieval_evaluation_tables()
 
-    try:
-        await init_kb_visibility_fields()
-    except Exception as e:
-        logger.warning(f"Knowledge base visibility migration failed: {e}")
-    try:
-        await init_tool_visibility_fields()
-    except Exception as e:
-        logger.warning(f"Tool visibility migration failed: {e}")
-
-    try:
-        await init_skills_table()
-    except Exception as e:
-        logger.warning(f"Skills table migration failed: {e}")
-
-    try:
-        await init_clouisle_import_sessions_table()
-    except Exception as e:
-        logger.warning(f"Clouisle import sessions table migration failed: {e}")
-
-    try:
-        await drop_obsolete_retrieval_evaluation_tables()
-    except Exception as e:
-        logger.warning(f"Retrieval evaluation table cleanup failed: {e}")
-
+    # PostgreSQL-only helpers return immediately on other dialects. On
+    # PostgreSQL they are required for observability drill-down, so failures
+    # propagate like every other required schema change.
     await init_observability_run_fields()
-    try:
-        await init_observability_tool_payload_table()
-    except Exception as e:
-        logger.warning(f"Observability tool payload table migration failed: {e}")
-    try:
-        await init_observability_trajectory_table()
-    except Exception as e:
-        logger.warning(f"Observability trajectory table migration failed: {e}")
+    await init_observability_tool_payload_table()
+    await init_observability_trajectory_table()
     from app.core.sso_link_migration import migrate_sso_link_sessions
 
     await migrate_sso_link_sessions()
     # Generate schemas
     await Tortoise.generate_schemas()
 
-    try:
-        await init_colsland_document_folder_field()
-    except Exception as e:
-        logger.warning(f"Colsland document folder migration failed: {e}")
+    # Every helper deferred above was skipped only because a legacy table did
+    # not exist yet. Schema generation has now created it, so replay the helper
+    # before the remaining migrations and seed. A partial upgrade therefore
+    # cannot silently omit a column or data backfill merely because one of its
+    # prerequisite tables was missing on the first pass.
+    for label, migration in deferred:
+        logger.info("Running deferred %s after schema generation", label)
+        await migration()
+    deferred.clear()
 
-    try:
-        await init_colsland_trash_fields()
-    except Exception as e:
-        logger.warning(f"Colsland trash fields migration failed: {e}")
+    # These helpers create tables, columns or non-ORM indexes that must exist
+    # before the API serves requests. They run after schema generation so a
+    # fresh database has every referenced table (assets reference teams/users
+    # and message_assets references messages). They remain idempotent on
+    # upgraded databases and add indexes Tortoise cannot express in model Meta.
+    await init_message_branch_parent_field()
+    await init_message_history_index()
+    await init_memory_tables()
+    await init_password_expiration()
+    await init_assets_tables()
+    await init_skills_table()
+    await init_clouisle_import_sessions_table()
 
-    try:
-        await init_colsland_history_fields()
-    except Exception as e:
-        logger.warning(f"Colsland history fields migration failed: {e}")
-
-    try:
-        await init_im_rich_media_columns()
-    except Exception as e:
-        logger.warning(f"IM rich-media columns migration failed: {e}")
+    await init_colsland_document_folder_field()
+    await init_colsland_trash_fields()
+    await init_colsland_history_fields()
+    await init_im_rich_media_columns()
 
     # Retired designated-user/team-role approval gates can never become caller
     # confirmation or an implicit allow. Preserve every policy and historical
@@ -441,14 +464,12 @@ async def run_bootstrap_steps() -> None:
             "Legacy database tools migrated to builtin tools: %s",
             database_tool_migration,
         )
-    try:
-        from app.core.tool_policy_migration import (
-            apply_tool_connection_constraints,
-        )
+    from app.core.tool_policy_migration import apply_tool_connection_constraints
 
-        await apply_tool_connection_constraints()
-    except Exception as e:
-        logger.warning(f"Tool connection constraint migration failed: {e}")
+    # These constraints enforce connection identity that the ORM cannot
+    # express. A failure means an incompatible or inconsistent schema, so it
+    # must not be recorded as a completed revision.
+    await apply_tool_connection_constraints()
 
     # Fail startup rather than dropping plaintext credentials that cannot be
     # migrated safely. Migrated non-web_search ToolConfig rows are deleted with
@@ -470,21 +491,14 @@ async def run_bootstrap_steps() -> None:
 
     await migrate_site_web_search()
     await initialize_integrations()
-    try:
-        await init_observability_run_error_index()
-    except Exception as e:
-        logger.warning(f"Observability run index migration failed: {e}")
-    try:
-        await init_workflow_pause_requests_table()
-    except Exception as e:
-        logger.warning(f"Workflow pause requests table migration failed: {e}")
+    # Both helpers return explicitly when their table or dialect does not
+    # apply; once they decide to act, a DDL failure is a migration failure.
+    await init_observability_run_error_index()
+    await init_workflow_pause_requests_table()
 
     # pg_search depends on the authoritative knowledge tables above. Detect and
     # initialize it on the first startup; validate it on every later startup.
     await init_postgres_lexical_search()
 
-    # Initialize default data
-    try:
-        await init_db()
-    except Exception as e:
-        logger.error(f"Error seeding data: {e}")
+    # Default roles, permissions and settings are required before serving.
+    await init_db()

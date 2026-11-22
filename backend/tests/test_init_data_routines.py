@@ -147,26 +147,18 @@ async def test_message_history_index_sqlite_skipped_when_present(
 
 
 @pytest.mark.asyncio
-async def test_notification_tables_create_only_missing_groups(
+async def test_notification_tables_always_ensure_all_groups(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    conn = SimpleNamespace(
-        execute_query=AsyncMock(
-            side_effect=[
-                (0, []),
-                (0, []),
-                (0, []),
-                (0, []),
-                (0, []),
-                (0, ["notification_deliveries"]),
-            ]
-        )
-    )
+    conn = SimpleNamespace(execute_query=AsyncMock())
+    ddl = AsyncMock()
     monkeypatch.setattr(init_data.Tortoise, "get_connection", lambda _name: conn)
+    monkeypatch.setattr(init_data, "_execute_ddl", ddl)
 
     await init_data.init_notification_tables()
 
     queries = [args.args[0] for args in conn.execute_query.await_args_list]
+    assert len(queries) == 4
     assert any("CREATE TABLE IF NOT EXISTS notifications" in query for query in queries)
     assert any(
         "CREATE TABLE IF NOT EXISTS notification_reads" in query for query in queries
@@ -174,32 +166,14 @@ async def test_notification_tables_create_only_missing_groups(
     assert any(
         "CREATE TABLE IF NOT EXISTS notification_audits" in query for query in queries
     )
-    assert not any(
+    assert any(
         "CREATE TABLE IF NOT EXISTS notification_deliveries" in query
         for query in queries
     )
-
-
-@pytest.mark.asyncio
-async def test_notification_tables_existing_state_executes_only_probes(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    conn = SimpleNamespace(
-        execute_query=AsyncMock(
-            side_effect=[
-                (1, ["notifications"]),
-                (1, ["notification_deliveries"]),
-            ]
-        )
-    )
-    monkeypatch.setattr(init_data.Tortoise, "get_connection", lambda _name: conn)
-
-    await init_data.init_notification_tables()
-
-    assert conn.execute_query.await_count == 2
-    assert all(
-        "SELECT table_name FROM information_schema.tables" in awaited.args[0]
-        for awaited in conn.execute_query.await_args_list
+    assert ddl.await_count == 2
+    assert "idx_notifications_scope_created_at" in ddl.await_args_list[0].args[1]
+    assert (
+        "idx_notification_deliveries_status_created" in ddl.await_args_list[1].args[1]
     )
 
 
@@ -304,7 +278,7 @@ async def test_agent_powered_by_text_sqlite_skips_when_column_exists(
 
 
 @pytest.mark.asyncio
-async def test_workflow_pause_migration_skips_non_postgres_and_keeps_create_resilient(
+async def test_workflow_pause_migration_skips_non_postgres_and_absent_tables(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     sqlite = SimpleNamespace(
@@ -314,26 +288,45 @@ async def test_workflow_pause_migration_skips_non_postgres_and_keeps_create_resi
     await init_data.init_workflow_pause_requests_table()
     sqlite.execute_query.assert_not_awaited()
 
+    # A fresh database has not generated workflow_runs yet; schema generation
+    # will create both tables and every column.
+    absent = SimpleNamespace(
+        capabilities=SimpleNamespace(dialect="postgres"),
+        execute_query=AsyncMock(return_value=(0, [])),
+    )
+    monkeypatch.setattr(init_data.Tortoise, "get_connection", lambda _name: absent)
+    await init_data.init_workflow_pause_requests_table()
+    absent.execute_query.assert_awaited_once()
+
     postgres = SimpleNamespace(
         capabilities=SimpleNamespace(dialect="postgres"),
         execute_query=AsyncMock(
-            side_effect=[
-                RuntimeError("schema not generated"),
-                None,
-                RuntimeError(),
-                RuntimeError(),
-                None,
-                None,
-            ]
+            side_effect=[(1, ["workflow_runs"]), None, None, None, None, None, None]
         ),
     )
     monkeypatch.setattr(init_data.Tortoise, "get_connection", lambda _name: postgres)
     await init_data.init_workflow_pause_requests_table()
     queries = [call.args[0] for call in postgres.execute_query.await_args_list]
-    assert len(queries) == 6
-    assert "CREATE TABLE IF NOT EXISTS workflow_pause_requests" in queries[1]
-    assert "ADD COLUMN IF NOT EXISTS description" in queries[2]
-    assert "ADD COLUMN IF NOT EXISTS approvals" in queries[3]
+    assert len(queries) == 7
+    assert "ALTER TABLE workflow_runs" in queries[1]
+    assert "CREATE TABLE IF NOT EXISTS workflow_pause_requests" in queries[2]
+    assert "ADD COLUMN IF NOT EXISTS description" in queries[3]
+    assert "ADD COLUMN IF NOT EXISTS approvals" in queries[4]
+
+
+@pytest.mark.asyncio
+async def test_workflow_pause_migration_failure_propagates(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    failure = RuntimeError("cannot add context snapshot")
+    conn = SimpleNamespace(
+        capabilities=SimpleNamespace(dialect="postgres"),
+        execute_query=AsyncMock(side_effect=[(1, ["workflow_runs"]), failure]),
+    )
+    monkeypatch.setattr(init_data.Tortoise, "get_connection", lambda _name: conn)
+
+    with pytest.raises(RuntimeError, match="cannot add context snapshot"):
+        await init_data.init_workflow_pause_requests_table()
 
 
 @pytest.mark.asyncio
@@ -355,20 +348,17 @@ async def test_agent_run_migration_skips_absent_table_and_updates_existing(
 
 
 @pytest.mark.asyncio
-async def test_knowledge_base_share_migration_skips_existing_table_and_builds_missing(
+async def test_knowledge_base_shares_always_ensures_schema_and_indexes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    conn = SimpleNamespace(
-        execute_query=AsyncMock(side_effect=[(1, ["exists"]), (1, []), None])
-    )
+    conn = SimpleNamespace(execute_query=AsyncMock(return_value=(0, [])))
     ddl = AsyncMock()
     monkeypatch.setattr(init_data.Tortoise, "get_connection", lambda _name: conn)
     monkeypatch.setattr(init_data, "_execute_ddl", ddl)
 
     await init_data.init_knowledge_base_shares_table()
+
     assert conn.execute_query.await_count == 1
-    ddl.assert_not_awaited()
-    await init_data.init_knowledge_base_shares_table()
     assert (
         "CREATE TABLE IF NOT EXISTS knowledge_base_shares"
         in conn.execute_query.await_args.args[0]
@@ -378,24 +368,19 @@ async def test_knowledge_base_share_migration_skips_existing_table_and_builds_mi
 
 
 @pytest.mark.asyncio
-async def test_notification_delivery_migration_creates_only_missing_delivery_table(
+async def test_notification_delivery_index_failure_propagates(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    conn = SimpleNamespace(
-        execute_query=AsyncMock(side_effect=[(1, ["notifications"]), (1, []), None])
-    )
-    ddl = AsyncMock()
+    conn = SimpleNamespace(execute_query=AsyncMock())
+    ddl = AsyncMock(side_effect=[None, RuntimeError("cannot create delivery index")])
     monkeypatch.setattr(init_data.Tortoise, "get_connection", lambda _name: conn)
     monkeypatch.setattr(init_data, "_execute_ddl", ddl)
 
-    await init_data.init_notification_tables()
+    with pytest.raises(RuntimeError, match="cannot create delivery index"):
+        await init_data.init_notification_tables()
 
-    queries = [call.args[0] for call in conn.execute_query.await_args_list]
-    assert any(
-        "CREATE TABLE IF NOT EXISTS notification_deliveries" in q for q in queries
-    )
-    ddl.assert_awaited_once()
-    assert "idx_notification_deliveries_status_created" in ddl.await_args.args[1]
+    assert conn.execute_query.await_count == 4
+    assert ddl.await_count == 2
 
 
 @pytest.mark.asyncio
@@ -468,7 +453,18 @@ async def test_existing_visibility_columns_only_change_future_default(monkeypatc
 async def test_assets_tables_representation_migration_failure_is_required(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    conn = SimpleNamespace(execute_query=AsyncMock())
+    conn = SimpleNamespace(
+        execute_query=AsyncMock(
+            return_value=(
+                3,
+                [
+                    {"table_name": "users"},
+                    {"table_name": "teams"},
+                    {"table_name": "messages"},
+                ],
+            )
+        )
+    )
     migration = AsyncMock(
         side_effect=[(1, []), RuntimeError("representation DDL failed")]
     )
@@ -483,14 +479,14 @@ async def test_assets_tables_representation_migration_failure_is_required(
 async def test_conversation_summary_columns_use_idempotent_alters(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    conn = SimpleNamespace(execute_query=AsyncMock())
+    conn = SimpleNamespace(execute_query=AsyncMock(return_value=(1, ["conversations"])))
     migration = AsyncMock()
     monkeypatch.setattr(init_data.Tortoise, "get_connection", lambda _name: conn)
     monkeypatch.setattr(init_data, "execute_startup_migration_query", migration)
 
     await init_data.init_conversation_context_summary_columns()
 
-    conn.execute_query.assert_not_awaited()
+    assert conn.execute_query.await_count == 1
     assert [c.args[0] for c in migration.await_args_list] == [conn, conn]
     statements = [c.args[1] for c in migration.await_args_list]
     assert all("ADD COLUMN IF NOT EXISTS" in s for s in statements)
@@ -502,19 +498,48 @@ async def test_conversation_summary_columns_use_idempotent_alters(
 async def test_workflow_run_page_config_sets_presentation_default(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    conn = SimpleNamespace(execute_query=AsyncMock())
+    conn = SimpleNamespace(execute_query=AsyncMock(return_value=(1, ["workflows"])))
     migration = AsyncMock()
     monkeypatch.setattr(init_data.Tortoise, "get_connection", lambda _name: conn)
     monkeypatch.setattr(init_data, "execute_startup_migration_query", migration)
 
     await init_data.init_workflow_run_page_config()
 
+    assert conn.execute_query.await_count == 1
     migration.assert_awaited_once()
     sql = migration.await_args.args[1]
     assert migration.await_args.args[0] is conn
     assert "ALTER TABLE workflows" in sql
     assert "ADD COLUMN IF NOT EXISTS run_page_config JSONB NOT NULL" in sql
     assert '"presentation_mode": "simple"' in sql
+
+
+@pytest.mark.asyncio
+async def test_workflow_run_page_config_skips_before_schema_generation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    conn = SimpleNamespace(execute_query=AsyncMock(return_value=(0, [])))
+    migration = AsyncMock()
+    monkeypatch.setattr(init_data.Tortoise, "get_connection", lambda _name: conn)
+    monkeypatch.setattr(init_data, "execute_startup_migration_query", migration)
+
+    await init_data.init_workflow_run_page_config()
+
+    migration.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_conversation_watermark_skips_before_schema_generation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    conn = SimpleNamespace(execute_query=AsyncMock(return_value=(0, [])))
+    migration = AsyncMock()
+    monkeypatch.setattr(init_data.Tortoise, "get_connection", lambda _name: conn)
+    monkeypatch.setattr(init_data, "execute_startup_migration_query", migration)
+
+    await init_data.init_conversation_memory_watermark_column()
+
+    migration.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -729,6 +754,7 @@ async def test_init_db_seeds_permissions_roles_and_settings_end_to_end(
 
     async def get_or_create_permission(*, code: str, defaults: dict):
         seeded_permissions.append({"code": code, **defaults})
+        return SimpleNamespace(code=code), True
 
     monkeypatch.setattr(init_data.Permission, "get_or_create", get_or_create_permission)
 
@@ -806,6 +832,7 @@ async def test_init_db_seeds_permissions_roles_and_settings_end_to_end(
     assert [entry["code"] for entry in seeded_permissions] == [
         "agent:read",
         "agent:create",
+        "*",
     ]
     assert all(entry["is_system"] is True for entry in seeded_permissions)
     set_value.assert_awaited_once_with(
@@ -898,7 +925,18 @@ async def test_storage_settings_migration_reports_already_correct_category(
 async def _run_init_assets_tables(
     monkeypatch: pytest.MonkeyPatch, scope_type_rows: list[dict[str, int]]
 ) -> list[str]:
-    conn = SimpleNamespace(execute_query=AsyncMock())
+    conn = SimpleNamespace(
+        execute_query=AsyncMock(
+            return_value=(
+                3,
+                [
+                    {"table_name": "users"},
+                    {"table_name": "teams"},
+                    {"table_name": "messages"},
+                ],
+            )
+        )
+    )
     statements: list[str] = []
 
     async def migration(_conn: object, sql: str, *args: object, **kwargs: object):
