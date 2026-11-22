@@ -728,6 +728,25 @@ async def generate_video(
             conversation_id=UUID(str(conversation_id)) if conversation_id else None,
             workflow_run_id=UUID(str(workflow_run_id)) if workflow_run_id else None,
         )
+        if (
+            response is not None
+            and _normalize_status(response.status) in PENDING_VIDEO_STATUSES
+            and not getattr(response.video, "asset_ref", None)
+        ):
+            # A pending video has no persisted file yet. The later status poll
+            # runs outside this document run, so it could never attach the
+            # result to the project. Fail explicitly instead of completing the
+            # task without the requested video.
+            from app.services.document_agent_outputs import (
+                DocumentOutputPromotionError,
+                is_document_task_run,
+            )
+
+            if await is_document_task_run():
+                raise DocumentOutputPromotionError(
+                    "video generation is still pending; no project artifact "
+                    "was produced"
+                )
         display_result = build_video_tool_result(
             prompt,
             response,

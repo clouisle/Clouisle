@@ -277,7 +277,11 @@
       "agentTaskErrorLockBusy": "智能体正忙，未能启动，请重新运行。",
       "agentTaskErrorEnqueueFailed": "运行未能进入队列，请重新运行。",
       "agentRunNotReady": "文档仍在同步，请稍后重试。",
-      "agentTaskCannotCancelRunning": "只有发起该运行的人或项目编辑者可以取消；运行中的结果块不能被删除。"
+      "agentTaskCannotCancelRunning": "只有发起该运行的人或项目编辑者可以取消；运行中的结果块不能被删除。",
+      "agentTaskArtifacts": "产物",
+      "agentTaskArtifactPreview": "预览 {name}",
+      "agentTaskArtifactDownload": "下载 {name}",
+      "agentTaskArtifactDownloadFailed": "无法下载产物。"
     },
     "profile": {
       "title": "个人资料",

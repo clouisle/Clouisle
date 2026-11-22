@@ -1,6 +1,11 @@
 # Implementation Plan
 
 ## Active
+- **document-agent-output-artifacts** — Promote document Agent outputs to project assets and display them in result blocks. See `docs/plan/document-agent-output-artifacts.md`.
+  - [ ] 1. Persist generated artifacts as project assets with task provenance
+  - [ ] 2. Expose authorized artifact results and render media and files
+  - [ ] 3. Verify isolation, recovery and update documentation
+
 - **document-agent-attachments** — On-demand, authorized access to files and images in document Agent runs. See `docs/plan/document-agent-attachments.md`.
   - [x] 1. Freeze document media identities and expose block metadata
   - [x] 2. Attach snapshot resources to the run with durable authorization

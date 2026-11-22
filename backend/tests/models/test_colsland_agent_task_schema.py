@@ -19,6 +19,7 @@ async def test_generate_schemas_creates_document_agent_task_tables():
         tables = {row["name"] for row in table_rows}
         assert "project_document_agent_tasks" in tables
         assert "project_document_agent_reads" in tables
+        assert "project_document_agent_artifacts" in tables
 
         _, task_columns = await conn.execute_query(
             "PRAGMA table_info(project_document_agent_tasks)"
@@ -47,5 +48,19 @@ async def test_generate_schemas_creates_document_agent_task_tables():
             "chars",
             "snapshot_update_id",
         } <= {row["name"] for row in read_columns}
+
+        _, artifact_columns = await conn.execute_query(
+            "PRAGMA table_info(project_document_agent_artifacts)"
+        )
+        assert {
+            "task_id",
+            "run_id",
+            "project_id",
+            "document_id",
+            "team_id",
+            "origin_asset_id",
+            "asset_id",
+            "source",
+        } <= {row["name"] for row in artifact_columns}
     finally:
         await Tortoise.close_connections()

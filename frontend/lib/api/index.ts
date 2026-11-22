@@ -358,6 +358,7 @@ export {
   type DocumentAgentTaskStatus,
   type DocumentAgentTaskCreateInput,
   type DocumentAgentTaskCreated,
+  type DocumentAgentTaskArtifact,
   type DocumentAgentTaskResult,
   type TrashFolder,
   type TrashData,

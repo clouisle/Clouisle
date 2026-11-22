@@ -784,10 +784,13 @@ export function RichEditor({
   React.useEffect(() => {
     if (!projectId) return
     setMediaContext({ projectId, canEdit: editable })
-    if (editable && onAssetUploaded) {
+    // Readers also need tree refreshes: a completed agent task can create new
+    // project assets while the document is open.
+    if (onAssetUploaded) {
       setMediaUploadListener(onAssetUploaded)
     }
     return () => {
+      setMediaUploadListener(null)
       setMediaContext(null)
       revokeAllMediaUrls()
     }
@@ -1360,6 +1363,10 @@ export function RichEditor({
       deleteRunningConfirm: t('agentTaskDeleteRunningConfirm'),
       deleteConfirm: t('agentTaskDeleteConfirm'),
       cannotCancelRunning: t('agentTaskCannotCancelRunning'),
+      artifacts: t('agentTaskArtifacts'),
+      previewArtifact: name => t('agentTaskArtifactPreview', { name }),
+      downloadArtifact: name => t('agentTaskArtifactDownload', { name }),
+      artifactDownloadFailed: t('agentTaskArtifactDownloadFailed'),
       errorCodes: {
         agent_unavailable: t('agentTaskErrorAgentUnavailable'),
         document_unavailable: t('agentTaskErrorDocumentUnavailable'),

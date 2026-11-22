@@ -5,6 +5,9 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 
 import { colslandApi, type DocumentAgentTask } from '@/lib/api/colsland'
+import { revokeAllMediaUrls, setMediaContext } from './media'
+import { setMediaOpenListener, type MediaOpenRequest } from './media-preview'
+import { setMediaUploadListener } from './media-upload'
 
 const window = new Window({ url: 'https://example.test/colsland' })
 globalThis.window = window as unknown as Window & typeof globalThis
@@ -40,8 +43,11 @@ let AgentTaskView: AgentTaskViewComponent
 let setAgentTaskContext: (
   next: { projectId: string; documentId: string; canEdit: boolean } | null,
 ) => void
+let refreshAgentTask: (projectId: string, documentId: string, taskId: string) => void
 
 const getTask = mock<(projectId: string, documentId: string, taskId: string) => Promise<DocumentAgentTask>>()
+const originalGetAssetMediaUrl = colslandApi.getAssetMediaUrl
+let getAssetMediaUrl: (projectId: string, assetId: string) => Promise<{ url: string; expires_at: number }>
 
 let container: HTMLDivElement
 let root: Root
@@ -52,22 +58,35 @@ beforeAll(async () => {
   const taskModule = await import('./agent-task')
   AgentTaskView = taskModule.AgentTaskView as unknown as AgentTaskViewComponent
   setAgentTaskContext = taskModule.setAgentTaskContext
+  refreshAgentTask = taskModule.refreshAgentTask
   spyOn(colslandApi, 'getDocumentAgentTask').mockImplementation(
     (projectId, documentId, taskId) => getTask(projectId, documentId, taskId),
   )
+  colslandApi.getAssetMediaUrl = (projectId, assetId) =>
+    getAssetMediaUrl(projectId, assetId)
 })
 
 beforeEach(() => {
   getTask.mockReset()
+  getAssetMediaUrl = async (_projectId, assetId) => ({
+    url: `/signed/${assetId}?sig=x`,
+    expires_at: Math.floor(Date.now() / 1000) + 3600,
+  })
+  setMediaContext({ projectId: 'project-1', canEdit: true })
   setAgentTaskContext({ projectId: 'project-1', documentId: 'document-1', canEdit: true })
 })
 
 afterEach(() => {
   act(() => root?.unmount())
   container?.remove()
+  setMediaOpenListener(null)
+  setMediaUploadListener(null)
+  setMediaContext(null)
+  revokeAllMediaUrls()
 })
 
 afterAll(() => {
+  colslandApi.getAssetMediaUrl = originalGetAssetMediaUrl
   setAgentTaskContext(null)
 })
 
@@ -86,16 +105,27 @@ function renderView(taskId: string) {
   })
 }
 
-async function waitForText(text: string): Promise<void> {
-  for (let attempt = 0; attempt < 40; attempt += 1) {
-    if (container.textContent?.includes(text)) return
+async function waitFor(predicate: () => boolean): Promise<void> {
+  for (let attempt = 0; attempt < 80; attempt += 1) {
+    if (predicate()) return
     const { promise, resolve } = Promise.withResolvers<void>()
     setTimeout(resolve, 5)
     await act(async () => {
       await promise
     })
   }
-  throw new Error(`Expected "${text}" in ${container.textContent ?? ''}`)
+  throw new Error('Condition was not met')
+}
+
+async function waitForText(text: string): Promise<void> {
+  await waitFor(() => Boolean(container.textContent?.includes(text)))
+}
+
+async function waitForElement<T extends Element>(selector: string): Promise<T> {
+  await waitFor(() => Boolean(container.querySelector(selector)))
+  const element = container.querySelector<T>(selector)
+  if (!element) throw new Error(`Expected element ${selector}`)
+  return element
 }
 
 const completedTask: DocumentAgentTask = {
@@ -259,5 +289,187 @@ describe('AgentTaskView', () => {
     } finally {
       window.removeEventListener('colsland-agent-task-open-chat', onOpenChat)
     }
+  })
+
+  test('keeps result text alongside generated artifacts', async () => {
+    getTask.mockResolvedValue({
+      ...completedTask,
+      id: 'task-artifact-with-text',
+      result: {
+        text: 'See the attached report.',
+        format: 'markdown',
+        artifacts: [
+          { asset_id: 'asset-with-text', name: 'report.csv', content_type: 'text/csv', size: 12 },
+        ],
+      },
+    })
+    renderView('task-artifact-with-text')
+
+    await waitForText('See the attached report.')
+    expect(container.querySelector('[data-agent-task-artifacts]')).not.toBeNull()
+    expect(container.querySelector('[aria-label="Preview report.csv"]')).not.toBeNull()
+    expect(container.querySelector('[aria-label="Copy result"]')).not.toBeNull()
+  })
+
+  test('renders an artifact-only result with inline image, video and file link', async () => {
+    getTask.mockResolvedValue({
+      ...completedTask,
+      id: 'task-artifact-only',
+      result: {
+        text: '',
+        format: 'markdown',
+        artifacts: [
+          { asset_id: 'asset-image', name: 'chart.png', content_type: 'image/png', size: 2048 },
+          { asset_id: 'asset-video', name: 'demo.mp4', content_type: 'video/mp4', size: 4096 },
+          { asset_id: 'asset-file', name: 'report.pdf', content_type: 'application/pdf', size: 1536 },
+        ],
+      },
+    })
+    renderView('task-artifact-only')
+
+    await waitFor(() => Boolean(container.querySelector('[data-agent-task-artifacts]')))
+    expect(container.textContent).toContain('Artifacts')
+    expect(container.textContent).toContain('report.pdf')
+    expect(container.textContent).toContain('1.5 KB')
+    expect(container.querySelector('[aria-label="Copy result"]')).toBeNull()
+
+    const image = await waitForElement<HTMLImageElement>('.colsland-agent-task-artifact img')
+    expect(image.getAttribute('alt')).toBe('chart.png')
+    await waitFor(() => Boolean(image.src.includes('/signed/asset-image')))
+
+    const video = await waitForElement<HTMLVideoElement>('.colsland-agent-task-artifact video')
+    expect(video.getAttribute('aria-label')).toBe('demo.mp4')
+    await waitFor(() => Boolean(video.src.includes('/signed/asset-video')))
+    expect(container.querySelector('[aria-label="Play"]')).not.toBeNull()
+
+    expect(container.querySelector('[aria-label="Preview report.pdf"]')).not.toBeNull()
+    expect(container.querySelector('[aria-label="Download report.pdf"]')).not.toBeNull()
+  })
+
+  test('opens a generated file through the project asset preview channel', async () => {
+    getTask.mockResolvedValue({
+      ...completedTask,
+      id: 'task-artifact-file',
+      result: {
+        text: '',
+        artifacts: [
+          { asset_id: 'asset-file', name: 'report.pdf', content_type: 'application/pdf', size: 1536 },
+        ],
+      },
+    })
+    const requests: MediaOpenRequest[] = []
+    setMediaOpenListener(request => requests.push(request))
+    renderView('task-artifact-file')
+
+    await waitFor(() => Boolean(container.querySelector('[aria-label="Preview report.pdf"]')))
+    const open = container.querySelector<HTMLButtonElement>('[aria-label="Preview report.pdf"]')
+    act(() => {
+      open!.click()
+    })
+
+    expect(requests).toEqual([
+      {
+        url: '',
+        name: 'report.pdf',
+        mime: 'application/pdf',
+        assetId: 'asset-file',
+      },
+    ])
+  })
+
+  test('shows a loading state until protected media is authorized', async () => {
+    let resolveSigned!: (value: { url: string; expires_at: number }) => void
+    getAssetMediaUrl = () => {
+      const deferred = Promise.withResolvers<{ url: string; expires_at: number }>()
+      resolveSigned = deferred.resolve
+      return deferred.promise
+    }
+    getTask.mockResolvedValue({
+      ...completedTask,
+      id: 'task-artifact-loading',
+      result: {
+        text: '',
+        artifacts: [
+          { asset_id: 'asset-loading', name: 'slow.png', content_type: 'image/png', size: 10 },
+        ],
+      },
+    })
+    renderView('task-artifact-loading')
+
+    await waitFor(() => Boolean(container.querySelector('[role="status"]')))
+    expect(container.querySelector('[role="status"]')?.getAttribute('aria-busy')).toBe('true')
+    await waitFor(() => Boolean(resolveSigned))
+
+    act(() => {
+      resolveSigned({
+        url: '/signed/asset-loading',
+        expires_at: Math.floor(Date.now() / 1000) + 3600,
+      })
+    })
+    await waitFor(() => Boolean(
+      container.querySelector<HTMLImageElement>('.colsland-agent-task-artifact img')
+        ?.src.includes('/signed/asset-loading'),
+    ))
+  })
+
+  test('reports unavailable protected media without breaking the result block', async () => {
+    getAssetMediaUrl = async () => {
+      throw new Error('asset_deleted')
+    }
+    getTask.mockResolvedValue({
+      ...completedTask,
+      id: 'task-artifact-missing',
+      result: {
+        text: '',
+        artifacts: [
+          { asset_id: 'asset-missing', name: 'gone.png', content_type: 'image/png', size: 10 },
+        ],
+      },
+    })
+    renderView('task-artifact-missing')
+
+    await waitForText('Media unavailable')
+    expect(container.querySelector('[role="alert"]')).not.toBeNull()
+    expect(container.querySelector('[data-agent-task-id="task-artifact-missing"]')).not.toBeNull()
+  })
+
+  test('refreshes the project tree once when a completed task gains artifacts', async () => {
+    setAgentTaskContext({ projectId: 'project-1', documentId: 'document-1', canEdit: false })
+    const onUploaded = mock(() => undefined)
+    setMediaUploadListener(onUploaded)
+    getTask.mockResolvedValueOnce({
+      ...completedTask,
+      id: 'task-artifact-refresh',
+      status: 'running',
+      result: null,
+    })
+    getTask.mockImplementation(async () => ({
+      ...completedTask,
+      id: 'task-artifact-refresh',
+      result: {
+        text: '',
+        artifacts: [
+          { asset_id: 'asset-refresh', name: 'new.png', content_type: 'image/png', size: 10 },
+        ],
+      },
+    }))
+    renderView('task-artifact-refresh')
+
+    await waitForText('Running')
+    expect(onUploaded).toHaveBeenCalledTimes(0)
+
+    refreshAgentTask('project-1', 'document-1', 'task-artifact-refresh')
+    await waitFor(() => onUploaded.mock.calls.length === 1)
+    expect(container.querySelector('[data-agent-task-artifacts]')).not.toBeNull()
+
+    // A repeated snapshot with the same artifact set must not refresh again.
+    refreshAgentTask('project-1', 'document-1', 'task-artifact-refresh')
+    await waitFor(() => getTask.mock.calls.length >= 3)
+    const { promise, resolve } = Promise.withResolvers<void>()
+    setTimeout(resolve, 20)
+    await act(async () => {
+      await promise
+    })
+    expect(onUploaded).toHaveBeenCalledTimes(1)
   })
 })

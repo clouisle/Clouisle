@@ -339,9 +339,20 @@ class ProjectDocumentAgentTaskCreate(BaseModel):
         return self
 
 
+class ProjectDocumentAgentTaskArtifactOut(BaseModel):
+    """Safe project-linked output metadata; media resolves through the project API."""
+
+    asset_id: UUID
+    name: str
+    content_type: str
+    size: int = Field(ge=0)
+
+
 class ProjectDocumentAgentTaskResultOut(BaseModel):
+    # Empty is valid when the run produced only project artifacts.
     text: str
     format: Literal["markdown"] = "markdown"
+    artifacts: list[ProjectDocumentAgentTaskArtifactOut] = Field(default_factory=list)
 
 
 class ProjectDocumentAgentTaskReadingPositionOut(BaseModel):

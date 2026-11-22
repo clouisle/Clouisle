@@ -10,7 +10,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 
 import { colslandApi, type DocumentAgentTask } from '@/lib/api/colsland'
 import { ApiError } from '@/lib/api/client'
+import { AgentTaskArtifacts } from './agent-task-artifacts'
 import { agentTaskDeleteDecision } from './agent-task-actions'
+import { notifyMediaUploaded } from './media-upload'
 import './agent-task.css'
 
 type AnyBlockSpec = (typeof defaultBlockSpecs)[keyof typeof defaultBlockSpecs]
@@ -59,6 +61,10 @@ export interface AgentTaskBlockLabels {
   deleteRunningConfirm: string
   deleteConfirm: string
   cannotCancelRunning: string
+  artifacts: string
+  previewArtifact: (name: string) => string
+  downloadArtifact: (name: string) => string
+  artifactDownloadFailed: string
   errorCodes: Record<string, string>
 }
 
@@ -93,6 +99,10 @@ let labels: AgentTaskBlockLabels = {
   deleteConfirm: 'Delete this agent result block?',
   cannotCancelRunning:
     'Only the person who started this run or a project editor can cancel it; the running block cannot be deleted.',
+  artifacts: 'Artifacts',
+  previewArtifact: name => `Preview ${name}`,
+  downloadArtifact: name => `Download ${name}`,
+  artifactDownloadFailed: 'Could not download the artifact.',
   errorCodes: {},
 }
 
@@ -308,6 +318,26 @@ export function refreshAgentTask(
   void load(key, projectId, documentId, taskId)
 }
 
+// A completed task can produce assets after the editor already loaded the
+// project tree. Refresh that tree once per artifact set, not once per mounted
+// result block or polling tick.
+const notifiedArtifactSignatures = new Map<string, string>()
+
+function notifyNewArtifacts(
+  key: string,
+  task: DocumentAgentTask | null,
+): void {
+  const artifacts = task?.status === 'completed' ? (task.result?.artifacts ?? []) : []
+  if (artifacts.length === 0) return
+  const signature = artifacts
+    .map(artifact => artifact.asset_id)
+    .sort()
+    .join('|')
+  if (notifiedArtifactSignatures.get(key) === signature) return
+  notifiedArtifactSignatures.set(key, signature)
+  notifyMediaUploaded()
+}
+
 /* -------------------------------------------------------------------------- */
 /* Block view                                                                 */
 /* -------------------------------------------------------------------------- */
@@ -380,15 +410,24 @@ export function AgentTaskView({
     })
   }, [projectId, documentId, taskId])
 
+  // A completed run may have created project assets after the sidebar tree was
+  // loaded. Refresh it once per artifact set so readers see the new files
+  // without reloading the page.
+  React.useEffect(() => {
+    if (!projectId || !documentId) return
+    notifyNewArtifacts(taskKey(projectId, documentId, taskId), task)
+  }, [projectId, documentId, taskId, task])
+
   const editable = Boolean(editor && editor.isEditable !== false && activeContext?.canEdit)
+  const artifacts = task?.status === 'completed' ? (task.result?.artifacts ?? []) : []
+  const resultText = task?.result?.text ?? ''
   const errorLabel = task?.error_code
     ? labels.errorCodes[task.error_code] ?? labels.failed
     : labels.failed
 
   const copy = () => {
-    const text = task?.result?.text ?? ''
-    if (!text) return
-    void navigator.clipboard.writeText(text).then(
+    if (!resultText) return
+    void navigator.clipboard.writeText(resultText).then(
       () => {
         setCopied(true)
         setTimeout(() => setCopied(false), 1500)
@@ -398,12 +437,11 @@ export function AgentTaskView({
   }
 
   const insertAsText = () => {
-    const text = task?.result?.text ?? ''
-    if (!text || !editor || !editable) return
+    if (!resultText || !editor || !editable) return
     try {
       // Use BlockNote's Markdown parser so headings, lists, tables and code
       // blocks keep their structure instead of degrading to plain paragraphs.
-      const blocks = editor.tryParseMarkdownToBlocks(text)
+      const blocks = editor.tryParseMarkdownToBlocks(resultText)
       if (blocks.length === 0) throw new Error('empty markdown')
       editor.insertBlocks(blocks, blockId, 'after')
     } catch {
@@ -521,22 +559,36 @@ export function AgentTaskView({
       ),
     )
 
-    if (task.status === 'completed' && task.result?.text) {
+    if (task.status === 'completed' && (resultText || artifacts.length > 0)) {
       children.push(
         createElement(
           'div',
           { key: 'result', className: 'colsland-agent-task-section' },
-          task.result.format === 'markdown'
-            ? createElement(
-                'div',
-                { className: 'colsland-agent-task-result is-markdown' },
-                createElement(Streamdown, null, task.result.text),
-              )
-            : createElement(
-                'div',
-                { className: 'colsland-agent-task-result' },
-                task.result.text,
-              ),
+          resultText
+            ? (task.result?.format === 'markdown'
+                ? createElement(
+                    'div',
+                    { className: 'colsland-agent-task-result is-markdown' },
+                    createElement(Streamdown, null, resultText),
+                  )
+                : createElement(
+                    'div',
+                    { className: 'colsland-agent-task-result' },
+                    resultText,
+                  ))
+            : null,
+          artifacts.length > 0
+            ? createElement(AgentTaskArtifacts, {
+                key: 'artifacts',
+                artifacts,
+                labels: {
+                  title: labels.artifacts,
+                  preview: labels.previewArtifact,
+                  download: labels.downloadArtifact,
+                  downloadFailed: labels.artifactDownloadFailed,
+                },
+              })
+            : null,
         ),
       )
     }
@@ -551,7 +603,7 @@ export function AgentTaskView({
     }
 
     const actions: React.ReactElement[] = []
-    if (task.status === 'completed' && task.result?.text) {
+    if (task.status === 'completed' && resultText) {
       actions.push(
         createElement(Tooltip, { key: 'copy' },
           createElement(TooltipTrigger, { render: createElement('button', {

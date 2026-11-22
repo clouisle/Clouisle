@@ -12,7 +12,7 @@ from uuid import UUID, uuid4
 
 from tortoise import fields, models
 
-from app.models.asset import Asset, AssetScopeRef, AssetScopeType
+from app.models.asset import Asset, AssetScopeRef, AssetScopeType, AssetSource
 
 if TYPE_CHECKING:
     from app.models.agent import Agent
@@ -843,6 +843,53 @@ class ProjectDocumentAgentAsset(models.Model):
             ("scope_type", "scope_id", "ref"),
             ("run_id",),
             ("document_id",),
+        )
+
+
+class ProjectDocumentAgentArtifact(models.Model):
+    """A newly generated output promoted into the project from one run.
+
+    The project copy in ``asset`` is created by the backend so purging it can
+    never delete the conversation's generated Asset. ``origin_asset`` records
+    the exact run output the copy came from and makes repeated processing
+    idempotent; it is never an authorization source. ``run_id`` is the exact
+    AgentRun, never the conversation, because follow-up runs reuse it.
+    """
+
+    id = fields.UUIDField(primary_key=True, default=uuid4)
+
+    task: fields.ForeignKeyRelation[ProjectDocumentAgentTask] = fields.ForeignKeyField(
+        "models.ProjectDocumentAgentTask",
+        related_name="output_artifacts",
+        on_delete=fields.CASCADE,
+    )
+    task_id: UUID  # type: ignore[assignment]
+    run_id = fields.UUIDField()
+    document_id = fields.UUIDField()
+    project_id = fields.UUIDField()
+    team_id = fields.UUIDField()
+
+    # The run-generated asset id is durable provenance only. It deliberately
+    # has no FK: deleting/purging the conversation Asset must not remove the
+    # project result binding.
+    origin_asset_id = fields.UUIDField()
+
+    asset: fields.ForeignKeyRelation["Asset"] = fields.ForeignKeyField(
+        "models.Asset",
+        related_name="document_agent_artifact_links",
+        on_delete=fields.CASCADE,
+    )
+    asset_id: UUID  # type: ignore[assignment]
+
+    source = fields.CharEnumField(AssetSource, max_length=32)
+    created_at = fields.DatetimeField(auto_now_add=True)
+
+    class Meta:
+        table = "project_document_agent_artifacts"
+        unique_together = (("task", "origin_asset_id"),)
+        indexes = (
+            ("run_id",),
+            ("project_id", "document_id"),
         )
 
 

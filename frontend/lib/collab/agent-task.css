@@ -309,3 +309,139 @@
   background: var(--muted);
   padding: 8px 10px;
 }
+
+/* Generated project assets attached to a completed run. */
+.colsland-agent-task-artifacts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.colsland-agent-task-artifacts-title {
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.colsland-agent-task-artifacts-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.colsland-agent-task-artifact {
+  display: flex;
+  max-width: 100%;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+}
+
+.colsland-agent-task-artifact-media.is-image .colsland-media-image-frame img {
+  max-height: 320px;
+  object-fit: contain;
+}
+
+.colsland-agent-task-artifact-media.is-video {
+  width: min(480px, 100%);
+}
+
+.colsland-agent-task-artifact-name {
+  overflow: hidden;
+  max-width: 100%;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.colsland-agent-task-artifact-file {
+  display: flex;
+  width: min(420px, 100%);
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--muted) 35%, transparent);
+  padding: 4px;
+}
+
+.colsland-agent-task-file-main {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  padding: 4px 6px;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.colsland-agent-task-file-main:hover {
+  background: var(--accent);
+}
+
+.colsland-agent-task-file-main:focus-visible,
+.colsland-agent-task-file-download:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+.colsland-agent-task-file-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+}
+
+.colsland-agent-task-file-info {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.colsland-agent-task-file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.colsland-agent-task-file-size {
+  color: var(--muted-foreground);
+  font-size: 10px;
+}
+
+.colsland-agent-task-file-download {
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--primary);
+  cursor: pointer;
+}
+
+.colsland-agent-task-file-download:hover {
+  background: var(--accent);
+}
+
+.colsland-agent-task-file-download:disabled {
+  cursor: default;
+  opacity: 0.5;
+}

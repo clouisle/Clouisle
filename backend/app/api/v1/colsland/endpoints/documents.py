@@ -1180,6 +1180,7 @@ async def _task_out(
     run: "AgentRun | None",
     current_user: User,
     effective_role: str,
+    artifacts: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     from app.models.agent import Agent, Message
 
@@ -1200,8 +1201,17 @@ async def _task_out(
             message = await Message.get_or_none(id=run.canonical_message_id)
             if message is not None and isinstance(message.content, str):
                 text = message.content
-        if text is not None:
-            result = {"text": text, "format": "markdown"}
+        if artifacts is None:
+            from app.services.document_agent_outputs import task_output_artifacts
+
+            artifacts = (await task_output_artifacts([task])).get(task.id, [])
+        if text is not None or artifacts:
+            # A run may produce only files; the block still needs a result.
+            result = {
+                "text": text or "",
+                "format": "markdown",
+                "artifacts": artifacts,
+            }
 
     reading_positions = await _reading_positions(task)
 
@@ -1570,6 +1580,9 @@ async def list_document_agent_tasks(
         .order_by("-created_at")
         .limit(100)
     )
+    from app.services.document_agent_outputs import task_output_artifacts
+
+    artifacts_by_task = await task_output_artifacts(tasks)
     items: list[ProjectDocumentAgentTaskOut] = []
     for task in tasks:
         run = await _task_run(task)
@@ -1578,6 +1591,7 @@ async def list_document_agent_tasks(
             run=run,
             current_user=current_user,
             effective_role=access.effective_role,
+            artifacts=artifacts_by_task.get(task.id, []),
         )
         items.append(ProjectDocumentAgentTaskOut.model_validate(data))
     return success(data=items)

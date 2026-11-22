@@ -23,6 +23,7 @@ REQUIRED_TABLES = (
     "agent_runs",
     "site_settings",
     "project_document_agent_assets",
+    "project_document_agent_artifacts",
 )
 
 

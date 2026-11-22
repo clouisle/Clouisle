@@ -277,7 +277,11 @@
       "agentTaskErrorLockBusy": "The agent was busy and could not start. Run it again.",
       "agentTaskErrorEnqueueFailed": "The run could not be queued. Run it again.",
       "agentRunNotReady": "The document is still syncing. Try again in a moment.",
-      "agentTaskCannotCancelRunning": "Only the person who started this run or a project editor can cancel it; the running block cannot be deleted."
+      "agentTaskCannotCancelRunning": "Only the person who started this run or a project editor can cancel it; the running block cannot be deleted.",
+      "agentTaskArtifacts": "Artifacts",
+      "agentTaskArtifactPreview": "Preview {name}",
+      "agentTaskArtifactDownload": "Download {name}",
+      "agentTaskArtifactDownloadFailed": "Could not download the artifact."
     },
     "profile": {
       "title": "Profile",

@@ -280,6 +280,10 @@ export type PlatformMessages = {
       agentTaskErrorEnqueueFailed: string
       agentRunNotReady: string
       agentTaskCannotCancelRunning: string
+      agentTaskArtifacts: string
+      agentTaskArtifactPreview: string
+      agentTaskArtifactDownload: string
+      agentTaskArtifactDownloadFailed: string
     }
     profile: {
       title: string

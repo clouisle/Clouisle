@@ -1040,12 +1040,25 @@ class SandboxManager:
             scope = (AssetScopeType.CONVERSATION, conversation_id)
         if scope is None:
             return
+        job_metadata = job.metadata if isinstance(job.metadata, dict) else {}
+        output_run_id = self._optional_uuid(job_metadata.get("run_id"))
+        output_task_id = self._optional_uuid(job_metadata.get("document_task_id"))
+        output_project_id = self._optional_uuid(job_metadata.get("project_id"))
+        output_document_id = self._optional_uuid(job_metadata.get("document_id"))
         for artifact in artifacts:
             active = _executing_job.get()
             if active is not None:
                 await self._guard(active)
             storage_key = self._artifact_storage_key(artifact.url)
             if storage_key is None or not artifact.checksum:
+                if output_task_id is not None:
+                    from app.services.document_agent_outputs import (
+                        DocumentOutputPromotionError,
+                    )
+
+                    raise DocumentOutputPromotionError(
+                        "sandbox artifact has no persisted storage identity"
+                    )
                 continue
             asset = await asset_service.register(
                 storage_key=storage_key,
@@ -1059,6 +1072,13 @@ class SandboxManager:
                 provenance={
                     "job_id": job.job_id,
                     "workspace_path": artifact.path,
+                    "run_id": str(output_run_id) if output_run_id else None,
+                    "conversation_id": str(conversation_id)
+                    if conversation_id is not None
+                    else None,
+                    "document_task_id": str(output_task_id)
+                    if output_task_id is not None
+                    else None,
                 },
             )
             if active is not None:
@@ -1070,6 +1090,32 @@ class SandboxManager:
             )
             if active is not None:
                 await self._guard(active)
+            if output_run_id is not None:
+                # The sandbox worker has no document ContextVar. The job
+                # metadata carries the exact run and job; promotion verifies
+                # both against the durable task and its conversation scope.
+                # A document run's artifact must land in the project, so a
+                # failure fails the job instead of returning success.
+                from app.services.document_agent_outputs import (
+                    DocumentOutputPromotionError,
+                    promote_document_run_asset,
+                )
+
+                row = await promote_document_run_asset(
+                    asset,
+                    run_id=output_run_id,
+                    expected_task_id=output_task_id,
+                    expected_project_id=output_project_id,
+                    expected_document_id=output_document_id,
+                    origin_conversation_id=conversation_id,
+                    origin_job_id=job.job_id,
+                )
+                if row is None and output_task_id is not None:
+                    raise DocumentOutputPromotionError(
+                        "sandbox artifact was not promoted into the project"
+                    )
+                if active is not None:
+                    await self._guard(active)
             artifact.asset_id = asset.id
             artifact.asset_ref = binding.ref
 
