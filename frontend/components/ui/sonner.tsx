@@ -14,15 +14,11 @@ function Toaster({ ...props }: ToasterProps) {
       theme={(theme === "system" ? resolvedTheme : theme) as ToasterProps["theme"]}
       className="toaster group"
       toastOptions={{
-        // Sonner's rich-colors variables can resolve to transparent surfaces
-        // in this theme; an inline solid surface guarantees readable toasts.
-        style: {
-          background: "var(--popover)",
-          color: "var(--popover-foreground)",
-          border: "1px solid var(--border)",
-        },
+        // An inline surface outranks sonner's per-type rich colors and turns
+        // every error toast neutral. Keep the themed fallback in a utility
+        // class so typed toasts still get their own color.
         classNames: {
-          toast: "group toast text-sm shadow-lg",
+          toast: "group toast text-sm shadow-lg border border-border bg-popover text-popover-foreground",
           description: "text-muted-foreground",
           actionButton: "bg-primary text-primary-foreground",
           cancelButton: "bg-muted text-muted-foreground",
