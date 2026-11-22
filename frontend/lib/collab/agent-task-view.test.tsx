@@ -11,6 +11,9 @@ globalThis.window = window as unknown as Window & typeof globalThis
 globalThis.document = window.document as unknown as Document
 globalThis.navigator = window.navigator as unknown as Navigator
 globalThis.CustomEvent = window.CustomEvent as unknown as typeof CustomEvent
+globalThis.Element = window.Element as unknown as typeof Element
+globalThis.HTMLElement = window.HTMLElement as unknown as typeof HTMLElement
+globalThis.Node = window.Node as unknown as typeof Node
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
 interface FakeEditor {
@@ -101,6 +104,7 @@ const completedTask: DocumentAgentTask = {
   agent_id: 'agent-1',
   agent_name: 'Writer',
   initiator_username: 'alice',
+  initiator_id: 'user-alice',
   result: { text: 'The final answer.', format: 'text' },
   can_view_chat: false,
   can_manage: false,
@@ -119,7 +123,8 @@ describe('AgentTaskView', () => {
 
     expect(container.textContent).toContain('Writer')
     expect(container.textContent).toContain('Started by alice')
-    expect(container.textContent).toContain('Copy result')
+    expect(container.querySelector('[aria-label="Copy result"]')).not.toBeNull()
+    expect(container.querySelector('[data-user-id="user-alice"]')?.textContent).toContain('alice')
     expect(container.textContent).not.toContain('Summarize the whole document.')
     expect(container.textContent).not.toContain('Read 3 blocks')
     expect(container.textContent).not.toContain('Read locations')
@@ -150,7 +155,7 @@ describe('AgentTaskView', () => {
     await waitForText('Cancel task')
 
     expect(container.textContent).toContain('Running')
-    expect(container.textContent).toContain('Delete block')
+    expect(container.querySelector('[aria-label="Delete block"]')).not.toBeNull()
     expect(container.textContent).not.toContain('The final answer.')
     expect(container.textContent).not.toContain('Follow up')
   })
@@ -168,12 +173,10 @@ describe('AgentTaskView', () => {
     window.addEventListener('colsland-agent-task-followup', onFollowUp)
     try {
       renderView('task-followup')
-      await waitForText('Follow up')
+      await waitForText('Continued')
 
       expect(container.textContent).toContain('Continued')
-      const followUpBtn = Array.from(container.querySelectorAll('button')).find(
-        btn => btn.textContent === 'Follow up',
-      )
+      const followUpBtn = container.querySelector<HTMLButtonElement>('[aria-label="Follow up"]')
       expect(followUpBtn).toBeDefined()
       act(() => {
         followUpBtn!.click()
@@ -187,6 +190,74 @@ describe('AgentTaskView', () => {
       })
     } finally {
       window.removeEventListener('colsland-agent-task-followup', onFollowUp)
+    }
+  })
+
+  test('dispatches open-chat event when can_view_chat is true', async () => {
+    getTask.mockResolvedValue({
+      ...completedTask,
+      id: 'task-view-chat',
+      can_view_chat: true,
+      conversation_id: 'conv-123',
+    })
+    const events: CustomEvent[] = []
+    const onOpenChat = (event: Event) => {
+      events.push(event as CustomEvent)
+    }
+    window.addEventListener('colsland-agent-task-open-chat', onOpenChat)
+    try {
+      renderView('task-view-chat')
+      await waitForText('The final answer.')
+
+      const openChatBtn = container.querySelector<HTMLButtonElement>('[aria-label="Open chat"]')
+      expect(openChatBtn).toBeDefined()
+      act(() => {
+        openChatBtn!.click()
+      })
+      expect(events).toHaveLength(1)
+      expect(events[0]?.detail).toEqual({
+        blockId: 'result-block',
+        taskId: 'task-view-chat',
+        agentId: 'agent-1',
+        agentName: 'Writer',
+        conversationId: 'conv-123',
+      })
+    } finally {
+      window.removeEventListener('colsland-agent-task-open-chat', onOpenChat)
+    }
+  })
+
+  test('dispatches open-chat event with null conversationId for completed public thread when can_view_chat is false', async () => {
+    getTask.mockResolvedValue({
+      ...completedTask,
+      id: 'task-public-thread',
+      can_view_chat: false,
+      conversation_id: null,
+    })
+    const events: CustomEvent[] = []
+    const onOpenChat = (event: Event) => {
+      events.push(event as CustomEvent)
+    }
+    window.addEventListener('colsland-agent-task-open-chat', onOpenChat)
+    try {
+      renderView('task-public-thread')
+      await waitForText('The final answer.')
+
+      const openChatBtn = container.querySelector<HTMLButtonElement>('[aria-label="Open chat"]')
+      expect(openChatBtn).toBeDefined()
+      act(() => {
+        openChatBtn!.click()
+      })
+      expect(events).toHaveLength(1)
+      expect(events[0]?.detail).toEqual({
+        blockId: 'result-block',
+        taskId: 'task-public-thread',
+        agentId: 'agent-1',
+        agentName: 'Writer',
+        conversationId: null,
+      })
+    } finally {
+      window.removeEventListener('colsland-agent-task-open-chat', onOpenChat)
     }
   })
 })

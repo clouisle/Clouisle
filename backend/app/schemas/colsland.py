@@ -384,6 +384,7 @@ class ProjectDocumentAgentTaskOut(BaseModel):
     # Display name of the caller who started the run. Null once that user no
     # longer exists; the projection never exposes email or account details.
     initiator_username: Optional[str] = None
+    initiator_id: Optional[UUID] = None
     result: Optional[ProjectDocumentAgentTaskResultOut] = None
     reading: Optional[ProjectDocumentAgentTaskReadingOut] = None
     error_code: Optional[str] = None

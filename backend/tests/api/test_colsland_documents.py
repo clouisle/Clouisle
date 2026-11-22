@@ -181,6 +181,7 @@ async def test_task_projection_exposes_initiator_username_only():
 
     lookup.assert_awaited_once_with(id=task.initiator_id)
     assert projected["initiator_username"] == "alice"
+    assert projected["initiator_id"] == task.initiator_id
     # The projection must not leak the initiator's account email.
     assert "email" not in projected
     assert "alice@example.com" not in repr(projected)
@@ -198,6 +199,7 @@ async def test_task_projection_returns_null_when_initiator_was_deleted():
 
     lookup.assert_awaited_once_with(id=task.initiator_id)
     assert projected["initiator_username"] is None
+    assert projected["initiator_id"] is None
 
 
 @pytest.mark.anyio
@@ -210,6 +212,7 @@ async def test_task_projection_skips_lookup_without_initiator_id():
 
     lookup.assert_not_awaited()
     assert projected["initiator_username"] is None
+    assert projected["initiator_id"] is None
 
 
 def test_task_out_schema_accepts_initiator_username():

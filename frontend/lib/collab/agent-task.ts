@@ -5,6 +5,8 @@ import * as React from 'react'
 import { createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Streamdown } from 'streamdown'
+import { Check, Copy, FileInput, MessageCircle, MessageSquarePlus, Trash2 } from 'lucide-react'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
 import { colslandApi, type DocumentAgentTask } from '@/lib/api/colsland'
 import { ApiError } from '@/lib/api/client'
@@ -48,6 +50,7 @@ export interface AgentTaskBlockLabels {
   insertAsText: string
   insertFailed: string
   followUp?: string
+  viewChat?: string
   continuedBadge?: string
   cancel: string
   cancelConfirm: string
@@ -80,6 +83,7 @@ let labels: AgentTaskBlockLabels = {
   insertAsText: 'Insert into document',
   insertFailed: 'Could not insert the result.',
   followUp: 'Follow up',
+  viewChat: 'Open chat',
   continuedBadge: 'Continued',
   cancel: 'Cancel task',
   cancelConfirm: 'Cancel this running task?',
@@ -484,6 +488,18 @@ export function AgentTaskView({
         'div',
         { key: 'head', className: 'colsland-agent-task-head' },
         createElement('span', { className: 'colsland-agent-task-agent' }, task.agent_name || labels.agentFallback),
+        task.initiator_id
+          ? createElement('button', {
+              type: 'button',
+              className: 'colsland-agent-task-initiator is-clickable',
+              'data-user-id': task.initiator_id,
+              'data-label': initiatorName,
+              'data-mention-id': `task-${taskId}`,
+            }, labels.initiatorLabel(initiatorName))
+          : createElement('span', { className: 'colsland-agent-task-initiator' }, labels.initiatorLabel(initiatorName)),
+        task.parent_task_id
+          ? createElement('span', { className: 'colsland-agent-task-continued' }, labels.continuedBadge ?? 'Continued')
+          : null,
         createElement(
           'span',
           { className: `colsland-agent-task-status ${statusTone(task.status)}` },
@@ -500,18 +516,6 @@ export function AgentTaskView({
                 onClick: confirmCancel ? () => void cancelTask() : () => setConfirmCancel(true),
               },
               confirmCancel ? labels.cancelConfirm : labels.cancel,
-            )
-          : null,
-      ),
-      createElement(
-        'div',
-        { key: 'initiator', className: 'colsland-agent-task-initiator' },
-        labels.initiatorLabel(initiatorName),
-        task.parent_task_id
-          ? createElement(
-              'span',
-              { className: 'colsland-agent-task-continued' },
-              labels.continuedBadge ?? 'Continued',
             )
           : null,
       ),
@@ -549,30 +553,55 @@ export function AgentTaskView({
     const actions: React.ReactElement[] = []
     if (task.status === 'completed' && task.result?.text) {
       actions.push(
-        createElement('button', {
-          key: 'copy',
-          type: 'button',
-          className: 'colsland-agent-task-link',
-          onClick: copy,
-        }, copied ? labels.copied : labels.copy),
+        createElement(Tooltip, { key: 'copy' },
+          createElement(TooltipTrigger, { render: createElement('button', {
+            type: 'button', className: 'colsland-agent-task-link',
+            'aria-label': copied ? labels.copied : labels.copy, onClick: copy,
+          }, createElement(copied ? Check : Copy, { size: 16, 'aria-hidden': true })) }),
+          createElement(TooltipContent, null, copied ? labels.copied : labels.copy)),
       )
       if (editable) {
         actions.push(
-          createElement('button', {
-            key: 'insert',
-            type: 'button',
-            className: 'colsland-agent-task-link is-edit',
-            onClick: insertAsText,
-          }, labels.insertAsText),
+          createElement(Tooltip, { key: 'insert' },
+            createElement(TooltipTrigger, { render: createElement('button', {
+              type: 'button', className: 'colsland-agent-task-link is-edit',
+              'aria-label': labels.insertAsText, onClick: insertAsText,
+            }, createElement(FileInput, { size: 16, 'aria-hidden': true })) }),
+            createElement(TooltipContent, null, labels.insertAsText)),
         )
       }
     }
+    if ((task.can_view_chat && task.conversation_id) || task.status === 'completed') {
+      actions.push(
+        createElement(Tooltip, { key: 'view-chat' },
+          createElement(TooltipTrigger, { render: createElement('button', {
+          type: 'button', className: 'colsland-agent-task-link',
+          'aria-label': labels.viewChat ?? 'Open chat',
+          onClick: () => {
+            window.dispatchEvent(
+              new CustomEvent('colsland-agent-task-open-chat', {
+                detail: {
+                  blockId,
+                  taskId,
+                  agentId: task.agent_id,
+                  agentName: task.agent_name || labels.agentFallback,
+                  conversationId: task.can_view_chat
+                    ? (task.conversation_id ?? null)
+                    : null,
+                },
+              }),
+            )
+          },
+        }, createElement(MessageCircle, { size: 16, 'aria-hidden': true })) }),
+          createElement(TooltipContent, null, labels.viewChat ?? 'Open chat')),
+      )
+    }
     if (editable && !isActiveAgentTask(task.status)) {
       actions.push(
-        createElement('button', {
-          key: 'followup',
-          type: 'button',
-          className: 'colsland-agent-task-link is-edit',
+        createElement(Tooltip, { key: 'followup' },
+          createElement(TooltipTrigger, { render: createElement('button', {
+          type: 'button', className: 'colsland-agent-task-link is-edit',
+          'aria-label': labels.followUp ?? 'Follow up',
           onClick: () => {
             window.dispatchEvent(
               new CustomEvent('colsland-agent-task-followup', {
@@ -585,19 +614,25 @@ export function AgentTaskView({
               }),
             )
           },
-        }, labels.followUp ?? 'Follow up'),
+        }, createElement(MessageSquarePlus, { size: 16, 'aria-hidden': true })) }),
+          createElement(TooltipContent, null, labels.followUp ?? 'Follow up')),
       )
     }
     if (editor) {
       actions.push(
-        createElement('button', {
-          key: 'delete',
-          type: 'button',
-          className: 'colsland-agent-task-link is-danger is-manage',
-          onClick: () => void remove(),
-        }, confirmDelete
-          ? (isActiveAgentTask(task.status) ? labels.deleteRunningConfirm : labels.deleteConfirm)
-          : labels.deleteBlock),
+        createElement(Tooltip, { key: 'delete' },
+          createElement(TooltipTrigger, { render: createElement('button', {
+            type: 'button', className: 'colsland-agent-task-link is-danger is-manage',
+            'aria-label': confirmDelete
+              ? (isActiveAgentTask(task.status) ? labels.deleteRunningConfirm : labels.deleteConfirm)
+              : labels.deleteBlock,
+            onClick: () => void remove(),
+          }, createElement(Trash2, { size: 16, 'aria-hidden': true }), confirmDelete
+            ? (isActiveAgentTask(task.status) ? labels.deleteRunningConfirm : labels.deleteConfirm)
+            : null) }),
+          createElement(TooltipContent, null, confirmDelete
+            ? (isActiveAgentTask(task.status) ? labels.deleteRunningConfirm : labels.deleteConfirm)
+            : labels.deleteBlock)),
       )
     }
     if (actions.length > 0) {
@@ -612,7 +647,6 @@ export function AgentTaskView({
       'data-agent-task-id': taskId,
       'data-agent-task-status': task?.status ?? state,
     },
-    createElement('div', { className: 'colsland-agent-task-title' }, labels.title),
     ...children,
   )
 }

@@ -1219,6 +1219,7 @@ async def _task_out(
         "agent_name": agent.name if agent is not None else None,
         "agent_icon": agent.icon if agent is not None else None,
         "initiator_username": initiator_username,
+        "initiator_id": initiator.id if initiator_username is not None else None,
         "result": result,
         "reading": {
             "calls": task.read_calls,

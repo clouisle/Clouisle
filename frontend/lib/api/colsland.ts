@@ -253,6 +253,7 @@ export interface DocumentAgentTask {
   agent_icon?: string | null
   /** Display name of the user who started the run; null once deleted. */
   initiator_username?: string | null
+  initiator_id?: string | null
   /** Present only when `status === 'completed'`. */
   result?: DocumentAgentTaskResult | null
   /** Safe enum; never contains internal error text. */
