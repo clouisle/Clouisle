@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Removed the manual database bootstrap CLI; API and worker startup continue to initialize missing database schema automatically.
 - Upgrade Next.js from 16.4.3 to 16.4.6 for security fixes and enable security-focused upgrade guidance.
 - Notification details display translated collaborative-document mention types and safely fall back to the original value for unknown types.
 - Colsland document mentions now wait for the author to leave the block or pause editing, then quote the latest persisted block content; deleted mentions and recipients without access are not notified. Block-start mentions no longer fail when the editor removes an empty Yjs text node.

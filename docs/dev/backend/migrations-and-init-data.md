@@ -1,6 +1,6 @@
 # Backend Migrations and Init Data
 
-This project does not use Alembic or Aerich. Schema adjustments are applied through startup-time migration helpers in `app/core/init_data.py`.
+This project does not use Alembic or Aerich. The API and Celery workers automatically check the runtime schema at startup and invoke the serialized initialization sequence in `app/core/db_bootstrap.py` when required; operators do not run a separate migration command.
 
 ## When to add a migration helper
 
@@ -50,21 +50,13 @@ async def init_<feature_name>():
     logger.info("<field_name> field added successfully")
 ```
 
-### 2. Call it during app startup in `app/main.py`
+### 2. Integrate with automatic startup initialization
 
-Import the migration helper in the lifespan import block and execute it before `await Tortoise.generate_schemas()`.
+Register the helper in `run_bootstrap_steps()` in `app/core/db_bootstrap.py` at the appropriate point in the existing migration and schema-generation order. API lifespan and Celery worker startup call `ensure_runtime_schema()`; it takes a database advisory lock before initialization so concurrent processes do not execute the sequence simultaneously.
 
-```python
-from app.core.init_data import (
-    ...,
-    init_<feature_name>,
-)
+The startup check currently detects missing tables listed in `REQUIRED_TABLES`, not missing columns. A migration adding or changing columns on an existing table therefore needs an automatic, reliable detection or versioning mechanism of its own; simply adding a helper to `run_bootstrap_steps()` is insufficient. Critical failures must prevent startup rather than be logged and ignored. Keep changes compatible with concurrently running older versions during rolling upgrades.
 
-try:
-    await init_<feature_name>()
-except Exception as e:
-    logger.warning(f"<Feature> migration failed: {e}")
-```
+Test automatic initialization on both fresh and existing schemas, repeat startup for idempotence, exercise concurrent initialization, and verify that a critical failure blocks startup. No operator-run migration or bootstrap command should be required; if automation is unsafe or impossible, explain the risk and obtain explicit approval before introducing a manual step.
 
 ## Rules
 

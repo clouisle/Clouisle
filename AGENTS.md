@@ -47,6 +47,7 @@ docker-compose -f deploy/docker-compose.dev.yml up -d
 - Record field-level before/after diffs in audit logs via `AuditLogService.snapshot`/`build_changes` (see `docs/dev/backend/audit-logging.md`).
 - Keep detailed implementation guidance in `docs/dev/`.
 - Update docs when architecture or conventions change.
+- Database schema changes, data migrations, and initialization must run automatically as part of application/deployment startup; never require operators to execute a manual migration or bootstrap command. Integrate idempotent, concurrency-safe migrations with the existing startup initialization path; ensure the change is detected for existing databases (including column-only changes), fail startup on critical migration failures, and preserve rolling-upgrade compatibility. If full automation is unsafe or impossible, explain the risk and obtain explicit approval before introducing any manual step.
 - Strict test coverage gates: Backend line & branch coverage >= 95.00% (`backend/scripts/check_coverage.py`), and Frontend function & line coverage gates.
 - License compliance: strictly avoid copyleft licenses (GPL/AGPL). Any indirect exception must be approved in `license-policy.yml`.
 

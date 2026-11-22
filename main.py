@@ -67,21 +67,6 @@ SANDBOX_WORKER_ENV_KEYS = (
 sys.path.insert(0, BACKEND_DIR)
 
 
-def run_database_bootstrap() -> None:
-    """Apply schema migrations and seed data once, before serving traffic.
-
-    Runs in its own process: it must finish before Gunicorn forks, so workers
-    never race on the same DDL. PostgreSQL serializes concurrent invocations
-    (multiple pods) with an advisory lock.
-    """
-    print("🔧 Bootstrapping database (schema migrations + seed)")
-    subprocess.run(
-        [sys.executable, "-m", "app.core.db_bootstrap"],
-        cwd=BACKEND_DIR,
-        check=True,
-    )
-
-
 def start_server(
     host: str = "127.0.0.1",
     port: int = 8000,
@@ -408,7 +393,6 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  python main.py bootstrap-db             Apply schema migrations and seed, then exit
   python main.py server                    Start API server (dev mode, uvicorn)
   python main.py server --no-reload        Start API server (production, gunicorn)
   python main.py server --no-reload -w 8   Start production with 8 workers
@@ -445,12 +429,6 @@ Examples:
         "--no-reload",
         action="store_true",
         help="Disable auto-reload (use Gunicorn for production)",
-    )
-
-    # Bootstrap command
-    subparsers.add_parser(
-        "bootstrap-db",
-        help="Apply schema migrations and default seed, then exit",
     )
 
     # Worker command
@@ -518,8 +496,6 @@ Examples:
             reload=not args.no_reload,
             workers=args.workers,
         )
-    elif args.command == "bootstrap-db":
-        run_database_bootstrap()
     elif args.command == "worker":
         start_worker(concurrency=args.concurrency, queues=args.queues)
     elif args.command == "sandbox-worker":

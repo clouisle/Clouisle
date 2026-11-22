@@ -35,12 +35,11 @@
   - [x] 4. Agent orchestration history and Chat source separation
   - [x] 5. Verification, documentation and deployment compatibility
 
-- **db-bootstrap-extraction** — Done. Schema bootstrap moved out of the API lifespan into `python main.py bootstrap-db` (advisory-lock serialized), wired into Compose, Helm and static K8s; Gunicorn `-w 4` cold start no longer deadlocks. See `docs/plan/db-bootstrap-extraction.md`.
-  - [x] 1. Extract bootstrap sequence into `app/core/db_bootstrap.py` with advisory lock
-  - [x] 2. Add `bootstrap-db` command, pre-fork server bootstrap and `--skip-bootstrap`
-  - [x] 3. Trim lifespan to connection init, schema validation and runtime tasks
-  - [x] 4. Update Compose, Helm, static K8s and deployment docs
-  - [x] 5. Verify empty/existing DBs, concurrent serialization, failure gates and regressions
+- **db-bootstrap-extraction** — Initialization logic is centralized in `app/core/db_bootstrap.py`; API and Celery workers automatically invoke it under an advisory lock when required schema is missing. The former manual CLI was removed. Historical design: `docs/plan/db-bootstrap-extraction.md`.
+  - [x] 1. Extract the serialized initialization sequence
+  - [x] 2. Automatically initialize missing schema during API and worker startup
+  - [x] 3. Remove the manual bootstrap command and document automatic migration requirements
+  - [x] 4. Verify startup initialization and concurrent serialization
 
 - **colsland-document-mentions** — Completed and always on (the `COLLAB_MENTIONS_ENABLED` gate was removed). Isolated PostgreSQL/Redis verification covers concurrency, Redis outage, provider ACK-loss reconnect, cross-worker convergence, Celery crash points after commit, real broker visibility-timeout redelivery and a load-balanced drain. Publish with a full stop-and-restart; mixed old/new workers are unsafe because old builds lack the `mention` schema gate. See `docs/plan/colsland-document-mentions.md`.
   - [x] 1. Add mention inline schema and initial editor UX

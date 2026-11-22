@@ -1,13 +1,8 @@
-"""One-shot database bootstrap for Clouisle.
+"""Database initialization invoked automatically during process startup.
 
-The API used to run every schema compatibility migration, ``generate_schemas``
-and the default seed from FastAPI's lifespan. Gunicorn then executed that work
-concurrently in every worker, which deadlocked PostgreSQL on a cold start.
-
-The whole sequence now lives here, verbatim and in the same order, and must run
-once per deployment: ``python main.py bootstrap-db`` (or the pre-fork step in
-``python main.py server``). PostgreSQL serializes concurrent processes with a
-session-level advisory lock; SQLite (tests, local tooling) uses a process lock.
+Preserve the compatibility migration, schema generation and seed order.
+PostgreSQL serializes concurrent initializers with a session-level advisory
+lock; SQLite uses a process lock.
 """
 
 from __future__ import annotations
@@ -20,20 +15,11 @@ from collections.abc import AsyncIterator
 import asyncpg
 from tortoise import Tortoise, connections
 
-from app.core.config import settings
-
 logger = logging.getLogger(__name__)
 
 # Arbitrary but stable key; must stay identical in every process.
 BOOTSTRAP_LOCK_KEY = 0x636C6F757362
 _SQLITE_LOCK = asyncio.Lock()
-
-
-def database_url() -> str:
-    return settings.DATABASE_URL or (
-        f"postgres://{settings.POSTGRES_USER}:{settings.POSTGRES_PASSWORD}"
-        f"@{settings.POSTGRES_SERVER}:{settings.POSTGRES_PORT}/{settings.POSTGRES_DB}"
-    )
 
 
 @contextlib.asynccontextmanager
@@ -502,31 +488,3 @@ async def run_bootstrap_steps() -> None:
         await init_db()
     except Exception as e:
         logger.error(f"Error seeding data: {e}")
-
-
-async def bootstrap_database() -> None:
-    """Own the Tortoise session for one complete, serialized bootstrap."""
-    await Tortoise.init(
-        db_url=database_url(),
-        modules={"models": ["app.models"]},
-        _enable_global_fallback=True,
-    )
-    try:
-        async with bootstrap_lock():
-            logger.info("Database bootstrap started")
-            await run_bootstrap_steps()
-            logger.info("Database bootstrap finished")
-    finally:
-        await Tortoise.close_connections()
-
-
-def main() -> None:
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s %(levelname)s %(name)s %(message)s",
-    )
-    asyncio.run(bootstrap_database())
-
-
-if __name__ == "__main__":
-    main()
