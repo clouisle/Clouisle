@@ -5,7 +5,6 @@ import { useFormatter, useLocale, useNow, useTranslations } from 'next-intl'
 import {
   ArrowDown,
   ArrowUp,
-  ChartNoAxesColumnIncreasing,
   Check,
   ChevronRight,
   CircleDashed,
@@ -60,6 +59,13 @@ const PRIORITY_CLASS: Record<TodoPriority, string> = {
   high: 'border-transparent bg-amber-500/10 text-amber-700 dark:text-amber-400',
   normal: 'border-transparent bg-muted text-muted-foreground',
   low: 'border-transparent bg-muted/60 text-muted-foreground',
+}
+
+const PRIORITY_SCALE: Record<TodoPriority, { level: number; fill: string }> = {
+  low: { level: 1, fill: 'fill-sky-500' },
+  normal: { level: 2, fill: 'fill-amber-500' },
+  high: { level: 3, fill: 'fill-amber-500' },
+  urgent: { level: 3, fill: 'fill-destructive' },
 }
 
 export interface TodoViewProps {
@@ -217,7 +223,21 @@ function TodoCard({
     >
       {fields.includes('priority') && (
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <ChartNoAxesColumnIncreasing className={cn('size-4 rounded', PRIORITY_CLASS[todo.priority])} aria-hidden="true" />
+          <svg viewBox="0 0 16 16" className="size-4 shrink-0" aria-hidden="true">
+            {[6, 9, 12].map((height, index) => (
+              <rect
+                key={height}
+                x={2 + index * 4.5}
+                y={14 - height}
+                width={3.5}
+                height={height}
+                rx={1}
+                className={index < PRIORITY_SCALE[todo.priority].level
+                  ? PRIORITY_SCALE[todo.priority].fill
+                  : 'fill-muted-foreground/20'}
+              />
+            ))}
+          </svg>
           {t(`priority.${todo.priority}`)}
         </div>
       )}
