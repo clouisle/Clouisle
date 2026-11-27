@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Literal, Optional
 from uuid import UUID
 
@@ -432,3 +432,94 @@ class ProjectDocumentAgentTaskStartOut(BaseModel):
 class ProjectDocumentAgentTaskCancelOut(BaseModel):
     task_id: UUID
     status: str
+
+
+TodoStatusValue = Literal[
+    "backlog",
+    "todo",
+    "in_progress",
+    "blocked",
+    "done",
+    "cancelled",
+]
+TodoPriorityValue = Literal["low", "normal", "high", "urgent"]
+
+TODO_STATUS_VALUES: tuple[str, ...] = (
+    "backlog",
+    "todo",
+    "in_progress",
+    "blocked",
+    "done",
+    "cancelled",
+)
+TODO_PRIORITY_VALUES: tuple[str, ...] = ("low", "normal", "high", "urgent")
+
+
+class TodoCreate(BaseModel):
+    """New task fields. Assignment is always the caller and never accepted."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(min_length=1, max_length=255)
+    description: Optional[str] = None
+    status: TodoStatusValue = "todo"
+    priority: TodoPriorityValue = "normal"
+    due_date: Optional[date] = None
+    project_id: Optional[UUID] = None
+    parent_id: Optional[UUID] = None
+
+
+class TodoUpdate(BaseModel):
+    """Allowed task changes.
+
+    ``project_id`` is accepted by the schema so the endpoint can distinguish
+    "not supplied" from "clear" and reject it atomically for callers who may
+    not change ownership fields. Unknown fields are rejected outright.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: Optional[str] = Field(default=None, min_length=1, max_length=255)
+    description: Optional[str] = None
+    status: Optional[TodoStatusValue] = None
+    priority: Optional[TodoPriorityValue] = None
+    due_date: Optional[date] = None
+    project_id: Optional[UUID] = None
+
+
+class TodoMemberOut(BaseModel):
+    id: UUID
+    name: str
+
+
+class TodoProjectOut(BaseModel):
+    id: UUID
+    name: str
+
+
+class TodoOut(BaseModel):
+    id: UUID
+    title: str
+    description: Optional[str] = None
+    status: str
+    priority: str
+    due_date: Optional[date] = None
+    project_id: Optional[UUID] = None
+    project_name: Optional[str] = None
+    assignee_id: UUID
+    assignee_name: str
+    parent_id: Optional[UUID] = None
+    updated_at: datetime
+    created_at: datetime
+    can_edit: bool
+    can_delete: bool
+    subtask_total: int = 0
+    subtask_completed: int = 0
+
+
+class TodoListOut(BaseModel):
+    items: list[TodoOut] = Field(default_factory=list)
+    members: list[TodoMemberOut] = Field(default_factory=list)
+    projects: list[TodoProjectOut] = Field(default_factory=list)
+    can_view_team: bool = False
+    has_tasks: bool = False

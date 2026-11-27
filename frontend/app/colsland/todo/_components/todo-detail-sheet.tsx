@@ -1,0 +1,486 @@
+'use client'
+
+import * as React from 'react'
+import { useLocale, useTranslations } from 'next-intl'
+import { Plus, Trash2 } from 'lucide-react'
+
+import {
+  TODO_PRIORITIES,
+  TODO_STATUSES,
+  colslandTodoApi,
+  type Todo,
+  type TodoPriority,
+  type TodoProject,
+  type TodoStatus,
+  type TodoUpdateInput,
+} from '@/lib/api'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet'
+import { Textarea } from '@/components/ui/textarea'
+import { cn } from '@/lib/utils'
+import {
+  canEditTodoProject,
+  formatDateTime,
+  isOwnTodo,
+  subtasksOf,
+} from '../_lib/todo-utils'
+
+const NO_PROJECT = '__none__'
+
+interface TodoDetailSheetProps {
+  open: boolean
+  teamId: string
+  todo: Todo | null
+  todos: Todo[]
+  projects: TodoProject[]
+  currentUserId: string | null
+  onOpenChange: (open: boolean) => void
+  onOpenTodo: (todo: Todo) => void
+  onUpdated: (todo: Todo) => void
+  onDeleted: (todoId: string) => void
+  onRefresh: () => Promise<void>
+}
+
+export function TodoDetailSheet({
+  open,
+  teamId,
+  todo,
+  todos,
+  projects,
+  currentUserId,
+  onOpenChange,
+  onOpenTodo,
+  onUpdated,
+  onDeleted,
+  onRefresh,
+}: TodoDetailSheetProps) {
+  const t = useTranslations('platform.colslandTodo')
+  const locale = useLocale()
+  const [title, setTitle] = React.useState('')
+  const [description, setDescription] = React.useState('')
+  const [status, setStatus] = React.useState<TodoStatus>('todo')
+  const [priority, setPriority] = React.useState<TodoPriority>('normal')
+  const [dueDate, setDueDate] = React.useState('')
+  const [projectId, setProjectId] = React.useState<string>(NO_PROJECT)
+  const [saving, setSaving] = React.useState(false)
+  const [deleting, setDeleting] = React.useState(false)
+  const [deleteOpen, setDeleteOpen] = React.useState(false)
+  const [subtaskTitle, setSubtaskTitle] = React.useState('')
+  const [addingSubtask, setAddingSubtask] = React.useState(false)
+
+  React.useEffect(() => {
+    if (!todo) return
+    setTitle(todo.title)
+    setDescription(todo.description ?? '')
+    setStatus(todo.status)
+    setPriority(todo.priority)
+    setDueDate(todo.due_date ? todo.due_date.slice(0, 10) : '')
+    setProjectId(todo.project_id ?? NO_PROJECT)
+    setSubtaskTitle('')
+  }, [todo])
+
+  if (!todo) return null
+
+  const canEdit = todo.can_edit
+  const canEditProject = canEditTodoProject(todo, currentUserId)
+  const ownTask = isOwnTodo(todo, currentUserId)
+  const children = subtasksOf(todos, todo.id)
+  const isSubtask = Boolean(todo.parent_id)
+  const canDelete =
+    todo.can_delete && (currentUserId === null || ownTask || !canEdit)
+  const projectOptions = [...projects]
+  if (
+    todo.project_id &&
+    todo.project_name &&
+    !projectOptions.some(project => project.id === todo.project_id)
+  ) {
+    projectOptions.push({ id: todo.project_id, name: todo.project_name })
+  }
+
+  const dirty =
+    canEdit &&
+    (title.trim() !== todo.title ||
+      description.trim() !== (todo.description ?? '') ||
+      status !== todo.status ||
+      priority !== todo.priority ||
+      dueDate !== (todo.due_date ? todo.due_date.slice(0, 10) : '') ||
+      (canEditProject && projectId !== (todo.project_id ?? NO_PROJECT)))
+
+  const save = async () => {
+    if (!canEdit || !title.trim() || !dirty) return
+    const patch: TodoUpdateInput = {}
+    if (title.trim() !== todo.title) patch.title = title.trim()
+    if (description.trim() !== (todo.description ?? '')) {
+      patch.description = description.trim() || null
+    }
+    if (status !== todo.status) patch.status = status
+    if (priority !== todo.priority) patch.priority = priority
+    if (dueDate !== (todo.due_date ? todo.due_date.slice(0, 10) : '')) {
+      patch.due_date = dueDate || null
+    }
+    if (canEditProject && projectId !== (todo.project_id ?? NO_PROJECT)) {
+      patch.project_id = projectId === NO_PROJECT ? null : projectId
+    }
+    if (Object.keys(patch).length === 0) return
+
+    setSaving(true)
+    try {
+      const updated = await colslandTodoApi.update(teamId, todo.id, patch)
+      onUpdated(updated)
+    } catch {
+      // The API client owns the localized error toast; keep the form open.
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const remove = async () => {
+    setDeleting(true)
+    try {
+      await colslandTodoApi.remove(teamId, todo.id)
+      setDeleteOpen(false)
+      onDeleted(todo.id)
+    } catch {
+      // The API client owns the localized error toast.
+    } finally {
+      setDeleting(false)
+    }
+  }
+
+  const addSubtask = async () => {
+    const value = subtaskTitle.trim()
+    if (!value || isSubtask) return
+    setAddingSubtask(true)
+    try {
+      await colslandTodoApi.create(teamId, {
+        title: value,
+        parent_id: todo.id,
+      })
+      setSubtaskTitle('')
+      await onRefresh()
+    } catch {
+      // The API client owns the localized error toast; keep the draft.
+    } finally {
+      setAddingSubtask(false)
+    }
+  }
+
+  return (
+    <>
+      <Sheet open={open} onOpenChange={onOpenChange}>
+        <SheetContent
+          className="w-full overflow-y-auto sm:max-w-lg"
+          data-testid="todo-detail-sheet"
+        >
+          <SheetHeader>
+            <SheetTitle>{t('editTitle')}</SheetTitle>
+            <SheetDescription className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span>{todo.assignee_name || t('unassigned')}</span>
+              <span aria-hidden="true">·</span>
+              <span>{formatDateTime(todo.updated_at, locale)}</span>
+            </SheetDescription>
+          </SheetHeader>
+
+          {!canEdit && (
+            <p className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">
+              {t('readOnly')}
+            </p>
+          )}
+          {canEdit && !ownTask && !isSubtask && (
+            <p className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">
+              {t('adminEditHint')}
+            </p>
+          )}
+
+          <div className="space-y-1.5">
+            <Label htmlFor="todo-detail-title">{t('fieldTitle')}</Label>
+            <Input
+              id="todo-detail-title"
+              value={title}
+              onChange={event => setTitle(event.target.value)}
+              disabled={!canEdit}
+              maxLength={200}
+              data-testid="todo-detail-title"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="todo-detail-description">{t('fieldDescription')}</Label>
+            <Textarea
+              id="todo-detail-description"
+              value={description}
+              onChange={event => setDescription(event.target.value)}
+              disabled={!canEdit}
+              placeholder={t('descriptionPlaceholder')}
+              rows={5}
+            />
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="todo-detail-status">{t('fieldStatus')}</Label>
+              <Select
+                value={status}
+                onValueChange={value => setStatus(value as TodoStatus)}
+                disabled={!canEdit}
+              >
+                <SelectTrigger
+                  id="todo-detail-status"
+                  className="w-full"
+                  data-testid="todo-detail-status"
+                >
+                  <SelectValue>{t(`status.${status}`)}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {TODO_STATUSES.map(option => (
+                    <SelectItem key={option} value={option}>
+                      {t(`status.${option}`)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="todo-detail-priority">{t('fieldPriority')}</Label>
+              <Select
+                value={priority}
+                onValueChange={value => setPriority(value as TodoPriority)}
+                disabled={!canEdit}
+              >
+                <SelectTrigger id="todo-detail-priority" className="w-full">
+                  <SelectValue>{t(`priority.${priority}`)}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {TODO_PRIORITIES.map(option => (
+                    <SelectItem key={option} value={option}>
+                      {t(`priority.${option}`)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="todo-detail-due">{t('fieldDueDate')}</Label>
+              <Input
+                id="todo-detail-due"
+                type="date"
+                value={dueDate}
+                onChange={event => setDueDate(event.target.value)}
+                disabled={!canEdit}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="todo-detail-project">{t('fieldProject')}</Label>
+              {canEditProject ? (
+                <Select
+                  value={projectId}
+                  onValueChange={value => setProjectId(value ?? NO_PROJECT)}
+                >
+                  <SelectTrigger id="todo-detail-project" className="w-full">
+                    <SelectValue>
+                      {projectId === NO_PROJECT
+                        ? t('noProject')
+                        : projectOptions.find(project => project.id === projectId)?.name ??
+                          todo.project_name ??
+                          t('noProject')}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NO_PROJECT}>{t('noProject')}</SelectItem>
+                    {projectOptions.map(project => (
+                      <SelectItem key={project.id} value={project.id}>
+                        {project.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : (
+                <div className="flex h-9 items-center rounded-md border bg-muted/40 px-3 text-sm">
+                  {todo.project_name || t('noProject')}
+                </div>
+              )}
+              {canEdit && !canEditProject && (
+                <p className="text-[11px] text-muted-foreground">
+                  {t('projectRestricted')}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="space-y-2 rounded-lg border p-3">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-medium">{t('subtasks')}</h3>
+              {todo.subtask_total > 0 && (
+                <Badge variant="outline">
+                  {todo.subtask_completed}/{todo.subtask_total}
+                </Badge>
+              )}
+            </div>
+
+            {children.length === 0 ? (
+              <p className="text-xs text-muted-foreground">
+                {todo.subtask_total > 0
+                  ? t('subtasksPartiallyHidden')
+                  : t('noSubtasks')}
+              </p>
+            ) : (
+              <ul className="space-y-1">
+                {children.map(child => (
+                  <li key={child.id}>
+                    <button
+                      type="button"
+                      className="flex w-full items-center gap-2 rounded-sm px-1 py-1 text-left text-sm hover:bg-muted/60"
+                      onClick={() => onOpenTodo(child)}
+                    >
+                      <span
+                        className={cn(
+                          'size-1.5 shrink-0 rounded-full',
+                          child.status === 'done' ? 'bg-emerald-500' : 'bg-neutral-400',
+                        )}
+                        aria-hidden="true"
+                      />
+                      <span
+                        className={cn(
+                          'min-w-0 flex-1 truncate',
+                          child.status === 'done' && 'text-muted-foreground line-through',
+                        )}
+                      >
+                        {child.title}
+                      </span>
+                      <span className="shrink-0 text-xs text-muted-foreground">
+                        {t(`status.${child.status}`)}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {children.length > 0 && children.length < todo.subtask_total && (
+              <p className="text-[11px] text-muted-foreground">
+                {t('subtasksPartiallyHidden')}
+              </p>
+            )}
+
+            {!isSubtask && canEdit && (currentUserId === null || ownTask) && (
+              <form
+                className="flex items-center gap-2 pt-1"
+                onSubmit={event => {
+                  event.preventDefault()
+                  void addSubtask()
+                }}
+              >
+                <Input
+                  value={subtaskTitle}
+                  onChange={event => setSubtaskTitle(event.target.value)}
+                  placeholder={t('subtaskPlaceholder')}
+                  aria-label={t('newSubtask')}
+                  maxLength={200}
+                />
+                <Button
+                  type="submit"
+                  size="sm"
+                  variant="outline"
+                  disabled={!subtaskTitle.trim() || addingSubtask}
+                >
+                  <Plus className="mr-1 size-3.5" aria-hidden="true" />
+                  {t('add')}
+                </Button>
+              </form>
+            )}
+            {isSubtask && (
+              <p className="text-[11px] text-muted-foreground">{t('subtaskLimitHint')}</p>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+            <div className="flex items-center gap-2">
+              {canDelete && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="text-destructive hover:text-destructive"
+                  onClick={() => setDeleteOpen(true)}
+                  data-testid="todo-detail-delete"
+                >
+                  <Trash2 className="mr-1.5 size-4" aria-hidden="true" />
+                  {t('delete')}
+                </Button>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => onOpenChange(false)}
+              >
+                {t('cancel')}
+              </Button>
+              <Button
+                type="button"
+                onClick={() => void save()}
+                disabled={!dirty || saving || !title.trim()}
+                data-testid="todo-detail-save"
+              >
+                {saving ? t('saving') : t('save')}
+              </Button>
+            </div>
+          </div>
+        </SheetContent>
+      </Sheet>
+
+      <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('deleteTitle')}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {isSubtask ? t('deleteSubtaskDescription') : t('deleteDescription')}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleting}>{t('cancel')}</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={deleting}
+              onClick={event => {
+                event.preventDefault()
+                void remove()
+              }}
+            >
+              {deleting ? t('deleting') : t('delete')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  )
+}

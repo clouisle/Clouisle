@@ -94,6 +94,7 @@ describe('Colsland project home', () => {
     })
 
     expect(document.querySelector('main')).not.toBeNull()
+    expect(document.querySelector('a[href="/colsland/todo"]')).not.toBeNull()
     expect(document.body.textContent).toContain('Launch plan')
     expect(document.body.textContent).toContain('Q4 launch')
     expect(document.body.textContent).toContain('Platform')

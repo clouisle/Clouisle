@@ -53,6 +53,7 @@ async def test_runtime_schema_reports_the_missing_tables():
             "project_document_agent_assets",
             "project_document_agent_artifacts",
             "project_document_agent_pending_videos",
+            "todos",
         )
     )
     assert "users" in str(error.value)

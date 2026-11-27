@@ -1,0 +1,165 @@
+import { api } from './client'
+
+export const TODO_STATUSES = [
+  'backlog',
+  'todo',
+  'in_progress',
+  'blocked',
+  'done',
+  'cancelled',
+] as const
+
+export type TodoStatus = (typeof TODO_STATUSES)[number]
+
+export const TODO_PRIORITIES = ['low', 'normal', 'high', 'urgent'] as const
+
+export type TodoPriority = (typeof TODO_PRIORITIES)[number]
+
+export const TODO_DUE_FILTERS = ['overdue', 'today', 'week', 'none'] as const
+
+export type TodoDueFilter = (typeof TODO_DUE_FILTERS)[number]
+
+export const TODO_SORTS = [
+  'updated_at',
+  'created_at',
+  'title',
+  'due_date',
+  'priority',
+  'status',
+] as const
+
+export type TodoSort = (typeof TODO_SORTS)[number]
+
+export type TodoDirection = 'asc' | 'desc'
+
+export type TodoScope = 'mine' | 'all' | 'member'
+
+export interface Todo {
+  id: string
+  title: string
+  description: string | null
+  status: TodoStatus
+  priority: TodoPriority
+  due_date: string | null
+  project_id: string | null
+  project_name: string | null
+  assignee_id: string
+  assignee_name: string
+  parent_id: string | null
+  updated_at: string
+  created_at: string
+  can_edit: boolean
+  can_delete: boolean
+  subtask_total: number
+  subtask_completed: number
+}
+
+export interface TodoMember {
+  id: string
+  name: string
+}
+
+export interface TodoProject {
+  id: string
+  name: string
+}
+
+export interface TodoListResponse {
+  items: Todo[]
+  members: TodoMember[]
+  projects: TodoProject[]
+  can_view_team: boolean
+  has_tasks: boolean
+}
+
+export interface TodoListParams {
+  scope?: TodoScope
+  member?: string | null
+  q?: string
+  status?: readonly TodoStatus[]
+  priority?: readonly TodoPriority[]
+  project_id?: readonly string[]
+  due?: TodoDueFilter | null
+  today?: string
+  sort?: TodoSort
+  direction?: TodoDirection
+}
+
+export interface TodoCreateInput {
+  title: string
+  description?: string | null
+  status?: TodoStatus
+  priority?: TodoPriority
+  due_date?: string | null
+  project_id?: string | null
+  parent_id?: string | null
+}
+
+export interface TodoUpdateInput {
+  title?: string
+  description?: string | null
+  status?: TodoStatus
+  priority?: TodoPriority
+  due_date?: string | null
+  project_id?: string | null
+}
+
+export function buildTodoQuery(params: TodoListParams = {}): string {
+  const search = new URLSearchParams()
+  const append = (key: string, value: string | null | undefined) => {
+    if (value !== null && value !== undefined && value !== '') {
+      search.append(key, value)
+    }
+  }
+
+  append('scope', params.scope === 'member' ? params.member : params.scope)
+  append('q', params.q?.trim())
+  for (const status of params.status ?? []) append('status', status)
+  for (const priority of params.priority ?? []) append('priority', priority)
+  for (const projectId of params.project_id ?? []) append('project_id', projectId)
+  append('due', params.due)
+  append('today', params.today)
+  append('sort', params.sort)
+  append('direction', params.direction)
+
+  return search.toString()
+}
+
+const base = '/colsland/todos'
+
+export const colslandTodoApi = {
+  list(
+    teamId: string,
+    params: TodoListParams = {},
+    options: { silent?: boolean } = {},
+  ) {
+    const query = buildTodoQuery(params)
+    const url = `${base}/${encodeURIComponent(teamId)}${query ? `?${query}` : ''}`
+    return options.silent
+      ? api.get<TodoListResponse>(url, { silent: true })
+      : api.get<TodoListResponse>(url)
+  },
+
+  create(teamId: string, input: TodoCreateInput) {
+    return api.post<Todo>(`${base}/${encodeURIComponent(teamId)}`, input)
+  },
+
+  get(teamId: string, todoId: string) {
+    return api.get<Todo>(
+      `${base}/${encodeURIComponent(teamId)}/${encodeURIComponent(todoId)}`,
+    )
+  },
+
+  update(teamId: string, todoId: string, input: TodoUpdateInput) {
+    return api.patch<Todo>(
+      `${base}/${encodeURIComponent(teamId)}/${encodeURIComponent(todoId)}`,
+      input,
+    )
+  },
+
+  remove(teamId: string, todoId: string) {
+    return api.delete<{ id: string }>(
+      `${base}/${encodeURIComponent(teamId)}/${encodeURIComponent(todoId)}`,
+    )
+  },
+}

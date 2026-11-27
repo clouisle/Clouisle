@@ -1,4 +1,24 @@
-# Colsland Documents API
+# Colsland API
+
+## Personal Todo
+
+Open **Colsland → Todo** (`/colsland/todo`). The page opens on **My tasks**. Switch between board, list, table and swimlanes without losing your filters. View settings control what is shown, not which tasks match. To change a task’s status, drag its card to another board column or use the status field in the task details.
+
+Team administrators can switch to a member or the entire team. They can edit the title, description, status, priority and due date of other members’ tasks they can access. They cannot create tasks on someone else’s behalf, reassign or delete another member’s task, or change its project or parent. Project permissions still apply.
+
+The authenticated Todo collection is `/api/v1/colsland/todos/{team_id}`:
+
+| Method | Path relative to the collection | Description |
+| --- | --- | --- |
+| `GET` | Collection | Return matching tasks, filter options and caller capabilities |
+| `POST` | Collection | Create a task assigned to the caller; supply `parent_id` for a subtask |
+| `GET` | `/{id}` | Read a task in the caller’s authorized scope |
+| `PATCH` | `/{id}` | Update permitted fields; a request with a forbidden field fails as a whole |
+| `DELETE` | `/{id}` | Delete a task assigned to the caller and its subtasks |
+
+List filters include `scope` (`mine`, `all` or a member ID), `q`, repeatable `status`, `priority` and `project_id`, and `due` (`overdue`, `today`, `week`, `none`). For calendar filters, send `today` as the viewer’s local `YYYY-MM-DD`. Use `sort` and `direction` to order the result. Subtasks inherit the parent’s team, assignee and project, and cannot themselves have subtasks.
+
+## Documents
 
 Colsland documents are BlockNote rich-text documents inside a project workspace. The document body is stored twice:
 

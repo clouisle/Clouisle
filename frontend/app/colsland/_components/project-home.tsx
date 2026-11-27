@@ -4,7 +4,7 @@ import * as React from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useTranslations } from 'next-intl'
-import { FileText, FolderKanban, Plus } from 'lucide-react'
+import { ClipboardList, FileText, FolderKanban, Plus } from 'lucide-react'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { useTeam } from '@/contexts/team-context'
 import { useOptionalColslandTransition } from '@/components/layout/colsland-transition'
@@ -34,6 +34,7 @@ import {
 
 export function ProjectHome() {
   const t = useTranslations('platform.colslandWorkspace')
+  const todoT = useTranslations('platform.colslandTodo')
   const router = useRouter()
   const transition = useOptionalColslandTransition()
   const { teams, currentTeam, setCurrentTeam, isLoading: teamsLoading } = useTeam()
@@ -112,6 +113,10 @@ export function ProjectHome() {
             <p className="mt-2 max-w-2xl text-sm text-muted-foreground">{t('homeSubtitle')}</p>
           </div>
           <div className="flex items-center gap-2">
+            <Button variant="outline" render={<Link href="/colsland/todo" />} nativeButton={false}>
+              <ClipboardList className="mr-2 size-4" aria-hidden="true" />
+              {todoT('title')}
+            </Button>
             {teams.length > 1 && (
               <Select
                 value={currentTeam?.id}

@@ -289,6 +289,133 @@ export type PlatformMessages = {
       agentTaskVideoPending: string
       agentTaskVideoFailed: string
     }
+    colslandTodo: {
+      title: string
+      subtitle: string
+      backToProjects: string
+      teamLabel: string
+      loading: string
+      noTeam: string
+      manageTeams: string
+      loadFailed: string
+      retry: string
+      scopeLabel: string
+      scopeMine: string
+      scopeMember: string
+      scopeAll: string
+      memberLabel: string
+      selectMember: string
+      viewingMemberHint: string
+      viewingAllHint: string
+      searchPlaceholder: string
+      clearSearch: string
+      filters: string
+      clearFilters: string
+      fieldTitle: string
+      fieldDescription: string
+      fieldStatus: string
+      fieldPriority: string
+      fieldProject: string
+      fieldAssignee: string
+      fieldDueDate: string
+      fieldUpdated: string
+      fieldSubtasks: string
+      status: {
+        backlog: string
+        todo: string
+        in_progress: string
+        blocked: string
+        done: string
+        cancelled: string
+      }
+      priority: {
+        low: string
+        normal: string
+        high: string
+        urgent: string
+      }
+      due: {
+        overdue: string
+        today: string
+        week: string
+        none: string
+      }
+      overdue: string
+      unassigned: string
+      noProject: string
+      noProjectLane: string
+      display: string
+      viewLabel: string
+      view: {
+        board: string
+        list: string
+        table: string
+        swimlane: string
+      }
+      sortBy: string
+      sortUpdated: string
+      sortCreated: string
+      sortTitle: string
+      sortDue: string
+      sortPriority: string
+      sortStatus: string
+      ascending: string
+      descending: string
+      groupBy: string
+      group: {
+        none: string
+        status: string
+        assignee: string
+        project: string
+      }
+      swimlaneBy: string
+      swimlaneAuto: string
+      swimlane: {
+        assignee: string
+        project: string
+      }
+      visibleColumns: string
+      hiddenTasks: string
+      restoreColumns: string
+      cardFields: string
+      tableFields: string
+      showSubtasks: string
+      newTask: string
+      newSubtask: string
+      addInColumn: string
+      emptyColumn: string
+      dragHint: string
+      dragDisabled: string
+      emptyTitle: string
+      emptyDescription: string
+      emptyFilteredTitle: string
+      emptyFilteredDescription: string
+      createTitle: string
+      createDescription: string
+      titlePlaceholder: string
+      descriptionPlaceholder: string
+      creating: string
+      create: string
+      cancel: string
+      save: string
+      saving: string
+      delete: string
+      deleting: string
+      deleteTitle: string
+      deleteDescription: string
+      deleteSubtaskDescription: string
+      editTitle: string
+      readOnly: string
+      adminEditHint: string
+      projectRestricted: string
+      subtasks: string
+      noSubtasks: string
+      subtaskPlaceholder: string
+      subtasksPartiallyHidden: string
+      subtaskLimitHint: string
+      subtaskProgress: string
+      add: string
+    }
     profile: {
       title: string
       teamsDescription: string

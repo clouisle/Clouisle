@@ -121,7 +121,7 @@
 - [API 密钥 API](api-reference/endpoints/api-keys.md)
 - [认证与登录 API](api-reference/endpoints/auth.md)
 - [对话 API](api-reference/endpoints/chat.md)
-- [协屿文档 API](api-reference/endpoints/colsland.md)
+- [协屿 API：待办与文档](api-reference/endpoints/colsland.md)
 - [会话统计 API](api-reference/endpoints/conversations.md)
 - [投递记录 API](api-reference/endpoints/deliveries.md)
 - [外部免登嵌入 API](api-reference/endpoints/embed.md)

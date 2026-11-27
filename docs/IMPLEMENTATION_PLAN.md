@@ -1,10 +1,10 @@
 # Implementation Plan
 
 ## Active
-- **colsland-todo** — Planned: personal tasks with limited editing by team administrators. See [Colsland Todo](plan/colsland-todo.md).
-  - [ ] 1. Task lifecycle, authorization (including administrator edits), board and list
-  - [ ] 2. Shared filters, table and display settings
-  - [ ] 3. Swimlanes, subtasks and regression verification
+- **colsland-todo** — Implemented: personal tasks with limited editing by team administrators. See [Colsland Todo](plan/colsland-todo.md).
+  - [x] 1. Task lifecycle, authorization (including administrator edits), board and list
+  - [x] 2. Shared filters, table and display settings
+  - [x] 3. Swimlanes, subtasks and regression verification
 
 - **agent-chat-error-persistence** — Persist failed Agent chat rounds so the error remains readable after a page refresh. See `docs/plan/agent-chat-error-persistence.md`.
   - [x] 1. Persist terminal error state in the worker

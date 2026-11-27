@@ -963,6 +963,96 @@ class ProjectDocumentAgentPendingVideo(models.Model):
         )
 
 
+class TodoStatus(str, Enum):
+    """Lifecycle state of one Colsland todo."""
+
+    BACKLOG = "backlog"
+    TODO = "todo"
+    IN_PROGRESS = "in_progress"
+    BLOCKED = "blocked"
+    DONE = "done"
+    CANCELLED = "cancelled"
+
+
+class TodoPriority(str, Enum):
+    LOW = "low"
+    NORMAL = "normal"
+    HIGH = "high"
+    URGENT = "urgent"
+
+
+class Todo(models.Model):
+    """One personal task inside a Colsland team.
+
+    Todos are owned by their assignee, not their creator. A subtask has a
+    nullable parent and inherits the parent's team, assignee and project; the
+    API enforces the single-level nesting rule and cascades project changes.
+    """
+
+    id = fields.UUIDField(primary_key=True, default=uuid4)
+
+    team: fields.ForeignKeyRelation["Team"] = fields.ForeignKeyField(
+        "models.Team",
+        related_name="todos",
+        on_delete=fields.CASCADE,
+    )
+    team_id: UUID  # type: ignore[assignment]
+
+    assignee: fields.ForeignKeyRelation["User"] = fields.ForeignKeyField(
+        "models.User",
+        related_name="assigned_todos",
+        on_delete=fields.CASCADE,
+    )
+    assignee_id: UUID  # type: ignore[assignment]
+
+    created_by: fields.ForeignKeyRelation["User"] | None = fields.ForeignKeyField(
+        "models.User",
+        related_name="created_todos",
+        on_delete=fields.SET_NULL,
+        null=True,
+    )
+    created_by_id: UUID | None  # type: ignore[assignment]
+
+    # Optional project association. A deleted project must never grant or
+    # retain project visibility; serialization re-checks the canonical policy.
+    project: fields.ForeignKeyRelation[Project] | None = fields.ForeignKeyField(
+        "models.Project",
+        related_name="todos",
+        on_delete=fields.SET_NULL,
+        null=True,
+    )
+    project_id: UUID | None  # type: ignore[assignment]
+
+    parent: fields.ForeignKeyRelation["Todo"] | None = fields.ForeignKeyField(
+        "models.Todo",
+        related_name="subtasks",
+        on_delete=fields.CASCADE,
+        null=True,
+    )
+    parent_id: UUID | None  # type: ignore[assignment]
+
+    title = fields.CharField(max_length=255)
+    description = fields.TextField(null=True)
+    status = fields.CharField(max_length=20, default=TodoStatus.TODO.value)
+    priority = fields.CharField(max_length=20, default=TodoPriority.NORMAL.value)
+    due_date = fields.DateField(null=True)
+
+    created_at = fields.DatetimeField(auto_now_add=True)
+    updated_at = fields.DatetimeField(auto_now=True)
+
+    class Meta:
+        table = "todos"
+        indexes = (
+            ("team", "assignee", "updated_at"),
+            ("team", "status"),
+            ("project",),
+            ("parent", "created_at"),
+        )
+
+    def __str__(self) -> str:
+        return self.title
+
+
 class ProjectDocumentAgentRead(models.Model):
     """One read-only snapshot tool call, retained for task audit."""
 

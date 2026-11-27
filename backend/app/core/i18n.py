@@ -448,6 +448,8 @@ def get_code_message(code: int, lang: Optional[str] = None) -> str:
         ResponseCode.PROJECT_AGENT_TASK_RESULT_DUPLICATE: (
             "project_agent_task_result_duplicate"
         ),
+        ResponseCode.TODO_NOT_FOUND: "todo_not_found",
+        ResponseCode.TODO_ACCESS_DENIED: "todo_access_denied",
         ResponseCode.PROJECT_HISTORY_SESSION_NOT_FOUND: (
             "project_history_session_not_found"
         ),

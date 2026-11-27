@@ -83,7 +83,7 @@ Welcome to the user and operator documentation for Clouisle. For the extended Ch
 - [API Keys API](api-reference/endpoints/api-keys.md)
 - [Auth API](api-reference/endpoints/auth.md)
 - [Chat API](api-reference/endpoints/chat.md)
-- [Colsland Documents API](api-reference/endpoints/colsland.md)
+- [Colsland API: Todo and documents](api-reference/endpoints/colsland.md)
 - [Conversation Statistics API](api-reference/endpoints/conversations.md)
 - [Delivery Log API](api-reference/endpoints/deliveries.md)
 - [Embed API](api-reference/endpoints/embed.md)

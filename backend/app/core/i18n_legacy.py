@@ -2776,6 +2776,14 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     },
     "project_not_found": {"en": "Project not found", "zh": "项目未找到"},
     "project_updated": {"en": "Project updated successfully", "zh": "项目更新成功"},
+    "todo_not_found": {"en": "Todo not found", "zh": "待办未找到"},
+    "todo_access_denied": {
+        "en": "You don't have access to this todo",
+        "zh": "您无权访问此待办",
+    },
+    "todo_created": {"en": "Todo created successfully", "zh": "待办创建成功"},
+    "todo_updated": {"en": "Todo updated successfully", "zh": "待办更新成功"},
+    "todo_deleted": {"en": "Todo deleted successfully", "zh": "待办删除成功"},
     "query_parameter_required": {
         "en": "Query parameter is required",
         "zh": "缺少 query 参数",

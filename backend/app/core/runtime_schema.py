@@ -26,6 +26,7 @@ REQUIRED_TABLES = (
     "project_document_agent_assets",
     "project_document_agent_artifacts",
     "project_document_agent_pending_videos",
+    "todos",
 )
 
 
