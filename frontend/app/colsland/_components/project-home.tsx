@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useTranslations } from 'next-intl'
 import { FileText, FolderKanban, Plus } from 'lucide-react'
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { useTeam } from '@/contexts/team-context'
 import { useOptionalColslandTransition } from '@/components/layout/colsland-transition'
 import { colslandApi, type Project } from '@/lib/api'
@@ -202,6 +203,14 @@ export function ProjectHome() {
                   className="group flex min-h-32 flex-col rounded-2xl border bg-card p-5 transition hover:border-foreground/25 hover:shadow-sm"
                 >
                   <div className="flex items-start justify-between gap-3">
+                    <Avatar className="size-9 shrink-0 rounded-lg">
+                      {project.icon && /^(https?:\/\/|\/)/i.test(project.icon) && (
+                        <AvatarImage src={project.icon} alt="" className="rounded-lg object-cover" />
+                      )}
+                      <AvatarFallback className="rounded-lg">
+                        <FolderKanban className="size-4 text-muted-foreground" aria-hidden="true" />
+                      </AvatarFallback>
+                    </Avatar>
                     <div className="min-w-0">
                       <p className="truncate text-base font-medium">{project.name}</p>
                       <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">

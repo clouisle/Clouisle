@@ -43,6 +43,7 @@ export type PlatformMessages = {
       projectUnavailable: string
       allProjects: string
       projectSettings: string
+      projectLogo: string
       membersTab: string
       agentsTab: string
       addMember: string

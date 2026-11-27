@@ -2,11 +2,12 @@
 
 import * as React from 'react'
 import { useTranslations } from 'next-intl'
-import { Bot, Trash2, UserPlus } from 'lucide-react'
+import { Bot, FolderKanban, Trash2, UserPlus } from 'lucide-react'
 import { useWorkspace } from './workspace-context'
 import { colslandApi, teamsApi, type AvailableAgent, type ProjectRole } from '@/lib/api'
 import type { TeamMember } from '@/lib/api/teams'
 import { Button } from '@/components/ui/button'
+import { ImageUpload } from '@/components/ui/image-upload'
 import { Input } from '@/components/ui/input'
 import {
   Select,
@@ -96,6 +97,21 @@ export function ProjectSettingsSheet({
           <SheetTitle>{t('projectSettings')}</SheetTitle>
           <SheetDescription>{project.name}</SheetDescription>
         </SheetHeader>
+
+        {canManage && (
+          <section className="space-y-2 px-4" aria-labelledby="project-logo-heading">
+            <h3 id="project-logo-heading" className="text-sm font-medium">{t('projectLogo')}</h3>
+            <ImageUpload
+              value={project.icon && /^(https?:\/\/|\/)/i.test(project.icon) ? project.icon : undefined}
+              onChange={url => void run(() => colslandApi.updateProject(project.id, { icon: url || null }))}
+              category="icons"
+              previewSize="sm"
+              placeholder={<FolderKanban className="size-6 text-muted-foreground" aria-hidden="true" />}
+              autoCleanup={false}
+              disabled={busy}
+            />
+          </section>
+        )}
 
         <Tabs defaultValue="members" className="mt-6">
           <TabsList className="grid w-full grid-cols-2">

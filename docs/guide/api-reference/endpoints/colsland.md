@@ -11,6 +11,12 @@ Colsland documents are BlockNote rich-text documents inside a project workspace.
 
 Permissions follow the project role model: `owner` and `editor` can write, `viewer` is read-only. Team owners/admins act as project owners.
 
+## Project logo
+
+In **Project settings → Project logo**, project managers can upload, replace, or remove the image shown on the project card and in the workspace sidebar.
+
+To do this via the API, send `PATCH /api/v1/colsland/projects/{project_id}` with `{"icon": "<uploaded image URL>"}`. The URL can be up to 500 characters. Send `{"icon": null}` to clear it or omit `icon` to keep the current value. Updating requires `project:update` and permission to manage the project.
+
 ---
 
 ## Endpoints

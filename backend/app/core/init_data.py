@@ -1460,6 +1460,25 @@ async def init_assets_tables() -> None:
     logger.info("Asset table initialization complete")
 
 
+async def init_colsland_project_icon_width() -> None:
+    """Allow uploaded image URLs in existing project icons."""
+    conn = Tortoise.get_connection("default")
+    await execute_startup_migration_query(
+        conn,
+        """
+        DO $$ BEGIN
+            IF EXISTS (
+                SELECT 1 FROM information_schema.columns
+                WHERE table_schema = current_schema() AND table_name = 'projects'
+                  AND column_name = 'icon' AND character_maximum_length = 50
+            ) THEN
+                ALTER TABLE projects ALTER COLUMN icon TYPE VARCHAR(500);
+            END IF;
+        END $$;
+        """,
+    )
+
+
 async def init_colsland_trash_fields() -> None:
     """Add soft-delete columns for project folders and assets."""
     conn = Tortoise.get_connection("default")

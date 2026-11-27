@@ -17,7 +17,7 @@ class ProjectCreate(BaseModel):
     team_id: UUID
     name: str = Field(min_length=1, max_length=100)
     description: Optional[str] = Field(default=None, max_length=500)
-    icon: Optional[str] = Field(default=None, max_length=50)
+    icon: Optional[str] = Field(default=None, max_length=500)
     member_ids: list[UUID] = Field(default_factory=list)
     # None means "auto-add all available team agents"; [] means none.
     agent_ids: Optional[list[UUID]] = None
@@ -26,7 +26,7 @@ class ProjectCreate(BaseModel):
 class ProjectUpdate(BaseModel):
     name: Optional[str] = Field(default=None, min_length=1, max_length=100)
     description: Optional[str] = Field(default=None, max_length=500)
-    icon: Optional[str] = Field(default=None, max_length=50)
+    icon: Optional[str] = Field(default=None, max_length=500)
 
 
 class ProjectDeleteRequest(BaseModel):

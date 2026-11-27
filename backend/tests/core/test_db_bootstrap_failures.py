@@ -49,6 +49,7 @@ _INIT_DATA_STEPS = (
     "init_conversation_memory_watermark_column",
     "init_assets_tables",
     "init_colsland_document_folder_field",
+    "init_colsland_project_icon_width",
     "init_colsland_trash_fields",
     "init_colsland_history_fields",
     "init_im_rich_media_columns",

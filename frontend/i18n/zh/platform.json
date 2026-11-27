@@ -41,6 +41,7 @@
       "projectUnavailable": "项目不存在或您无权访问。",
       "allProjects": "全部项目",
       "projectSettings": "项目设置",
+      "projectLogo": "项目 Logo",
       "membersTab": "成员（{count}）",
       "agentsTab": "智能体（{count}）",
       "addMember": "添加成员",

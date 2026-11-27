@@ -4,6 +4,7 @@ import * as React from 'react'
 import Link from 'next/link'
 import { useTranslations } from 'next-intl'
 import { ArrowLeft, FolderKanban, PanelLeftClose, Settings2 } from 'lucide-react'
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import { useSidebar } from '@/components/ui/sidebar'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -37,10 +38,14 @@ export function ProjectInfoPanel() {
             title={t('allProjects')}
             className="group/logo relative grid size-8 shrink-0 place-items-center rounded-lg border bg-background transition hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
-            <FolderKanban
-              className="size-4 text-muted-foreground transition group-hover/logo:opacity-0 group-focus-visible/logo:opacity-0"
-              aria-hidden="true"
-            />
+            <Avatar className="size-full rounded-[inherit] transition group-hover/logo:opacity-0 group-focus-visible/logo:opacity-0">
+              {project.icon && /^(https?:\/\/|\/)/i.test(project.icon) && (
+                <AvatarImage src={project.icon} alt="" className="rounded-[inherit] object-cover" />
+              )}
+              <AvatarFallback className="rounded-[inherit] bg-transparent">
+                <FolderKanban className="size-4 text-muted-foreground" aria-hidden="true" />
+              </AvatarFallback>
+            </Avatar>
             <ArrowLeft
               className="absolute size-4 text-muted-foreground opacity-0 transition group-hover/logo:opacity-100 group-focus-visible/logo:opacity-100"
               aria-hidden="true"

@@ -139,6 +139,7 @@ async def run_bootstrap_steps() -> None:
         init_conversation_memory_watermark_column,
         init_assets_tables,
         init_colsland_document_folder_field,
+        init_colsland_project_icon_width,
         init_colsland_trash_fields,
         init_colsland_history_fields,
         init_im_rich_media_columns,
@@ -411,6 +412,7 @@ async def run_bootstrap_steps() -> None:
     await init_clouisle_import_sessions_table()
 
     await init_colsland_document_folder_field()
+    await init_colsland_project_icon_width()
     await init_colsland_trash_fields()
     await init_colsland_history_fields()
     await init_im_rich_media_columns()

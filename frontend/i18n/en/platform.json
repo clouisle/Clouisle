@@ -41,6 +41,7 @@
       "projectUnavailable": "This project is unavailable or you do not have access.",
       "allProjects": "All projects",
       "projectSettings": "Project settings",
+      "projectLogo": "Project logo",
       "membersTab": "Members ({count})",
       "agentsTab": "Agents ({count})",
       "addMember": "Add member",

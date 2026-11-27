@@ -39,7 +39,7 @@ class Project(models.Model):
 
     name = fields.CharField(max_length=100)
     description = fields.CharField(max_length=500, null=True)
-    icon = fields.CharField(max_length=50, null=True)
+    icon = fields.CharField(max_length=500, null=True)
 
     created_by: fields.ForeignKeyRelation["User"] | None = fields.ForeignKeyField(
         "models.User",
