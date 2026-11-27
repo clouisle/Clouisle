@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { useLocale, useTranslations } from 'next-intl'
+import { useTranslations } from 'next-intl'
 import { ArrowLeft, Folder, Plus, Trash2, UserRound } from 'lucide-react'
 
 import {
@@ -46,7 +46,6 @@ import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
 import {
   canEditTodoProject,
-  formatDateTime,
   isOwnTodo,
   subtasksOf,
 } from '../_lib/todo-utils'
@@ -81,7 +80,6 @@ export function TodoDetailSheet({
   onRefresh,
 }: TodoDetailSheetProps) {
   const t = useTranslations('platform.colslandTodo')
-  const locale = useLocale()
   const [title, setTitle] = React.useState('')
   const [description, setDescription] = React.useState('')
   const [status, setStatus] = React.useState<TodoStatus>('todo')
@@ -442,7 +440,9 @@ export function TodoDetailSheet({
             )}
           </section>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+          </aside>
+          </div>
+          <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t bg-background px-4 py-3">
             <div className="flex items-center gap-2">
               {canDelete && (
                 <Button
@@ -474,12 +474,7 @@ export function TodoDetailSheet({
                 {saving ? t('saving') : t('save')}
               </Button>
             </div>
-          </div>
-            <p className="mt-4 text-xs text-muted-foreground">
-              {t('fieldUpdated')} · {formatDateTime(todo.updated_at, locale)}
-            </p>
-          </aside>
-          </div>
+          </footer>
         </SheetContent>
       </Sheet>
 
