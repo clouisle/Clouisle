@@ -393,6 +393,7 @@ export {
   type TodoProject,
   type TodoListResponse,
   type TodoListParams,
+  type TodoStatusHistoryEntry,
   type TodoCreateInput,
   type TodoUpdateInput,
 } from './colsland-todos'

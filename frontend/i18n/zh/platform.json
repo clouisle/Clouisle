@@ -413,6 +413,12 @@
       "subtasksPartiallyHidden": "部分子任务被当前筛选隐藏，清除筛选后可查看全部。",
       "subtaskLimitHint": "子任务仅支持一级。",
       "subtaskProgress": "已完成 {completed}/{total}",
+      "historyTitle": "状态历史",
+      "historyLoading": "正在加载状态历史\u2026",
+      "historyLoadFailed": "状态历史加载失败。",
+      "historyEmpty": "还没有状态变更。",
+      "historyCreated": "创建为「{status}」",
+      "historyChanged": "从「{previous}」变更为「{status}」",
       "add": "添加"
     },
     "profile": {

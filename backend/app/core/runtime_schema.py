@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 # Increment whenever adding a schema or data migration to run_bootstrap_steps.
 # Revisions are monotonic across releases; never reuse or decrease a revision.
-SCHEMA_REVISION = 3
+SCHEMA_REVISION = 4
 
 # Representative tables from each schema era. Absence means the database was
 # never bootstrapped or a release added a table that has not been created yet.
@@ -27,6 +27,7 @@ REQUIRED_TABLES = (
     "project_document_agent_artifacts",
     "project_document_agent_pending_videos",
     "todos",
+    "todo_status_events",
 )
 
 

@@ -406,6 +406,12 @@ export type PlatformMessages = {
       deleteSubtaskDescription: string
       editTitle: string
       properties: string
+      historyTitle: string
+      historyLoading: string
+      historyLoadFailed: string
+      historyEmpty: string
+      historyCreated: string
+      historyChanged: string
       readOnly: string
       adminEditHint: string
       projectRestricted: string

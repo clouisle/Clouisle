@@ -54,6 +54,14 @@ export interface Todo {
   subtask_completed: number
 }
 
+export interface TodoStatusHistoryEntry {
+  id: string
+  previous_status: TodoStatus | null
+  status: TodoStatus
+  actor_name: string
+  created_at: string
+}
+
 export interface TodoMember {
   id: string
   name: string
@@ -148,6 +156,17 @@ export const colslandTodoApi = {
     return api.get<Todo>(
       `${base}/${encodeURIComponent(teamId)}/${encodeURIComponent(todoId)}`,
     )
+  },
+
+  getStatusHistory(
+    teamId: string,
+    todoId: string,
+    options: { silent?: boolean } = {},
+  ) {
+    const url = `${base}/${encodeURIComponent(teamId)}/${encodeURIComponent(todoId)}/status-history`
+    return options.silent
+      ? api.get<TodoStatusHistoryEntry[]>(url, { silent: true })
+      : api.get<TodoStatusHistoryEntry[]>(url)
   },
 
   update(teamId: string, todoId: string, input: TodoUpdateInput) {

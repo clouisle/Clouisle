@@ -25,7 +25,7 @@ from app.api.v1.colsland.todo_access import (
     visible_projects,
 )
 from app.core.timezone import now_utc
-from app.models.colsland import Todo, TodoPriority, TodoStatus
+from app.models.colsland import Todo, TodoPriority, TodoStatus, TodoStatusEvent
 from app.models.user import TeamMember, User
 from app.schemas.colsland import (
     TODO_PRIORITY_VALUES,
@@ -33,6 +33,7 @@ from app.schemas.colsland import (
     TodoCreate,
     TodoListOut,
     TodoOut,
+    TodoStatusHistoryOut,
     TodoUpdate,
 )
 from app.schemas.response import BusinessError, Response, ResponseCode, success
@@ -303,14 +304,14 @@ def _serialize_todo(
     }
 
 
-async def _todo_payload(
+async def _load_authorized_todo(
     todo_id: UUID, user: User, access: TodoTeamAccess, team_id: UUID
-) -> dict[str, Any]:
-    """Serialize one todo after enforcing its read boundary.
+) -> tuple[Todo, set[UUID]]:
+    """Load one todo inside the caller's read boundary.
 
-    This is the single read guard for every response path. Callers may have
-    already checked ownership while holding a lock; repeating the check here
-    keeps a future caller from serializing outside the caller's scope.
+    This is the single read guard for the detail serializer and the status
+    timeline: both paths must agree on not-found, ownership/admin rights and
+    project visibility.
     """
     todo = (
         await Todo.filter(id=todo_id, team_id=team_id)
@@ -324,6 +325,19 @@ async def _todo_payload(
         todo, project_ids
     ):
         raise todo_access_denied()
+    return todo, project_ids
+
+
+async def _todo_payload(
+    todo_id: UUID, user: User, access: TodoTeamAccess, team_id: UUID
+) -> dict[str, Any]:
+    """Serialize one todo after enforcing its read boundary.
+
+    This is the single read guard for every response path. Callers may have
+    already checked ownership while holding a lock; repeating the check here
+    keeps a future caller from serializing outside the caller's scope.
+    """
+    todo, project_ids = await _load_authorized_todo(todo_id, user, access, team_id)
     counts = await _subtask_counts([todo.id], user, access, project_ids)
     return _serialize_todo(
         todo,
@@ -331,6 +345,28 @@ async def _todo_payload(
         access=access,
         visible_project_ids=project_ids,
         counts=counts.get(todo.id, (0, 0)),
+    )
+
+
+async def _record_status_event(
+    todo: Todo,
+    previous_status: str | None,
+    status: str,
+    actor: User,
+    conn: Any,
+) -> None:
+    """Append one transition inside the caller's transaction.
+
+    ``actor.username`` is copied, not resolved on read, so a later rename or
+    account deletion cannot rewrite what the timeline says happened.
+    """
+    await TodoStatusEvent.create(
+        using_db=conn,
+        todo_id=todo.id,
+        previous_status=previous_status,
+        status=status,
+        actor_id=actor.id,
+        actor_name=actor.username,
     )
 
 
@@ -491,20 +527,24 @@ async def create_todo(
                 priority=todo_in.priority,
                 due_date=todo_in.due_date,
             )
+            await _record_status_event(todo, None, todo.status, current_user, conn)
     else:
-        if todo_in.project_id is not None:
-            await validate_project_choice(team_id, current_user, todo_in.project_id)
-        todo = await Todo.create(
-            team_id=team_id,
-            assignee_id=current_user.id,
-            created_by_id=current_user.id,
-            project_id=todo_in.project_id,
-            title=title,
-            description=todo_in.description,
-            status=todo_in.status,
-            priority=todo_in.priority,
-            due_date=todo_in.due_date,
-        )
+        async with in_transaction() as conn:
+            if todo_in.project_id is not None:
+                await validate_project_choice(team_id, current_user, todo_in.project_id)
+            todo = await Todo.create(
+                using_db=conn,
+                team_id=team_id,
+                assignee_id=current_user.id,
+                created_by_id=current_user.id,
+                project_id=todo_in.project_id,
+                title=title,
+                description=todo_in.description,
+                status=todo_in.status,
+                priority=todo_in.priority,
+                due_date=todo_in.due_date,
+            )
+            await _record_status_event(todo, None, todo.status, current_user, conn)
 
     return success(
         data=await _todo_payload(todo.id, current_user, access, team_id),
@@ -521,6 +561,43 @@ async def get_todo(
 ) -> Any:
     access = await require_todo_team_access(team_id, current_user)
     return success(data=await _todo_payload(todo_id, current_user, access, team_id))
+
+
+@router.get(
+    "/{todo_id}/status-history",
+    response_model=Response[list[TodoStatusHistoryOut]],
+)
+async def get_status_history(
+    *,
+    team_id: UUID,
+    todo_id: UUID,
+    current_user: User = Depends(deps.PermissionChecker("project:read")),
+) -> Any:
+    """Return one task's recorded transitions, newest first.
+
+    Authorization reuses the detail read guard, so an unreadable task is
+    rejected before any event row is touched and the response cannot reveal
+    that history exists. Only the timeline endpoint reads this table; list and
+    card payloads stay unchanged.
+    """
+    access = await require_todo_team_access(team_id, current_user)
+    todo, _ = await _load_authorized_todo(todo_id, current_user, access, team_id)
+
+    events = await TodoStatusEvent.filter(todo_id=todo.id).order_by(
+        "-created_at", "-id"
+    )
+    return success(
+        data=[
+            {
+                "id": event.id,
+                "previous_status": event.previous_status,
+                "status": event.status,
+                "actor_name": event.actor_name,
+                "created_at": event.created_at,
+            }
+            for event in events
+        ]
+    )
 
 
 @router.patch("/{todo_id}", response_model=Response[TodoOut])
@@ -579,6 +656,10 @@ async def update_todo(
         if fields:
             fields["updated_at"] = now_utc()
             await Todo.filter(id=todo.id).using_db(conn).update(**fields)
+            if "status" in provided and fields["status"] != todo.status:
+                await _record_status_event(
+                    todo, todo.status, fields["status"], current_user, conn
+                )
             if project_changed:
                 await _move_subtasks_to_project(todo.id, todo_in.project_id, conn)
 

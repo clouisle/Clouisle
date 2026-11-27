@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
 import { ArrowLeft, Folder, Plus, Trash2, UserRound } from 'lucide-react'
 
 import {
@@ -12,6 +12,7 @@ import {
   type TodoPriority,
   type TodoProject,
   type TodoStatus,
+  type TodoStatusHistoryEntry,
   type TodoUpdateInput,
 } from '@/lib/api'
 import {
@@ -46,6 +47,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
 import {
   canEditTodoProject,
+  formatDateTime,
   isOwnTodo,
   subtasksOf,
 } from '../_lib/todo-utils'
@@ -80,6 +82,7 @@ export function TodoDetailSheet({
   onRefresh,
 }: TodoDetailSheetProps) {
   const t = useTranslations('platform.colslandTodo')
+  const locale = useLocale()
   const [title, setTitle] = React.useState('')
   const [description, setDescription] = React.useState('')
   const [status, setStatus] = React.useState<TodoStatus>('todo')
@@ -91,6 +94,42 @@ export function TodoDetailSheet({
   const [deleteOpen, setDeleteOpen] = React.useState(false)
   const [subtaskTitle, setSubtaskTitle] = React.useState('')
   const [addingSubtask, setAddingSubtask] = React.useState(false)
+  const [history, setHistory] = React.useState<TodoStatusHistoryEntry[] | null>(null)
+  const [historyLoading, setHistoryLoading] = React.useState(false)
+  const [historyError, setHistoryError] = React.useState(false)
+  const historyRequestRef = React.useRef(0)
+  const todoId = todo?.id ?? null
+
+  const loadHistory = React.useCallback(async () => {
+    if (!open || !todoId) return
+    const requestId = ++historyRequestRef.current
+    setHistoryLoading(true)
+    setHistoryError(false)
+    try {
+      const entries = await colslandTodoApi.getStatusHistory(teamId, todoId, {
+        silent: true,
+      })
+      if (requestId !== historyRequestRef.current) return
+      setHistory(entries)
+    } catch {
+      if (requestId !== historyRequestRef.current) return
+      setHistory([])
+      setHistoryError(true)
+    } finally {
+      if (requestId === historyRequestRef.current) setHistoryLoading(false)
+    }
+  }, [open, teamId, todoId])
+
+  React.useEffect(() => {
+    if (!open || !todoId) {
+      historyRequestRef.current += 1
+      setHistory(null)
+      setHistoryLoading(false)
+      setHistoryError(false)
+      return
+    }
+    void loadHistory()
+  }, [open, todoId, loadHistory])
 
   React.useEffect(() => {
     if (!todo) return
@@ -151,6 +190,7 @@ export function TodoDetailSheet({
     try {
       const updated = await colslandTodoApi.update(teamId, todo.id, patch)
       onUpdated(updated)
+      if (patch.status) void loadHistory()
     } catch {
       // The API client owns the localized error toast; keep the form open.
     } finally {
@@ -437,6 +477,60 @@ export function TodoDetailSheet({
             )}
             {isSubtask && (
               <p className="text-[11px] text-muted-foreground">{t('subtaskLimitHint')}</p>
+            )}
+          </section>
+
+          <section className="mt-4 space-y-2 border-t pt-3" data-testid="todo-status-history">
+            <h3 className="text-sm font-medium">{t('historyTitle')}</h3>
+
+            {historyLoading || (!historyError && history === null) ? (
+              <p className="text-xs text-muted-foreground" role="status">
+                {t('historyLoading')}
+              </p>
+            ) : historyError ? (
+              <div className="space-y-2">
+                <p className="text-xs text-muted-foreground">
+                  {t('historyLoadFailed')}
+                </p>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void loadHistory()}
+                >
+                  {t('retry')}
+                </Button>
+              </div>
+            ) : !history || history.length === 0 ? (
+              <p className="text-xs text-muted-foreground">{t('historyEmpty')}</p>
+            ) : (
+              <ol className="space-y-3">
+                {history.map(entry => (
+                  <li
+                    key={entry.id}
+                    className="space-y-0.5"
+                    data-testid="todo-status-history-item"
+                  >
+                    <p className="text-sm">
+                      {entry.previous_status === null
+                        ? t('historyCreated', {
+                            status: t(`status.${entry.status}`),
+                          })
+                        : t('historyChanged', {
+                            previous: t(`status.${entry.previous_status}`),
+                            status: t(`status.${entry.status}`),
+                          })}
+                    </p>
+                    <p className="flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
+                      <span className="truncate">{entry.actor_name}</span>
+                      <span aria-hidden="true">·</span>
+                      <time dateTime={entry.created_at}>
+                        {formatDateTime(entry.created_at, locale)}
+                      </time>
+                    </p>
+                  </li>
+                ))}
+              </ol>
             )}
           </section>
 

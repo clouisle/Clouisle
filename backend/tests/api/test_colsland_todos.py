@@ -15,7 +15,14 @@ from tortoise import Tortoise
 from app.api.v1.colsland import access as project_access
 from app.api.v1.colsland import todo_access
 from app.api.v1.colsland.endpoints import todos
-from app.models.colsland import Project, ProjectMember, Todo, TodoPriority, TodoStatus
+from app.models.colsland import (
+    Project,
+    ProjectMember,
+    Todo,
+    TodoPriority,
+    TodoStatus,
+    TodoStatusEvent,
+)
 from app.models.user import Team, TeamMember, User
 from app.schemas.colsland import TodoCreate, TodoUpdate
 from app.schemas.response import BusinessError, ResponseCode
@@ -27,7 +34,7 @@ async def _init_db() -> None:
 
 
 def _actor(user: User, *, superuser: bool = False) -> SimpleNamespace:
-    return SimpleNamespace(id=user.id, is_superuser=superuser)
+    return SimpleNamespace(id=user.id, username=user.username, is_superuser=superuser)
 
 
 async def _make_user(username: str) -> User:
@@ -821,6 +828,201 @@ async def test_explicit_team_membership_gate_applies_to_superusers():
                     todo_in=TodoUpdate(title="After revocation"),
                     current_user=_actor(root, superuser=True),
                 )
+    finally:
+        await Tortoise.close_connections()
+
+
+async def _history(team_id, todo_id, user):
+    result = await todos.get_status_history(
+        team_id=team_id, todo_id=todo_id, current_user=user
+    )
+    return result["data"]
+
+
+@pytest.mark.anyio
+async def test_status_history_lifecycle_roles_and_legacy_tasks():
+    await _init_db()
+    try:
+        alice = await _make_user("alice")
+        bob = await _make_user("bob")
+        carol = await _make_user("carol")
+        team = await Team.create(name="Team history")
+        for user, role in ((alice, "member"), (bob, "member"), (carol, "admin")):
+            await TeamMember.create(team_id=team.id, user_id=user.id, role=role)
+
+        with _patched_permissions():
+            created = await todos.create_todo(
+                team_id=team.id,
+                todo_in=TodoCreate(title="History task"),
+                current_user=_actor(alice),
+            )
+            todo_id = created["data"]["id"]
+
+            history = await _history(team.id, todo_id, _actor(alice))
+            assert [
+                (event["previous_status"], event["status"], event["actor_name"])
+                for event in history
+            ] == [(None, TodoStatus.TODO.value, "alice")]
+            assert set(history[0]) == {
+                "id",
+                "previous_status",
+                "status",
+                "actor_name",
+                "created_at",
+            }
+
+            await todos.update_todo(
+                team_id=team.id,
+                todo_id=todo_id,
+                todo_in=TodoUpdate(status=TodoStatus.IN_PROGRESS.value),
+                current_user=_actor(alice),
+            )
+            # Repeating the same status and editing another field are not
+            # transitions and must not append an event.
+            await todos.update_todo(
+                team_id=team.id,
+                todo_id=todo_id,
+                todo_in=TodoUpdate(status=TodoStatus.IN_PROGRESS.value),
+                current_user=_actor(alice),
+            )
+            await todos.update_todo(
+                team_id=team.id,
+                todo_id=todo_id,
+                todo_in=TodoUpdate(title="Renamed"),
+                current_user=_actor(alice),
+            )
+            await todos.update_todo(
+                team_id=team.id,
+                todo_id=todo_id,
+                todo_in=TodoUpdate(status=TodoStatus.DONE.value),
+                current_user=_actor(alice),
+            )
+
+            history = await _history(team.id, todo_id, _actor(alice))
+            assert [event["status"] for event in history] == [
+                TodoStatus.DONE.value,
+                TodoStatus.IN_PROGRESS.value,
+                TodoStatus.TODO.value,
+            ]
+            assert history[0]["previous_status"] == TodoStatus.IN_PROGRESS.value
+            # Newest-first ordering is deterministic across identical reads.
+            assert await _history(team.id, todo_id, _actor(alice)) == history
+
+            # Subtasks record their own creation event.
+            child = await todos.create_todo(
+                team_id=team.id,
+                todo_in=TodoCreate(title="Child", parent_id=todo_id),
+                current_user=_actor(alice),
+            )
+            child_id = child["data"]["id"]
+            child_history = await _history(team.id, child_id, _actor(alice))
+            assert [
+                (event["previous_status"], event["status"]) for event in child_history
+            ] == [(None, TodoStatus.TODO.value)]
+
+            # A member cannot read another member's timeline even though the
+            # task id is known; the detail read guard answers first.
+            bob_task = await todos.create_todo(
+                team_id=team.id,
+                todo_in=TodoCreate(title="Bob task"),
+                current_user=_actor(bob),
+            )
+            bob_task_id = bob_task["data"]["id"]
+            with pytest.raises(BusinessError) as denied:
+                await _history(team.id, bob_task_id, _actor(alice))
+            assert denied.value.code == ResponseCode.TODO_ACCESS_DENIED
+
+            # Team admins may read and transition another member's task; the
+            # event attributes the admin, not the assignee.
+            assert len(await _history(team.id, bob_task_id, _actor(carol))) == 1
+            await todos.update_todo(
+                team_id=team.id,
+                todo_id=bob_task_id,
+                todo_in=TodoUpdate(status=TodoStatus.BLOCKED.value),
+                current_user=_actor(carol),
+            )
+            bob_history = await _history(team.id, bob_task_id, _actor(carol))
+            assert [
+                (event["previous_status"], event["status"], event["actor_name"])
+                for event in bob_history
+            ] == [
+                (TodoStatus.TODO.value, TodoStatus.BLOCKED.value, "carol"),
+                (None, TodoStatus.TODO.value, "bob"),
+            ]
+
+            # Tasks created before the timeline existed are never backfilled;
+            # their first recorded change still carries the real old status.
+            legacy = await _make_task(
+                team, alice, title="Legacy", status=TodoStatus.BACKLOG.value
+            )
+            assert await _history(team.id, legacy.id, _actor(alice)) == []
+            await todos.update_todo(
+                team_id=team.id,
+                todo_id=legacy.id,
+                todo_in=TodoUpdate(status=TodoStatus.TODO.value),
+                current_user=_actor(alice),
+            )
+            legacy_history = await _history(team.id, legacy.id, _actor(alice))
+            assert [
+                (event["previous_status"], event["status"]) for event in legacy_history
+            ] == [(TodoStatus.BACKLOG.value, TodoStatus.TODO.value)]
+
+            # The snapshotted actor name survives a later rename.
+            await User.filter(id=alice.id).update(username="alice-renamed")
+            renamed_history = await _history(team.id, todo_id, _actor(alice))
+            assert renamed_history[-1]["actor_name"] == "alice"
+
+            # Deleting a task (and its subtree) removes its history with it.
+            await todos.delete_todo(
+                team_id=team.id, todo_id=todo_id, current_user=_actor(alice)
+            )
+            assert await TodoStatusEvent.filter(todo_id=todo_id).count() == 0
+            assert await TodoStatusEvent.filter(todo_id=child_id).count() == 0
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_status_history_write_rolls_back_with_its_task():
+    await _init_db()
+    try:
+        alice = await _make_user("alice")
+        team = await Team.create(name="Team atomic history")
+        await TeamMember.create(team_id=team.id, user_id=alice.id, role="member")
+
+        with _patched_permissions():
+            created = await todos.create_todo(
+                team_id=team.id,
+                todo_in=TodoCreate(title="Atomic"),
+                current_user=_actor(alice),
+            )
+            todo_id = created["data"]["id"]
+            before = await _history(team.id, todo_id, _actor(alice))
+            assert len(before) == 1
+
+            boom = AsyncMock(side_effect=RuntimeError("boom"))
+            with patch.object(todos, "_record_status_event", boom):
+                with pytest.raises(RuntimeError):
+                    await todos.create_todo(
+                        team_id=team.id,
+                        todo_in=TodoCreate(title="Never persisted"),
+                        current_user=_actor(alice),
+                    )
+                with pytest.raises(RuntimeError):
+                    await todos.update_todo(
+                        team_id=team.id,
+                        todo_id=todo_id,
+                        todo_in=TodoUpdate(status=TodoStatus.CANCELLED.value),
+                        current_user=_actor(alice),
+                    )
+
+            # The create and its initial event share one transaction; the
+            # failed update leaves both the status and the timeline untouched.
+            assert await Todo.filter(title="Never persisted").count() == 0
+            stored = await Todo.filter(id=todo_id).first()
+            assert stored is not None
+            assert stored.status == TodoStatus.TODO.value
+            assert await _history(team.id, todo_id, _actor(alice)) == before
     finally:
         await Tortoise.close_connections()
 

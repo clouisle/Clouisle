@@ -80,6 +80,21 @@ describe('colslandTodoApi', () => {
     })
   })
 
+  it('reads status history with encoded ids and optional silence', async () => {
+    const get = spyOn(api, 'get').mockResolvedValue([])
+
+    await colslandTodoApi.getStatusHistory('team 1', 'todo/1', { silent: true })
+    expect(get).toHaveBeenCalledWith(
+      '/colsland/todos/team%201/todo%2F1/status-history',
+      { silent: true },
+    )
+
+    await colslandTodoApi.getStatusHistory('team-1', 'todo-1')
+    expect(get).toHaveBeenLastCalledWith(
+      '/colsland/todos/team-1/todo-1/status-history',
+    )
+  })
+
   it('creates, reads, updates and deletes a single task', async () => {
     const todo = { id: 'todo-1' } as Todo
     const get = spyOn(api, 'get').mockResolvedValue(todo)

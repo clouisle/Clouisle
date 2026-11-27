@@ -13,10 +13,13 @@ The authenticated Todo collection is `/api/v1/colsland/todos/{team_id}`:
 | `GET` | Collection | Return matching tasks, filter options and caller capabilities |
 | `POST` | Collection | Create a task assigned to the caller; supply `parent_id` for a subtask |
 | `GET` | `/{id}` | Read a task in the caller’s authorized scope |
+| `GET` | `/{id}/status-history` | Read status events, newest first, with the same permissions as task detail |
 | `PATCH` | `/{id}` | Update permitted fields; a request with a forbidden field fails as a whole |
 | `DELETE` | `/{id}` | Delete a task assigned to the caller and its subtasks |
 
 List filters include `scope` (`mine`, `all` or a member ID), `q`, repeatable `status`, `priority` and `project_id`, and `due` (`overdue`, `today`, `week`, `none`). For calendar filters, send `today` as the viewer’s local `YYYY-MM-DD`. Use `sort` and `direction` to order the result. Subtasks inherit the parent’s team, assignee and project, and cannot themselves have subtasks.
+
+The task details show a status timeline beneath subtasks. History records the initial status on creation and each subsequent change, whether made in the details or by dragging a card. Each event includes `id`, `previous_status` (`null` for creation), `status`, `actor_name`, and `created_at`. Saving an unchanged status or editing other fields does not add an event. Tasks created before history was introduced only show changes recorded since then.
 
 ## Documents
 

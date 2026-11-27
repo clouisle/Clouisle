@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Colsland Todo details show a status timeline with the initial status and each subsequent change, including who changed it and when.
+
 - Colsland adds personal Todo tasks with board, list, table and swimlane views, shared filters, and one level of subtasks. Team administrators can filter and edit eligible members’ tasks without gaining reassignment or deletion permissions.
 - Project owners can upload, replace, or remove a Colsland project logo in Project settings. The logo appears on the project card and in the workspace sidebar.
 - Document Agent result blocks display generated images, videos and exported sandbox files as project assets, using project-scoped access and independent storage copies. Pending video generations are recovered by a periodic worker and appear when ready; provider failures and the six-hour deadline are shown in the result block.

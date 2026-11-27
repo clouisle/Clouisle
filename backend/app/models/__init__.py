@@ -185,6 +185,7 @@ from .colsland import (
     Todo,
     TodoPriority,
     TodoStatus,
+    TodoStatusEvent,
 )
 
 __all__ = [
@@ -350,4 +351,5 @@ __all__ = [
     "Todo",
     "TodoPriority",
     "TodoStatus",
+    "TodoStatusEvent",
 ]

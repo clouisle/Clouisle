@@ -1053,6 +1053,45 @@ class Todo(models.Model):
         return self.title
 
 
+class TodoStatusEvent(models.Model):
+    """One recorded status transition of a Colsland todo.
+
+    Events are append-only. ``actor_name`` snapshots the username at write
+    time so renaming or deleting a user never rewrites past history, while
+    ``actor_id`` keeps a live link for auditing. Tasks created before this
+    table existed keep an empty history; they are never backfilled.
+    """
+
+    id = fields.UUIDField(primary_key=True, default=uuid4)
+
+    todo: fields.ForeignKeyRelation[Todo] = fields.ForeignKeyField(
+        "models.Todo",
+        related_name="status_events",
+        on_delete=fields.CASCADE,
+    )
+    todo_id: UUID  # type: ignore[assignment]
+
+    previous_status = fields.CharField(max_length=20, null=True)
+    status = fields.CharField(max_length=20)
+
+    actor: fields.ForeignKeyRelation["User"] | None = fields.ForeignKeyField(
+        "models.User",
+        related_name="todo_status_events",
+        on_delete=fields.SET_NULL,
+        null=True,
+    )
+    actor_id: UUID | None  # type: ignore[assignment]
+    actor_name = fields.CharField(max_length=50)
+
+    created_at = fields.DatetimeField(auto_now_add=True)
+
+    class Meta:
+        table = "todo_status_events"
+        # The detail timeline always reads one task newest-first, with the id
+        # as a deterministic tie-breaker for equal timestamps.
+        indexes = (("todo", "created_at", "id"),)
+
+
 class ProjectDocumentAgentRead(models.Model):
     """One read-only snapshot tool call, retained for task audit."""
 

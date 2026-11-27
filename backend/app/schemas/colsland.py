@@ -523,3 +523,13 @@ class TodoListOut(BaseModel):
     projects: list[TodoProjectOut] = Field(default_factory=list)
     can_view_team: bool = False
     has_tasks: bool = False
+
+
+class TodoStatusHistoryOut(BaseModel):
+    """One recorded status transition, newest-first in the API response."""
+
+    id: UUID
+    previous_status: Optional[str] = None
+    status: str
+    actor_name: str
+    created_at: datetime
