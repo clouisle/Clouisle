@@ -113,7 +113,7 @@ export function ProjectSettingsSheet({
           </section>
         )}
 
-        <Tabs defaultValue="members" className="mt-6">
+        <Tabs defaultValue="members" className="mt-6 px-4">
           <TabsList className="grid w-full grid-cols-2">
             <TabsTrigger value="members">
               {t('membersTab', { count: project.members.length })}
