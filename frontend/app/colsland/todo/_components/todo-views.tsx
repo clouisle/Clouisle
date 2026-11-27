@@ -61,11 +61,11 @@ const PRIORITY_CLASS: Record<TodoPriority, string> = {
   low: 'border-transparent bg-muted/60 text-muted-foreground',
 }
 
-const PRIORITY_SCALE: Record<TodoPriority, { level: number; fill: string }> = {
-  low: { level: 1, fill: 'fill-sky-500' },
-  normal: { level: 2, fill: 'fill-amber-500' },
-  high: { level: 3, fill: 'fill-amber-500' },
-  urgent: { level: 3, fill: 'fill-destructive' },
+const PRIORITY_SCALE: Record<TodoPriority, { level: number; color: string }> = {
+  low: { level: 1, color: 'text-sky-500' },
+  normal: { level: 2, color: 'text-amber-500' },
+  high: { level: 3, color: 'text-amber-600 dark:text-amber-400' },
+  urgent: { level: 3, color: 'text-destructive' },
 }
 
 export interface TodoViewProps {
@@ -213,7 +213,7 @@ function TodoCard({
       }}
       onDragEnd={() => setDragging(false)}
       className={cn(
-        'cursor-pointer space-y-2.5 rounded-xl border bg-card p-3.5 text-left shadow-sm outline-none transition',
+        'cursor-pointer space-y-2 rounded-lg border bg-card px-2.5 py-3 text-left shadow-sm outline-none transition',
         'hover:border-foreground/20 focus-visible:ring-[3px] focus-visible:ring-ring/50',
         dragging && 'opacity-40',
         moving && 'animate-pulse',
@@ -222,19 +222,22 @@ function TodoCard({
       title={todo.can_edit ? t('dragHint') : t('dragDisabled')}
     >
       {fields.includes('priority') && (
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <svg viewBox="0 0 16 16" className="size-4 shrink-0" aria-hidden="true">
+        <div className="flex min-h-5 items-center gap-1.5 text-xs text-muted-foreground">
+          <svg
+            viewBox="0 0 16 16"
+            fill="currentColor"
+            className={cn('size-3.5 shrink-0', PRIORITY_SCALE[todo.priority].color)}
+            aria-hidden="true"
+          >
             {[6, 9, 12].map((height, index) => (
               <rect
                 key={height}
-                x={2 + index * 4.5}
+                x={2 + index * 4.25}
                 y={14 - height}
                 width={3.5}
                 height={height}
                 rx={1}
-                className={index < PRIORITY_SCALE[todo.priority].level
-                  ? PRIORITY_SCALE[todo.priority].fill
-                  : 'fill-muted-foreground/20'}
+                opacity={index < PRIORITY_SCALE[todo.priority].level ? 1 : 0.35}
               />
             ))}
           </svg>
