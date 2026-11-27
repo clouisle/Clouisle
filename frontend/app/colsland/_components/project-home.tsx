@@ -202,7 +202,7 @@ export function ProjectHome() {
                   href={`/colsland/projects/${project.id}`}
                   className="group flex min-h-32 flex-col rounded-2xl border bg-card p-5 transition hover:border-foreground/25 hover:shadow-sm"
                 >
-                  <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-3">
                     <Avatar className="size-9 shrink-0 rounded-lg">
                       {project.icon && /^(https?:\/\/|\/)/i.test(project.icon) && (
                         <AvatarImage src={project.icon} alt="" className="rounded-lg object-cover" />
@@ -211,24 +211,24 @@ export function ProjectHome() {
                         <FolderKanban className="size-4 text-muted-foreground" aria-hidden="true" />
                       </AvatarFallback>
                     </Avatar>
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1 text-right">
                       <p className="truncate text-base font-medium">{project.name}</p>
                       <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
                         {project.description || t('noDescription')}
                       </p>
                     </div>
-                    <span className="rounded-full border px-2 py-0.5 text-[11px] text-muted-foreground">
+                  </div>
+                  <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-2 pt-4 text-[11px] text-muted-foreground">
+                    <span>{t('documentCount', { count: project.document_count })}</span>
+                    <span>{t('assetCount', { count: project.asset_count })}</span>
+                    <span>{t('memberCount', { count: project.member_count })}</span>
+                    <span className="ml-auto rounded-full border px-2 py-0.5">
                       {project.my_role === 'owner'
                         ? t('roleOwner')
                         : project.my_role === 'editor'
                           ? t('roleEditor')
                           : t('roleViewer')}
                     </span>
-                  </div>
-                  <div className="mt-auto flex flex-wrap gap-3 pt-4 text-[11px] text-muted-foreground">
-                    <span>{t('documentCount', { count: project.document_count })}</span>
-                    <span>{t('assetCount', { count: project.asset_count })}</span>
-                    <span>{t('memberCount', { count: project.member_count })}</span>
                   </div>
                 </Link>
               ))}
