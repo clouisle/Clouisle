@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Colsland Todo board and swimlane cards now emphasize the task title, with a project chip, assignee initials, and relative update time.
-- Colsland Todo details now separate the task content and properties into two columns on desktop and stack them on narrow screens.
+- Colsland Todo details now put the title and description in the main column, with properties and subtasks in the right sidebar. The layout stacks on narrow screens.
 - Startup now tracks a database schema revision so upgrades that alter existing tables automatically run the initialization sequence once per revision.
 - Removed the manual database bootstrap CLI; API and worker startup continue to initialize missing database schema automatically.
 - Upgrade Next.js from 16.4.3 to 16.4.6 for security fixes and enable security-focused upgrade guidance.

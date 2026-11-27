@@ -211,7 +211,7 @@ export function TodoDetailSheet({
             </SheetTitle>
             <SheetDescription className="sr-only">{t('editTitle')}</SheetDescription>
           </SheetHeader>
-          <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto md:grid-cols-[minmax(0,1fr)_17rem] md:grid-rows-[minmax(0,1fr)_auto] md:overflow-hidden">
+          <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto md:grid-cols-[minmax(0,1fr)_18rem] md:grid-rows-[minmax(0,1fr)] md:overflow-hidden">
             <div className="min-w-0 space-y-5 px-5 py-6 md:overflow-y-auto md:px-8 md:py-8">
 
           {!canEdit && (
@@ -252,7 +252,7 @@ export function TodoDetailSheet({
           </div>
 
           </div>
-          <aside className="min-w-0 space-y-2 border-t px-5 py-5 md:col-start-2 md:row-span-2 md:row-start-1 md:overflow-y-auto md:border-l md:border-t-0">
+          <aside className="min-w-0 space-y-2 border-t px-5 py-5 md:overflow-y-auto md:border-l md:border-t-0">
             <h2 className="mb-3 font-medium">{t('properties')}</h2>
             <div className="grid min-h-8 grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-2 text-muted-foreground">
               <Label htmlFor="todo-detail-status">{t('fieldStatus')}</Label>
@@ -357,10 +357,7 @@ export function TodoDetailSheet({
             <p className="mt-4 border-t pt-3 text-xs text-muted-foreground">
               {t('fieldUpdated')} · {formatDateTime(todo.updated_at, locale)}
             </p>
-          </aside>
-          <div className="min-w-0 space-y-4 px-5 pb-5 md:col-start-1 md:row-start-2 md:max-h-[40dvh] md:overflow-y-auto md:px-8">
-
-          <section className="space-y-2 border-t pt-3">
+          <section className="mt-4 space-y-2 border-t pt-3">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-medium">{t('subtasks')}</h3>
               {todo.subtask_total > 0 && (
@@ -425,6 +422,7 @@ export function TodoDetailSheet({
               >
                 <Input
                   value={subtaskTitle}
+                  className="min-w-0 flex-1"
                   onChange={event => setSubtaskTitle(event.target.value)}
                   placeholder={t('subtaskPlaceholder')}
                   aria-label={t('newSubtask')}
@@ -432,6 +430,7 @@ export function TodoDetailSheet({
                 />
                 <Button
                   type="submit"
+                  className="shrink-0"
                   size="sm"
                   variant="outline"
                   disabled={!subtaskTitle.trim() || addingSubtask}
@@ -479,7 +478,7 @@ export function TodoDetailSheet({
               </Button>
             </div>
           </div>
-          </div>
+          </aside>
           </div>
         </SheetContent>
       </Sheet>
