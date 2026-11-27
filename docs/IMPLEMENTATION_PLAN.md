@@ -1,8 +1,8 @@
 # Implementation Plan
 
 ## Active
-- **colsland-todo** — Planned: personal tasks with read-only team administrator oversight. See [Colsland Todo](plan/colsland-todo.md).
-  - [ ] 1. Task lifecycle, authorization, board and list
+- **colsland-todo** — Planned: personal tasks with limited editing by team administrators. See [Colsland Todo](plan/colsland-todo.md).
+  - [ ] 1. Task lifecycle, authorization (including administrator edits), board and list
   - [ ] 2. Shared filters, table and display settings
   - [ ] 3. Swimlanes, subtasks and regression verification
 
