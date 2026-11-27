@@ -354,9 +354,6 @@ export function TodoDetailSheet({
                 </p>
               )}
             </div>
-            <p className="mt-4 border-t pt-3 text-xs text-muted-foreground">
-              {t('fieldUpdated')} · {formatDateTime(todo.updated_at, locale)}
-            </p>
           <section className="mt-4 space-y-2 border-t pt-3">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-medium">{t('subtasks')}</h3>
@@ -478,6 +475,9 @@ export function TodoDetailSheet({
               </Button>
             </div>
           </div>
+            <p className="mt-4 text-xs text-muted-foreground">
+              {t('fieldUpdated')} · {formatDateTime(todo.updated_at, locale)}
+            </p>
           </aside>
           </div>
         </SheetContent>
