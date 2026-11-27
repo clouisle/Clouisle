@@ -403,6 +403,7 @@
       "deleteDescription": "The task and its subtasks will be removed. This cannot be undone.",
       "deleteSubtaskDescription": "This subtask will be removed. This cannot be undone.",
       "editTitle": "Task details",
+      "properties": "Properties",
       "readOnly": "You can view this task but not edit it.",
       "adminEditHint": "As a team admin you can edit this teammate's title, description, status, priority and due date. Project changes and deletion stay with the owner.",
       "projectRestricted": "Only the assignee can change the project of their own top-level task.",

@@ -403,6 +403,7 @@
       "deleteDescription": "任务及其子任务都会被删除，且无法恢复。",
       "deleteSubtaskDescription": "这个子任务会被删除，且无法恢复。",
       "editTitle": "任务详情",
+      "properties": "属性",
       "readOnly": "你可以查看此任务，但不能编辑。",
       "adminEditHint": "作为团队管理员，你可以编辑该成员任务的标题、描述、状态、优先级和截止日期；项目变更与删除仍由负责人操作。",
       "projectRestricted": "只有负责人可以修改自己顶层任务的项目。",

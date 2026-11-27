@@ -405,6 +405,7 @@ export type PlatformMessages = {
       deleteDescription: string
       deleteSubtaskDescription: string
       editTitle: string
+      properties: string
       readOnly: string
       adminEditHint: string
       projectRestricted: string

@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import { useLocale, useTranslations } from 'next-intl'
-import { Plus, Trash2 } from 'lucide-react'
+import { ArrowLeft, Folder, Plus, Trash2, UserRound } from 'lucide-react'
 
 import {
   TODO_PRIORITIES,
@@ -195,17 +195,24 @@ export function TodoDetailSheet({
     <>
       <Sheet open={open} onOpenChange={onOpenChange}>
         <SheetContent
-          className="w-full overflow-y-auto sm:max-w-lg"
+          className="gap-0 overflow-hidden data-[side=right]:w-full data-[side=right]:sm:max-w-5xl"
+          showCloseButton={false}
           data-testid="todo-detail-sheet"
         >
-          <SheetHeader>
-            <SheetTitle>{t('editTitle')}</SheetTitle>
-            <SheetDescription className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <span>{todo.assignee_name || t('unassigned')}</span>
-              <span aria-hidden="true">·</span>
-              <span>{formatDateTime(todo.updated_at, locale)}</span>
-            </SheetDescription>
+          <SheetHeader className="flex-row items-center gap-3 border-b px-4 py-2">
+            <Button variant="ghost" size="icon-sm" onClick={() => onOpenChange(false)} aria-label={t('cancel')}>
+              <ArrowLeft className="size-4" aria-hidden="true" />
+            </Button>
+            <SheetTitle className="flex min-w-0 items-center gap-2 text-sm">
+              <Folder className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <span className="max-w-[40%] truncate text-muted-foreground">{todo.project_name || t('noProject')}</span>
+              <span aria-hidden="true" className="text-muted-foreground">/</span>
+              <span className="truncate">{todo.title}</span>
+            </SheetTitle>
+            <SheetDescription className="sr-only">{t('editTitle')}</SheetDescription>
           </SheetHeader>
+          <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto md:grid-cols-[minmax(0,1fr)_17rem] md:grid-rows-[minmax(0,1fr)_auto] md:overflow-hidden">
+            <div className="min-w-0 space-y-5 px-5 py-6 md:overflow-y-auto md:px-8 md:py-8">
 
           {!canEdit && (
             <p className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">
@@ -219,9 +226,10 @@ export function TodoDetailSheet({
           )}
 
           <div className="space-y-1.5">
-            <Label htmlFor="todo-detail-title">{t('fieldTitle')}</Label>
+            <Label htmlFor="todo-detail-title" className="sr-only">{t('fieldTitle')}</Label>
             <Input
               id="todo-detail-title"
+              className="h-auto rounded-md border-transparent bg-transparent px-2 py-1 text-xl font-semibold shadow-none hover:bg-muted/30 disabled:opacity-100 md:text-2xl dark:bg-transparent"
               value={title}
               onChange={event => setTitle(event.target.value)}
               disabled={!canEdit}
@@ -231,9 +239,10 @@ export function TodoDetailSheet({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="todo-detail-description">{t('fieldDescription')}</Label>
+            <Label htmlFor="todo-detail-description" className="sr-only">{t('fieldDescription')}</Label>
             <Textarea
               id="todo-detail-description"
+              className="field-sizing-content min-h-24 rounded-md border-transparent bg-transparent px-2 py-1 text-sm leading-relaxed shadow-none hover:bg-muted/30 disabled:opacity-100 dark:bg-transparent"
               value={description}
               onChange={event => setDescription(event.target.value)}
               disabled={!canEdit}
@@ -242,8 +251,10 @@ export function TodoDetailSheet({
             />
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-1.5">
+          </div>
+          <aside className="min-w-0 space-y-2 border-t px-5 py-5 md:col-start-2 md:row-span-2 md:row-start-1 md:overflow-y-auto md:border-l md:border-t-0">
+            <h2 className="mb-3 font-medium">{t('properties')}</h2>
+            <div className="grid min-h-8 grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-2 text-muted-foreground">
               <Label htmlFor="todo-detail-status">{t('fieldStatus')}</Label>
               <Select
                 value={status}
@@ -252,7 +263,7 @@ export function TodoDetailSheet({
               >
                 <SelectTrigger
                   id="todo-detail-status"
-                  className="w-full"
+                  className="h-8 w-full border-transparent bg-transparent shadow-none hover:bg-muted/50 dark:bg-transparent"
                   data-testid="todo-detail-status"
                 >
                   <SelectValue>{t(`status.${status}`)}</SelectValue>
@@ -266,15 +277,22 @@ export function TodoDetailSheet({
                 </SelectContent>
               </Select>
             </div>
+            <div className="grid min-h-8 grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-2 text-muted-foreground">
+              <span>{t('fieldAssignee')}</span>
+              <span className="flex min-w-0 items-center gap-2 text-foreground">
+                <UserRound className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span className="truncate">{todo.assignee_name || t('unassigned')}</span>
+              </span>
+            </div>
 
-            <div className="space-y-1.5">
+            <div className="grid min-h-8 grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-2 text-muted-foreground">
               <Label htmlFor="todo-detail-priority">{t('fieldPriority')}</Label>
               <Select
                 value={priority}
                 onValueChange={value => setPriority(value as TodoPriority)}
                 disabled={!canEdit}
               >
-                <SelectTrigger id="todo-detail-priority" className="w-full">
+                <SelectTrigger id="todo-detail-priority" className="h-8 w-full border-transparent bg-transparent shadow-none hover:bg-muted/50 dark:bg-transparent">
                   <SelectValue>{t(`priority.${priority}`)}</SelectValue>
                 </SelectTrigger>
                 <SelectContent>
@@ -287,25 +305,26 @@ export function TodoDetailSheet({
               </Select>
             </div>
 
-            <div className="space-y-1.5">
+            <div className="grid min-h-8 grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-2 text-muted-foreground">
               <Label htmlFor="todo-detail-due">{t('fieldDueDate')}</Label>
               <Input
                 id="todo-detail-due"
                 type="date"
+                className="h-8 border-transparent bg-transparent shadow-none hover:bg-muted/50 dark:bg-transparent"
                 value={dueDate}
                 onChange={event => setDueDate(event.target.value)}
                 disabled={!canEdit}
               />
             </div>
 
-            <div className="space-y-1.5">
+            <div className="grid min-h-8 grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-2 text-muted-foreground">
               <Label htmlFor="todo-detail-project">{t('fieldProject')}</Label>
               {canEditProject ? (
                 <Select
                   value={projectId}
                   onValueChange={value => setProjectId(value ?? NO_PROJECT)}
                 >
-                  <SelectTrigger id="todo-detail-project" className="w-full">
+                  <SelectTrigger id="todo-detail-project" className="h-8 w-full border-transparent bg-transparent shadow-none hover:bg-muted/50 dark:bg-transparent">
                     <SelectValue>
                       {projectId === NO_PROJECT
                         ? t('noProject')
@@ -324,19 +343,24 @@ export function TodoDetailSheet({
                   </SelectContent>
                 </Select>
               ) : (
-                <div className="flex h-9 items-center rounded-md border bg-muted/40 px-3 text-sm">
+                <div className="flex min-w-0 items-center gap-2 text-foreground">
+                  <Folder className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                   {todo.project_name || t('noProject')}
                 </div>
               )}
               {canEdit && !canEditProject && (
-                <p className="text-[11px] text-muted-foreground">
+                <p className="col-span-2 text-[11px] text-muted-foreground">
                   {t('projectRestricted')}
                 </p>
               )}
             </div>
-          </div>
+            <p className="mt-4 border-t pt-3 text-xs text-muted-foreground">
+              {t('fieldUpdated')} · {formatDateTime(todo.updated_at, locale)}
+            </p>
+          </aside>
+          <div className="min-w-0 space-y-4 px-5 pb-5 md:col-start-1 md:row-start-2 md:max-h-[40dvh] md:overflow-y-auto md:px-8">
 
-          <div className="space-y-2 rounded-lg border p-3">
+          <section className="space-y-2 border-t pt-3">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-medium">{t('subtasks')}</h3>
               {todo.subtask_total > 0 && (
@@ -420,7 +444,7 @@ export function TodoDetailSheet({
             {isSubtask && (
               <p className="text-[11px] text-muted-foreground">{t('subtaskLimitHint')}</p>
             )}
-          </div>
+          </section>
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
             <div className="flex items-center gap-2">
@@ -454,6 +478,8 @@ export function TodoDetailSheet({
                 {saving ? t('saving') : t('save')}
               </Button>
             </div>
+          </div>
+          </div>
           </div>
         </SheetContent>
       </Sheet>

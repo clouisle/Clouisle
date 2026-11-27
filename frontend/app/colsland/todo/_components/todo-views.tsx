@@ -213,7 +213,7 @@ function TodoCard({
       }}
       onDragEnd={() => setDragging(false)}
       className={cn(
-        'cursor-pointer space-y-2 rounded-lg border bg-card px-2.5 py-3 text-left shadow-sm outline-none transition',
+        'cursor-pointer space-y-2 rounded-lg border-[0.5px] bg-card px-2.5 py-3 text-left shadow-sm outline-none transition',
         'hover:border-foreground/20 focus-visible:ring-[3px] focus-visible:ring-ring/50',
         dragging && 'opacity-40',
         moving && 'animate-pulse',
