@@ -203,6 +203,12 @@ export function ProjectHome() {
                   className="group flex min-h-32 flex-col rounded-2xl border bg-card p-5 transition hover:border-foreground/25 hover:shadow-sm"
                 >
                   <div className="flex items-start gap-3">
+                    <div className="min-w-0 flex-1 text-left">
+                      <p className="truncate text-base font-medium">{project.name}</p>
+                      <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
+                        {project.description || t('noDescription')}
+                      </p>
+                    </div>
                     <Avatar className="size-9 shrink-0 rounded-lg">
                       {project.icon && /^(https?:\/\/|\/)/i.test(project.icon) && (
                         <AvatarImage src={project.icon} alt="" className="rounded-lg object-cover" />
@@ -211,12 +217,6 @@ export function ProjectHome() {
                         <FolderKanban className="size-4 text-muted-foreground" aria-hidden="true" />
                       </AvatarFallback>
                     </Avatar>
-                    <div className="min-w-0 flex-1 text-right">
-                      <p className="truncate text-base font-medium">{project.name}</p>
-                      <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
-                        {project.description || t('noDescription')}
-                      </p>
-                    </div>
                   </div>
                   <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-2 pt-4 text-[11px] text-muted-foreground">
                     <span>{t('documentCount', { count: project.document_count })}</span>
