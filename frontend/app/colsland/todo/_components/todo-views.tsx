@@ -1,13 +1,16 @@
 'use client'
 
 import * as React from 'react'
-import { useLocale, useTranslations } from 'next-intl'
+import { useFormatter, useLocale, useNow, useTranslations } from 'next-intl'
 import {
   ArrowDown,
   ArrowUp,
+  ChartNoAxesColumnIncreasing,
+  Check,
   ChevronRight,
   CircleDashed,
   CornerDownRight,
+  Folder,
   Plus,
 } from 'lucide-react'
 
@@ -38,7 +41,6 @@ import {
   formatDueDate,
   groupTodos,
   laneGroupForKey,
-  type TodoCardField,
   type TodoFilters,
   type TodoPreferences,
   type TodoTableField,
@@ -153,28 +155,6 @@ function SubtaskProgress({ todo }: { todo: Todo }) {
   )
 }
 
-function CardField({ field, todo }: { field: TodoCardField; todo: Todo }) {
-  const { t } = useTodoLabels()
-  if (field === 'priority') return <PriorityBadge priority={todo.priority} />
-  if (field === 'due_date') return <DueBadge todo={todo} />
-  if (field === 'subtasks') return <SubtaskProgress todo={todo} />
-  if (field === 'project') {
-    return (
-      <span className="truncate text-xs text-muted-foreground">
-        {todo.project_name || t('noProject')}
-      </span>
-    )
-  }
-  if (field === 'description' && todo.description) {
-    return (
-      <p className="line-clamp-2 text-xs text-muted-foreground">
-        {todo.description}
-      </p>
-    )
-  }
-  return null
-}
-
 function TodoCard({
   todo,
   preferences,
@@ -191,6 +171,16 @@ function TodoCard({
   const { t } = useTodoLabels()
   const [dragging, setDragging] = React.useState(false)
   const draggable = todo.can_edit
+  const format = useFormatter()
+  const now = useNow()
+  const fields = preferences.cardFields
+  const showOwner = showAssignee || fields.includes('assignee')
+  const assignee = todo.assignee_name || t('unassigned')
+  const updatedAt = new Date(todo.updated_at)
+  const relativeUpdate = format.relativeTime(updatedAt, now)
+  const showProject = fields.includes('project') && Boolean(todo.project_name)
+  const showDueDate = fields.includes('due_date') && Boolean(todo.due_date)
+  const showProgress = fields.includes('subtasks') && todo.subtask_total > 0
 
   return (
     <article
@@ -217,7 +207,7 @@ function TodoCard({
       }}
       onDragEnd={() => setDragging(false)}
       className={cn(
-        'group cursor-pointer rounded-lg border bg-card p-3 text-left shadow-xs outline-none transition',
+        'cursor-pointer space-y-2.5 rounded-xl border bg-card p-3.5 text-left shadow-sm outline-none transition',
         'hover:border-foreground/20 focus-visible:ring-[3px] focus-visible:ring-ring/50',
         dragging && 'opacity-40',
         moving && 'animate-pulse',
@@ -225,34 +215,50 @@ function TodoCard({
       )}
       title={todo.can_edit ? t('dragHint') : t('dragDisabled')}
     >
-      <h3 className="flex min-w-0 items-start gap-1.5 text-sm font-medium leading-snug">
+      {fields.includes('priority') && (
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          <ChartNoAxesColumnIncreasing className={cn('size-4 rounded', PRIORITY_CLASS[todo.priority])} aria-hidden="true" />
+          {t(`priority.${todo.priority}`)}
+        </div>
+      )}
+      <h3 className="flex min-w-0 items-start gap-1.5 text-base font-semibold leading-snug">
         {todo.parent_id && (
           <CornerDownRight
             className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
             aria-hidden="true"
           />
         )}
-        <span className="min-w-0 flex-1 break-words">{todo.title}</span>
+        <span className="min-w-0 flex-1 wrap-break-word">{todo.title}</span>
       </h3>
 
-      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-        {preferences.cardFields
-          .filter(field => field !== 'description' && field !== 'assignee')
-          .map(field => (
-            <CardField key={field} field={field} todo={todo} />
-          ))}
-        {(showAssignee || preferences.cardFields.includes('assignee')) && (
-          <span className="truncate text-xs text-muted-foreground">
-            {todo.assignee_name || t('unassigned')}
+      {fields.includes('description') && todo.description && (
+        <p className="line-clamp-2 text-xs text-muted-foreground">{todo.description}</p>
+      )}
+      {(showProject || showDueDate || showProgress) && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          {showProject && (
+            <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+              <Folder className="size-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">{todo.project_name}</span>
+            </span>
+          )}
+          {showDueDate && <DueBadge todo={todo} />}
+          {showProgress && <SubtaskProgress todo={todo} />}
+        </div>
+      )}
+      <footer className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs">
+        {showOwner && (
+          <span className="inline-flex min-w-0 items-center gap-1.5">
+            <span className="grid size-6 shrink-0 place-items-center rounded-full bg-muted font-medium" aria-hidden="true">
+              {assignee.slice(0, assignee.codePointAt(0)! > 0xffff ? 2 : 1).toLocaleUpperCase()}
+            </span>
+            <span className="truncate">{assignee}</span>
           </span>
         )}
-      </div>
-
-      {preferences.cardFields.includes('description') && todo.description && (
-        <p className="mt-2 line-clamp-2 text-xs text-muted-foreground">
-          {todo.description}
-        </p>
-      )}
+        <time className="ml-auto whitespace-nowrap text-muted-foreground" dateTime={todo.updated_at} title={format.dateTime(updatedAt, { dateStyle: 'medium', timeStyle: 'short' })}>
+          {t('fieldUpdated')} · {relativeUpdate}
+        </time>
+      </footer>
     </article>
   )
 }
@@ -287,7 +293,7 @@ function TodoColumn({
   return (
     <section
       className={cn(
-        'flex min-h-40 flex-col rounded-xl border bg-muted/20 p-2',
+        'flex min-h-40 flex-col rounded-2xl border border-transparent bg-muted/40 p-3',
         dragOver && 'border-primary/60 bg-primary/5',
         className,
       )}
@@ -311,7 +317,13 @@ function TodoColumn({
       }}
     >
       <header className="flex items-center gap-2 px-1 pb-2 pt-1">
-        <span className={cn('size-2 rounded-full', STATUS_DOT[status])} aria-hidden="true" />
+        {status === 'done' ? (
+          <span className="grid size-4 place-items-center rounded-full bg-blue-600 text-white" aria-hidden="true">
+            <Check className="size-3" strokeWidth={3} />
+          </span>
+        ) : (
+          <span className={cn('size-2 rounded-full', STATUS_DOT[status])} aria-hidden="true" />
+        )}
         <h2 className="text-sm font-medium">{statusLabel(status)}</h2>
         <span className="text-xs text-muted-foreground">{columnTodos.length}</span>
         {canCreate && onCreate && (
