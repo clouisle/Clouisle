@@ -395,7 +395,6 @@ export type PlatformMessages = {
       emptyFilteredTitle: string
       emptyFilteredDescription: string
       createTitle: string
-      createDescription: string
       titlePlaceholder: string
       descriptionPlaceholder: string
       creating: string

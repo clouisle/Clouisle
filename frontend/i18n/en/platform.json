@@ -393,7 +393,6 @@
       "emptyFilteredTitle": "No tasks match these filters",
       "emptyFilteredDescription": "Adjust or clear the filters to see tasks.",
       "createTitle": "Create task",
-      "createDescription": "Tasks start unassigned. Choose a project to assign a teammate right away.",
       "titlePlaceholder": "What needs to be done?",
       "descriptionPlaceholder": "Add context, links, or a checklist",
       "creating": "Creating\u2026",

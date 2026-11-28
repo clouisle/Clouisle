@@ -19,7 +19,6 @@ import { Button } from '@/components/ui/button'
 import {
   Sheet,
   SheetContent,
-  SheetDescription,
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
@@ -153,7 +152,6 @@ export function TodoCreateDialog({
       <SheetContent className={todoSheetClass}>
         <SheetHeader className="shrink-0 border-b px-4 py-3">
           <SheetTitle>{t('createTitle')}</SheetTitle>
-          <SheetDescription>{t('createDescription')}</SheetDescription>
         </SheetHeader>
         <form
           className="flex min-h-0 flex-1 flex-col"

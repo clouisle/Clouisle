@@ -393,7 +393,6 @@
       "emptyFilteredTitle": "没有符合筛选的任务",
       "emptyFilteredDescription": "调整或清除筛选条件后再查看任务。",
       "createTitle": "新建任务",
-      "createDescription": "新建任务默认未指派；选择项目后可直接指派负责人。",
       "titlePlaceholder": "需要完成什么？",
       "descriptionPlaceholder": "补充背景、链接或检查清单",
       "creating": "创建中\u2026",
