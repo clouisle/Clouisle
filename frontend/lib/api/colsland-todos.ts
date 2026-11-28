@@ -71,6 +71,7 @@ export interface TodoMember {
 export interface TodoProject {
   id: string
   name: string
+  icon?: string | null
 }
 
 export interface TodoListResponse {

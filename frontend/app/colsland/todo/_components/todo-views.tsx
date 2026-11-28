@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import { useLocale, useTranslations } from 'next-intl'
-import { Avatar, AvatarImage } from '@/components/ui/avatar'
+import { SubtaskProgress, TodoProjectLogo } from './todo-metadata'
 import {
   ArrowDown,
   ArrowUp,
@@ -109,34 +109,6 @@ function DueBadge({ todo }: { todo: Todo }) {
   )
 }
 
-function SubtaskProgress({ todo }: { todo: Todo }) {
-  const { t } = useTodoLabels()
-  if (todo.subtask_total <= 0) return null
-  const percent = Math.round((todo.subtask_completed / todo.subtask_total) * 100)
-  return (
-    <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-      <span
-        className="relative h-1 w-10 overflow-hidden rounded-full bg-muted"
-        role="progressbar"
-        aria-valuenow={percent}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-label={t('subtaskProgress', {
-          completed: todo.subtask_completed,
-          total: todo.subtask_total,
-        })}
-      >
-        <span
-          className="absolute inset-y-0 left-0 rounded-full bg-emerald-500"
-          style={{ width: `${percent}%` }}
-        />
-      </span>
-      <span className="whitespace-nowrap">
-        {todo.subtask_completed}/{todo.subtask_total}
-      </span>
-    </span>
-  )
-}
 
 function TodoCard({
   todo,
@@ -214,15 +186,11 @@ function TodoCard({
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           {showProject && (
             <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-              {todo.project_icon && /^(https?:\/\/|\/)/i.test(todo.project_icon) && (
-                <Avatar className="size-3.5 shrink-0 rounded-sm">
-                  <AvatarImage src={todo.project_icon} alt="" className="object-cover" />
-                </Avatar>
-              )}
+              <TodoProjectLogo icon={todo.project_icon} />
               <span className="truncate">{todo.project_name}</span>
             </span>
           )}
-          {showProgress && <SubtaskProgress todo={todo} />}
+          {showProgress && <div className="ml-auto"><SubtaskProgress todo={todo} /></div>}
         </div>
       )}
       {(showOwner || showDueDate) && (

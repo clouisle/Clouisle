@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import { useLocale, useTranslations } from 'next-intl'
-import { ArrowLeft, Clock, Folder, Plus, Trash2, UserRound } from 'lucide-react'
+import { ArrowLeft, Clock, Plus, Trash2, UserRound } from 'lucide-react'
 
 import {
   TODO_PRIORITIES,
@@ -25,7 +25,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { Badge } from '@/components/ui/badge'
+import { SubtaskProgress, TodoProjectLogo } from './todo-metadata'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -163,8 +163,9 @@ export function TodoDetailSheet({
     todo.project_name &&
     !projectOptions.some(project => project.id === todo.project_id)
   ) {
-    projectOptions.push({ id: todo.project_id, name: todo.project_name })
+    projectOptions.push({ id: todo.project_id, name: todo.project_name, icon: todo.project_icon })
   }
+  const selectedProject = projectOptions.find(project => project.id === projectId)
 
   const dirty =
     canEdit &&
@@ -264,7 +265,7 @@ export function TodoDetailSheet({
               <ArrowLeft className="size-4" aria-hidden="true" />
             </Button>
             <SheetTitle className="flex min-w-0 items-center gap-2 text-sm">
-              <Folder className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <TodoProjectLogo icon={todo.project_icon} />
               <span className="max-w-[40%] truncate text-muted-foreground">{todo.project_name || t('noProject')}</span>
               <span aria-hidden="true" className="text-muted-foreground">/</span>
               <span className="truncate">{todo.title}</span>
@@ -396,13 +397,8 @@ export function TodoDetailSheet({
                   <SelectTrigger id="todo-detail-project" className={propertyControlClass}>
                     <SelectValue className="min-w-0">
                       <span className="flex min-w-0 items-center gap-2">
-                        <Folder className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                        <span className="truncate">
-                          {projectId === NO_PROJECT
-                            ? t('noProject')
-                            : projectOptions.find(project => project.id === projectId)?.name ??
-                              todo.project_name ?? t('noProject')}
-                        </span>
+                        <TodoProjectLogo icon={selectedProject?.icon} />
+                        <span className="truncate">{selectedProject?.name ?? t('noProject')}</span>
                       </span>
                     </SelectValue>
                   </SelectTrigger>
@@ -410,14 +406,17 @@ export function TodoDetailSheet({
                     <SelectItem value={NO_PROJECT}>{t('noProject')}</SelectItem>
                     {projectOptions.map(project => (
                       <SelectItem key={project.id} value={project.id}>
-                        {project.name}
+                        <span className="inline-flex min-w-0 items-center gap-2">
+                          <TodoProjectLogo icon={project.icon} />
+                          <span className="truncate">{project.name}</span>
+                        </span>
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
               ) : (
                 <div className={propertyValueClass}>
-                  <Folder className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <TodoProjectLogo icon={todo.project_icon} />
                   {todo.project_name || t('noProject')}
                 </div>
               )}
@@ -430,11 +429,7 @@ export function TodoDetailSheet({
           <section className="mt-4 space-y-2 border-t pt-3">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-medium">{t('subtasks')}</h3>
-              {todo.subtask_total > 0 && (
-                <Badge variant="outline">
-                  {todo.subtask_completed}/{todo.subtask_total}
-                </Badge>
-              )}
+              <SubtaskProgress todo={todo} />
             </div>
 
             {children.length === 0 ? (

@@ -138,7 +138,9 @@ async def test_scopes_are_personal_and_admin_only():
             }
             # Non-admins never receive the team roster.
             assert data["members"] == []
-            assert data["projects"] == [{"id": project.id, "name": "Alpha"}]
+            assert data["projects"] == [
+                {"id": project.id, "name": "Alpha", "icon": "/logo.png"}
+            ]
             assert data["has_tasks"] is True
 
             with pytest.raises(BusinessError) as denied:
@@ -543,7 +545,7 @@ async def test_tasks_on_unreadable_projects_are_outside_every_boundary():
             assert result["data"]["items"] == []
             assert result["data"]["has_tasks"] is False
             assert result["data"]["projects"] == [
-                {"id": readable.id, "name": "Readable"}
+                {"id": readable.id, "name": "Readable", "icon": None}
             ]
 
             with pytest.raises(BusinessError) as denied:

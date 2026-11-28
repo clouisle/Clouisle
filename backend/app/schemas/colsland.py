@@ -495,6 +495,7 @@ class TodoMemberOut(BaseModel):
 class TodoProjectOut(BaseModel):
     id: UUID
     name: str
+    icon: Optional[str] = None
 
 
 class TodoOut(BaseModel):

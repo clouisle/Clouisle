@@ -483,7 +483,8 @@ async def list_todos(
             # query entirely for members.
             "members": await _team_members(team_id) if access.is_admin else [],
             "projects": [
-                {"id": project.id, "name": project.name} for project in projects
+                {"id": project.id, "name": project.name, "icon": project.icon}
+                for project in projects
             ],
             "can_view_team": access.is_admin,
             "has_tasks": has_tasks,
