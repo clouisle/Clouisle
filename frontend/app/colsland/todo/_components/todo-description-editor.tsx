@@ -44,7 +44,7 @@ function TodoDescriptionContent({ editor, initialMarkdown, editable, onChange, t
 
   return (
     <BlockNoteView
-      className="[&_.bn-editor]:min-h-24 [&_.bn-editor]:bg-transparent [&_.bn-editor]:px-2 [&_.bn-editor]:text-sm"
+      className="[&_.bn-editor]:min-h-24 [&_.bn-editor]:bg-transparent [&_.bn-editor]:px-[calc(var(--spacing)*2+1px)]! [&_.bn-editor]:text-sm"
       editor={editor}
       editable={editable}
       theme={theme}
