@@ -48,7 +48,7 @@ const STATUS_DOT: Record<TodoStatus, string> = {
   backlog: 'bg-neutral-400',
   todo: 'bg-sky-500',
   in_progress: 'bg-blue-600',
-  blocked: 'bg-amber-500',
+  blocked: 'bg-orange-500',
   done: 'bg-emerald-500',
   cancelled: 'bg-neutral-300',
 }

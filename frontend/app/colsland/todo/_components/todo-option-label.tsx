@@ -1,4 +1,4 @@
-import { Ban, Circle, CircleAlert, CircleCheck, CircleDashed, CircleMinus, Minus } from 'lucide-react'
+import { Circle, CircleAlert, CircleCheck, CircleDashed, CircleMinus, CirclePause, Minus } from 'lucide-react'
 import type { TodoPriority, TodoStatus } from '@/lib/api/colsland-todos'
 import { cn } from '@/lib/utils'
 
@@ -15,7 +15,7 @@ const statuses = {
   backlog: [CircleDashed, 'text-muted-foreground'],
   todo: [Circle, 'text-muted-foreground'],
   in_progress: [ProgressIcon, 'text-blue-600 dark:text-blue-400'],
-  blocked: [Ban, 'text-red-600 dark:text-red-400'],
+  blocked: [CirclePause, 'text-orange-600 dark:text-orange-400'],
   done: [CircleCheck, 'text-emerald-600 dark:text-emerald-400'],
   cancelled: [CircleMinus, 'text-zinc-600 dark:text-zinc-400'],
 } as const satisfies Record<TodoStatus, readonly [React.ElementType<{ className?: string; 'aria-hidden'?: boolean }>, string]>
