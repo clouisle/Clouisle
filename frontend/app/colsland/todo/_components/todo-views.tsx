@@ -1,10 +1,11 @@
 'use client'
 
 import * as React from 'react'
-import { useFormatter, useLocale, useNow, useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
 import {
   ArrowDown,
   ArrowUp,
+  CalendarIcon,
   ChevronRight,
   CircleDashed,
   CornerDownRight,
@@ -149,16 +150,12 @@ function TodoCard({
   moving: boolean
   onOpen: (todo: Todo) => void
 }) {
-  const { t, locale } = useTodoLabels()
+  const { t } = useTodoLabels()
   const [dragging, setDragging] = React.useState(false)
   const draggable = todo.can_edit
-  const format = useFormatter()
-  const now = useNow()
   const fields = preferences.cardFields
   const showOwner = showAssignee || fields.includes('assignee')
   const assignee = todo.assignee_name || t('unassigned')
-  const updatedAt = new Date(todo.updated_at)
-  const relativeUpdate = format.relativeTime(updatedAt, now)
   const showProject = fields.includes('project') && Boolean(todo.project_name)
   const showDueDate = fields.includes('due_date') && Boolean(todo.due_date)
   const showProgress = fields.includes('subtasks') && todo.subtask_total > 0
@@ -212,7 +209,7 @@ function TodoCard({
       {fields.includes('description') && todo.description && (
         <p className="line-clamp-2 text-xs text-muted-foreground">{todo.description}</p>
       )}
-      {(showProject || showDueDate || showProgress) && (
+      {(showProject || showProgress) && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           {showProject && (
             <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
@@ -220,23 +217,27 @@ function TodoCard({
               <span className="truncate">{todo.project_name}</span>
             </span>
           )}
-          {showDueDate && <DueBadge todo={todo} />}
           {showProgress && <SubtaskProgress todo={todo} />}
         </div>
       )}
-      <footer className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs">
-        {showOwner && (
-          <span className="inline-flex min-w-0 items-center gap-1.5">
-            <span className="grid size-6 shrink-0 place-items-center rounded-full bg-muted font-medium" aria-hidden="true">
-              {assignee.slice(0, assignee.codePointAt(0)! > 0xffff ? 2 : 1).toLocaleUpperCase()}
+      {(showOwner || showDueDate) && (
+        <footer className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs">
+          {showOwner && (
+            <span className="inline-flex min-w-0 items-center gap-1.5">
+              <span className="grid size-6 shrink-0 place-items-center rounded-full bg-muted font-medium" aria-hidden="true">
+                {assignee.slice(0, assignee.codePointAt(0)! > 0xffff ? 2 : 1).toLocaleUpperCase()}
+              </span>
+              <span className="truncate">{assignee}</span>
             </span>
-            <span className="truncate">{assignee}</span>
-          </span>
-        )}
-        <time className="ml-auto whitespace-nowrap text-muted-foreground" dateTime={todo.updated_at} title={formatDateTime(updatedAt, locale)}>
-          {t('fieldUpdated')} · {relativeUpdate}
-        </time>
-      </footer>
+          )}
+          {showDueDate && (
+            <span className="ml-auto inline-flex items-center gap-1 whitespace-nowrap text-muted-foreground">
+              <CalendarIcon className="size-3.5 shrink-0" aria-hidden="true" />
+              <DueBadge todo={todo} />
+            </span>
+          )}
+        </footer>
+      )}
     </article>
   )
 }
