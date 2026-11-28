@@ -333,6 +333,7 @@ export type PlatformMessages = {
         normal: string
         high: string
         urgent: string
+        none: string
       }
       due: {
         overdue: string

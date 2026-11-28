@@ -11,7 +11,7 @@ export const TODO_STATUSES = [
 
 export type TodoStatus = (typeof TODO_STATUSES)[number]
 
-export const TODO_PRIORITIES = ['low', 'normal', 'high', 'urgent'] as const
+export const TODO_PRIORITIES = ['none', 'urgent', 'high', 'normal', 'low'] as const
 
 export type TodoPriority = (typeof TODO_PRIORITIES)[number]
 

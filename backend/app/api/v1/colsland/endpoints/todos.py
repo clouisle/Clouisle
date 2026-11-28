@@ -48,6 +48,7 @@ SORT_FIELDS = frozenset(
 )
 DUE_FILTERS = frozenset({"overdue", "today", "week", "none"})
 PRIORITY_ORDER = {
+    TodoPriority.NONE.value: -1,
     TodoPriority.LOW.value: 0,
     TodoPriority.NORMAL.value: 1,
     TodoPriority.HIGH.value: 2,

@@ -5,7 +5,6 @@ import { useFormatter, useLocale, useNow, useTranslations } from 'next-intl'
 import {
   ArrowDown,
   ArrowUp,
-  Check,
   ChevronRight,
   CircleDashed,
   CornerDownRight,
@@ -21,7 +20,7 @@ import type {
   TodoSort,
   TodoStatus,
 } from '@/lib/api'
-import { Badge } from '@/components/ui/badge'
+import { TodoOptionLabel } from './todo-option-label'
 import { Button } from '@/components/ui/button'
 import {
   Table,
@@ -54,20 +53,6 @@ const STATUS_DOT: Record<TodoStatus, string> = {
   cancelled: 'bg-neutral-300',
 }
 
-const PRIORITY_CLASS: Record<TodoPriority, string> = {
-  urgent: 'border-transparent bg-destructive/10 text-destructive',
-  high: 'border-transparent bg-amber-500/10 text-amber-700 dark:text-amber-400',
-  normal: 'border-transparent bg-muted text-muted-foreground',
-  low: 'border-transparent bg-muted/60 text-muted-foreground',
-}
-
-const PRIORITY_SCALE: Record<TodoPriority, { level: number; color: string }> = {
-  low: { level: 1, color: 'text-sky-500' },
-  normal: { level: 2, color: 'text-amber-500' },
-  high: { level: 3, color: 'text-amber-600 dark:text-amber-400' },
-  urgent: { level: 3, color: 'text-destructive' },
-}
-
 export interface TodoViewProps {
   todos: Todo[]
   filters: TodoFilters
@@ -98,21 +83,12 @@ function useTodoLabels() {
 
 function StatusBadge({ status }: { status: TodoStatus }) {
   const { statusLabel } = useTodoLabels()
-  return (
-    <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-      <span className={cn('size-2 rounded-full', STATUS_DOT[status])} aria-hidden="true" />
-      {statusLabel(status)}
-    </span>
-  )
+  return <TodoOptionLabel value={status}>{statusLabel(status)}</TodoOptionLabel>
 }
 
 function PriorityBadge({ priority }: { priority: TodoPriority }) {
   const { priorityLabel } = useTodoLabels()
-  return (
-    <Badge variant="outline" className={cn('h-5 px-1.5 text-[11px]', PRIORITY_CLASS[priority])}>
-      {priorityLabel(priority)}
-    </Badge>
-  )
+  return <TodoOptionLabel value={priority}>{priorityLabel(priority)}</TodoOptionLabel>
 }
 
 function DueBadge({ todo }: { todo: Todo }) {
@@ -222,27 +198,7 @@ function TodoCard({
       title={todo.can_edit ? t('dragHint') : t('dragDisabled')}
     >
       {fields.includes('priority') && (
-        <div className="flex min-h-5 items-center gap-1.5 text-xs text-muted-foreground">
-          <svg
-            viewBox="0 0 16 16"
-            fill="currentColor"
-            className={cn('size-3.5 shrink-0', PRIORITY_SCALE[todo.priority].color)}
-            aria-hidden="true"
-          >
-            {[6, 9, 12].map((height, index) => (
-              <rect
-                key={height}
-                x={2 + index * 4.25}
-                y={14 - height}
-                width={3.5}
-                height={height}
-                rx={1}
-                opacity={index < PRIORITY_SCALE[todo.priority].level ? 1 : 0.35}
-              />
-            ))}
-          </svg>
-          {t(`priority.${todo.priority}`)}
-        </div>
+        <div><PriorityBadge priority={todo.priority} /></div>
       )}
       <h3 className="flex min-w-0 items-start gap-1.5 text-base font-semibold leading-snug">
         {todo.parent_id && (
@@ -340,14 +296,7 @@ function TodoColumn({
       }}
     >
       <header className="flex items-center gap-2 px-1 pb-2 pt-1">
-        {status === 'done' ? (
-          <span className="grid size-4 place-items-center rounded-full bg-blue-600 text-white" aria-hidden="true">
-            <Check className="size-3" strokeWidth={3} />
-          </span>
-        ) : (
-          <span className={cn('size-2 rounded-full', STATUS_DOT[status])} aria-hidden="true" />
-        )}
-        <h2 className="text-sm font-medium">{statusLabel(status)}</h2>
+        <h2 className="text-sm font-medium"><StatusBadge status={status} /></h2>
         <span className="text-xs text-muted-foreground">{columnTodos.length}</span>
         {canCreate && onCreate && (
           <Button

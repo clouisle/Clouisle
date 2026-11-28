@@ -201,10 +201,11 @@ async def test_filters_sorting_and_title_search():
             due_date=today - timedelta(days=2),
         )
         no_due = await _make_task(team, alice, title="No due")
-        await _make_task(
+        unprioritized = await _make_task(
             team,
             alice,
             title="Unrelated title",
+            priority=TodoPriority.NONE.value,
             description="db migration notes",
             due_date=today + timedelta(days=30),
         )
@@ -261,12 +262,16 @@ async def test_filters_sorting_and_title_search():
                 ids(await _call_list(team.id, _actor(alice), q="db migration")) == set()
             )
 
+            assert ids(await _call_list(team.id, _actor(alice), priority=["none"])) == {
+                unprioritized.id
+            }
             by_priority = await _call_list(
                 team.id,
                 _actor(alice),
                 sort="priority",
                 direction="asc",
             )
+            assert by_priority["data"]["items"][0]["id"] == unprioritized.id
             assert by_priority["data"]["items"][-1]["id"] == urgent.id
             by_priority_desc = await _call_list(
                 team.id,

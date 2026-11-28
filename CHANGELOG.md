@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Colsland Todo status selectors use colored status icons, and priority selectors use color-coded badges in both the selected value and the menu.
+- Colsland Todo uses consistent status icons and priority badges across selectors and the board, and supports assigning or filtering by No priority.
 
 - Colsland Todo board and swimlane cards now emphasize the task title, with a project chip, assignee initials, and relative update time.
 - Colsland Todo details now put the title and description in the main column, with properties and subtasks in the right sidebar. The layout stacks on narrow screens.

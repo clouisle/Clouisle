@@ -330,7 +330,8 @@
         "low": "低",
         "normal": "普通",
         "high": "高",
-        "urgent": "紧急"
+        "urgent": "紧急",
+        "none": "无优先级"
       },
       "due": {
         "overdue": "已逾期",

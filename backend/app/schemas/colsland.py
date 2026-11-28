@@ -442,7 +442,7 @@ TodoStatusValue = Literal[
     "done",
     "cancelled",
 ]
-TodoPriorityValue = Literal["low", "normal", "high", "urgent"]
+TodoPriorityValue = Literal["none", "low", "normal", "high", "urgent"]
 
 TODO_STATUS_VALUES: tuple[str, ...] = (
     "backlog",
@@ -452,7 +452,7 @@ TODO_STATUS_VALUES: tuple[str, ...] = (
     "done",
     "cancelled",
 )
-TODO_PRIORITY_VALUES: tuple[str, ...] = ("low", "normal", "high", "urgent")
+TODO_PRIORITY_VALUES: tuple[str, ...] = ("none", "low", "normal", "high", "urgent")
 
 
 class TodoCreate(BaseModel):

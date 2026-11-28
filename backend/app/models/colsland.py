@@ -975,6 +975,7 @@ class TodoStatus(str, Enum):
 
 
 class TodoPriority(str, Enum):
+    NONE = "none"
     LOW = "low"
     NORMAL = "normal"
     HIGH = "high"

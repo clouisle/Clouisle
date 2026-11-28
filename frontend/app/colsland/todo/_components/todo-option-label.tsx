@@ -1,4 +1,4 @@
-import { Ban, Circle, CircleAlert, CircleCheck, CircleDashed, CircleMinus, CirclePause } from 'lucide-react'
+import { Ban, Circle, CircleAlert, CircleCheck, CircleDashed, CircleMinus, CirclePause, Minus } from 'lucide-react'
 import type { TodoPriority, TodoStatus } from '@/lib/api/colsland-todos'
 import { cn } from '@/lib/utils'
 
@@ -12,6 +12,7 @@ const statuses = {
 } as const satisfies Record<TodoStatus, readonly [typeof Circle, string]>
 
 const priorities: Record<TodoPriority, string> = {
+  none: 'bg-muted text-muted-foreground',
   low: 'bg-sky-500/10 text-sky-700 dark:text-sky-400',
   normal: 'bg-amber-500/10 text-amber-700 dark:text-amber-400',
   high: 'bg-orange-500/10 text-orange-700 dark:text-orange-400',
@@ -39,7 +40,9 @@ export function TodoOptionLabel({ value, children }: {
   const level = value === 'low' ? 1 : value === 'normal' ? 2 : 3
   return (
     <span className={cn('inline-flex min-w-0 items-center gap-1.5 rounded px-2 py-0.5 text-xs font-medium', priorities[value])}>
-      {value === 'urgent' ? (
+      {value === 'none' ? (
+        <Minus className="size-3.5 shrink-0" aria-hidden="true" />
+      ) : value === 'urgent' ? (
         <CircleAlert className="size-3.5 shrink-0" aria-hidden="true" />
       ) : (
         <svg viewBox="0 0 16 16" fill="currentColor" className="size-3.5 shrink-0" aria-hidden="true">

@@ -330,7 +330,8 @@
         "low": "Low",
         "normal": "Normal",
         "high": "High",
-        "urgent": "Urgent"
+        "urgent": "Urgent",
+        "none": "No priority"
       },
       "due": {
         "overdue": "Overdue",
