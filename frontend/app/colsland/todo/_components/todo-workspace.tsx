@@ -423,9 +423,9 @@ export function TodoWorkspace() {
     setCreateOpen(true)
   }, [])
 
-  // New tasks start unassigned, so column creation is hidden when an admin is
-  // filtering the board down to another member: the new task is created by the
-  // admin and would not appear in that member's view.
+  // Column creation is hidden when an admin filters the board down to another
+  // member: the new task is created by the admin, starts unassigned, and so
+  // would not appear in that member's view without an explicit assignment.
   const createInColumn =
     filters.member && filters.member !== currentUserId
       ? null

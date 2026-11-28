@@ -1472,10 +1472,146 @@ async def test_assignment_scope_eligibility_and_subtask_inheritance():
         await Tortoise.close_connections()
 
 
-def test_request_schemas_reject_creation_assignment_team_and_reparenting():
-    # Assignment is never accepted at creation; it is a separate mutation.
-    with pytest.raises(ValidationError):
-        TodoCreate(title="Task", assignee_id=uuid4())
+@pytest.mark.anyio
+async def test_creation_assignment_and_candidate_listing():
+    await _init_db()
+    try:
+        alice = await _make_user("alice")
+        bob = await _make_user("bob")
+        carol = await _make_user("carol")
+        dave = await _make_user("dave")
+        erin = await _make_user("erin")
+        team = await Team.create(name="Team create assignment")
+        other_team = await Team.create(name="Other create assignment team")
+        for user, role in (
+            (alice, "member"),
+            (bob, "member"),
+            (dave, "member"),
+            (carol, "admin"),
+        ):
+            await TeamMember.create(team_id=team.id, user_id=user.id, role=role)
+        await TeamMember.create(team_id=other_team.id, user_id=erin.id, role="member")
+        project = await Project.create(team_id=team.id, name="Create project")
+        for member in (alice, bob):
+            await ProjectMember.create(
+                project_id=project.id, user_id=member.id, role="editor"
+            )
+
+        with _patched_project_permissions():
+            # Without a project the task is personal, so the caller is the
+            # only eligible assignee.
+            personal_people = await todos.list_assignee_candidates(
+                current_user=_actor(alice)
+            )
+            assert personal_people["data"] == [{"id": alice.id, "name": "alice"}]
+
+            # With a project, project access authorizes the listing and the
+            # candidates match the detail route: same-team members who can
+            # read the project.
+            people = await todos.list_assignee_candidates(
+                project_id=project.id, current_user=_actor(alice)
+            )
+            assert {person["id"] for person in people["data"]} == {
+                alice.id,
+                bob.id,
+                carol.id,
+            }
+            assert [person["name"] for person in people["data"]] == [
+                "alice",
+                "bob",
+                "carol",
+            ]
+            # A team member without project access cannot list candidates.
+            with pytest.raises(BusinessError) as denied:
+                await todos.list_assignee_candidates(
+                    project_id=project.id, current_user=_actor(dave)
+                )
+            assert denied.value.code == ResponseCode.PROJECT_ACCESS_DENIED
+            # An unknown project is indistinguishable from a deleted one.
+            with pytest.raises(BusinessError) as missing:
+                await todos.list_assignee_candidates(
+                    project_id=uuid4(), current_user=_actor(alice)
+                )
+            assert missing.value.code == ResponseCode.PROJECT_NOT_FOUND
+
+            # A project task may be assigned while it is created, using the
+            # same eligibility rule as a later reassignment.
+            created = await todos.create_todo(
+                todo_in=TodoCreate(
+                    title="Created assigned",
+                    project_id=project.id,
+                    assignee_id=bob.id,
+                ),
+                current_user=_actor(alice),
+            )
+            created_id = created["data"]["id"]
+            assert created["data"]["assignee_id"] == bob.id
+            assert created["data"]["assignee_name"] == "bob"
+            assert created["data"]["created_by_id"] == alice.id
+            assert await TodoStatusEvent.filter(todo_id=created_id).count() == 1
+
+            # Ineligible candidates fail before anything is persisted, whether
+            # they lack project access, belong to another team, or do not exist.
+            for candidate_id in (dave.id, erin.id, uuid4()):
+                with pytest.raises(BusinessError) as ineligible:
+                    await todos.create_todo(
+                        todo_in=TodoCreate(
+                            title=f"Bad {candidate_id}",
+                            project_id=project.id,
+                            assignee_id=candidate_id,
+                        ),
+                        current_user=_actor(alice),
+                    )
+                assert ineligible.value.code == ResponseCode.VALIDATION_ERROR
+            assert await Todo.filter(title__startswith="Bad ").count() == 0
+
+            # A personal task can only be created assigned to its creator.
+            personal = await todos.create_todo(
+                todo_in=TodoCreate(title="Personal assigned", assignee_id=alice.id),
+                current_user=_actor(alice),
+            )
+            assert personal["data"]["assignee_id"] == alice.id
+            assert personal["data"]["assignee_name"] == "alice"
+            with pytest.raises(BusinessError) as personal_other:
+                await todos.create_todo(
+                    todo_in=TodoCreate(title="Bad personal", assignee_id=bob.id),
+                    current_user=_actor(alice),
+                )
+            assert personal_other.value.code == ResponseCode.VALIDATION_ERROR
+            assert await Todo.filter(title="Bad personal").count() == 0
+
+            # A subtask inherits its parent's assignee and rejects an explicit
+            # one; an explicit null still inherits rather than clearing.
+            with pytest.raises(BusinessError) as child_assign:
+                await todos.create_todo(
+                    todo_in=TodoCreate(
+                        title="Child explicit assignee",
+                        parent_id=created_id,
+                        assignee_id=bob.id,
+                    ),
+                    current_user=_actor(alice),
+                )
+            assert child_assign.value.code == ResponseCode.VALIDATION_ERROR
+            assert await Todo.filter(title="Child explicit assignee").count() == 0
+            child = await todos.create_todo(
+                todo_in=TodoCreate(
+                    title="Child inherits assignee",
+                    parent_id=created_id,
+                    assignee_id=None,
+                ),
+                current_user=_actor(alice),
+            )
+            assert child["data"]["assignee_id"] == bob.id
+            assert child["data"]["can_assign"] is False
+    finally:
+        await Tortoise.close_connections()
+
+
+def test_request_schemas_accept_creation_assignment_and_reject_ownership_fields():
+    # Assignment is accepted at creation and validated by the endpoint;
+    # ownership and hierarchy fields remain create-only/immutable.
+    assert TodoCreate(title="Task").assignee_id is None
+    assert TodoCreate(title="Task", assignee_id=uuid4()).assignee_id is not None
     with pytest.raises(ValidationError):
         TodoCreate(title="Task", team_id=uuid4())
     with pytest.raises(ValidationError):
@@ -1495,6 +1631,13 @@ def test_request_schemas_reject_creation_assignment_team_and_reparenting():
     assert TodoCreate(title="Task").status == TodoStatus.TODO.value
     assert TodoCreate(title="Task").priority == TodoPriority.NONE.value
     assert TodoCreate(title="Task").project_id is None
+    assert TodoCreate(title="Task", assignee_id=None).assignee_id is None
+
+
+def test_assignee_candidate_route_precedes_dynamic_todo_route():
+    # GET /todos/assignees must never be captured by GET /todos/{todo_id}.
+    paths = [route.path for route in todos.router.routes]
+    assert paths.index("/assignees") < paths.index("/{todo_id}")
 
 
 @pytest.mark.anyio

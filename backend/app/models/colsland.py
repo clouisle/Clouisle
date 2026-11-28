@@ -991,11 +991,12 @@ class Todo(models.Model):
     nullable parent and inherits the parent's team, assignee and project; the
     API enforces the single-level nesting rule and cascades parent changes.
 
-    Existing rows keep their assignee. New rows start unassigned; assignment is
-    a separate step because the creator may not be the person doing the work.
-    When an owner account is deleted the task remains under its project/team
-    policy (a personal task becomes visible only to system administrators)
-    instead of being reassigned to someone who never accepted it.
+    Existing rows keep their assignee. New rows may be assigned during
+    creation or start unassigned while the creator decides who does the work.
+    Assignment is permission-checked either way. When an owner account is
+    deleted the task remains under its project/team policy (a personal task
+    becomes visible only to system administrators) instead of being reassigned
+    to someone who never accepted it.
     """
 
     id = fields.UUIDField(primary_key=True, default=uuid4)

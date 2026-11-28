@@ -11,7 +11,8 @@ The authenticated Todo collection is `/api/v1/colsland/todos` (replaces the form
 | Method | Path relative to the collection | Description |
 | --- | --- | --- |
 | `GET` | Collection | Return matching tasks, filter options and caller capabilities |
-| `POST` | Collection | Create an unassigned task; supply `parent_id` to create a subtask that inherits its parent’s assignment |
+| `POST` | Collection | Create a task with optional `assignee_id` (defaults to `null`); subtasks inherit their parent’s assignment |
+| `GET` | `/assignees` | List eligible assignees for a new task; pass optional `project_id` |
 | `GET` | `/{id}` | Read a task in the caller’s authorized scope |
 | `GET` | `/{id}/status-history` | Read status events, newest first, with the same permissions as task detail |
 | `GET` | `/{id}/assignees` | List eligible assignees when authorized to change the assignment |

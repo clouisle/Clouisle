@@ -130,6 +130,13 @@ export interface TodoCreateInput {
   due_date?: string | null
   project_id?: string | null
   parent_id?: string | null
+  /**
+   * Optional assignment made while creating a top-level task. Eligible
+   * candidates come from `getAssigneesForProject`; `null` leaves the task
+   * unassigned. A subtask inherits its parent's assignee and rejects any
+   * explicit value.
+   */
+  assignee_id?: string | null
 }
 
 export interface TodoUpdateInput {
@@ -140,8 +147,8 @@ export interface TodoUpdateInput {
   due_date?: string | null
   project_id?: string | null
   /**
-   * Only accepted for callers the detail's `can_assign` allows; subtasks and
-   * creation reject it. `null` clears the assignment.
+   * Only accepted for callers the detail's `can_assign` allows; subtasks
+   * reject it. `null` clears the assignment.
    */
   assignee_id?: string | null
 }
@@ -187,6 +194,25 @@ export const colslandTodoApi = {
 
   get(todoId: string) {
     return api.get<Todo>(`${base}/${encodeURIComponent(todoId)}`)
+  },
+
+  /**
+   * Assignment candidates for a task that does not exist yet. With no
+   * project the only candidate is the caller, matching a personal task's
+   * creator-only assignment; with a project id it is the eligible same-team
+   * members.
+   */
+  getAssigneesForProject(
+    projectId: string | null,
+    options: { silent?: boolean } = {},
+  ) {
+    const query = projectId
+      ? `?project_id=${encodeURIComponent(projectId)}`
+      : ''
+    const url = `${base}/assignees${query}`
+    return options.silent
+      ? api.get<TodoMember[]>(url, { silent: true })
+      : api.get<TodoMember[]>(url)
   },
 
   getAssignees(todoId: string, options: { silent?: boolean } = {}) {

@@ -24,7 +24,9 @@ from app.api.v1.colsland.todo_access import (
     can_read_todo,
     can_view_system,
     eligible_assignees,
+    eligible_project_assignees,
     managed_teams,
+    personal_assignee_candidates,
     project_is_visible,
     require_system_scope,
     require_team_scope,
@@ -615,6 +617,11 @@ async def create_todo(
                 raise todo_access_denied()
             if parent.parent_id is not None:
                 raise validation_error(field="parent_id")
+            if todo_in.assignee_id is not None:
+                # A subtask inherits its parent's assignee and is never
+                # assigned directly, so naming one is rejected rather than
+                # silently ignored.
+                raise validation_error(field="assignee_id")
             if (
                 todo_in.project_id is not None
                 and todo_in.project_id != parent.project_id
@@ -639,11 +646,20 @@ async def create_todo(
         if todo_in.project_id is not None:
             project = await validate_project_choice(current_user, todo_in.project_id)
             team_id = project.team_id
+        if todo_in.assignee_id is not None and not await assignee_fits_project(
+            project_id=todo_in.project_id,
+            created_by_id=current_user.id,
+            candidate_id=todo_in.assignee_id,
+        ):
+            # Creation-time assignment uses the same eligibility rule as a
+            # later reassignment: personal tasks accept only their creator;
+            # project tasks accept same-team members who can read the project.
+            raise validation_error(field="assignee_id")
         async with in_transaction() as conn:
             todo = await Todo.create(
                 using_db=conn,
                 team_id=team_id,
-                assignee_id=None,
+                assignee_id=todo_in.assignee_id,
                 created_by_id=current_user.id,
                 project_id=todo_in.project_id,
                 title=title,
@@ -658,6 +674,25 @@ async def create_todo(
         data=await _todo_payload(todo.id, current_user, access, allowed_project_ids),
         msg_key="todo_created",
     )
+
+
+@router.get("/assignees", response_model=Response[list[TodoMemberOut]])
+async def list_assignee_candidates(
+    *,
+    project_id: UUID | None = None,
+    current_user: User = Depends(deps.get_current_active_user),
+) -> Any:
+    """List people the caller may assign when creating a task.
+
+    Without a project this is a personal task, whose only eligible assignee is
+    its creator. With a project, the project read policy authorizes the caller
+    and then supplies the same same-team candidates as the task detail route.
+    This static path must stay declared before ``/{todo_id}`` so that
+    ``assignees`` is never parsed as a todo id.
+    """
+    if project_id is None:
+        return success(data=personal_assignee_candidates(current_user))
+    return success(data=await eligible_project_assignees(project_id, current_user))
 
 
 @router.get("/{todo_id}", response_model=Response[TodoOut])

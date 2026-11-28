@@ -199,6 +199,43 @@ async def project_member_can_read(project_id: UUID, candidate: User) -> bool:
     return True
 
 
+async def _project_member_candidates(
+    *, project_id: UUID, team_id: UUID | None
+) -> list[dict[str, object]]:
+    """Same-team members who can read the project, as assignable id/name pairs."""
+    memberships = await TeamMember.filter(team_id=team_id).prefetch_related(
+        "user__roles__permissions"
+    )
+    items: list[dict[str, object]] = []
+    for membership in memberships:
+        candidate = membership.user
+        if candidate is None:
+            continue
+        if await project_member_can_read(project_id, candidate):
+            items.append({"id": candidate.id, "name": candidate.username})
+    items.sort(key=lambda item: str(item["name"]).casefold())
+    return items
+
+
+async def eligible_project_assignees(
+    project_id: UUID, user: User
+) -> list[dict[str, object]]:
+    """Candidates for a prospective project task after authorizing the caller.
+
+    The project access check is the endpoint's authorization: a caller who
+    cannot read the project never learns who could be assigned.
+    """
+    project = await validate_project_choice(user, project_id)
+    return await _project_member_candidates(
+        project_id=project.id, team_id=project.team_id
+    )
+
+
+def personal_assignee_candidates(user: User) -> list[dict[str, object]]:
+    """A personal task has no team audience, so only its creator is eligible."""
+    return [{"id": user.id, "name": user.username}]
+
+
 async def eligible_assignees(
     todo: Todo, user: User, access: TodoAccess
 ) -> list[dict[str, object]]:
@@ -219,18 +256,9 @@ async def eligible_assignees(
             return []
         return [{"id": creator.id, "name": creator.username}]
 
-    memberships = await TeamMember.filter(team_id=todo.team_id).prefetch_related(
-        "user__roles__permissions"
+    return await _project_member_candidates(
+        project_id=todo.project_id, team_id=todo.team_id
     )
-    items: list[dict[str, object]] = []
-    for membership in memberships:
-        candidate = membership.user
-        if candidate is None:
-            continue
-        if await project_member_can_read(todo.project_id, candidate):
-            items.append({"id": candidate.id, "name": candidate.username})
-    items.sort(key=lambda item: str(item["name"]).casefold())
-    return items
 
 
 def project_is_visible(todo: Todo, allowed_project_ids: set[UUID] | None) -> bool:

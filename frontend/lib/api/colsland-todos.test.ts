@@ -130,6 +130,21 @@ describe('colslandTodoApi', () => {
     expect(get).toHaveBeenLastCalledWith('/colsland/todos/todo-1/assignees')
   })
 
+  it('reads create-time assignees for a project and for personal tasks', async () => {
+    const get = spyOn(api, 'get').mockResolvedValue([
+      { id: 'user-2', name: 'Grace' },
+    ])
+
+    await colslandTodoApi.getAssigneesForProject('project/1', { silent: true })
+    expect(get).toHaveBeenCalledWith(
+      '/colsland/todos/assignees?project_id=project%2F1',
+      { silent: true },
+    )
+
+    await colslandTodoApi.getAssigneesForProject(null)
+    expect(get).toHaveBeenLastCalledWith('/colsland/todos/assignees')
+  })
+
   it('creates, reads, updates and deletes a single personal task', async () => {
     const todo = { id: 'todo-1' } as Todo
     const get = spyOn(api, 'get').mockResolvedValue(todo)

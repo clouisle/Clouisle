@@ -458,8 +458,10 @@ TODO_PRIORITY_VALUES: tuple[str, ...] = ("none", "low", "normal", "high", "urgen
 class TodoCreate(BaseModel):
     """New task fields.
 
-    The creator is always the caller and a new task starts unassigned;
-    assignment is a separate, permission-checked mutation.
+    The creator is always the caller. ``assignee_id`` optionally assigns the
+    new task during creation and is validated with the same eligibility rules
+    as a later reassignment; omitting it leaves the task unassigned. A subtask
+    inherits its parent's assignee and may not name one.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -471,6 +473,7 @@ class TodoCreate(BaseModel):
     due_date: Optional[date] = None
     project_id: Optional[UUID] = None
     parent_id: Optional[UUID] = None
+    assignee_id: Optional[UUID] = None
 
 
 class TodoUpdate(BaseModel):

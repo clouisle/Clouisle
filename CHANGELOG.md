@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - New Colsland Todo tasks open in the same two-column drawer layout as task details.
+- New Colsland Todo tasks can optionally be assigned in the creation drawer; the default remains unassigned.
 - Colsland Todo separates creator and assignee: new tasks start unassigned, while eligible project tasks can be assigned from task details.
 - Colsland Todo stays within the viewport, with independent task scrolling in board and swimlane columns and full-height empty states.
 - Colsland Todo list uses collapsible status groups by default, shows empty groups, and places priority before the task title with project and due date on the right.

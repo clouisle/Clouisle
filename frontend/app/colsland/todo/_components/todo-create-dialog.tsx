@@ -3,12 +3,14 @@
 import * as React from 'react'
 import dynamic from 'next/dynamic'
 import { useTranslations } from 'next-intl'
+import { UserRound } from 'lucide-react'
 
 import {
   TODO_PRIORITIES,
   TODO_STATUSES,
   colslandTodoApi,
   type Todo,
+  type TodoMember,
   type TodoPriority,
   type TodoProject,
   type TodoStatus,
@@ -41,6 +43,7 @@ const TodoDescriptionEditor = dynamic(
 )
 
 const NO_PROJECT = '__none__'
+const NO_ASSIGNEE = '__unassigned__'
 
 interface TodoCreateDialogProps {
   open: boolean
@@ -64,7 +67,45 @@ export function TodoCreateDialog({
   const [priority, setPriority] = React.useState<TodoPriority>('none')
   const [dueDate, setDueDate] = React.useState('')
   const [projectId, setProjectId] = React.useState<string>(NO_PROJECT)
+  const [assigneeId, setAssigneeId] = React.useState<string>(NO_ASSIGNEE)
+  const [assignees, setAssignees] = React.useState<TodoMember[] | null>(null)
+  const [assigneesLoading, setAssigneesLoading] = React.useState(false)
+  const [assigneesError, setAssigneesError] = React.useState(false)
+  const assigneeRequestRef = React.useRef(0)
   const [creating, setCreating] = React.useState(false)
+  const assigneeProjectId = projectId === NO_PROJECT ? null : projectId
+
+  const loadAssignees = React.useCallback(async () => {
+    if (!open) return
+    const requestId = ++assigneeRequestRef.current
+    setAssigneesLoading(true)
+    setAssigneesError(false)
+    try {
+      const people = await colslandTodoApi.getAssigneesForProject(
+        assigneeProjectId,
+        { silent: true },
+      )
+      if (requestId !== assigneeRequestRef.current) return
+      setAssignees(people)
+    } catch {
+      if (requestId !== assigneeRequestRef.current) return
+      setAssignees([])
+      setAssigneesError(true)
+    } finally {
+      if (requestId === assigneeRequestRef.current) setAssigneesLoading(false)
+    }
+  }, [open, assigneeProjectId])
+
+  React.useEffect(() => {
+    if (!open) {
+      assigneeRequestRef.current += 1
+      setAssignees(null)
+      setAssigneesLoading(false)
+      setAssigneesError(false)
+      return
+    }
+    void loadAssignees()
+  }, [open, loadAssignees])
 
   React.useEffect(() => {
     if (!open) return
@@ -74,6 +115,7 @@ export function TodoCreateDialog({
     setPriority('none')
     setDueDate('')
     setProjectId(NO_PROJECT)
+    setAssigneeId(NO_ASSIGNEE)
   }, [open, defaultStatus])
 
   const create = async () => {
@@ -87,6 +129,7 @@ export function TodoCreateDialog({
         priority,
         due_date: dueDate || null,
         project_id: projectId === NO_PROJECT ? null : projectId,
+        assignee_id: assigneeId === NO_ASSIGNEE ? null : assigneeId,
       })
       onOpenChange(false)
       await onCreated(todo)
@@ -98,6 +141,12 @@ export function TodoCreateDialog({
   }
 
   const selectedProject = projects.find(project => project.id === projectId)
+  const assigneeOptions = assignees ?? []
+  const selectedAssigneeName =
+    assigneeId === NO_ASSIGNEE
+      ? t('unassigned')
+      : (assigneeOptions.find(person => person.id === assigneeId)?.name ||
+        t('unassigned'))
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -175,7 +224,17 @@ export function TodoCreateDialog({
 
             <div className="space-y-1.5">
               <Label htmlFor="todo-create-project">{t('fieldProject')}</Label>
-              <Select value={projectId} onValueChange={value => setProjectId(value ?? NO_PROJECT)}>
+              <Select
+                value={projectId}
+                onValueChange={value => {
+                  const next = value ?? NO_PROJECT
+                  if (next === projectId) return
+                  setProjectId(next)
+                  // Candidates depend on project access, so a previous pick
+                  // can no longer be valid.
+                  setAssigneeId(NO_ASSIGNEE)
+                }}
+              >
                 <SelectTrigger id="todo-create-project" className="w-full">
                   <SelectValue>
                     <span className="inline-flex min-w-0 items-center gap-2">
@@ -193,6 +252,44 @@ export function TodoCreateDialog({
                   ))}
                 </SelectContent>
               </Select>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="todo-create-assignee">{t('fieldAssignee')}</Label>
+              <Select
+                value={assigneeId}
+                onValueChange={value => setAssigneeId(value ?? NO_ASSIGNEE)}
+                disabled={assigneesLoading}
+              >
+                <SelectTrigger id="todo-create-assignee" className="w-full">
+                  <SelectValue>
+                    <span className="flex min-w-0 items-center gap-2">
+                      <UserRound className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                      <span className="truncate">{selectedAssigneeName}</span>
+                    </span>
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NO_ASSIGNEE}>{t('unassigned')}</SelectItem>
+                  {assigneeOptions.map(person => (
+                    <SelectItem key={person.id} value={person.id}>
+                      <span className="truncate">{person.name || t('unassigned')}</span>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {assigneesError && (
+                <p className="px-2.5 text-[11px] text-muted-foreground">
+                  {t('assigneesLoadFailed')}{' '}
+                  <button
+                    type="button"
+                    className="underline underline-offset-2 hover:text-foreground"
+                    onClick={() => void loadAssignees()}
+                  >
+                    {t('retry')}
+                  </button>
+                </p>
+              )}
             </div>
             </aside>
           </div>
