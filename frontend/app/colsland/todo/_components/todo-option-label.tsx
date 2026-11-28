@@ -14,9 +14,9 @@ function ProgressIcon({ className }: { className?: string }) {
 const statuses = {
   backlog: [CircleDashed, 'text-muted-foreground'],
   todo: [Circle, 'text-muted-foreground'],
-  in_progress: [ProgressIcon, 'text-amber-600 dark:text-amber-400'],
+  in_progress: [ProgressIcon, 'text-blue-600 dark:text-blue-400'],
   blocked: [Ban, 'text-red-600 dark:text-red-400'],
-  done: [CircleCheck, 'text-sky-600 dark:text-sky-400'],
+  done: [CircleCheck, 'text-emerald-600 dark:text-emerald-400'],
   cancelled: [CircleMinus, 'text-zinc-600 dark:text-zinc-400'],
 } as const satisfies Record<TodoStatus, readonly [React.ElementType<{ className?: string; 'aria-hidden'?: boolean }>, string]>
 
