@@ -3,6 +3,7 @@
 import * as React from 'react'
 import dynamic from 'next/dynamic'
 import { useTheme } from 'next-themes'
+import rehypeSanitize from 'rehype-sanitize'
 import { cn } from '@/lib/utils'
 
 // 动态导入避免 SSR 问题
@@ -15,6 +16,8 @@ interface MarkdownEditorProps {
   height?: number
   className?: string
   preview?: 'edit' | 'live' | 'preview'
+  textareaId?: string
+  readOnly?: boolean
 }
 
 export function MarkdownEditor({
@@ -24,6 +27,8 @@ export function MarkdownEditor({
   height = 200,
   className,
   preview = 'live',
+  textareaId,
+  readOnly = false,
 }: MarkdownEditorProps) {
   const { resolvedTheme } = useTheme()
   const [mounted, setMounted] = React.useState(false)
@@ -40,12 +45,16 @@ export function MarkdownEditor({
       <MDEditor
         value={value}
         onChange={(val) => onChange(val || '')}
-        preview={preview}
+        preview={readOnly ? 'preview' : preview}
+        hideToolbar={readOnly}
         height={height}
         textareaProps={{
+          ...(textareaId ? { id: textareaId } : {}),
+          ...(readOnly ? { readOnly } : {}),
           placeholder,
         }}
         previewOptions={{
+          rehypePlugins: [[rehypeSanitize]],
           style: {
             backgroundColor: 'transparent',
           },

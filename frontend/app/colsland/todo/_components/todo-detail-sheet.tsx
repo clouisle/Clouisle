@@ -43,7 +43,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
-import { Textarea } from '@/components/ui/textarea'
+import { MarkdownEditor } from '@/components/ui/markdown-editor'
 import { cn, formatDateTime } from '@/lib/utils'
 import { TodoOptionLabel, TodoStatusDot } from './todo-option-label'
 import { TodoDueDatePicker } from './todo-due-date-picker'
@@ -295,14 +295,14 @@ export function TodoDetailSheet({
 
           <div className="space-y-1.5">
             <Label htmlFor="todo-detail-description" className="sr-only">{t('fieldDescription')}</Label>
-            <Textarea
-              id="todo-detail-description"
-              className="field-sizing-content min-h-24 rounded-md border-transparent bg-transparent px-2 py-1 text-sm leading-relaxed shadow-none hover:bg-muted/30 disabled:opacity-100 dark:bg-transparent"
+            <MarkdownEditor
+              textareaId="todo-detail-description"
+              preview="edit"
               value={description}
-              onChange={event => setDescription(event.target.value)}
-              disabled={!canEdit}
+              onChange={setDescription}
+              readOnly={!canEdit}
               placeholder={t('descriptionPlaceholder')}
-              rows={5}
+              height={280}
             />
           </div>
 
