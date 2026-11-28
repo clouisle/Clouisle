@@ -103,7 +103,8 @@ function DueBadge({ todo }: { todo: Todo }) {
         : 'text-muted-foreground'
   return (
     <span className={cn('inline-flex items-center gap-1 text-xs', tone)}>
-      {due.state === 'overdue' ? t('overdue') : due.formatted}
+      {due.formatted}
+      {due.state === 'overdue' && <span className="sr-only"> · {t('overdue')}</span>}
     </span>
   )
 }
