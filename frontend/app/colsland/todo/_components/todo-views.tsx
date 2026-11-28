@@ -82,7 +82,7 @@ function PriorityBadge({ priority }: { priority: TodoPriority }) {
   return <TodoOptionLabel value={priority}>{priorityLabel(priority)}</TodoOptionLabel>
 }
 
-function DueBadge({ todo }: { todo: Todo }) {
+function DueBadge({ todo, showIcon = false }: { todo: Todo; showIcon?: boolean }) {
   const { t, dueLabel } = useTodoLabels()
   const due = dueLabel(todo)
   if (!due) return null
@@ -93,13 +93,25 @@ function DueBadge({ todo }: { todo: Todo }) {
         ? 'text-amber-700 dark:text-amber-400'
         : 'text-muted-foreground'
   return (
-    <span className={cn('inline-flex items-center gap-1 text-xs', tone)}>
+    <span className={cn('inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs', tone)}>
+      {showIcon && <CalendarIcon className="size-3.5 shrink-0" aria-hidden="true" />}
       {due.formatted}
       {due.state === 'overdue' && <span className="sr-only"> · {t('overdue')}</span>}
     </span>
   )
 }
 
+function TodoAssignee({ name, className }: { name: string; className?: string }) {
+  const initial = String.fromCodePoint(name.codePointAt(0) ?? 32).toLocaleUpperCase()
+  return (
+    <span className="inline-flex min-w-0 items-center gap-1.5">
+      <span className="grid size-6 shrink-0 place-items-center rounded-full bg-muted font-medium text-foreground" aria-hidden="true">
+        {initial}
+      </span>
+      <span className={cn('truncate', className)}>{name}</span>
+    </span>
+  )
+}
 
 function TodoCard({
   todo,
@@ -187,18 +199,10 @@ function TodoCard({
       {(showOwner || showDueDate) && (
         <footer className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs">
           {showOwner && (
-            <span className="inline-flex min-w-0 items-center gap-1.5">
-              <span className="grid size-6 shrink-0 place-items-center rounded-full bg-muted font-medium" aria-hidden="true">
-                {assignee.slice(0, assignee.codePointAt(0)! > 0xffff ? 2 : 1).toLocaleUpperCase()}
-              </span>
-              <span className="truncate">{assignee}</span>
-            </span>
+            <TodoAssignee name={assignee} />
           )}
           {showDueDate && (
-            <span className="ml-auto inline-flex items-center gap-1 whitespace-nowrap text-muted-foreground">
-              <CalendarIcon className="size-3.5 shrink-0" aria-hidden="true" />
-              <DueBadge todo={todo} />
-            </span>
+            <span className="ml-auto"><DueBadge todo={todo} showIcon /></span>
           )}
         </footer>
       )}
@@ -442,7 +446,7 @@ function TodoListRow({
           </p>
         )}
       </div>
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="flex min-w-0 max-w-[55%] shrink-0 flex-wrap items-center justify-end gap-x-3 gap-y-1 text-xs text-muted-foreground sm:gap-x-5">
         {preferences.listGroup !== 'status' && <StatusBadge status={todo.status} />}
         {preferences.cardFields.includes('subtasks') && <SubtaskProgress todo={todo} />}
         {preferences.cardFields.includes('project') && todo.project_name && (
@@ -451,11 +455,9 @@ function TodoListRow({
             <span className="max-w-32 truncate">{todo.project_name}</span>
           </span>
         )}
-        {preferences.cardFields.includes('due_date') && <DueBadge todo={todo} />}
+        {preferences.cardFields.includes('due_date') && <DueBadge todo={todo} showIcon />}
         {(showAssignee || preferences.cardFields.includes('assignee')) && (
-          <span className="max-w-24 truncate text-xs text-muted-foreground">
-            {todo.assignee_name || t('unassigned')}
-          </span>
+          <TodoAssignee name={todo.assignee_name || t('unassigned')} className="max-w-24" />
         )}
       </div>
     </div>
