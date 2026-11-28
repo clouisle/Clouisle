@@ -415,14 +415,15 @@ export type PlatformMessages = {
       projectRestricted: string
       subtasks: string
       noSubtasks: string
-      subtaskPlaceholder: string
+      subtaskSearchPlaceholder: string
+      subtaskNoMatches: string
+      subtaskSearchFailed: string
       subtasksPartiallyHidden: string
       subtaskLimitHint: string
       subtaskProgress: string
       historyTitle: string
       historyLoading: string
       historyLoadFailed: string
-      add: string
     }
     profile: {
       title: string

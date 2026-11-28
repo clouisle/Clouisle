@@ -145,6 +145,33 @@ describe('colslandTodoApi', () => {
     expect(get).toHaveBeenLastCalledWith('/colsland/todos/assignees')
   })
 
+  it('searches and attaches existing tasks as subtasks', async () => {
+    const get = spyOn(api, 'get').mockResolvedValue([])
+    const post = spyOn(api, 'post').mockResolvedValue({ id: 'child-1' })
+
+    await colslandTodoApi.searchSubtaskCandidates('parent-1', ' design ', {
+      silent: true,
+    })
+    await colslandTodoApi.searchSubtaskCandidates('parent-1', '', {
+      silent: true,
+    })
+    await colslandTodoApi.attachSubtask('parent-1', 'child-1')
+
+    expect(get).toHaveBeenNthCalledWith(
+      1,
+      '/colsland/todos/parent-1/subtask-candidates?q=design',
+      { silent: true },
+    )
+    expect(get).toHaveBeenNthCalledWith(
+      2,
+      '/colsland/todos/parent-1/subtask-candidates',
+      { silent: true },
+    )
+    expect(post).toHaveBeenCalledWith('/colsland/todos/parent-1/subtasks', {
+      todo_id: 'child-1',
+    })
+  })
+
   it('creates, reads, updates and deletes a single personal task', async () => {
     const todo = { id: 'todo-1' } as Todo
     const get = spyOn(api, 'get').mockResolvedValue(todo)

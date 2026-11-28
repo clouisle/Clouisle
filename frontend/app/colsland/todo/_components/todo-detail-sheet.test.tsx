@@ -233,6 +233,27 @@ describe('TodoDetailSheet status history', () => {
     expect(document.querySelector('#todo-detail-status')).not.toBeNull()
   })
 
+  test('searches existing tasks when opening the subtask picker', async () => {
+    spyOn(colslandTodoApi, 'getStatusHistory').mockResolvedValue([])
+    const search = spyOn(
+      colslandTodoApi,
+      'searchSubtaskCandidates',
+    ).mockResolvedValue([{ id: 'child-1', title: 'Design notes', status: 'todo' }])
+    await mount()
+
+    await act(async () => {
+      findButton('Add subtask')?.dispatchEvent(
+        new MouseEvent('click', { bubbles: true }),
+      )
+    })
+    await act(async () => {
+      const { promise, resolve } = Promise.withResolvers<void>()
+      setTimeout(resolve, 300)
+      await promise
+    })
+    expect(search).toHaveBeenCalledWith('todo-1', '', { silent: true })
+  })
+
   test('renders entered statuses from oldest to newest with their times', async () => {
     const getHistory = spyOn(colslandTodoApi, 'getStatusHistory').mockResolvedValue([
       historyEntry({

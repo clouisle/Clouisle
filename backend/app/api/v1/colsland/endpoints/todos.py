@@ -47,6 +47,8 @@ from app.schemas.colsland import (
     TodoMemberOut,
     TodoOut,
     TodoStatusHistoryOut,
+    TodoSubtaskAttach,
+    TodoSubtaskCandidateOut,
     TodoUpdate,
 )
 from app.schemas.response import Response, success
@@ -740,6 +742,120 @@ async def get_todo_assignees(
         todo_id, current_user, access, allowed_project_ids
     )
     return success(data=await eligible_assignees(todo, current_user, access))
+
+
+@router.get(
+    "/{todo_id}/subtask-candidates",
+    response_model=Response[list[TodoSubtaskCandidateOut]],
+)
+async def list_subtask_candidates(
+    *,
+    todo_id: UUID,
+    q: str | None = None,
+    current_user: User = Depends(deps.get_current_active_user),
+) -> Any:
+    """Search tasks the caller may attach below this task.
+
+    A subtask is a regular task with a parent, so attaching an existing task
+    must not rewrite its project, assignee or ownership. Candidates are the
+    caller's own top-level tasks with the same project and assignee as the
+    parent, and without children of their own.
+    """
+    access = await resolve_todo_access(current_user)
+    allowed_project_ids = (
+        None
+        if access.is_superuser
+        else {project.id for project in await accessible_projects(current_user)}
+    )
+    parent = await _load_authorized_todo(
+        todo_id, current_user, access, allowed_project_ids
+    )
+    if parent.parent_id is not None:
+        raise validation_error(field="parent_id")
+
+    query = Todo.filter(
+        created_by_id=current_user.id,
+        parent_id__isnull=True,
+        project_id=parent.project_id,
+        team_id=parent.team_id,
+    ).exclude(id=parent.id)
+    query = (
+        query.filter(assignee_id__isnull=True)
+        if parent.assignee_id is None
+        else query.filter(assignee_id=parent.assignee_id)
+    )
+    keyword = (q or "").strip()
+    if keyword:
+        query = query.filter(title__icontains=keyword)
+    candidates = await query.order_by("-updated_at", "-id").limit(50)
+    if not candidates:
+        return success(data=[])
+
+    parent_ids = await Todo.filter(
+        parent_id__in=[candidate.id for candidate in candidates]
+    ).values_list("parent_id", flat=True)
+    blocked = set(parent_ids)
+    return success(
+        data=[
+            {
+                "id": candidate.id,
+                "title": candidate.title,
+                "status": candidate.status,
+            }
+            for candidate in candidates
+            if candidate.id not in blocked
+        ][:20]
+    )
+
+
+@router.post("/{todo_id}/subtasks", response_model=Response[TodoOut])
+async def attach_subtask(
+    *,
+    todo_id: UUID,
+    payload: TodoSubtaskAttach,
+    current_user: User = Depends(deps.get_current_active_user),
+) -> Any:
+    """Attach an existing owned task as a subtask of this task."""
+    access = await resolve_todo_access(current_user)
+    allowed_project_ids = (
+        None
+        if access.is_superuser
+        else {project.id for project in await accessible_projects(current_user)}
+    )
+    parent = await _load_authorized_todo(
+        todo_id, current_user, access, allowed_project_ids
+    )
+    if parent.parent_id is not None:
+        raise validation_error(field="parent_id")
+
+    async with in_transaction() as conn:
+        locked_parent = await _load_locked_todo(parent.id, conn)
+        child = await _load_locked_todo(payload.todo_id, conn)
+        if not can_read_todo(child, current_user, access) or not project_is_visible(
+            child, allowed_project_ids
+        ):
+            raise todo_access_denied()
+        if child.created_by_id != current_user.id:
+            # Reparenting is an ownership change; admins never gain it.
+            raise todo_access_denied()
+        if child.id == parent.id or child.parent_id is not None:
+            raise validation_error(field="todo_id")
+        if (
+            child.project_id != locked_parent.project_id
+            or child.assignee_id != locked_parent.assignee_id
+        ):
+            raise validation_error(field="todo_id")
+        if await Todo.filter(parent_id=child.id).using_db(conn).exists():
+            raise validation_error(field="todo_id")
+        await (
+            Todo.filter(id=child.id)
+            .using_db(conn)
+            .update(parent_id=locked_parent.id, updated_at=now_utc())
+        )
+
+    return success(
+        data=await _todo_payload(child.id, current_user, access, allowed_project_ids)
+    )
 
 
 @router.get(

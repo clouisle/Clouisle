@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Colsland Todo separates creator and assignee: new tasks start unassigned, while eligible project tasks can be assigned from task details.
 - Colsland Todo task details let you collapse the property fields while keeping subtasks and status history visible.
 - Colsland Todo stays within the viewport, with independent task scrolling in board and swimlane columns and full-height empty states.
+- Adding a Colsland Todo subtask now searches and attaches an existing matching task instead of creating one from a typed title.
 - Colsland Todo treats subtasks as regular tasks with a parent: turning off nesting lists them on their own instead of hiding them.
 - Colsland Todo list uses collapsible status groups by default, shows empty groups, and places priority before the task title with project and due date on the right.
 - Colsland Todo now defaults to a cross-team personal list. Tasks without a project are personal; team administrators oversee only project tasks in teams they administer, while system administrators can explicitly view all tasks. The Todo API moves to `/api/v1/colsland/todos`; upgrade the frontend and backend together.

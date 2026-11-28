@@ -16,10 +16,12 @@ The authenticated Todo collection is `/api/v1/colsland/todos` (replaces the form
 | `GET` | `/{id}` | Read a task in the caller’s authorized scope |
 | `GET` | `/{id}/status-history` | Read status events, newest first, with the same permissions as task detail |
 | `GET` | `/{id}/assignees` | List eligible assignees when authorized to change the assignment |
+| `GET` | `/{id}/subtask-candidates` | Search your matching top-level tasks that can be attached as subtasks; optional `q` |
+| `POST` | `/{id}/subtasks` | Attach one existing top-level task (`todo_id`) as a subtask |
 | `PATCH` | `/{id}` | Update permitted fields; a request with a forbidden field fails as a whole |
 | `DELETE` | `/{id}` | Delete a task you created and its subtasks |
 
-List scope defaults to `mine`. Use `scope=team&team_id=<id>` for project tasks in a managed team, or `scope=system` as a system administrator. Add `member=<id>` to narrow an administrative scope to one assignee. Other filters are `q`, repeatable `status`, `priority` and `project_id`, and `due` (`overdue`, `today`, `week`, `none`). For calendar filters, send `today` as the viewer’s local `YYYY-MM-DD`. Use `sort` and `direction` to order results. Subtasks inherit the parent’s assignee and project and cannot themselves have subtasks.
+List scope defaults to `mine`. Use `scope=team&team_id=<id>` for project tasks in a managed team, or `scope=system` as a system administrator. Add `member=<id>` to narrow an administrative scope to one assignee. Other filters are `q`, repeatable `status`, `priority` and `project_id`, and `due` (`overdue`, `today`, `week`, `none`). For calendar filters, send `today` as the viewer’s local `YYYY-MM-DD`. Use `sort` and `direction` to order results. Subtasks inherit the parent’s assignee and project and cannot themselves have subtasks. To add a subtask, select an existing task from the searchable task picker instead of typing a new title; only your own top-level tasks with the same project, assignee and no children qualify.
 
 Use `priority=none` to filter tasks without a priority. New tasks and subtasks default to `"none"` when `priority` is omitted. Send `"none"` in an update to clear an existing priority.
 

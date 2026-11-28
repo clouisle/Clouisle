@@ -413,14 +413,15 @@
       "projectRestricted": "Only the creator can change the project of their own top-level task.",
       "subtasks": "Subtasks",
       "noSubtasks": "No subtasks yet",
-      "subtaskPlaceholder": "Add a subtask",
+      "subtaskSearchPlaceholder": "Search tasks",
+      "subtaskNoMatches": "No matching tasks",
+      "subtaskSearchFailed": "Task search failed. Retry to continue.",
       "subtasksPartiallyHidden": "Some subtasks are hidden by the current filters. Clear the filters to see them all.",
       "subtaskLimitHint": "Subtasks can only nest one level deep.",
       "subtaskProgress": "{completed} of {total} done",
       "historyTitle": "Status history",
       "historyLoading": "Loading status history\u2026",
-      "historyLoadFailed": "Status history could not be loaded.",
-      "add": "Add"
+      "historyLoadFailed": "Status history could not be loaded."
     },
     "profile": {
       "title": "Profile",

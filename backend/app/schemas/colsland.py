@@ -502,6 +502,20 @@ class TodoMemberOut(BaseModel):
     avatar_url: Optional[str] = None
 
 
+class TodoSubtaskCandidateOut(BaseModel):
+    id: UUID
+    title: str
+    status: str
+
+
+class TodoSubtaskAttach(BaseModel):
+    """Attach one existing top-level task as a subtask."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    todo_id: UUID
+
+
 class TodoProjectOut(BaseModel):
     id: UUID
     name: str

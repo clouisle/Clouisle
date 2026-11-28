@@ -14,6 +14,7 @@ import {
   type TodoProject,
   type TodoStatus,
   type TodoStatusHistoryEntry,
+  type TodoSubtaskCandidate,
   type TodoUpdateInput,
 } from '@/lib/api'
 import {
@@ -31,6 +32,7 @@ import { todoSheetClass } from './todo-sheet-layout'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import {
   Select,
   SelectContent,
@@ -104,8 +106,13 @@ export function TodoDetailSheet({
   const [saving, setSaving] = React.useState(false)
   const [deleting, setDeleting] = React.useState(false)
   const [deleteOpen, setDeleteOpen] = React.useState(false)
-  const [subtaskTitle, setSubtaskTitle] = React.useState('')
-  const [addingSubtask, setAddingSubtask] = React.useState(false)
+  const [subtaskPickerOpen, setSubtaskPickerOpen] = React.useState(false)
+  const [subtaskQuery, setSubtaskQuery] = React.useState('')
+  const [subtaskCandidates, setSubtaskCandidates] = React.useState<TodoSubtaskCandidate[] | null>(null)
+  const [subtaskSearching, setSubtaskSearching] = React.useState(false)
+  const [subtaskSearchError, setSubtaskSearchError] = React.useState(false)
+  const [attachingSubtask, setAttachingSubtask] = React.useState(false)
+  const subtaskRequestRef = React.useRef(0)
   const [history, setHistory] = React.useState<TodoStatusHistoryEntry[] | null>(null)
   const [historyLoading, setHistoryLoading] = React.useState(false)
   const [historyError, setHistoryError] = React.useState(false)
@@ -113,6 +120,12 @@ export function TodoDetailSheet({
   const historyRequestRef = React.useRef(0)
   const todoId = todo?.id ?? null
   const canAssign = Boolean(todo?.can_assign && !todo.parent_id)
+  const canAddSubtask = Boolean(
+    todo &&
+      !todo.parent_id &&
+      todo.can_edit &&
+      (currentUserId === null || todo.created_by_id === currentUserId),
+  )
 
   const loadAssignees = React.useCallback(async () => {
     if (!open || !todoId || !canAssign) return
@@ -176,6 +189,36 @@ export function TodoDetailSheet({
     void loadHistory()
   }, [open, todoId, loadHistory])
 
+  const loadSubtaskCandidates = React.useCallback(async () => {
+    if (!open || !todoId || !canAddSubtask) return
+    const requestId = ++subtaskRequestRef.current
+    setSubtaskSearching(true)
+    setSubtaskSearchError(false)
+    try {
+      const candidates = await colslandTodoApi.searchSubtaskCandidates(
+        todoId,
+        subtaskQuery,
+        { silent: true },
+      )
+      if (requestId !== subtaskRequestRef.current) return
+      setSubtaskCandidates(candidates)
+    } catch {
+      if (requestId !== subtaskRequestRef.current) return
+      setSubtaskCandidates([])
+      setSubtaskSearchError(true)
+    } finally {
+      if (requestId === subtaskRequestRef.current) setSubtaskSearching(false)
+    }
+  }, [open, todoId, canAddSubtask, subtaskQuery])
+
+  React.useEffect(() => {
+    if (!subtaskPickerOpen || !canAddSubtask) return
+    const timer = setTimeout(() => {
+      void loadSubtaskCandidates()
+    }, 250)
+    return () => clearTimeout(timer)
+  }, [subtaskPickerOpen, canAddSubtask, loadSubtaskCandidates])
+
   React.useEffect(() => {
     if (!open) return
     setPropertiesOpen(true)
@@ -190,7 +233,9 @@ export function TodoDetailSheet({
     setDueDate(todo.due_date ? todo.due_date.slice(0, 10) : '')
     setProjectId(todo.project_id ?? NO_PROJECT)
     setAssigneeId(todo.assignee_id ?? NO_ASSIGNEE)
-    setSubtaskTitle('')
+    setSubtaskPickerOpen(false)
+    setSubtaskQuery('')
+    setSubtaskCandidates(null)
   }, [todo])
 
   if (!todo) return null
@@ -290,21 +335,18 @@ export function TodoDetailSheet({
     }
   }
 
-  const addSubtask = async () => {
-    const value = subtaskTitle.trim()
-    if (!value || isSubtask) return
-    setAddingSubtask(true)
+  const attachSubtask = async (candidateId: string) => {
+    setAttachingSubtask(true)
     try {
-      await colslandTodoApi.create({
-        title: value,
-        parent_id: todo.id,
-      })
-      setSubtaskTitle('')
+      await colslandTodoApi.attachSubtask(todo.id, candidateId)
+      setSubtaskPickerOpen(false)
+      setSubtaskQuery('')
+      setSubtaskCandidates(null)
       await onRefresh()
     } catch {
-      // The API client owns the localized error toast; keep the draft.
+      // The API client owns the localized error toast.
     } finally {
-      setAddingSubtask(false)
+      setAttachingSubtask(false)
     }
   }
 
@@ -633,33 +675,69 @@ export function TodoDetailSheet({
               </p>
             )}
 
-            {!isSubtask && canEdit && (currentUserId === null || ownTask) && (
-              <form
-                className="flex items-center gap-2 pt-1"
-                onSubmit={event => {
-                  event.preventDefault()
-                  void addSubtask()
+            {canAddSubtask && (
+              <Popover
+                open={subtaskPickerOpen}
+                onOpenChange={next => {
+                  setSubtaskPickerOpen(next)
+                  if (!next) {
+                    setSubtaskQuery('')
+                    setSubtaskCandidates(null)
+                  }
                 }}
               >
-                <Input
-                  value={subtaskTitle}
-                  className="min-w-0 flex-1"
-                  onChange={event => setSubtaskTitle(event.target.value)}
-                  placeholder={t('subtaskPlaceholder')}
-                  aria-label={t('newSubtask')}
-                  maxLength={200}
-                />
-                <Button
-                  type="submit"
-                  className="shrink-0"
-                  size="sm"
-                  variant="outline"
-                  disabled={!subtaskTitle.trim() || addingSubtask}
+                <PopoverTrigger
+                  render={
+                    <Button type="button" size="sm" variant="outline" disabled={attachingSubtask} />
+                  }
                 >
                   <Plus className="mr-1 size-3.5" aria-hidden="true" />
-                  {t('add')}
-                </Button>
-              </form>
+                  {t('newSubtask')}
+                </PopoverTrigger>
+                <PopoverContent align="start" className="w-80 max-w-[calc(100vw-2rem)] p-0">
+                  <div className="border-b p-2">
+                    <Input
+                      autoFocus
+                      value={subtaskQuery}
+                      onChange={event => setSubtaskQuery(event.target.value)}
+                      placeholder={t('subtaskSearchPlaceholder')}
+                      aria-label={t('subtaskSearchPlaceholder')}
+                    />
+                  </div>
+                  <div className="max-h-64 overflow-y-auto p-1">
+                    {subtaskSearching || (!subtaskSearchError && subtaskCandidates === null) ? (
+                      <p className="px-2 py-3 text-xs text-muted-foreground" role="status">
+                        {t('historyLoading')}
+                      </p>
+                    ) : subtaskSearchError ? (
+                      <div className="space-y-2 px-2 py-3">
+                        <p className="text-xs text-muted-foreground">{t('subtaskSearchFailed')}</p>
+                        <Button type="button" size="sm" variant="outline" onClick={() => void loadSubtaskCandidates()}>
+                          {t('retry')}
+                        </Button>
+                      </div>
+                    ) : !subtaskCandidates || subtaskCandidates.length === 0 ? (
+                      <p className="px-2 py-3 text-xs text-muted-foreground">{t('subtaskNoMatches')}</p>
+                    ) : (
+                      subtaskCandidates.map(candidate => (
+                        <button
+                          key={candidate.id}
+                          type="button"
+                          className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-muted/60 disabled:opacity-50"
+                          disabled={attachingSubtask}
+                          onClick={() => void attachSubtask(candidate.id)}
+                        >
+                          <TodoStatusDot status={candidate.status} className="size-2 shrink-0" />
+                          <span className="min-w-0 flex-1 truncate">{candidate.title}</span>
+                          <span className="shrink-0 text-xs text-muted-foreground">
+                            {t(`status.${candidate.status}`)}
+                          </span>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </PopoverContent>
+              </Popover>
             )}
             {isSubtask && (
               <p className="text-[11px] text-muted-foreground">{t('subtaskLimitHint')}</p>

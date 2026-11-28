@@ -413,14 +413,15 @@
       "projectRestricted": "只有创建人可以修改自己顶层任务的项目。",
       "subtasks": "子任务",
       "noSubtasks": "还没有子任务",
-      "subtaskPlaceholder": "添加子任务",
+      "subtaskSearchPlaceholder": "搜索任务",
+      "subtaskNoMatches": "没有匹配的任务",
+      "subtaskSearchFailed": "任务搜索失败，可重试。",
       "subtasksPartiallyHidden": "部分子任务被当前筛选隐藏，清除筛选后可查看全部。",
       "subtaskLimitHint": "子任务仅支持一级。",
       "subtaskProgress": "已完成 {completed}/{total}",
       "historyTitle": "状态历史",
       "historyLoading": "正在加载状态历史\u2026",
-      "historyLoadFailed": "状态历史加载失败。",
-      "add": "添加"
+      "historyLoadFailed": "状态历史加载失败。"
     },
     "profile": {
       "title": "个人资料",

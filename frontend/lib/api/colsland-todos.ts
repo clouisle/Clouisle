@@ -87,6 +87,12 @@ export interface TodoMember {
   avatar_url?: string | null
 }
 
+export interface TodoSubtaskCandidate {
+  id: string
+  title: string
+  status: TodoStatus
+}
+
 export interface TodoProject {
   id: string
   name: string
@@ -229,6 +235,25 @@ export const colslandTodoApi = {
     return options.silent
       ? api.get<TodoStatusHistoryEntry[]>(url, { silent: true })
       : api.get<TodoStatusHistoryEntry[]>(url)
+  },
+
+  searchSubtaskCandidates(
+    todoId: string,
+    q: string,
+    options: { silent?: boolean } = {},
+  ) {
+    const query = q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ''
+    const url = `${base}/${encodeURIComponent(todoId)}/subtask-candidates${query}`
+    return options.silent
+      ? api.get<TodoSubtaskCandidate[]>(url, { silent: true })
+      : api.get<TodoSubtaskCandidate[]>(url)
+  },
+
+  attachSubtask(parentId: string, todoId: string) {
+    return api.post<Todo>(
+      `${base}/${encodeURIComponent(parentId)}/subtasks`,
+      { todo_id: todoId },
+    )
   },
 
   update(todoId: string, input: TodoUpdateInput) {

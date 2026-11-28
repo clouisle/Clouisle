@@ -25,7 +25,7 @@ from app.models.colsland import (
     TodoStatusEvent,
 )
 from app.models.user import Team, TeamMember, User
-from app.schemas.colsland import TodoCreate, TodoUpdate
+from app.schemas.colsland import TodoCreate, TodoSubtaskAttach, TodoUpdate
 from app.schemas.response import BusinessError, ResponseCode
 
 
@@ -123,6 +123,57 @@ def _project_option(project: Project, team: Team) -> dict:
 
 def _item_ids(result) -> set:
     return {item["id"] for item in result["data"]["items"]}
+
+
+@pytest.mark.anyio
+async def test_subtasks_attach_owned_matching_tasks():
+    await _init_db()
+    try:
+        alice = await _make_user("alice")
+        parent = await _make_task(None, alice, title="Parent")
+        candidate = await _make_task(None, alice, title="Design notes")
+        await _make_task(None, alice, title="Unrelated")
+
+        found = await todos.list_subtask_candidates(
+            todo_id=parent.id, q="design", current_user=_actor(alice)
+        )
+        assert [item["id"] for item in found["data"]] == [candidate.id]
+
+        attached = await todos.attach_subtask(
+            todo_id=parent.id,
+            payload=TodoSubtaskAttach(todo_id=candidate.id),
+            current_user=_actor(alice),
+        )
+        assert attached["data"]["parent_id"] == parent.id
+        assert attached["data"]["project_id"] is None
+
+        # A task that is now a subtask is no longer an attach candidate.
+        remaining = await todos.list_subtask_candidates(
+            todo_id=parent.id, current_user=_actor(alice)
+        )
+        assert candidate.id not in {item["id"] for item in remaining["data"]}
+
+        # Mismatched assignee and existing children are rejected.
+        unassigned = await _make_task(None, alice, title="Unassigned", assignee=None)
+        with pytest.raises(BusinessError) as mismatch:
+            await todos.attach_subtask(
+                todo_id=parent.id,
+                payload=TodoSubtaskAttach(todo_id=unassigned.id),
+                current_user=_actor(alice),
+            )
+        assert mismatch.value.code == ResponseCode.VALIDATION_ERROR
+
+        parent_task = await _make_task(None, alice, title="With children")
+        await _make_task(None, alice, title="Grandchild", parent_id=parent_task.id)
+        with pytest.raises(BusinessError):
+            await todos.attach_subtask(
+                todo_id=parent.id,
+                payload=TodoSubtaskAttach(todo_id=parent_task.id),
+                current_user=_actor(alice),
+            )
+        assert (await Todo.filter(id=candidate.id).first()).parent_id == parent.id
+    finally:
+        await Tortoise.close_connections()
 
 
 @pytest.mark.anyio

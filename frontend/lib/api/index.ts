@@ -395,6 +395,7 @@ export {
   type TodoListResponse,
   type TodoListParams,
   type TodoStatusHistoryEntry,
+  type TodoSubtaskCandidate,
   type TodoCreateInput,
   type TodoUpdateInput,
 } from './colsland-todos'
