@@ -298,6 +298,7 @@ export function TodoDetailSheet({
             <MarkdownEditor
               textareaId="todo-detail-description"
               preview="edit"
+              previewOnBlur
               value={description}
               onChange={setDescription}
               readOnly={!canEdit}
