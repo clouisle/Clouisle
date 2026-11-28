@@ -506,6 +506,7 @@ class TodoOut(BaseModel):
     due_date: Optional[date] = None
     project_id: Optional[UUID] = None
     project_name: Optional[str] = None
+    project_icon: Optional[str] = None
     assignee_id: UUID
     assignee_name: str
     parent_id: Optional[UUID] = None

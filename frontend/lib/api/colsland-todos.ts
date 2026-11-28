@@ -43,6 +43,7 @@ export interface Todo {
   due_date: string | null
   project_id: string | null
   project_name: string | null
+  project_icon?: string | null
   assignee_id: string
   assignee_name: string
   parent_id: string | null

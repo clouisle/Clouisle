@@ -111,7 +111,7 @@ async def test_scopes_are_personal_and_admin_only():
         await TeamMember.create(team_id=team.id, user_id=alice.id, role="member")
         await TeamMember.create(team_id=team.id, user_id=bob.id, role="member")
         await TeamMember.create(team_id=team.id, user_id=carol.id, role="admin")
-        project = await Project.create(team_id=team.id, name="Alpha")
+        project = await Project.create(team_id=team.id, name="Alpha", icon="/logo.png")
         await ProjectMember.create(
             project_id=project.id, user_id=alice.id, role="editor"
         )
@@ -132,6 +132,10 @@ async def test_scopes_are_personal_and_admin_only():
                 alice_done.id,
             }
             assert data["can_view_team"] is False
+            assert {item["id"]: item["project_icon"] for item in data["items"]} == {
+                alice_task.id: "/logo.png",
+                alice_done.id: None,
+            }
             # Non-admins never receive the team roster.
             assert data["members"] == []
             assert data["projects"] == [{"id": project.id, "name": "Alpha"}]

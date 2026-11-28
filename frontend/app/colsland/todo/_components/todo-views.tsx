@@ -2,6 +2,7 @@
 
 import * as React from 'react'
 import { useLocale, useTranslations } from 'next-intl'
+import { Avatar, AvatarImage } from '@/components/ui/avatar'
 import {
   ArrowDown,
   ArrowUp,
@@ -9,7 +10,6 @@ import {
   ChevronRight,
   CircleDashed,
   CornerDownRight,
-  Folder,
   Plus,
 } from 'lucide-react'
 
@@ -214,7 +214,11 @@ function TodoCard({
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           {showProject && (
             <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-              <Folder className="size-3.5 shrink-0" aria-hidden="true" />
+              {todo.project_icon && /^(https?:\/\/|\/)/i.test(todo.project_icon) && (
+                <Avatar className="size-3.5 shrink-0 rounded-sm">
+                  <AvatarImage src={todo.project_icon} alt="" className="object-cover" />
+                </Avatar>
+              )}
               <span className="truncate">{todo.project_name}</span>
             </span>
           )}

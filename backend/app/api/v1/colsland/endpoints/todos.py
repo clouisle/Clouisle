@@ -278,10 +278,12 @@ def _serialize_todo(
 ) -> dict[str, Any]:
     project_id = todo.project_id if todo.project_id in visible_project_ids else None
     project_name = None
+    project_icon = None
     if project_id is not None:
         project = getattr(todo, "project", None)
         if project is not None and project.deleted_at is None:
             project_name = project.name
+            project_icon = project.icon
 
     assignee = todo.assignee
     return {
@@ -293,6 +295,7 @@ def _serialize_todo(
         "due_date": todo.due_date,
         "project_id": project_id,
         "project_name": project_name,
+        "project_icon": project_icon,
         "assignee_id": todo.assignee_id,
         "assignee_name": assignee.username,
         "parent_id": todo.parent_id,
