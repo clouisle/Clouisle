@@ -416,7 +416,6 @@
       "historyTitle": "Status history",
       "historyLoading": "Loading status history\u2026",
       "historyLoadFailed": "Status history could not be loaded.",
-      "historyEmpty": "No status changes yet.",
       "add": "Add"
     },
     "profile": {

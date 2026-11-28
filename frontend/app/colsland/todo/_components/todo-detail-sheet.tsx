@@ -229,6 +229,17 @@ export function TodoDetailSheet({
     }
   }
 
+  const timeline = history?.toReversed()
+  if (timeline && (timeline.length === 0 || timeline[0].previous_status !== null)) {
+    timeline.unshift({
+      id: 'creation',
+      previous_status: null,
+      status: timeline[0]?.previous_status ?? todo.status,
+      actor_name: '',
+      created_at: todo.created_at,
+    })
+  }
+
   return (
     <>
       <Sheet open={open} onOpenChange={onOpenChange}>
@@ -501,11 +512,9 @@ export function TodoDetailSheet({
                   {t('retry')}
                 </Button>
               </div>
-            ) : !history || history.length === 0 ? (
-              <p className="text-xs text-muted-foreground">{t('historyEmpty')}</p>
             ) : (
               <ol>
-                {history.toReversed().map(entry => (
+                {timeline?.map(entry => (
                   <li
                     key={entry.id}
                     className="relative flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 pb-4 pl-5 last:pb-0 before:absolute before:top-2 before:-bottom-2 before:left-[3px] before:w-px before:bg-border last:before:hidden after:absolute after:top-1.5 after:left-0 after:size-[7px] after:rounded-full after:bg-muted-foreground"

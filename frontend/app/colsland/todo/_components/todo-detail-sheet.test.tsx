@@ -243,7 +243,7 @@ describe('TodoDetailSheet status history', () => {
     expect(historyItems()).toHaveLength(1)
   })
 
-  test('shows an inline error with retry and an empty state', async () => {
+  test('recovers from a history error and shows an older task’s creation node', async () => {
     spyOn(colslandTodoApi, 'getStatusHistory')
       .mockRejectedValueOnce(new Error('boom'))
       .mockResolvedValueOnce([])
@@ -261,8 +261,17 @@ describe('TodoDetailSheet status history', () => {
     expect(document.body.textContent).not.toContain(
       'Status history could not be loaded.',
     )
-    expect(document.body.textContent).toContain('No status changes yet.')
-    expect(historyItems()).toHaveLength(0)
+    expect(historyItems()).toHaveLength(1)
+    expect(historyItems()[0]?.textContent).toContain('To do')
+    expect(historyItems()[0]?.querySelector('time')?.dateTime).toBe('2026-11-20T10:00:00Z')
+  })
+
+  test('shows the earliest known prior status before a legacy transition', async () => {
+    spyOn(colslandTodoApi, 'getStatusHistory').mockResolvedValue([
+      historyEntry({ previous_status: 'todo', status: 'in_progress', created_at: '2026-11-27T12:00:00Z' }),
+    ])
+    await mount(todo({ status: 'in_progress' }))
+    expect(historyItems().map(item => item.querySelector('span')?.textContent)).toEqual(['To do', 'In progress'])
   })
 
   test('ignores a stale response after switching tasks', async () => {

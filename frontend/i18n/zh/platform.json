@@ -416,7 +416,6 @@
       "historyTitle": "状态历史",
       "historyLoading": "正在加载状态历史\u2026",
       "historyLoadFailed": "状态历史加载失败。",
-      "historyEmpty": "还没有状态变更。",
       "add": "添加"
     },
     "profile": {

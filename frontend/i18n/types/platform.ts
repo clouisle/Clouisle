@@ -409,7 +409,6 @@ export type PlatformMessages = {
       historyTitle: string
       historyLoading: string
       historyLoadFailed: string
-      historyEmpty: string
       readOnly: string
       adminEditHint: string
       projectRestricted: string
