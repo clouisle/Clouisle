@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import { useLocale, useTranslations } from 'next-intl'
-import { ChevronDown, Clock, Plus, Trash2, UserRound } from 'lucide-react'
+import { ChevronDown, Clock, Plus, Trash2, UserRound, X } from 'lucide-react'
 
 import {
   TODO_PRIORITIES,
@@ -370,16 +370,20 @@ export function TodoDetailSheet({
       <Sheet open={open} onOpenChange={onOpenChange}>
         <SheetContent
           className={todoSheetClass}
+          showCloseButton={false}
           data-testid="todo-detail-sheet"
         >
-          <SheetHeader className="flex-row items-center gap-3 border-b py-2 pl-4 pr-12">
-            <SheetTitle className="flex min-w-0 items-center gap-2 text-sm">
+          <SheetHeader className="flex-row items-center gap-3 border-b px-4 py-2">
+            <SheetTitle className="flex min-w-0 flex-1 items-center gap-2 text-sm">
               <TodoProjectLogo icon={todo.project_icon} />
               <span className="max-w-[40%] truncate text-muted-foreground">{todo.project_name || t('noProject')}</span>
               <span aria-hidden="true" className="text-muted-foreground">/</span>
               <span className="truncate">{todo.title}</span>
             </SheetTitle>
             <SheetDescription className="sr-only">{t('editTitle')}</SheetDescription>
+            <Button variant="ghost" size="icon-sm" onClick={() => onOpenChange(false)} aria-label={t('cancel')}>
+              <X className="size-4" aria-hidden="true" />
+            </Button>
           </SheetHeader>
           <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto md:grid-cols-[minmax(0,1fr)_20rem] md:grid-rows-[minmax(0,1fr)] md:overflow-hidden">
             <div className="min-w-0 space-y-5 px-5 py-6 md:overflow-y-auto md:px-8 md:py-8">
