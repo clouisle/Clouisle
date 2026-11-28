@@ -147,11 +147,12 @@ export function loadTodoPreferences(
   try {
     const raw = storage.getItem(preferenceStorageKey(userId))
     if (!raw) return fallback
-    const parsed = JSON.parse(raw) as Partial<TodoPreferences> | null
+    const parsed = JSON.parse(raw) as (Partial<TodoPreferences> & { listLayoutVersion?: number }) | null
     if (!parsed || typeof parsed !== 'object') return fallback
     return {
       view: isOneOf(parsed.view, TODO_VIEWS) ? parsed.view : fallback.view,
-      listGroup: isOneOf(parsed.listGroup, LIST_GROUPS)
+      listGroup: isOneOf(parsed.listGroup, LIST_GROUPS) &&
+        (parsed.listGroup !== 'none' || parsed.listLayoutVersion === 1)
         ? parsed.listGroup
         : fallback.listGroup,
       swimlaneGroup: isOneOf(parsed.swimlaneGroup, SWIMLANE_GROUPS)
@@ -185,7 +186,7 @@ export function saveTodoPreferences(
   try {
     storage.setItem(
       preferenceStorageKey(userId),
-      JSON.stringify(preferences),
+      JSON.stringify({ ...preferences, listLayoutVersion: 1 }),
     )
   } catch {
     // Storage can be unavailable in private mode; preferences stay in memory.

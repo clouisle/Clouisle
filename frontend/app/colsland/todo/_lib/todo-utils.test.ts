@@ -273,6 +273,16 @@ describe('preferences', () => {
     )
   })
 
+  it('upgrades the old ungrouped default without losing an explicit new choice', () => {
+    const storage = memoryStorage()
+    storage.setItem(preferenceStorageKey('user-1'), JSON.stringify({ view: 'list', listGroup: 'none' }))
+    const migrated = loadTodoPreferences('user-1', storage)
+    expect(migrated.view).toBe('list')
+    expect(migrated.listGroup).toBe('status')
+    saveTodoPreferences('user-1', { ...migrated, listGroup: 'none' }, storage)
+    expect(loadTodoPreferences('user-1', storage).listGroup).toBe('none')
+  })
+
   it('falls back when stored data is corrupt or contains unknown options', () => {
     const storage = memoryStorage()
     storage.setItem(preferenceStorageKey('user-1'), '{not json')
