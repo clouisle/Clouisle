@@ -985,11 +985,17 @@ class TodoPriority(str, Enum):
 class Todo(models.Model):
     """One personal task, optionally bound to a project.
 
-    Todos are owned by their assignee, not their creator. A task with no
-    project is personal and has no team; a project-bound task belongs to that
-    project's team. A subtask has a nullable parent and inherits the parent's
-    team, assignee and project; the API enforces the single-level nesting rule
-    and cascades project changes.
+    The creator owns the task; the assignee is an optional member currently
+    expected to do the work. A task with no project is personal and has no
+    team; a project-bound task belongs to that project's team. A subtask has a
+    nullable parent and inherits the parent's team, assignee and project; the
+    API enforces the single-level nesting rule and cascades parent changes.
+
+    Existing rows keep their assignee. New rows start unassigned; assignment is
+    a separate step because the creator may not be the person doing the work.
+    When an owner account is deleted the task remains under its project/team
+    policy (a personal task becomes visible only to system administrators)
+    instead of being reassigned to someone who never accepted it.
     """
 
     id = fields.UUIDField(primary_key=True, default=uuid4)
@@ -1002,12 +1008,13 @@ class Todo(models.Model):
     )
     team_id: UUID | None  # type: ignore[assignment]
 
-    assignee: fields.ForeignKeyRelation["User"] = fields.ForeignKeyField(
+    assignee: fields.ForeignKeyRelation["User"] | None = fields.ForeignKeyField(
         "models.User",
         related_name="assigned_todos",
         on_delete=fields.CASCADE,
+        null=True,
     )
-    assignee_id: UUID  # type: ignore[assignment]
+    assignee_id: UUID | None  # type: ignore[assignment]
 
     created_by: fields.ForeignKeyRelation["User"] | None = fields.ForeignKeyField(
         "models.User",

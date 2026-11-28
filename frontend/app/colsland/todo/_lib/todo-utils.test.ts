@@ -10,6 +10,7 @@ import {
   dueState,
   formatDueDate,
   groupTodos,
+  isTodoOwner,
   laneGroupForKey,
   loadTodoPreferences,
   localDateString,
@@ -35,11 +36,14 @@ function todo(overrides: Partial<Todo> = {}): Todo {
     project_name: null,
     assignee_id: 'user-1',
     assignee_name: 'Ada',
+    created_by_id: 'user-1',
+    created_by_name: 'Ada',
     parent_id: null,
     updated_at: '2026-11-27T10:00:00Z',
     created_at: '2026-11-20T10:00:00Z',
     can_edit: true,
     can_delete: true,
+    can_assign: false,
     subtask_total: 0,
     subtask_completed: 0,
     ...overrides,
@@ -312,6 +316,52 @@ describe('permissions and lanes', () => {
     expect(canEditTodoProject(todo(), 'user-2')).toBe(false)
     expect(canEditTodoProject(todo({ can_edit: false }), 'user-1')).toBe(false)
     expect(canEditTodoProject(todo(), null)).toBe(false)
+    // Being assigned the task does not transfer ownership from its creator.
+    expect(
+      canEditTodoProject(
+        todo({ assignee_id: 'user-2', assignee_name: 'Grace' }),
+        'user-2',
+      ),
+    ).toBe(false)
+    expect(
+      canEditTodoProject(
+        todo({ assignee_id: 'user-2', assignee_name: 'Grace' }),
+        'user-1',
+      ),
+    ).toBe(true)
+  })
+
+  it('treats the creator as owner regardless of assignment', () => {
+    expect(isTodoOwner(todo(), 'user-1')).toBe(true)
+    expect(isTodoOwner(todo({ assignee_id: null, assignee_name: null }), 'user-1')).toBe(true)
+    expect(
+      isTodoOwner(
+        todo({ assignee_id: 'user-1', assignee_name: 'Ada', created_by_id: 'user-2' }),
+        'user-1',
+      ),
+    ).toBe(false)
+    expect(
+      isTodoOwner(todo({ created_by_id: null, assignee_id: 'user-1' }), 'user-1'),
+    ).toBe(false)
+    expect(isTodoOwner(todo(), null)).toBe(false)
+  })
+
+  it('groups unassigned tasks under a null-labeled assignee group', () => {
+    const groups = groupTodos(
+      [
+        todo({ assignee_id: null, assignee_name: null }),
+        todo({ id: 'todo-2', assignee_id: 'user-2', assignee_name: 'Grace' }),
+      ],
+      'assignee',
+      [{ id: 'user-2', name: 'Grace' }],
+      [],
+    )
+
+    const unassigned = groups.find(group => group.key === 'assignee:unassigned')
+    expect(unassigned?.kind).toBe('assignee')
+    expect(unassigned?.value).toBeNull()
+    expect(unassigned?.todos).toHaveLength(1)
+    expect(groups.find(group => group.key === 'assignee:user-2')?.value).toBe('Grace')
   })
 
   it('defaults swimlanes to people for team scope and projects otherwise', () => {

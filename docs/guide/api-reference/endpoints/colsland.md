@@ -4,18 +4,19 @@
 
 Open **Colsland → Todo** (`/colsland/todo`). The page opens on **My tasks**. Switch between board, list, table and swimlanes without losing your filters. View settings control what is shown, not which tasks match. To change a task’s status, drag its card to another board column or use the status field in the task details.
 
-**My tasks** includes your tasks across teams. Tasks without a project are personal, including for users without team membership. Team administrators can view and edit accessible project tasks in teams they administer, but cannot access other members’ personal tasks as team administrators. System administrators can explicitly switch to the system-wide scope, including personal tasks. Administrators editing someone else’s task can change only the title, description, status, priority and due date; they cannot create on behalf of, reassign, delete, or move that task.
+**My tasks** includes visible tasks you created or are assigned to across teams. The creator remains the owner; new top-level tasks are unassigned. A personal task can only be assigned to its creator. The creator or eligible administrators can assign project tasks to members of the project’s team who can access the project. Team administrators cannot see other users’ personal tasks; system administrators can explicitly switch to system-wide scope. Reassigning or clearing an assignee does not change the creator. Subtasks inherit the parent’s assignee.
 
 The authenticated Todo collection is `/api/v1/colsland/todos` (replaces the former team-qualified collection):
 
 | Method | Path relative to the collection | Description |
 | --- | --- | --- |
 | `GET` | Collection | Return matching tasks, filter options and caller capabilities |
-| `POST` | Collection | Create a task assigned to the caller; supply `parent_id` for a subtask |
+| `POST` | Collection | Create an unassigned task; supply `parent_id` to create a subtask that inherits its parent’s assignment |
 | `GET` | `/{id}` | Read a task in the caller’s authorized scope |
 | `GET` | `/{id}/status-history` | Read status events, newest first, with the same permissions as task detail |
+| `GET` | `/{id}/assignees` | List eligible assignees when authorized to change the assignment |
 | `PATCH` | `/{id}` | Update permitted fields; a request with a forbidden field fails as a whole |
-| `DELETE` | `/{id}` | Delete a task assigned to the caller and its subtasks |
+| `DELETE` | `/{id}` | Delete a task you created and its subtasks |
 
 List scope defaults to `mine`. Use `scope=team&team_id=<id>` for project tasks in a managed team, or `scope=system` as a system administrator. Add `member=<id>` to narrow an administrative scope to one assignee. Other filters are `q`, repeatable `status`, `priority` and `project_id`, and `due` (`overdue`, `today`, `week`, `none`). For calendar filters, send `today` as the viewer’s local `YYYY-MM-DD`. Use `sort` and `direction` to order results. Subtasks inherit the parent’s assignee and project and cannot themselves have subtasks.
 

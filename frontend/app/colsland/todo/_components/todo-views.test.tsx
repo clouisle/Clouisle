@@ -34,11 +34,14 @@ function todo(overrides: Partial<Todo> = {}): Todo {
     project_name: null,
     assignee_id: 'user-1',
     assignee_name: 'Ada',
+    created_by_id: 'user-1',
+    created_by_name: 'Ada',
     parent_id: null,
     updated_at: '2026-11-27T10:00:00Z',
     created_at: '2026-11-20T10:00:00Z',
     can_edit: true,
     can_delete: true,
+    can_assign: false,
     subtask_total: 0,
     subtask_completed: 0,
     ...overrides,
@@ -104,6 +107,18 @@ describe('todo board permissions and subtask visibility', () => {
     })
 
     expect(document.body.textContent).toContain('Grace Hopper')
+  })
+
+  test('renders unassigned cards without an assignee name', () => {
+    renderBoard({
+      filters: { ...DEFAULT_TODO_FILTERS, scope: 'team', teamId: 'team-1' },
+      cardFields: ['assignee'],
+      todos: [
+        todo({ id: 'unassigned', assignee_id: null, assignee_name: null }),
+      ],
+    })
+
+    expect(document.body.textContent).toContain('Unassigned')
   })
 
   test('shows expanded subtasks but hides them when expansion is off', () => {

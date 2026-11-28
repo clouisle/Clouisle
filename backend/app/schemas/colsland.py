@@ -456,7 +456,11 @@ TODO_PRIORITY_VALUES: tuple[str, ...] = ("none", "low", "normal", "high", "urgen
 
 
 class TodoCreate(BaseModel):
-    """New task fields. Assignment is always the caller and never accepted."""
+    """New task fields.
+
+    The creator is always the caller and a new task starts unassigned;
+    assignment is a separate, permission-checked mutation.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -472,9 +476,10 @@ class TodoCreate(BaseModel):
 class TodoUpdate(BaseModel):
     """Allowed task changes.
 
-    ``project_id`` is accepted by the schema so the endpoint can distinguish
-    "not supplied" from "clear" and reject it atomically for callers who may
-    not change ownership fields. Unknown fields are rejected outright.
+    ``project_id`` and ``assignee_id`` are accepted by the schema so the
+    endpoint can distinguish "not supplied" from "clear" and reject them
+    atomically for callers who may not change ownership fields. Unknown fields
+    are rejected outright.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -485,6 +490,7 @@ class TodoUpdate(BaseModel):
     priority: Optional[TodoPriorityValue] = None
     due_date: Optional[date] = None
     project_id: Optional[UUID] = None
+    assignee_id: Optional[UUID] = None
 
 
 class TodoMemberOut(BaseModel):
@@ -515,13 +521,16 @@ class TodoOut(BaseModel):
     project_id: Optional[UUID] = None
     project_name: Optional[str] = None
     project_icon: Optional[str] = None
-    assignee_id: UUID
-    assignee_name: str
+    assignee_id: Optional[UUID] = None
+    assignee_name: Optional[str] = None
+    created_by_id: Optional[UUID] = None
+    created_by_name: Optional[str] = None
     parent_id: Optional[UUID] = None
     updated_at: datetime
     created_at: datetime
     can_edit: bool
     can_delete: bool
+    can_assign: bool = False
     subtask_total: int = 0
     subtask_completed: int = 0
 

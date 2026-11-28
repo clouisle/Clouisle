@@ -46,6 +46,9 @@ async def _make_user(username: str) -> User:
     )
 
 
+_UNSET = object()
+
+
 async def _make_task(
     team: Team | None,
     user: User,
@@ -57,10 +60,15 @@ async def _make_task(
     project_id=None,
     parent_id=None,
     description: str | None = None,
+    assignee=_UNSET,
 ) -> Todo:
     return await Todo.create(
         team_id=team.id if team is not None else None,
-        assignee_id=user.id,
+        assignee_id=(
+            user.id
+            if assignee is _UNSET
+            else (assignee.id if assignee is not None else None)
+        ),
         created_by_id=user.id,
         project_id=project_id,
         parent_id=parent_id,
@@ -760,7 +768,7 @@ async def test_subtask_inheritance_progress_and_single_level_rule():
                 current_user=_actor(alice),
             )
             assert child["data"]["parent_id"] == parent_id
-            assert child["data"]["assignee_id"] == alice.id
+            assert child["data"]["assignee_id"] is None
             assert child["data"]["project_id"] == first_project.id
             assert child["data"]["project_name"] == "First"
             assert child["data"]["priority"] == TodoPriority.NONE.value
@@ -959,7 +967,9 @@ async def test_personal_access_without_team_or_project_permission():
                 current_user=_actor(alice),
             )
             assert created["data"]["project_id"] is None
-            assert created["data"]["assignee_id"] == alice.id
+            assert created["data"]["assignee_id"] is None
+            assert created["data"]["created_by_id"] == alice.id
+            assert created["data"]["can_assign"] is True
             todo_id = created["data"]["id"]
             project_check.assert_not_awaited()
 
@@ -1207,15 +1217,269 @@ async def test_status_history_write_rolls_back_with_its_task():
         await Tortoise.close_connections()
 
 
-def test_request_schemas_reject_assignment_team_and_reparenting():
+@pytest.mark.anyio
+async def test_assignment_scope_eligibility_and_subtask_inheritance():
+    await _init_db()
+    try:
+        alice = await _make_user("alice")
+        bob = await _make_user("bob")
+        carol = await _make_user("carol")
+        dave = await _make_user("dave")
+        erin = await _make_user("erin")
+        root = await _make_user("root")
+        team = await Team.create(name="Team assignment")
+        other_team = await Team.create(name="Other assignment team")
+        for user, role in (
+            (alice, "member"),
+            (bob, "member"),
+            (dave, "member"),
+            (carol, "admin"),
+        ):
+            await TeamMember.create(team_id=team.id, user_id=user.id, role=role)
+        await TeamMember.create(team_id=other_team.id, user_id=erin.id, role="member")
+
+        first = await Project.create(team_id=team.id, name="First")
+        second = await Project.create(team_id=team.id, name="Second")
+        for project in (first, second):
+            await ProjectMember.create(
+                project_id=project.id, user_id=alice.id, role="editor"
+            )
+        await ProjectMember.create(project_id=first.id, user_id=bob.id, role="editor")
+
+        with _patched_project_permissions():
+            task = await todos.create_todo(
+                todo_in=TodoCreate(title="Assignable", project_id=first.id),
+                current_user=_actor(alice),
+            )
+            task_id = task["data"]["id"]
+            original_created_at = task["data"]["created_at"]
+            assert task["data"]["assignee_id"] is None
+            assert task["data"]["assignee_name"] is None
+            assert task["data"]["created_by_id"] == alice.id
+            assert task["data"]["created_by_name"] == "alice"
+            assert task["data"]["can_assign"] is True
+
+            # Only same-team members who can read the project are offered.
+            people = await todos.get_todo_assignees(
+                todo_id=task_id, current_user=_actor(alice)
+            )
+            assert {person["id"] for person in people["data"]} == {
+                alice.id,
+                bob.id,
+                carol.id,
+            }
+            assert [person["name"] for person in people["data"]] == [
+                "alice",
+                "bob",
+                "carol",
+            ]
+
+            # A readable project task does not grant assignment to its
+            # assignee; only the creator and team admins may change it.
+            with pytest.raises(BusinessError) as denied:
+                await todos.get_todo_assignees(
+                    todo_id=task_id, current_user=_actor(bob)
+                )
+            assert denied.value.code == ResponseCode.TODO_ACCESS_DENIED
+            with pytest.raises(BusinessError):
+                await todos.update_todo(
+                    todo_id=task_id,
+                    todo_in=TodoUpdate(assignee_id=bob.id),
+                    current_user=_actor(bob),
+                )
+
+            assigned = await todos.update_todo(
+                todo_id=task_id,
+                todo_in=TodoUpdate(assignee_id=bob.id),
+                current_user=_actor(alice),
+            )
+            assert assigned["data"]["assignee_id"] == bob.id
+            assert assigned["data"]["assignee_name"] == "bob"
+            # Reassignment never rewrites the creator or creation time.
+            assert assigned["data"]["created_by_id"] == alice.id
+            assert assigned["data"]["created_at"] == original_created_at
+            assert assigned["data"]["can_assign"] is True
+
+            bob_detail = await todos.get_todo(todo_id=task_id, current_user=_actor(bob))
+            assert bob_detail["data"]["id"] == task_id
+            assert bob_detail["data"]["can_assign"] is False
+            # "Mine" includes project work assigned to me, not only what I
+            # created.
+            assert task_id in _item_ids(await _call_list(_actor(bob)))
+
+            # Membership alone is not eligibility: dave is on the team but has
+            # no project access, and erin belongs to another team.
+            for candidate in (dave, erin):
+                with pytest.raises(BusinessError) as ineligible:
+                    await todos.update_todo(
+                        todo_id=task_id,
+                        todo_in=TodoUpdate(assignee_id=candidate.id),
+                        current_user=_actor(alice),
+                    )
+                assert ineligible.value.code == ResponseCode.VALIDATION_ERROR
+            assert (await Todo.filter(id=task_id).first()).assignee_id == bob.id
+
+            # A team admin may reassign and clear project work.
+            admin_assigned = await todos.update_todo(
+                todo_id=task_id,
+                todo_in=TodoUpdate(assignee_id=carol.id),
+                current_user=_actor(carol),
+            )
+            assert admin_assigned["data"]["assignee_id"] == carol.id
+            cleared = await todos.update_todo(
+                todo_id=task_id,
+                todo_in=TodoUpdate(assignee_id=None),
+                current_user=_actor(carol),
+            )
+            assert cleared["data"]["assignee_id"] is None
+            assert cleared["data"]["assignee_name"] is None
+
+            # System admins may assign project work through the same
+            # eligibility check; an unknown user id is still rejected.
+            by_root = await todos.update_todo(
+                todo_id=task_id,
+                todo_in=TodoUpdate(assignee_id=bob.id),
+                current_user=_actor(root, superuser=True),
+            )
+            assert by_root["data"]["assignee_id"] == bob.id
+            with pytest.raises(BusinessError) as unknown_assignee:
+                await todos.update_todo(
+                    todo_id=task_id,
+                    todo_in=TodoUpdate(assignee_id=uuid4()),
+                    current_user=_actor(root, superuser=True),
+                )
+            assert unknown_assignee.value.code == ResponseCode.VALIDATION_ERROR
+
+            # Personal tasks can only be assigned back to their creator.
+            personal = await todos.create_todo(
+                todo_in=TodoCreate(title="Personal assignment"),
+                current_user=_actor(alice),
+            )
+            personal_id = personal["data"]["id"]
+            personal_people = await todos.get_todo_assignees(
+                todo_id=personal_id, current_user=_actor(alice)
+            )
+            assert personal_people["data"] == [{"id": alice.id, "name": "alice"}]
+            with pytest.raises(BusinessError) as personal_other:
+                await todos.update_todo(
+                    todo_id=personal_id,
+                    todo_in=TodoUpdate(assignee_id=bob.id),
+                    current_user=_actor(alice),
+                )
+            assert personal_other.value.code == ResponseCode.VALIDATION_ERROR
+            self_assigned = await todos.update_todo(
+                todo_id=personal_id,
+                todo_in=TodoUpdate(assignee_id=alice.id),
+                current_user=_actor(alice),
+            )
+            assert self_assigned["data"]["assignee_id"] == alice.id
+            with pytest.raises(BusinessError):
+                await todos.get_todo_assignees(
+                    todo_id=personal_id, current_user=_actor(carol)
+                )
+
+            # Legacy personal rows keep their assignee, but a personal task is
+            # still readable only by its creator (and system admins).
+            legacy = await _make_task(
+                None,
+                bob,
+                title="Legacy personal assignment",
+                assignee=alice,
+            )
+            with pytest.raises(BusinessError):
+                await todos.get_todo(todo_id=legacy.id, current_user=_actor(alice))
+            assert (await todos.get_todo(todo_id=legacy.id, current_user=_actor(bob)))[
+                "data"
+            ]["assignee_id"] == alice.id
+
+            # Subtasks inherit the parent's assignee and are never assigned
+            # directly; a parent change cascades to every direct child.
+            parent = await todos.create_todo(
+                todo_in=TodoCreate(title="Parent assignee", project_id=first.id),
+                current_user=_actor(alice),
+            )
+            parent_id = parent["data"]["id"]
+            await todos.update_todo(
+                todo_id=parent_id,
+                todo_in=TodoUpdate(assignee_id=bob.id),
+                current_user=_actor(alice),
+            )
+            child = await todos.create_todo(
+                todo_in=TodoCreate(title="Child assignee", parent_id=parent_id),
+                current_user=_actor(alice),
+            )
+            child_id = child["data"]["id"]
+            assert child["data"]["assignee_id"] == bob.id
+            assert child["data"]["can_assign"] is False
+            with pytest.raises(BusinessError) as child_assign:
+                await todos.update_todo(
+                    todo_id=child_id,
+                    todo_in=TodoUpdate(assignee_id=alice.id),
+                    current_user=_actor(alice),
+                )
+            assert child_assign.value.code == ResponseCode.VALIDATION_ERROR
+            await todos.update_todo(
+                todo_id=parent_id,
+                todo_in=TodoUpdate(assignee_id=alice.id),
+                current_user=_actor(alice),
+            )
+            assert (await Todo.filter(id=child_id).first()).assignee_id == alice.id
+
+            # Moving a project task whose assignee cannot read the new project
+            # is rejected; clearing the assignee first makes the move legal and
+            # carries subtasks along.
+            movable_parent = await _make_task(
+                team,
+                alice,
+                title="Movable",
+                project_id=first.id,
+                assignee=bob,
+            )
+            movable_child = await _make_task(
+                team,
+                alice,
+                title="Movable child",
+                project_id=first.id,
+                parent_id=movable_parent.id,
+                assignee=bob,
+            )
+            with pytest.raises(BusinessError) as blocked_move:
+                await todos.update_todo(
+                    todo_id=movable_parent.id,
+                    todo_in=TodoUpdate(project_id=second.id),
+                    current_user=_actor(alice),
+                )
+            assert blocked_move.value.code == ResponseCode.VALIDATION_ERROR
+            assert (
+                await Todo.filter(id=movable_parent.id).first()
+            ).project_id == first.id
+            await todos.update_todo(
+                todo_id=movable_parent.id,
+                todo_in=TodoUpdate(assignee_id=None),
+                current_user=_actor(alice),
+            )
+            moved = await todos.update_todo(
+                todo_id=movable_parent.id,
+                todo_in=TodoUpdate(project_id=second.id),
+                current_user=_actor(alice),
+            )
+            assert moved["data"]["project_id"] == second.id
+            stored_child = await Todo.filter(id=movable_child.id).first()
+            assert stored_child.project_id == second.id
+            assert stored_child.team_id == team.id
+            assert stored_child.assignee_id is None
+    finally:
+        await Tortoise.close_connections()
+
+
+def test_request_schemas_reject_creation_assignment_team_and_reparenting():
+    # Assignment is never accepted at creation; it is a separate mutation.
     with pytest.raises(ValidationError):
         TodoCreate(title="Task", assignee_id=uuid4())
     with pytest.raises(ValidationError):
         TodoCreate(title="Task", team_id=uuid4())
     with pytest.raises(ValidationError):
         TodoUpdate(parent_id=uuid4())
-    with pytest.raises(ValidationError):
-        TodoUpdate(assignee_id=uuid4())
     with pytest.raises(ValidationError):
         TodoUpdate(team_id=uuid4())
     with pytest.raises(ValidationError):
@@ -1226,6 +1490,8 @@ def test_request_schemas_reject_assignment_team_and_reparenting():
     # Explicit nulls are distinguishable from omission for clearable fields.
     assert "project_id" in TodoUpdate(project_id=None).model_fields_set
     assert "project_id" not in TodoUpdate().model_fields_set
+    assert "assignee_id" in TodoUpdate(assignee_id=None).model_fields_set
+    assert "assignee_id" not in TodoUpdate().model_fields_set
     assert TodoCreate(title="Task").status == TodoStatus.TODO.value
     assert TodoCreate(title="Task").priority == TodoPriority.NONE.value
     assert TodoCreate(title="Task").project_id is None
@@ -1303,4 +1569,41 @@ async def test_todo_personal_scope_migration_is_idempotent(monkeypatch):
     conn.capabilities = SimpleNamespace(dialect="sqlite")
     conn.queries.clear()
     await init_data.init_colsland_todo_personal_scope()
+    assert conn.queries == []
+
+
+@pytest.mark.anyio
+async def test_todo_optional_assignee_migration_is_additive_and_idempotent(
+    monkeypatch,
+):
+    from app.core import init_data
+
+    class _FakeConnection:
+        capabilities = SimpleNamespace(dialect="postgres")
+
+        def __init__(self) -> None:
+            self.queries: list[str] = []
+
+        async def execute_query(self, query: str):
+            self.queries.append(query)
+            return 0, []
+
+    conn = _FakeConnection()
+    monkeypatch.setattr(init_data.Tortoise, "get_connection", lambda _name: conn)
+
+    await init_data.init_colsland_todo_optional_assignee()
+    await init_data.init_colsland_todo_optional_assignee()
+
+    statements = [query for query in conn.queries if "RESET" not in query]
+    assert sum("DROP NOT NULL" in query for query in statements) == 2
+    for query in statements:
+        # Relaxing the column must not rewrite any existing assignment.
+        assert "UPDATE todos" not in query
+        assert "DELETE FROM" not in query
+        assert "DROP TABLE" not in query
+        assert "ADD COLUMN" not in query
+
+    conn.capabilities = SimpleNamespace(dialect="sqlite")
+    conn.queries.clear()
+    await init_data.init_colsland_todo_optional_assignee()
     assert conn.queries == []

@@ -116,6 +116,20 @@ describe('colslandTodoApi', () => {
     expect(get).toHaveBeenLastCalledWith('/colsland/todos/todo-1/status-history')
   })
 
+  it('reads eligible assignees with an encoded id and optional silence', async () => {
+    const get = spyOn(api, 'get').mockResolvedValue([
+      { id: 'user-2', name: 'Grace' },
+    ])
+
+    await colslandTodoApi.getAssignees('todo/1', { silent: true })
+    expect(get).toHaveBeenCalledWith('/colsland/todos/todo%2F1/assignees', {
+      silent: true,
+    })
+
+    await colslandTodoApi.getAssignees('todo-1')
+    expect(get).toHaveBeenLastCalledWith('/colsland/todos/todo-1/assignees')
+  })
+
   it('creates, reads, updates and deletes a single personal task', async () => {
     const todo = { id: 'todo-1' } as Todo
     const get = spyOn(api, 'get').mockResolvedValue(todo)
@@ -130,6 +144,8 @@ describe('colslandTodoApi', () => {
       parent_id: null,
     })
     await colslandTodoApi.update('todo-1', { status: 'done' })
+    await colslandTodoApi.update('todo-1', { assignee_id: null })
+    await colslandTodoApi.update('todo-1', { assignee_id: 'user-2' })
     await colslandTodoApi.remove('todo-1')
 
     expect(get).toHaveBeenCalledWith('/colsland/todos/todo-1')
@@ -140,6 +156,12 @@ describe('colslandTodoApi', () => {
     })
     expect(patch).toHaveBeenCalledWith('/colsland/todos/todo-1', {
       status: 'done',
+    })
+    expect(patch).toHaveBeenCalledWith('/colsland/todos/todo-1', {
+      assignee_id: null,
+    })
+    expect(patch).toHaveBeenCalledWith('/colsland/todos/todo-1', {
+      assignee_id: 'user-2',
     })
     expect(remove).toHaveBeenCalledWith('/colsland/todos/todo-1')
   })

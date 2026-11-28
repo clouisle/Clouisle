@@ -52,13 +52,22 @@ export interface Todo {
   project_id: string | null
   project_name: string | null
   project_icon?: string | null
-  assignee_id: string
-  assignee_name: string
+  assignee_id: string | null
+  assignee_name: string | null
+  created_by_id: string | null
+  created_by_name: string | null
   parent_id: string | null
   updated_at: string
   created_at: string
   can_edit: boolean
   can_delete: boolean
+  /**
+   * Whether the caller may set or clear the assignee. Only the creator, a
+   * team admin of the parent's project, or a system admin qualifies, and only
+   * on top-level tasks; the eligible candidate list comes from
+   * `getAssignees`.
+   */
+  can_assign: boolean
   subtask_total: number
   subtask_completed: number
 }
@@ -130,6 +139,11 @@ export interface TodoUpdateInput {
   priority?: TodoPriority
   due_date?: string | null
   project_id?: string | null
+  /**
+   * Only accepted for callers the detail's `can_assign` allows; subtasks and
+   * creation reject it. `null` clears the assignment.
+   */
+  assignee_id?: string | null
 }
 
 export function buildTodoQuery(params: TodoListParams = {}): string {
@@ -173,6 +187,13 @@ export const colslandTodoApi = {
 
   get(todoId: string) {
     return api.get<Todo>(`${base}/${encodeURIComponent(todoId)}`)
+  },
+
+  getAssignees(todoId: string, options: { silent?: boolean } = {}) {
+    const url = `${base}/${encodeURIComponent(todoId)}/assignees`
+    return options.silent
+      ? api.get<TodoMember[]>(url, { silent: true })
+      : api.get<TodoMember[]>(url)
   },
 
   getStatusHistory(todoId: string, options: { silent?: boolean } = {}) {

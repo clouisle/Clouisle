@@ -345,6 +345,7 @@ export type PlatformMessages = {
       }
       overdue: string
       unassigned: string
+      assigneesLoadFailed: string
       noProject: string
       noProjectLane: string
       display: string

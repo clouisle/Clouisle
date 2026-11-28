@@ -1,12 +1,12 @@
 """Authorization boundaries for the Colsland todo resource.
 
-Todo reads and writes are personal-first: a member sees and edits todos they
-are assigned, with no team or project permission required. A task with no
-project is personal and readable only by its assignee and system admins. A
-task bound to a project belongs to that project's team and follows the
-canonical Colsland project policy; team admins may read their team's project
-todos and edit the five basic fields of another member's todo, and system
-admins may do the same across personal and project todos.
+The creator owns a task and the assignee is optional. A task with no project
+is personal: only its creator and system admins read it, and it can only be
+assigned back to its creator. A task bound to a project belongs to that
+project's team and follows the canonical Colsland project policy; its creator,
+an admin of that team, and system admins may assign it to a same-team member
+who can read the project. Team admins may also edit the five basic fields of
+another member's project todo, and system admins may read and edit any todo.
 """
 
 from __future__ import annotations
@@ -109,21 +109,26 @@ def can_view_system(access: TodoAccess) -> bool:
 
 
 def can_read_todo(todo: Todo, user: User, access: TodoAccess) -> bool:
-    """Assignees read their own todo; admins read authorized project tasks.
+    """Read a personal task as its creator; read project work more widely.
+
+    A personal task has no team audience: only its creator and system admins
+    may read it, even if a legacy row still names another assignee. A project
+    task is readable by its creator, its assignee (subject to project
+    visibility, checked separately) and admins of the project's team.
 
     A team binding without a project is stale (the migration clears it), but
     the guard must not depend on that cleanup: personal tasks never become
     visible to a team admin through a leftover ``team_id``.
     """
-    if todo.assignee_id == user.id:
-        return True
     if access.is_superuser:
         return True
-    return (
-        todo.project_id is not None
-        and todo.team_id is not None
-        and todo.team_id in access.managed_team_ids
-    )
+    if todo.created_by_id == user.id:
+        return True
+    if todo.project_id is None:
+        return False
+    if todo.assignee_id == user.id:
+        return True
+    return todo.team_id is not None and todo.team_id in access.managed_team_ids
 
 
 def can_edit_todo(todo: Todo, user: User, access: TodoAccess) -> bool:
@@ -132,13 +137,100 @@ def can_edit_todo(todo: Todo, user: User, access: TodoAccess) -> bool:
 
 
 def can_delete_todo(todo: Todo, user: User) -> bool:
-    """Deletion and ownership changes never extend to another member's todo."""
-    return todo.assignee_id == user.id
+    """Deleting a task is creator-only, regardless of the assignee."""
+    return todo.created_by_id == user.id
 
 
 def can_change_project(todo: Todo, user: User) -> bool:
-    """Reassigning a task, and with it its team, stays owner-only."""
-    return todo.assignee_id == user.id
+    """Changing project ownership, and with it the team, stays creator-only."""
+    return todo.created_by_id == user.id
+
+
+def can_assign_todo(todo: Todo, user: User, access: TodoAccess) -> bool:
+    """Whether the caller may set or clear this task's assignee.
+
+    A subtask inherits its parent's assignee, so it is never assigned
+    directly. A personal task can only be assigned back to its creator: it has
+    no team audience, so naming another member would grant no read access. A
+    project task may be assigned by its creator, a system admin, or an admin of
+    the project's team.
+    """
+    if todo.parent_id is not None:
+        return False
+    if todo.project_id is None:
+        return todo.created_by_id == user.id
+    if user.is_superuser or todo.created_by_id == user.id:
+        return True
+    return todo.team_id is not None and todo.team_id in access.managed_team_ids
+
+
+async def assignee_fits_project(
+    *,
+    project_id: UUID | None,
+    created_by_id: UUID | None,
+    candidate_id: UUID | None,
+) -> bool:
+    """Check one candidate against a task's (possibly prospective) project.
+
+    Personal tasks only ever accept their creator. Project tasks require team
+    membership plus the canonical project read policy, so a team member
+    without project access is not offered and cannot be assigned by id.
+    """
+    if candidate_id is None:
+        return True
+    if project_id is None:
+        return candidate_id == created_by_id
+    candidate = (
+        await User.filter(id=candidate_id)
+        .prefetch_related("roles__permissions")
+        .first()
+    )
+    if candidate is None:
+        return False
+    return await project_member_can_read(project_id, candidate)
+
+
+async def project_member_can_read(project_id: UUID, candidate: User) -> bool:
+    """Reuse the canonical project access check for one candidate assignee."""
+    try:
+        await check_project_access(project_id, candidate)
+    except BusinessError:
+        return False
+    return True
+
+
+async def eligible_assignees(
+    todo: Todo, user: User, access: TodoAccess
+) -> list[dict[str, object]]:
+    """People the caller may assign, as id/name pairs.
+
+    Raises access denied when the caller may not assign this task at all. For
+    a personal task the only candidate is its creator; for a project task it is
+    every same-team member who can read the project, matching the write check.
+    """
+    if not can_assign_todo(todo, user, access):
+        raise todo_access_denied()
+
+    if todo.project_id is None:
+        if todo.created_by_id is None:
+            return []
+        creator = await User.filter(id=todo.created_by_id).first()
+        if creator is None:
+            return []
+        return [{"id": creator.id, "name": creator.username}]
+
+    memberships = await TeamMember.filter(team_id=todo.team_id).prefetch_related(
+        "user__roles__permissions"
+    )
+    items: list[dict[str, object]] = []
+    for membership in memberships:
+        candidate = membership.user
+        if candidate is None:
+            continue
+        if await project_member_can_read(todo.project_id, candidate):
+            items.append({"id": candidate.id, "name": candidate.username})
+    items.sort(key=lambda item: str(item["name"]).casefold())
+    return items
 
 
 def project_is_visible(todo: Todo, allowed_project_ids: set[UUID] | None) -> bool:

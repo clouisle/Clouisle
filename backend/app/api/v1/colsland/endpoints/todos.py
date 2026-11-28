@@ -16,11 +16,14 @@ from app.api.v1.colsland.todo_access import (
     TodoAccess,
     accessible_projects,
     apply_project_visibility,
+    assignee_fits_project,
+    can_assign_todo,
     can_change_project,
     can_delete_todo,
     can_edit_todo,
     can_read_todo,
     can_view_system,
+    eligible_assignees,
     managed_teams,
     project_is_visible,
     require_system_scope,
@@ -39,6 +42,7 @@ from app.schemas.colsland import (
     TODO_STATUS_VALUES,
     TodoCreate,
     TodoListOut,
+    TodoMemberOut,
     TodoOut,
     TodoStatusHistoryOut,
     TodoUpdate,
@@ -251,7 +255,9 @@ async def _subtask_counts(
         Todo.filter(parent_id__in=todo_ids), allowed_project_ids
     )
     if not access.is_superuser:
-        readable = Q(assignee_id=user.id)
+        readable = Q(created_by_id=user.id) | Q(
+            assignee_id=user.id, project_id__isnull=False
+        )
         if access.managed_team_ids:
             readable |= Q(
                 team_id__in=list(access.managed_team_ids),
@@ -299,6 +305,7 @@ def _serialize_todo(
             project_icon = project.icon
 
     assignee = todo.assignee
+    creator = todo.created_by
     return {
         "id": todo.id,
         "title": todo.title,
@@ -310,12 +317,15 @@ def _serialize_todo(
         "project_name": project_name,
         "project_icon": project_icon,
         "assignee_id": todo.assignee_id,
-        "assignee_name": assignee.username,
+        "assignee_name": assignee.username if assignee is not None else None,
+        "created_by_id": todo.created_by_id,
+        "created_by_name": creator.username if creator is not None else None,
         "parent_id": todo.parent_id,
         "updated_at": todo.updated_at,
         "created_at": todo.created_at,
         "can_edit": can_edit_todo(todo, user, access),
         "can_delete": can_delete_todo(todo, user),
+        "can_assign": can_assign_todo(todo, user, access),
         "subtask_total": counts[0],
         "subtask_completed": counts[1],
     }
@@ -333,7 +343,11 @@ async def _load_authorized_todo(
     timeline: both paths must agree on not-found, ownership/admin rights and
     project visibility.
     """
-    todo = await Todo.filter(id=todo_id).prefetch_related("project", "assignee").first()
+    todo = (
+        await Todo.filter(id=todo_id)
+        .prefetch_related("project", "assignee", "created_by")
+        .first()
+    )
     if todo is None:
         raise todo_not_found()
     if not can_read_todo(todo, user, access) or not project_is_visible(
@@ -410,6 +424,17 @@ async def _move_subtasks_to_project(
     )
 
 
+async def _sync_subtask_assignee(
+    todo_id: UUID, assignee_id: UUID | None, conn: Any
+) -> None:
+    """Subtasks inherit their parent's assignee and never diverge from it."""
+    await (
+        Todo.filter(parent_id=todo_id)
+        .using_db(conn)
+        .update(assignee_id=assignee_id, updated_at=now_utc())
+    )
+
+
 async def _delete_subtasks(todo_id: UUID, conn: Any) -> None:
     await Todo.filter(parent_id=todo_id).using_db(conn).delete()
 
@@ -426,10 +451,16 @@ async def _team_members(team_id: UUID) -> list[dict[str, Any]]:
 
 async def _system_members() -> list[dict[str, Any]]:
     """Distinct assignees with a task, so a system-wide member filter can name them."""
-    assignee_ids = await Todo.all().distinct().values_list("assignee_id", flat=True)
+    assignee_ids = [
+        assignee_id
+        for assignee_id in (
+            await Todo.all().distinct().values_list("assignee_id", flat=True)
+        )
+        if assignee_id is not None
+    ]
     if not assignee_ids:
         return []
-    users = await User.filter(id__in=list(assignee_ids)).values("id", "username")
+    users = await User.filter(id__in=assignee_ids).values("id", "username")
     items = [{"id": user["id"], "name": user["username"]} for user in users]
     items.sort(key=lambda item: item["name"].casefold())
     return items
@@ -492,8 +523,17 @@ async def list_todos(
     elif scope_value == "system":
         authorized = Todo.all()
     else:
-        authorized = Todo.filter(assignee_id=current_user.id)
-    if assignee_id is not None:
+        # "Mine" is created by me or assigned to me, but only where that
+        # relationship grants a read: a personal task assigned to me by
+        # someone else is never part of my view.
+        authorized = Todo.filter(
+            Q(project_id__isnull=True, created_by_id=current_user.id)
+            | Q(project_id__isnull=False, created_by_id=current_user.id)
+            | Q(project_id__isnull=False, assignee_id=current_user.id)
+        )
+    if scope_value != "mine" and assignee_id is not None:
+        # The mine base already selects created-or-assigned rows; a further
+        # assignee filter would drop unassigned tasks the caller created.
         authorized = authorized.filter(assignee_id=assignee_id)
     # A todo never widens project visibility: tasks linked to a project the
     # caller cannot currently read (including soft-deleted projects) are
@@ -514,7 +554,7 @@ async def list_todos(
         today=local_today,
     )
     query = _apply_sort(query, sort, direction)
-    todos = await query.prefetch_related("project", "assignee")
+    todos = await query.prefetch_related("project", "assignee", "created_by")
 
     counts = await _subtask_counts(
         [todo.id for todo in todos], current_user, access, allowed_project_ids
@@ -569,9 +609,9 @@ async def create_todo(
         # deletion or a parent project change.
         async with in_transaction() as conn:
             parent = await _load_locked_todo(todo_in.parent_id, conn)
-            if parent.assignee_id != current_user.id or not project_is_visible(
-                parent, allowed_project_ids
-            ):
+            if not can_read_todo(
+                parent, current_user, access
+            ) or not project_is_visible(parent, allowed_project_ids):
                 raise todo_access_denied()
             if parent.parent_id is not None:
                 raise validation_error(field="parent_id")
@@ -603,7 +643,7 @@ async def create_todo(
             todo = await Todo.create(
                 using_db=conn,
                 team_id=team_id,
-                assignee_id=current_user.id,
+                assignee_id=None,
                 created_by_id=current_user.id,
                 project_id=todo_in.project_id,
                 title=title,
@@ -635,6 +675,34 @@ async def get_todo(
     return success(
         data=await _todo_payload(todo_id, current_user, access, allowed_project_ids)
     )
+
+
+@router.get(
+    "/{todo_id}/assignees",
+    response_model=Response[list[TodoMemberOut]],
+)
+async def get_todo_assignees(
+    *,
+    todo_id: UUID,
+    current_user: User = Depends(deps.get_current_active_user),
+) -> Any:
+    """List people this caller may assign to the task.
+
+    The endpoint is itself the assignment permission check: an unreadable task
+    is rejected first, and a caller who cannot assign it receives access
+    denied instead of an empty selection. Candidates come from the canonical
+    project read policy, so assigning by id cannot bypass project membership.
+    """
+    access = await resolve_todo_access(current_user)
+    allowed_project_ids = (
+        None
+        if access.is_superuser
+        else {project.id for project in await accessible_projects(current_user)}
+    )
+    todo = await _load_authorized_todo(
+        todo_id, current_user, access, allowed_project_ids
+    )
+    return success(data=await eligible_assignees(todo, current_user, access))
 
 
 @router.get(
@@ -694,7 +762,7 @@ async def update_todo(
         else {project.id for project in await accessible_projects(current_user)}
     )
     provided = todo_in.model_fields_set
-    unknown = provided - BASIC_EDIT_FIELDS - {"project_id"}
+    unknown = provided - BASIC_EDIT_FIELDS - {"project_id", "assignee_id"}
     if unknown:
         raise validation_error(field="fields", invalid=sorted(unknown))
 
@@ -707,6 +775,15 @@ async def update_todo(
 
         owner = can_change_project(todo, current_user)
         project_supplied = "project_id" in provided
+        assignee_supplied = "assignee_id" in provided
+        if assignee_supplied:
+            if todo.parent_id is not None:
+                # Subtasks inherit the parent's assignee and are never
+                # assigned directly.
+                raise validation_error(field="assignee_id")
+            if not can_assign_todo(todo, current_user, access):
+                raise todo_access_denied()
+
         team_id = todo.team_id
         if project_supplied:
             if not owner:
@@ -723,6 +800,25 @@ async def update_todo(
                 )
                 team_id = project.team_id
 
+        project_changed = project_supplied and todo_in.project_id != todo.project_id
+        assignee_changed = assignee_supplied and (
+            todo_in.assignee_id != todo.assignee_id
+        )
+        final_assignee = todo_in.assignee_id if assignee_supplied else todo.assignee_id
+        if (assignee_supplied or project_changed) and final_assignee is not None:
+            # An assignment must keep read access under the resulting project.
+            # Project moves therefore require clearing an ineligible assignee
+            # first instead of silently orphaning the task.
+            if not await assignee_fits_project(
+                project_id=(
+                    todo_in.project_id if project_supplied else todo.project_id
+                ),
+                created_by_id=todo.created_by_id,
+                candidate_id=final_assignee,
+            ):
+                field = "assignee_id" if assignee_supplied else "project_id"
+                raise validation_error(field=field)
+
         fields: dict[str, Any] = {}
         if "title" in provided:
             fields["title"] = _clean_title(todo_in.title)
@@ -738,7 +834,8 @@ async def update_todo(
             fields["priority"] = todo_in.priority
         if "due_date" in provided:
             fields["due_date"] = todo_in.due_date
-        project_changed = project_supplied and todo_in.project_id != todo.project_id
+        if assignee_changed:
+            fields["assignee_id"] = todo_in.assignee_id
         if project_changed:
             fields["project_id"] = todo_in.project_id
             fields["team_id"] = team_id
@@ -754,6 +851,8 @@ async def update_todo(
                 await _move_subtasks_to_project(
                     todo.id, todo_in.project_id, team_id, conn
                 )
+            if assignee_changed:
+                await _sync_subtask_assignee(todo.id, todo_in.assignee_id, conn)
 
     return success(
         data=await _todo_payload(todo_id, current_user, access, allowed_project_ids),

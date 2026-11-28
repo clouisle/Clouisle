@@ -9,6 +9,7 @@ import {
   TODO_STATUSES,
   colslandTodoApi,
   type Todo,
+  type TodoMember,
   type TodoPriority,
   type TodoProject,
   type TodoStatus,
@@ -49,7 +50,7 @@ import { TodoOptionLabel, TodoStatusDot } from './todo-option-label'
 import { TodoDueDatePicker } from './todo-due-date-picker'
 import {
   canEditTodoProject,
-  isOwnTodo,
+  isTodoOwner,
   subtasksOf,
 } from '../_lib/todo-utils'
 
@@ -59,6 +60,7 @@ const TodoDescriptionEditor = dynamic(
 )
 
 const NO_PROJECT = '__none__'
+const NO_ASSIGNEE = '__unassigned__'
 
 interface TodoDetailSheetProps {
   open: boolean
@@ -93,6 +95,11 @@ export function TodoDetailSheet({
   const [priority, setPriority] = React.useState<TodoPriority>('normal')
   const [dueDate, setDueDate] = React.useState('')
   const [projectId, setProjectId] = React.useState<string>(NO_PROJECT)
+  const [assigneeId, setAssigneeId] = React.useState<string>(NO_ASSIGNEE)
+  const [assignees, setAssignees] = React.useState<TodoMember[] | null>(null)
+  const [assigneesLoading, setAssigneesLoading] = React.useState(false)
+  const [assigneesError, setAssigneesError] = React.useState(false)
+  const assigneeRequestRef = React.useRef(0)
   const [saving, setSaving] = React.useState(false)
   const [deleting, setDeleting] = React.useState(false)
   const [deleteOpen, setDeleteOpen] = React.useState(false)
@@ -103,6 +110,38 @@ export function TodoDetailSheet({
   const [historyError, setHistoryError] = React.useState(false)
   const historyRequestRef = React.useRef(0)
   const todoId = todo?.id ?? null
+  const canAssign = Boolean(todo?.can_assign && !todo.parent_id)
+
+  const loadAssignees = React.useCallback(async () => {
+    if (!open || !todoId || !canAssign) return
+    const requestId = ++assigneeRequestRef.current
+    setAssigneesLoading(true)
+    setAssigneesError(false)
+    try {
+      const people = await colslandTodoApi.getAssignees(todoId, {
+        silent: true,
+      })
+      if (requestId !== assigneeRequestRef.current) return
+      setAssignees(people)
+    } catch {
+      if (requestId !== assigneeRequestRef.current) return
+      setAssignees([])
+      setAssigneesError(true)
+    } finally {
+      if (requestId === assigneeRequestRef.current) setAssigneesLoading(false)
+    }
+  }, [open, todoId, canAssign])
+
+  React.useEffect(() => {
+    if (!open || !todoId || !canAssign) {
+      assigneeRequestRef.current += 1
+      setAssignees(null)
+      setAssigneesLoading(false)
+      setAssigneesError(false)
+      return
+    }
+    void loadAssignees()
+  }, [open, todoId, canAssign, loadAssignees])
 
   const loadHistory = React.useCallback(async () => {
     if (!open || !todoId) return
@@ -143,6 +182,7 @@ export function TodoDetailSheet({
     setPriority(todo.priority)
     setDueDate(todo.due_date ? todo.due_date.slice(0, 10) : '')
     setProjectId(todo.project_id ?? NO_PROJECT)
+    setAssigneeId(todo.assignee_id ?? NO_ASSIGNEE)
     setSubtaskTitle('')
   }, [todo])
 
@@ -150,7 +190,7 @@ export function TodoDetailSheet({
 
   const canEdit = todo.can_edit
   const canEditProject = canEditTodoProject(todo, currentUserId)
-  const ownTask = isOwnTodo(todo, currentUserId)
+  const ownTask = isTodoOwner(todo, currentUserId)
   const children = subtasksOf(todos, todo.id)
   const isSubtask = Boolean(todo.parent_id)
   const canDelete =
@@ -164,6 +204,29 @@ export function TodoDetailSheet({
     projectOptions.push({ id: todo.project_id, name: todo.project_name, icon: todo.project_icon })
   }
   const selectedProject = projectOptions.find(project => project.id === projectId)
+  const assigneeOptions = [...(assignees ?? [])]
+  if (
+    todo.assignee_id &&
+    !assigneeOptions.some(person => person.id === todo.assignee_id)
+  ) {
+    // Existing assignments may no longer be eligible for new assignment; keep
+    // them selectable so opening the sheet never silently clears them.
+    assigneeOptions.unshift({
+      id: todo.assignee_id,
+      name: todo.assignee_name ?? '',
+    })
+  }
+  const selectedAssignee =
+    assigneeId === NO_ASSIGNEE
+      ? null
+      : assigneeOptions.find(person => person.id === assigneeId) ?? {
+          id: assigneeId,
+          name: todo.assignee_name ?? '',
+        }
+  const selectedAssigneeName =
+    assigneeId === NO_ASSIGNEE
+      ? t('unassigned')
+      : selectedAssignee?.name || t('unassigned')
 
   const dirty =
     canEdit &&
@@ -172,6 +235,7 @@ export function TodoDetailSheet({
       status !== todo.status ||
       priority !== todo.priority ||
       dueDate !== (todo.due_date ? todo.due_date.slice(0, 10) : '') ||
+      (canAssign && assigneeId !== (todo.assignee_id ?? NO_ASSIGNEE)) ||
       (canEditProject && projectId !== (todo.project_id ?? NO_PROJECT)))
 
   const save = async () => {
@@ -185,6 +249,9 @@ export function TodoDetailSheet({
     if (priority !== todo.priority) patch.priority = priority
     if (dueDate !== (todo.due_date ? todo.due_date.slice(0, 10) : '')) {
       patch.due_date = dueDate || null
+    }
+    if (canAssign && assigneeId !== (todo.assignee_id ?? NO_ASSIGNEE)) {
+      patch.assignee_id = assigneeId === NO_ASSIGNEE ? null : assigneeId
     }
     if (canEditProject && projectId !== (todo.project_id ?? NO_PROJECT)) {
       patch.project_id = projectId === NO_PROJECT ? null : projectId
@@ -234,7 +301,6 @@ export function TodoDetailSheet({
     }
   }
 
-  const creator = history?.at(-1)?.previous_status === null ? history.at(-1)?.actor_name : null
   const createdAtLabel = formatDateTime(todo.created_at, locale)
   const propertyValueClass = 'flex min-h-8 min-w-0 items-center gap-2 border border-transparent px-2.5 text-sm text-foreground'
   const propertyControlClass = 'h-8 w-full border-transparent bg-transparent px-2.5 shadow-none hover:bg-muted/50 dark:bg-transparent'
@@ -333,18 +399,65 @@ export function TodoDetailSheet({
               </Select>
             </div>
             <div className="grid min-h-8 grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-2 text-muted-foreground">
-              <span>{t('fieldAssignee')}</span>
-              <span className={propertyValueClass}>
-                <UserRound className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                <span className="truncate">{todo.assignee_name || t('unassigned')}</span>
-              </span>
+              {canAssign ? (
+                <label htmlFor="todo-detail-assignee">{t('fieldAssignee')}</label>
+              ) : (
+                <span>{t('fieldAssignee')}</span>
+              )}
+              {canAssign ? (
+                <div className="min-w-0">
+                  <Select
+                    value={assigneeId}
+                    onValueChange={value => setAssigneeId(value ?? NO_ASSIGNEE)}
+                    disabled={assigneesLoading}
+                  >
+                    <SelectTrigger
+                      id="todo-detail-assignee"
+                      className={propertyControlClass}
+                      data-testid="todo-detail-assignee"
+                    >
+                      <SelectValue>
+                        <span className="flex min-w-0 items-center gap-2">
+                          <UserRound className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                          <span className="truncate">{selectedAssigneeName}</span>
+                        </span>
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={NO_ASSIGNEE}>{t('unassigned')}</SelectItem>
+                      {assigneeOptions.map(person => (
+                        <SelectItem key={person.id} value={person.id}>
+                          <span className="truncate">{person.name || t('unassigned')}</span>
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {assigneesError && (
+                    <p className="px-2.5 text-[11px] text-muted-foreground">
+                      {t('assigneesLoadFailed')}{' '}
+                      <button
+                        type="button"
+                        className="underline underline-offset-2 hover:text-foreground"
+                        onClick={() => void loadAssignees()}
+                      >
+                        {t('retry')}
+                      </button>
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <span className={propertyValueClass}>
+                  <UserRound className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <span className="truncate">{todo.assignee_name || t('unassigned')}</span>
+                </span>
+              )}
             </div>
-            {creator && (
+            {todo.created_by_name && (
               <div className="grid min-h-8 grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-2 text-muted-foreground">
                 <span>{t('fieldCreator')}</span>
                 <span className={propertyValueClass}>
                   <UserRound className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                  <span className="truncate">{creator}</span>
+                  <span className="truncate">{todo.created_by_name}</span>
                 </span>
               </div>
             )}

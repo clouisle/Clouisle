@@ -1653,7 +1653,7 @@ async def init_colsland_history_fields() -> None:
 async def init_colsland_todo_personal_scope() -> None:
     """Allow team-less personal todos and detach project-less tasks.
 
-    A task with no project is personal: it belongs to its assignee and must
+    A task with no project is personal: it belongs to its creator and must
     not remain visible to a team admin through a stale team binding. This
     upgrade keeps every row, subtask and status event; it only makes the team
     column nullable and clears the binding on project-less rows. Project
@@ -1683,6 +1683,34 @@ async def init_colsland_todo_personal_scope() -> None:
         """,
     )
     logger.info("Colsland todo personal scope initialization complete")
+
+
+async def init_colsland_todo_optional_assignee() -> None:
+    """Allow unassigned todos without rewriting existing assignments.
+
+    The creator owns a task and the assignee is optional, so the API no longer
+    requires an assignee at creation. This upgrade only drops the column's NOT
+    NULL constraint: every existing assignee is preserved exactly, including
+    personal tasks that were implicitly assigned to their creator. An older
+    release that assumes a non-null assignee must not be rolled back onto this
+    schema without restoring or backfilling those values.
+    """
+    conn = Tortoise.get_connection("default")
+    dialect = getattr(getattr(conn, "capabilities", None), "dialect", "")
+    if dialect != "postgres":
+        logger.info(
+            "Skipping Colsland todo optional assignee migration for "
+            "non-PostgreSQL database"
+        )
+        return
+    await execute_startup_migration_query(
+        conn,
+        """
+        ALTER TABLE todos
+            ALTER COLUMN assignee_id DROP NOT NULL
+        """,
+    )
+    logger.info("Colsland todo optional assignee initialization complete")
 
 
 async def init_colsland_mention_event_fields() -> None:

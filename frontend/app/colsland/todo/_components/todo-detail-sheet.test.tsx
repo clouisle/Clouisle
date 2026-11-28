@@ -112,11 +112,14 @@ function todo(overrides: Partial<Todo> = {}): Todo {
     project_name: null,
     assignee_id: 'user-1',
     assignee_name: 'Ada',
+    created_by_id: 'user-1',
+    created_by_name: 'Ada',
     parent_id: null,
     updated_at: '2026-11-27T10:00:00Z',
     created_at: '2026-11-20T10:00:00Z',
     can_edit: true,
     can_delete: true,
+    can_assign: false,
     subtask_total: 0,
     subtask_completed: 0,
     ...overrides,
@@ -208,7 +211,7 @@ describe('TodoDetailSheet status history', () => {
         actor_name: 'Grace Hopper',
         created_at: '2026-11-27T12:00:00Z',
       }),
-      historyEntry({ id: 'oldest', status: 'todo', actor_name: 'Ada' }),
+      historyEntry({ id: 'oldest', status: 'todo', actor_name: 'Legacy Actor' }),
     ])
 
     await mount()
@@ -229,6 +232,9 @@ describe('TodoDetailSheet status history', () => {
     expect(times[0]?.getAttribute('datetime')).toBe('2026-11-20T10:00:00Z')
     expect(times[1]?.getAttribute('datetime')).toBe('2026-11-27T12:00:00Z')
     expect(document.querySelector('aside')?.textContent).toContain('Created byAda')
+    expect(document.querySelector('aside')?.textContent).not.toContain(
+      'Created byLegacy Actor',
+    )
   })
 
   test('shows a loading state until the read settles', async () => {
@@ -279,7 +285,7 @@ describe('TodoDetailSheet status history', () => {
     const properties = document.querySelector('aside')!
     expect(properties.textContent).toContain('Created at')
     expect(properties.querySelector('time')?.dateTime).toBe('2026-11-20T10:00:00Z')
-    expect(properties.textContent).not.toContain('Created by')
+    expect(properties.textContent).toContain('Created byAda')
   })
 
   test('ignores a stale response after switching tasks', async () => {
@@ -363,5 +369,80 @@ describe('TodoDetailSheet status history', () => {
 
     expect(getHistory).toHaveBeenCalledTimes(3)
     expect(historyItems().at(-1)?.textContent).toContain('Done')
+  })
+
+  test('loads eligible assignees and saves assignment or clearing', async () => {
+    spyOn(colslandTodoApi, 'getStatusHistory').mockResolvedValue([])
+    const getAssignees = spyOn(colslandTodoApi, 'getAssignees').mockResolvedValue([
+      { id: 'user-2', name: 'Grace' },
+    ])
+    const update = spyOn(colslandTodoApi, 'update').mockResolvedValue(
+      todo({ can_assign: true }),
+    )
+
+    await mount(todo({ can_assign: true }))
+    expect(getAssignees).toHaveBeenCalledWith('todo-1', { silent: true })
+    expect(document.querySelector('#todo-detail-assignee')).not.toBeNull()
+    expect(document.querySelector('#todo-detail-assignee')?.textContent).toContain(
+      'Ada',
+    )
+    expect(document.querySelector('option[value="user-2"]')?.textContent).toBe(
+      'Grace',
+    )
+    expect(document.querySelector('option[value="__unassigned__"]')).not.toBeNull()
+
+    await act(async () => {
+      statusChangeHandlers[1]?.('user-2')
+    })
+    await settle()
+    expect(document.querySelector('#todo-detail-assignee')?.textContent).toContain(
+      'Grace',
+    )
+    await act(async () => {
+      findButton('Save')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    await settle()
+    expect(update).toHaveBeenCalledWith('todo-1', { assignee_id: 'user-2' })
+
+    await act(async () => {
+      statusChangeHandlers[1]?.('__unassigned__')
+    })
+    await settle()
+    await act(async () => {
+      findButton('Save')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    await settle()
+    expect(update).toHaveBeenLastCalledWith('todo-1', { assignee_id: null })
+  })
+
+  test('keeps an existing assignee selectable when no longer eligible', async () => {
+    spyOn(colslandTodoApi, 'getStatusHistory').mockResolvedValue([])
+    spyOn(colslandTodoApi, 'getAssignees').mockResolvedValue([
+      { id: 'user-2', name: 'Grace' },
+    ])
+
+    await mount(
+      todo({
+        can_assign: true,
+        assignee_id: 'user-9',
+        assignee_name: 'Former Member',
+      }),
+    )
+
+    expect(document.body.textContent).toContain('Former Member')
+    expect(document.querySelector('option[value="user-9"]')?.textContent).toBe(
+      'Former Member',
+    )
+  })
+
+  test('renders an unassigned read-only assignee without fetching candidates', async () => {
+    spyOn(colslandTodoApi, 'getStatusHistory').mockResolvedValue([])
+    const getAssignees = spyOn(colslandTodoApi, 'getAssignees')
+
+    await mount(todo({ assignee_id: null, assignee_name: null }))
+
+    expect(getAssignees).not.toHaveBeenCalled()
+    expect(document.querySelector('#todo-detail-assignee')).toBeNull()
+    expect(document.querySelector('aside')?.textContent).toContain('Unassigned')
   })
 })

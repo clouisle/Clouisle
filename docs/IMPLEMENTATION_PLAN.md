@@ -7,6 +7,7 @@
   - [x] 3. Swimlanes, subtasks and regression verification
   - [x] 4. Transactional status history and detail timeline
   - [x] 5. Personal Todo scope, team project oversight and system administrator access
+  - [x] 6. Separate Todo ownership and optional assignee
 
 - **agent-chat-error-persistence** — Persist failed Agent chat rounds so the error remains readable after a page refresh. See `docs/plan/agent-chat-error-persistence.md`.
   - [x] 1. Persist terminal error state in the worker

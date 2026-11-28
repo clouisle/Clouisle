@@ -495,15 +495,16 @@ export function formatDueDate(
   return formatDate(due, locale, '-', { withYear: due.getFullYear() !== now.getFullYear() })
 }
 
-export function isOwnTodo(todo: Todo, userId: string | null): boolean {
-  return Boolean(userId && todo.assignee_id === userId)
+export function isTodoOwner(todo: Todo, userId: string | null): boolean {
+  // The creator owns the task; assignment does not transfer ownership.
+  return Boolean(userId && todo.created_by_id === userId)
 }
 
 export function canEditTodoProject(
   todo: Todo,
   userId: string | null,
 ): boolean {
-  return todo.can_edit && !todo.parent_id && isOwnTodo(todo, userId)
+  return todo.can_edit && !todo.parent_id && isTodoOwner(todo, userId)
 }
 
 export function toggleValue<T>(values: T[], value: T): T[] {
