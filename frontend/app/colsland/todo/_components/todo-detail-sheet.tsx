@@ -27,6 +27,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { SubtaskProgress, TodoProjectLogo } from './todo-metadata'
+import { todoSheetClass, todoSheetBodyClass } from './todo-sheet-layout'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -320,7 +321,7 @@ export function TodoDetailSheet({
     <>
       <Sheet open={open} onOpenChange={onOpenChange}>
         <SheetContent
-          className="gap-0 overflow-hidden data-[side=right]:w-full data-[side=right]:sm:max-w-5xl"
+          className={todoSheetClass}
           showCloseButton={false}
           data-testid="todo-detail-sheet"
         >
@@ -336,7 +337,7 @@ export function TodoDetailSheet({
             </SheetTitle>
             <SheetDescription className="sr-only">{t('editTitle')}</SheetDescription>
           </SheetHeader>
-          <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto md:grid-cols-[minmax(0,1fr)_20rem] md:grid-rows-[minmax(0,1fr)] md:overflow-hidden">
+          <div className={todoSheetBodyClass}>
             <div className="min-w-0 space-y-5 px-5 py-6 md:overflow-y-auto md:px-8 md:py-8">
 
           {!canEdit && (

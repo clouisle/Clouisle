@@ -1,6 +1,7 @@
 'use client'
 
 import * as React from 'react'
+import dynamic from 'next/dynamic'
 import { useTranslations } from 'next-intl'
 
 import {
@@ -14,13 +15,12 @@ import {
 } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -30,9 +30,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { Textarea } from '@/components/ui/textarea'
+import { todoSheetClass, todoSheetBodyClass } from './todo-sheet-layout'
 import { TodoOptionLabel } from './todo-option-label'
 import { TodoDueDatePicker } from './todo-due-date-picker'
+import { TodoProjectLogo } from './todo-metadata'
+
+const TodoDescriptionEditor = dynamic(
+  () => import('./todo-description-editor').then(module => module.TodoDescriptionEditor),
+  { ssr: false },
+)
 
 const NO_PROJECT = '__none__'
 
@@ -91,25 +97,29 @@ export function TodoCreateDialog({
     }
   }
 
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>{t('createTitle')}</DialogTitle>
-          <DialogDescription>{t('createDescription')}</DialogDescription>
-        </DialogHeader>
+  const selectedProject = projects.find(project => project.id === projectId)
 
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent className={todoSheetClass}>
+        <SheetHeader className="shrink-0 border-b px-4 py-3">
+          <SheetTitle>{t('createTitle')}</SheetTitle>
+          <SheetDescription>{t('createDescription')}</SheetDescription>
+        </SheetHeader>
         <form
-          className="space-y-3"
+          className="flex min-h-0 flex-1 flex-col"
           onSubmit={event => {
             event.preventDefault()
             void create()
           }}
         >
+          <div className={todoSheetBodyClass}>
+            <div className="min-w-0 space-y-5 px-5 py-6 md:overflow-y-auto md:px-8 md:py-8">
           <div className="space-y-1.5">
-            <Label htmlFor="todo-create-title">{t('fieldTitle')}</Label>
+            <Label htmlFor="todo-create-title" className="sr-only">{t('fieldTitle')}</Label>
             <Input
               id="todo-create-title"
+              className="h-auto rounded-md border-transparent bg-transparent px-2 py-1 text-xl font-semibold shadow-none hover:bg-muted/30 md:text-2xl dark:bg-transparent"
               value={title}
               onChange={event => setTitle(event.target.value)}
               placeholder={t('titlePlaceholder')}
@@ -119,18 +129,10 @@ export function TodoCreateDialog({
             />
           </div>
 
-          <div className="space-y-1.5">
-            <Label htmlFor="todo-create-description">{t('fieldDescription')}</Label>
-            <Textarea
-              id="todo-create-description"
-              value={description}
-              onChange={event => setDescription(event.target.value)}
-              placeholder={t('descriptionPlaceholder')}
-              rows={3}
-            />
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-2">
+              {open && <TodoDescriptionEditor initialMarkdown="" editable onChange={setDescription} />}
+            </div>
+            <aside className="min-w-0 space-y-3 border-t px-5 py-5 md:overflow-y-auto md:border-l md:border-t-0">
+              <h2 className="mb-3 text-sm font-medium">{t('properties')}</h2>
             <div className="space-y-1.5">
               <Label htmlFor="todo-create-status">{t('fieldStatus')}</Label>
               <Select value={status} onValueChange={value => setStatus(value as TodoStatus)}>
@@ -176,25 +178,26 @@ export function TodoCreateDialog({
               <Select value={projectId} onValueChange={value => setProjectId(value ?? NO_PROJECT)}>
                 <SelectTrigger id="todo-create-project" className="w-full">
                   <SelectValue>
-                    {projectId === NO_PROJECT
-                      ? t('noProject')
-                      : projects.find(project => project.id === projectId)?.name ??
-                        t('noProject')}
+                    <span className="inline-flex min-w-0 items-center gap-2">
+                      <TodoProjectLogo icon={selectedProject?.icon} />
+                      <span className="truncate">{selectedProject?.name ?? t('noProject')}</span>
+                    </span>
                   </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value={NO_PROJECT}>{t('noProject')}</SelectItem>
                   {projects.map(project => (
                     <SelectItem key={project.id} value={project.id}>
-                      {project.name}
+                      <span className="inline-flex items-center gap-2"><TodoProjectLogo icon={project.icon} />{project.name}</span>
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
+            </aside>
           </div>
 
-          <DialogFooter>
+          <footer className="flex shrink-0 justify-end gap-2 border-t bg-background px-4 py-3">
             <Button
               type="button"
               variant="outline"
@@ -206,9 +209,9 @@ export function TodoCreateDialog({
             <Button type="submit" disabled={creating || !title.trim()}>
               {creating ? t('creating') : t('create')}
             </Button>
-          </DialogFooter>
+          </footer>
         </form>
-      </DialogContent>
-    </Dialog>
+      </SheetContent>
+    </Sheet>
   )
 }
