@@ -1,3 +1,4 @@
+import { formatDate } from '@/lib/utils'
 import {
   TODO_DUE_FILTERS,
   TODO_PRIORITIES,
@@ -478,21 +479,7 @@ export function formatDueDate(
 ): string | null {
   const due = dueDateOnly(value)
   if (!due) return null
-  const sameYear = due.getFullYear() === now.getFullYear()
-  return new Intl.DateTimeFormat(locale, {
-    month: 'short',
-    day: 'numeric',
-    ...(sameYear ? {} : { year: 'numeric' }),
-  }).format(due)
-}
-
-export function formatDateTime(value: string, locale: string): string {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return value
-  return new Intl.DateTimeFormat(locale, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(date)
+  return formatDate(due, locale, '-', { withYear: due.getFullYear() !== now.getFullYear() })
 }
 
 export function isOwnTodo(todo: Todo, userId: string | null): boolean {

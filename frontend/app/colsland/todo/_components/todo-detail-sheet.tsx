@@ -44,11 +44,10 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet'
 import { Textarea } from '@/components/ui/textarea'
-import { cn } from '@/lib/utils'
+import { cn, formatDateTime } from '@/lib/utils'
 import { TodoOptionLabel, TodoStatusDot } from './todo-option-label'
 import {
   canEditTodoProject,
-  formatDateTime,
   isOwnTodo,
   subtasksOf,
 } from '../_lib/todo-utils'
@@ -310,7 +309,7 @@ export function TodoDetailSheet({
           <aside className="min-w-0 space-y-2 border-t px-5 py-5 md:overflow-y-auto md:border-l md:border-t-0">
             <h2 className="mb-3 font-medium">{t('properties')}</h2>
             <div className="grid min-h-8 grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-2 text-muted-foreground">
-              <Label htmlFor="todo-detail-status">{t('fieldStatus')}</Label>
+              <label htmlFor="todo-detail-status">{t('fieldStatus')}</label>
               <Select
                 value={status}
                 onValueChange={value => setStatus(value as TodoStatus)}
@@ -350,7 +349,7 @@ export function TodoDetailSheet({
             )}
 
             <div className="grid min-h-8 grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-2 text-muted-foreground">
-              <Label htmlFor="todo-detail-priority">{t('fieldPriority')}</Label>
+              <label htmlFor="todo-detail-priority">{t('fieldPriority')}</label>
               <Select
                 value={priority}
                 onValueChange={value => setPriority(value as TodoPriority)}
@@ -380,7 +379,7 @@ export function TodoDetailSheet({
             </div>
 
             <div className="grid min-h-8 grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-2 text-muted-foreground">
-              <Label htmlFor="todo-detail-due">{t('fieldDueDate')}</Label>
+              <label htmlFor="todo-detail-due">{t('fieldDueDate')}</label>
               <Input
                 id="todo-detail-due"
                 type="date"
@@ -392,7 +391,7 @@ export function TodoDetailSheet({
             </div>
 
             <div className="grid min-h-8 grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-2 text-muted-foreground">
-              <Label htmlFor="todo-detail-project">{t('fieldProject')}</Label>
+              <label htmlFor={canEditProject ? 'todo-detail-project' : undefined}>{t('fieldProject')}</label>
               {canEditProject ? (
                 <Select
                   value={projectId}

@@ -30,12 +30,11 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { cn } from '@/lib/utils'
+import { cn, formatDateTime } from '@/lib/utils'
 import {
   buildLanes,
   buildTodoDisplaySet,
   dueState,
-  formatDateTime,
   formatDueDate,
   groupTodos,
   laneGroupForKey,
@@ -150,7 +149,7 @@ function TodoCard({
   moving: boolean
   onOpen: (todo: Todo) => void
 }) {
-  const { t } = useTodoLabels()
+  const { t, locale } = useTodoLabels()
   const [dragging, setDragging] = React.useState(false)
   const draggable = todo.can_edit
   const format = useFormatter()
@@ -234,7 +233,7 @@ function TodoCard({
             <span className="truncate">{assignee}</span>
           </span>
         )}
-        <time className="ml-auto whitespace-nowrap text-muted-foreground" dateTime={todo.updated_at} title={format.dateTime(updatedAt, { dateStyle: 'medium', timeStyle: 'short' })}>
+        <time className="ml-auto whitespace-nowrap text-muted-foreground" dateTime={todo.updated_at} title={formatDateTime(updatedAt, locale)}>
           {t('fieldUpdated')} · {relativeUpdate}
         </time>
       </footer>
