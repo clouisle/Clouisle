@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import { useLocale, useTranslations } from 'next-intl'
-import { ArrowLeft, ChevronLeft, ChevronRight, Clock, Plus, Trash2, UserRound } from 'lucide-react'
+import { ArrowLeft, ChevronDown, Clock, Plus, Trash2, UserRound } from 'lucide-react'
 
 import {
   TODO_PRIORITIES,
@@ -381,24 +381,20 @@ export function TodoDetailSheet({
 
           </div>
           <aside className="min-w-0 space-y-2 border-t px-5 py-5 md:overflow-y-auto md:border-l md:border-t-0">
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <h2 className="font-medium">{t('properties')}</h2>
-              <Button
+            <div className="mb-3">
+              <button
                 type="button"
-                variant="ghost"
-                size="icon-sm"
+                className="inline-flex items-center gap-1 font-medium"
                 aria-expanded={propertiesOpen}
-                aria-label={t('properties')}
-                title={t('properties')}
                 data-testid="todo-properties-toggle"
                 onClick={() => setPropertiesOpen(value => !value)}
               >
-                {propertiesOpen ? (
-                  <ChevronRight className="size-4" aria-hidden="true" />
-                ) : (
-                  <ChevronLeft className="size-4" aria-hidden="true" />
-                )}
-              </Button>
+                {t('properties')}
+                <ChevronDown
+                  className={cn('size-3.5 text-muted-foreground transition-transform', !propertiesOpen && '-rotate-90')}
+                  aria-hidden="true"
+                />
+              </button>
             </div>
             {propertiesOpen && (
             <>
