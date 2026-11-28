@@ -318,7 +318,7 @@ export type PlatformMessages = {
       fieldProject: string
       fieldAssignee: string
       fieldDueDate: string
-      fieldStartedAt: string
+      fieldCreatedAt: string
       fieldCreator: string
       fieldUpdated: string
       fieldSubtasks: string

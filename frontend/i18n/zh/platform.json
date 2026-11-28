@@ -316,7 +316,7 @@
       "fieldProject": "项目",
       "fieldAssignee": "负责人",
       "fieldDueDate": "截止日期",
-      "fieldStartedAt": "开始时间",
+      "fieldCreatedAt": "创建时间",
       "fieldCreator": "创建人",
       "fieldUpdated": "更新时间",
       "fieldSubtasks": "子任务",

@@ -230,8 +230,8 @@ export function TodoDetailSheet({
     }
   }
 
-  const startedAt = history?.findLast(entry => entry.status === 'in_progress')?.created_at
   const creator = history?.at(-1)?.previous_status === null ? history.at(-1)?.actor_name : null
+  const createdAtLabel = formatDateTime(todo.created_at, locale)
   const propertyValueClass = 'flex min-h-8 min-w-0 items-center gap-2 border border-transparent px-2.5 text-sm text-foreground'
   const propertyControlClass = 'h-8 w-full border-transparent bg-transparent px-2.5 shadow-none hover:bg-muted/50 dark:bg-transparent'
 
@@ -266,7 +266,7 @@ export function TodoDetailSheet({
             </SheetTitle>
             <SheetDescription className="sr-only">{t('editTitle')}</SheetDescription>
           </SheetHeader>
-          <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto md:grid-cols-[minmax(0,1fr)_18rem] md:grid-rows-[minmax(0,1fr)] md:overflow-hidden">
+          <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto md:grid-cols-[minmax(0,1fr)_20rem] md:grid-rows-[minmax(0,1fr)] md:overflow-hidden">
             <div className="min-w-0 space-y-5 px-5 py-6 md:overflow-y-auto md:px-8 md:py-8">
 
           {!canEdit && (
@@ -370,12 +370,12 @@ export function TodoDetailSheet({
             </div>
 
             <div className="grid min-h-8 grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-2 text-muted-foreground">
-              <span>{t('fieldStartedAt')}</span>
+              <span>{t('fieldCreatedAt')}</span>
               <span className={propertyValueClass}>
                 <Clock className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                {startedAt ? (
-                  <time className="min-w-0" dateTime={startedAt}>{formatDateTime(startedAt, locale)}</time>
-                ) : '—'}
+                <time className="min-w-0 truncate" dateTime={todo.created_at} title={createdAtLabel}>
+                  {createdAtLabel}
+                </time>
               </span>
             </div>
 

@@ -278,8 +278,8 @@ describe('TodoDetailSheet status history', () => {
     await mount(todo({ status: 'in_progress' }))
     expect(historyItems().map(item => item.querySelector('span:not([aria-hidden])')?.textContent)).toEqual(['To do', 'In progress'])
     const properties = document.querySelector('aside')!
-    expect(properties.textContent).toContain('Started at')
-    expect(properties.querySelector('time')?.dateTime).toBe('2026-11-27T12:00:00Z')
+    expect(properties.textContent).toContain('Created at')
+    expect(properties.querySelector('time')?.dateTime).toBe('2026-11-20T10:00:00Z')
     expect(properties.textContent).not.toContain('Created by')
   })
 
