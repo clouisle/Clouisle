@@ -7,7 +7,7 @@ import {
   ArrowDown,
   ArrowUp,
   CalendarIcon,
-  ChevronRight,
+  ChevronDown,
   CircleDashed,
   CornerDownRight,
   Plus,
@@ -43,15 +43,6 @@ import {
   type TodoPreferences,
   type TodoTableField,
 } from '../_lib/todo-utils'
-
-const STATUS_DOT: Record<TodoStatus, string> = {
-  backlog: 'bg-neutral-400',
-  todo: 'bg-sky-500',
-  in_progress: 'bg-blue-600',
-  blocked: 'bg-orange-500',
-  done: 'bg-emerald-500',
-  cancelled: 'bg-neutral-300',
-}
 
 export interface TodoViewProps {
   todos: Todo[]
@@ -437,15 +428,12 @@ function TodoListRow({
           onOpen(todo)
         }
       }}
-      className="flex cursor-pointer items-center gap-3 border-b px-3 py-2.5 text-left outline-none transition last:border-b-0 hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60"
+      className="flex min-h-10 cursor-pointer items-center gap-3 rounded-md px-4 py-2 text-left outline-none transition hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60"
       data-todo-id={todo.id}
     >
-      <span
-        className={cn('size-2 shrink-0 rounded-full', STATUS_DOT[todo.status])}
-        aria-hidden="true"
-      />
+      {preferences.cardFields.includes('priority') && <PriorityBadge priority={todo.priority} />}
       <div className="min-w-0 flex-1">
-        <p className={cn('truncate text-sm', todo.status === 'done' && 'text-muted-foreground line-through')}>
+        <p className="truncate text-sm">
           {todo.title}
         </p>
         {preferences.cardFields.includes('description') && todo.description && (
@@ -455,23 +443,20 @@ function TodoListRow({
         )}
       </div>
       <div className="flex shrink-0 items-center gap-2">
-        {preferences.listGroup === 'none' && <StatusBadge status={todo.status} />}
-        {preferences.cardFields.includes('priority') && (
-          <PriorityBadge priority={todo.priority} />
-        )}
+        {preferences.listGroup !== 'status' && <StatusBadge status={todo.status} />}
         {preferences.cardFields.includes('subtasks') && <SubtaskProgress todo={todo} />}
+        {preferences.cardFields.includes('project') && todo.project_name && (
+          <span className="hidden min-w-0 items-center gap-1.5 text-xs text-muted-foreground sm:inline-flex">
+            <TodoProjectLogo icon={todo.project_icon} />
+            <span className="max-w-32 truncate">{todo.project_name}</span>
+          </span>
+        )}
         {preferences.cardFields.includes('due_date') && <DueBadge todo={todo} />}
         {(showAssignee || preferences.cardFields.includes('assignee')) && (
           <span className="max-w-24 truncate text-xs text-muted-foreground">
             {todo.assignee_name || t('unassigned')}
           </span>
         )}
-        {preferences.cardFields.includes('project') && todo.project_name && (
-          <span className="hidden max-w-28 truncate text-xs text-muted-foreground md:inline">
-            {todo.project_name}
-          </span>
-        )}
-        <ChevronRight className="size-4 text-muted-foreground" aria-hidden="true" />
       </div>
     </div>
   )
@@ -490,6 +475,7 @@ export function TodoList({
   const display = buildTodoDisplaySet(todos, preferences.showSubtasks)
   const groups = groupTodos(display.roots, preferences.listGroup, members, projects)
   const showAssignee = useShowAssignee(filters, currentUserId)
+  const [collapsedGroups, setCollapsedGroups] = React.useState<Set<string>>(() => new Set())
 
   const renderRow = (todo: Todo, depth: number) => (
     <React.Fragment key={todo.id}>
@@ -508,9 +494,7 @@ export function TodoList({
 
   return (
     <div className="space-y-4">
-      {groups
-        .filter(group => group.kind === 'none' || group.todos.length > 0)
-        .map(group => {
+      {groups.map(group => {
         const label =
           group.kind === 'status'
             ? t(`status.${String(group.value)}`)
@@ -519,19 +503,34 @@ export function TodoList({
               : group.kind === 'project'
                 ? group.value ?? t('noProjectLane')
                 : null
+        const collapsed = collapsedGroups.has(group.key)
         return (
           <section key={group.key} aria-label={label ?? undefined}>
             {label && (
-              <header className="mb-1 flex items-center gap-2 px-1">
-                <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  {label}
-                </h2>
-                <span className="text-xs text-muted-foreground">{group.todos.length}</span>
-              </header>
+              <h2>
+                <button
+                  type="button"
+                  aria-expanded={!collapsed}
+                  className="flex w-full items-center gap-2 rounded-lg bg-muted/70 px-4 py-3 text-left text-sm font-semibold hover:bg-muted"
+                  onClick={() => setCollapsedGroups(previous => {
+                    const next = new Set(previous)
+                    if (!next.delete(group.key)) next.add(group.key)
+                    return next
+                  })}
+                >
+                  <ChevronDown className={cn('size-4 text-muted-foreground', collapsed && '-rotate-90')} aria-hidden="true" />
+                  {group.kind === 'status'
+                    ? <StatusBadge status={group.value as TodoStatus} />
+                    : label}
+                  <span className="text-xs font-normal text-muted-foreground">{group.todos.length}</span>
+                </button>
+              </h2>
             )}
-            <div className="overflow-hidden rounded-lg border bg-card">
-              {group.todos.map(todo => renderRow(todo, 0))}
-            </div>
+            {!collapsed && (group.todos.length > 0 ? (
+              <div className="py-1">{group.todos.map(todo => renderRow(todo, 0))}</div>
+            ) : (
+              <p className="py-6 text-center text-sm text-muted-foreground">{t('emptyColumn')}</p>
+            ))}
           </section>
         )
       })}

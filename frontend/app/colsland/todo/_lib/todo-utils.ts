@@ -98,7 +98,7 @@ export function defaultTodoView(): TodoView {
 export function defaultTodoPreferences(): TodoPreferences {
   return {
     view: defaultTodoView(),
-    listGroup: 'none',
+    listGroup: 'status',
     swimlaneGroup: 'auto',
     visibleStatuses: [...TODO_STATUSES],
     cardFields: [...DEFAULT_CARD_FIELDS],
