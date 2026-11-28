@@ -47,7 +47,12 @@ export function MarkdownEditor({
 
   return (
     <div
-      className={cn('markdown-editor rounded-lg border border-border overflow-hidden', focusToEdit && !editing && 'cursor-text focus-visible:outline-ring', className)}
+      className={cn(
+        'markdown-editor overflow-hidden',
+        !(previewOnBlur && showPreview) && 'rounded-lg border border-border',
+        focusToEdit && !editing && 'cursor-text focus-visible:outline-ring',
+        className,
+      )}
       data-color-mode={colorMode}
       tabIndex={focusToEdit && !editing ? 0 : undefined}
       aria-label={focusToEdit && !editing ? placeholder : undefined}
