@@ -1,15 +1,24 @@
-import { Ban, Circle, CircleAlert, CircleCheck, CircleDashed, CircleMinus, CirclePause, Minus } from 'lucide-react'
+import { Ban, Circle, CircleAlert, CircleCheck, CircleDashed, CircleMinus, Minus } from 'lucide-react'
 import type { TodoPriority, TodoStatus } from '@/lib/api/colsland-todos'
 import { cn } from '@/lib/utils'
+
+function ProgressIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+      <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="2" />
+      <path d="M12 6a6 6 0 0 1 0 12Z" fill="currentColor" />
+    </svg>
+  )
+}
 
 const statuses = {
   backlog: [CircleDashed, 'text-muted-foreground'],
   todo: [Circle, 'text-muted-foreground'],
-  in_progress: [CirclePause, 'text-amber-600 dark:text-amber-400'],
+  in_progress: [ProgressIcon, 'text-amber-600 dark:text-amber-400'],
   blocked: [Ban, 'text-red-600 dark:text-red-400'],
   done: [CircleCheck, 'text-sky-600 dark:text-sky-400'],
   cancelled: [CircleMinus, 'text-zinc-600 dark:text-zinc-400'],
-} as const satisfies Record<TodoStatus, readonly [typeof Circle, string]>
+} as const satisfies Record<TodoStatus, readonly [React.ElementType<{ className?: string; 'aria-hidden'?: boolean }>, string]>
 
 const priorities: Record<TodoPriority, string> = {
   none: 'bg-muted text-muted-foreground',
