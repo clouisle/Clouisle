@@ -3,7 +3,7 @@
 import * as React from 'react'
 import dynamic from 'next/dynamic'
 import { useTranslations } from 'next-intl'
-import { UserRound } from 'lucide-react'
+import { UserRound, X } from 'lucide-react'
 
 import {
   TODO_PRIORITIES,
@@ -149,9 +149,18 @@ export function TodoCreateDialog({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className={todoSheetClass}>
-        <SheetHeader className="shrink-0 border-b px-4 py-3">
-          <SheetTitle>{t('createTitle')}</SheetTitle>
+      <SheetContent className={todoSheetClass} showCloseButton={false}>
+        <SheetHeader className="flex shrink-0 flex-row items-center gap-2 border-b px-4 py-2">
+          <SheetTitle className="flex-1">{t('createTitle')}</SheetTitle>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={t('cancel')}
+            onClick={() => onOpenChange(false)}
+          >
+            <X className="size-4" aria-hidden="true" />
+          </Button>
         </SheetHeader>
         <form
           className="flex min-h-0 flex-1 flex-col"
