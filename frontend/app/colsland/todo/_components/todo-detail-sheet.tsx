@@ -504,30 +504,17 @@ export function TodoDetailSheet({
             ) : !history || history.length === 0 ? (
               <p className="text-xs text-muted-foreground">{t('historyEmpty')}</p>
             ) : (
-              <ol className="space-y-3">
-                {history.map(entry => (
+              <ol>
+                {history.toReversed().map(entry => (
                   <li
                     key={entry.id}
-                    className="space-y-0.5"
+                    className="relative flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 pb-4 pl-5 last:pb-0 before:absolute before:top-2 before:-bottom-2 before:left-[3px] before:w-px before:bg-border last:before:hidden after:absolute after:top-1.5 after:left-0 after:size-[7px] after:rounded-full after:bg-muted-foreground"
                     data-testid="todo-status-history-item"
                   >
-                    <p className="text-sm">
-                      {entry.previous_status === null
-                        ? t('historyCreated', {
-                            status: t(`status.${entry.status}`),
-                          })
-                        : t('historyChanged', {
-                            previous: t(`status.${entry.previous_status}`),
-                            status: t(`status.${entry.status}`),
-                          })}
-                    </p>
-                    <p className="flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
-                      <span className="truncate">{entry.actor_name}</span>
-                      <span aria-hidden="true">·</span>
-                      <time dateTime={entry.created_at}>
-                        {formatDateTime(entry.created_at, locale)}
-                      </time>
-                    </p>
+                    <span className="text-sm font-medium">{t(`status.${entry.status}`)}</span>
+                    <time className="text-xs text-muted-foreground" dateTime={entry.created_at}>
+                      {formatDateTime(entry.created_at, locale)}
+                    </time>
                   </li>
                 ))}
               </ol>

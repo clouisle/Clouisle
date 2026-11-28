@@ -417,8 +417,6 @@
       "historyLoading": "正在加载状态历史\u2026",
       "historyLoadFailed": "状态历史加载失败。",
       "historyEmpty": "还没有状态变更。",
-      "historyCreated": "创建为「{status}」",
-      "historyChanged": "从「{previous}」变更为「{status}」",
       "add": "添加"
     },
     "profile": {

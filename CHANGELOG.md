@@ -26,7 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Colsland Todo details show a status timeline with the initial status and each subsequent change, including who changed it and when.
+- Colsland Todo details show a chronological timeline of the initial status and each subsequent status with its entry time.
 
 - Colsland adds personal Todo tasks with board, list, table and swimlane views, shared filters, and one level of subtasks. Team administrators can filter and edit eligible members’ tasks without gaining reassignment or deletion permissions.
 - Project owners can upload, replace, or remove a Colsland project logo in Project settings. The logo appears on the project card and in the workspace sidebar.

@@ -200,7 +200,7 @@ async function mount(initialTodo = todo()) {
 }
 
 describe('TodoDetailSheet status history', () => {
-  test('renders newest-first changes with actor and semantic time', async () => {
+  test('renders entered statuses from oldest to newest with their times', async () => {
     const getHistory = spyOn(colslandTodoApi, 'getStatusHistory').mockResolvedValue([
       historyEntry({
         id: 'newest',
@@ -217,16 +217,14 @@ describe('TodoDetailSheet status history', () => {
     expect(getHistory).toHaveBeenCalledWith('team-1', 'todo-1', { silent: true })
     const items = historyItems()
     expect(items).toHaveLength(2)
-    expect(items[0]?.textContent).toContain('Changed from To do to Done')
-    expect(items[0]?.textContent).toContain('Grace Hopper')
-    expect(items[1]?.textContent).toContain('Created as To do')
-    expect(items[1]?.textContent).toContain('Ada')
+    expect(items[0]?.querySelector('span')?.textContent).toBe('To do')
+    expect(items[1]?.querySelector('span')?.textContent).toBe('Done')
 
     const times = document.querySelectorAll(
       '[data-testid="todo-status-history-item"] time',
     )
-    expect(times[0]?.getAttribute('datetime')).toBe('2026-11-27T12:00:00Z')
-    expect(times[1]?.getAttribute('datetime')).toBe('2026-11-20T10:00:00Z')
+    expect(times[0]?.getAttribute('datetime')).toBe('2026-11-20T10:00:00Z')
+    expect(times[1]?.getAttribute('datetime')).toBe('2026-11-27T12:00:00Z')
   })
 
   test('shows a loading state until the read settles', async () => {
@@ -283,16 +281,16 @@ describe('TodoDetailSheet status history', () => {
     expect(getHistory).toHaveBeenLastCalledWith('team-1', 'todo-2', { silent: true })
 
     await act(async () => {
-      second.resolve([historyEntry({ actor_name: 'Second actor' })])
+      second.resolve([historyEntry({ status: 'blocked' })])
     })
     await settle()
-    expect(document.body.textContent).toContain('Second actor')
+    expect(historyItems()[0]?.textContent).toContain('Blocked')
 
     await act(async () => {
-      first.resolve([historyEntry({ actor_name: 'Stale actor' })])
+      first.resolve([historyEntry({ status: 'cancelled' })])
     })
     await settle()
-    expect(document.body.textContent).not.toContain('Stale actor')
+    expect(historyItems()[0]?.textContent).toContain('Blocked')
     expect(historyItems()).toHaveLength(1)
   })
 
@@ -336,7 +334,7 @@ describe('TodoDetailSheet status history', () => {
 
     expect(update).toHaveBeenCalledWith('team-1', 'todo-1', { status: 'done' })
     expect(getHistory).toHaveBeenCalledTimes(2)
-    expect(document.body.textContent).toContain('Changed from To do to Done')
+    expect(historyItems().at(-1)?.textContent).toContain('Done')
 
     await act(async () => {
       setShell?.(previous => ({ ...previous, open: false }))
@@ -347,6 +345,6 @@ describe('TodoDetailSheet status history', () => {
     await settle()
 
     expect(getHistory).toHaveBeenCalledTimes(3)
-    expect(document.body.textContent).toContain('Changed from To do to Done')
+    expect(historyItems().at(-1)?.textContent).toContain('Done')
   })
 })
