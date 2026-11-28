@@ -626,7 +626,80 @@ export function TodoDetailSheet({
           )}
           <section className="mt-4 space-y-2 border-t pt-3">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-medium">{t('subtasks')}</h3>
+              <div className="flex items-center gap-1">
+                <h3 className="text-sm font-medium">{t('subtasks')}</h3>
+                {canAddSubtask && (
+                  <Popover
+                    open={subtaskPickerOpen}
+                    onOpenChange={next => {
+                      setSubtaskPickerOpen(next)
+                      if (!next) {
+                        setSubtaskQuery('')
+                        setSubtaskCandidates(null)
+                      }
+                    }}
+                  >
+                    <PopoverTrigger
+                      render={
+                        <Button
+                          type="button"
+                          size="icon-sm"
+                          variant="ghost"
+                          className="size-6"
+                          aria-label={t('newSubtask')}
+                          title={t('newSubtask')}
+                          disabled={attachingSubtask}
+                        />
+                      }
+                    >
+                      <Plus className="size-3.5" aria-hidden="true" />
+                    </PopoverTrigger>
+                    <PopoverContent align="start" className="w-80 max-w-[calc(100vw-2rem)] p-0">
+                      <div className="border-b p-2">
+                        <Input
+                          autoFocus
+                          value={subtaskQuery}
+                          onChange={event => setSubtaskQuery(event.target.value)}
+                          placeholder={t('subtaskSearchPlaceholder')}
+                          aria-label={t('subtaskSearchPlaceholder')}
+                        />
+                      </div>
+                      <div className="max-h-64 overflow-y-auto p-1">
+                        {subtaskSearching || (!subtaskSearchError && subtaskCandidates === null) ? (
+                          <p className="px-2 py-3 text-xs text-muted-foreground" role="status">
+                            {t('historyLoading')}
+                          </p>
+                        ) : subtaskSearchError ? (
+                          <div className="space-y-2 px-2 py-3">
+                            <p className="text-xs text-muted-foreground">{t('subtaskSearchFailed')}</p>
+                            <Button type="button" size="sm" variant="outline" onClick={() => void loadSubtaskCandidates()}>
+                              {t('retry')}
+                            </Button>
+                          </div>
+                        ) : !subtaskCandidates || subtaskCandidates.length === 0 ? (
+                          <p className="px-2 py-3 text-xs text-muted-foreground">{t('subtaskNoMatches')}</p>
+                        ) : (
+                          subtaskCandidates.map(candidate => (
+                            <button
+                              key={candidate.id}
+                              type="button"
+                              className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-muted/60 disabled:opacity-50"
+                              disabled={attachingSubtask}
+                              onClick={() => void attachSubtask(candidate.id)}
+                            >
+                              <TodoStatusDot status={candidate.status} className="size-2 shrink-0" />
+                              <span className="min-w-0 flex-1 truncate">{candidate.title}</span>
+                              <span className="shrink-0 text-xs text-muted-foreground">
+                                {t(`status.${candidate.status}`)}
+                              </span>
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    </PopoverContent>
+                  </Popover>
+                )}
+              </div>
               <SubtaskProgress todo={todo} />
             </div>
 
@@ -675,70 +748,6 @@ export function TodoDetailSheet({
               </p>
             )}
 
-            {canAddSubtask && (
-              <Popover
-                open={subtaskPickerOpen}
-                onOpenChange={next => {
-                  setSubtaskPickerOpen(next)
-                  if (!next) {
-                    setSubtaskQuery('')
-                    setSubtaskCandidates(null)
-                  }
-                }}
-              >
-                <PopoverTrigger
-                  render={
-                    <Button type="button" size="sm" variant="outline" disabled={attachingSubtask} />
-                  }
-                >
-                  <Plus className="mr-1 size-3.5" aria-hidden="true" />
-                  {t('newSubtask')}
-                </PopoverTrigger>
-                <PopoverContent align="start" className="w-80 max-w-[calc(100vw-2rem)] p-0">
-                  <div className="border-b p-2">
-                    <Input
-                      autoFocus
-                      value={subtaskQuery}
-                      onChange={event => setSubtaskQuery(event.target.value)}
-                      placeholder={t('subtaskSearchPlaceholder')}
-                      aria-label={t('subtaskSearchPlaceholder')}
-                    />
-                  </div>
-                  <div className="max-h-64 overflow-y-auto p-1">
-                    {subtaskSearching || (!subtaskSearchError && subtaskCandidates === null) ? (
-                      <p className="px-2 py-3 text-xs text-muted-foreground" role="status">
-                        {t('historyLoading')}
-                      </p>
-                    ) : subtaskSearchError ? (
-                      <div className="space-y-2 px-2 py-3">
-                        <p className="text-xs text-muted-foreground">{t('subtaskSearchFailed')}</p>
-                        <Button type="button" size="sm" variant="outline" onClick={() => void loadSubtaskCandidates()}>
-                          {t('retry')}
-                        </Button>
-                      </div>
-                    ) : !subtaskCandidates || subtaskCandidates.length === 0 ? (
-                      <p className="px-2 py-3 text-xs text-muted-foreground">{t('subtaskNoMatches')}</p>
-                    ) : (
-                      subtaskCandidates.map(candidate => (
-                        <button
-                          key={candidate.id}
-                          type="button"
-                          className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-muted/60 disabled:opacity-50"
-                          disabled={attachingSubtask}
-                          onClick={() => void attachSubtask(candidate.id)}
-                        >
-                          <TodoStatusDot status={candidate.status} className="size-2 shrink-0" />
-                          <span className="min-w-0 flex-1 truncate">{candidate.title}</span>
-                          <span className="shrink-0 text-xs text-muted-foreground">
-                            {t(`status.${candidate.status}`)}
-                          </span>
-                        </button>
-                      ))
-                    )}
-                  </div>
-                </PopoverContent>
-              </Popover>
-            )}
             {isSubtask && (
               <p className="text-[11px] text-muted-foreground">{t('subtaskLimitHint')}</p>
             )}

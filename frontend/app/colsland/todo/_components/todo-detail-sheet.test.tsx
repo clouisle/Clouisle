@@ -242,9 +242,9 @@ describe('TodoDetailSheet status history', () => {
     await mount()
 
     await act(async () => {
-      findButton('Add subtask')?.dispatchEvent(
-        new MouseEvent('click', { bubbles: true }),
-      )
+      document
+        .querySelector<HTMLButtonElement>('button[aria-label="Add subtask"]')
+        ?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
     await act(async () => {
       const { promise, resolve } = Promise.withResolvers<void>()
