@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Colsland Todo stays within the viewport, with independent task scrolling in board and swimlane columns and full-height empty states.
 - Colsland Todo now defaults to a cross-team personal list. Tasks without a project are personal; team administrators oversee only project tasks in teams they administer, while system administrators can explicitly view all tasks. The Todo API moves to `/api/v1/colsland/todos`; upgrade the frontend and backend together.
 
 - Colsland Todo uses consistent status icons and priority badges across selectors and the board, and supports assigning or filtering by No priority.

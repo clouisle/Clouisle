@@ -158,7 +158,7 @@ function TodoCard({
       }}
       onDragEnd={() => setDragging(false)}
       className={cn(
-        'cursor-pointer space-y-2 rounded-lg border-[0.5px] bg-card px-2.5 py-3 text-left shadow-sm outline-none transition',
+        'shrink-0 cursor-pointer space-y-2 rounded-lg border-[0.5px] bg-card px-2.5 py-3 text-left shadow-sm outline-none transition',
         'hover:border-foreground/20 focus-visible:ring-[3px] focus-visible:ring-ring/50',
         dragging && 'opacity-40',
         moving && 'animate-pulse',
@@ -245,7 +245,7 @@ function TodoColumn({
   return (
     <section
       className={cn(
-        'flex min-h-40 flex-col rounded-2xl border border-transparent bg-muted/40 p-3',
+        'flex min-h-0 flex-col rounded-2xl border border-transparent bg-muted/40 p-3',
         dragOver && 'border-primary/60 bg-primary/5',
         className,
       )}
@@ -268,7 +268,7 @@ function TodoColumn({
         if (todoId) onMove(todoId, status)
       }}
     >
-      <header className="flex items-center gap-2 px-1 pb-2 pt-1">
+      <header className="flex shrink-0 items-center gap-2 px-1 pb-2 pt-1">
         <h2 className="text-sm font-medium"><StatusBadge status={status} /></h2>
         <span className="text-xs text-muted-foreground">{columnTodos.length}</span>
         {canCreate && onCreate && (
@@ -286,9 +286,9 @@ function TodoColumn({
         )}
       </header>
 
-      <div className="flex flex-1 flex-col gap-2">
+      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-y-contain">
         {columnTodos.length === 0 ? (
-          <p className="rounded-md border border-dashed px-2 py-4 text-center text-xs text-muted-foreground">
+          <p className="grid flex-1 place-items-center rounded-md border border-dashed px-2 py-4 text-center text-xs text-muted-foreground">
             {t('emptyColumn')}
           </p>
         ) : (
@@ -326,8 +326,7 @@ export function TodoBoard({
   const showAssignee = useShowAssignee(filters, currentUserId)
 
   return (
-    <div className="space-y-2">
-      <div className="flex snap-x gap-3 overflow-x-auto pb-3">
+      <div className="flex min-h-0 flex-1 snap-x gap-3 overflow-x-auto pb-3">
         {preferences.visibleStatuses.map(status => (
           <TodoColumn
             key={status}
@@ -344,7 +343,6 @@ export function TodoBoard({
           />
         ))}
       </div>
-    </div>
   )
 }
 
@@ -366,14 +364,14 @@ export function TodoSwimlanes({
 
   if (lanes.length === 0) {
     return (
-      <p className="rounded-lg border border-dashed px-4 py-10 text-center text-sm text-muted-foreground">
+      <p className="grid flex-1 place-items-center rounded-lg border border-dashed px-4 text-center text-sm text-muted-foreground">
         {t('emptyColumn')}
       </p>
     )
   }
 
   return (
-    <div className="space-y-4">
+    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
       {lanes.map(lane => {
         const label =
           lane.kind === 'status'
@@ -386,12 +384,13 @@ export function TodoSwimlanes({
             key={lane.key}
             aria-label={label}
             data-todo-lane={lane.key}
+            className="flex min-h-[min(15rem,100%)] flex-1 flex-col"
           >
             <header className="mb-2 flex items-center gap-2">
               <h2 className="text-sm font-semibold">{label}</h2>
               <span className="text-xs text-muted-foreground">{lane.todos.length}</span>
             </header>
-            <div className="flex gap-3 overflow-x-auto pb-3">
+            <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto pb-3">
               {preferences.visibleStatuses.map(status => (
                 <TodoColumn
                   key={status}

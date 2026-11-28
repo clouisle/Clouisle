@@ -431,9 +431,9 @@ export function TodoWorkspace() {
       : (status: TodoStatus) => openCreate(status)
 
   return (
-    <main className="min-h-screen bg-background" aria-busy={refreshing}>
-      <div className="mx-auto w-full max-w-[1600px] px-4 pb-24 pt-6 sm:px-6 lg:px-8">
-        <header className="mb-5 flex flex-wrap items-start justify-between gap-4">
+    <main className="h-screen overflow-hidden bg-background" aria-busy={refreshing}>
+      <div className="mx-auto flex h-full w-full max-w-[1600px] flex-col px-4 pb-4 pt-6 sm:px-6 lg:px-8">
+        <header className="mb-5 flex shrink-0 flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
             <Link
               href="/colsland"
@@ -466,7 +466,7 @@ export function TodoWorkspace() {
         )}
 
         {loaded && error && dataScopeKey === currentScopeKey && (
-          <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-16 text-center">
+          <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-y-auto rounded-xl border border-dashed px-6 text-center">
             <p className="text-sm font-medium">{t('loadFailed')}</p>
             <Button variant="outline" onClick={() => void refreshAll()}>
               <RefreshCw className="mr-1.5 size-4" aria-hidden="true" />
@@ -476,7 +476,7 @@ export function TodoWorkspace() {
         )}
 
         {loaded && dataScopeKey === currentScopeKey && !error && (
-          <div className="space-y-4">
+          <div className="flex min-h-0 flex-1 flex-col gap-4">
             <TodoToolbar
               filters={filters}
               onFiltersChange={updateFilters}
@@ -499,7 +499,7 @@ export function TodoWorkspace() {
             />
 
             {activeData.items.length === 0 ? (
-              <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-16 text-center">
+              <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-y-auto rounded-xl border border-dashed px-6 text-center">
                 <ListTodo
                   className="size-8 text-muted-foreground"
                   aria-hidden="true"
@@ -527,6 +527,7 @@ export function TodoWorkspace() {
                 </div>
               </div>
             ) : (
+              <div className="flex min-h-0 flex-1 flex-col overflow-auto">
               <TodoViewRenderer
                 todos={activeData.items}
                 filters={filters}
@@ -540,6 +541,7 @@ export function TodoWorkspace() {
                 onCreateInColumn={createInColumn}
                 onSetSort={setSort}
               />
+              </div>
             )}
           </div>
         )}
