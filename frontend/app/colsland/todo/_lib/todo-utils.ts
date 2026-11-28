@@ -345,6 +345,11 @@ export function buildTodoDisplaySet(
   todos: Todo[],
   showSubtasks: boolean,
 ): TodoDisplaySet {
+  // A subtask is a task with a parent, not a hidden child. When nesting is
+  // off it is listed on its own; nesting only changes how the list shows it.
+  if (!showSubtasks) {
+    return { roots: [...todos], childrenByParent: new Map(), visible: [...todos] }
+  }
   const ids = new Set(todos.map(todo => todo.id))
   const roots: Todo[] = []
   const childrenByParent = new Map<string, Todo[]>()
@@ -353,12 +358,11 @@ export function buildTodoDisplaySet(
       const siblings = childrenByParent.get(todo.parent_id) ?? []
       siblings.push(todo)
       childrenByParent.set(todo.parent_id, siblings)
-    } else if (showSubtasks || !todo.parent_id) {
+    } else {
       roots.push(todo)
     }
   }
-  const visible = showSubtasks ? todos : roots
-  return { roots, childrenByParent, visible }
+  return { roots, childrenByParent, visible: todos }
 }
 
 function byStatus(todos: Todo[]): TodoGroup[] {

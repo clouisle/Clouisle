@@ -162,13 +162,21 @@ describe('todo display set', () => {
   const orphan = todo({ id: 'orphan', parent_id: 'missing', status: 'blocked' })
   const standalone = todo({ id: 'standalone', status: 'in_progress' })
 
-  it('hides all subtasks when expansion is off', () => {
+  it('shows subtasks as independent tasks when nesting is off', () => {
     const display = buildTodoDisplaySet([parent, child, orphan, standalone], false)
-    expect(display.roots.map(item => item.id)).toEqual(['parent', 'standalone'])
-    expect(display.visible.map(item => item.id)).toEqual(['parent', 'standalone'])
-    expect(display.childrenByParent.get('parent')?.map(item => item.id)).toEqual([
+    expect(display.roots.map(item => item.id)).toEqual([
+      'parent',
       'child',
+      'orphan',
+      'standalone',
     ])
+    expect(display.visible.map(item => item.id)).toEqual([
+      'parent',
+      'child',
+      'orphan',
+      'standalone',
+    ])
+    expect(display.childrenByParent.size).toBe(0)
   })
 
   it('keeps a matching orphan child as a standalone root when expansion is on', () => {
@@ -189,10 +197,11 @@ describe('todo display set', () => {
     ])
   })
 
-  it('counts the visible set, including expanded subtasks', () => {
+  it('counts subtasks whether nested or not', () => {
     const collapsed = buildTodoDisplaySet([parent, child, orphan], false)
     expect(countByStatus(collapsed.visible).todo).toBe(1)
-    expect(countByStatus(collapsed.visible).done).toBe(0)
+    expect(countByStatus(collapsed.visible).done).toBe(1)
+    expect(countByStatus(collapsed.visible).blocked).toBe(1)
 
     const expanded = buildTodoDisplaySet([parent, child, orphan], true)
     const counts = countByStatus(expanded.visible)

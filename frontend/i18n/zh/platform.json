@@ -381,7 +381,7 @@
       "restoreColumns": "显示全部列",
       "cardFields": "卡片字段",
       "tableFields": "表格列",
-      "showSubtasks": "展示子任务",
+      "showSubtasks": "子任务嵌套在父任务下",
       "newTask": "新建任务",
       "newSubtask": "新增子任务",
       "addInColumn": "在「{status}」中新建任务",

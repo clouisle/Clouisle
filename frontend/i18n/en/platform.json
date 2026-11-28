@@ -381,7 +381,7 @@
       "restoreColumns": "Show all columns",
       "cardFields": "Card fields",
       "tableFields": "Table columns",
-      "showSubtasks": "Show subtasks",
+      "showSubtasks": "Nest subtasks under parents",
       "newTask": "New task",
       "newSubtask": "Add subtask",
       "addInColumn": "Add a task to {status}",

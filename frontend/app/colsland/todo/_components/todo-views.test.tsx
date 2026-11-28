@@ -137,7 +137,7 @@ describe('todo board permissions and subtask visibility', () => {
     expect(image?.getAttribute('src')).toBe('/avatars/ada.png')
   })
 
-  test('shows expanded subtasks but hides them when expansion is off', () => {
+  test('shows subtasks as tasks even when nesting is off', () => {
     const parent = todo({ id: 'parent', title: 'Parent task' })
     const child = todo({ id: 'child', title: 'Nested child', parent_id: 'parent' })
     const orphan = todo({ id: 'orphan', title: 'Orphan child', parent_id: 'missing' })
@@ -151,7 +151,7 @@ describe('todo board permissions and subtask visibility', () => {
 
     renderBoard({ todos: [parent, child, orphan], showSubtasks: false })
     expect(document.querySelector('[data-todo-id="parent"]')).not.toBeNull()
-    expect(document.querySelector('[data-todo-id="child"]')).toBeNull()
-    expect(document.querySelector('[data-todo-id="orphan"]')).toBeNull()
+    expect(document.querySelector('[data-todo-id="child"]')).not.toBeNull()
+    expect(document.querySelector('[data-todo-id="orphan"]')).not.toBeNull()
   })
 })
