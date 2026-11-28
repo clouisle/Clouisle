@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import { useLocale, useTranslations } from 'next-intl'
-import { ArrowLeft, ChevronDown, Clock, Plus, Trash2, UserRound } from 'lucide-react'
+import { ChevronDown, Clock, Plus, Trash2, UserRound } from 'lucide-react'
 
 import {
   TODO_PRIORITIES,
@@ -370,13 +370,9 @@ export function TodoDetailSheet({
       <Sheet open={open} onOpenChange={onOpenChange}>
         <SheetContent
           className={todoSheetClass}
-          showCloseButton={false}
           data-testid="todo-detail-sheet"
         >
-          <SheetHeader className="flex-row items-center gap-3 border-b px-4 py-2">
-            <Button variant="ghost" size="icon-sm" onClick={() => onOpenChange(false)} aria-label={t('cancel')}>
-              <ArrowLeft className="size-4" aria-hidden="true" />
-            </Button>
+          <SheetHeader className="flex-row items-center gap-3 border-b py-2 pl-4 pr-12">
             <SheetTitle className="flex min-w-0 items-center gap-2 text-sm">
               <TodoProjectLogo icon={todo.project_icon} />
               <span className="max-w-[40%] truncate text-muted-foreground">{todo.project_name || t('noProject')}</span>
