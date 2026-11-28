@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - New Colsland Todo tasks can optionally be assigned in the creation drawer; the default remains unassigned.
 - Colsland Todo cards and task details show user avatars for creators and assignees when configured.
 - Colsland Todo separates creator and assignee: new tasks start unassigned, while eligible project tasks can be assigned from task details.
+- Colsland Todo task details let you collapse the right-hand properties, subtask and history rail to give the task body more room.
 - Colsland Todo stays within the viewport, with independent task scrolling in board and swimlane columns and full-height empty states.
 - Colsland Todo list uses collapsible status groups by default, shows empty groups, and places priority before the task title with project and due date on the right.
 - Colsland Todo now defaults to a cross-team personal list. Tasks without a project are personal; team administrators oversee only project tasks in teams they administer, while system administrators can explicitly view all tasks. The Todo API moves to `/api/v1/colsland/todos`; upgrade the frontend and backend together.

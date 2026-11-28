@@ -208,6 +208,30 @@ async function mount(initialTodo = todo()) {
 }
 
 describe('TodoDetailSheet status history', () => {
+  test('collapses and reopens the properties rail', async () => {
+    spyOn(colslandTodoApi, 'getStatusHistory').mockResolvedValue([])
+    await mount()
+    const toggle = document.querySelector<HTMLButtonElement>(
+      '[data-testid="todo-properties-toggle"]',
+    )!
+
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(document.querySelector('#todo-detail-status')).not.toBeNull()
+
+    await act(async () => {
+      toggle.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(document.querySelector('#todo-detail-status')).toBeNull()
+    expect(document.querySelector('[data-testid="todo-status-history"]')).toBeNull()
+
+    await act(async () => {
+      toggle.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(document.querySelector('#todo-detail-status')).not.toBeNull()
+  })
+
   test('renders entered statuses from oldest to newest with their times', async () => {
     const getHistory = spyOn(colslandTodoApi, 'getStatusHistory').mockResolvedValue([
       historyEntry({

@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import { useLocale, useTranslations } from 'next-intl'
-import { ArrowLeft, Clock, Plus, Trash2, UserRound } from 'lucide-react'
+import { ArrowLeft, ChevronLeft, ChevronRight, Clock, Plus, Trash2, UserRound } from 'lucide-react'
 
 import {
   TODO_PRIORITIES,
@@ -27,7 +27,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { SubtaskProgress, TodoPersonAvatar, TodoProjectLogo } from './todo-metadata'
-import { todoSheetClass, todoSheetBodyClass } from './todo-sheet-layout'
+import { todoSheetClass } from './todo-sheet-layout'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -109,6 +109,7 @@ export function TodoDetailSheet({
   const [history, setHistory] = React.useState<TodoStatusHistoryEntry[] | null>(null)
   const [historyLoading, setHistoryLoading] = React.useState(false)
   const [historyError, setHistoryError] = React.useState(false)
+  const [propertiesOpen, setPropertiesOpen] = React.useState(true)
   const historyRequestRef = React.useRef(0)
   const todoId = todo?.id ?? null
   const canAssign = Boolean(todo?.can_assign && !todo.parent_id)
@@ -174,6 +175,11 @@ export function TodoDetailSheet({
     }
     void loadHistory()
   }, [open, todoId, loadHistory])
+
+  React.useEffect(() => {
+    if (!open) return
+    setPropertiesOpen(true)
+  }, [open, todoId])
 
   React.useEffect(() => {
     if (!todo) return
@@ -337,7 +343,10 @@ export function TodoDetailSheet({
             </SheetTitle>
             <SheetDescription className="sr-only">{t('editTitle')}</SheetDescription>
           </SheetHeader>
-          <div className={todoSheetBodyClass}>
+          <div className={cn(
+            'grid min-h-0 flex-1 grid-cols-1 overflow-y-auto md:grid-rows-[minmax(0,1fr)] md:overflow-hidden',
+            propertiesOpen ? 'md:grid-cols-[minmax(0,1fr)_20rem]' : 'md:grid-cols-[minmax(0,1fr)_2.75rem]',
+          )}>
             <div className="min-w-0 space-y-5 px-5 py-6 md:overflow-y-auto md:px-8 md:py-8">
 
           {!canEdit && (
@@ -374,8 +383,31 @@ export function TodoDetailSheet({
           </div>
 
           </div>
-          <aside className="min-w-0 space-y-2 border-t px-5 py-5 md:overflow-y-auto md:border-l md:border-t-0">
-            <h2 className="mb-3 font-medium">{t('properties')}</h2>
+          <aside className={cn(
+            'min-w-0 border-t md:overflow-y-auto md:border-l md:border-t-0',
+            propertiesOpen ? 'space-y-2 px-5 py-5' : 'flex justify-center py-2',
+          )}>
+            <div className={cn('flex items-center gap-2', propertiesOpen ? 'mb-3 justify-between' : 'justify-center')}>
+              {propertiesOpen && <h2 className="font-medium">{t('properties')}</h2>}
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-expanded={propertiesOpen}
+                aria-label={t('properties')}
+                title={t('properties')}
+                data-testid="todo-properties-toggle"
+                onClick={() => setPropertiesOpen(value => !value)}
+              >
+                {propertiesOpen ? (
+                  <ChevronRight className="size-4" aria-hidden="true" />
+                ) : (
+                  <ChevronLeft className="size-4" aria-hidden="true" />
+                )}
+              </Button>
+            </div>
+            {propertiesOpen && (
+            <>
             <div className="grid min-h-8 grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-2 text-muted-foreground">
               <label htmlFor="todo-detail-status">{t('fieldStatus')}</label>
               <Select
@@ -681,7 +713,8 @@ export function TodoDetailSheet({
               </ol>
             )}
           </section>
-
+          </>
+          )}
           </aside>
           </div>
           <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t bg-background px-4 py-3">
