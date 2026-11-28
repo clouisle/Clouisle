@@ -384,7 +384,7 @@ export function TodoDetailSheet({
             <div className="mb-3">
               <button
                 type="button"
-                className="inline-flex items-center gap-1 font-medium"
+                className="inline-flex cursor-pointer items-center gap-1 font-medium"
                 aria-expanded={propertiesOpen}
                 data-testid="todo-properties-toggle"
                 onClick={() => setPropertiesOpen(value => !value)}
