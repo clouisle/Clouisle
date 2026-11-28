@@ -43,7 +43,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
-import { MarkdownEditor } from '@/components/ui/markdown-editor'
+import dynamic from 'next/dynamic'
 import { cn, formatDateTime } from '@/lib/utils'
 import { TodoOptionLabel, TodoStatusDot } from './todo-option-label'
 import { TodoDueDatePicker } from './todo-due-date-picker'
@@ -52,6 +52,11 @@ import {
   isOwnTodo,
   subtasksOf,
 } from '../_lib/todo-utils'
+
+const TodoDescriptionEditor = dynamic(
+  () => import('./todo-description-editor').then(module => module.TodoDescriptionEditor),
+  { ssr: false },
+)
 
 const NO_PROJECT = '__none__'
 
@@ -294,16 +299,11 @@ export function TodoDetailSheet({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="todo-detail-description" className="sr-only">{t('fieldDescription')}</Label>
-            <MarkdownEditor
-              textareaId="todo-detail-description"
-              preview="edit"
-              previewOnBlur
-              value={description}
+            <TodoDescriptionEditor
+              key={JSON.stringify([teamId, todo.id, todo.description, open])}
+              initialMarkdown={todo.description ?? ''}
+              editable={canEdit}
               onChange={setDescription}
-              readOnly={!canEdit}
-              placeholder={t('descriptionPlaceholder')}
-              height={280}
             />
           </div>
 

@@ -16,9 +16,6 @@ interface MarkdownEditorProps {
   height?: number
   className?: string
   preview?: 'edit' | 'live' | 'preview'
-  textareaId?: string
-  readOnly?: boolean
-  previewOnBlur?: boolean
 }
 
 export function MarkdownEditor({
@@ -28,15 +25,9 @@ export function MarkdownEditor({
   height = 200,
   className,
   preview = 'live',
-  textareaId,
-  readOnly = false,
-  previewOnBlur = false,
 }: MarkdownEditorProps) {
   const { resolvedTheme } = useTheme()
   const [mounted, setMounted] = React.useState(false)
-  const [editing, setEditing] = React.useState(false)
-  const focusToEdit = previewOnBlur && !readOnly
-  const showPreview = readOnly || (focusToEdit && !editing)
 
   React.useEffect(() => {
     setMounted(true)
@@ -46,32 +37,13 @@ export function MarkdownEditor({
   const colorMode = mounted ? (resolvedTheme === 'dark' ? 'dark' : 'light') : 'light'
 
   return (
-    <div
-      className={cn(
-        'markdown-editor overflow-hidden',
-        !(previewOnBlur && showPreview) && 'rounded-lg border border-border',
-        focusToEdit && !editing && 'cursor-text focus-visible:outline-ring',
-        className,
-      )}
-      data-color-mode={colorMode}
-      tabIndex={focusToEdit && !editing ? 0 : undefined}
-      aria-label={focusToEdit && !editing ? placeholder : undefined}
-      onFocus={focusToEdit ? () => setEditing(true) : undefined}
-      onClick={focusToEdit && !editing ? event => event.currentTarget.focus() : undefined}
-      onBlur={focusToEdit ? event => {
-        if (!event.currentTarget.contains(event.relatedTarget)) setEditing(false)
-      } : undefined}
-    >
+    <div className={cn('markdown-editor rounded-lg border border-border overflow-hidden', className)} data-color-mode={colorMode}>
       <MDEditor
-        value={focusToEdit && !editing && !value ? placeholder ?? '' : value}
+        value={value}
         onChange={(val) => onChange(val || '')}
-        preview={showPreview ? 'preview' : preview}
-        hideToolbar={showPreview}
-        autoFocus={focusToEdit && editing}
+        preview={preview}
         height={height}
         textareaProps={{
-          ...(textareaId ? { id: textareaId } : {}),
-          ...(readOnly ? { readOnly } : {}),
           placeholder,
         }}
         previewOptions={{

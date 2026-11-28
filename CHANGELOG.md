@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - New Colsland Todo tasks and subtasks default to No priority.
 - Colsland Todo details show creation time in a wider properties sidebar, with consistent labels and project-standard timestamp formatting.
 - Colsland Todo due dates use the shared calendar picker and project date formatting instead of browser-native date inputs.
-- Colsland Todo descriptions show a Markdown preview when unfocused and reveal the formatting toolbar when editing.
+- Colsland Todo descriptions can be edited directly in the rendered text without a border or toolbar.
 
 - Colsland Todo board and swimlane cards now emphasize the task title, with a project chip, assignee initials, and relative update time.
 - Colsland Todo details now put the title and description in the main column, with properties and subtasks in the right sidebar. The layout stacks on narrow screens.
