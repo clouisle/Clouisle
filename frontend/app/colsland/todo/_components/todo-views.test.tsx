@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from 'bun:test'
+import { afterEach, describe, expect, mock, test } from 'bun:test'
 import React from 'react'
 import { NextIntlClientProvider } from 'next-intl'
 
@@ -14,6 +14,12 @@ import {
 import { TodoBoard } from './todo-views'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
+
+mock.module('@/components/ui/avatar', () => ({
+  Avatar: ({ children }: { children?: React.ReactNode }) => React.createElement('span', null, children),
+  AvatarImage: ({ src }: { src?: string }) => React.createElement('img', { src }),
+  AvatarFallback: ({ children }: { children?: React.ReactNode }) => React.createElement('span', null, children),
+}))
 
 let renderer: ReactTestRenderer | undefined
 
@@ -119,6 +125,16 @@ describe('todo board permissions and subtask visibility', () => {
     })
 
     expect(document.body.textContent).toContain('Unassigned')
+  })
+
+  test('shows assignee avatars when configured', () => {
+    renderBoard({
+      filters: { ...DEFAULT_TODO_FILTERS, scope: 'all' },
+      todos: [todo({ id: 'avatar', assignee_avatar_url: '/avatars/ada.png' })],
+    })
+
+    const image = document.querySelector('[data-todo-id="avatar"] img')
+    expect(image?.getAttribute('src')).toBe('/avatars/ada.png')
   })
 
   test('shows expanded subtasks but hides them when expansion is off', () => {

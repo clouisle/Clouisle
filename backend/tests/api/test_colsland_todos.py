@@ -35,7 +35,12 @@ async def _init_db() -> None:
 
 
 def _actor(user: User, *, superuser: bool = False) -> SimpleNamespace:
-    return SimpleNamespace(id=user.id, username=user.username, is_superuser=superuser)
+    return SimpleNamespace(
+        id=user.id,
+        username=user.username,
+        avatar_url=user.avatar_url,
+        is_superuser=superuser,
+    )
 
 
 async def _make_user(username: str) -> User:
@@ -118,6 +123,30 @@ def _project_option(project: Project, team: Team) -> dict:
 
 def _item_ids(result) -> set:
     return {item["id"] for item in result["data"]["items"]}
+
+
+@pytest.mark.anyio
+async def test_todo_exposes_creator_and_assignee_avatars():
+    await _init_db()
+    try:
+        alice = await _make_user("alice")
+        alice.avatar_url = "/avatars/alice.png"
+        await alice.save()
+        task = await _make_task(None, alice, title="Avatar task")
+        await Todo.filter(id=task.id).update(assignee_id=alice.id)
+
+        detail = await todos.get_todo(todo_id=task.id, current_user=_actor(alice))
+        candidates = await todos.list_assignee_candidates(
+            project_id=None, current_user=_actor(alice)
+        )
+
+        assert detail["data"]["created_by_avatar_url"] == "/avatars/alice.png"
+        assert detail["data"]["assignee_avatar_url"] == "/avatars/alice.png"
+        assert candidates["data"] == [
+            {"id": alice.id, "name": "alice", "avatar_url": "/avatars/alice.png"}
+        ]
+    finally:
+        await Tortoise.close_connections()
 
 
 @pytest.mark.anyio
@@ -1359,7 +1388,9 @@ async def test_assignment_scope_eligibility_and_subtask_inheritance():
             personal_people = await todos.get_todo_assignees(
                 todo_id=personal_id, current_user=_actor(alice)
             )
-            assert personal_people["data"] == [{"id": alice.id, "name": "alice"}]
+            assert personal_people["data"] == [
+                {"id": alice.id, "name": "alice", "avatar_url": None}
+            ]
             with pytest.raises(BusinessError) as personal_other:
                 await todos.update_todo(
                     todo_id=personal_id,
@@ -1503,7 +1534,9 @@ async def test_creation_assignment_and_candidate_listing():
             personal_people = await todos.list_assignee_candidates(
                 current_user=_actor(alice)
             )
-            assert personal_people["data"] == [{"id": alice.id, "name": "alice"}]
+            assert personal_people["data"] == [
+                {"id": alice.id, "name": "alice", "avatar_url": None}
+            ]
 
             # With a project, project access authorizes the listing and the
             # candidates match the detail route: same-team members who can

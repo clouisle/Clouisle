@@ -26,7 +26,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { SubtaskProgress, TodoProjectLogo } from './todo-metadata'
+import { SubtaskProgress, TodoPersonAvatar, TodoProjectLogo } from './todo-metadata'
 import { todoSheetClass, todoSheetBodyClass } from './todo-sheet-layout'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -419,7 +419,11 @@ export function TodoDetailSheet({
                     >
                       <SelectValue>
                         <span className="flex min-w-0 items-center gap-2">
-                          <UserRound className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                          {selectedAssignee ? (
+                            <TodoPersonAvatar name={selectedAssigneeName} avatarUrl={selectedAssignee.avatar_url} />
+                          ) : (
+                            <UserRound className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                          )}
                           <span className="truncate">{selectedAssigneeName}</span>
                         </span>
                       </SelectValue>
@@ -428,7 +432,10 @@ export function TodoDetailSheet({
                       <SelectItem value={NO_ASSIGNEE}>{t('unassigned')}</SelectItem>
                       {assigneeOptions.map(person => (
                         <SelectItem key={person.id} value={person.id}>
-                          <span className="truncate">{person.name || t('unassigned')}</span>
+                          <span className="inline-flex min-w-0 items-center gap-2">
+                            <TodoPersonAvatar name={person.name} avatarUrl={person.avatar_url} />
+                            <span className="truncate">{person.name || t('unassigned')}</span>
+                          </span>
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -448,7 +455,11 @@ export function TodoDetailSheet({
                 </div>
               ) : (
                 <span className={propertyValueClass}>
-                  <UserRound className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  {todo.assignee_id ? (
+                    <TodoPersonAvatar name={todo.assignee_name || t('unassigned')} avatarUrl={todo.assignee_avatar_url} />
+                  ) : (
+                    <UserRound className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  )}
                   <span className="truncate">{todo.assignee_name || t('unassigned')}</span>
                 </span>
               )}
@@ -457,7 +468,11 @@ export function TodoDetailSheet({
               <div className="grid min-h-8 grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-2 text-muted-foreground">
                 <span>{t('fieldCreator')}</span>
                 <span className={propertyValueClass}>
-                  <UserRound className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  {todo.created_by_id ? (
+                    <TodoPersonAvatar name={todo.created_by_name ?? ''} avatarUrl={todo.created_by_avatar_url} />
+                  ) : (
+                    <UserRound className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  )}
                   <span className="truncate">{todo.created_by_name}</span>
                 </span>
               </div>

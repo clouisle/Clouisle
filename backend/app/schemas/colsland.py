@@ -499,6 +499,7 @@ class TodoUpdate(BaseModel):
 class TodoMemberOut(BaseModel):
     id: UUID
     name: str
+    avatar_url: Optional[str] = None
 
 
 class TodoProjectOut(BaseModel):
@@ -528,6 +529,8 @@ class TodoOut(BaseModel):
     assignee_name: Optional[str] = None
     created_by_id: Optional[UUID] = None
     created_by_name: Optional[str] = None
+    assignee_avatar_url: Optional[str] = None
+    created_by_avatar_url: Optional[str] = None
     parent_id: Optional[UUID] = None
     updated_at: datetime
     created_at: datetime

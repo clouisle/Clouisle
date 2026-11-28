@@ -14,6 +14,12 @@ import platformMessages from '@/i18n/en/platform.json'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
+mock.module('@/components/ui/avatar', () => ({
+  Avatar: ({ children }: { children?: React.ReactNode }) => React.createElement('span', null, children),
+  AvatarImage: ({ src }: { src?: string }) => React.createElement('img', { src }),
+  AvatarFallback: () => null,
+}))
+
 const selectHandlers = new Map<string, (value: string) => void>()
 
 function passthrough(name: string) {

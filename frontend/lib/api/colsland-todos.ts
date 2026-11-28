@@ -54,8 +54,10 @@ export interface Todo {
   project_icon?: string | null
   assignee_id: string | null
   assignee_name: string | null
+  assignee_avatar_url?: string | null
   created_by_id: string | null
   created_by_name: string | null
+  created_by_avatar_url?: string | null
   parent_id: string | null
   updated_at: string
   created_at: string
@@ -79,10 +81,10 @@ export interface TodoStatusHistoryEntry {
   actor_name: string
   created_at: string
 }
-
 export interface TodoMember {
   id: string
   name: string
+  avatar_url?: string | null
 }
 
 export interface TodoProject {

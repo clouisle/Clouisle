@@ -1,6 +1,17 @@
 import { useTranslations } from 'next-intl'
-import { Avatar, AvatarImage } from '@/components/ui/avatar'
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import type { Todo } from '@/lib/api/colsland-todos'
+import { cn } from '@/lib/utils'
+
+export function TodoPersonAvatar({ name, avatarUrl, className }: { name: string; avatarUrl?: string | null; className?: string }) {
+  const initials = name.split(/[\s._-]+/).filter(Boolean).slice(0, 2).map(part => Array.from(part)[0]).join('').toLocaleUpperCase()
+  return (
+    <Avatar className={cn('size-6 shrink-0', className)}>
+      {avatarUrl && /^(https?:\/\/|\/)/i.test(avatarUrl) && <AvatarImage src={avatarUrl} alt="" className="object-cover" />}
+      <AvatarFallback className="bg-muted text-[10px] font-medium text-foreground">{initials || '?'}</AvatarFallback>
+    </Avatar>
+  )
+}
 
 export function TodoProjectLogo({ icon }: { icon?: string | null }) {
   if (!icon || !/^(https?:\/\/|\/)/i.test(icon)) return null

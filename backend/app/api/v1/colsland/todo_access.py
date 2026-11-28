@@ -212,7 +212,13 @@ async def _project_member_candidates(
         if candidate is None:
             continue
         if await project_member_can_read(project_id, candidate):
-            items.append({"id": candidate.id, "name": candidate.username})
+            items.append(
+                {
+                    "id": candidate.id,
+                    "name": candidate.username,
+                    "avatar_url": candidate.avatar_url,
+                }
+            )
     items.sort(key=lambda item: str(item["name"]).casefold())
     return items
 
@@ -233,7 +239,7 @@ async def eligible_project_assignees(
 
 def personal_assignee_candidates(user: User) -> list[dict[str, object]]:
     """A personal task has no team audience, so only its creator is eligible."""
-    return [{"id": user.id, "name": user.username}]
+    return [{"id": user.id, "name": user.username, "avatar_url": user.avatar_url}]
 
 
 async def eligible_assignees(
@@ -254,7 +260,13 @@ async def eligible_assignees(
         creator = await User.filter(id=todo.created_by_id).first()
         if creator is None:
             return []
-        return [{"id": creator.id, "name": creator.username}]
+        return [
+            {
+                "id": creator.id,
+                "name": creator.username,
+                "avatar_url": creator.avatar_url,
+            }
+        ]
 
     return await _project_member_candidates(
         project_id=todo.project_id, team_id=todo.team_id

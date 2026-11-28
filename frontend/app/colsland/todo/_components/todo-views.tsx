@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import { useLocale, useTranslations } from 'next-intl'
-import { SubtaskProgress, TodoProjectLogo } from './todo-metadata'
+import { SubtaskProgress, TodoPersonAvatar, TodoProjectLogo } from './todo-metadata'
 import {
   ArrowDown,
   ArrowUp,
@@ -11,6 +11,7 @@ import {
   CircleDashed,
   CornerDownRight,
   Plus,
+  UserRound,
 } from 'lucide-react'
 
 import type {
@@ -101,13 +102,14 @@ function DueBadge({ todo, showIcon = false }: { todo: Todo; showIcon?: boolean }
   )
 }
 
-function TodoAssignee({ name, className }: { name: string; className?: string }) {
-  const initial = String.fromCodePoint(name.codePointAt(0) ?? 32).toLocaleUpperCase()
+function TodoAssignee({ name, avatarUrl, assigned = true, className }: { name: string; avatarUrl?: string | null; assigned?: boolean; className?: string }) {
   return (
     <span className="inline-flex min-w-0 items-center gap-1.5">
-      <span className="grid size-6 shrink-0 place-items-center rounded-full bg-muted font-medium text-foreground" aria-hidden="true">
-        {initial}
-      </span>
+      {assigned ? (
+        <TodoPersonAvatar name={name} avatarUrl={avatarUrl} />
+      ) : (
+        <UserRound className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      )}
       <span className={cn('truncate', className)}>{name}</span>
     </span>
   )
@@ -199,7 +201,7 @@ function TodoCard({
       {(showOwner || showDueDate) && (
         <footer className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs">
           {showOwner && (
-            <TodoAssignee name={assignee} />
+            <TodoAssignee name={assignee} avatarUrl={todo.assignee_avatar_url} assigned={Boolean(todo.assignee_id)} />
           )}
           {showDueDate && (
             <span className="ml-auto"><DueBadge todo={todo} showIcon /></span>
@@ -457,7 +459,7 @@ function TodoListRow({
         )}
         {preferences.cardFields.includes('due_date') && <DueBadge todo={todo} showIcon />}
         {(showAssignee || preferences.cardFields.includes('assignee')) && (
-          <TodoAssignee name={todo.assignee_name || t('unassigned')} className="max-w-24" />
+          <TodoAssignee name={todo.assignee_name || t('unassigned')} avatarUrl={todo.assignee_avatar_url} assigned={Boolean(todo.assignee_id)} className="max-w-24" />
         )}
       </div>
     </div>

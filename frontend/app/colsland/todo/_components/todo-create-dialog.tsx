@@ -35,7 +35,7 @@ import {
 import { todoSheetClass, todoSheetBodyClass } from './todo-sheet-layout'
 import { TodoOptionLabel } from './todo-option-label'
 import { TodoDueDatePicker } from './todo-due-date-picker'
-import { TodoProjectLogo } from './todo-metadata'
+import { TodoProjectLogo, TodoPersonAvatar } from './todo-metadata'
 
 const TodoDescriptionEditor = dynamic(
   () => import('./todo-description-editor').then(module => module.TodoDescriptionEditor),
@@ -142,11 +142,11 @@ export function TodoCreateDialog({
 
   const selectedProject = projects.find(project => project.id === projectId)
   const assigneeOptions = assignees ?? []
-  const selectedAssigneeName =
+  const selectedAssignee =
     assigneeId === NO_ASSIGNEE
-      ? t('unassigned')
-      : (assigneeOptions.find(person => person.id === assigneeId)?.name ||
-        t('unassigned'))
+      ? null
+      : assigneeOptions.find(person => person.id === assigneeId) ?? null
+  const selectedAssigneeName = selectedAssignee?.name || t('unassigned')
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -264,7 +264,11 @@ export function TodoCreateDialog({
                 <SelectTrigger id="todo-create-assignee" className="w-full">
                   <SelectValue>
                     <span className="flex min-w-0 items-center gap-2">
-                      <UserRound className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                      {selectedAssignee ? (
+                        <TodoPersonAvatar name={selectedAssigneeName} avatarUrl={selectedAssignee.avatar_url} />
+                      ) : (
+                        <UserRound className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                      )}
                       <span className="truncate">{selectedAssigneeName}</span>
                     </span>
                   </SelectValue>
@@ -273,7 +277,10 @@ export function TodoCreateDialog({
                   <SelectItem value={NO_ASSIGNEE}>{t('unassigned')}</SelectItem>
                   {assigneeOptions.map(person => (
                     <SelectItem key={person.id} value={person.id}>
-                      <span className="truncate">{person.name || t('unassigned')}</span>
+                      <span className="inline-flex min-w-0 items-center gap-2">
+                        <TodoPersonAvatar name={person.name} avatarUrl={person.avatar_url} />
+                        <span className="truncate">{person.name || t('unassigned')}</span>
+                      </span>
                     </SelectItem>
                   ))}
                 </SelectContent>

@@ -8,6 +8,12 @@ import platformMessages from '@/i18n/en/platform.json'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
+mock.module('@/components/ui/avatar', () => ({
+  Avatar: ({ children }: { children?: React.ReactNode }) => React.createElement('span', null, children),
+  AvatarImage: ({ src }: { src?: string }) => React.createElement('img', { src }),
+  AvatarFallback: () => null,
+}))
+
 const statusChangeHandlers: Array<(value: string) => void> = []
 
 function passthrough(name: string) {
@@ -231,7 +237,8 @@ describe('TodoDetailSheet status history', () => {
     )
     expect(times[0]?.getAttribute('datetime')).toBe('2026-11-20T10:00:00Z')
     expect(times[1]?.getAttribute('datetime')).toBe('2026-11-27T12:00:00Z')
-    expect(document.querySelector('aside')?.textContent).toContain('Created byAda')
+    expect(document.querySelector('aside')?.textContent).toContain('Created by')
+    expect(document.querySelector('aside')?.textContent).toContain('Ada')
     expect(document.querySelector('aside')?.textContent).not.toContain(
       'Created byLegacy Actor',
     )
@@ -285,7 +292,7 @@ describe('TodoDetailSheet status history', () => {
     const properties = document.querySelector('aside')!
     expect(properties.textContent).toContain('Created at')
     expect(properties.querySelector('time')?.dateTime).toBe('2026-11-20T10:00:00Z')
-    expect(properties.textContent).toContain('Created byAda')
+    expect(properties.textContent).toContain('Ada')
   })
 
   test('ignores a stale response after switching tasks', async () => {
