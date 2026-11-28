@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import { useLocale, useTranslations } from 'next-intl'
-import { ArrowLeft, Folder, Plus, Trash2, UserRound } from 'lucide-react'
+import { ArrowLeft, Clock, Folder, Plus, Trash2, UserRound } from 'lucide-react'
 
 import {
   TODO_PRIORITIES,
@@ -230,6 +230,11 @@ export function TodoDetailSheet({
     }
   }
 
+  const startedAt = history?.findLast(entry => entry.status === 'in_progress')?.created_at
+  const creator = history?.at(-1)?.previous_status === null ? history.at(-1)?.actor_name : null
+  const propertyValueClass = 'flex min-h-8 min-w-0 items-center gap-2 border border-transparent px-2.5 text-sm text-foreground'
+  const propertyControlClass = 'h-8 w-full border-transparent bg-transparent px-2.5 shadow-none hover:bg-muted/50 dark:bg-transparent'
+
   const timeline = history?.toReversed()
   if (timeline && (timeline.length === 0 || timeline[0].previous_status !== null)) {
     timeline.unshift({
@@ -313,7 +318,7 @@ export function TodoDetailSheet({
               >
                 <SelectTrigger
                   id="todo-detail-status"
-                  className="h-8 w-full border-transparent bg-transparent shadow-none hover:bg-muted/50 dark:bg-transparent"
+                  className={propertyControlClass}
                   data-testid="todo-detail-status"
                 >
                   <SelectValue><TodoOptionLabel value={status}>{t(`status.${status}`)}</TodoOptionLabel></SelectValue>
@@ -329,11 +334,20 @@ export function TodoDetailSheet({
             </div>
             <div className="grid min-h-8 grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-2 text-muted-foreground">
               <span>{t('fieldAssignee')}</span>
-              <span className="flex min-w-0 items-center gap-2 text-foreground">
+              <span className={propertyValueClass}>
                 <UserRound className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                 <span className="truncate">{todo.assignee_name || t('unassigned')}</span>
               </span>
             </div>
+            {creator && (
+              <div className="grid min-h-8 grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-2 text-muted-foreground">
+                <span>{t('fieldCreator')}</span>
+                <span className={propertyValueClass}>
+                  <UserRound className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <span className="truncate">{creator}</span>
+                </span>
+              </div>
+            )}
 
             <div className="grid min-h-8 grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-2 text-muted-foreground">
               <Label htmlFor="todo-detail-priority">{t('fieldPriority')}</Label>
@@ -342,7 +356,7 @@ export function TodoDetailSheet({
                 onValueChange={value => setPriority(value as TodoPriority)}
                 disabled={!canEdit}
               >
-                <SelectTrigger id="todo-detail-priority" className="h-8 w-full border-transparent bg-transparent shadow-none hover:bg-muted/50 dark:bg-transparent">
+                <SelectTrigger id="todo-detail-priority" className={propertyControlClass}>
                   <SelectValue><TodoOptionLabel value={priority}>{t(`priority.${priority}`)}</TodoOptionLabel></SelectValue>
                 </SelectTrigger>
                 <SelectContent>
@@ -356,11 +370,21 @@ export function TodoDetailSheet({
             </div>
 
             <div className="grid min-h-8 grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-2 text-muted-foreground">
+              <span>{t('fieldStartedAt')}</span>
+              <span className={propertyValueClass}>
+                <Clock className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                {startedAt ? (
+                  <time className="min-w-0" dateTime={startedAt}>{formatDateTime(startedAt, locale)}</time>
+                ) : '—'}
+              </span>
+            </div>
+
+            <div className="grid min-h-8 grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-2 text-muted-foreground">
               <Label htmlFor="todo-detail-due">{t('fieldDueDate')}</Label>
               <Input
                 id="todo-detail-due"
                 type="date"
-                className="h-8 border-transparent bg-transparent shadow-none hover:bg-muted/50 dark:bg-transparent"
+                className={propertyControlClass}
                 value={dueDate}
                 onChange={event => setDueDate(event.target.value)}
                 disabled={!canEdit}
@@ -374,13 +398,17 @@ export function TodoDetailSheet({
                   value={projectId}
                   onValueChange={value => setProjectId(value ?? NO_PROJECT)}
                 >
-                  <SelectTrigger id="todo-detail-project" className="h-8 w-full border-transparent bg-transparent shadow-none hover:bg-muted/50 dark:bg-transparent">
-                    <SelectValue>
-                      {projectId === NO_PROJECT
-                        ? t('noProject')
-                        : projectOptions.find(project => project.id === projectId)?.name ??
-                          todo.project_name ??
-                          t('noProject')}
+                  <SelectTrigger id="todo-detail-project" className={propertyControlClass}>
+                    <SelectValue className="min-w-0">
+                      <span className="flex min-w-0 items-center gap-2">
+                        <Folder className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                        <span className="truncate">
+                          {projectId === NO_PROJECT
+                            ? t('noProject')
+                            : projectOptions.find(project => project.id === projectId)?.name ??
+                              todo.project_name ?? t('noProject')}
+                        </span>
+                      </span>
                     </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
@@ -393,7 +421,7 @@ export function TodoDetailSheet({
                   </SelectContent>
                 </Select>
               ) : (
-                <div className="flex min-w-0 items-center gap-2 text-foreground">
+                <div className={propertyValueClass}>
                   <Folder className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                   {todo.project_name || t('noProject')}
                 </div>

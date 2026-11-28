@@ -316,6 +316,8 @@
       "fieldProject": "Project",
       "fieldAssignee": "Assignee",
       "fieldDueDate": "Due date",
+      "fieldStartedAt": "Started at",
+      "fieldCreator": "Created by",
       "fieldUpdated": "Updated",
       "fieldSubtasks": "Subtasks",
       "status": {

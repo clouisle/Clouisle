@@ -229,6 +229,7 @@ describe('TodoDetailSheet status history', () => {
     )
     expect(times[0]?.getAttribute('datetime')).toBe('2026-11-20T10:00:00Z')
     expect(times[1]?.getAttribute('datetime')).toBe('2026-11-27T12:00:00Z')
+    expect(document.querySelector('aside')?.textContent).toContain('Created byAda')
   })
 
   test('shows a loading state until the read settles', async () => {
@@ -276,6 +277,10 @@ describe('TodoDetailSheet status history', () => {
     ])
     await mount(todo({ status: 'in_progress' }))
     expect(historyItems().map(item => item.querySelector('span:not([aria-hidden])')?.textContent)).toEqual(['To do', 'In progress'])
+    const properties = document.querySelector('aside')!
+    expect(properties.textContent).toContain('Started at')
+    expect(properties.querySelector('time')?.dateTime).toBe('2026-11-27T12:00:00Z')
+    expect(properties.textContent).not.toContain('Created by')
   })
 
   test('ignores a stale response after switching tasks', async () => {
