@@ -62,7 +62,6 @@ const NO_PROJECT = '__none__'
 
 interface TodoDetailSheetProps {
   open: boolean
-  teamId: string
   todo: Todo | null
   todos: Todo[]
   projects: TodoProject[]
@@ -76,7 +75,6 @@ interface TodoDetailSheetProps {
 
 export function TodoDetailSheet({
   open,
-  teamId,
   todo,
   todos,
   projects,
@@ -112,7 +110,7 @@ export function TodoDetailSheet({
     setHistoryLoading(true)
     setHistoryError(false)
     try {
-      const entries = await colslandTodoApi.getStatusHistory(teamId, todoId, {
+      const entries = await colslandTodoApi.getStatusHistory(todoId, {
         silent: true,
       })
       if (requestId !== historyRequestRef.current) return
@@ -124,7 +122,7 @@ export function TodoDetailSheet({
     } finally {
       if (requestId === historyRequestRef.current) setHistoryLoading(false)
     }
-  }, [open, teamId, todoId])
+  }, [open, todoId])
 
   React.useEffect(() => {
     if (!open || !todoId) {
@@ -195,7 +193,7 @@ export function TodoDetailSheet({
 
     setSaving(true)
     try {
-      const updated = await colslandTodoApi.update(teamId, todo.id, patch)
+      const updated = await colslandTodoApi.update(todo.id, patch)
       onUpdated(updated)
       if (patch.status) void loadHistory()
     } catch {
@@ -208,7 +206,7 @@ export function TodoDetailSheet({
   const remove = async () => {
     setDeleting(true)
     try {
-      await colslandTodoApi.remove(teamId, todo.id)
+      await colslandTodoApi.remove(todo.id)
       setDeleteOpen(false)
       onDeleted(todo.id)
     } catch {
@@ -223,7 +221,7 @@ export function TodoDetailSheet({
     if (!value || isSubtask) return
     setAddingSubtask(true)
     try {
-      await colslandTodoApi.create(teamId, {
+      await colslandTodoApi.create({
         title: value,
         parent_id: todo.id,
       })
@@ -301,7 +299,7 @@ export function TodoDetailSheet({
 
           <div className="space-y-1.5">
             <TodoDescriptionEditor
-              key={JSON.stringify([teamId, todo.id, todo.description, open])}
+              key={JSON.stringify([todo.id, todo.description, open])}
               initialMarkdown={todo.description ?? ''}
               editable={canEdit}
               onChange={setDescription}
@@ -409,6 +407,11 @@ export function TodoDetailSheet({
                         <span className="inline-flex min-w-0 items-center gap-2">
                           <TodoProjectLogo icon={project.icon} />
                           <span className="truncate">{project.name}</span>
+                          {project.team_name && (
+                            <span className="truncate text-xs text-muted-foreground">
+                              {project.team_name}
+                            </span>
+                          )}
                         </span>
                       </SelectItem>
                     ))}

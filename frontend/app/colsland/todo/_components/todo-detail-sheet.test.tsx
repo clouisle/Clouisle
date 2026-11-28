@@ -146,7 +146,6 @@ function Harness({ initialTodo }: { initialTodo: Todo }) {
     <NextIntlClientProvider locale="en" timeZone="UTC" messages={platformMessages}>
       <TodoDetailSheet
         open={shell.open}
-        teamId="team-1"
         todo={shell.todo}
         todos={shell.todo ? [shell.todo] : []}
         projects={[]}
@@ -218,7 +217,7 @@ describe('TodoDetailSheet status history', () => {
     expect(document.querySelector('#todo-detail-priority')?.textContent).toContain('Normal')
     expect(document.querySelector('option[value="normal"]')?.textContent).toBe('Normal')
 
-    expect(getHistory).toHaveBeenCalledWith('team-1', 'todo-1', { silent: true })
+    expect(getHistory).toHaveBeenCalledWith('todo-1', { silent: true })
     const items = historyItems()
     expect(items).toHaveLength(2)
     expect(items[0]?.querySelector('span:not([aria-hidden])')?.textContent).toBe('To do')
@@ -296,7 +295,7 @@ describe('TodoDetailSheet status history', () => {
       setShell?.(() => ({ open: true, todo: todo({ id: 'todo-2', title: 'Second task' }) }))
     })
     await settle()
-    expect(getHistory).toHaveBeenLastCalledWith('team-1', 'todo-2', { silent: true })
+    expect(getHistory).toHaveBeenLastCalledWith('todo-2', { silent: true })
 
     await act(async () => {
       second.resolve([historyEntry({ status: 'blocked' })])
@@ -350,7 +349,7 @@ describe('TodoDetailSheet status history', () => {
     })
     await settle()
 
-    expect(update).toHaveBeenCalledWith('team-1', 'todo-1', { status: 'done' })
+    expect(update).toHaveBeenCalledWith('todo-1', { status: 'done' })
     expect(getHistory).toHaveBeenCalledTimes(2)
     expect(historyItems().at(-1)?.textContent).toContain('Done')
 

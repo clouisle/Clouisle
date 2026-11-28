@@ -1,31 +1,40 @@
 """Authorization boundaries for the Colsland todo resource.
 
 Todo reads and writes are personal-first: a member sees and edits todos they
-are assigned. Team admins may additionally read every todo in the team and
-edit the five basic fields of another member's todo. Todo rights never widen
-project visibility; project associations are always checked against the
-canonical Colsland project policy.
+are assigned, with no team or project permission required. A task with no
+project is personal and readable only by its assignee and system admins. A
+task bound to a project belongs to that project's team and follows the
+canonical Colsland project policy; team admins may read their team's project
+todos and edit the five basic fields of another member's todo, and system
+admins may do the same across personal and project todos.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 from uuid import UUID
 
-from app.api.team_access import TEAM_ADMIN_ROLES, check_team_permission
+from tortoise.expressions import Q
+
+from app.api.team_access import TEAM_ADMIN_ROLES
 from app.api.v1.colsland.access import check_project_access, project_access_filter
 from app.models.colsland import Project, Todo
-from app.models.user import TeamMember, User
+from app.models.user import Team, TeamMember, User
 from app.schemas.response import BusinessError, ResponseCode
 
 
 @dataclass(slots=True)
-class TodoTeamAccess:
-    """Resolved todo permissions inside one team."""
+class TodoAccess:
+    """Resolved todo capabilities for one caller."""
 
-    membership: TeamMember
-    team_role: str
-    is_admin: bool
+    user_id: UUID
+    is_superuser: bool
+    managed_team_ids: frozenset[UUID]
+
+    @property
+    def can_view_team(self) -> bool:
+        return bool(self.managed_team_ids)
 
 
 def todo_not_found() -> BusinessError:
@@ -44,46 +53,82 @@ def todo_access_denied() -> BusinessError:
     )
 
 
-def not_team_member() -> BusinessError:
+def validation_error(**data: object) -> BusinessError:
     return BusinessError(
-        code=ResponseCode.NOT_TEAM_MEMBER,
-        msg_key="not_team_member",
-        status_code=403,
+        code=ResponseCode.VALIDATION_ERROR,
+        msg_key="validation_error",
+        data=data or None,
     )
 
 
-async def require_todo_team_access(
-    team_id: UUID, user: User, *, write: bool = False
-) -> TodoTeamAccess:
-    """Require an explicit team membership and the matching team permission.
+async def resolve_todo_access(user: User) -> TodoAccess:
+    """Resolve team-admin scope once per request.
 
-    The membership lookup is deliberately performed even for superusers.
-    ``check_team_permission`` short-circuits for superusers, but a Colsland
-    todo namespace must never be reachable by an account that is not a member
-    of the team whose URL it used.
+    Superusers are handled by ``is_superuser``; their team admin memberships
+    are still collected so the response can offer the managed-team scope.
     """
-    membership = await TeamMember.filter(team_id=team_id, user_id=user.id).first()
-    if membership is None:
-        raise not_team_member()
-
-    await check_team_permission(
-        team_id, user, "project:update" if write else "project:read"
+    memberships = await TeamMember.filter(user_id=user.id).values("team_id", "role")
+    managed = frozenset(
+        membership["team_id"]
+        for membership in memberships
+        if membership["role"] in TEAM_ADMIN_ROLES
     )
-    return TodoTeamAccess(
-        membership=membership,
-        team_role=membership.role,
-        is_admin=membership.role in TEAM_ADMIN_ROLES,
+    return TodoAccess(
+        user_id=user.id,
+        is_superuser=bool(user.is_superuser),
+        managed_team_ids=managed,
     )
 
 
-def can_read_todo(todo: Todo, user: User, access: TodoTeamAccess) -> bool:
-    """A todo is readable by its assignee and by team admins."""
-    return access.is_admin or todo.assignee_id == user.id
+async def managed_teams(user: User) -> list[Team]:
+    """Teams the caller administers, ordered for a stable selector."""
+    memberships = await TeamMember.filter(
+        user_id=user.id, role__in=list(TEAM_ADMIN_ROLES)
+    ).prefetch_related("team")
+    teams = [membership.team for membership in memberships if membership.team]
+    teams.sort(key=lambda team: (team.name.casefold(), str(team.id)))
+    return teams
 
 
-def can_edit_todo(todo: Todo, user: User, access: TodoTeamAccess) -> bool:
-    """Admins may edit five fields of any team todo; members only their own."""
-    return access.is_admin or todo.assignee_id == user.id
+def require_team_scope(team_id: UUID, access: TodoAccess) -> None:
+    """Only an admin of the selected team may list it; superusers may too."""
+    if access.is_superuser:
+        return
+    if team_id not in access.managed_team_ids:
+        raise todo_access_denied()
+
+
+def require_system_scope(access: TodoAccess) -> None:
+    """The whole-system scope is reserved for system administrators."""
+    if not access.is_superuser:
+        raise todo_access_denied()
+
+
+def can_view_system(access: TodoAccess) -> bool:
+    return access.is_superuser
+
+
+def can_read_todo(todo: Todo, user: User, access: TodoAccess) -> bool:
+    """Assignees read their own todo; admins read authorized project tasks.
+
+    A team binding without a project is stale (the migration clears it), but
+    the guard must not depend on that cleanup: personal tasks never become
+    visible to a team admin through a leftover ``team_id``.
+    """
+    if todo.assignee_id == user.id:
+        return True
+    if access.is_superuser:
+        return True
+    return (
+        todo.project_id is not None
+        and todo.team_id is not None
+        and todo.team_id in access.managed_team_ids
+    )
+
+
+def can_edit_todo(todo: Todo, user: User, access: TodoAccess) -> bool:
+    """Admins may edit five fields of another todo they may read."""
+    return can_read_todo(todo, user, access)
 
 
 def can_delete_todo(todo: Todo, user: User) -> bool:
@@ -91,30 +136,58 @@ def can_delete_todo(todo: Todo, user: User) -> bool:
     return todo.assignee_id == user.id
 
 
-async def visible_projects(team_id: UUID, user: User) -> list[Project]:
-    """Return team projects the caller may read under the canonical policy."""
-    query = Project.filter(team_id=team_id, deleted_at__isnull=True)
+def can_change_project(todo: Todo, user: User) -> bool:
+    """Reassigning a task, and with it its team, stays owner-only."""
+    return todo.assignee_id == user.id
+
+
+def project_is_visible(todo: Todo, allowed_project_ids: set[UUID] | None) -> bool:
+    """A project task is visible only while its project is; personal always is."""
+    if todo.project_id is None:
+        return True
+    if allowed_project_ids is None:
+        return True
+    return todo.project_id in allowed_project_ids
+
+
+def apply_project_visibility(query: Any, allowed_project_ids: set[UUID] | None) -> Any:
+    """Restrict a todo query to project-less rows plus readable projects."""
+    if allowed_project_ids is None:
+        return query
+    condition = Q(project_id__isnull=True)
+    if allowed_project_ids:
+        condition |= Q(project_id__in=list(allowed_project_ids))
+    return query.filter(condition)
+
+
+async def accessible_projects(user: User) -> list[Project]:
+    """Every project the caller can read, across all of their teams.
+
+    Task creation and reassignment need the complete option list even when
+    the task query itself is limited to one team or to the caller's own rows.
+    """
+    query = Project.filter(deleted_at__isnull=True)
     access_filter = await project_access_filter(user)
     if access_filter is not None:
         query = query.filter(access_filter)
-    return await query.order_by("name", "id")
+    projects = await query.prefetch_related("team")
+    projects.sort(
+        key=lambda project: (
+            (project.team.name if project.team else "").casefold(),
+            project.name.casefold(),
+            str(project.id),
+        )
+    )
+    return projects
 
 
-async def visible_project_ids(team_id: UUID, user: User) -> set[UUID]:
-    return {project.id for project in await visible_projects(team_id, user)}
-
-
-async def validate_project_choice(
-    team_id: UUID, user: User, project_id: UUID
-) -> Project:
+async def validate_project_choice(user: User, project_id: UUID) -> Project:
     """Resolve an optional project association without widening visibility.
 
     Soft-deleted projects are indistinguishable from absent projects, and the
     canonical project access check still applies even for team admins.
     """
-    project = await Project.filter(
-        id=project_id, team_id=team_id, deleted_at__isnull=True
-    ).first()
+    project = await Project.filter(id=project_id, deleted_at__isnull=True).first()
     if project is None:
         raise BusinessError(
             code=ResponseCode.PROJECT_NOT_FOUND,

@@ -391,6 +391,7 @@ export {
   type TodoScope,
   type TodoMember,
   type TodoProject,
+  type TodoManagedTeam,
   type TodoListResponse,
   type TodoListParams,
   type TodoStatusHistoryEntry,

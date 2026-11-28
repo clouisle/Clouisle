@@ -61,10 +61,11 @@ describe('todo URL state', () => {
   it('validates scopes, enums and repeated values with safe defaults', () => {
     const filters = parseTodoFilters(
       new URLSearchParams(
-        'scope=member&member=user-2&q=plan&status=todo&status=bogus&status=todo&priority=urgent&priority=unknown&project_id=p1&project_id=p1&project_id=p2&due=week&sort=title&direction=asc',
+        'scope=team&team_id=team-1&member=user-2&q=plan&status=todo&status=bogus&status=todo&priority=urgent&priority=unknown&project_id=p1&project_id=p1&project_id=p2&due=week&sort=title&direction=asc',
       ),
     )
-    expect(filters.scope).toBe('member')
+    expect(filters.scope).toBe('team')
+    expect(filters.teamId).toBe('team-1')
     expect(filters.member).toBe('user-2')
     expect(filters.q).toBe('plan')
     expect(filters.status).toEqual(['todo'])
@@ -75,10 +76,18 @@ describe('todo URL state', () => {
     expect(filters.direction).toBe('asc')
 
     const fallback = parseTodoFilters(
-      new URLSearchParams('scope=member&due=someday&sort=nope&direction=sideways'),
+      new URLSearchParams('scope=team&due=someday&sort=nope&direction=sideways'),
     )
     expect(fallback.scope).toBe('mine')
+    expect(fallback.teamId).toBeNull()
     expect(fallback.member).toBeNull()
+
+    const system = parseTodoFilters(
+      new URLSearchParams('scope=system&team_id=team-1&member=user-2'),
+    )
+    expect(system.scope).toBe('system')
+    expect(system.teamId).toBeNull()
+    expect(system.member).toBe('user-2')
     expect(fallback.due).toBeNull()
     expect(fallback.sort).toBe(DEFAULT_TODO_FILTERS.sort)
     expect(fallback.direction).toBe('desc')
@@ -86,7 +95,8 @@ describe('todo URL state', () => {
 
   it('serializes only non-default sort, repeated filters and local today', () => {
     const filters: TodoFilters = {
-      scope: 'member',
+      scope: 'team',
+      teamId: 'team-1',
       member: 'user-2',
       q: 'plan',
       status: ['todo', 'done'],
@@ -97,7 +107,8 @@ describe('todo URL state', () => {
       direction: 'asc',
     }
     const params = todoFiltersToParams(filters, '2026-11-27')
-    expect(params.get('scope')).toBe('member')
+    expect(params.get('scope')).toBe('team')
+    expect(params.get('team_id')).toBe('team-1')
     expect(params.get('member')).toBe('user-2')
     expect(params.get('q')).toBe('plan')
     expect(params.getAll('status')).toEqual(['todo', 'done'])
@@ -125,6 +136,7 @@ describe('todo URL state', () => {
     }
     expect(toTodoListParams(filters, '2026-11-27')).toEqual({
       scope: 'mine',
+      team_id: null,
       member: null,
       q: 'plan',
       status: ['todo'],
@@ -234,14 +246,13 @@ describe('due state', () => {
 })
 
 describe('preferences', () => {
-  it('stores preferences per user and team and restores validated values', () => {
+  it('stores preferences per user across every scope and restores validated values', () => {
     const storage = memoryStorage()
-    expect(preferenceStorageKey('user-1', 'team-1')).toBe(
-      'colsland-todo-preferences:user-1:team-1',
+    expect(preferenceStorageKey('user-1')).toBe(
+      'colsland-todo-preferences:user-1',
     )
     saveTodoPreferences(
       'user-1',
-      'team-1',
       {
         ...defaultTodoPreferences(),
         view: 'table',
@@ -251,33 +262,33 @@ describe('preferences', () => {
       },
       storage,
     )
-    const restored = loadTodoPreferences('user-1', 'team-1', storage)
+    const restored = loadTodoPreferences('user-1', storage)
     expect(restored.view).toBe('table')
     expect(restored.visibleStatuses).toEqual(['todo', 'done'])
     expect(restored.tableFields).toEqual(['status', 'priority'])
     expect(restored.showSubtasks).toBe(true)
 
-    expect(loadTodoPreferences('user-2', 'team-1', storage)).toEqual(
+    expect(loadTodoPreferences('user-2', storage)).toEqual(
       defaultTodoPreferences(),
     )
   })
 
   it('falls back when stored data is corrupt or contains unknown options', () => {
     const storage = memoryStorage()
-    storage.setItem(preferenceStorageKey('user-1', 'team-1'), '{not json')
-    expect(loadTodoPreferences('user-1', 'team-1', storage)).toEqual(
+    storage.setItem(preferenceStorageKey('user-1'), '{not json')
+    expect(loadTodoPreferences('user-1', storage)).toEqual(
       defaultTodoPreferences(),
     )
 
     storage.setItem(
-      preferenceStorageKey('user-1', 'team-1'),
+      preferenceStorageKey('user-1'),
       JSON.stringify({
         view: 'timeline',
         visibleStatuses: ['todo', 'nope'],
         cardFields: ['priority', 'nope'],
       }),
     )
-    const restored = loadTodoPreferences('user-1', 'team-1', storage)
+    const restored = loadTodoPreferences('user-1', storage)
     expect(restored.view).toBe(defaultTodoPreferences().view)
     expect(restored.visibleStatuses).toEqual(['todo'])
     expect(restored.cardFields).toEqual(['priority'])
@@ -295,9 +306,9 @@ describe('permissions and lanes', () => {
 
   it('defaults swimlanes to people for team scope and projects otherwise', () => {
     const preferences = defaultTodoPreferences()
-    expect(laneGroupForKey(preferences, 'all')).toBe('assignee')
+    expect(laneGroupForKey(preferences, 'team')).toBe('assignee')
+    expect(laneGroupForKey(preferences, 'system')).toBe('assignee')
     expect(laneGroupForKey(preferences, 'mine')).toBe('project')
-    expect(laneGroupForKey(preferences, 'member')).toBe('project')
     expect(
       laneGroupForKey({ ...preferences, swimlaneGroup: 'assignee' }, 'mine'),
     ).toBe('assignee')

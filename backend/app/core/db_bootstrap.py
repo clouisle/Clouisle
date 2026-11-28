@@ -142,6 +142,7 @@ async def run_bootstrap_steps() -> None:
         init_colsland_project_icon_width,
         init_colsland_trash_fields,
         init_colsland_history_fields,
+        init_colsland_todo_personal_scope,
         init_im_rich_media_columns,
         init_agent_run_fields,
         init_observability_run_error_index,
@@ -415,6 +416,7 @@ async def run_bootstrap_steps() -> None:
     await init_colsland_project_icon_width()
     await init_colsland_trash_fields()
     await init_colsland_history_fields()
+    await init_colsland_todo_personal_scope()
     await init_im_rich_media_columns()
 
     # Retired designated-user/team-role approval gates can never become caller

@@ -4,9 +4,9 @@
 
 Open **Colsland → Todo** (`/colsland/todo`). The page opens on **My tasks**. Switch between board, list, table and swimlanes without losing your filters. View settings control what is shown, not which tasks match. To change a task’s status, drag its card to another board column or use the status field in the task details.
 
-Team administrators can switch to a member or the entire team. They can edit the title, description, status, priority and due date of other members’ tasks they can access. They cannot create tasks on someone else’s behalf, reassign or delete another member’s task, or change its project or parent. Project permissions still apply.
+**My tasks** includes your tasks across teams. Tasks without a project are personal, including for users without team membership. Team administrators can view and edit accessible project tasks in teams they administer, but cannot access other members’ personal tasks as team administrators. System administrators can explicitly switch to the system-wide scope, including personal tasks. Administrators editing someone else’s task can change only the title, description, status, priority and due date; they cannot create on behalf of, reassign, delete, or move that task.
 
-The authenticated Todo collection is `/api/v1/colsland/todos/{team_id}`:
+The authenticated Todo collection is `/api/v1/colsland/todos` (replaces the former team-qualified collection):
 
 | Method | Path relative to the collection | Description |
 | --- | --- | --- |
@@ -17,7 +17,7 @@ The authenticated Todo collection is `/api/v1/colsland/todos/{team_id}`:
 | `PATCH` | `/{id}` | Update permitted fields; a request with a forbidden field fails as a whole |
 | `DELETE` | `/{id}` | Delete a task assigned to the caller and its subtasks |
 
-List filters include `scope` (`mine`, `all` or a member ID), `q`, repeatable `status`, `priority` and `project_id`, and `due` (`overdue`, `today`, `week`, `none`). For calendar filters, send `today` as the viewer’s local `YYYY-MM-DD`. Use `sort` and `direction` to order the result. Subtasks inherit the parent’s team, assignee and project, and cannot themselves have subtasks.
+List scope defaults to `mine`. Use `scope=team&team_id=<id>` for project tasks in a managed team, or `scope=system` as a system administrator. Add `member=<id>` to narrow an administrative scope to one assignee. Other filters are `q`, repeatable `status`, `priority` and `project_id`, and `due` (`overdue`, `today`, `week`, `none`). For calendar filters, send `today` as the viewer’s local `YYYY-MM-DD`. Use `sort` and `direction` to order results. Subtasks inherit the parent’s assignee and project and cannot themselves have subtasks.
 
 Use `priority=none` to filter tasks without a priority. New tasks and subtasks default to `"none"` when `priority` is omitted. Send `"none"` in an update to clear an existing priority.
 

@@ -983,21 +983,24 @@ class TodoPriority(str, Enum):
 
 
 class Todo(models.Model):
-    """One personal task inside a Colsland team.
+    """One personal task, optionally bound to a project.
 
-    Todos are owned by their assignee, not their creator. A subtask has a
-    nullable parent and inherits the parent's team, assignee and project; the
-    API enforces the single-level nesting rule and cascades project changes.
+    Todos are owned by their assignee, not their creator. A task with no
+    project is personal and has no team; a project-bound task belongs to that
+    project's team. A subtask has a nullable parent and inherits the parent's
+    team, assignee and project; the API enforces the single-level nesting rule
+    and cascades project changes.
     """
 
     id = fields.UUIDField(primary_key=True, default=uuid4)
 
-    team: fields.ForeignKeyRelation["Team"] = fields.ForeignKeyField(
+    team: fields.ForeignKeyRelation["Team"] | None = fields.ForeignKeyField(
         "models.Team",
         related_name="todos",
         on_delete=fields.CASCADE,
+        null=True,
     )
-    team_id: UUID  # type: ignore[assignment]
+    team_id: UUID | None  # type: ignore[assignment]
 
     assignee: fields.ForeignKeyRelation["User"] = fields.ForeignKeyField(
         "models.User",

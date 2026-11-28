@@ -32,7 +32,15 @@ export type TodoSort = (typeof TODO_SORTS)[number]
 
 export type TodoDirection = 'asc' | 'desc'
 
-export type TodoScope = 'mine' | 'all' | 'member'
+/**
+ * Todo visibility scopes.
+ *
+ * `mine` is personal and needs neither a team nor project access. `team`
+ * requires a managed `team_id`, and `system` is only available to system
+ * administrators. A single member can be layered on top of `team`/`system`
+ * through the `member` filter.
+ */
+export type TodoScope = 'mine' | 'team' | 'system'
 
 export interface Todo {
   id: string
@@ -72,6 +80,13 @@ export interface TodoProject {
   id: string
   name: string
   icon?: string | null
+  team_id?: string | null
+  team_name?: string | null
+}
+
+export interface TodoManagedTeam {
+  id: string
+  name: string
 }
 
 export interface TodoListResponse {
@@ -79,11 +94,14 @@ export interface TodoListResponse {
   members: TodoMember[]
   projects: TodoProject[]
   can_view_team: boolean
+  can_view_system: boolean
+  managed_teams: TodoManagedTeam[]
   has_tasks: boolean
 }
 
 export interface TodoListParams {
   scope?: TodoScope
+  team_id?: string | null
   member?: string | null
   q?: string
   status?: readonly TodoStatus[]
@@ -122,7 +140,10 @@ export function buildTodoQuery(params: TodoListParams = {}): string {
     }
   }
 
-  append('scope', params.scope === 'member' ? params.member : params.scope)
+  const scope = params.scope ?? 'mine'
+  append('scope', scope)
+  if (scope === 'team') append('team_id', params.team_id)
+  if (scope !== 'mine') append('member', params.member)
   append('q', params.q?.trim())
   for (const status of params.status ?? []) append('status', status)
   for (const priority of params.priority ?? []) append('priority', priority)
@@ -138,49 +159,34 @@ export function buildTodoQuery(params: TodoListParams = {}): string {
 const base = '/colsland/todos'
 
 export const colslandTodoApi = {
-  list(
-    teamId: string,
-    params: TodoListParams = {},
-    options: { silent?: boolean } = {},
-  ) {
+  list(params: TodoListParams = {}, options: { silent?: boolean } = {}) {
     const query = buildTodoQuery(params)
-    const url = `${base}/${encodeURIComponent(teamId)}${query ? `?${query}` : ''}`
+    const url = `${base}${query ? `?${query}` : ''}`
     return options.silent
       ? api.get<TodoListResponse>(url, { silent: true })
       : api.get<TodoListResponse>(url)
   },
 
-  create(teamId: string, input: TodoCreateInput) {
-    return api.post<Todo>(`${base}/${encodeURIComponent(teamId)}`, input)
+  create(input: TodoCreateInput) {
+    return api.post<Todo>(base, input)
   },
 
-  get(teamId: string, todoId: string) {
-    return api.get<Todo>(
-      `${base}/${encodeURIComponent(teamId)}/${encodeURIComponent(todoId)}`,
-    )
+  get(todoId: string) {
+    return api.get<Todo>(`${base}/${encodeURIComponent(todoId)}`)
   },
 
-  getStatusHistory(
-    teamId: string,
-    todoId: string,
-    options: { silent?: boolean } = {},
-  ) {
-    const url = `${base}/${encodeURIComponent(teamId)}/${encodeURIComponent(todoId)}/status-history`
+  getStatusHistory(todoId: string, options: { silent?: boolean } = {}) {
+    const url = `${base}/${encodeURIComponent(todoId)}/status-history`
     return options.silent
       ? api.get<TodoStatusHistoryEntry[]>(url, { silent: true })
       : api.get<TodoStatusHistoryEntry[]>(url)
   },
 
-  update(teamId: string, todoId: string, input: TodoUpdateInput) {
-    return api.patch<Todo>(
-      `${base}/${encodeURIComponent(teamId)}/${encodeURIComponent(todoId)}`,
-      input,
-    )
+  update(todoId: string, input: TodoUpdateInput) {
+    return api.patch<Todo>(`${base}/${encodeURIComponent(todoId)}`, input)
   },
 
-  remove(teamId: string, todoId: string) {
-    return api.delete<{ id: string }>(
-      `${base}/${encodeURIComponent(teamId)}/${encodeURIComponent(todoId)}`,
-    )
+  remove(todoId: string) {
+    return api.delete<{ id: string }>(`${base}/${encodeURIComponent(todoId)}`)
   },
 }

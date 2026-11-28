@@ -98,7 +98,7 @@ describe('todo board permissions and subtask visibility', () => {
 
   test('keeps assignee visible for team scopes even when the field is disabled', () => {
     renderBoard({
-      filters: { ...DEFAULT_TODO_FILTERS, scope: 'all' },
+      filters: { ...DEFAULT_TODO_FILTERS, scope: 'team', teamId: 'team-1' },
       cardFields: ['priority'],
       todos: [todo({ id: 'assigned', assignee_name: 'Grace Hopper' })],
     })

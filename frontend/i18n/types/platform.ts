@@ -1,4 +1,4 @@
-// GENERATED — 2026-11-20T04:38:36.488Z
+// GENERATED — 2026-11-28T16:35:27.960Z
 // Source: i18n/en/platform.json
 export type PlatformMessages = {
   platform: {
@@ -295,18 +295,18 @@ export type PlatformMessages = {
       backToProjects: string
       teamLabel: string
       loading: string
-      noTeam: string
-      manageTeams: string
       loadFailed: string
       retry: string
       scopeLabel: string
       scopeMine: string
-      scopeMember: string
-      scopeAll: string
+      scopeTeam: string
+      scopeSystem: string
+      allMembers: string
+      allPeople: string
+      viewingTeamHint: string
+      viewingSystemHint: string
       memberLabel: string
-      selectMember: string
       viewingMemberHint: string
-      viewingAllHint: string
       searchPlaceholder: string
       clearSearch: string
       filters: string
@@ -409,9 +409,6 @@ export type PlatformMessages = {
       deleteSubtaskDescription: string
       editTitle: string
       properties: string
-      historyTitle: string
-      historyLoading: string
-      historyLoadFailed: string
       readOnly: string
       adminEditHint: string
       projectRestricted: string
@@ -421,6 +418,9 @@ export type PlatformMessages = {
       subtasksPartiallyHidden: string
       subtaskLimitHint: string
       subtaskProgress: string
+      historyTitle: string
+      historyLoading: string
+      historyLoadFailed: string
       add: string
     }
     profile: {

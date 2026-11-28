@@ -23,6 +23,7 @@ import {
   type TodoDueFilter,
   type TodoMember,
   type TodoPriority,
+  type TodoManagedTeam,
   type TodoProject,
   type TodoScope,
   type TodoSort,
@@ -116,6 +117,8 @@ interface TodoToolbarProps {
   members: TodoMember[]
   projects: TodoProject[]
   canViewTeam: boolean
+  canViewSystem: boolean
+  managedTeams: TodoManagedTeam[]
   preferences: TodoPreferences
   onPreferencesChange: (patch: Partial<TodoPreferences>) => void
   activeFilterCount: number
@@ -133,6 +136,8 @@ export function TodoToolbar({
   members,
   projects,
   canViewTeam,
+  canViewSystem,
+  managedTeams,
   preferences,
   onPreferencesChange,
   activeFilterCount,
@@ -142,24 +147,31 @@ export function TodoToolbar({
 }: TodoToolbarProps) {
   const t = useTranslations('platform.colslandTodo')
   const selectedMember = members.find(member => member.id === filters.member)
+  const canSwitchScope = canViewTeam || canViewSystem
+  const allMembersValue = '__all__'
 
   const scopeLabel =
-    filters.scope === 'all'
-      ? t('scopeAll')
-      : filters.scope === 'member'
-        ? selectedMember?.name ?? t('scopeMember')
+    filters.scope === 'system'
+      ? t('scopeSystem')
+      : filters.scope === 'team'
+        ? t('scopeTeam')
         : t('scopeMine')
 
   const changeScope = (value: TodoScope | null) => {
-    if (value === null) return
-    if (value === 'member') {
+    if (value === null || value === filters.scope) return
+    if (value === 'team') {
       onFiltersChange({
-        scope: 'member',
-        member: filters.member ?? members[0]?.id ?? null,
+        scope: 'team',
+        teamId: filters.teamId ?? managedTeams[0]?.id ?? null,
+        member: null,
       })
       return
     }
-    onFiltersChange({ scope: value, member: null })
+    if (value === 'system') {
+      onFiltersChange({ scope: 'system', teamId: null, member: null })
+      return
+    }
+    onFiltersChange({ scope: 'mine', teamId: null, member: null })
   }
 
   const sortLabel = (sort: TodoSort) => {
@@ -174,15 +186,17 @@ export function TodoToolbar({
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        {canViewTeam ? (
+        {canSwitchScope ? (
           <Select value={filters.scope} onValueChange={changeScope}>
             <SelectTrigger className="h-9 w-auto min-w-36 gap-2" aria-label={t('scopeLabel')}>
               <SelectValue>{scopeLabel}</SelectValue>
             </SelectTrigger>
             <SelectContent align="start">
               <SelectItem value="mine">{t('scopeMine')}</SelectItem>
-              <SelectItem value="member">{t('scopeMember')}</SelectItem>
-              <SelectItem value="all">{t('scopeAll')}</SelectItem>
+              {canViewTeam && <SelectItem value="team">{t('scopeTeam')}</SelectItem>}
+              {canViewSystem && (
+                <SelectItem value="system">{t('scopeSystem')}</SelectItem>
+              )}
             </SelectContent>
           </Select>
         ) : (
@@ -191,18 +205,51 @@ export function TodoToolbar({
           </span>
         )}
 
-        {canViewTeam && filters.scope === 'member' && (
+        {filters.scope === 'team' && managedTeams.length > 0 && (
           <Select
-            value={filters.member}
-            onValueChange={value => onFiltersChange({ member: value || null })}
+            value={filters.teamId ?? managedTeams[0]?.id ?? ''}
+            onValueChange={value =>
+              onFiltersChange({ teamId: value || null, member: null })
+            }
           >
-            <SelectTrigger className="h-9 w-auto min-w-40" aria-label={t('memberLabel')}>
+            <SelectTrigger className="h-9 w-auto min-w-40" aria-label={t('teamLabel')}>
               <SelectValue>
-                {members.find(member => member.id === filters.member)?.name ??
-                  t('selectMember')}
+                {managedTeams.find(team => team.id === filters.teamId)?.name ??
+                  managedTeams[0]?.name ??
+                  t('teamLabel')}
               </SelectValue>
             </SelectTrigger>
             <SelectContent align="start">
+              {managedTeams.map(team => (
+                <SelectItem key={team.id} value={team.id}>
+                  {team.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+
+        {filters.scope !== 'mine' && members.length > 0 && (
+          <Select
+            value={filters.member ?? allMembersValue}
+            onValueChange={value =>
+              onFiltersChange({
+                member: value === allMembersValue ? null : value || null,
+              })
+            }
+          >
+            <SelectTrigger className="h-9 w-auto min-w-40" aria-label={t('memberLabel')}>
+              <SelectValue>
+                {selectedMember?.name ??
+                  (filters.scope === 'system'
+                    ? t('allPeople')
+                    : t('allMembers'))}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent align="start">
+              <SelectItem value={allMembersValue}>
+                {filters.scope === 'system' ? t('allPeople') : t('allMembers')}
+              </SelectItem>
               {members.map(member => (
                 <SelectItem key={member.id} value={member.id}>
                   {member.name}
@@ -592,14 +639,17 @@ export function TodoToolbar({
         </div>
       </div>
 
-      {canViewTeam && filters.scope === 'member' && selectedMember && (
+      {filters.scope !== 'mine' && selectedMember && (
         <p className="text-xs text-muted-foreground">
           {t('viewingMemberHint', { name: selectedMember.name })}
         </p>
       )}
-      {filters.scope === 'all' && canViewTeam && (
-        <p className="sr-only" aria-live="polite">
-          {t('viewingAllHint')}
+      {filters.scope === 'team' && !selectedMember && (
+        <p className="text-xs text-muted-foreground">{t('viewingTeamHint')}</p>
+      )}
+      {filters.scope === 'system' && !selectedMember && (
+        <p className="text-xs text-muted-foreground" aria-live="polite">
+          {t('viewingSystemHint')}
         </p>
       )}
       {(preferences.view === 'board' ||

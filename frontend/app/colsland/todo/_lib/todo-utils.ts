@@ -18,6 +18,7 @@ import {
 
 export interface TodoFilters {
   scope: TodoScope
+  teamId: string | null
   member: string | null
   q: string
   status: TodoStatus[]
@@ -30,6 +31,7 @@ export interface TodoFilters {
 
 export const DEFAULT_TODO_FILTERS: TodoFilters = {
   scope: 'mine',
+  teamId: null,
   member: null,
   q: '',
   status: [],
@@ -117,8 +119,13 @@ function unique<T extends string>(values: T[], allowed: readonly T[]): T[] {
   return Array.from(new Set(values)).filter(value => isOneOf(value, allowed))
 }
 
-export function preferenceStorageKey(userId: string, teamId: string): string {
-  return `colsland-todo-preferences:${userId}:${teamId}`
+/**
+ * Preferences are personal. The same board/list/table layout follows the user
+ * across personal, team and system scopes instead of being duplicated per
+ * team.
+ */
+export function preferenceStorageKey(userId: string): string {
+  return `colsland-todo-preferences:${userId}`
 }
 
 export interface PreferencesStorage {
@@ -133,13 +140,12 @@ function browserStorage(): PreferencesStorage | null {
 
 export function loadTodoPreferences(
   userId: string,
-  teamId: string,
   storage: PreferencesStorage | null = browserStorage(),
 ): TodoPreferences {
   const fallback = defaultTodoPreferences()
   if (!storage) return fallback
   try {
-    const raw = storage.getItem(preferenceStorageKey(userId, teamId))
+    const raw = storage.getItem(preferenceStorageKey(userId))
     if (!raw) return fallback
     const parsed = JSON.parse(raw) as Partial<TodoPreferences> | null
     if (!parsed || typeof parsed !== 'object') return fallback
@@ -172,14 +178,13 @@ export function loadTodoPreferences(
 
 export function saveTodoPreferences(
   userId: string,
-  teamId: string,
   preferences: TodoPreferences,
   storage: PreferencesStorage | null = browserStorage(),
 ): void {
   if (!storage) return
   try {
     storage.setItem(
-      preferenceStorageKey(userId, teamId),
+      preferenceStorageKey(userId),
       JSON.stringify(preferences),
     )
   } catch {
@@ -200,12 +205,14 @@ function parseList<T extends string>(
 
 export function parseTodoFilters(params: URLSearchParams): TodoFilters {
   const rawScope = params.get('scope')
-  const member = params.get('member')
+  const rawTeamId = params.get('team_id')
+  // Team scope is only meaningful with an explicit managed team; otherwise
+  // fall back to the personal view the caller always owns.
   const scope: TodoScope =
-    rawScope === 'all'
-      ? 'all'
-      : rawScope === 'member' && member
-        ? 'member'
+    rawScope === 'team' && rawTeamId
+      ? 'team'
+      : rawScope === 'system'
+        ? 'system'
         : 'mine'
   const due = params.get('due')
   const sort = params.get('sort')
@@ -213,7 +220,8 @@ export function parseTodoFilters(params: URLSearchParams): TodoFilters {
 
   return {
     scope,
-    member: scope === 'member' ? member : null,
+    teamId: scope === 'team' ? rawTeamId : null,
+    member: scope === 'mine' ? null : params.get('member'),
     q: params.get('q') ?? '',
     status: parseList(params, 'status', TODO_STATUSES),
     priority: parseList(params, 'priority', TODO_PRIORITIES),
@@ -241,7 +249,10 @@ export function todoFiltersToParams(
 ): URLSearchParams {
   const params = new URLSearchParams()
   params.set('scope', filters.scope)
-  if (filters.scope === 'member' && filters.member) {
+  if (filters.scope === 'team' && filters.teamId) {
+    params.set('team_id', filters.teamId)
+  }
+  if (filters.scope !== 'mine' && filters.member) {
     params.set('member', filters.member)
   }
   if (filters.q.trim()) params.set('q', filters.q.trim())
@@ -267,7 +278,8 @@ export function toTodoListParams(
 ): TodoListParams {
   return {
     scope: filters.scope,
-    member: filters.scope === 'member' ? filters.member : null,
+    team_id: filters.scope === 'team' ? filters.teamId : null,
+    member: filters.scope === 'mine' ? null : filters.member,
     q: filters.q.trim() || undefined,
     status: filters.status,
     priority: filters.priority,
@@ -428,7 +440,7 @@ export function laneGroupForKey(
   scope: TodoScope,
 ): 'assignee' | 'project' {
   if (prefs.swimlaneGroup !== 'auto') return prefs.swimlaneGroup
-  return scope === 'all' ? 'assignee' : 'project'
+  return scope === 'mine' ? 'project' : 'assignee'
 }
 
 export function buildLanes(

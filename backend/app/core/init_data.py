@@ -1650,6 +1650,41 @@ async def init_colsland_history_fields() -> None:
     await init_colsland_agent_task_fields()
 
 
+async def init_colsland_todo_personal_scope() -> None:
+    """Allow team-less personal todos and detach project-less tasks.
+
+    A task with no project is personal: it belongs to its assignee and must
+    not remain visible to a team admin through a stale team binding. This
+    upgrade keeps every row, subtask and status event; it only makes the team
+    column nullable and clears the binding on project-less rows. Project
+    bound tasks keep their team. Both statements are idempotent, so a restart
+    or a concurrent bootstrap cannot corrupt the data.
+    """
+    conn = Tortoise.get_connection("default")
+    dialect = getattr(getattr(conn, "capabilities", None), "dialect", "")
+    if dialect != "postgres":
+        logger.info(
+            "Skipping Colsland todo personal scope migration for non-PostgreSQL database"
+        )
+        return
+    await execute_startup_migration_query(
+        conn,
+        """
+        ALTER TABLE todos
+            ALTER COLUMN team_id DROP NOT NULL
+        """,
+    )
+    await execute_startup_migration_query(
+        conn,
+        """
+        UPDATE todos
+        SET team_id = NULL
+        WHERE project_id IS NULL AND team_id IS NOT NULL
+        """,
+    )
+    logger.info("Colsland todo personal scope initialization complete")
+
+
 async def init_colsland_mention_event_fields() -> None:
     """Backfill additive schema for the document mention delivery queue.
 

@@ -1,4 +1,4 @@
-"""Colsland personal todo endpoints."""
+"""Colsland personal and project todo endpoints."""
 
 from __future__ import annotations
 
@@ -13,16 +13,23 @@ from tortoise.transactions import in_transaction
 
 from app.api import deps
 from app.api.v1.colsland.todo_access import (
-    TodoTeamAccess,
+    TodoAccess,
+    accessible_projects,
+    apply_project_visibility,
+    can_change_project,
     can_delete_todo,
     can_edit_todo,
     can_read_todo,
-    require_todo_team_access,
+    can_view_system,
+    managed_teams,
+    project_is_visible,
+    require_system_scope,
+    require_team_scope,
+    resolve_todo_access,
     todo_access_denied,
     todo_not_found,
+    validation_error,
     validate_project_choice,
-    visible_project_ids,
-    visible_projects,
 )
 from app.core.timezone import now_utc
 from app.models.colsland import Todo, TodoPriority, TodoStatus, TodoStatusEvent
@@ -36,7 +43,7 @@ from app.schemas.colsland import (
     TodoStatusHistoryOut,
     TodoUpdate,
 )
-from app.schemas.response import BusinessError, Response, ResponseCode, success
+from app.schemas.response import Response, success
 
 router = APIRouter()
 
@@ -65,18 +72,10 @@ STATUS_ORDER = {
 CLOSED_STATUSES = (TodoStatus.DONE.value, TodoStatus.CANCELLED.value)
 
 
-def _validation_error(**data: Any) -> BusinessError:
-    return BusinessError(
-        code=ResponseCode.VALIDATION_ERROR,
-        msg_key="validation_error",
-        data=data or None,
-    )
-
-
 def _clean_title(value: str | None) -> str:
     title = (value or "").strip()
     if not title:
-        raise _validation_error(field="title")
+        raise validation_error(field="title")
     return title
 
 
@@ -86,7 +85,7 @@ def _parse_today(value: str | None) -> date:
     try:
         return date.fromisoformat(value)
     except ValueError as error:
-        raise _validation_error(field="today") from error
+        raise validation_error(field="today") from error
 
 
 def _rank_case(field: str, order: dict[str, int]) -> Case:
@@ -97,32 +96,45 @@ def _rank_case(field: str, order: dict[str, int]) -> Case:
 
 
 async def _resolve_scope(
-    team_id: UUID, user: User, access: TodoTeamAccess, scope: str
+    *,
+    user: User,
+    access: TodoAccess,
+    scope: str,
+    team_id: UUID | None,
+    member: UUID | None,
 ) -> UUID | None:
-    """Return the assignee filter for a scope; ``None`` means the whole team.
+    """Return the assignee filter for a scope; ``None`` means every readable row.
 
-    Only team admins may widen the scope. ``scope`` is either ``mine``,
-    ``all`` or the UUID of another member of the same team.
+    ``mine`` needs neither a team nor project permission. ``team`` requires a
+    team the caller administers, and ``system`` is reserved for system
+    administrators; both accept an optional member filter.
     """
     value = (scope or "mine").strip()
     if value == "mine":
+        if team_id is not None:
+            raise validation_error(field="team_id")
+        if member is not None:
+            raise validation_error(field="member")
         return user.id
-    if value == "all":
-        if not access.is_admin:
+
+    if value == "team":
+        if team_id is None:
+            raise validation_error(field="team_id")
+        require_team_scope(team_id, access)
+        if member is None:
+            return None
+        membership = await TeamMember.filter(team_id=team_id, user_id=member).first()
+        if membership is None:
             raise todo_access_denied()
-        return None
+        return member
 
-    try:
-        member_id = UUID(value)
-    except ValueError as error:
-        raise _validation_error(field="scope") from error
+    if value == "system":
+        if team_id is not None:
+            raise validation_error(field="team_id")
+        require_system_scope(access)
+        return member
 
-    if not access.is_admin:
-        raise todo_access_denied()
-    membership = await TeamMember.filter(team_id=team_id, user_id=member_id).first()
-    if membership is None:
-        raise todo_access_denied()
-    return member_id
+    raise validation_error(field="scope")
 
 
 def _apply_filters(
@@ -132,7 +144,7 @@ def _apply_filters(
     status: list[str] | None,
     priority: list[str] | None,
     project_ids: list[UUID] | None,
-    allowed_project_ids: set[UUID],
+    allowed_project_ids: set[UUID] | None,
     due: str | None,
     today: date,
 ) -> Any:
@@ -143,24 +155,27 @@ def _apply_filters(
     if status:
         invalid = sorted(set(status) - set(TODO_STATUS_VALUES))
         if invalid:
-            raise _validation_error(field="status", invalid=invalid)
+            raise validation_error(field="status", invalid=invalid)
         query = query.filter(status__in=list(status))
 
     if priority:
         invalid = sorted(set(priority) - set(TODO_PRIORITY_VALUES))
         if invalid:
-            raise _validation_error(field="priority", invalid=invalid)
+            raise validation_error(field="priority", invalid=invalid)
         query = query.filter(priority__in=list(priority))
 
     if project_ids:
         # Intersecting with the canonical visible set keeps this filter from
         # becoming a project-visibility oracle: unauthorized ids simply match
         # nothing.
-        allowed = [
-            project_id
-            for project_id in project_ids
-            if project_id in allowed_project_ids
-        ]
+        if allowed_project_ids is None:
+            allowed = list(project_ids)
+        else:
+            allowed = [
+                project_id
+                for project_id in project_ids
+                if project_id in allowed_project_ids
+            ]
         if not allowed:
             query = query.filter(id__isnull=True)
         else:
@@ -168,7 +183,7 @@ def _apply_filters(
 
     if due:
         if due not in DUE_FILTERS:
-            raise _validation_error(field="due", allowed=sorted(DUE_FILTERS))
+            raise validation_error(field="due", allowed=sorted(DUE_FILTERS))
         if due == "overdue":
             query = query.filter(due_date__lt=today).exclude(
                 status__in=list(CLOSED_STATUSES)
@@ -189,9 +204,9 @@ def _apply_filters(
 
 def _apply_sort(query: Any, sort: str, direction: str) -> Any:
     if sort not in SORT_FIELDS:
-        raise _validation_error(field="sort", allowed=sorted(SORT_FIELDS))
+        raise validation_error(field="sort", allowed=sorted(SORT_FIELDS))
     if direction not in {"asc", "desc"}:
-        raise _validation_error(field="direction", allowed=["asc", "desc"])
+        raise validation_error(field="direction", allowed=["asc", "desc"])
 
     descending = direction == "desc"
     ordering: list[str] = []
@@ -221,34 +236,28 @@ def _apply_sort(query: Any, sort: str, direction: str) -> Any:
     return query.order_by(*ordering)
 
 
-def _project_visibility_q(allowed_project_ids: set[UUID]) -> Q:
-    """Tasks with no project, or with a project inside the readable set."""
-    condition = Q(project_id__isnull=True)
-    if allowed_project_ids:
-        condition |= Q(project_id__in=list(allowed_project_ids))
-    return condition
-
-
-def _project_is_visible(todo: Todo, allowed_project_ids: set[UUID]) -> bool:
-    return todo.project_id is None or todo.project_id in allowed_project_ids
-
-
 async def _subtask_counts(
     todo_ids: list[UUID],
     user: User,
-    access: TodoTeamAccess,
-    allowed_project_ids: set[UUID],
+    access: TodoAccess,
+    allowed_project_ids: set[UUID] | None,
 ) -> dict[UUID, tuple[int, int]]:
     """Count every subtask visible to the caller, independent of list filters."""
     counts: dict[UUID, tuple[int, int]] = {}
     if not todo_ids:
         return counts
 
-    base = Todo.filter(parent_id__in=todo_ids).filter(
-        _project_visibility_q(allowed_project_ids)
+    base = apply_project_visibility(
+        Todo.filter(parent_id__in=todo_ids), allowed_project_ids
     )
-    if not access.is_admin:
-        base = base.filter(assignee_id=user.id)
+    if not access.is_superuser:
+        readable = Q(assignee_id=user.id)
+        if access.managed_team_ids:
+            readable |= Q(
+                team_id__in=list(access.managed_team_ids),
+                project_id__isnull=False,
+            )
+        base = base.filter(readable)
 
     total_rows = (
         await base.annotate(count=Count("id"))
@@ -272,11 +281,15 @@ def _serialize_todo(
     todo: Todo,
     *,
     user: User,
-    access: TodoTeamAccess,
-    visible_project_ids: set[UUID],
+    access: TodoAccess,
+    allowed_project_ids: set[UUID] | None,
     counts: tuple[int, int] = (0, 0),
 ) -> dict[str, Any]:
-    project_id = todo.project_id if todo.project_id in visible_project_ids else None
+    project_id = (
+        todo.project_id
+        if todo.project_id is not None and project_is_visible(todo, allowed_project_ids)
+        else None
+    )
     project_name = None
     project_icon = None
     if project_id is not None:
@@ -309,31 +322,32 @@ def _serialize_todo(
 
 
 async def _load_authorized_todo(
-    todo_id: UUID, user: User, access: TodoTeamAccess, team_id: UUID
-) -> tuple[Todo, set[UUID]]:
+    todo_id: UUID,
+    user: User,
+    access: TodoAccess,
+    allowed_project_ids: set[UUID] | None,
+) -> Todo:
     """Load one todo inside the caller's read boundary.
 
     This is the single read guard for the detail serializer and the status
     timeline: both paths must agree on not-found, ownership/admin rights and
     project visibility.
     """
-    todo = (
-        await Todo.filter(id=todo_id, team_id=team_id)
-        .prefetch_related("project", "assignee")
-        .first()
-    )
+    todo = await Todo.filter(id=todo_id).prefetch_related("project", "assignee").first()
     if todo is None:
         raise todo_not_found()
-    project_ids = await visible_project_ids(team_id, user)
-    if not can_read_todo(todo, user, access) or not _project_is_visible(
-        todo, project_ids
+    if not can_read_todo(todo, user, access) or not project_is_visible(
+        todo, allowed_project_ids
     ):
         raise todo_access_denied()
-    return todo, project_ids
+    return todo
 
 
 async def _todo_payload(
-    todo_id: UUID, user: User, access: TodoTeamAccess, team_id: UUID
+    todo_id: UUID,
+    user: User,
+    access: TodoAccess,
+    allowed_project_ids: set[UUID] | None,
 ) -> dict[str, Any]:
     """Serialize one todo after enforcing its read boundary.
 
@@ -341,13 +355,13 @@ async def _todo_payload(
     already checked ownership while holding a lock; repeating the check here
     keeps a future caller from serializing outside the caller's scope.
     """
-    todo, project_ids = await _load_authorized_todo(todo_id, user, access, team_id)
-    counts = await _subtask_counts([todo.id], user, access, project_ids)
+    todo = await _load_authorized_todo(todo_id, user, access, allowed_project_ids)
+    counts = await _subtask_counts([todo.id], user, access, allowed_project_ids)
     return _serialize_todo(
         todo,
         user=user,
         access=access,
-        visible_project_ids=project_ids,
+        allowed_project_ids=allowed_project_ids,
         counts=counts.get(todo.id, (0, 0)),
     )
 
@@ -374,26 +388,25 @@ async def _record_status_event(
     )
 
 
-async def _load_locked_todo(todo_id: UUID, team_id: UUID, conn: Any) -> Todo:
-    todo = (
-        await Todo.filter(id=todo_id, team_id=team_id)
-        .using_db(conn)
-        .select_for_update()
-        .first()
-    )
+async def _load_locked_todo(todo_id: UUID, conn: Any) -> Todo:
+    todo = await Todo.filter(id=todo_id).using_db(conn).select_for_update().first()
     if todo is None:
         raise todo_not_found()
     return todo
 
 
 async def _move_subtasks_to_project(
-    todo_id: UUID, project_id: UUID | None, conn: Any
+    todo_id: UUID, project_id: UUID | None, team_id: UUID | None, conn: Any
 ) -> None:
     """Cascade a top-level project change to every direct subtask."""
     await (
         Todo.filter(parent_id=todo_id)
         .using_db(conn)
-        .update(project_id=project_id, updated_at=now_utc())
+        .update(
+            project_id=project_id,
+            team_id=team_id,
+            updated_at=now_utc(),
+        )
     )
 
 
@@ -411,10 +424,35 @@ async def _team_members(team_id: UUID) -> list[dict[str, Any]]:
     return items
 
 
+async def _system_members() -> list[dict[str, Any]]:
+    """Distinct assignees with a task, so a system-wide member filter can name them."""
+    assignee_ids = await Todo.all().distinct().values_list("assignee_id", flat=True)
+    if not assignee_ids:
+        return []
+    users = await User.filter(id__in=list(assignee_ids)).values("id", "username")
+    items = [{"id": user["id"], "name": user["username"]} for user in users]
+    items.sort(key=lambda item: item["name"].casefold())
+    return items
+
+
+def _serialize_projects(projects: list[Any]) -> list[dict[str, Any]]:
+    return [
+        {
+            "id": project.id,
+            "name": project.name,
+            "icon": project.icon,
+            "team_id": project.team_id,
+            "team_name": project.team.name if project.team else "",
+        }
+        for project in projects
+    ]
+
+
 @router.get("", response_model=Response[TodoListOut])
 async def list_todos(
-    team_id: UUID,
     scope: str = "mine",
+    team_id: UUID | None = None,
+    member: UUID | None = None,
     q: str | None = None,
     status: list[str] | None = Query(default=None),
     priority: list[str] | None = Query(default=None),
@@ -423,7 +461,7 @@ async def list_todos(
     today: str | None = None,
     sort: str = "updated_at",
     direction: str = "desc",
-    current_user: User = Depends(deps.PermissionChecker("project:read")),
+    current_user: User = Depends(deps.get_current_active_user),
 ) -> Any:
     """List the tasks the caller may see, filtered and sorted server-side.
 
@@ -431,20 +469,36 @@ async def list_todos(
     authorized scope. Group counts cannot be derived from another caller's
     page or from the client's loaded rows.
     """
-    access = await require_todo_team_access(team_id, current_user)
-    assignee_id = await _resolve_scope(team_id, current_user, access, scope)
+    access = await resolve_todo_access(current_user)
+    assignee_id = await _resolve_scope(
+        user=current_user,
+        access=access,
+        scope=scope,
+        team_id=team_id,
+        member=member,
+    )
 
-    projects = await visible_projects(team_id, current_user)
-    allowed_project_ids = {project.id for project in projects}
+    projects = await accessible_projects(current_user)
+    allowed_project_ids = (
+        None if access.is_superuser else {project.id for project in projects}
+    )
+    teams = await managed_teams(current_user)
 
+    scope_value = (scope or "mine").strip()
+    if scope_value == "team":
+        # Team scope is project work only: a personal task has no team, and a
+        # stale team binding must never surface one.
+        authorized = Todo.filter(team_id=team_id, project_id__isnull=False)
+    elif scope_value == "system":
+        authorized = Todo.all()
+    else:
+        authorized = Todo.filter(assignee_id=current_user.id)
+    if assignee_id is not None:
+        authorized = authorized.filter(assignee_id=assignee_id)
     # A todo never widens project visibility: tasks linked to a project the
     # caller cannot currently read (including soft-deleted projects) are
     # outside the read boundary for listing, counts and writes alike.
-    authorized = Todo.filter(team_id=team_id).filter(
-        _project_visibility_q(allowed_project_ids)
-    )
-    if assignee_id is not None:
-        authorized = authorized.filter(assignee_id=assignee_id)
+    authorized = apply_project_visibility(authorized, allowed_project_ids)
     has_tasks = await authorized.exists()
 
     local_today = _parse_today(today)
@@ -470,23 +524,27 @@ async def list_todos(
             todo,
             user=current_user,
             access=access,
-            visible_project_ids=allowed_project_ids,
+            allowed_project_ids=allowed_project_ids,
             counts=counts.get(todo.id, (0, 0)),
         )
         for todo in todos
     ]
 
+    if scope_value == "team":
+        members = await _team_members(team_id)  # type: ignore[arg-type]
+    elif scope_value == "system":
+        members = await _system_members()
+    else:
+        members = []
+
     return success(
         data={
             "items": items,
-            # Only a team admin can open the member scope; skip the roster
-            # query entirely for members.
-            "members": await _team_members(team_id) if access.is_admin else [],
-            "projects": [
-                {"id": project.id, "name": project.name, "icon": project.icon}
-                for project in projects
-            ],
-            "can_view_team": access.is_admin,
+            "members": members,
+            "projects": _serialize_projects(projects),
+            "managed_teams": [{"id": team.id, "name": team.name} for team in teams],
+            "can_view_team": access.can_view_team,
+            "can_view_system": can_view_system(access),
             "has_tasks": has_tasks,
         }
     )
@@ -495,33 +553,36 @@ async def list_todos(
 @router.post("", response_model=Response[TodoOut])
 async def create_todo(
     *,
-    team_id: UUID,
     todo_in: TodoCreate,
-    current_user: User = Depends(deps.PermissionChecker("project:update")),
+    current_user: User = Depends(deps.get_current_active_user),
 ) -> Any:
-    access = await require_todo_team_access(team_id, current_user, write=True)
+    access = await resolve_todo_access(current_user)
+    allowed_project_ids = (
+        None
+        if access.is_superuser
+        else {project.id for project in await accessible_projects(current_user)}
+    )
     title = _clean_title(todo_in.title)
 
     if todo_in.parent_id is not None:
         # Locking the parent row serializes subtask creation with a subtree
         # deletion or a parent project change.
         async with in_transaction() as conn:
-            parent = await _load_locked_todo(todo_in.parent_id, team_id, conn)
-            parent_project_ids = await visible_project_ids(team_id, current_user)
-            if parent.assignee_id != current_user.id or not _project_is_visible(
-                parent, parent_project_ids
+            parent = await _load_locked_todo(todo_in.parent_id, conn)
+            if parent.assignee_id != current_user.id or not project_is_visible(
+                parent, allowed_project_ids
             ):
                 raise todo_access_denied()
             if parent.parent_id is not None:
-                raise _validation_error(field="parent_id")
+                raise validation_error(field="parent_id")
             if (
                 todo_in.project_id is not None
                 and todo_in.project_id != parent.project_id
             ):
-                raise _validation_error(field="project_id")
+                raise validation_error(field="project_id")
             todo = await Todo.create(
                 using_db=conn,
-                team_id=team_id,
+                team_id=parent.team_id if parent.project_id is not None else None,
                 assignee_id=parent.assignee_id,
                 created_by_id=current_user.id,
                 project_id=parent.project_id,
@@ -534,9 +595,11 @@ async def create_todo(
             )
             await _record_status_event(todo, None, todo.status, current_user, conn)
     else:
+        team_id = None
+        if todo_in.project_id is not None:
+            project = await validate_project_choice(current_user, todo_in.project_id)
+            team_id = project.team_id
         async with in_transaction() as conn:
-            if todo_in.project_id is not None:
-                await validate_project_choice(team_id, current_user, todo_in.project_id)
             todo = await Todo.create(
                 using_db=conn,
                 team_id=team_id,
@@ -552,7 +615,7 @@ async def create_todo(
             await _record_status_event(todo, None, todo.status, current_user, conn)
 
     return success(
-        data=await _todo_payload(todo.id, current_user, access, team_id),
+        data=await _todo_payload(todo.id, current_user, access, allowed_project_ids),
         msg_key="todo_created",
     )
 
@@ -560,12 +623,18 @@ async def create_todo(
 @router.get("/{todo_id}", response_model=Response[TodoOut])
 async def get_todo(
     *,
-    team_id: UUID,
     todo_id: UUID,
-    current_user: User = Depends(deps.PermissionChecker("project:read")),
+    current_user: User = Depends(deps.get_current_active_user),
 ) -> Any:
-    access = await require_todo_team_access(team_id, current_user)
-    return success(data=await _todo_payload(todo_id, current_user, access, team_id))
+    access = await resolve_todo_access(current_user)
+    allowed_project_ids = (
+        None
+        if access.is_superuser
+        else {project.id for project in await accessible_projects(current_user)}
+    )
+    return success(
+        data=await _todo_payload(todo_id, current_user, access, allowed_project_ids)
+    )
 
 
 @router.get(
@@ -574,9 +643,8 @@ async def get_todo(
 )
 async def get_status_history(
     *,
-    team_id: UUID,
     todo_id: UUID,
-    current_user: User = Depends(deps.PermissionChecker("project:read")),
+    current_user: User = Depends(deps.get_current_active_user),
 ) -> Any:
     """Return one task's recorded transitions, newest first.
 
@@ -585,8 +653,15 @@ async def get_status_history(
     that history exists. Only the timeline endpoint reads this table; list and
     card payloads stay unchanged.
     """
-    access = await require_todo_team_access(team_id, current_user)
-    todo, _ = await _load_authorized_todo(todo_id, current_user, access, team_id)
+    access = await resolve_todo_access(current_user)
+    allowed_project_ids = (
+        None
+        if access.is_superuser
+        else {project.id for project in await accessible_projects(current_user)}
+    )
+    todo = await _load_authorized_todo(
+        todo_id, current_user, access, allowed_project_ids
+    )
 
     events = await TodoStatusEvent.filter(todo_id=todo.id).order_by(
         "-created_at", "-id"
@@ -608,36 +683,45 @@ async def get_status_history(
 @router.patch("/{todo_id}", response_model=Response[TodoOut])
 async def update_todo(
     *,
-    team_id: UUID,
     todo_id: UUID,
     todo_in: TodoUpdate,
-    current_user: User = Depends(deps.PermissionChecker("project:update")),
+    current_user: User = Depends(deps.get_current_active_user),
 ) -> Any:
-    access = await require_todo_team_access(team_id, current_user, write=True)
+    access = await resolve_todo_access(current_user)
+    allowed_project_ids = (
+        None
+        if access.is_superuser
+        else {project.id for project in await accessible_projects(current_user)}
+    )
     provided = todo_in.model_fields_set
     unknown = provided - BASIC_EDIT_FIELDS - {"project_id"}
     if unknown:
-        raise _validation_error(field="fields", invalid=sorted(unknown))
+        raise validation_error(field="fields", invalid=sorted(unknown))
 
     async with in_transaction() as conn:
-        todo = await _load_locked_todo(todo_id, team_id, conn)
-        current_project_ids = await visible_project_ids(team_id, current_user)
-        if not can_read_todo(todo, current_user, access) or not _project_is_visible(
-            todo, current_project_ids
+        todo = await _load_locked_todo(todo_id, conn)
+        if not can_read_todo(todo, current_user, access) or not project_is_visible(
+            todo, allowed_project_ids
         ):
             raise todo_access_denied()
 
-        owner = todo.assignee_id == current_user.id
+        owner = can_change_project(todo, current_user)
         project_supplied = "project_id" in provided
+        team_id = todo.team_id
         if project_supplied:
             if not owner:
                 # Admin edit rights never include another member's ownership.
                 raise todo_access_denied()
             if todo.parent_id is not None:
                 # A subtask inherits its parent's project.
-                raise _validation_error(field="project_id")
-            if todo_in.project_id is not None:
-                await validate_project_choice(team_id, current_user, todo_in.project_id)
+                raise validation_error(field="project_id")
+            if todo_in.project_id is None:
+                team_id = None
+            else:
+                project = await validate_project_choice(
+                    current_user, todo_in.project_id
+                )
+                team_id = project.team_id
 
         fields: dict[str, Any] = {}
         if "title" in provided:
@@ -646,17 +730,18 @@ async def update_todo(
             fields["description"] = todo_in.description
         if "status" in provided:
             if todo_in.status is None:
-                raise _validation_error(field="status")
+                raise validation_error(field="status")
             fields["status"] = todo_in.status
         if "priority" in provided:
             if todo_in.priority is None:
-                raise _validation_error(field="priority")
+                raise validation_error(field="priority")
             fields["priority"] = todo_in.priority
         if "due_date" in provided:
             fields["due_date"] = todo_in.due_date
         project_changed = project_supplied and todo_in.project_id != todo.project_id
         if project_changed:
             fields["project_id"] = todo_in.project_id
+            fields["team_id"] = team_id
 
         if fields:
             fields["updated_at"] = now_utc()
@@ -666,10 +751,12 @@ async def update_todo(
                     todo, todo.status, fields["status"], current_user, conn
                 )
             if project_changed:
-                await _move_subtasks_to_project(todo.id, todo_in.project_id, conn)
+                await _move_subtasks_to_project(
+                    todo.id, todo_in.project_id, team_id, conn
+                )
 
     return success(
-        data=await _todo_payload(todo_id, current_user, access, team_id),
+        data=await _todo_payload(todo_id, current_user, access, allowed_project_ids),
         msg_key="todo_updated",
     )
 
@@ -677,17 +764,20 @@ async def update_todo(
 @router.delete("/{todo_id}", response_model=Response[dict])
 async def delete_todo(
     *,
-    team_id: UUID,
     todo_id: UUID,
-    current_user: User = Depends(deps.PermissionChecker("project:update")),
+    current_user: User = Depends(deps.get_current_active_user),
 ) -> Any:
-    access = await require_todo_team_access(team_id, current_user, write=True)
+    access = await resolve_todo_access(current_user)
+    allowed_project_ids = (
+        None
+        if access.is_superuser
+        else {project.id for project in await accessible_projects(current_user)}
+    )
 
     async with in_transaction() as conn:
-        todo = await _load_locked_todo(todo_id, team_id, conn)
-        project_ids = await visible_project_ids(team_id, current_user)
-        if not can_read_todo(todo, current_user, access) or not _project_is_visible(
-            todo, project_ids
+        todo = await _load_locked_todo(todo_id, conn)
+        if not can_read_todo(todo, current_user, access) or not project_is_visible(
+            todo, allowed_project_ids
         ):
             raise todo_access_denied()
         if not can_delete_todo(todo, current_user):

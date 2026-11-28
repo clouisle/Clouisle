@@ -38,7 +38,6 @@ const NO_PROJECT = '__none__'
 
 interface TodoCreateDialogProps {
   open: boolean
-  teamId: string
   defaultStatus: TodoStatus
   projects: TodoProject[]
   onOpenChange: (open: boolean) => void
@@ -47,7 +46,6 @@ interface TodoCreateDialogProps {
 
 export function TodoCreateDialog({
   open,
-  teamId,
   defaultStatus,
   projects,
   onOpenChange,
@@ -76,7 +74,7 @@ export function TodoCreateDialog({
     if (!title.trim()) return
     setCreating(true)
     try {
-      const todo = await colslandTodoApi.create(teamId, {
+      const todo = await colslandTodoApi.create({
         title: title.trim(),
         description: description.trim() || null,
         status,

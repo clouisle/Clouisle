@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 from pathlib import Path
 from uuid import UUID
 
@@ -15,6 +16,7 @@ from app.models.colsland import (
     ProjectAssetFolder,
     ProjectDocument,
     ProjectMember,
+    Todo,
 )
 from app.models.user import User
 from app.services.upload_storage import get_upload_storage_backend
@@ -100,6 +102,22 @@ async def remove_user_from_team_projects(team_id: UUID, user_id: UUID) -> None:
         )
 
 
+async def detach_project_todos(project_id: UUID, *, now: datetime | None = None) -> int:
+    """Make every task of a hard-deleted project personal.
+
+    The project FK nulls ``project_id`` on delete, but a task with no project
+    must also have no team: otherwise a later team deletion would cascade the
+    now-personal task away, and a team admin could keep seeing it. Clearing
+    both columns together preserves the personal invariant.
+    """
+    updated = await Todo.filter(project_id=project_id).update(
+        project_id=None,
+        team_id=None,
+        updated_at=now or now_utc(),
+    )
+    return int(updated or 0)
+
+
 async def delete_project_tree(project: Project, user: User) -> dict[str, int]:
     """Remove a project and all of its owned data, then delete stored files."""
     project_id = project.id
@@ -115,6 +133,9 @@ async def delete_project_tree(project: Project, user: User) -> dict[str, int]:
     agent_count = await ProjectAgent.filter(project_id=project_id).count()
 
     now = now_utc()
+    # The project row is hard-deleted after a soft delete; clear the todo team
+    # binding before that FK sets project_id to NULL.
+    await detach_project_todos(project_id, now=now)
     await AssetScopeRef.filter(
         scope_type=AssetScopeType.PROJECT, scope_id=project_id
     ).delete()

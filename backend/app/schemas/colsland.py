@@ -496,6 +496,13 @@ class TodoProjectOut(BaseModel):
     id: UUID
     name: str
     icon: Optional[str] = None
+    team_id: UUID
+    team_name: str
+
+
+class TodoManagedTeamOut(BaseModel):
+    id: UUID
+    name: str
 
 
 class TodoOut(BaseModel):
@@ -523,7 +530,9 @@ class TodoListOut(BaseModel):
     items: list[TodoOut] = Field(default_factory=list)
     members: list[TodoMemberOut] = Field(default_factory=list)
     projects: list[TodoProjectOut] = Field(default_factory=list)
+    managed_teams: list[TodoManagedTeamOut] = Field(default_factory=list)
     can_view_team: bool = False
+    can_view_system: bool = False
     has_tasks: bool = False
 
 

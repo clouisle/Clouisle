@@ -16,15 +16,7 @@ import {
   type TodoSort,
   type TodoStatus,
 } from '@/lib/api'
-import { useTeam } from '@/contexts/team-context'
 import { Button } from '@/components/ui/button'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { TodoCreateDialog } from './todo-create-dialog'
 import { TodoDetailSheet } from './todo-detail-sheet'
 import { TodoToolbar } from './todo-toolbar'
@@ -48,7 +40,17 @@ const EMPTY_DATA: TodoListResponse = {
   members: [],
   projects: [],
   can_view_team: false,
+  can_view_system: false,
+  managed_teams: [],
   has_tasks: false,
+}
+
+function scopeKeyOf(filters: TodoFilters): string {
+  return [
+    filters.scope,
+    filters.scope === 'team' ? filters.teamId ?? '' : '',
+    filters.scope === 'mine' ? '' : filters.member ?? '',
+  ].join(':')
 }
 
 export function TodoWorkspace() {
@@ -56,13 +58,13 @@ export function TodoWorkspace() {
   const router = useRouter()
   const pathname = usePathname()
   const searchParams = useSearchParams()
-  const { teams, currentTeam, setCurrentTeam, isLoading: teamsLoading } = useTeam()
 
   const searchKey = searchParams.toString()
   const filters = React.useMemo(
     () => parseTodoFilters(new URLSearchParams(searchKey)),
     [searchKey],
   )
+  const currentScopeKey = scopeKeyOf(filters)
 
   const [currentUserId, setCurrentUserId] = React.useState<string | null>(null)
   const [preferences, setPreferences] = React.useState<TodoPreferences>(
@@ -70,7 +72,7 @@ export function TodoWorkspace() {
   )
   const [preferencesKey, setPreferencesKey] = React.useState<string | null>(null)
   const [data, setData] = React.useState<TodoListResponse>(EMPTY_DATA)
-  const [dataTeamId, setDataTeamId] = React.useState<string | null>(null)
+  const [dataScopeKey, setDataScopeKey] = React.useState<string | null>(null)
   const [loaded, setLoaded] = React.useState(false)
   const [refreshing, setRefreshing] = React.useState(false)
   const [error, setError] = React.useState(false)
@@ -82,10 +84,8 @@ export function TodoWorkspace() {
   const [createStatus, setCreateStatus] = React.useState<TodoStatus>('todo')
 
   const requestIdRef = React.useRef(0)
-  const previousTeamRef = React.useRef<string | null>(null)
-  const pendingResetTeamIdRef = React.useRef<string | null>(null)
-  const activeTeamRef = React.useRef<string | null>(currentTeam?.id ?? null)
-  activeTeamRef.current = currentTeam?.id ?? null
+  const activeScopeRef = React.useRef(currentScopeKey)
+  activeScopeRef.current = currentScopeKey
 
   React.useEffect(() => {
     let active = true
@@ -108,7 +108,11 @@ export function TodoWorkspace() {
         ...parseTodoFilters(new URLSearchParams(searchKey)),
         ...patch,
       }
-      if (next.scope !== 'member') next.member = null
+      if (next.scope === 'mine') {
+        next.teamId = null
+        next.member = null
+      }
+      if (next.scope !== 'team') next.teamId = null
       const params = todoFiltersToParams(next)
       const nextQuery = params.toString()
       router.replace(nextQuery ? `${pathname}?${nextQuery}` : pathname, {
@@ -131,20 +135,18 @@ export function TodoWorkspace() {
   }, [query, filters.q, updateFilters])
 
   React.useEffect(() => {
-    if (!currentUserId || !currentTeam) {
+    if (!currentUserId) {
       setPreferencesKey(null)
       return
     }
-    const key = `${currentUserId}:${currentTeam.id}`
-    setPreferences(loadTodoPreferences(currentUserId, currentTeam.id))
-    setPreferencesKey(key)
-  }, [currentUserId, currentTeam])
+    setPreferences(loadTodoPreferences(currentUserId))
+    setPreferencesKey(currentUserId)
+  }, [currentUserId])
 
   React.useEffect(() => {
-    if (!preferencesKey || !currentUserId || !currentTeam) return
-    if (preferencesKey !== `${currentUserId}:${currentTeam.id}`) return
-    saveTodoPreferences(currentUserId, currentTeam.id, preferences)
-  }, [preferences, preferencesKey, currentUserId, currentTeam])
+    if (!preferencesKey || !currentUserId) return
+    saveTodoPreferences(currentUserId, preferences)
+  }, [preferences, preferencesKey, currentUserId])
 
   const updatePreferences = React.useCallback(
     (patch: Partial<TodoPreferences>) => {
@@ -156,73 +158,58 @@ export function TodoWorkspace() {
   const updateFiltersRef = React.useRef(updateFilters)
   updateFiltersRef.current = updateFilters
 
+  // Switching personal/team/system scope (or the team/member inside it) must
+  // never keep another scope's tasks, selection or create draft on screen
+  // while the new request is in flight.
   React.useEffect(() => {
-    const teamId = currentTeam?.id ?? null
-    const previous = previousTeamRef.current
-    if (previous && teamId && previous !== teamId) {
-      pendingResetTeamIdRef.current = teamId
-      setData(EMPTY_DATA)
-      setDataTeamId(null)
-      setLoaded(false)
-      setSelectedId(null)
-      setDetailTodos(null)
-      setCreateOpen(false)
-      setCreateStatus('todo')
-      setQuery('')
-      updateFiltersRef.current({
-        scope: 'mine',
-        member: null,
-        projectId: [],
-        q: '',
-      })
-    }
-    previousTeamRef.current = teamId
-  }, [currentTeam?.id])
+    requestIdRef.current += 1
+    setData(EMPTY_DATA)
+    setDataScopeKey(null)
+    setLoaded(false)
+    setError(false)
+    setRefreshing(false)
+    setSelectedId(null)
+    setDetailTodos(null)
+    setMovingId(null)
+    setCreateOpen(false)
+    setCreateStatus('todo')
+  }, [currentScopeKey])
 
   const loadTodos = React.useCallback(async () => {
-    if (!currentTeam) {
+    if (filters.scope === 'team' && !filters.teamId) {
       setData(EMPTY_DATA)
-      setDataTeamId(null)
+      setDataScopeKey(null)
       setLoaded(true)
       setError(false)
       return
     }
-    const teamId = currentTeam.id
-    const pendingReset = pendingResetTeamIdRef.current === teamId
-    const requestFilters = pendingReset
-      ? { ...filters, scope: 'mine' as const, member: null, projectId: [], q: '' }
-      : filters
-    if (
-      pendingReset &&
-      filters.scope === 'mine' &&
-      !filters.member &&
-      filters.projectId.length === 0 &&
-      !filters.q
-    ) {
-      pendingResetTeamIdRef.current = null
-    }
-
+    const requestScopeKey = currentScopeKey
     const requestId = ++requestIdRef.current
     setRefreshing(true)
     setError(false)
     try {
       const response = await colslandTodoApi.list(
-        teamId,
-        toTodoListParams(requestFilters),
+        toTodoListParams(filters),
         { silent: true },
       )
-      if (requestId !== requestIdRef.current || activeTeamRef.current !== teamId) {
+      if (
+        requestId !== requestIdRef.current ||
+        activeScopeRef.current !== requestScopeKey
+      ) {
         return
       }
       setData(response)
-      setDataTeamId(teamId)
+      setDataScopeKey(requestScopeKey)
       setLoaded(true)
     } catch (fetchError) {
-      if (requestId !== requestIdRef.current || activeTeamRef.current !== teamId) {
+      if (
+        requestId !== requestIdRef.current ||
+        activeScopeRef.current !== requestScopeKey
+      ) {
         return
       }
       setData(EMPTY_DATA)
-      setDataTeamId(teamId)
+      setDataScopeKey(requestScopeKey)
       setError(true)
       setLoaded(true)
       const forbidden =
@@ -231,35 +218,42 @@ export function TodoWorkspace() {
           fetchError.code === 1004 ||
           fetchError.code === 6730 ||
           (fetchError.code >= 3000 && fetchError.code < 4000))
-      if (forbidden && requestFilters.scope !== 'mine') {
-        updateFiltersRef.current({ scope: 'mine', member: null })
+      if (forbidden && filters.scope !== 'mine') {
+        updateFiltersRef.current({ scope: 'mine', teamId: null, member: null })
       }
     } finally {
       if (requestId === requestIdRef.current) setRefreshing(false)
     }
-  }, [currentTeam, filters])
+  }, [filters, currentScopeKey])
 
   const detailRequestRef = React.useRef(0)
 
   const loadDetailTodos = React.useCallback(async () => {
-    const teamId = currentTeam?.id
-    if (!teamId || !selectedId) {
+    if (!selectedId) {
       setDetailTodos(null)
       return
     }
+    if (filters.scope === 'team' && !filters.teamId) {
+      setDetailTodos(null)
+      return
+    }
+    const requestScopeKey = currentScopeKey
     const requestId = ++detailRequestRef.current
     try {
       const response = await colslandTodoApi.list(
-        teamId,
         {
           scope: filters.scope,
-          member: filters.scope === 'member' ? filters.member : null,
+          team_id: filters.scope === 'team' ? filters.teamId : null,
+          member: filters.scope === 'mine' ? null : filters.member,
           sort: 'updated_at',
           direction: 'desc',
         },
         { silent: true },
       )
-      if (requestId !== detailRequestRef.current || activeTeamRef.current !== teamId) {
+      if (
+        requestId !== detailRequestRef.current ||
+        activeScopeRef.current !== requestScopeKey
+      ) {
         return
       }
       setDetailTodos(response.items)
@@ -267,7 +261,13 @@ export function TodoWorkspace() {
       if (requestId !== detailRequestRef.current) return
       setDetailTodos(null)
     }
-  }, [currentTeam, filters.scope, filters.member, selectedId])
+  }, [
+    currentScopeKey,
+    filters.scope,
+    filters.teamId,
+    filters.member,
+    selectedId,
+  ])
 
   React.useEffect(() => {
     void loadDetailTodos()
@@ -286,29 +286,39 @@ export function TodoWorkspace() {
   }, [loadTodos])
 
   const activeData =
-    currentTeam && dataTeamId === currentTeam.id ? data : EMPTY_DATA
+    dataScopeKey === currentScopeKey ? data : EMPTY_DATA
 
   React.useEffect(() => {
-    if (!loaded || refreshing || dataTeamId !== currentTeam?.id) return
-    if (!activeData.can_view_team && filters.scope !== 'mine') {
-      updateFilters({ scope: 'mine', member: null })
+    if (!loaded || refreshing || dataScopeKey !== currentScopeKey) return
+    const onTeamScope = filters.scope === 'team'
+    const teamAllowed =
+      activeData.can_view_team &&
+      Boolean(filters.teamId) &&
+      activeData.managed_teams.some(team => team.id === filters.teamId)
+    if (onTeamScope && !teamAllowed) {
+      updateFilters({ scope: 'mine', teamId: null, member: null })
+      return
+    }
+    if (filters.scope === 'system' && !activeData.can_view_system) {
+      updateFilters({ scope: 'mine', teamId: null, member: null })
       return
     }
     if (
-      filters.scope === 'member' &&
+      filters.scope !== 'mine' &&
       filters.member &&
       activeData.members.length > 0 &&
       !activeData.members.some(member => member.id === filters.member)
     ) {
-      updateFilters({ scope: 'mine', member: null })
+      updateFilters({ member: null })
     }
   }, [
     loaded,
     refreshing,
     activeData,
-    dataTeamId,
-    currentTeam?.id,
+    dataScopeKey,
+    currentScopeKey,
     filters.scope,
+    filters.teamId,
     filters.member,
     updateFilters,
   ])
@@ -323,8 +333,7 @@ export function TodoWorkspace() {
   )
 
   const handleUpdated = React.useCallback(
-    (teamId: string, updated: Todo) => {
-      if (activeTeamRef.current !== teamId) return
+    (updated: Todo) => {
       setData(previous => ({
         ...previous,
         items: previous.items.map(todo =>
@@ -343,21 +352,19 @@ export function TodoWorkspace() {
 
   const moveTodo = React.useCallback(
     async (todoId: string, status: TodoStatus) => {
-      if (!currentTeam) return
-      const teamId = currentTeam.id
       const todo = activeData.items.find(item => item.id === todoId)
       if (!todo || !todo.can_edit || todo.status === status) return
       setMovingId(todoId)
       try {
-        await colslandTodoApi.update(teamId, todoId, { status })
-        if (activeTeamRef.current === teamId) await refreshAll()
+        await colslandTodoApi.update(todoId, { status })
+        await refreshAll()
       } catch {
         // The API client already surfaced the error; the server state stands.
       } finally {
         setMovingId(null)
       }
     },
-    [activeData.items, currentTeam, refreshAll],
+    [activeData.items, refreshAll],
   )
 
   const removeTodo = React.useCallback(
@@ -416,29 +423,12 @@ export function TodoWorkspace() {
     setCreateOpen(true)
   }, [])
 
+  // New tasks are always assigned to the caller, so column creation is hidden
+  // when an admin is filtering the board down to another member.
   const createInColumn =
-    filters.scope === 'member'
+    filters.member && filters.member !== currentUserId
       ? null
       : (status: TodoStatus) => openCreate(status)
-
-  if (!teamsLoading && !currentTeam) {
-    return (
-      <main className="flex min-h-screen flex-col items-center justify-center gap-4 bg-background px-6 text-center">
-        <ListTodo className="size-8 text-muted-foreground" aria-hidden="true" />
-        <div>
-          <h1 className="text-lg font-semibold">{t('title')}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">{t('noTeam')}</p>
-        </div>
-        <Button
-          render={<Link href="/teams" />}
-          nativeButton={false}
-          variant="outline"
-        >
-          {t('manageTeams')}
-        </Button>
-      </main>
-    )
-  }
 
   return (
     <main className="min-h-screen bg-background" aria-busy={refreshing}>
@@ -459,35 +449,9 @@ export function TodoWorkspace() {
               {t('subtitle')}
             </p>
           </div>
-
-          {teams.length > 1 && (
-            <Select
-              value={currentTeam?.id ?? ''}
-              onValueChange={value => {
-                const team = teams.find(item => item.id === value)
-                if (team) setCurrentTeam(team)
-              }}
-            >
-              <SelectTrigger className="w-48" aria-label={t('teamLabel')}>
-                <SelectValue>
-                  {teams.find(team => team.id === currentTeam?.id)?.name ??
-                    t('teamLabel')}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent align="end">
-                {teams.map(team => (
-                  <SelectItem key={team.id} value={team.id}>
-                    {team.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
         </header>
 
-        {(!loaded ||
-          teamsLoading ||
-          (Boolean(currentTeam) && dataTeamId !== currentTeam?.id)) && (
+        {(!loaded || dataScopeKey !== currentScopeKey) && (
           <div className="space-y-3" role="status" aria-label={t('loading')}>
             <div className="h-9 w-full max-w-xl animate-pulse rounded-md bg-muted" />
             <div className="grid gap-3 md:grid-cols-3">
@@ -501,7 +465,7 @@ export function TodoWorkspace() {
           </div>
         )}
 
-        {loaded && error && dataTeamId === currentTeam?.id && (
+        {loaded && error && dataScopeKey === currentScopeKey && (
           <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-16 text-center">
             <p className="text-sm font-medium">{t('loadFailed')}</p>
             <Button variant="outline" onClick={() => void refreshAll()}>
@@ -511,10 +475,7 @@ export function TodoWorkspace() {
           </div>
         )}
 
-        {loaded &&
-          currentTeam &&
-          dataTeamId === currentTeam.id &&
-          !error && (
+        {loaded && dataScopeKey === currentScopeKey && !error && (
           <div className="space-y-4">
             <TodoToolbar
               filters={filters}
@@ -525,6 +486,8 @@ export function TodoWorkspace() {
               members={activeData.members}
               projects={activeData.projects}
               canViewTeam={activeData.can_view_team}
+              canViewSystem={activeData.can_view_system}
+              managedTeams={activeData.managed_teams}
               preferences={preferences}
               onPreferencesChange={updatePreferences}
               activeFilterCount={activeFilterCount}
@@ -582,33 +545,27 @@ export function TodoWorkspace() {
         )}
       </div>
 
-      {currentTeam && (
-        <>
-          <TodoCreateDialog
-            open={createOpen}
-            teamId={currentTeam.id}
-            defaultStatus={createStatus}
-            projects={activeData.projects}
-            onOpenChange={setCreateOpen}
-            onCreated={() => refreshAll()}
-          />
-          <TodoDetailSheet
-            open={Boolean(selectedTodo)}
-            teamId={currentTeam.id}
-            todo={selectedTodo}
-            todos={detailPool}
-            projects={activeData.projects}
-            currentUserId={currentUserId}
-            onOpenChange={open => {
-              if (!open) setSelectedId(null)
-            }}
-            onOpenTodo={todo => setSelectedId(todo.id)}
-            onUpdated={updated => handleUpdated(currentTeam.id, updated)}
-            onDeleted={removeTodo}
-            onRefresh={refreshAll}
-          />
-        </>
-      )}
+      <TodoCreateDialog
+        open={createOpen}
+        defaultStatus={createStatus}
+        projects={activeData.projects}
+        onOpenChange={setCreateOpen}
+        onCreated={() => refreshAll()}
+      />
+      <TodoDetailSheet
+        open={Boolean(selectedTodo)}
+        todo={selectedTodo}
+        todos={detailPool}
+        projects={activeData.projects}
+        currentUserId={currentUserId}
+        onOpenChange={open => {
+          if (!open) setSelectedId(null)
+        }}
+        onOpenTodo={todo => setSelectedId(todo.id)}
+        onUpdated={handleUpdated}
+        onDeleted={removeTodo}
+        onRefresh={refreshAll}
+      />
     </main>
   )
 }
