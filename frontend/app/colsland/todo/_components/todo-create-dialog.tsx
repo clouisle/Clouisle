@@ -31,6 +31,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
+import { TodoOptionLabel } from './todo-option-label'
 
 const NO_PROJECT = '__none__'
 
@@ -135,12 +136,12 @@ export function TodoCreateDialog({
               <Label htmlFor="todo-create-status">{t('fieldStatus')}</Label>
               <Select value={status} onValueChange={value => setStatus(value as TodoStatus)}>
                 <SelectTrigger id="todo-create-status" className="w-full">
-                  <SelectValue>{t(`status.${status}`)}</SelectValue>
+                  <SelectValue><TodoOptionLabel value={status}>{t(`status.${status}`)}</TodoOptionLabel></SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   {TODO_STATUSES.map(option => (
                     <SelectItem key={option} value={option}>
-                      {t(`status.${option}`)}
+                      <TodoOptionLabel value={option}>{t(`status.${option}`)}</TodoOptionLabel>
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -154,12 +155,12 @@ export function TodoCreateDialog({
                 onValueChange={value => setPriority(value as TodoPriority)}
               >
                 <SelectTrigger id="todo-create-priority" className="w-full">
-                  <SelectValue>{t(`priority.${priority}`)}</SelectValue>
+                  <SelectValue><TodoOptionLabel value={priority}>{t(`priority.${priority}`)}</TodoOptionLabel></SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   {TODO_PRIORITIES.map(option => (
                     <SelectItem key={option} value={option}>
-                      {t(`priority.${option}`)}
+                      <TodoOptionLabel value={option}>{t(`priority.${option}`)}</TodoOptionLabel>
                     </SelectItem>
                   ))}
                 </SelectContent>

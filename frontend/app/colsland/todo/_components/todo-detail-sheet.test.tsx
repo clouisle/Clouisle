@@ -213,6 +213,10 @@ describe('TodoDetailSheet status history', () => {
     ])
 
     await mount()
+    expect(document.querySelector('#todo-detail-status')?.textContent).toContain('To do')
+    expect(document.querySelector('option[value="todo"]')?.textContent).toBe('To do')
+    expect(document.querySelector('#todo-detail-priority')?.textContent).toContain('Normal')
+    expect(document.querySelector('option[value="normal"]')?.textContent).toBe('Normal')
 
     expect(getHistory).toHaveBeenCalledWith('team-1', 'todo-1', { silent: true })
     const items = historyItems()

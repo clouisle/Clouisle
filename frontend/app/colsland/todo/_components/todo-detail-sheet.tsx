@@ -45,6 +45,7 @@ import {
 } from '@/components/ui/sheet'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
+import { TodoOptionLabel } from './todo-option-label'
 import {
   canEditTodoProject,
   formatDateTime,
@@ -315,12 +316,12 @@ export function TodoDetailSheet({
                   className="h-8 w-full border-transparent bg-transparent shadow-none hover:bg-muted/50 dark:bg-transparent"
                   data-testid="todo-detail-status"
                 >
-                  <SelectValue>{t(`status.${status}`)}</SelectValue>
+                  <SelectValue><TodoOptionLabel value={status}>{t(`status.${status}`)}</TodoOptionLabel></SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   {TODO_STATUSES.map(option => (
                     <SelectItem key={option} value={option}>
-                      {t(`status.${option}`)}
+                      <TodoOptionLabel value={option}>{t(`status.${option}`)}</TodoOptionLabel>
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -342,12 +343,12 @@ export function TodoDetailSheet({
                 disabled={!canEdit}
               >
                 <SelectTrigger id="todo-detail-priority" className="h-8 w-full border-transparent bg-transparent shadow-none hover:bg-muted/50 dark:bg-transparent">
-                  <SelectValue>{t(`priority.${priority}`)}</SelectValue>
+                  <SelectValue><TodoOptionLabel value={priority}>{t(`priority.${priority}`)}</TodoOptionLabel></SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   {TODO_PRIORITIES.map(option => (
                     <SelectItem key={option} value={option}>
-                      {t(`priority.${option}`)}
+                      <TodoOptionLabel value={option}>{t(`priority.${option}`)}</TodoOptionLabel>
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -520,7 +521,7 @@ export function TodoDetailSheet({
                     className="relative flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 pb-4 pl-5 last:pb-0 before:absolute before:top-2 before:-bottom-2 before:left-[3px] before:w-px before:bg-border last:before:hidden after:absolute after:top-1.5 after:left-0 after:size-[7px] after:rounded-full after:bg-muted-foreground"
                     data-testid="todo-status-history-item"
                   >
-                    <span className="text-sm font-medium">{t(`status.${entry.status}`)}</span>
+                    <TodoOptionLabel value={entry.status}>{t(`status.${entry.status}`)}</TodoOptionLabel>
                     <time className="text-xs text-muted-foreground" dateTime={entry.created_at}>
                       {formatDateTime(entry.created_at, locale)}
                     </time>
