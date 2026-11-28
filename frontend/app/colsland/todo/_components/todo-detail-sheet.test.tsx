@@ -221,8 +221,8 @@ describe('TodoDetailSheet status history', () => {
     expect(getHistory).toHaveBeenCalledWith('team-1', 'todo-1', { silent: true })
     const items = historyItems()
     expect(items).toHaveLength(2)
-    expect(items[0]?.querySelector('span')?.textContent).toBe('To do')
-    expect(items[1]?.querySelector('span')?.textContent).toBe('Done')
+    expect(items[0]?.querySelector('span:not([aria-hidden])')?.textContent).toBe('To do')
+    expect(items[1]?.querySelector('span:not([aria-hidden])')?.textContent).toBe('Done')
 
     const times = document.querySelectorAll(
       '[data-testid="todo-status-history-item"] time',
@@ -275,7 +275,7 @@ describe('TodoDetailSheet status history', () => {
       historyEntry({ previous_status: 'todo', status: 'in_progress', created_at: '2026-11-27T12:00:00Z' }),
     ])
     await mount(todo({ status: 'in_progress' }))
-    expect(historyItems().map(item => item.querySelector('span')?.textContent)).toEqual(['To do', 'In progress'])
+    expect(historyItems().map(item => item.querySelector('span:not([aria-hidden])')?.textContent)).toEqual(['To do', 'In progress'])
   })
 
   test('ignores a stale response after switching tasks', async () => {

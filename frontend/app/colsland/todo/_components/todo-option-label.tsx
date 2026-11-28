@@ -32,6 +32,12 @@ function isStatus(value: TodoStatus | TodoPriority): value is TodoStatus {
   return Object.hasOwn(statuses, value)
 }
 
+export function TodoStatusDot({ status, className }: { status: TodoStatus; className?: string }) {
+  return (
+    <span className={cn('rounded-full bg-current', statuses[status][1], className)} aria-hidden="true" />
+  )
+}
+
 export function TodoOptionLabel({ value, children }: {
   value: TodoStatus | TodoPriority
   children: string

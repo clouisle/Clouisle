@@ -45,7 +45,7 @@ import {
 } from '@/components/ui/sheet'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
-import { TodoOptionLabel } from './todo-option-label'
+import { TodoOptionLabel, TodoStatusDot } from './todo-option-label'
 import {
   canEditTodoProject,
   formatDateTime,
@@ -518,9 +518,10 @@ export function TodoDetailSheet({
                 {timeline?.map(entry => (
                   <li
                     key={entry.id}
-                    className="relative flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 pb-4 pl-5 last:pb-0 before:absolute before:top-2 before:-bottom-2 before:left-[3px] before:w-px before:bg-border last:before:hidden after:absolute after:top-1.5 after:left-0 after:size-[7px] after:rounded-full after:bg-muted-foreground"
+                    className="relative flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 pb-4 pl-5 last:pb-0 before:absolute before:top-2 before:-bottom-2 before:left-[3px] before:w-px before:bg-border last:before:hidden"
                     data-testid="todo-status-history-item"
                   >
+                    <TodoStatusDot status={entry.status} className="absolute top-1.5 left-0 size-[7px]" />
                     <TodoOptionLabel value={entry.status}>{t(`status.${entry.status}`)}</TodoOptionLabel>
                     <time className="text-xs text-muted-foreground" dateTime={entry.created_at}>
                       {formatDateTime(entry.created_at, locale)}
