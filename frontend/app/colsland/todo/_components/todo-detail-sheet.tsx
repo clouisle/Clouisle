@@ -46,6 +46,7 @@ import {
 import { Textarea } from '@/components/ui/textarea'
 import { cn, formatDateTime } from '@/lib/utils'
 import { TodoOptionLabel, TodoStatusDot } from './todo-option-label'
+import { TodoDueDatePicker } from './todo-due-date-picker'
 import {
   canEditTodoProject,
   isOwnTodo,
@@ -380,14 +381,8 @@ export function TodoDetailSheet({
 
             <div className="grid min-h-8 grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-2 text-muted-foreground">
               <label htmlFor="todo-detail-due">{t('fieldDueDate')}</label>
-              <Input
-                id="todo-detail-due"
-                type="date"
-                className={propertyControlClass}
-                value={dueDate}
-                onChange={event => setDueDate(event.target.value)}
-                disabled={!canEdit}
-              />
+              <TodoDueDatePicker id="todo-detail-due" className={propertyControlClass}
+                value={dueDate} onChange={setDueDate} disabled={!canEdit} />
             </div>
 
             <div className="grid min-h-8 grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-2 text-muted-foreground">

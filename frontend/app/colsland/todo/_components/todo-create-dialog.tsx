@@ -32,6 +32,7 @@ import {
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { TodoOptionLabel } from './todo-option-label'
+import { TodoDueDatePicker } from './todo-due-date-picker'
 
 const NO_PROJECT = '__none__'
 
@@ -169,12 +170,7 @@ export function TodoCreateDialog({
 
             <div className="space-y-1.5">
               <Label htmlFor="todo-create-due">{t('fieldDueDate')}</Label>
-              <Input
-                id="todo-create-due"
-                type="date"
-                value={dueDate}
-                onChange={event => setDueDate(event.target.value)}
-              />
+              <TodoDueDatePicker id="todo-create-due" value={dueDate} onChange={setDueDate} />
             </div>
 
             <div className="space-y-1.5">

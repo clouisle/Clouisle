@@ -67,7 +67,7 @@ mock.module('@/components/ui/sheet', () => ({
   SheetHeader: passthrough('sheet-header'),
   SheetTitle: passthrough('sheet-title'),
 }))
-mock.module('@/components/ui/button', () => ({ Button }))
+mock.module('@/components/ui/button', () => ({ Button, buttonVariants: () => '' }))
 mock.module('@/components/ui/badge', () => ({ Badge: passthrough('badge') }))
 mock.module('@/components/ui/input', () => ({ Input: passthrough('input') }))
 mock.module('@/components/ui/textarea', () => ({ Textarea: passthrough('textarea') }))

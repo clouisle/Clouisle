@@ -444,7 +444,7 @@ export function buildLanes(
 
 export type DueState = 'overdue' | 'today' | 'week' | 'later' | 'none' | 'closed'
 
-function dueDateOnly(value: string | null): Date | null {
+export function dueDateOnly(value: string | null): Date | null {
   if (!value) return null
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value)
   if (!match) return null
