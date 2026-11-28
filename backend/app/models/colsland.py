@@ -1035,7 +1035,7 @@ class Todo(models.Model):
     title = fields.CharField(max_length=255)
     description = fields.TextField(null=True)
     status = fields.CharField(max_length=20, default=TodoStatus.TODO.value)
-    priority = fields.CharField(max_length=20, default=TodoPriority.NORMAL.value)
+    priority = fields.CharField(max_length=20, default=TodoPriority.NONE.value)
     due_date = fields.DateField(null=True)
 
     created_at = fields.DatetimeField(auto_now_add=True)

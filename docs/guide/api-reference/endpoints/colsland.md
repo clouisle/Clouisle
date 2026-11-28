@@ -19,7 +19,7 @@ The authenticated Todo collection is `/api/v1/colsland/todos/{team_id}`:
 
 List filters include `scope` (`mine`, `all` or a member ID), `q`, repeatable `status`, `priority` and `project_id`, and `due` (`overdue`, `today`, `week`, `none`). For calendar filters, send `today` as the viewer’s local `YYYY-MM-DD`. Use `sort` and `direction` to order the result. Subtasks inherit the parent’s team, assignee and project, and cannot themselves have subtasks.
 
-Use `priority=none` to filter tasks without a priority. Set `priority` to `"none"` in a create or update request to leave it unset; omitting it on creation still defaults to `normal`.
+Use `priority=none` to filter tasks without a priority. New tasks and subtasks default to `"none"` when `priority` is omitted. Send `"none"` in an update to clear an existing priority.
 
 The task details show a status timeline beneath subtasks. History records the initial status on creation and each subsequent change, whether made in the details or by dragging a card. Each event includes `id`, `previous_status` (`null` for creation), `status`, `actor_name`, and `created_at`. Saving an unchanged status or editing other fields does not add an event. Tasks created before history was introduced only show changes recorded since then.
 

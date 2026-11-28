@@ -617,6 +617,7 @@ async def test_subtask_inheritance_progress_and_single_level_rule():
             assert child["data"]["assignee_id"] == alice.id
             assert child["data"]["project_id"] == first_project.id
             assert child["data"]["project_name"] == "First"
+            assert child["data"]["priority"] == TodoPriority.NONE.value
 
             with pytest.raises(BusinessError):
                 await todos.create_todo(
@@ -1048,4 +1049,4 @@ def test_request_schemas_reject_assignment_and_reparenting():
     assert "project_id" in TodoUpdate(project_id=None).model_fields_set
     assert "project_id" not in TodoUpdate().model_fields_set
     assert TodoCreate(title="Task").status == TodoStatus.TODO.value
-    assert TodoCreate(title="Task").priority == TodoPriority.NORMAL.value
+    assert TodoCreate(title="Task").priority == TodoPriority.NONE.value

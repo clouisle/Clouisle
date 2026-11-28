@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Colsland Todo uses consistent status icons and priority badges across selectors and the board, and supports assigning or filtering by No priority.
+- New Colsland Todo tasks and subtasks default to No priority.
 
 - Colsland Todo board and swimlane cards now emphasize the task title, with a project chip, assignee initials, and relative update time.
 - Colsland Todo details now put the title and description in the main column, with properties and subtasks in the right sidebar. The layout stacks on narrow screens.

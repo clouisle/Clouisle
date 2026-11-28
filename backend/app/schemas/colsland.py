@@ -463,7 +463,7 @@ class TodoCreate(BaseModel):
     title: str = Field(min_length=1, max_length=255)
     description: Optional[str] = None
     status: TodoStatusValue = "todo"
-    priority: TodoPriorityValue = "normal"
+    priority: TodoPriorityValue = "none"
     due_date: Optional[date] = None
     project_id: Optional[UUID] = None
     parent_id: Optional[UUID] = None
