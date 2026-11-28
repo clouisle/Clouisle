@@ -343,10 +343,7 @@ export function TodoDetailSheet({
             </SheetTitle>
             <SheetDescription className="sr-only">{t('editTitle')}</SheetDescription>
           </SheetHeader>
-          <div className={cn(
-            'grid min-h-0 flex-1 grid-cols-1 overflow-y-auto md:grid-rows-[minmax(0,1fr)] md:overflow-hidden',
-            propertiesOpen ? 'md:grid-cols-[minmax(0,1fr)_20rem]' : 'md:grid-cols-[minmax(0,1fr)_2.75rem]',
-          )}>
+          <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto md:grid-cols-[minmax(0,1fr)_20rem] md:grid-rows-[minmax(0,1fr)] md:overflow-hidden">
             <div className="min-w-0 space-y-5 px-5 py-6 md:overflow-y-auto md:px-8 md:py-8">
 
           {!canEdit && (
@@ -383,12 +380,9 @@ export function TodoDetailSheet({
           </div>
 
           </div>
-          <aside className={cn(
-            'min-w-0 border-t md:overflow-y-auto md:border-l md:border-t-0',
-            propertiesOpen ? 'space-y-2 px-5 py-5' : 'flex justify-center py-2',
-          )}>
-            <div className={cn('flex items-center gap-2', propertiesOpen ? 'mb-3 justify-between' : 'justify-center')}>
-              {propertiesOpen && <h2 className="font-medium">{t('properties')}</h2>}
+          <aside className="min-w-0 space-y-2 border-t px-5 py-5 md:overflow-y-auto md:border-l md:border-t-0">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h2 className="font-medium">{t('properties')}</h2>
               <Button
                 type="button"
                 variant="ghost"
@@ -590,6 +584,8 @@ export function TodoDetailSheet({
                 </p>
               )}
             </div>
+          </>
+          )}
           <section className="mt-4 space-y-2 border-t pt-3">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-medium">{t('subtasks')}</h3>
@@ -713,8 +709,6 @@ export function TodoDetailSheet({
               </ol>
             )}
           </section>
-          </>
-          )}
           </aside>
           </div>
           <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t bg-background px-4 py-3">

@@ -223,7 +223,8 @@ describe('TodoDetailSheet status history', () => {
     })
     expect(toggle.getAttribute('aria-expanded')).toBe('false')
     expect(document.querySelector('#todo-detail-status')).toBeNull()
-    expect(document.querySelector('[data-testid="todo-status-history"]')).toBeNull()
+    expect(document.querySelector('[data-testid="todo-status-history"]')).not.toBeNull()
+    expect(document.body.textContent).toContain('Subtasks')
 
     await act(async () => {
       toggle.dispatchEvent(new MouseEvent('click', { bubbles: true }))
