@@ -106,3 +106,20 @@ test('keeps the knowledge sync panel away from delegated administrators', async 
   expect(renderer.root.findAllByProps({ 'data-knowledge': true })).toHaveLength(0)
   expect(tabProps?.canUpdateLogin).toBe(false)
 })
+
+test('propagates configuration and integration updates into the page state', async () => {
+  const renderer = await render()
+  const initialProps = tabProps as NonNullable<typeof tabProps> & {
+    onConfigChange: (config: FeishuConfig) => void
+    onIntegrationChange: (integration: Integration) => void
+  }
+  const nextConfig = { ...feishu, app_id: 'cli_2', is_enabled: false }
+
+  await act(async () => initialProps.onConfigChange(nextConfig))
+  expect(tabProps?.config.app_id).toBe('cli_2')
+
+  await act(async () => initialProps.onIntegrationChange({ ...instances[0], is_enabled: false } as Integration))
+  expect(tabProps?.config.is_enabled).toBe(false)
+  expect(renderer.root.findAllByProps({ 'data-config': true })).toHaveLength(1)
+})
+

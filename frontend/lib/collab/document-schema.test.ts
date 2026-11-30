@@ -5,6 +5,7 @@ import { blocksToYDoc, yDocToBlocks } from '@blocknote/core/yjs'
 import * as Y from 'yjs'
 
 import {
+  blocksFromDocument,
   DOCUMENT_FRAGMENT,
   documentSchema,
   unsupportedBlockTypes,
@@ -132,6 +133,14 @@ describe('unsupported block detection', () => {
         { type: 'paragraph', content: 'Body' },
       ]),
     ).toEqual([])
+  })
+})
+
+describe('legacy block conversion', () => {
+  test('passes stored blocks through and treats missing content as empty', () => {
+    const blocks = [{ id: 'b1', type: 'paragraph', content: 'hello' }]
+    expect(blocksFromDocument(blocks)).toBe(blocks)
+    expect(blocksFromDocument(undefined)).toEqual([])
   })
 })
 

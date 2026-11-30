@@ -7,6 +7,15 @@ import { FilePreviewPanel } from './file-preview-panel'
 mock.module('next-intl', () => ({
   useTranslations: () => (key: string) => key,
 }))
+mock.module('mermaid', () => ({
+  default: {
+    initialize: () => undefined,
+    render: async (_id: string, code: string) => {
+      if (code.includes('BROKEN')) throw new Error('bad diagram')
+      return { svg: '<svg data-preview="mermaid"></svg>' }
+    },
+  },
+}))
 
 const window = new Window({ url: 'http://localhost' })
 class ResizeObserverStub {
@@ -424,3 +433,304 @@ test('renders warning icon on generic load error', async () => {
   expect(container.querySelector('svg.text-amber-500')).toBeTruthy()
 })
 
+
+test('rejects an oversized file before asking for a loader', async () => {
+  const container = render(
+    <FilePreviewPanel
+      file={{ filename: 'big.txt', mimeType: 'text/plain', size: 500 }}
+      maxPreviewBytes={10}
+    />
+  )
+  await flush()
+
+  expect(container.textContent).toContain('This file is too large to preview.')
+})
+
+test('rejects a URL preview whose content-length exceeds the limit', async () => {
+  window.location.href = 'http://localhost/'
+  const originalFetch = globalThis.fetch
+  const originalWindowFetch = window.fetch
+  const fetchMock = mock(async () => new Response('small', {
+    status: 200,
+    headers: { 'content-type': 'text/plain', 'content-length': '9999' },
+  }))
+  globalThis.fetch = fetchMock as unknown as typeof fetch
+  Object.assign(window, { fetch: fetchMock })
+  try {
+    const container = render(
+      <FilePreviewPanel
+        file={{ filename: 'huge.txt', mimeType: 'text/plain', url: '/api/v1/files/huge.txt' }}
+        maxPreviewBytes={10}
+      />
+    )
+    await flush()
+    expect(container.textContent).toContain('This file is too large to preview.')
+  } finally {
+    globalThis.fetch = originalFetch
+    Object.assign(window, { fetch: originalWindowFetch })
+  }
+})
+
+test('falls back to response.text when the body is not streamable', async () => {
+  window.location.href = 'http://localhost/'
+  const originalFetch = globalThis.fetch
+  const originalWindowFetch = window.fetch
+  const fetchMock = mock(async () => ({
+    ok: true,
+    status: 200,
+    headers: new Headers({ 'content-type': 'text/plain' }),
+    body: null,
+    text: async () => 'fallback text body',
+  }))
+  globalThis.fetch = fetchMock as unknown as typeof fetch
+  Object.assign(window, { fetch: fetchMock })
+  try {
+    const container = render(
+      <FilePreviewPanel
+        file={{ filename: 'fallback.txt', mimeType: 'text/plain', url: '/api/v1/files/fallback.txt' }}
+      />
+    )
+    await flush()
+    expect(container.textContent).toContain('fallback text body')
+  } finally {
+    globalThis.fetch = originalFetch
+    Object.assign(window, { fetch: originalWindowFetch })
+  }
+})
+
+test('rejects an off-origin preview URL without fetching it', async () => {
+  const originalFetch = globalThis.fetch
+  const fetchMock = mock(async () => new Response('should not happen'))
+  globalThis.fetch = fetchMock as unknown as typeof fetch
+  try {
+    const container = render(
+      <FilePreviewPanel
+        file={{ filename: 'remote.txt', mimeType: 'text/plain', url: 'https://evil.example/remote.txt' }}
+      />
+    )
+    await flush()
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(container.textContent).toContain('The file preview could not be loaded.')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('maps a URL 401 response to the login-required message', async () => {
+  window.location.href = 'http://localhost/'
+  const originalFetch = globalThis.fetch
+  const originalWindowFetch = window.fetch
+  const fetchMock = mock(async () => new Response('unauthorized', { status: 401 }))
+  globalThis.fetch = fetchMock as unknown as typeof fetch
+  Object.assign(window, { fetch: fetchMock })
+  try {
+    const container = render(
+      <FilePreviewPanel
+        file={{ filename: 'private.txt', mimeType: 'text/plain', url: '/api/v1/files/private.txt' }}
+      />
+    )
+    await flush()
+    expect(container.textContent).toContain('You need to be logged in')
+    expect((container.querySelector('button[aria-label="Download"]') as HTMLButtonElement).disabled).toBe(true)
+  } finally {
+    globalThis.fetch = originalFetch
+    Object.assign(window, { fetch: originalWindowFetch })
+  }
+})
+
+test('reports a generic URL preview failure', async () => {
+  window.location.href = 'http://localhost/'
+  const originalFetch = globalThis.fetch
+  const originalWindowFetch = window.fetch
+  const fetchMock = mock(async () => new Response('boom', { status: 500 }))
+  globalThis.fetch = fetchMock as unknown as typeof fetch
+  Object.assign(window, { fetch: fetchMock })
+  try {
+    const container = render(
+      <FilePreviewPanel
+        file={{ filename: 'broken.txt', mimeType: 'text/plain', url: '/api/v1/files/broken.txt' }}
+      />
+    )
+    await flush()
+    expect(container.textContent).toContain('The file preview could not be loaded.')
+  } finally {
+    globalThis.fetch = originalFetch
+    Object.assign(window, { fetch: originalWindowFetch })
+  }
+})
+
+test('decodes non-UTF-8 CSV bytes with the GB18030 fallback', async () => {
+  const loadFile = mock(async () => new Blob([new Uint8Array([0xc4, 0xe3, 0xba, 0xc3])], {
+    type: 'text/csv',
+  }))
+  const container = render(
+    <FilePreviewPanel
+      file={{ filename: 'legacy.csv', mimeType: 'text/csv' }}
+      loadFile={loadFile}
+    />
+  )
+  await flush()
+  await flush()
+
+  expect(loadFile).toHaveBeenCalledTimes(1)
+  expect(container.textContent).not.toContain('could not be loaded')
+})
+
+test('rejects an oversized non-text blob after loading', async () => {
+  window.location.href = 'http://localhost/'
+  const originalFetch = globalThis.fetch
+  const originalWindowFetch = window.fetch
+  const fetchMock = mock(async () => new Response('abcdef', {
+    status: 200,
+    headers: { 'content-type': 'image/png' },
+  }))
+  globalThis.fetch = fetchMock as unknown as typeof fetch
+  Object.assign(window, { fetch: fetchMock })
+  try {
+    const container = render(
+      <FilePreviewPanel
+        file={{ filename: 'big.png', mimeType: 'image/png', url: '/api/v1/files/big.png' }}
+        maxPreviewBytes={2}
+      />
+    )
+    await flush()
+    await flush()
+    expect(container.textContent).toContain('This file is too large to preview.')
+  } finally {
+    globalThis.fetch = originalFetch
+    Object.assign(window, { fetch: originalWindowFetch })
+  }
+})
+
+test('renders a spreadsheet preview', async () => {
+  const loadFile = mock(async () => new Blob(['sheet'], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  }))
+  const container = render(
+    <FilePreviewPanel
+      file={{
+        filename: 'book.xlsx',
+        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      }}
+      loadFile={loadFile}
+    />
+  )
+  await flush()
+  await flush()
+
+  expect(loadFile).toHaveBeenCalledTimes(1)
+  expect(container.querySelector('div')).toBeTruthy()
+})
+
+
+test('renders a rendered mermaid diagram and supports dragging', async () => {
+  const loadFile = mock(async () => new Blob(['graph TD; A-->B;'], { type: 'text/vnd.mermaid' }))
+  const container = render(
+    <FilePreviewPanel
+      file={{ filename: 'diagram.mmd', mimeType: 'text/vnd.mermaid' }}
+      loadFile={loadFile}
+    />
+  )
+  await flush()
+  await flush()
+  const surface = container.querySelector('.cursor-grab') as HTMLElement
+  expect(surface).not.toBeNull()
+  expect(container.querySelector('[data-preview="mermaid"]')).not.toBeNull()
+
+  surface.setPointerCapture = () => undefined
+  surface.releasePointerCapture = () => undefined
+  act(() => {
+    surface.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, clientX: 10, clientY: 10 }))
+  })
+  act(() => {
+    surface.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, clientX: 40, clientY: 30 }))
+  })
+  const transformed = (container.querySelector('.origin-center') as HTMLElement).style.transform
+  expect(transformed).toContain('translate(30px, 20px)')
+  act(() => {
+    surface.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, clientX: 40, clientY: 30 }))
+  })
+  expect(container.querySelector('.cursor-grab')).not.toBeNull()
+})
+
+test('falls back to the source when mermaid rendering fails', async () => {
+  const loadFile = mock(async () => new Blob(['BROKEN diagram'], { type: 'text/vnd.mermaid' }))
+  const container = render(
+    <FilePreviewPanel
+      file={{ filename: 'broken.mmd', mimeType: 'text/vnd.mermaid' }}
+      loadFile={loadFile}
+    />
+  )
+  await flush()
+  await flush()
+  expect(container.textContent).toContain('BROKEN diagram')
+})
+
+test('rejects a streamed text preview that exceeds the limit while reading', async () => {
+  window.location.href = 'http://localhost/'
+  const originalFetch = globalThis.fetch
+  const originalWindowFetch = window.fetch
+  const fetchMock = mock(async () => new Response(
+    new ReadableStream({
+      start(controller) {
+        controller.enqueue(new Uint8Array(20))
+        controller.close()
+      },
+    }),
+    { status: 200, headers: { 'content-type': 'text/plain' } },
+  ))
+  globalThis.fetch = fetchMock as unknown as typeof fetch
+  Object.assign(window, { fetch: fetchMock })
+  try {
+    const container = render(
+      <FilePreviewPanel
+        file={{ filename: 'stream.txt', mimeType: 'text/plain', url: '/api/v1/files/stream.txt' }}
+        maxPreviewBytes={5}
+      />
+    )
+    await flush()
+    expect(container.textContent).toContain('This file is too large to preview.')
+  } finally {
+    globalThis.fetch = originalFetch
+    Object.assign(window, { fetch: originalWindowFetch })
+  }
+})
+
+test('rejects an oversized decoded text response', async () => {
+  window.location.href = 'http://localhost/'
+  const originalFetch = globalThis.fetch
+  const originalWindowFetch = window.fetch
+  const fetchMock = mock(async () => ({
+    ok: true,
+    status: 200,
+    headers: new Headers({ 'content-type': 'text/plain' }),
+    body: null,
+    text: async () => 'x'.repeat(100),
+  }))
+  globalThis.fetch = fetchMock as unknown as typeof fetch
+  Object.assign(window, { fetch: fetchMock })
+  try {
+    const container = render(
+      <FilePreviewPanel
+        file={{ filename: 'fallback-big.txt', mimeType: 'text/plain', url: '/api/v1/files/fallback-big.txt' }}
+        maxPreviewBytes={5}
+      />
+    )
+    await flush()
+    expect(container.textContent).toContain('This file is too large to preview.')
+  } finally {
+    globalThis.fetch = originalFetch
+    Object.assign(window, { fetch: originalWindowFetch })
+  }
+})
+
+test('an invalid URL is not treated as protected', async () => {
+  const container = render(
+    <FilePreviewPanel
+      file={{ filename: 'invalid.txt', mimeType: 'text/plain', url: 'http://[' }}
+    />
+  )
+  await flush()
+  expect((container.querySelector('button[aria-label="Download"]') as HTMLButtonElement).disabled).toBe(false)
+  expect(container.textContent).toContain('The file preview could not be loaded.')
+})

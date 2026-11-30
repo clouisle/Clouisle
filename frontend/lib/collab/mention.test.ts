@@ -1,16 +1,26 @@
-import { describe, expect, jest, test } from 'bun:test'
+import { afterAll, beforeAll, describe, expect, jest, test } from 'bun:test'
+import { GlobalRegistrator } from '@happy-dom/global-registrator'
+import { BlockNoteEditor } from '@blocknote/core'
 import * as decoding from 'lib0/decoding'
+import { documentSchema } from './document-schema'
 import * as encoding from 'lib0/encoding'
+import * as Y from 'yjs'
 import type { WebsocketProvider } from 'y-websocket'
 
 import { uuidToBytes } from './local-transaction'
 import {
   MENTION_ACK_SUBTYPE,
   MENTION_INTENT_SUBTYPE,
+  MENTION_LABEL_MAX_LENGTH,
+  beginMentionPreview,
   canOpenMentionAfter,
   encodeMentionIntent,
+  getMentionState,
   installMentionDelivery,
+  mentionInlineSpec,
   parseMentionAck,
+  setMentionLabels,
+  setMentionState,
   type MentionDeliveryResult,
 } from './mention'
 
@@ -158,6 +168,16 @@ describe('mention ACK decoding', () => {
       accepted: false,
       errorCode: 2,
     })
+  })
+
+  test('ignores ACK frames with an unknown status byte', () => {
+    const encoder = encoding.createEncoder()
+    encoding.writeVarUint(encoder, 0)
+    encoding.writeVarUint(encoder, MENTION_ACK_SUBTYPE)
+    encoding.writeUint8Array(encoder, uuidToBytes(OPERATION_ID))
+    encoding.writeUint8(encoder, 9)
+    encoding.writeUint8(encoder, 0)
+    expect(parseMentionAck(new Uint8Array(encoding.toUint8Array(encoder)))).toBeNull()
   })
 
   test('ignores frames that are not mention ACKs', () => {
@@ -319,6 +339,58 @@ describe('mention delivery', () => {
     expect(await result).toEqual({ status: 'unavailable' })
   })
 
+  test('survives a malformed ACK frame without disturbing the message loop', () => {
+    const fake = fakeProvider()
+    const delivery = installMentionDelivery(fake.provider, () => GROUP_ID)
+    const frame = new Uint8Array([0, MENTION_ACK_SUBTYPE, 1])
+    dispatch(fake.provider, frame)
+    expect(fake.defaultCalls()).toBe(0)
+    delivery.dispose()
+    expect(fake.provider.messageHandlers[0]).toBe(fake.defaultHandler)
+  })
+
+  test('a provider without the message pipeline cannot report success', async () => {
+    const provider = {
+      messageHandlers: undefined,
+      on: () => undefined,
+      off: () => undefined,
+    } as unknown as WebsocketProvider
+    const delivery = installMentionDelivery(provider, () => GROUP_ID)
+    expect(
+      await delivery.deliver({
+        mentionId: MENTION_ID,
+        recipientId: RECIPIENT_ID,
+        update: new Uint8Array([1]),
+      }),
+    ).toEqual({ status: 'unavailable' })
+    expect(await delivery.barrier(MENTION_ID)).toBe(false)
+    delivery.dispose()
+  })
+
+  test('a barrier rejects a second wait for the same mention', () => {
+    const fake = fakeProvider()
+    const delivery = installMentionDelivery(fake.provider, () => GROUP_ID)
+    const first = delivery.barrier(MENTION_ID)
+    const second = delivery.barrier(MENTION_ID)
+    expect(second).resolves.toBe(false)
+    delivery.dispose()
+    expect(first).resolves.toBe(false)
+  })
+
+  test('a durability barrier times out without a server acknowledgement', async () => {
+    jest.useFakeTimers()
+    try {
+      const fake = fakeProvider()
+      const delivery = installMentionDelivery(fake.provider, () => GROUP_ID)
+      const result = delivery.barrier(MENTION_ID)
+      jest.advanceTimersByTime(3000)
+      expect(await result).toBe(false)
+      delivery.dispose()
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
   test('dispose resolves pending deliveries as unavailable and restores the handler', async () => {
     const fake = fakeProvider()
     const delivery = installMentionDelivery(fake.provider, () => GROUP_ID)
@@ -338,5 +410,170 @@ describe('mention delivery', () => {
         update: new Uint8Array([1]),
       }),
     ).toEqual({ status: 'unavailable' })
+  })
+})
+
+
+describe('mention node state and rendering', () => {
+  beforeAll(() => {
+    if (!GlobalRegistrator.isRegistered) {
+      GlobalRegistrator.register({ url: 'http://localhost' })
+    }
+  })
+  afterAll(async () => {
+    if (GlobalRegistrator.isRegistered) await GlobalRegistrator.unregister()
+  })
+
+  const props = { mentionId: MENTION_ID, userId: RECIPIENT_ID, label: 'Ada' }
+
+  function renderMention(contentProps = props) {
+    const editor = BlockNoteEditor.create({ schema: documentSchema })
+    const implementation = mentionInlineSpec.implementation
+    const render = implementation.render as unknown as (
+      inlineContent: { type: string; props: typeof props },
+      editor: unknown,
+      implementation: { pmSchema: unknown },
+    ) => { dom: HTMLElement; destroy: () => void }
+    return render({ type: 'mention', props: contentProps }, editor, {
+      pmSchema: editor.pmSchema,
+    })
+  }
+
+  test('tracks pending and default delivery states', () => {
+    expect(getMentionState('unknown-mention')).toBe('delivered')
+    setMentionState(MENTION_ID, 'pending')
+    expect(getMentionState(MENTION_ID)).toBe('pending')
+    setMentionState(MENTION_ID, 'delivered')
+    expect(getMentionState(MENTION_ID)).toBe('delivered')
+  })
+
+  test('renders a localized pending badge and updates it from delivery events', () => {
+    setMentionLabels({ pending: 'Awaiting confirmation' })
+    setMentionState(MENTION_ID, 'pending')
+    const rendered = renderMention()
+    const dom = rendered.dom
+
+    expect(dom.textContent).toContain('A@Ada')
+    expect(dom.querySelector('.colsland-mention-label')?.textContent).toBe('@Ada')
+    expect(dom.dataset.mentionState).toBe('pending')
+    expect(dom.querySelector('.colsland-mention-status')?.textContent).toBe(
+      'Awaiting confirmation',
+    )
+    expect(dom.getAttribute('aria-label')).toBe('@Ada Awaiting confirmation')
+    expect(dom.querySelector('.colsland-mention-chip-avatar')?.textContent).toBe('A')
+
+    // A second pending update replaces the existing badge instead of stacking.
+    setMentionState(MENTION_ID, 'pending')
+    expect(dom.querySelectorAll('.colsland-mention-status')).toHaveLength(1)
+
+    setMentionState(MENTION_ID, 'rejected')
+    expect(dom.dataset.mentionState).toBe('rejected')
+    expect(dom.querySelector('.colsland-mention-status')).toBeNull()
+    expect(dom.hasAttribute('aria-label')).toBe(false)
+
+    setMentionState(MENTION_ID, 'pending')
+    expect(dom.querySelector('.colsland-mention-status')).not.toBeNull()
+
+    rendered.destroy()
+    setMentionState(MENTION_ID, 'delivered')
+    expect(dom.dataset.mentionState).toBe('pending')
+    setMentionState(MENTION_ID, 'delivered')
+  })
+
+  test('falls back to the user id for an empty label', () => {
+    setMentionState(MENTION_ID, 'delivered')
+    const rendered = renderMention({ ...props, label: '   ' })
+    expect(rendered.dom.querySelector('.colsland-mention-label')?.textContent).toBe(
+      `@${RECIPIENT_ID}`,
+    )
+    expect(rendered.dom.querySelector('.colsland-mention-chip-avatar')?.textContent).toBe(
+      RECIPIENT_ID[0].toUpperCase(),
+    )
+    rendered.destroy()
+  })
+
+  test('external HTML contains no delivery state or avatar chrome', () => {
+    const implementation = mentionInlineSpec.implementation
+    const toExternalHTML = implementation.toExternalHTML as unknown as (
+      inlineContent: { type: string; props: typeof props },
+    ) => { dom: HTMLElement }
+    const dom = toExternalHTML({ type: 'mention', props }).dom
+    expect(dom.textContent).toBe('@Ada')
+    expect(dom.querySelector('.colsland-mention-status')).toBeNull()
+    expect(dom.querySelector('.colsland-mention-chip-avatar')).toBeNull()
+  })
+
+  test('inserts an isolated mention into a forked document and rolls it back', () => {
+    const mainDoc = new Y.Doc()
+    const mainFragment = mainDoc.getXmlFragment('document-store')
+    const fakeDoc = {
+      descendants: (visit: (node: { type: { name: string }; attrs: object }, pos: number) => boolean) => {
+        visit({ type: { name: 'paragraph' }, attrs: {} }, 0)
+        visit({ type: { name: 'mention' }, attrs: { mentionId: MENTION_ID } }, 4)
+      },
+      nodeAt: () => ({ nodeSize: 2 }),
+    }
+    const view = {
+      state: {
+        doc: fakeDoc,
+        'y-sync$': { doc: mainDoc, type: mainFragment },
+        tr: {
+          delete: () => ({ scrollIntoView: () => ({}) }),
+        },
+      } as Record<string, unknown>,
+      dispatch: () => undefined,
+    }
+    let forkDoc: Y.Doc | null = null
+    const fork = {
+      fork: () => {
+        forkDoc = new Y.Doc()
+        view.state['y-sync$'] = {
+          doc: forkDoc,
+          type: forkDoc.getXmlFragment('document-store'),
+        }
+      },
+      merge: ({ keepChanges }: { keepChanges: boolean }) => {
+        if (keepChanges && forkDoc) {
+          Y.applyUpdate(mainDoc, Y.encodeStateAsUpdate(forkDoc, Y.encodeStateVector(mainDoc)))
+        }
+        view.state['y-sync$'] = { doc: mainDoc, type: mainFragment }
+      },
+    }
+    const inserted: unknown[][] = []
+    const editor = {
+      prosemirrorView: view,
+      getExtension: (name: string) => {
+        if (name === 'collaboration') return { fragment: mainFragment }
+        if (name === 'yForkDoc') return fork
+        return undefined
+      },
+      insertInlineContent: (content: unknown[]) => {
+        inserted.push(content)
+        forkDoc?.getXmlFragment('document-store').insert(0, [new Y.XmlText('@Ada')])
+      },
+    }
+
+    const preview = beginMentionPreview(editor as never, {
+      ...props,
+      label: 'x'.repeat(MENTION_LABEL_MAX_LENGTH + 20),
+    })
+    expect(preview).not.toBeNull()
+    expect(inserted).toHaveLength(1)
+    const insertedProps = (inserted[0][0] as { props: { label: string } }).props
+    expect(insertedProps.label).toHaveLength(MENTION_LABEL_MAX_LENGTH)
+    expect(preview?.update.length).toBeGreaterThan(0)
+
+    preview?.rollback()
+  })
+
+  test('returns null when the editor has no collaboration fragment', () => {
+    const editor = {
+      prosemirrorView: null,
+      getExtension: () => undefined,
+      insertInlineContent: () => undefined,
+    }
+    expect(
+      beginMentionPreview(editor as never, { ...props, label: 'Ada' }),
+    ).toBeNull()
   })
 })

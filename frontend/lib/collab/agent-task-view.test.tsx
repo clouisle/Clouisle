@@ -4,6 +4,7 @@ import * as React from 'react'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 
+import { ApiError } from '@/lib/api/client'
 import { colslandApi, type DocumentAgentTask } from '@/lib/api/colsland'
 import { revokeAllMediaUrls, setMediaContext } from './media'
 import { setMediaOpenListener, type MediaOpenRequest } from './media-preview'
@@ -40,6 +41,24 @@ const fakeEditor: FakeEditor = {
 }
 
 let AgentTaskView: AgentTaskViewComponent
+let agentTaskStatusLabel: (status: DocumentAgentTask['status']) => string
+let agentTaskBlockSpec: {
+  implementation: {
+    render: (
+      this: { blockContentDOMAttributes?: Record<string, string> },
+      block: { id: string; props: { taskId?: string } },
+      editor: unknown,
+    ) => { dom: HTMLElement; destroy: () => void }
+    parse: () => undefined
+    toExternalHTML: (block: { type: string; props: object }, editor: unknown) => { dom: HTMLElement }
+    parse: (element: unknown, editor: unknown) => undefined
+  }
+}
+let ensureAgentTaskLoaded: (
+  projectId: string,
+  documentId: string,
+  taskId: string,
+) => Promise<DocumentAgentTask | null>
 let setAgentTaskContext: (
   next: { projectId: string; documentId: string; canEdit: boolean } | null,
 ) => void
@@ -57,6 +76,9 @@ beforeAll(async () => {
   // loaded after the happy-dom globals above exist; a static import would hoist.
   const taskModule = await import('./agent-task')
   AgentTaskView = taskModule.AgentTaskView as unknown as AgentTaskViewComponent
+  agentTaskStatusLabel = taskModule.agentTaskStatusLabel
+  agentTaskBlockSpec = taskModule.agentTaskBlockSpec as unknown as typeof agentTaskBlockSpec
+  ensureAgentTaskLoaded = taskModule.ensureAgentTaskLoaded
   setAgentTaskContext = taskModule.setAgentTaskContext
   refreshAgentTask = taskModule.refreshAgentTask
   spyOn(colslandApi, 'getDocumentAgentTask').mockImplementation(
@@ -583,5 +605,303 @@ describe('AgentTaskView', () => {
     } finally {
       jest.useRealTimers()
     }
+  })
+})
+
+
+describe('agent task actions and block spec', () => {
+  function buttonByLabel(label: string) {
+    return container.querySelector(`[aria-label="${label}"]`) as HTMLButtonElement | null
+  }
+
+  async function settle() {
+    await act(async () => {
+      for (let attempt = 0; attempt < 6; attempt += 1) await Promise.resolve()
+    })
+  }
+
+  test('localizes every task status', () => {
+    expect(agentTaskStatusLabel('queued')).toBe('Queued')
+    expect(agentTaskStatusLabel('running')).toBe('Running')
+    expect(agentTaskStatusLabel('waiting_input')).toBe('Waiting for input')
+    expect(agentTaskStatusLabel('waiting_approval')).toBe('Waiting for approval')
+    expect(agentTaskStatusLabel('cancelling')).toBe('Cancelling')
+    expect(agentTaskStatusLabel('completed')).toBe('Completed')
+    expect(agentTaskStatusLabel('cancelled')).toBe('Cancelled')
+    expect(agentTaskStatusLabel('interrupted')).toBe('Interrupted')
+    expect(agentTaskStatusLabel('failed')).toBe('Failed')
+  })
+
+  test('copies the result text and reports success', async () => {
+    getTask.mockResolvedValue(completedTask)
+    const writeText = mock(async () => undefined)
+    Object.defineProperty(window.navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    })
+    renderView(completedTask.id)
+    await waitForText('The final answer.')
+
+    act(() => buttonByLabel('Copy result')?.click())
+    expect(writeText).toHaveBeenCalledWith('The final answer.')
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(buttonByLabel('Copied')).not.toBeNull()
+  })
+
+  test('survives a rejected clipboard write', async () => {
+    getTask.mockResolvedValue(completedTask)
+    const writeText = mock(async () => {
+      throw new Error('denied')
+    })
+    Object.defineProperty(window.navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    })
+    renderView(completedTask.id)
+    await waitForText('The final answer.')
+    act(() => buttonByLabel('Copy result')?.click())
+    expect(writeText).toHaveBeenCalledTimes(1)
+  })
+
+  test('inserts the result as parsed blocks after the result block', async () => {
+    getTask.mockResolvedValue(completedTask)
+    const blocks = [{ type: 'paragraph', content: 'The final answer.' }]
+    const insertBlocks = mock(() => undefined)
+    const tryParse = mock(() => blocks)
+    fakeEditor.insertBlocks = insertBlocks
+    fakeEditor.tryParseMarkdownToBlocks = tryParse
+    try {
+      renderView(completedTask.id)
+      await waitForText('The final answer.')
+      act(() => buttonByLabel('Insert into document')?.click())
+      expect(tryParse).toHaveBeenCalledWith('The final answer.')
+      expect(insertBlocks).toHaveBeenCalledWith(blocks, 'result-block', 'after')
+    } finally {
+      fakeEditor.insertBlocks = () => undefined
+      fakeEditor.tryParseMarkdownToBlocks = () => []
+    }
+  })
+
+  test('reports a failed markdown insertion as a toast', async () => {
+    getTask.mockResolvedValue(completedTask)
+    fakeEditor.tryParseMarkdownToBlocks = () => []
+    const toasts: CustomEvent[] = []
+    const onToast = (event: Event) => toasts.push(event as CustomEvent)
+    window.addEventListener('colsland-agent-task-toast', onToast)
+    try {
+      renderView(completedTask.id)
+      await waitForText('The final answer.')
+      act(() => buttonByLabel('Insert into document')?.click())
+      expect(toasts).toHaveLength(1)
+      expect(toasts[0]?.detail).toEqual({ message: 'Could not insert the result.' })
+    } finally {
+      window.removeEventListener('colsland-agent-task-toast', onToast)
+      fakeEditor.tryParseMarkdownToBlocks = () => []
+    }
+  })
+
+  test('cancels a running task after an explicit confirmation', async () => {
+    getTask.mockResolvedValue({ ...completedTask, id: 'task-cancel', status: 'running', result: null, can_manage: true })
+    const original = colslandApi.cancelDocumentAgentTask
+    const cancel = mock(async () => undefined)
+    colslandApi.cancelDocumentAgentTask = cancel as typeof colslandApi.cancelDocumentAgentTask
+    try {
+      renderView('task-cancel')
+      await waitForText('Cancel task')
+      const cancelButton = () =>
+        container.querySelector('.colsland-agent-task-action.is-manage') as HTMLButtonElement
+      act(() => cancelButton().click())
+      expect(container.textContent).toContain('Cancel this running task?')
+      act(() => cancelButton().click())
+      await settle()
+      expect(cancel).toHaveBeenCalledWith('project-1', 'document-1', 'task-cancel')
+    } finally {
+      colslandApi.cancelDocumentAgentTask = original
+    }
+  })
+
+  test('reports a failed cancellation as a toast', async () => {
+    getTask.mockResolvedValue({ ...completedTask, id: 'task-cancel-fail', status: 'running', result: null, can_manage: true })
+    const original = colslandApi.cancelDocumentAgentTask
+    colslandApi.cancelDocumentAgentTask = mock(async () => {
+      throw new Error('not allowed')
+    }) as typeof colslandApi.cancelDocumentAgentTask
+    const toasts: CustomEvent[] = []
+    const onToast = (event: Event) => toasts.push(event as CustomEvent)
+    window.addEventListener('colsland-agent-task-toast', onToast)
+    try {
+      renderView('task-cancel-fail')
+      await waitForText('Cancel task')
+      const cancelButton = () =>
+        container.querySelector('.colsland-agent-task-action.is-manage') as HTMLButtonElement
+      act(() => cancelButton().click())
+      act(() => cancelButton().click())
+      await settle()
+      expect(toasts).toHaveLength(1)
+      expect(toasts[0]?.detail).toEqual({ message: 'Could not cancel the task.' })
+    } finally {
+      window.removeEventListener('colsland-agent-task-toast', onToast)
+      colslandApi.cancelDocumentAgentTask = original
+    }
+  })
+
+  test('deletes a completed block only after confirmation', async () => {
+    getTask.mockResolvedValue(completedTask)
+    const removeBlocks = mock(() => undefined)
+    fakeEditor.removeBlocks = removeBlocks
+    try {
+      renderView(completedTask.id)
+      await waitForText('The final answer.')
+      act(() => buttonByLabel('Delete block')?.click())
+      expect(container.textContent).toContain('Delete this agent result block?')
+      act(() => buttonByLabel('Delete this agent result block?')?.click())
+      expect(removeBlocks).toHaveBeenCalledWith([{ id: 'result-block' }])
+    } finally {
+      fakeEditor.removeBlocks = () => undefined
+    }
+  })
+
+  test('blocks deleting a running task the caller cannot manage', async () => {
+    getTask.mockResolvedValue({
+      ...completedTask,
+      id: 'task-delete-blocked',
+      status: 'running',
+      result: null,
+      can_manage: false,
+    })
+    const removeBlocks = mock(() => undefined)
+    fakeEditor.removeBlocks = removeBlocks
+    const toasts: CustomEvent[] = []
+    const onToast = (event: Event) => toasts.push(event as CustomEvent)
+    window.addEventListener('colsland-agent-task-toast', onToast)
+    try {
+      renderView('task-delete-blocked')
+      await waitForText('Running')
+      act(() => buttonByLabel('Delete block')?.click())
+      act(() =>
+        buttonByLabel('This task is still running. Cancel it and delete the block?')?.click(),
+      )
+      expect(removeBlocks).not.toHaveBeenCalled()
+      expect(toasts).toHaveLength(1)
+    } finally {
+      window.removeEventListener('colsland-agent-task-toast', onToast)
+      fakeEditor.removeBlocks = () => undefined
+    }
+  })
+
+  test('cancels then removes a running block owned by the caller', async () => {
+    getTask.mockResolvedValue({ ...completedTask, id: 'task-delete-running', status: 'running', result: null, can_manage: true })
+    const original = colslandApi.cancelDocumentAgentTask
+    const cancel = mock(async () => undefined)
+    colslandApi.cancelDocumentAgentTask = cancel as typeof colslandApi.cancelDocumentAgentTask
+    const removeBlocks = mock(() => undefined)
+    fakeEditor.removeBlocks = removeBlocks
+    try {
+      renderView('task-delete-running')
+      await waitForText('Cancel task')
+      act(() => buttonByLabel('Delete block')?.click())
+      act(() =>
+        buttonByLabel('This task is still running. Cancel it and delete the block?')?.click(),
+      )
+      await settle()
+      expect(removeBlocks).toHaveBeenCalledWith([{ id: 'result-block' }])
+      expect(cancel).toHaveBeenCalledWith('project-1', 'document-1', 'task-delete-running')
+    } finally {
+      fakeEditor.removeBlocks = () => undefined
+      colslandApi.cancelDocumentAgentTask = original
+    }
+  })
+
+  test('keeps a running block when cancellation during delete fails', async () => {
+    getTask.mockResolvedValue({ ...completedTask, id: 'task-delete-cancel-fail', status: 'running', result: null, can_manage: true })
+    const original = colslandApi.cancelDocumentAgentTask
+    colslandApi.cancelDocumentAgentTask = mock(async () => {
+      throw new Error('denied')
+    }) as typeof colslandApi.cancelDocumentAgentTask
+    const removeBlocks = mock(() => undefined)
+    fakeEditor.removeBlocks = removeBlocks
+    const toasts: CustomEvent[] = []
+    const onToast = (event: Event) => toasts.push(event as CustomEvent)
+    window.addEventListener('colsland-agent-task-toast', onToast)
+    try {
+      renderView('task-delete-cancel-fail')
+      await waitForText('Cancel task')
+      act(() => buttonByLabel('Delete block')?.click())
+      act(() =>
+        buttonByLabel('This task is still running. Cancel it and delete the block?')?.click(),
+      )
+      await settle()
+      expect(removeBlocks).not.toHaveBeenCalled()
+      expect(toasts).toHaveLength(1)
+      expect(container.textContent).not.toContain('This task is still running')
+    } finally {
+      window.removeEventListener('colsland-agent-task-toast', onToast)
+      fakeEditor.removeBlocks = () => undefined
+      colslandApi.cancelDocumentAgentTask = original
+    }
+  })
+
+  test('shows loading without project context and unavailable for a missing task', async () => {
+    setAgentTaskContext(null)
+    renderView('task-no-context')
+    expect(container.textContent).toContain('Loading agent result…')
+    act(() => root.unmount())
+    container.remove()
+
+    setAgentTaskContext({ projectId: 'project-1', documentId: 'document-1', canEdit: true })
+    getTask.mockRejectedValue(new ApiError(404, 'missing'))
+    renderView('task-missing')
+    await waitForText('This agent result is unavailable.')
+
+    act(() => root.unmount())
+    container.remove()
+    getTask.mockRejectedValue(new ApiError(403, 'forbidden'))
+    renderView('task-forbidden')
+    await waitForText('This agent result is unavailable.')
+  })
+
+  test('show failed, stopped and error-coded statuses', async () => {
+    getTask.mockResolvedValue({
+      ...completedTask,
+      id: 'task-failed',
+      status: 'failed',
+      result: null,
+      error_code: 'provider_error',
+    })
+    renderView('task-failed')
+    await waitForText('Failed')
+    expect(container.textContent).toContain('Failed')
+
+    getTask.mockResolvedValue({
+      ...completedTask,
+      id: 'task-interrupted',
+      status: 'interrupted',
+      result: null,
+    })
+    act(() => root.unmount())
+    container.remove()
+    renderView('task-interrupted')
+    await waitForText('Interrupted')
+  })
+
+  test('serializes the block as an inert marker', () => {
+    expect(agentTaskBlockSpec.implementation.parse(document.createElement('div'), null)).toBeUndefined()
+    const exported = agentTaskBlockSpec.implementation.toExternalHTML(
+      { type: 'agentTask', props: {} },
+      null,
+    )
+    expect(exported.dom.textContent).toBe('Agent task')
+  })
+
+  test('ensureAgentTaskLoaded returns cached results and null on failure', async () => {
+    getTask.mockResolvedValue(completedTask)
+    const first = await ensureAgentTaskLoaded('project-1', 'document-1', 'task-cache')
+    expect(first?.id).toBe(completedTask.id)
+    getTask.mockRejectedValue(new Error('offline'))
+    const second = await ensureAgentTaskLoaded('project-1', 'document-1', 'task-uncached')
+    expect(second).toBeNull()
   })
 })

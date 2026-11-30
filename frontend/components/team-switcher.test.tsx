@@ -1,5 +1,7 @@
 import { expect, mock, test } from 'bun:test'
 
+const permissions = new Set(['team:manage'])
+
 const jsx = (type: unknown, props: Record<string, unknown>) => ({ type, props })
 let teamState: Record<string, unknown> = {}
 
@@ -28,7 +30,7 @@ mock.module('next/link', () => ({ default: Link }))
 mock.module('@/contexts/team-context', () => ({ useTeam: () => teamState }))
 mock.module('@/hooks/use-permissions', () => ({
   usePermissions: () => ({
-    hasPermission: (perm: string) => perm === 'team:manage',
+    hasPermission: (perm: string) => permissions.has(perm),
     isSuperuser: false,
   }),
 }))
@@ -114,4 +116,27 @@ test('hides team management link when user only has member teams', () => {
   const [, content] = tree.props.children as Array<{ props: Record<string, unknown> }>
   const children = content.props.children as Array<unknown>
   expect(children.slice(2).every((item) => !item)).toBe(true)
+})
+
+test('exposes the admin teams link to users with admin team access', () => {
+  permissions.add('admin:team:read')
+  teamState = {
+    isLoading: false,
+    teams: [{ id: 'alpha', name: 'Alpha', avatar_url: '', role: 'owner' }],
+    currentTeam: { id: 'alpha', name: 'Alpha', avatar_url: '', role: 'owner' },
+    setCurrentTeam: mock(() => {}),
+  }
+
+  const tree = TeamSwitcher() as { props: Record<string, unknown> }
+  const [, content] = tree.props.children as Array<{ props: Record<string, unknown> }>
+  const children = content.props.children as Array<unknown>
+  const manageTeams = children[children.length - 1] as {
+    type: { name?: string }
+    props: { render: (props: Record<string, unknown>) => { props: Record<string, unknown> } }
+  }
+  expect(manageTeams.type.name).toBe('DropdownMenuItem')
+  const link = manageTeams.props.render({ className: 'link' })
+  expect(link.props.href).toBe('/teams')
+  expect(link.props.className).toBe('link')
+  permissions.delete('admin:team:read')
 })

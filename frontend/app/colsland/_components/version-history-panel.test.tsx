@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from 'bun:test'
+import { afterAll, beforeAll, expect, mock, spyOn, test } from 'bun:test'
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -236,5 +236,143 @@ test('a single edit session still requests its own baseline for comparison', asy
     expect(mounted.displays.at(-1)?.comparison).toBeDefined()
   } finally {
     await unmountPanel(mounted)
+  }
+})
+
+test('restores a selected version and closes the panel on success', async () => {
+  const rows = [{ id: '200', createdAt: Date.UTC(2026, 0, 2, 10, 4), metadata: { authors: [{ id: 'u', username: 'Ada' }] } }]
+  const state = {
+    mode: 'versions',
+    displayed: { type: 'snapshot', id: '200' },
+    history: { status: 'ready', data: rows },
+    pending: false,
+    restoring: false,
+    nextCursor: null,
+  }
+  const restore = mock(async () => ({ status: 'done' }))
+  const onClose = mock(() => undefined)
+  const controller = {
+    store: { subscribe: () => () => undefined, state },
+    list: async () => ({ status: 'ok' }),
+    select: async () => ({ status: 'ok' }),
+    loadMore: async () => ({ status: 'ok' }),
+    restore,
+  }
+  const confirm = spyOn(window, 'confirm').mockReturnValue(true)
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+  try {
+    await act(async () => root.render(
+      <NextIntlClientProvider locale="en" timeZone="UTC" messages={platformMessages}>
+        <VersionHistoryPanel controller={controller as never} canRestore onClose={onClose} />
+      </NextIntlClientProvider>,
+    ))
+    await act(async () => { (host.querySelector('[data-testid="history-restore"]') as HTMLButtonElement).click() })
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(restore).toHaveBeenCalledWith('200')
+    expect(onClose).toHaveBeenCalledTimes(1)
+  } finally {
+    confirm.mockRestore()
+    await act(async () => root.unmount())
+    host.remove()
+  }
+})
+
+test('reports restore and reload failures through the alert', async () => {
+  const rows = [{ id: '200', createdAt: Date.UTC(2026, 0, 2, 10, 4), metadata: {} }]
+  const state = {
+    mode: 'versions',
+    displayed: { type: 'snapshot', id: '200' },
+    history: { status: 'ready', data: rows },
+    pending: false,
+    restoring: false,
+    nextCursor: null,
+  }
+  let listCalls = 0
+  const controller = {
+    store: { subscribe: () => () => undefined, state },
+    list: async () => { listCalls += 1; return listCalls === 1 ? { status: 'ok' } : Promise.reject(new Error('offline')) },
+    select: async () => { throw new Error('select failed') },
+    loadMore: async () => ({ status: 'ok' }),
+    restore: async () => { throw new Error('restore failed') },
+  }
+  const confirm = spyOn(window, 'confirm').mockReturnValue(true)
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+  try {
+    await act(async () => root.render(
+      <NextIntlClientProvider locale="en" timeZone="UTC" messages={platformMessages}>
+        <VersionHistoryPanel controller={controller as never} canRestore onClose={() => undefined} />
+      </NextIntlClientProvider>,
+    ))
+    // Selecting a row can reject without crashing the panel.
+    const row = host.querySelector('[data-testid="history-timeline"] button:not([role="switch"])') as HTMLButtonElement
+    await act(async () => { row.click(); await new Promise(resolve => setTimeout(resolve, 0)) })
+    // Restore rejection.
+    await act(async () => { (host.querySelector('[data-testid="history-restore"]') as HTMLButtonElement).click(); await new Promise(resolve => setTimeout(resolve, 0)) })
+    expect(host.querySelector('[role="alert"]')).not.toBeNull()
+    // Retry uses the reload path and a rejected reload keeps the alert.
+    await act(async () => { (host.querySelector('[role="alert"] button') as HTMLButtonElement).click(); await new Promise(resolve => setTimeout(resolve, 0)) })
+    expect(listCalls).toBe(2)
+    expect(host.querySelector('[role="alert"]')).not.toBeNull()
+  } finally {
+    confirm.mockRestore()
+    await act(async () => root.unmount())
+    host.remove()
+  }
+})
+
+test('loads the next page when the timeline sentinel intersects', async () => {
+  const rows = [{ id: '200', createdAt: Date.UTC(2026, 0, 2, 10, 4), metadata: {} }]
+  const state = {
+    mode: 'versions',
+    displayed: { type: 'snapshot', id: '200' },
+    history: { status: 'ready', data: rows },
+    pending: false,
+    restoring: false,
+    nextCursor: 'next-page',
+  }
+  const loadMore = mock(async () => ({ status: 'ok' }))
+  const controller = {
+    store: { subscribe: () => () => undefined, state },
+    list: async () => ({ status: 'ok' }),
+    select: async () => ({ status: 'ok' }),
+    loadMore,
+    restore: async () => ({ status: 'done' }),
+  }
+  const callbacks: IntersectionObserverCallback[] = []
+  const original = globalThis.IntersectionObserver
+  class FakeObserver {
+    constructor(callback: IntersectionObserverCallback) { callbacks.push(callback) }
+    observe() {}
+    disconnect() {}
+    unobserve() {}
+    takeRecords() { return [] }
+    root = null
+    rootMargin = ''
+    thresholds = []
+  }
+  ;(globalThis as { IntersectionObserver?: unknown }).IntersectionObserver = FakeObserver
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+  try {
+    await act(async () => root.render(
+      <NextIntlClientProvider locale="en" timeZone="UTC" messages={platformMessages}>
+        <VersionHistoryPanel controller={controller as never} canRestore onClose={() => undefined} />
+      </NextIntlClientProvider>,
+    ))
+    expect(callbacks.length).toBeGreaterThan(0)
+    await act(async () => {
+      callbacks[0]!([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver)
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    expect(loadMore).toHaveBeenCalledTimes(1)
+  } finally {
+    ;(globalThis as { IntersectionObserver?: unknown }).IntersectionObserver = original
+    await act(async () => root.unmount())
+    host.remove()
   }
 })

@@ -64,3 +64,29 @@ describe('webhook integration page', () => {
     expect(tabProps[0].credentialsConfigured).toBeUndefined()
   })
 })
+
+test('updates settings through the tab callback and stays loading on failure', async () => {
+  list.mockResolvedValueOnce([{ provider_type: 'webhook', credentials_configured: true }])
+  let renderer!: ReturnType<typeof create>
+  act(() => {
+    renderer = create(<WebhookIntegrationPage />)
+  })
+  await act(async () => {})
+
+  const onSettingsChange = tabProps[0].onSettingsChange as (next: unknown) => void
+  act(() => onSettingsChange({ enabled: true, url: 'https://hooks.example.test' }))
+  expect(tabProps[tabProps.length - 1].settings).toEqual({
+    enabled: true,
+    url: 'https://hooks.example.test',
+  })
+  act(() => renderer.unmount())
+
+  getWebhook.mockRejectedValueOnce(new Error('offline') as never)
+  tabProps.length = 0
+  act(() => {
+    renderer = create(<WebhookIntegrationPage />)
+  })
+  await act(async () => {})
+  expect(tabProps).toHaveLength(0)
+  act(() => renderer.unmount())
+})

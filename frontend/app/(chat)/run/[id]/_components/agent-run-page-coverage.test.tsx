@@ -9,6 +9,7 @@ const stop = mock(() => {})
 const sendMessage = mock(async () => {})
 const submitAskUser = mock(async () => {})
 const getPublicAgent = mock(async () => metadata)
+const uploadFileWithProgress = mock(async (file: File) => ({ asset_id: `asset-${file.name}`, url: `/file/${file.name}`, size: file.size }))
 const translate = (key: string) => key
 const searchParams = new URLSearchParams('source=preview&conversation=existing')
 const navigationSearchParams = {
@@ -107,7 +108,9 @@ const AgentChatEmptyState = ({ suggestedQuestions = [], onSuggestedQuestion }: {
     onClick: () => onSuggestedQuestion(question),
   })))
 )
+let surfaceProps: Record<string, unknown> | undefined
 const AgentChatSurface = (props: Record<string, unknown>) => {
+  surfaceProps = props
   inputProps = { onSubmit: props.onSubmit as InputProps['onSubmit'] }
   pendingAskUserProps = props.pendingAskUserToolCallId
     ? {
@@ -139,7 +142,7 @@ mock.module('lucide-react', () => ({ AlertCircle: () => null, ChevronDown: () =>
 mock.module('@/lib/api', () => ({
   ApiError: MockApiError,
   publicAgentsApi: { getPublicAgent },
-  uploadApi: { uploadFileWithProgress: mock(async () => ({ url: '/file' })) },
+  uploadApi: { uploadFileWithProgress },
 }))
 mock.module('@/components/ui/button', () => ({ Button }))
 mock.module('@/components/ui/alert', () => ({ Alert, AlertDescription, AlertTitle }))
@@ -198,6 +201,7 @@ beforeEach(() => {
     reconnect,
   }
   getPublicAgent.mockReset()
+  uploadFileWithProgress.mockClear()
   getPublicAgent.mockResolvedValue(metadata)
   sendMessage.mockClear()
   submitAskUser.mockClear()
@@ -288,6 +292,87 @@ describe('AgentRunPage uncovered durable-run paths', () => {
       return typeof className === 'string' && className.includes('rounded-t-lg') && className.includes('bg-muted/30')
     })
     expect(panel.props.className).toContain('w-[70%]')
+  })
+
+  test('uploads image and document attachments before sending', async () => {
+    await renderPage()
+    const image = {
+      file: new File(['image'], 'photo.png', { type: 'image/png' }),
+      name: 'photo.png',
+      size: 5,
+      type: 'image/png',
+      isDocument: false,
+    }
+    const document = {
+      file: new File(['text'], 'notes.txt', { type: 'text/plain' }),
+      name: 'notes.txt',
+      size: 4,
+      type: 'text/plain',
+      isDocument: true,
+    }
+
+    await act(async () => {
+      await inputProps!.onSubmit('describe', [image, document] as never)
+    })
+
+    expect(uploadFileWithProgress).toHaveBeenCalledWith(image.file, 'files')
+    expect(uploadFileWithProgress).toHaveBeenCalledWith(document.file, 'documents')
+    expect(sendMessage).toHaveBeenCalledWith(
+      'describe',
+      [{ asset_id: 'asset-photo.png', type: 'image_url', url: '/file/photo.png' }],
+      [{ asset_id: 'asset-notes.txt', filename: 'notes.txt', url: '/file/notes.txt', size: 4, mime_type: 'text/plain' }],
+      [],
+    )
+  })
+
+  test('reports attachment upload failures and re-enables the composer', async () => {
+    uploadFileWithProgress.mockRejectedValueOnce(new Error('upload failed') as never)
+    await renderPage()
+    const image = {
+      file: new File(['image'], 'photo.png', { type: 'image/png' }),
+      name: 'photo.png',
+      size: 5,
+      type: 'image/png',
+      isDocument: false,
+    }
+
+    await act(async () => {
+      await expect(inputProps!.onSubmit('describe', [image] as never)).rejects.toThrow('upload failed')
+    })
+    expect(sendMessage).not.toHaveBeenCalled()
+
+    await act(async () => {
+      await inputProps!.onSubmit('retry')
+    })
+    expect(sendMessage).toHaveBeenCalledWith('retry', undefined, undefined, [])
+  })
+
+  test('shows a generic load error for non-HTTP metadata failures', async () => {
+    getPublicAgent.mockRejectedValueOnce(new Error('network') as never)
+    await renderPage()
+
+    expect(JSON.stringify(renderer!.toJSON())).toContain('loadError')
+    const backButton = buttonProps.find((props) => props.onClick)
+    backButton!.onClick!()
+    expect(routerPush).toHaveBeenCalledWith('/')
+  })
+
+  test('forwards run refresh and variable asset id changes', async () => {
+    await renderPage()
+    const surface = surfaceProps as {
+      onRefreshRun: () => void
+      onVariableAssetIdsChange: (name: string, ids: string[] | null) => void
+    }
+
+    act(() => surface.onRefreshRun())
+    expect(reconnect).toHaveBeenCalled()
+
+    act(() => surface.onVariableAssetIdsChange('files', ['asset-1', 'asset-2']))
+    act(() => surface.onVariableAssetIdsChange('files', null))
+    await act(async () => {
+      await inputProps!.onSubmit('hello')
+    })
+    expect(sendMessage).toHaveBeenCalledWith('hello', undefined, undefined, [])
   })
 
   test('handles not-found metadata errors', async () => {

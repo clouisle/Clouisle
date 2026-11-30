@@ -339,3 +339,146 @@ test('StrictMode double-mount does not end the discarded session', async () => {
   mounted.unmount()
   expect(endDocumentEditSession).toHaveBeenCalledTimes(1)
 })
+
+test('retries a document ticket that is not ready yet', async () => {
+  createDocumentTicket.mockClear()
+  createDocumentTicket.mockImplementationOnce(async () => {
+    throw new ApiError(6716, 'not ready', { retry_after_ms: 1 })
+  })
+  const providerCount = providers.length
+  const mounted = mount()
+  await waitFor(() => expect(mounted.result.current.ydoc).not.toBeNull())
+  expect(providers).toHaveLength(providerCount + 1)
+  expect(createDocumentTicket).toHaveBeenCalledTimes(2)
+  mounted.unmount()
+})
+
+test('rejects a bootstrap document with unsupported blocks', async () => {
+  createDocumentTicket.mockImplementationOnce(async () => ({
+    ticket: 'ticket-1',
+    room: 'room-1',
+    can_edit: true,
+    bootstrap_required: true,
+    expires_in: 60,
+  }))
+  const mounted = mount({
+    documentValue: {
+      ...projectDocument,
+      content: [{ type: 'legacyWidget', props: {} }],
+    },
+    name: 'Ada',
+  })
+  await waitFor(() => expect(mounted.result.current.error).toBe('unsupported'))
+  expect(mounted.result.current.unsupportedBlocks).toEqual(['legacyWidget'])
+  expect(mounted.result.current.ydoc).toBeNull()
+  mounted.unmount()
+})
+
+test('reports a missing document as unavailable', async () => {
+  createDocumentTicket.mockImplementationOnce(async () => {
+    throw new ApiError(404, 'missing')
+  })
+  const mounted = mount()
+  await waitFor(() => expect(mounted.result.current.error).toBe('unavailable'))
+  mounted.unmount()
+})
+
+test('abandoning a not-ready ticket cancels the retry wait', async () => {
+  createDocumentTicket.mockImplementationOnce(async () => {
+    throw new ApiError(6716, 'not ready', { retry_after_ms: 5_000 })
+  })
+  const mounted = mount()
+  await waitFor(() => expect(createDocumentTicket).toHaveBeenCalled())
+  mounted.unmount()
+  await waitFor(() => expect(mounted.result.current.ydoc).toBeNull())
+})
+
+test('deduplicates awareness updates and exposes live document metadata', async () => {
+  const providerCount = providers.length
+  const mounted = mount()
+  await waitFor(() => expect(mounted.result.current.ydoc).not.toBeNull())
+  const provider = providers[providerCount]
+
+  // A cursor-only awareness update must not replace the users array.
+  act(() => {
+    provider.awareness.setLocalStateField('cursor', { anchor: 0, head: 0 })
+  })
+  await waitFor(() => expect(mounted.result.current.users).toHaveLength(1))
+  const users = mounted.result.current.users
+  act(() => {
+    provider.awareness.setLocalStateField('cursor', { anchor: 1, head: 1 })
+  })
+  await waitFor(() => expect(mounted.result.current.users).toBe(users))
+
+  // A renamed user still produces a fresh presence entry.
+  mounted.rerender({ documentValue: projectDocument, name: 'Grace' })
+  await waitFor(() => expect(mounted.result.current.users[0]?.name).toBe('Grace'))
+
+  act(() => {
+    provider.emit('sync', true)
+  })
+  await waitFor(() => expect(mounted.result.current.synced).toBe(true))
+
+  act(() => {
+    mounted.result.current.setTitle('Renamed draft')
+  })
+  await waitFor(() => expect(mounted.result.current.title).toBe('Renamed draft'))
+  mounted.unmount()
+})
+
+test('mention delivery is unavailable until a provider session exists', async () => {
+  const mounted = mount()
+  expect(
+    await mounted.result.current.deliverMention({
+      mentionId: 'mention-1',
+      recipientId: 'user-2',
+      update: new Uint8Array([1]),
+    }),
+  ).toEqual({ status: 'unavailable' })
+  expect(await mounted.result.current.mentionBarrier('mention-1')).toBe(false)
+  mounted.unmount()
+})
+
+test('a provider without a message pipeline cannot claim mention delivery', async () => {
+  const mounted = mount()
+  await waitFor(() => expect(mounted.result.current.ydoc).not.toBeNull())
+  const delivery = mounted.result.current.deliverMention({
+    mentionId: 'mention-1',
+    recipientId: 'user-2',
+    update: new Uint8Array([1]),
+  })
+  const barrier = mounted.result.current.mentionBarrier('mention-1')
+  expect(await delivery).toEqual({ status: 'unavailable' })
+  expect(await barrier).toBe(false)
+  mounted.unmount()
+})
+
+test('a viewer can end its local transaction group without a server session', async () => {
+  createDocumentTicket.mockImplementationOnce(async () => ({
+    ticket: 'ticket-1',
+    room: 'room-1',
+    can_edit: false,
+    bootstrap_required: false,
+    expires_in: 60,
+  }))
+  const providerCount = providers.length
+  endDocumentEditSession.mockClear()
+  const mounted = mount()
+  await waitFor(() => expect(mounted.result.current.ydoc).not.toBeNull())
+  const provider = providers[providerCount]
+  act(() => {
+    ;(mounted.result.current.ydoc as Y.Doc).getText('body').insert(0, 'viewer read')
+  })
+  expect(provider.destroyed).toBe(false)
+  act(() => {
+    mounted.result.current.endLocalTransactionGroup()
+  })
+  expect(endDocumentEditSession).not.toHaveBeenCalled()
+  mounted.unmount()
+})
+
+test('ending a group before the session starts is a no-op', () => {
+  const mounted = mount()
+  mounted.result.current.endLocalTransactionGroup()
+  mounted.unmount()
+})
