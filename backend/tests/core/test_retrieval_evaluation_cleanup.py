@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -9,7 +10,7 @@ from app.core import init_data
 
 @pytest.mark.anyio
 async def test_evaluation_cleanup_is_narrow_and_idempotent():
-    connection = object()
+    connection = SimpleNamespace(capabilities=SimpleNamespace(dialect="postgres"))
     execute = AsyncMock()
     with (
         patch.object(init_data.Tortoise, "get_connection", return_value=connection),
