@@ -1,9 +1,22 @@
-import { expect, mock, test } from 'bun:test'
+import { afterAll, expect, mock, test } from 'bun:test'
 import * as React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { MessageCenterLauncher } from './message-center-launcher'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
+
+const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
+Object.defineProperty(globalThis, 'window', {
+  configurable: true,
+  value: {
+    addEventListener: mock(() => {}),
+    removeEventListener: mock(() => {}),
+  },
+})
+afterAll(() => {
+  if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow)
+  else Reflect.deleteProperty(globalThis, 'window')
+})
 
 mock.module('next-intl', () => ({
   useTranslations: () => (key: string) => key,

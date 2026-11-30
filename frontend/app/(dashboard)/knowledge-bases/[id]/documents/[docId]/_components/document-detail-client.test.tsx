@@ -26,7 +26,7 @@ Object.defineProperty(globalThis, 'window', {
 mock.module('next-intl', () => ({ useTranslations: () => translate, useLocale: () => 'en' }))
 mock.module('next/navigation', () => ({ useRouter: () => router }))
 mock.module('sonner', () => ({ toast: { success: toastSuccess, error: toastError } }))
-mock.module('@/lib/api', () => ({ adminKnowledgeBasesApi: api }))
+mock.module('@/lib/api', () => ({ adminKnowledgeBasesApi: api, colslandApi: {} }))
 mock.module('@/components/ui/chunk-markdown', () => ({ ChunkMarkdown: 'chunk-markdown' }))
 const { FeishuDocumentSource } = await import('@/components/knowledge-bases/feishu-document-source')
 
@@ -48,7 +48,7 @@ mock.module('lucide-react', () => Object.fromEntries([
   'XCircle', 'Clock', 'ChevronLeft', 'ChevronRight', 'Save', 'RotateCcw', 'Plus', 'GripVertical',
   'AlertTriangle', 'Eye', 'Download', 'X', 'Expand', 'ZoomIn', 'ZoomOut', 'ShieldAlert',
   'ChevronDown', 'ChevronDownIcon', 'ChevronUp', 'ChevronUpIcon', 'PanelLeft', 'CheckIcon',
-  'ChevronRightIcon', 'CircleIcon',
+  'ChevronRightIcon', 'CircleIcon', 'Maximize', 'Minimize', 'Pause', 'Play', 'Volume2', 'VolumeX', 'CircleMinus', 'CirclePlus',
 ].map(name => [name, name])))
 
 interface HookSlot { value?: unknown; deps?: readonly unknown[]; cleanup?: () => void }

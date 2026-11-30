@@ -129,31 +129,31 @@ describe('AdminWorkflowsPanel', () => {
   test('loads, filters, paginates, and resets workflow listing', async () => {
     await render()
     expect(text(renderer.toJSON())).toContain('Daily Flow')
-    expect(listPage).toHaveBeenCalledWith(expect.objectContaining({ page: 1, pageSize: 10 }))
+    expect(listPage).toHaveBeenCalledWith(expect.objectContaining({ page: 1, pageSize: 10 }), { silent: true })
 
     await act(async () => renderer.root.findAllByType('input').find((input) => input.props.placeholder === 'apps.admin.workflows.searchPlaceholder')!.props.onChange({ target: { value: 'daily' } }))
     await waitForDebounce()
     const filters = renderer.root.findAllByType('button').filter((button) => button.props.onSelectionChange)
     await act(async () => filters.find((button) => button.props.title === 'common.status')!.props.onSelectionChange(new Set(['draft'])))
-    expect(listPage).toHaveBeenLastCalledWith(expect.objectContaining({ search: 'daily', status: ['draft'] }))
+    expect(listPage).toHaveBeenLastCalledWith(expect.objectContaining({ search: 'daily', status: ['draft'] }), { silent: true })
 
     await act(async () => renderer.root.findByType('select').props.onValueChange('20'))
-    expect(listPage).toHaveBeenLastCalledWith(expect.objectContaining({ pageSize: 20 }))
+    expect(listPage).toHaveBeenLastCalledWith(expect.objectContaining({ pageSize: 20 }), { silent: true })
 
     await act(async () => buttons('apps.admin.actions.reset')[0].props.onClick())
     await waitForDebounce()
-    expect(listPage).toHaveBeenLastCalledWith(expect.objectContaining({ search: undefined, status: undefined }))
+    expect(listPage).toHaveBeenLastCalledWith(expect.objectContaining({ search: undefined, status: undefined }), { silent: true })
   })
 
   test('runs row actions and surfaces success or errors', async () => {
     await render()
 
     await act(async () => buttons('apps.admin.actions.publish')[0].props.onClick())
-    expect(publish).toHaveBeenCalledWith('workflow-1')
+    expect(publish).toHaveBeenCalledWith('workflow-1', { silent: true })
     expect(toastSuccess).toHaveBeenCalledWith('apps.admin.actions.published')
 
     await act(async () => buttons('apps.admin.actions.duplicate')[0].props.onClick())
-    expect(duplicate).toHaveBeenCalledWith('workflow-1')
+    expect(duplicate).toHaveBeenCalledWith('workflow-1', { silent: true })
 
     // Export stays covered by package API tests; this renderer mock cannot distinguish its nested label from inert dropdown wrappers.
   })
@@ -167,8 +167,8 @@ describe('AdminWorkflowsPanel', () => {
     expect(text(renderer.toJSON())).toContain('apps.admin.bulk.selected')
 
     await act(async () => renderer.root.findAllByType('button').find((button) => button.props.className?.includes('text-destructive'))!.props.onClick())
-    expect(deleteWorkflow).toHaveBeenCalledWith('workflow-1')
-    expect(deleteWorkflow).toHaveBeenCalledWith('workflow-2')
+    expect(deleteWorkflow).toHaveBeenCalledWith('workflow-1', { silent: true })
+    expect(deleteWorkflow).toHaveBeenCalledWith('workflow-2', { silent: true })
 
     act(() => checkboxes[1]!.props.onChange())
     await act(async () => renderer.root.findAllByType('button').find((button) => button.props.className === 'h-8 w-8' && button.props.onClick)!.props.onClick())

@@ -297,7 +297,7 @@ describe('DocumentsPreviewClient', () => {
     expect(api.processDocumentWithChunks).toHaveBeenCalledWith('kb-1', 'doc-1', [
       { content: 'Alpha beta', chunk_index: 0 },
       { content: 'Beta gamma', chunk_index: 1 },
-    ], undefined, true)
+    ], undefined, true, undefined, { silent: true })
     expect(toast.loading).toHaveBeenCalledWith('processing')
     expect(toast.success).toHaveBeenCalledWith('processStarted:{"count":1}', { id: 'toast-1' })
     expect(push).toHaveBeenCalledWith('/app/kb/kb-1')
@@ -330,6 +330,7 @@ describe('DocumentsPreviewClient', () => {
       undefined,
       true,
       'pv-1',
+      { silent: true },
     )
   })
 
@@ -529,11 +530,11 @@ describe('DocumentsPreviewClient', () => {
       expect(api.processDocumentWithChunks).toHaveBeenCalledWith('kb-1', 'doc-1', [
         { content: 'Alpha beta', chunk_index: 0 },
         { content: 'Beta gamma', chunk_index: 1 },
-      ], { batch_id: 'batch-123', batch_total: 2 }, true)
+      ], { batch_id: 'batch-123', batch_total: 2 }, true, undefined, { silent: true })
       expect(api.processDocumentWithChunks).toHaveBeenCalledWith('kb-1', 'doc-2', [
         { content: 'Alpha beta', chunk_index: 0 },
         { content: 'Beta gamma', chunk_index: 1 },
-      ], { batch_id: 'batch-123', batch_total: 2 }, true)
+      ], { batch_id: 'batch-123', batch_total: 2 }, true, undefined, { silent: true })
       expect(toast.success).toHaveBeenCalledWith('processStarted:{"count":2}', { id: 'toast-1' })
       expect(push).toHaveBeenCalledWith('/app/kb/kb-1')
     } finally {
