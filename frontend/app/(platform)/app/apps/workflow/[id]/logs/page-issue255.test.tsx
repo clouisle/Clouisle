@@ -52,7 +52,6 @@ mock.module('next/image', () => ({ default: component('Image') }))
 mock.module('lucide-react', () => Object.fromEntries([
   'Calendar', 'Activity', 'ArrowLeft', 'ExternalLink', 'FileText',
   'LayoutGrid', 'GitBranch', 'CheckCircle', 'XCircle', 'Clock', 'Ban', 'AlertTriangle', 'Search', 'X', 'Loader2',
-  'ShieldCheck',
 ].map(name => [name, component(name)])))
 for (const [path, names] of [
   ['@/components/ui/skeleton', ['Skeleton']],

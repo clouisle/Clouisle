@@ -208,9 +208,7 @@ async def test_unpublish_transitions_and_audits():
     ):
         response = await workflows.unpublish_workflow(item.id, MagicMock(), user)
 
-    access.assert_awaited_once_with(
-        item.id, user, require_write=True, operation="publish"
-    )
+    access.assert_awaited_once_with(item.id, user, require_write=True)
     assert item.status == WorkflowStatus.DRAFT
     item.save.assert_awaited_once()
     audit.assert_awaited_once()
@@ -261,9 +259,7 @@ async def test_delete_workflow_deletes_then_audits():
     ):
         response = await workflows.delete_workflow(item.id, MagicMock(), user)
 
-    access.assert_awaited_once_with(
-        item.id, user, require_write=True, operation="delete"
-    )
+    access.assert_awaited_once_with(item.id, user, require_write=True)
     item.delete.assert_awaited_once()
     audit.assert_awaited_once()
     assert response["data"] == {"id": str(item.id)}

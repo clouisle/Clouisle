@@ -99,6 +99,7 @@ async def lifespan(app: FastAPI):
         init_user_locale_field,
         fix_cascade_delete_policies,
         init_workflow_visibility_field,
+        init_retired_workflow_policy_defaults,
         init_agent_visibility_values,
         init_agent_streaming_config,
         init_agent_context_compression_config,
@@ -384,14 +385,9 @@ async def lifespan(app: FastAPI):
 
     await migrate_sso_link_sessions()
 
-    # Column additions must land before ``generate_schemas``: the new model
-    # attribute otherwise makes the schema generator emit DDL referencing a
-    # column that does not exist yet on an upgraded database.
-    from app.core.workflow_access_policy_migration import (
-        migrate_workflow_access_policy_columns,
-    )
-
-    await migrate_workflow_access_policy_columns()
+    # Existing policy columns are retained for rollback, but the ORM no longer
+    # supplies their values on insert. Refuse to serve if compatibility fails.
+    await init_retired_workflow_policy_defaults()
 
     # Existing history tables need the credential columns before Tortoise
     # creates the indexes that reference them. Fresh tables can be skipped.

@@ -27,6 +27,11 @@
 - 保存工作流时会拒绝把暂停节点、或把“可能要求审批的工具”节点放进迭代/循环体（`workflow_pause_inside_container`、`workflow_approval_inside_container`）。容器一轮无法中途续跑，这类节点本来也只会在运行时失败。
 - API 密钥审批要求所属 AgentRun 能证明是同一把密钥——`api_key_id` 列，或旧记录的 worker payload。无法证明任何密钥的运行不再能凭显式执行 id 决定，与本就排除它的密钥作用域列表保持一致。
 
+### 移除
+
+- **破坏性变更：移除工作流独立访问策略。** 工作流「权限」页面（`/app/apps/workflow/{id}/permissions`）已移除。`GET` 和 `PUT /api/v1/workflows/{id}/access-policy` 及 `POST /api/v1/workflows/{id}/access-policy/evaluate` 现在返回 `404`，没有替代接口。调用方应移除这些请求，不要重试。
+- 已保存的策略不再限制访问。原本被策略拒绝的操作，如果现有入口规则允许，现在可能成功。工作流可见性、团队和端点权限、API Key 作用域及按凭据隔离的运行历史不变。升级前须盘点受影响的工作流，见[升级与回滚步骤](operations/upgrading_zh-CN.md#移除工作流独立访问策略)。
+
 ## [0.3.0] - 2026-11-01
 
 ### 修复

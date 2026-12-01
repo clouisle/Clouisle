@@ -3,6 +3,7 @@ import logging
 from typing import Any
 
 from tortoise import Tortoise
+from tortoise.transactions import in_transaction
 
 from app.models.user import Role, Permission, TeamMember
 from app.models.site_setting import init_default_settings
@@ -860,6 +861,38 @@ async def init_workflow_visibility_field():
         logger.info("visibility column already exists")
 
     logger.info("Workflow visibility migration complete")
+
+
+async def init_retired_workflow_policy_defaults() -> None:
+    """Keep inserts working on old PostgreSQL schemas without ORM policy fields."""
+    async with in_transaction() as connection:
+        if connection.capabilities.dialect != "postgres":
+            return
+        await connection.execute_query("SET LOCAL lock_timeout = '5s'")
+        await connection.execute_query(
+            "SELECT pg_advisory_xact_lock(hashtext('workflow-access-policy'))"
+        )
+        # The old startup migration added defaults to existing tables, but ORM
+        # schema generation on a fresh database did not. Preserve all values.
+        columns = await connection.execute_query_dict("""
+            SELECT column_name, data_type FROM information_schema.columns
+            WHERE table_schema = 'public' AND table_name = 'workflows'
+              AND column_name IN ('access_policy', 'access_policy_version')
+              AND column_default IS NULL
+              AND is_generated = 'NEVER' AND is_identity = 'NO'
+        """)
+        defaults = {
+            "access_policy": ("jsonb", "'{}'::jsonb"),
+            "access_policy_version": ("integer", "1"),
+        }
+        for column in columns:
+            name = column["column_name"]
+            expected_type, default = defaults[name]
+            if column["data_type"] != expected_type:
+                raise RuntimeError(f"Unexpected type for public.workflows.{name}")
+            await connection.execute_query(
+                f"ALTER TABLE public.workflows ALTER COLUMN {name} SET DEFAULT {default}"
+            )
 
 
 async def init_agent_streaming_config():

@@ -68,7 +68,6 @@ mock.module('lucide-react', () => ({
   FileText: icon('FileText'), LayoutGrid: icon('LayoutGrid'), GitBranch: icon('GitBranch'),
   CheckCircle: icon('CheckCircle'), XCircle: icon('XCircle'), Clock: icon('Clock'), Ban: icon('Ban'),
   AlertTriangle: icon('AlertTriangle'), Search: icon('Search'), X: icon('X'), Loader2: icon('Loader2'),
-  ShieldCheck: icon('ShieldCheck'),
 }))
 
 const children = ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => <div {...props}>{children}</div>
@@ -164,9 +163,12 @@ describe('WorkflowLogsPage', () => {
     await act(async () => resolveWorkflow(workflow))
     await flush()
     expect(getWorkflowRuns).toHaveBeenCalledWith(workflow.id, { page: 1, pageSize: 20, ownOnly: true, status: undefined, search: undefined, createdAfter: undefined })
-    expect(text(renderer)).toContain('run-1234')
-    expect(text(renderer)).toContain('completed')
-    expect(text(renderer)).not.toContain('secret-free')
+    const output = text(renderer)
+    expect(output).toContain('run-1234')
+    expect(output).toContain('completed')
+    expect(output).toContain('"logs"')
+    expect(output).not.toContain('"permissions"')
+    expect(output).not.toContain('secret-free')
 
     act(() => renderer.root.findAll((node) => node.props.className === 'cursor-pointer')[0].props.onClick())
     const drawer = renderer.root.findByProps({ 'data-drawer': true })

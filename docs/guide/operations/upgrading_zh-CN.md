@@ -18,6 +18,20 @@
 
 使用有代表性的数据对到期轮询和恢复查询执行 `EXPLAIN (ANALYZE, BUFFERS)`。各副本使用相同轮询参数；增加副本不会提高全局 `WECHAT_POLL_MAX_BATCHES` 上限。恢复流量前验证新消息接入、空消息行为、Agent 回复、开关启停及 worker 崩溃恢复。
 
+## 移除工作流独立访问策略
+
+1. 升级前先检查 `public.workflows` 是否有 `access_policy` 列。有该列时，在只读数据库会话中执行下列查询，盘点有存量策略的工作流，包括无效策略：
+
+   ```sql
+   SELECT id, team_id, name
+   FROM public.workflows
+   WHERE access_policy IS NOT NULL AND access_policy <> '{}'::jsonb;
+   ```
+
+2. 由工作流所有者确认现有可见性、团队权限和各入口规则是否足够。仅由旧策略拦截的角色、用户或密钥可能重新获得访问。系统不会自动将策略转换为团队规则；如果仍需依赖旧策略的限制，请推迟升级。
+3. 在维护窗口统一切换前端、API 和工作流 worker。混用版本时，同一请求的授权结果可能不同，旧界面也可能调用已经下线的接口。先启动匹配版本的 API，再启动 worker。API 启动时仅给旧策略列补缺失的默认值，不删除列或修改已有值；新建库不再创建这两列。
+4. 回滚时统一恢复包含 [PR #512](https://github.com/clouisle/Clouisle/pull/512) 凭据隔离的上一版本，存量策略会重新生效。如果当前数据库不含旧策略列，请先启动上一版本的 API，由其启动迁移补列，再启动旧 worker。回滚不会撤销升级后已执行的操作。
+
 ## Docker Compose 升级
 
 在包含当前 `docker-compose.yml` 和 `.env` 的安装目录执行（安装器默认目录为 `/opt/clouisle`）。以下命令不会本地构建镜像；请先在 Compose/环境配置中替换为已发布的 `IMAGE_TAG`。

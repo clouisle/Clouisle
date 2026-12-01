@@ -2,6 +2,12 @@
 
 ## Active
 
+- **YUN-174 — Remove per-workflow access policy** — Implementation complete. [Plan](plan/yun-174-workflow-team-access.md)
+  - [x] 1. Remove backend policy checks and add database compatibility handling
+  - [x] 2. Remove the workflow permissions page and frontend policy client
+  - [x] 3. Update API references and release notes; run local regressions
+  - [ ] Before release: validate against PostgreSQL and check the authenticated old page URL
+
 - **tool-approval-message-delivery** — Planned; replaces the standalone `/app/approvals` menu with per-approver notifications and IM cards. See `docs/plan/tool-approval-message-delivery.md`.
   - [ ] 1. Notification type, settings and translations
   - [ ] 2. Deliver pending approvals to the resolved audience

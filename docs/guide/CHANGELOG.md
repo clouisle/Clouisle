@@ -45,6 +45,11 @@ rules, so the feature only ever narrows access; a policy that no longer validate
   is no longer decidable by an explicit execution id, matching the key-scoped list, which
   already excluded it.
 
+### Removed
+
+- **Breaking: per-workflow access policies.** The workflow Permissions page (`/app/apps/workflow/{id}/permissions`) is gone. `GET` and `PUT /api/v1/workflows/{id}/access-policy` and `POST /api/v1/workflows/{id}/access-policy/evaluate` now return `404` and have no replacements. Remove these API calls rather than retrying them.
+- Stored policies no longer restrict access. A previously denied operation can succeed if the existing entrypoint rules allow it. Workflow visibility, team and endpoint permissions, API-key scope, and credential-isolated run history are unchanged. Review affected workflows before switching versions; see the [upgrade and rollback instructions](operations/upgrading.md#workflow-access-policy-removal).
+
 ## [0.3.0] - 2026-11-01
 
 ### Fixed
