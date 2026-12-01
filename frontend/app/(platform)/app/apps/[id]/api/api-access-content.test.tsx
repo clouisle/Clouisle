@@ -214,21 +214,27 @@ describe('ApiAccessContent', () => {
     delete process.env.NEXT_PUBLIC_API_URL
   })
 
-  test('keeps quick-start examples outside closed reference sections', async () => {
+  test('shows only the selected document in the details pane', async () => {
     const { container } = await renderApiContent()
-    const examples = Array.from(container.querySelectorAll('h3')).find(node => node.textContent === 'Code examples')
-    const reference = Array.from(container.querySelectorAll('details')).find(node => node.querySelector('summary')?.textContent === 'Request body')
-    expect(examples).toBeDefined()
-    expect(examples?.closest('details')).toBeNull()
-    expect(reference?.open).toBe(false)
+    const request = Array.from(container.querySelectorAll('nav button')).find(node => node.textContent === 'Request body')
+    expect(request?.getAttribute('aria-current')).toBeNull()
+    await act(async () => { (request as HTMLButtonElement).click() })
+    expect(request?.getAttribute('aria-current')).toBe('true')
+    const headings = Array.from(container.querySelectorAll('section > h3')).filter(node => !node.closest('[hidden]'))
+    expect(headings.map(node => node.textContent)).toEqual(['Request body'])
   })
 
   test('shows approval and answer branches directly after run_status', async () => {
     const { container } = await renderApiContent()
     const status = Array.from(container.querySelectorAll('tr')).find(row => row.querySelector('code')?.textContent === 'run_status')
-    expect(status?.closest('details')).toBeNull()
+    expect(status?.closest('section')?.hasAttribute('hidden')).toBe(true)
+    const lifecycle = Array.from(container.querySelectorAll('nav button')).find(node => node.textContent === 'Run Lifecycle Events') as HTMLButtonElement
+    await act(async () => { lifecycle.click() })
+    expect(lifecycle.getAttribute('aria-current')).toBe('true')
+    expect(status?.closest('section')?.hasAttribute('hidden')).toBe(false)
     const actions = status?.nextElementSibling
-    expect(actions?.querySelectorAll('details:not([open])').length).toBe(2)
+    expect(actions?.querySelectorAll('section').length).toBe(2)
+    expect(actions?.querySelector('table')?.textContent).toContain('tool_call_id')
     expect(actions?.textContent).toContain('/tool-executions/{execution_id}/decision')
     expect(actions?.textContent).toContain('/chat/runs/{run_id}/answers')
   })
@@ -247,7 +253,9 @@ describe('ApiAccessContent', () => {
     globalThis.setTimeout = ((callback: () => void) => { timeoutCallback = callback; return 1 }) as unknown as typeof globalThis.setTimeout
     try {
       const { document, writeText } = await renderApiContent()
-      const copyButton = document.querySelector('button') as HTMLButtonElement
+      const auth = Array.from(document.querySelectorAll('nav button')).find(node => node.textContent === 'Authentication') as HTMLButtonElement
+      await act(async () => { auth.click() })
+      const copyButton = document.querySelector('section:not([hidden]) button') as HTMLButtonElement
 
       await act(async () => {
         copyButton.click()

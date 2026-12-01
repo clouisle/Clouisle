@@ -120,7 +120,11 @@ describe('WorkflowApiContent', () => {
       return 0 as unknown as ReturnType<typeof setTimeout>
     }) as typeof setTimeout
     const renderer = render({ webhook_token: 'hook-token', variables: [] })
-    const buttons = renderer.root.findAllByType('button')
+    const auth = renderer.root.findAllByType('button').find(button => button.children.includes('authentication'))!
+    act(() => auth.props.onClick())
+    expect(auth.props['aria-current']).toBe('true')
+    const section = renderer.root.findAllByType('section').find(node => !node.props.hidden)!
+    const buttons = section.findAllByType('button')
 
     act(() => buttons[0].props.onClick())
     expect(open).toHaveBeenCalledWith('/app/api-keys', '_blank')

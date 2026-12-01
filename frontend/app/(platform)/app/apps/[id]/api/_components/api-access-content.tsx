@@ -18,6 +18,7 @@ import {
 import type { Agent } from '@/lib/api'
 import { PermissionGuard } from '@/components/permission-guard'
 import { ApiDocSection as Section } from '@/components/api-doc-section'
+import { ApiDocLayout } from '@/components/api-doc-layout'
 
 interface ApiAccessContentProps {
   agent: Agent
@@ -384,8 +385,12 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
       </div>
 
       {/* Content */}
-      <div className="flex-1 overflow-y-auto">
-        <div className="p-6 max-w-4xl mx-auto space-y-8">
+      <ApiDocLayout label={t('title')} methods={{ [t('endpoint')]: 'POST', [t('durableTitle')]: 'POST', [t('nonStreamingTitle')]: 'POST' }} groups={[
+        { title: t('codeExamples'), items: [t('endpoint'), t('authentication'), t('codeExamples')] },
+        { title: t('durableTitle'), items: [t('durableTitle'), t('nonStreamingTitle'), t('multiTurn.title')] },
+        { title: t('responseFormat'), items: [t('requestBody'), ...(agent.variables?.length ? [t('agentVariables')] : []), t('responseFormat'), t('runLifecycleTitle')] },
+      ]}>
+        <div className="mx-auto max-w-5xl space-y-6 p-6">
 
           {/* Agent Status Alert */}
           {agent.status === 'draft' && (
@@ -397,7 +402,7 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
           )}
 
           {/* Endpoint Info */}
-          <Section title={t('endpoint')}>
+          <Section title={t('endpoint')} navigable>
             <div className="flex items-center gap-2 mb-2">
               <Badge variant="secondary">POST</Badge>
               <code className="text-sm bg-muted px-2 py-1 rounded">{chatEndpoint}</code>
@@ -406,7 +411,7 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
           </Section>
 
           {/* Authentication */}
-          <Section title={t('authentication')}>
+          <Section title={t('authentication')} navigable>
             <p className="text-sm text-muted-foreground mb-3">{t('authDescription')}</p>
             <CodeBlock 
               code={`Authorization: Bearer YOUR_API_KEY`}
@@ -414,7 +419,7 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
             />
           </Section>
           {/* Code Examples */}
-          <Section title={t('codeExamples')}>
+          <Section title={t('codeExamples')} navigable>
             <Tabs defaultValue="curl" className="w-full">
               <TabsList>
                 <TabsTrigger value="curl">{t('tabs.curl')}</TabsTrigger>
@@ -433,7 +438,7 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
             </Tabs>
           </Section>
 
-          <Section title={t('durableTitle')} collapsible>
+          <Section title={t('durableTitle')} navigable>
             <p className="text-sm text-muted-foreground">{t('durableGuide')}</p>
             <CodeBlock code={durableExample} language="bash" />
             <CodeBlock code={runControls} language="text" />
@@ -441,7 +446,7 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
           </Section>
 
           {/* Request Body */}
-          <Section title={t('requestBody')} collapsible>
+          <Section title={t('requestBody')} navigable>
             <div className="space-y-4">
               <div className="border rounded-lg overflow-hidden">
                 <table className="w-full text-sm">
@@ -496,7 +501,7 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
           </Section>
 
           {/* Response Format */}
-          <Section title={t('responseFormat')} collapsible>
+          <Section title={t('responseFormat')} navigable>
             <p className="text-sm text-muted-foreground mb-3">{t('sseDescription')}</p>
             <div className="border rounded-lg overflow-hidden">
               <table className="w-full text-sm">
@@ -537,7 +542,7 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
           </Section>
 
           {/* Run Lifecycle Events */}
-          <Section title={t('runLifecycleTitle')}>
+          <Section title={t('runLifecycleTitle')} navigable>
             <p className="text-sm text-muted-foreground mb-3">{t('runLifecycleDescription')}</p>
             <div className="border rounded-lg overflow-hidden">
               <table className="w-full text-sm">
@@ -559,7 +564,7 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
                           <td colSpan={2} className="space-y-2 px-4 pb-3">
                             <div className="space-y-2 border-l pl-3">
           {/* Tool Approvals */}
-          <Section title={t('approval.title')} collapsible>
+          <Section title={t('approval.title')}>
             <p className="text-sm text-muted-foreground">{t('approval.description')}</p>
 
             <div className="mt-4 space-y-5">
@@ -662,24 +667,35 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
           </Section>
 
           {/* Submit Answers */}
-          <Section title={t('answerTitle')} collapsible>
+          <Section title={t('answerTitle')}>
             <p className="text-sm text-muted-foreground mb-3">{t('answerDescription')}</p>
             <CodeBlock code={answerEndpoint} language="text" />
             <p className="text-sm text-muted-foreground mt-4 mb-2">{t('answerBody')}</p>
             <CodeBlock code={sampleAnswerBody} language="json" />
-            <div className="mt-4 space-y-2">
-              <div className="flex gap-2">
-                <code className="text-sm bg-muted px-2 py-1 rounded">tool_call_id</code>
-                <span className="text-sm text-muted-foreground">— {t('answerFields.toolCallId')}</span>
-              </div>
-              <div className="flex gap-2">
-                <code className="text-sm bg-muted px-2 py-1 rounded">answers</code>
-                <span className="text-sm text-muted-foreground">— {t('answerFields.answers')}</span>
-              </div>
-              <div className="flex gap-2">
-                <code className="text-sm bg-muted px-2 py-1 rounded">skipped</code>
-                <span className="text-sm text-muted-foreground">— {t('answerFields.skipped')}</span>
-              </div>
+            <div className="overflow-x-auto rounded-lg border">
+              <table className="w-full text-sm">
+                <thead className="bg-muted/50">
+                  <tr>
+                    {[t('parameter'), t('type'), t('required'), t('paramDescription')].map(label => (
+                      <th key={label} scope="col" className="px-4 py-2 text-left font-medium">{label}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {([
+                    ['tool_call_id', 'string', true, t('answerFields.toolCallId')],
+                    ['answers', 'object', false, t('answerFields.answers')],
+                    ['skipped', 'boolean', false, t('answerFields.skipped')],
+                  ] as const).map(([name, type, required, description]) => (
+                    <tr key={name} className="border-t">
+                      <th scope="row" className="px-4 py-2 text-left font-normal"><code>{name}</code></th>
+                      <td className="px-4 py-2"><code>{type}</code></td>
+                      <td className="px-4 py-2">{required ? t('yes') : t('no')}</td>
+                      <td className="px-4 py-2 text-muted-foreground">{description}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
             <p className="text-sm text-muted-foreground mt-3">{t('answerNote')}</p>
             <p className="text-sm text-muted-foreground">{t('answerFlow')}</p>
@@ -697,13 +713,13 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
             </div>
           </Section>
 
-          <Section title={t('nonStreamingTitle')} collapsible>
+          <Section title={t('nonStreamingTitle')} navigable>
             <p className="text-sm text-muted-foreground">{t('nonStreamingGuide')}</p>
             <CodeBlock code={nonStreamingExample} language="bash" />
           </Section>
 
           {/* Multi-turn Conversation */}
-          <Section title={t('multiTurn.title')} collapsible>
+          <Section title={t('multiTurn.title')} navigable>
             <p className="text-sm text-muted-foreground mb-3">{t('multiTurn.description')}</p>
             <div className="space-y-4">
               <div>
@@ -745,7 +761,7 @@ data: {"conversation_id": "550e8400-e29b-41d4-a716-446655440000", "message_id": 
 
           {/* Variables Info */}
           {agent.variables && agent.variables.length > 0 && (
-            <Section title={t('agentVariables')} collapsible>
+            <Section title={t('agentVariables')} navigable>
               <p className="text-sm text-muted-foreground mb-3">{t('variablesDescription')}</p>
               <div className="border rounded-lg overflow-hidden">
                 <table className="w-full text-sm">
@@ -783,7 +799,7 @@ data: {"conversation_id": "550e8400-e29b-41d4-a716-446655440000", "message_id": 
             </Section>
           )}
         </div>
-      </div>
+      </ApiDocLayout>
     </div>
   )
 }

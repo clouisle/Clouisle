@@ -18,6 +18,7 @@ import {
 import { PermissionGuard } from '@/components/permission-guard'
 import type { Workflow } from '@/lib/api/workflows'
 import { ApiDocSection as Section } from '@/components/api-doc-section'
+import { ApiDocLayout } from '@/components/api-doc-layout'
 
 interface WorkflowApiContentProps {
   workflow: Workflow
@@ -142,8 +143,11 @@ if (result.code === 0) {
 }` : ''
 
   return (
-    <div className="mx-auto max-w-4xl px-6 pb-20">
-      <div className="space-y-8">
+    <ApiDocLayout label={t('endpoint')} methods={{ [t('endpoint')]: 'POST', [t('sseStream')]: 'GET' }} groups={workflow.webhook_token ? [
+      { title: t('codeExamples'), items: [t('endpoint'), t('authentication'), t('codeExamples')] },
+      { title: t('responseFormat'), items: [t('requestBody'), t('responseFormat'), t('sseStream')] },
+    ] : []}>
+      <div className="mx-auto max-w-5xl space-y-6 px-6 pb-20">
         {/* Workflow Status Alert */}
         {!workflow.webhook_token && (
           <Alert variant="destructive">
@@ -156,7 +160,7 @@ if (result.code === 0) {
         {workflow.webhook_token && (
           <>
             {/* Endpoint Info */}
-            <Section title={t('endpoint')}>
+            <Section title={t('endpoint')} navigable>
               <div className="flex items-center gap-2 mb-2">
                 <Badge variant="secondary">POST</Badge>
                 <code className="text-sm bg-muted px-2 py-1 rounded break-all">{webhookUrl}</code>
@@ -165,7 +169,7 @@ if (result.code === 0) {
             </Section>
 
             {/* Authentication */}
-            <Section title={t('authentication')}>
+            <Section title={t('authentication')} navigable>
               <div className="flex items-start justify-between gap-4 mb-3">
                 <p className="text-sm text-muted-foreground flex-1">{t('authDescription')}</p>
                 <PermissionGuard permission="apikey:read">
@@ -193,7 +197,7 @@ if (result.code === 0) {
               </Alert>
             </Section>
             {/* Code Examples */}
-            <Section title={t('codeExamples')}>
+            <Section title={t('codeExamples')} navigable>
               <Tabs defaultValue="curl" className="w-full">
                 <TabsList>
                   <TabsTrigger value="curl">{t('tabs.curl')}</TabsTrigger>
@@ -213,7 +217,7 @@ if (result.code === 0) {
             </Section>
 
             {/* Request Body */}
-            <Section title={t('requestBody')} collapsible>
+            <Section title={t('requestBody')} navigable>
               <div className="space-y-4">
                 <Alert>
                   <AlertCircle className="h-4 w-4" />
@@ -280,7 +284,7 @@ if (result.code === 0) {
             </Section>
 
             {/* Response Format */}
-            <Section title={t('responseFormat')} collapsible>
+            <Section title={t('responseFormat')} navigable>
               <p className="text-sm text-muted-foreground mb-3">{t('responseDescription')}</p>
               <div className="space-y-4">
                 <div>
@@ -343,7 +347,7 @@ if (result.code === 0) {
             </Section>
 
             {/* SSE Stream */}
-            <Section title={t('sseStream')}>
+            <Section title={t('sseStream')} navigable>
                 <p className="text-sm text-muted-foreground mb-3">{t('sseStreamDescription')}</p>
 
               <div className="space-y-4">
@@ -404,7 +408,7 @@ if (result.code === 0) {
                           <td colSpan={2} className="px-4 pb-3">
                             <div className="border-l pl-3">
             {/* Pause Node (Human Input & Approval) */}
-              <Section title={t('pauseNode')} collapsible>
+              <Section title={t('pauseNode')}>
                 <p className="text-sm text-muted-foreground mb-3">{t('pauseNodeDescription')}</p>
 
                 <div className="space-y-4">
@@ -695,6 +699,6 @@ eventSource.onerror = (error) => {
           </>
         )}
       </div>
-    </div>
+    </ApiDocLayout>
   )
 }
