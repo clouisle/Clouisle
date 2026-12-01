@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 
 import { api } from './client'
-import { toolApprovalsApi, toolExecutionsApi } from './tool-approvals'
+import {
+  parseToolApprovalResolution,
+  toolApprovalsApi,
+  toolExecutionsApi,
+} from './tool-approvals'
 
 let get: ReturnType<typeof spyOn>
 let post: ReturnType<typeof spyOn>
@@ -98,5 +102,43 @@ describe('toolExecutionsApi', () => {
 
     expect(await toolExecutionsApi.get('execution-1', { silent: true })).toBe(execution)
     expect(get).toHaveBeenCalledWith('/tool-executions/execution-1', { silent: true })
+  })
+})
+
+describe('parseToolApprovalResolution', () => {
+  test('reads the outcome a decided message carries', () => {
+    expect(
+      parseToolApprovalResolution({
+        status: 'approved',
+        decided_by_id: 'user-1',
+        decided_by_name: 'qaadmin',
+        decided_at: '2026-12-01T05:00:00+00:00',
+        pending_others: true,
+      }),
+    ).toEqual({
+      status: 'approved',
+      decided_by_id: 'user-1',
+      decided_by_name: 'qaadmin',
+      decided_at: '2026-12-01T05:00:00+00:00',
+      pending_others: true,
+    })
+  })
+
+  test('keeps a pending message pending', () => {
+    expect(parseToolApprovalResolution(undefined)).toBeNull()
+    expect(parseToolApprovalResolution(null)).toBeNull()
+    expect(parseToolApprovalResolution('approved')).toBeNull()
+    // An unrecognised status must not render as a decision that never happened.
+    expect(parseToolApprovalResolution({ status: 'pending' })).toBeNull()
+  })
+
+  test('tolerates missing decider details', () => {
+    expect(parseToolApprovalResolution({ status: 'expired' })).toEqual({
+      status: 'expired',
+      decided_by_id: null,
+      decided_by_name: null,
+      decided_at: null,
+      pending_others: false,
+    })
   })
 })

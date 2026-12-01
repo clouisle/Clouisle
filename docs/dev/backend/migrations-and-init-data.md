@@ -90,3 +90,13 @@ The backfill (now removed) used to classify rows once; the current migration onl
 
 - `./api-conventions.md`
 - `../api/BACKEND_API.md`
+
+
+## Pending workflow approval cards
+
+At API startup, after schema and settings initialization, pending workflow
+caller gates that have not expired receive a card in their execution team's
+message center. The backfill pages through eligible requests and reuses the
+same notification ID as live delivery for each request and recipient. Repeated
+startup does not duplicate those cards or replay external notifications. The
+backfill leaves approval decisions and deadlines unchanged.

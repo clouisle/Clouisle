@@ -19,8 +19,9 @@ from app.api.v1.endpoints.upload import (
     save_generated_upload,
 )
 from app.schemas.response import BusinessError, Response, ResponseCode, success
-from app.models.im import ImConversation, ImConversationType, ImMessage
+from app.models.im import ImConversation, ImConversationType, ImMessage, ImMessageType
 from app.models.asset import Asset, AssetScopeType, AssetSource
+from app.models.notification import AutoNotificationType
 from app.models.user import TeamMember, User
 from app.services.asset import asset_service
 from app.schemas.im import (
@@ -36,6 +37,7 @@ from app.schemas.im import (
     ImSearchResultOut,
 )
 from app.services import im_service
+from app.services.tool_approval_notifications import approval_data_for_page
 
 logger = logging.getLogger(__name__)
 
@@ -150,6 +152,31 @@ async def get_messages(
     )
 
     attachment_map = await _build_attachment_map(msgs)
+    approval_messages = [
+        (m, m.payload, m.payload["data"])
+        for m in msgs
+        if m.sender_id is None
+        and m.msg_type == ImMessageType.CARD
+        and m.payload
+        and m.payload.get("type") == AutoNotificationType.TOOL_APPROVAL_PENDING.value
+        and isinstance(m.payload.get("data"), dict)
+    ]
+    if (
+        approval_messages
+        and not await ImConversation.filter(
+            id=conversation_id, type=ImConversationType.SYSTEM, user1_id=current_user.id
+        ).exists()
+    ):
+        approval_messages = []
+    approval_data = await approval_data_for_page(
+        [data for _, _, data in approval_messages], current_user
+    )
+    approval_payloads = {
+        message.id: {**payload, "data": data}
+        for (message, payload, _), data in zip(
+            approval_messages, approval_data, strict=True
+        )
+    }
     formatted = [
         ImMessageOut(
             id=str(m.id),
@@ -159,7 +186,7 @@ async def get_messages(
             seq=m.seq,
             msg_type=m.msg_type.value,
             content=m.content,
-            payload=m.payload,
+            payload=approval_payloads.get(m.id, m.payload),
             status=m.status.value,
             created_at=m.created_at.isoformat(),
             attachment=attachment_map.get(m.asset_id),
@@ -400,8 +427,13 @@ async def stream_im_events(
                     break
 
                 try:
-                    msg = await asyncio.wait_for(
-                        pubsub.get_message(ignore_subscribe_messages=True), timeout=15.0
+                    # ``get_message`` is non-blocking unless given a timeout:
+                    # without one it returns ``None`` immediately and this loop
+                    # spins, starving the event loop for every open stream and
+                    # delaying the very events it exists to deliver. The timeout
+                    # doubles as the heartbeat interval.
+                    msg = await pubsub.get_message(
+                        ignore_subscribe_messages=True, timeout=15.0
                     )
                     if msg and msg.get("type") == "message":
                         raw_data = msg["data"]
@@ -417,6 +449,10 @@ async def stream_im_events(
                             yield f"event: {event_type}\ndata: {event_data}\n\n"
                         except json.JSONDecodeError:
                             yield f"event: message\ndata: {payload_str}\n\n"
+                    else:
+                        # An idle stream still needs traffic, or a proxy in front
+                        # of it may close the connection.
+                        yield ":ping\n\n"
                 except asyncio.TimeoutError:
                     yield ":ping\n\n"
         finally:

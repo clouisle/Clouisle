@@ -1645,7 +1645,8 @@ async def test_migrate_auto_notification_types_skips_when_already_enabled(monkey
 
     persisted = {
         "channels": [],
-        "enabled_types": ["workflow.pause_pending"],
+        # Already holds every new type, so there is nothing to merge.
+        "enabled_types": list(init_data.NEW_AUTO_NOTIFICATION_TYPES),
     }
     set_value = AsyncMock()
     monkeypatch.setattr(

@@ -11,6 +11,12 @@ const nextConfig: NextConfig = {
   },
   // Enable standalone output for Docker deployment
   output: 'standalone',
+  // The API proxy below forwards Server-Sent Events (`/api/v1/im/events`).
+  // Next compresses proxied responses by default, and its gzip stream buffers
+  // until the buffer fills — an SSE response that stays open never flushes, so
+  // the browser receives nothing. Compression is off here; pages and assets are
+  // small enough that the trade is not worth breaking live delivery.
+  compress: false,
   env: {
     NEXT_PUBLIC_APP_VERSION: process.env.NEXT_PUBLIC_APP_VERSION || '0.1.0',
     NEXT_PUBLIC_BUILD_DATE: process.env.NEXT_PUBLIC_BUILD_DATE || '2026-02-08',

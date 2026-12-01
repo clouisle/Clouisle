@@ -255,6 +255,7 @@ async def migrate_auto_notification_types():
 
 NEW_AUTO_NOTIFICATION_TYPES = [
     "workflow.pause_pending",
+    "tool.approval_pending",
 ]
 
 

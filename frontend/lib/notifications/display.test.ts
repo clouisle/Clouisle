@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'bun:test'
-import { getNotificationDisplayMeta, normalizeNotificationType } from './display'
+import {
+  getNotificationDisplayMeta,
+  getToolApprovalActionMeta,
+  normalizeNotificationType,
+} from './display'
 import type { NotificationItem } from '@/lib/api'
 
 function notification(overrides: Partial<NotificationItem>): Pick<NotificationItem, 'type' | 'source' | 'scope' | 'level'> {
@@ -15,6 +19,42 @@ function notification(overrides: Partial<NotificationItem>): Pick<NotificationIt
 describe('normalizeNotificationType', () => {
   it('normalizes every dot in a notification type', () => {
     expect(normalizeNotificationType('workflow.run.failed')).toBe('workflow_run_failed')
+  })
+})
+
+describe('getToolApprovalActionMeta', () => {
+  it('ignores notifications that are not tool approvals', () => {
+    expect(getToolApprovalActionMeta({ type: 'workflow.run_failed', data: {} })).toBeNull()
+  })
+
+  it('carries the execution of an undecided request', () => {
+    expect(
+      getToolApprovalActionMeta({
+        type: 'tool.approval_pending',
+        data: { tool_execution_id: 'exec-1' },
+      }),
+    ).toEqual({ executionId: 'exec-1', resolution: null })
+  })
+
+  it('carries the outcome of a decided request so the row stops offering buttons', () => {
+    expect(
+      getToolApprovalActionMeta({
+        type: 'tool.approval_pending',
+        data: {
+          tool_execution_id: 'exec-1',
+          resolution: { status: 'rejected', decided_by_name: 'qaadmin' },
+        },
+      }),
+    ).toEqual({
+      executionId: 'exec-1',
+      resolution: {
+        status: 'rejected',
+        decided_by_id: null,
+        decided_by_name: 'qaadmin',
+        decided_at: null,
+        pending_others: false,
+      },
+    })
   })
 })
 

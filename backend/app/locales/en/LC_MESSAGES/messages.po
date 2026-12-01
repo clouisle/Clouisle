@@ -1996,6 +1996,12 @@ msgstr "Workflow waiting for review"
 msgid "notify_workflow_pause_pending_content"
 msgstr "Workflow **{workflow_name}** is waiting for input at node **{node_name}**."
 
+msgid "notify_tool_approval_pending_title"
+msgstr "Tool approval requested"
+
+msgid "notify_tool_approval_pending_content"
+msgstr "**{tool_name}** is waiting for your approval before it runs."
+
 msgid "notify_workflow_approval_pending_title"
 msgstr "Workflow approval requested"
 

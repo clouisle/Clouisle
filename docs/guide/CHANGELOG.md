@@ -9,6 +9,20 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Tool approvals are delivered as messages instead of a separate inbox page. Opening a
+gate notifies every approver — a high-priority notification-center entry bridged as an IM
+system card — where it can be approved or rejected in place, with a link to the paused run.
+Recipients come from the same predicate that authorizes the decision, so a notified user
+can always act; inactive users are skipped. A decided request keeps its message: the card
+reports the outcome, who decided and when, so the conversation stays the record of an
+approval that was acted on. A gate still waiting on other approvers shows the decider's
+vote plus "waiting for other approvers" while the remaining cards stay actionable, and
+cards display the current result from the approval record when their message page loads.
+The separate `/app/approvals` inbox page and its "Approvals" navigation entry are removed; `GET /api/v1/tool-approvals` stays available as the API and documented
+fallback.
+
 ### Added
 
 - Agent chat history is isolated per calling surface. One conversation belongs to
@@ -28,8 +42,8 @@ rules, so the feature only ever narrows access; a policy that no longer validate
   resumes it. The run's initiator decides; a team owner/admin of that team is accepted as
   fallback, since a scheduled or webhook run may have no reachable initiator. Plain members
   see nothing. Stopping a waiting run cancels its pending gate.
-- `/app/approvals` lists pending tool approvals with their originating run, so a background
-  workflow run can be decided without an open chat.
+- The pending-approval inbox page (removed in the entry above) originally listed tool
+  approvals with their originating run; approvals are now delivered as messages instead.
 
 ### Changed
 
