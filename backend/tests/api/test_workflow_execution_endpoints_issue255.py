@@ -171,6 +171,44 @@ async def test_webhook_enforces_api_key_workflow_restrictions(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_webhook_rejects_submission_when_stream_access_is_denied(monkeypatch):
+    """A queued run must come with a stream its key owner can actually open."""
+    workflow = SimpleNamespace(
+        id=uuid4(),
+        webhook_token="token",
+        status=WorkflowStatus.PUBLISHED,
+        trigger_type=TriggerType.WEBHOOK,
+    )
+    user = SimpleNamespace(id=uuid4())
+    api_key = SimpleNamespace(
+        id=uuid4(), workflows=SimpleNamespace(all=AsyncMock(return_value=[]))
+    )
+    monkeypatch.setattr(
+        deps, "_authenticate_api_key", AsyncMock(return_value=(user, api_key))
+    )
+    monkeypatch.setattr(
+        workflows.Workflow, "filter", lambda **_kwargs: Query(items=[workflow])
+    )
+    denied = AsyncMock(
+        side_effect=BusinessError(
+            code=ResponseCode.FORBIDDEN,
+            msg_key="workflow_access_denied",
+            status_code=403,
+        )
+    )
+    monkeypatch.setattr(workflows, "check_workflow_access", denied)
+    create = AsyncMock()
+    monkeypatch.setattr(workflows.WorkflowRun, "create", create)
+
+    with pytest.raises(BusinessError) as exc_info:
+        await workflows.trigger_workflow_webhook("token", {}, "Bearer clou_key")
+
+    assert exc_info.value.msg_key == "workflow_access_denied"
+    denied.assert_awaited_once_with(workflow.id, user)
+    create.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_webhook_creates_run_and_dispatches_normalized_inputs(monkeypatch):
     workflow_id, team_id, user_id, run_id = (uuid4() for _ in range(4))
     workflow = SimpleNamespace(
@@ -188,6 +226,9 @@ async def test_webhook_creates_run_and_dispatches_normalized_inputs(monkeypatch)
     )
     monkeypatch.setattr(
         workflows.Workflow, "filter", lambda **_kwargs: Query(items=[workflow])
+    )
+    monkeypatch.setattr(
+        workflows, "check_workflow_access", AsyncMock(return_value=workflow)
     )
     create = AsyncMock(
         return_value=SimpleNamespace(
@@ -284,6 +325,9 @@ async def test_webhook_wraps_run_creation_failure(monkeypatch):
     )
     monkeypatch.setattr(
         workflows.Workflow, "filter", lambda **_kwargs: Query(items=[workflow])
+    )
+    monkeypatch.setattr(
+        workflows, "check_workflow_access", AsyncMock(return_value=workflow)
     )
     monkeypatch.setattr(
         workflows.WorkflowRun,

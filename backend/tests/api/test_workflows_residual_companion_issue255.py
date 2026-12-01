@@ -220,6 +220,9 @@ async def test_webhook_success_with_unrestricted_api_key_and_plain_header(monkey
         workflows.Workflow, "filter", Mock(return_value=Query([workflow]))
     )
     monkeypatch.setattr(
+        workflows, "check_workflow_access", AsyncMock(return_value=workflow)
+    )
+    monkeypatch.setattr(
         workflows.WorkflowRun,
         "create",
         AsyncMock(

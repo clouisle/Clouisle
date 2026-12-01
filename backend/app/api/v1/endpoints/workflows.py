@@ -1121,6 +1121,10 @@ async def trigger_workflow_webhook(
     matched_workflow, user, api_key = await _authorize_workflow_webhook(
         webhook_token, authorization
     )
+    # The response advertises a stream URL that is later opened with the key
+    # owner's platform access. Reject a submission whose stream could never be
+    # opened instead of queuing a run nobody can follow.
+    await check_workflow_access(matched_workflow.id, user)
     normalized_inputs = normalize_webhook_inputs(inputs)
     assets = await resolve_workflow_uploads(
         matched_workflow.id,

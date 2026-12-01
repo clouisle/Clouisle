@@ -646,6 +646,9 @@ async def test_webhook_run_persists_the_key(monkeypatch):
     monkeypatch.setattr(
         workflows.Workflow, "filter", Mock(return_value=WorkflowQuery())
     )
+    monkeypatch.setattr(
+        workflows, "check_workflow_access", AsyncMock(return_value=workflow)
+    )
 
     from app.models.workflow import WorkflowRun
     from app.tasks import workflow as workflow_tasks
