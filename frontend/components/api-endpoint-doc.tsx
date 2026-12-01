@@ -3,6 +3,7 @@
 import { useContext, useState, type ReactNode } from 'react'
 import { ApiDocSelection } from '@/components/api-doc-layout'
 import { Badge } from '@/components/ui/badge'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 export interface ApiField {
   name: string
@@ -95,12 +96,18 @@ export function ApiEndpointDoc({
       {examples?.length ? (
         <div className="space-y-2">
           <h4 className="text-sm font-medium">Examples</h4>
-          {examples.map(example => (
-            <div key={example.label} className="space-y-1">
-              <p className="text-xs font-medium text-muted-foreground">{example.label}</p>
-              <pre className="overflow-x-auto rounded-lg bg-muted p-4 text-sm"><code className={`language-${example.language}`}>{example.code}</code></pre>
-            </div>
-          ))}
+          <Tabs defaultValue={examples[0].label}>
+            <TabsList>
+              {examples.map(example => (
+                <TabsTrigger key={example.label} value={example.label}>{example.label}</TabsTrigger>
+              ))}
+            </TabsList>
+            {examples.map(example => (
+              <TabsContent key={example.label} value={example.label} className="mt-3">
+                <CodeSample code={example.code} language={example.language} />
+              </TabsContent>
+            ))}
+          </Tabs>
         </div>
       ) : null}
       {request && (
