@@ -336,7 +336,7 @@
       "compression": {
         "title": "上下文压缩",
         "tooltip": "让长对话保持在模型的输入预算内",
-        "description": "启用后，Agent 会在每次调用模型前总结较早的历史，并压缩已完成的工具结果。原始消息与工具记录仍会保留，压缩只改变模型看到的内容。",
+        "description": "启用后，仅当估算输入接近模型的输入预算时才压缩，最近若干轮保持原文；原始记录不会改变。",
         "summaryMaxTokens": "摘要 Token 预算",
         "summaryMaxTokensHint": "生成的历史摘要目标大小（128–8000 tokens）。摘要越大保留的细节越多，但留给对话的空间越少。",
         "tokens": "tokens",
