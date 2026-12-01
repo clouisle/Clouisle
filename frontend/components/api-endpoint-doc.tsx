@@ -1,6 +1,7 @@
 'use client'
 
-import { useContext, useState, type ReactNode } from 'react'
+import { useContext, type ReactNode } from 'react'
+import { ApiDocCodeBlock as CodeSample } from '@/components/api-doc-code-block'
 import { ApiDocSelection } from '@/components/api-doc-layout'
 import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -27,23 +28,6 @@ interface ApiEndpointDocProps {
   notes?: string[]
   labels: { parameter: string; type: string; required: string; description: string; yes: string; no: string }
   children?: ReactNode
-}
-
-function CodeSample({ code, language }: { code: string; language: string }) {
-  const [copied, setCopied] = useState(false)
-  const copy = async () => {
-    await navigator.clipboard.writeText(code)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
-  }
-  return (
-    <div className="relative">
-      <pre className="overflow-x-auto rounded-lg bg-muted p-4 text-sm"><code className={`language-${language}`}>{code}</code></pre>
-      <button type="button" onClick={copy} className="absolute right-2 top-2 rounded border bg-background px-2 py-1 text-xs">
-        {copied ? 'Copied' : 'Copy'}
-      </button>
-    </div>
-  )
 }
 
 export const METHOD_STYLES: Record<string, string> = {

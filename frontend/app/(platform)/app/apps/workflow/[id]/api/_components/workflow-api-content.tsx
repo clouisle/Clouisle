@@ -3,11 +3,10 @@
 import { API_BASE_URL, UPLOAD_FILES_PATH } from '@/lib/constants'
 import * as React from 'react'
 import { useTranslations } from 'next-intl'
-import { Copy, Check, ExternalLink, Key, AlertCircle } from 'lucide-react'
-import { toast } from 'sonner'
-import { cn } from '@/lib/utils'
-import { Button } from '@/components/ui/button'
+import { ExternalLink, Key, AlertCircle } from 'lucide-react'
+import { ApiDocCodeBlock as CodeBlock } from '@/components/api-doc-code-block'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import {
   Tabs,
@@ -23,47 +22,6 @@ import { FieldTable } from '@/components/api-endpoint-doc'
 
 interface WorkflowApiContentProps {
   workflow: Workflow
-}
-
-// Code block with copy button
-function CodeBlock({
-  code,
-  language = 'bash',
-  className,
-}: {
-  code: string
-  language?: string
-  className?: string
-}) {
-  const [copied, setCopied] = React.useState(false)
-  const t = useTranslations('common')
-
-  const handleCopy = async () => {
-    await navigator.clipboard.writeText(code)
-    setCopied(true)
-    toast.success(t('copiedToClipboard'))
-    setTimeout(() => setCopied(false), 2000)
-  }
-
-  return (
-    <div className={cn("relative group", className)}>
-      <pre className="bg-muted rounded-lg p-4 overflow-x-auto text-sm">
-        <code className={`language-${language}`}>{code}</code>
-      </pre>
-      <Button
-        variant="ghost"
-        size="icon"
-        className="absolute top-2 right-2 h-8 w-8 opacity-0 group-hover:opacity-100 transition-opacity"
-        onClick={handleCopy}
-      >
-        {copied ? (
-          <Check className="h-4 w-4 text-green-500" />
-        ) : (
-          <Copy className="h-4 w-4" />
-        )}
-      </Button>
-    </div>
-  )
 }
 
 export function WorkflowApiContent({ workflow }: WorkflowApiContentProps) {

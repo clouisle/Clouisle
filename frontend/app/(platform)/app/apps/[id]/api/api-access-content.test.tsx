@@ -263,6 +263,7 @@ describe('ApiAccessContent', () => {
       await act(async () => timeoutCallback!())
 
       expect(writeText).toHaveBeenCalledWith('Authorization: Bearer YOUR_API_KEY')
+      expect(toastSuccess).toHaveBeenCalledWith('Copied')
     } finally {
       globalThis.setTimeout = originalSetTimeout
     }
