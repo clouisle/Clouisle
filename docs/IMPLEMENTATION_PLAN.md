@@ -2,6 +2,14 @@
 
 ## Active
 
+- **tool-approval-message-delivery** — Planned; replaces the standalone `/app/approvals` menu with per-approver notifications and IM cards. See `docs/plan/tool-approval-message-delivery.md`.
+  - [ ] 1. Notification type, settings and translations
+  - [ ] 2. Deliver pending approvals to the resolved audience
+  - [ ] 3. Clean up notifications on decision, expiry and cancellation
+  - [ ] 4. Inline actions in notification center and IM cards
+  - [ ] 5. Remove the approvals navigation item and page
+  - [ ] 6. Documentation, changelog and regression verification
+
 - **workflow-webhook-file-upload** — [Plan](plan/workflow-webhook-file-upload.md)
   - [x] Upload and run attachment authorization
   - [x] API page and reference
