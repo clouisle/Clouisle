@@ -648,10 +648,12 @@ async def embed_upload_workflow_file(
 async def _resolve_embed_workflow_files(
     workflow: Workflow, api_key: APIKey, inputs: dict
 ):
-    from app.models.asset import Asset, AssetStatus
-    from app.services.asset_url_import import internal_storage_key
+    from app.services.workflow.uploaded_files import resolve_workflow_uploads
 
-    assets = []
+    if not inputs:
+        return []
+
+    urls = []
 
     for parameter in _embedded_workflow_input_parameters(workflow):
         if parameter["type"] not in {"file", "files", "image", "images"}:
@@ -664,20 +666,8 @@ async def _resolve_embed_workflow_files(
         for url in value if isinstance(value, list) else [value]:
             if not isinstance(url, str):
                 raise BusinessError(msg_key="validation_error")
-            key = await internal_storage_key(url)
-            if not key or not key.startswith("workflow-attachments/"):
-                continue
-            asset = await Asset.filter(
-                storage_key=key, status=AssetStatus.AVAILABLE
-            ).first()
-            if (
-                asset is None
-                or asset.provenance.get("upload_api_key_id") != str(api_key.id)
-                or asset.provenance.get("upload_workflow_id") != str(workflow.id)
-            ):
-                raise BusinessError(msg_key="access_denied", status_code=403)
-            assets.append(asset)
-    return assets
+            urls.append(url)
+    return await resolve_workflow_uploads(workflow.id, api_key.id, urls)
 
 
 @router.get("/workflows/{workflow_id}/info")

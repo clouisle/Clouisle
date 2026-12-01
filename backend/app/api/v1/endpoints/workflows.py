@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Header, Request
+from fastapi import APIRouter, Depends, File, Query, Header, Request, UploadFile
 from fastapi.responses import StreamingResponse
 from tortoise.expressions import Q
 from tortoise.transactions import in_transaction
@@ -1166,29 +1166,7 @@ async def regenerate_webhook_token(
 # ============ Webhook API (Public) ============
 
 
-@router.post("/webhook/{webhook_token}", response_model=Response[dict])
-async def trigger_workflow_webhook(
-    webhook_token: str,
-    inputs: dict[str, Any],
-    authorization: str | None = Header(None),
-) -> Any:
-    """
-    Webhook endpoint to trigger workflow execution.
-
-    Requires API key authentication via Authorization header.
-    Format: Authorization: Bearer clou_xxxxx
-
-    Args:
-        webhook_token: The workflow's webhook token
-        inputs: Input parameters for the workflow
-        authorization: API key in Authorization header
-
-    Returns:
-        run_id and stream_url for tracking execution
-    """
-    from app.tasks.workflow import run_workflow_task
-    from app.api.deps import _authenticate_api_key
-
+async def _authorize_workflow_webhook(webhook_token: str, authorization: str | None):
     # Verify API key is provided
     if not authorization:
         raise BusinessError(
@@ -1214,7 +1192,7 @@ async def trigger_workflow_webhook(
 
     # Authenticate API key and get user
     try:
-        user, api_key = await _authenticate_api_key(api_key_str)
+        user, api_key = await deps._authenticate_api_key(api_key_str)
     except BusinessError:
         raise
     except Exception as e:
@@ -1285,10 +1263,58 @@ async def trigger_workflow_webhook(
     await ensure_workflow_operation(
         matched_workflow, "run", user=webhook_user, api_key=api_key
     )
+    return matched_workflow, user, api_key
+
+
+@router.post("/webhook/{webhook_token}/upload/file", response_model=Response[dict])
+async def upload_workflow_webhook_file(
+    webhook_token: str,
+    request: Request,
+    file: UploadFile = File(...),
+    authorization: str | None = Header(None),
+) -> Any:
+    """Upload one file for a workflow webhook using its execution API key."""
+    from app.api.v1.endpoints.upload import _store_uploaded_file
+
+    workflow, user, api_key = await _authorize_workflow_webhook(
+        webhook_token, authorization
+    )
+    return await _store_uploaded_file(
+        request,
+        file,
+        "workflow-attachments",
+        user,
+        api_key=api_key,
+        workflow_id=workflow.id,
+    )
+
+
+@router.post("/webhook/{webhook_token}", response_model=Response[dict])
+async def trigger_workflow_webhook(
+    webhook_token: str,
+    inputs: dict[str, Any],
+    authorization: str | None = Header(None),
+) -> Any:
+    """Trigger a workflow with an API key and return its run ID and stream URL."""
+    from app.services.workflow.uploaded_files import resolve_workflow_uploads
+    from app.tasks.workflow import run_workflow_task
+
+    matched_workflow, user, api_key = await _authorize_workflow_webhook(
+        webhook_token, authorization
+    )
+    normalized_inputs = normalize_webhook_inputs(inputs)
+    assets = await resolve_workflow_uploads(
+        matched_workflow.id,
+        api_key.id if api_key is not None else None,
+        (
+            item
+            for value in normalized_inputs.values()
+            for item in (value if isinstance(value, list) else (value,))
+            if isinstance(item, str)
+        ),
+    )
 
     try:
-        normalized_inputs = normalize_webhook_inputs(inputs)
-
         # Provenance comes from the authenticated surface, never from the body:
         # an API-key call must bind grants to this key, not to the workflow.
         from app.services.workflow.execution_origin import (
@@ -1317,6 +1343,14 @@ async def trigger_workflow_webhook(
             inputs=normalized_inputs,
             context_snapshot={ORIGIN_SNAPSHOT_KEY: origin_snapshot(origin)},
         )
+        if assets:
+            from app.models.asset import AssetScopeType
+            from app.services.asset import asset_service
+
+            for asset in assets:
+                await asset_service.get_or_create_ref(
+                    scope_type=AssetScopeType.WORKFLOW_RUN, scope_id=run.id, asset=asset
+                )
         from app.services.observability_v2 import record_workflow_submission
 
         await record_workflow_submission(run, matched_workflow)

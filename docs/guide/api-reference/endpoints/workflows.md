@@ -701,6 +701,19 @@ curl -X POST "https://your-domain.com/api/v1/workflows/runs/run-789/cancel" \
 }
 ```
 
+## Upload a file for a Webhook run
+
+`POST /api/v1/workflows/webhook/{webhook_token}/upload/file`
+
+Use the same Webhook token and `Authorization: Bearer clou_…` API key for upload and execution. The workflow must be published, have its Webhook trigger enabled, and allow the key to run it. Send one file per request in the `multipart/form-data` field `file`. Standard upload size and file-type restrictions apply.
+
+```bash
+curl --fail-with-body -sS "$WEBHOOK_URL/upload/file" \
+  -H "Authorization: Bearer $API_KEY" -F 'file=@./report.pdf'
+```
+
+Pass the returned `data.url` to the Webhook trigger under the configured input name. Use a URL string for a file or image input (`{"report":"<data.url>"}`), or an array of URLs for multiple files or images (`{"reports":["<data.url>"]}`). Include any other required inputs. Uploads belonging to another workflow or API key are rejected.
+
 ## Webhook Trigger
 
 Trigger a workflow via webhook. The webhook token is in the URL path, and the request must additionally authenticate with an API key via the `Authorization` header (`Bearer clou_...`). The workflow must be published and its trigger type must be `webhook`. The API key must be allowed to access the workflow. The token and stream URL are not public/no-auth access; workflow access is still enforced.

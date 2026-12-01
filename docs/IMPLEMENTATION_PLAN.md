@@ -2,6 +2,11 @@
 
 ## Active
 
+- **workflow-webhook-file-upload** — [Plan](plan/workflow-webhook-file-upload.md)
+  - [x] Upload and run attachment authorization
+  - [x] API page and reference
+  - [x] Focused verification
+
 - **embed-workflow-file-upload** — [Plan](plan/embed-workflow-file-upload.md)
   - [x] Backend upload and run authorization
   - [x] Embed form and API documentation

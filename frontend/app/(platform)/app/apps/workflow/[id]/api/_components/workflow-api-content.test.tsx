@@ -92,6 +92,7 @@ describe('WorkflowApiContent', () => {
     expect(rendered).toContain('noWebhookTitle')
     expect(rendered).toContain('noWebhookDescription')
     expect(rendered).not.toContain('endpointDescription')
+    expect(rendered).not.toContain('epUpload')
   })
 
   test('builds endpoint examples from the workflow token and variables', () => {
@@ -106,6 +107,9 @@ describe('WorkflowApiContent', () => {
     const rendered = output(renderer)
 
     expect(rendered).toContain('https://app.example.test/api/v1/workflows/webhook/hook-token')
+    expect(rendered).toContain('/workflows/webhook/hook-token/upload/file')
+    expect(rendered).toContain('file=@./report.pdf')
+    expect(rendered).toContain('<data.url>')
     expect(rendered).toContain('Question')
     expect(rendered).toContain('required')
     const jsonExamples = renderer.root.findAllByProps({ className: 'language-json' })

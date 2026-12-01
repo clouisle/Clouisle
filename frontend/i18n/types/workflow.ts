@@ -109,6 +109,8 @@ export type WorkflowMessages = {
       sseStream: string
       navWorkflow: string
       epTrigger: string
+      epUpload: string
+      uploadDescription: string
       epStream: string
       epPauseRequest: string
       epPauseSubmit: string

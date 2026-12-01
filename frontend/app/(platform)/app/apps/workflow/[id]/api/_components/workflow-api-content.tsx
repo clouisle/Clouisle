@@ -41,6 +41,7 @@ export function WorkflowApiContent({ workflow }: WorkflowApiContentProps) {
   const webhookUrl = workflow.webhook_token
     ? `${apiBaseUrl}/workflows/webhook/${workflow.webhook_token}`
     : ''
+  const uploadUrl = `${webhookUrl}/upload/file`
 
   // Sample request body
   const sampleRequestBody = JSON.stringify(sampleInputs, null, 2)
@@ -102,8 +103,8 @@ if (result.code === 0) {
 }` : ''
 
   return (
-    <ApiDocLayout label={t('endpoint')} methods={{ [t('epTrigger')]: 'POST', [t('epStream')]: 'GET', [t('epPauseRequest')]: 'GET', [t('epPauseSubmit')]: 'POST' }} groups={workflow.webhook_token ? [
-      { title: t('navWorkflow'), items: [t('epTrigger'), t('epStream'), t('epPauseRequest'), t('epPauseSubmit')] },
+    <ApiDocLayout label={t('endpoint')} methods={{ [t('epTrigger')]: 'POST', [t('epUpload')]: 'POST', [t('epStream')]: 'GET', [t('epPauseRequest')]: 'GET', [t('epPauseSubmit')]: 'POST' }} groups={workflow.webhook_token ? [
+      { title: t('navWorkflow'), items: [t('epTrigger'), t('epUpload'), t('epStream'), t('epPauseRequest'), t('epPauseSubmit')] },
     ] : []}>
       <div className="mx-auto max-w-5xl space-y-6 px-6 pb-20">
         {/* Workflow Status Alert */}
@@ -117,6 +118,13 @@ if (result.code === 0) {
 
         {workflow.webhook_token && (
           <>
+            <Section title={t('epUpload')} navigable>
+              <p className="mb-3 text-sm text-muted-foreground">{t('uploadDescription')}</p>
+              <CodeBlock code={`curl --fail-with-body -sS '${uploadUrl}' \\
+  -H "Authorization: Bearer $API_KEY" -F 'file=@./report.pdf'`} />
+              <CodeBlock code={'{"report":"<data.url>"}'} language="json" />
+            </Section>
+
             {/* Endpoint Info */}
             <Section title={t('epTrigger')} navigable>
               <div className="flex items-center gap-2 mb-2">
