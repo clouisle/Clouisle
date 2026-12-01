@@ -175,7 +175,10 @@
       "navWorkflow": "Workflow endpoints",
       "epTrigger": "Trigger workflow",
       "epUpload": "Upload a file",
-      "uploadDescription": "Upload one file using the same API key as the webhook. Pass the returned data.url in the trigger JSON under your configured input name (report in this example), or use an array of URLs for multiple files or images. Include all other required inputs.",
+      "uploadDescription": "1. Upload one file. Set API_KEY to a key allowed to run this published Webhook workflow. Use the multipart field file; curl -F sets the content type and boundary automatically.",
+      "uploadResponseHint": "2. Check that code is 0 and keep data.url exactly as returned, even if it is relative. Do not use asset_id or the local filename as the file input.",
+      "uploadTriggerHint": "3. Trigger the same workflow with the same key. In the JSON below, use the returned URL as the value and replace report with the configured file or image input name. Include all other required inputs. Uploading alone does not start a run.",
+      "uploadMultipleHint": "For multiple files or images, upload each file separately and pass an array of URLs. Replace reports with the configured input name. Uploads from another workflow or API key are rejected.",
       "epStream": "Stream workflow events",
       "epPauseRequest": "Get pause request",
       "epPauseSubmit": "Submit pause request"

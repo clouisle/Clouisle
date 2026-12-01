@@ -175,7 +175,10 @@
       "navWorkflow": "工作流接口",
       "epTrigger": "触发工作流",
       "epUpload": "上传文件",
-      "uploadDescription": "使用与触发 Webhook 相同的 API 密钥上传单个文件。触发时，将返回的 data.url 填入对应的输入字段（示例为 report）；多文件或多图片输入使用 URL 数组。请同时传入其他必填参数。",
+      "uploadDescription": "1. 上传单个文件。工作流必须已发布并启用 Webhook 触发。将 API_KEY 设为有权运行该工作流的 API 密钥。表单字段名为 file；curl -F 会自动设置 multipart 请求头和边界。",
+      "uploadResponseHint": "2. 确认 code 为 0，原样保留 data.url，即使它是相对路径。不要把 asset_id 或本地文件名作为文件输入。",
+      "uploadTriggerHint": "3. 用同一个 API 密钥触发同一个工作流。在下方 JSON 中填入返回的 URL，将 report 改为实际的单文件或图片输入名称，并补齐其他必填输入。上传本身不会启动工作流。",
+      "uploadMultipleHint": "多文件或多图片需要逐个上传，再将返回的 URL 放进数组。将 reports 改为实际输入名称。其他工作流或其他 API 密钥上传的附件会被拒绝。",
       "epStream": "订阅工作流事件",
       "epPauseRequest": "查询暂停请求",
       "epPauseSubmit": "提交暂停请求"

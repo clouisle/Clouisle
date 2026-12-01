@@ -111,6 +111,9 @@ export type WorkflowMessages = {
       epTrigger: string
       epUpload: string
       uploadDescription: string
+      uploadResponseHint: string
+      uploadTriggerHint: string
+      uploadMultipleHint: string
       epStream: string
       epPauseRequest: string
       epPauseSubmit: string

@@ -122,7 +122,24 @@ if (result.code === 0) {
               <p className="mb-3 text-sm text-muted-foreground">{t('uploadDescription')}</p>
               <CodeBlock code={`curl --fail-with-body -sS '${uploadUrl}' \\
   -H "Authorization: Bearer $API_KEY" -F 'file=@./report.pdf'`} />
-              <CodeBlock code={'{"report":"<data.url>"}'} language="json" />
+              <p className="text-sm">{t('uploadResponseHint')}</p>
+              <CodeBlock language="json" code={JSON.stringify({
+                code: 0,
+                data: {
+                  asset_id: '550e8400-e29b-41d4-a716-446655440000',
+                  url: `${UPLOAD_FILES_PATH}workflow-attachments/2026/12/report.pdf`,
+                  filename: 'report.pdf',
+                  original_name: 'report.pdf',
+                  size: 1024,
+                  content_type: 'application/pdf',
+                },
+              }, null, 2)} />
+              <p className="text-sm">{t('uploadTriggerHint')}</p>
+              <CodeBlock code={`curl --fail-with-body -sS '${webhookUrl}' \\
+  -H "Authorization: Bearer $API_KEY" -H 'Content-Type: application/json' \\
+  -d '{"report":"<data.url>"}'`} />
+              <p className="text-sm">{t('uploadMultipleHint')}</p>
+              <CodeBlock code={'{"reports":["<first data.url>","<second data.url>"]}'} language="json" />
             </Section>
 
             {/* Endpoint Info */}

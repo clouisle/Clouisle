@@ -707,12 +707,33 @@ curl -X POST "https://your-domain.com/api/v1/workflows/runs/run-789/cancel" \
 
 Use the same Webhook token and `Authorization: Bearer clou_…` API key for upload and execution. The workflow must be published, have its Webhook trigger enabled, and allow the key to run it. Send one file per request in the `multipart/form-data` field `file`. Standard upload size and file-type restrictions apply.
 
+### 1. Upload a local file
+
+Set `WEBHOOK_URL` to the full trigger URL shown on the workflow's API page, without `/upload/file`. Set `API_KEY` to an API key that can run the workflow. `curl -F` sets the multipart boundary for you.
+
 ```bash
 curl --fail-with-body -sS "$WEBHOOK_URL/upload/file" \
   -H "Authorization: Bearer $API_KEY" -F 'file=@./report.pdf'
 ```
 
-Pass the returned `data.url` to the Webhook trigger under the configured input name. Use a URL string for a file or image input (`{"report":"<data.url>"}`), or an array of URLs for multiple files or images (`{"reports":["<data.url>"]}`). Include any other required inputs. Uploads belonging to another workflow or API key are rejected.
+### 2. Read the upload response
+
+When `code` is `0`, keep `data.url` exactly as returned, even if it is a relative path. Do not substitute `data.asset_id` or the local filename. The response also includes the stored `filename`, `original_name`, `size` in bytes, and `content_type`.
+
+### 3. Trigger the workflow with the returned URL
+
+Replace `/api/v1/upload/files/workflow-attachments/2026/12/report.pdf` with the actual `data.url`, and `report` with the configured input name. Include any other required inputs.
+
+```bash
+curl --fail-with-body -sS "$WEBHOOK_URL" \
+  -H "Authorization: Bearer $API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"report":"/api/v1/upload/files/workflow-attachments/2026/12/report.pdf"}'
+```
+
+For a multi-file or multi-image input, upload each file separately and pass the returned URLs as an array: `{"reports":["<first data.url>","<second data.url>"]}`. Uploading alone does not start a run; the trigger response returns the `run_id` and `stream_url`.
+
+If access is denied, check that both requests use the same API key and Webhook token, that the workflow is still published with Webhook enabled, and that the key can run it. A file uploaded under a different key or workflow must be uploaded again with the intended credentials.
 
 ## Webhook Trigger
 
