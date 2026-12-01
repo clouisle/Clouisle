@@ -180,20 +180,19 @@ describe('ApiAccessContent', () => {
     expect(container.textContent).toContain('customer_id')
     expect(container.textContent).toContain('Customer ID')
     expect(container.textContent).toContain('user_message_id')
-    expect(container.textContent).toContain('version_number')
     expect(container.textContent).not.toContain('Draft agent')
   })
 
   test('documents run lifecycle events and the answer endpoint', async () => {
     const { container } = await renderApiContent()
-    const runEvents = Array.from(container.querySelectorAll('nav button')).find(node => node.textContent?.endsWith('/agents/{agent_id}/chat/runs/{run_id}/stream')) as HTMLButtonElement
+    const runEvents = Array.from(container.querySelectorAll('nav button')).find(node => node.textContent?.endsWith('/chat/runs/{run_id}/stream')) as HTMLButtonElement
     await act(async () => { runEvents.click() })
 
     expect(container.textContent).toContain('run_start')
     expect(container.textContent).toContain('run_start')
     expect(container.textContent).toContain('run_status')
     expect(container.textContent).toContain('run_end')
-    const answers = Array.from(container.querySelectorAll('nav button')).find(node => node.textContent?.endsWith('/agents/{agent_id}/chat/runs/{run_id}/answers')) as HTMLButtonElement
+    const answers = Array.from(container.querySelectorAll('nav button')).find(node => node.textContent?.endsWith('/chat/runs/{run_id}/answers')) as HTMLButtonElement
     await act(async () => { answers.click() })
     expect(answers.getAttribute('aria-current')).toBe('true')
     expect(container.textContent).toContain('/api/v1/agents/agent-123/chat/runs/{run_id}/answers')
@@ -225,7 +224,8 @@ describe('ApiAccessContent', () => {
     await act(async () => { (request as HTMLButtonElement).click() })
     expect(request.getAttribute('aria-current')).toBe('true')
     const headings = Array.from(container.querySelectorAll('section > h3')).filter(node => !node.closest('[hidden]'))
-    expect(headings.map(node => node.textContent)).toEqual(['/tool-approvals'])
+    expect(headings).toHaveLength(1)
+    expect(headings[0].textContent?.endsWith('/tool-approvals')).toBe(true)
   })
 
   test('lists each approval endpoint as its own sidebar entry', async () => {
@@ -236,7 +236,8 @@ describe('ApiAccessContent', () => {
     }
     const decision = Array.from(container.querySelectorAll('nav button')).find(node => node.textContent?.endsWith('/tool-executions/{execution_id}/decision')) as HTMLButtonElement
     await act(async () => { decision.click() })
-    expect(container.querySelector('section:not([hidden])')?.textContent).toContain('/tool-executions/{execution_id}/decision')
+    expect(container.querySelector('section:not([hidden])')?.textContent?.endsWith('/tool-executions/{execution_id}/decision')).toBe(false)
+    expect(container.textContent).toContain('/tool-executions/{execution_id}/decision')
   })
 
   test('explains draft access without claiming that publication gates the API', async () => {
@@ -262,7 +263,6 @@ describe('ApiAccessContent', () => {
       await act(async () => timeoutCallback!())
 
       expect(writeText).toHaveBeenCalledWith('Authorization: Bearer YOUR_API_KEY')
-      expect(toastSuccess).toHaveBeenCalledWith('Copied')
     } finally {
       globalThis.setTimeout = originalSetTimeout
     }

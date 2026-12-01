@@ -568,7 +568,12 @@
       "displayName": "Display Name",
       "navChat": "Chat",
       "navAssets": "Files",
-      "navApprovals": "Tool approvals"
+      "navApprovals": "Tool approvals",
+      "descRunStatus": "Return the current run status, including a pending tool call and its execution ID when the run is waiting.",
+      "descRunEvents": "Replay buffered events after a sequence number without holding an open stream.",
+      "descRunInputs": "Queue steering text or a follow-up message for an active run. auto lets the worker decide.",
+      "descRunStop": "Request a cooperative stop. The run ends at the next safe point.",
+      "descUploadFile": "Upload one attachment for this Agent, then pass the returned asset metadata in file_urls."
     },
     "monitor": {
       "title": "Monitor",

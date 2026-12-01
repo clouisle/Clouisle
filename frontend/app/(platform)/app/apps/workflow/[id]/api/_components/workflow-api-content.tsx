@@ -19,6 +19,7 @@ import { PermissionGuard } from '@/components/permission-guard'
 import type { Workflow } from '@/lib/api/workflows'
 import { ApiDocSection as Section } from '@/components/api-doc-section'
 import { ApiDocLayout } from '@/components/api-doc-layout'
+import { FieldTable } from '@/components/api-endpoint-doc'
 
 interface WorkflowApiContentProps {
   workflow: Workflow
@@ -348,6 +349,7 @@ if (result.code === 0) {
             {/* SSE Stream */}
             <Section title="/workflows/runs/{run_id}/stream" navigable>
                 <p className="text-sm text-muted-foreground mb-3">{t('sseStreamDescription')}</p>
+                <FieldTable title="Query parameters" labels={{ parameter: t('parameter'), type: t('type'), required: t('required'), description: t('paramDescription'), yes: t('yes'), no: t('no') }} fields={[{ name: 'from_sequence', type: 'integer', required: false, description: 'Resume after this sequence (default 0)' }]} />
 
               <div className="space-y-4">
                 <div>
@@ -550,6 +552,10 @@ eventSource.onerror = (error) => {
 
           <Section title="/workflows/runs/{run_id}/pause-request" navigable>
                 <p className="text-sm text-muted-foreground mb-3">{t('pauseNodeDescription')}</p>
+                <FieldTable title="Path parameters" labels={{ parameter: t('parameter'), type: t('type'), required: t('required'), description: t('paramDescription'), yes: t('yes'), no: t('no') }} fields={[
+                  { name: 'workflow_id', type: 'uuid', required: true, description: 'Workflow ID' },
+                  { name: 'run_id', type: 'uuid', required: true, description: 'Run ID returned when the workflow starts' },
+                ]} />
 
                 <div className="space-y-4">
                   <div>
@@ -618,6 +624,15 @@ eventSource.onerror = (error) => {
 
           <Section title="/workflows/runs/{run_id}/pause-requests/{pause_request_id}/submit" navigable>
                 <div className="space-y-4">
+                <FieldTable title="Path parameters" labels={{ parameter: t('parameter'), type: t('type'), required: t('required'), description: t('paramDescription'), yes: t('yes'), no: t('no') }} fields={[
+                  { name: 'workflow_id', type: 'uuid', required: true, description: 'Workflow ID' },
+                  { name: 'run_id', type: 'uuid', required: true, description: 'Run ID' },
+                  { name: 'pause_request_id', type: 'uuid', required: true, description: 'Pause request ID' },
+                ]} />
+                <FieldTable title="Request body" labels={{ parameter: t('parameter'), type: t('type'), required: t('required'), description: t('paramDescription'), yes: t('yes'), no: t('no') }} fields={[
+                  { name: 'values', type: 'object', required: true, description: 'Values keyed by input variable name' },
+                  { name: 'comment', type: 'string', required: false, description: 'Optional review note' },
+                ]} />
                   <div>
                     <p className="text-sm font-medium mb-2">{t('pauseSubmitEndpoint')}:</p>
                     <div className="flex items-center gap-2 mb-2">

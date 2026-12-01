@@ -465,6 +465,11 @@ export type AgentsMessages = {
       nonStreamingGuide: string
       attachmentGuide: string
       answerFlow: string
+      descRunStatus: string
+      descRunEvents: string
+      descRunInputs: string
+      descRunStop: string
+      descUploadFile: string
       requestBody: string
       parameter: string
       type: string
