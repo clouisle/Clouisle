@@ -1,6 +1,6 @@
 # YUN-174：移除工作流独立访问策略
 
-状态：**实施中**。对应 [YUN-174](https://linear.app/yunhai/issue/YUN-174) / [GitHub #517](https://github.com/clouisle/Clouisle/issues/517)。行为基线取引入策略的 [PR #512](https://github.com/clouisle/Clouisle/pull/512) 之前各入口的规则，并保留此后已有的独立保护和功能；不整体回退该 PR。
+状态：**实施及本地回归完成；真实 PostgreSQL 兼容性和旧页面的登录态 HTTP 验收待执行**。对应 [YUN-174](https://linear.app/yunhai/issue/YUN-174) / [GitHub #517](https://github.com/clouisle/Clouisle/issues/517)。行为基线取引入策略的 [PR #512](https://github.com/clouisle/Clouisle/pull/512) 之前各入口的规则，并保留此后已有的独立保护和功能；不整体回退该 PR。
 
 ## 目标与边界
 
@@ -19,7 +19,7 @@
 
 这里的「入口一致」指**所有入口都忽略独立策略**，不是把平台的鉴权函数强行套到 Embed、Webhook 或子工作流。若产品要求这些入口也逐一执行平台的 `visibility`/团队/RBAC 检查，落地前须另行确认；这会改变既有入口行为，不属于等价移除。
 
-## 后续实施与分阶段验证
+## 实施与分阶段验证
 
 ### 1. 后端解耦与数据库兼容
 
@@ -42,40 +42,55 @@
 ## 数据库、上线和回滚
 
 - 旧启动迁移给已有 `workflows` 表加 `JSONB NOT NULL DEFAULT '{}'::jsonb` 和 `INTEGER NOT NULL DEFAULT 1`，但**首次建库并不保证已有数据库默认值**：表不存在时旧迁移跳过，随后 `Tortoise.generate_schemas()` 建表。已用项目锁定的 Tortoise 1.1.7、同样的字段声明验证：`default=dict` / `default=1` 不会生成 PostgreSQL 的 `DEFAULT`。这类旧库在移除 ORM 映射后可能无法新建工作流，不能只靠 SQLite 或新库测试。
-- 后续移除 `backend/app/core/workflow_access_policy_migration.py` 的旧加列逻辑时，在 `backend/app/core/init_data.py` 增加幂等的 PostgreSQL 兼容迁移，并由 `backend/app/main.py` 在生成 schema、对外服务前调用。复用事务、启动锁和锁超时的现有做法；只给**已经存在且缺少数据库默认值**的列补上上述默认值，不新建列、不改已有行，也不静默覆盖异常默认值。若检查或修复失败，不开始接流量。用隔离的 PostgreSQL 验证三类库：升级库已具有默认值、旧版首次建库且缺少默认值、从空库初始化新版；验证新建工作流成功、旧策略原样保留、重复启动无额外变更，并演练旧版读取旧数据。有列的旧库应同时测非空策略确实不再影响入口，且基础拒绝仍然有效。
+- 已用 `backend/app/core/init_data.py` 中幂等的 PostgreSQL 兼容迁移替代旧加列逻辑，由 `backend/app/main.py` 在生成 schema、对外服务前调用。使用事务、启动锁和锁超时；只给**已经存在且缺少数据库默认值**的列补默认值，不新建列、不改已有行，也不覆盖已有默认值。若检查或修复失败，不开始接流量。上线前仍须在隔离 PostgreSQL 上验证新库、旧列有/无默认值及只有一列有默认值的情况：新版可新建工作流、旧策略原样保留、重复启动无额外变更，再演练旧版读取旧数据。
 - 发布前由运维只读盘点有策略列的库中 `access_policy IS NOT NULL AND access_policy <> '{}'::jsonb` 的工作流，包含无法解析的旧策略；由资源所有者确认原受限的角色、用户或 Key 恢复既有入口权限是否可接受。需要保留这类限制的部署暂不切换，不自动转换为新的团队配置。协调前端、API 和执行子流程的 worker 一起切换：混跑时同一请求可能随版本得到不同结果，旧 UI 也可能遇到已移除接口。
 - 回滚时协调切回含 #512 凭据隔离的上一版本。已有列和数据未删除，旧策略会重新生效；由新版首次建库的环境，先让旧版 API 的启动迁移补列，再启动旧 worker。回滚不撤销切换窗口内已经执行的操作。物理删列是另一个运维任务；仅在回滚窗口结束、有备份且明确获批后另议，本 issue 不执行。
 
-## 后续验证命令
+## 验证命令
+
+在 `backend/` 执行，默认不连接 PostgreSQL：
 
 ```bash
-# backend/ — 用项目现有测试模式；全量门禁以 CI 为准
-uv run pytest \
+env -u WORKFLOW_POLICY_TEST_DATABASE_URL uv run pytest --no-cov \
   tests/api/test_workflows.py tests/api/test_scoped_rbac_access.py \
   tests/api/test_workflow_run_history_isolation.py \
   tests/api/test_embed_workflow_info.py tests/api/test_embed_workflow_file_upload.py \
+  tests/api/test_embed_residual_matrix_issue255.py \
   tests/api/test_workflow_endpoint_residuals_issue255.py \
+  tests/api/test_workflow_execution_endpoints_issue255.py \
+  tests/api/test_workflow_lifecycle_remaining.py \
   tests/services/workflow/test_subworkflow_executor.py \
-  tests/services/workflow/test_subworkflow_executor_issue255.py
+  tests/services/workflow/test_subworkflow_executor_issue255.py \
+  tests/core/test_retired_workflow_policy_defaults.py
 uv run ruff check .
 uv run ruff format --check .
-uv run pytest
+env -u WORKFLOW_POLICY_TEST_DATABASE_URL uv run pytest
 uv run python scripts/check_coverage.py
+```
 
-# frontend/ — census 使用全量覆盖率产物，不使用聚焦测试的 lcov
+真实实例测试须事先取得许可。仅在 `WORKFLOW_POLICY_TEST_DATABASE_URL` 指向专用、可丢弃且未创建 `public.workflows` 的 PostgreSQL 数据库时，在 `backend/` 运行：
+
+```bash
+uv run pytest --no-cov tests/core/test_retired_workflow_policy_defaults.py \
+  -k postgres_workflow_insert_and_rollback_compatibility
+```
+
+在 `frontend/` 执行。覆盖率清单依赖全量 LCOV；如果当前目录有旧开发路由产物，在干净目录构建，不改动正在运行的开发服务：
+
+```bash
 bun run lint
 bun run i18n:lint
 bun run i18n:check
-bun run test 'app/(platform)/app/apps/workflow' lib/api/workflows.test.ts
+bun run test './app/(platform)/app/apps/workflow' lib/api/workflows.test.ts
 bun run test:coverage
 bun run coverage:check
-bun run build # Next 构建同时检查 TypeScript
+bun run build # 同时检查 TypeScript；检查 .next/app-path-routes-manifest.json
 ```
 
 ## 验证记录
 
 - 后端聚焦回归：230 项通过。确认旧策略接口返回 `404` 且不在 OpenAPI 中，旧策略不再影响执行，平台权限、入口校验、运行凭据隔离和子工作流等待行为保留。
-- 后端全量（新增 PostgreSQL 实例用例前）：11,821 项通过，5 项跳过；行覆盖率 96.75%，分支覆盖率 95.09%，均达到 95% 门槛。Ruff lint 和格式检查通过。
+- 后端全量：11,821 项通过，9 项跳过（含 4 项真实 PostgreSQL 用例）；行覆盖率 96.75%，分支覆盖率 95.10%，均达到 95% 门槛。Ruff lint、格式和 i18n 检查通过。
 - 数据库兼容：SQLite 新库 ORM 写入、PostgreSQL 默认值 DDL 模拟检查共 4 项通过。真实 PostgreSQL 的新表、旧列无默认值、部分有默认值、全部有默认值四个用例已编写，未连接实例执行；上线前须在可丢弃的 PostgreSQL 数据库验证，不得对部署库运行这些测试。
 - 前端聚焦用例 360 项通过，确认四处菜单不再显示权限项。全量用例 3,392 项通过，函数覆盖率 95.37%、行覆盖率 97.79%，603 个应统计文件全部进入 LCOV。ESLint（0 错误、9 条现有警告）和两项 i18n 检查通过。
 - 隔离目录中的 Next.js 生产构建和 TypeScript 检查通过；路由清单保留编辑器、API、日志和监控，没有旧权限页。未连接开发服务或操作浏览器，未实测登录后访问旧页面的 HTTP `404`。

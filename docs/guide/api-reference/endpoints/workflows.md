@@ -19,13 +19,16 @@ The Workflows API allows you to:
 
 ## Authentication
 
-Workflow management and user-initiated run/status routes require an authenticated JWT user session; API-key authentication is not accepted by those routes. The webhook trigger is the exception: `POST /api/v1/workflows/webhook/{webhook_token}` requires a `clou_` API key in its `Authorization` header.
+Workflow management and the standard `/run` and `/debug` endpoints require a JWT user session. Platform access depends on the workflow's visibility, the team's access rules, and the permissions required by the endpoint. A workflow marked `public` does not grant anonymous or cross-team access to platform endpoints.
 
-**Required scopes:**
+Webhook trigger and file upload require a `clou_` API key in the `Authorization` header, a valid webhook token, and access to the workflow. Personal run history and SSE also support API keys; a key can only read runs started with that exact credential and only while it still has access to the workflow.
+
+**Platform permissions:**
 - `workflow:read` - List and view workflows
 - `workflow:create` - Create workflows
 - `workflow:update` - Update workflows
 - `workflow:delete` - Delete workflows
+- `workflow:publish` - Publish and unpublish workflows
 - `workflow:run` - Execute workflows
 
 ## List Workflows
@@ -929,67 +932,6 @@ curl -X GET "https://your-domain.com/api/v1/workflows/550e8400-e29b-41d4-a716-44
 
 A trends endpoint is also available: `GET /api/v1/workflows/{workflow_id}/stats/trends?period=7d` (period: `7d`, `30d`).
 
-## Workflow Access Policy
-
-A workflow can narrow who may use it. The policy sits on top of the team role and
-`workflow:read/update/delete/publish/run` permissions: it can only restrict what
-those already allow. An empty policy (the default) inherits the previous rules,
-so existing workflows behave exactly as before.
-
-Operations are `view`, `run`, `edit`, `publish`, `delete`. An operation that is
-absent from the policy is inherited. A `deny` always wins; an `allow` with gates
-requires the caller to match at least one gate (`team_role`, `user`, `api_key`).
-Superusers are never locked out. `require_approval` is not supported: a workflow
-run starts a worker and a sandbox, so gating it on a person before it starts is a
-separate feature rather than a policy value.
-
-Denials are reported as `404` (`workflow_not_found`) for `view` and `run`, so a
-workflow the caller may not use is indistinguishable from one that does not
-exist. Management operations (`edit`, `publish`, `delete`) return `403` with
-`data.reason`.
-
-### 1. Read the Policy
-
-```http
-GET /api/v1/workflows/{workflow_id}/access-policy HTTP/1.1
-Authorization: Bearer <token>
-```
-
-Requires the workflow owner or a team admin. Returns the stored policy, its
-version, and `effective`: this caller's answer for every operation (`source` is
-`policy` or `inherit`).
-
-### 2. Replace the Policy
-
-```http
-PUT /api/v1/workflows/{workflow_id}/access-policy HTTP/1.1
-Authorization: Bearer <token>
-Content-Type: application/json
-
-{
-  "operations": {
-    "run":  {"decision": "allow", "gates": [{"kind": "team_role", "roles": ["owner", "admin"]}]},
-    "edit": {"decision": "deny"}
-  }
-}
-```
-
-An empty `{"operations": {}}` restores full inheritance. Invalid policies are
-rejected with `400` (`workflow_access_policy_invalid`) and nothing is saved. The
-change is audited as `update_workflow_access_policy` with field-level before and
-after values.
-
-### 3. Preview a Decision
-
-```http
-POST /api/v1/workflows/{workflow_id}/access-policy/evaluate?user_id=<uuid>&api_key_id=<uuid> HTTP/1.1
-Authorization: Bearer <token>
-```
-
-Reports the policy answer for a chosen user (and optionally that key) without
-changing anything. Use it in the editor before saving so an administrator can see
-whether a change would lock someone out.
-
 ## Error Codes
 
 | Code | Message | Description |
@@ -1012,4 +954,4 @@ whether a change would lock someone out.
 
 ---
 
-**Last Updated**: 2026-09-26
+**Last Updated**: 2026-12-01
