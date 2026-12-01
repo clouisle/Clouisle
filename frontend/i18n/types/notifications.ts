@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-01T05:16:21.306Z
+// GENERATED — 2026-12-01T06:21:39.072Z
 // Source: i18n/en/notifications.json
 export type NotificationsMessages = {
   notifications: {
@@ -150,6 +150,7 @@ export type NotificationsMessages = {
       noMessagesInConversation: string
       approvalCardTitle: string
       approvalCardResolvedTitle: string
+      approvalCardOpenRun: string
       inputPlaceholder: string
       messagesMatched: string
       sectionConversations: string

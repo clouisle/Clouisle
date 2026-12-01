@@ -216,10 +216,13 @@ parked run has no open conversation, this is the only surface that reaches its
 approvers. The recipient set is the same predicate that authorizes the decision,
 so a notified user can always act and a user who cannot act is never notified;
 inactive users and non-caller gates (which this deployment cannot decide) are
-delivered nothing. The message disappears as soon as the decision is recorded —
-only the decider's own message drops while other approvers are still pending —
-and any remaining messages are removed when the execution is approved, rejected,
-expires or is cancelled. Delivery bypasses the `enabled_types` switch for this
+delivered nothing. The message stays after the decision as the record of what was
+asked: it shows the outcome, who decided and when, so the conversation does not
+lose an approval that was acted on. A gate that still needs other approvers
+records only the decider's own vote — that card shows the vote plus "waiting for
+other approvers" while the remaining cards stay actionable — and every message
+is marked approved, rejected, expired or cancelled when the execution reaches
+that state. Delivery bypasses the `enabled_types` switch for this
 notification type on purpose: a missed approval strands a run.
 Parameters, identity, connection version and tool definition are bound to the
 approval. Another team member, team administrator, superuser, or a different

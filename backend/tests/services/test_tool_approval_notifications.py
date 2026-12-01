@@ -396,11 +396,15 @@ async def test_the_bridged_im_card_records_the_outcome_too():
             user1_id=initiator.id,
             latest_seq=0,
         )
-        # Stand in for the bridge's write for this notification.
+        # Stand in for the bridge's write, using the key the bridge really uses:
+        # the outcome is addressed by that key, not by scanning payloads.
+        from app.services.im_system_bridge import bridged_client_msg_ids
+
+        bridged_key = bridged_client_msg_ids(row.id, initiator.id)[0]
         bridge_card = await ImMessage.create(
             id=uuid4(),
             conversation_id=conversation.id,
-            client_msg_id=f"notif-bridge-{uuid4().hex}",
+            client_msg_id=bridged_key,
             seq=1,
             msg_type=ImMessageType.CARD,
             content="card",
@@ -417,3 +421,42 @@ async def test_the_bridged_im_card_records_the_outcome_too():
         assert resolution["status"] == "cancelled"
         # The card stays in the conversation as the record of the request.
         assert await ImMessage.filter(id=message.id).exists()
+
+
+@pytest.mark.asyncio
+async def test_one_failing_recipient_does_not_silence_the_others(monkeypatch):
+    """A delivery failure for one approver must not skip the rest.
+
+    ``send_to_user`` can fail after the row was created (audit, external
+    channels). Propagating that out of the loop used to leave later approvers
+    with no message at all while the run stayed parked.
+    """
+    from app.services.auto_notification import AutoNotificationService
+
+    async with _database():
+        team_id = uuid4()
+        initiator = await _user("initiator")
+        admin = await _user("admin")
+        await _team(team_id, initiator)
+        await TeamMember.create(
+            id=uuid4(), team_id=team_id, user_id=admin.id, role="admin"
+        )
+        execution = await _execution(team_id=team_id, actor=initiator)
+        request = await _request(execution)
+
+        original = AutoNotificationService.send_to_user
+        calls: list[str] = []
+
+        async def flaky(**kwargs):
+            calls.append(str(kwargs["user_id"]))
+            if len(calls) == 1:
+                raise RuntimeError("audit exploded")
+            return await original(**kwargs)
+
+        monkeypatch.setattr(AutoNotificationService, "send_to_user", flaky)
+
+        await notify.notify_pending_approval(execution, request)
+
+        # Both approvers were attempted, and the second one really was told.
+        assert len(calls) == 2
+        assert len(await _notifications(admin.id)) == 1

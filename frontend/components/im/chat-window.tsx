@@ -8,6 +8,7 @@ import {
   Loader2,
   Paperclip,
   ShieldAlert,
+  ArrowUpRight,
   ShieldCheck,
   Sparkles,
   X,
@@ -183,6 +184,22 @@ const MessageRow = React.memo(function MessageRow({
     msg.payload?.type === 'tool.approval_pending'
       ? parseToolApprovalResolution(pauseData?.resolution)
       : null
+  // The run link is the only way to reach the parked run from the card.
+  const approvalRunLink =
+    msg.payload?.type === 'tool.approval_pending' &&
+    typeof msg.payload?.link_url === 'string'
+      ? msg.payload.link_url
+      : null
+  const openRun = approvalRunLink ? (
+    <a
+      href={approvalRunLink}
+      className="inline-flex items-center gap-1 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+      onClick={(event) => event.stopPropagation()}
+    >
+      {t('approvalCardOpenRun')}
+      <ArrowUpRight className="size-3" />
+    </a>
+  ) : null
 
   return (
     <React.Fragment>
@@ -237,18 +254,22 @@ const MessageRow = React.memo(function MessageRow({
                 : t('approvalCardTitle')}
             </div>
             {approvalResolution ? (
-              <ToolApprovalActions
-                executionId={String(toolExecutionId)}
-                resolution={approvalResolution}
-                subject={pauseData?.tool_name as string | undefined}
-                onResolved={onPauseResolved}
-              />
+              <>
+                <ToolApprovalActions
+                  executionId={String(toolExecutionId)}
+                  resolution={approvalResolution}
+                  subject={pauseData?.tool_name as string | undefined}
+                  onResolved={onPauseResolved}
+                />
+                {openRun}
+              </>
             ) : (
               <>
                 <div className="prose prose-xs max-w-none text-xs dark:prose-invert [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
                   <Streamdown>{msg.content}</Streamdown>
                 </div>
-                <div className="border-t pt-2">
+                <div className="flex items-center justify-between gap-3 border-t pt-2">
+                  {openRun}
                   <ToolApprovalActions
                     executionId={String(toolExecutionId)}
                     onResolved={onPauseResolved}
@@ -440,9 +461,10 @@ export function ChatWindow({
   )
 
   const handlePauseResolved = React.useCallback(() => {
-    if (convId) {
-      void loadInitialMessages(convId, null, null, conversation?.unread_count)
-    }
+    if (!convId) return
+    // Return the refresh so the caller keeps the decision buttons disabled until
+    // the new state (the recorded outcome) has actually arrived.
+    return loadInitialMessages(convId, null, null, conversation?.unread_count)
   }, [convId, conversation?.unread_count, loadInitialMessages])
 
   React.useEffect(() => {

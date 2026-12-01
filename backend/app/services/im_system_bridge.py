@@ -39,6 +39,21 @@ def _legacy_client_msg_id(notification_id: UUID) -> str:
     return f"{LEGACY_NOTIF_CLIENT_MSG_PREFIX}{notification_id}"
 
 
+def bridged_client_msg_ids(notification_id: UUID, user_id: UUID) -> tuple[str, str]:
+    """One recipient's message can carry either of these keys.
+
+    The live bridge writes ``notif-bridge-<hash>`` and the history backfill
+    writes ``legacy-notif-<id>``; whichever ran first wins, because each skips a
+    notification the other already imported. Callers that update a delivered
+    message therefore have to address both, and can do so exactly instead of
+    scanning every bridged message in the database.
+    """
+    return (
+        _bridge_client_msg_id(notification_id, user_id),
+        _legacy_client_msg_id(notification_id),
+    )
+
+
 def _build_notification_message(
     notification: Notification,
 ) -> tuple[str, ImMessageType, dict[str, Any]]:

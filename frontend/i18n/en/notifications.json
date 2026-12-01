@@ -149,6 +149,7 @@
       "noMessagesInConversation": "No messages in this conversation",
       "approvalCardTitle": "Pending Approval",
       "approvalCardResolvedTitle": "Approval handled",
+      "approvalCardOpenRun": "Open run",
       "inputPlaceholder": "Type a message... (Enter to send, Shift+Enter for new line)"
       ,
       "messagesMatched": "matched message(s)",

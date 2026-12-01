@@ -2383,27 +2383,28 @@ async def _decide_approval_record(
             "expired": ResolutionStatus.EXPIRED,
             "binding_changed": ResolutionStatus.CANCELLED,
         }.get(outcome, vote_status)
+        # Only a recorded decision names a decider. An expired or invalidated
+        # gate ends without this approver deciding anything, and attributing the
+        # outcome to them would put a name on a vote they never cast.
+        attribution: dict[str, Any] = (
+            {
+                "decided_by_id": approver.id,
+                "decided_by_name": approver.username,
+                "decided_at": current,
+            }
+            if created is not None
+            else {}
+        )
         if outcome == "awaiting_approval":
             await mark_request_decided_for(
                 request.id,
                 approver.id,
-                Resolution(
-                    status=vote_status,
-                    decided_by_id=approver.id,
-                    decided_by_name=approver.username,
-                    decided_at=current,
-                    pending_others=True,
-                ),
+                Resolution(status=vote_status, pending_others=True, **attribution),
             )
         else:
             await mark_execution_resolved(
                 execution.id,
-                Resolution(
-                    status=resolved_status,
-                    decided_by_id=approver.id,
-                    decided_by_name=approver.username,
-                    decided_at=current,
-                ),
+                Resolution(status=resolved_status, **attribution),
             )
     if outcome == "expired":
         raise _error(

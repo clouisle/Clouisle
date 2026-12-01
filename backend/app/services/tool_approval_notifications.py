@@ -44,6 +44,7 @@ from app.models.tool_approval import (
 )
 from app.models.user import TeamMember, User
 from app.services.auto_notification import AutoNotificationService
+from app.services.im_system_bridge import bridged_client_msg_ids
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -221,19 +222,32 @@ async def notify_pending_approval(
             user = by_id.get(user_id)
             if user is None or not _active(user):
                 continue
-            lang = await resolve_language(getattr(user, "locale", None))
-            await AutoNotificationService.send_to_user(
-                notification_type=AutoNotificationType.TOOL_APPROVAL_PENDING,
-                user_id=user_id,
-                title=t("notify_tool_approval_pending_title", lang=lang),
-                content=t(
-                    "notify_tool_approval_pending_content", lang=lang, tool_name=label
-                ),
-                data=data,
-                link_url=link_url,
-                level=NotificationLevel.HIGH,
-                force=True,
-            )
+            # One recipient's failure must not silence the rest: a delivery can
+            # fail after the row was created (audit, external channels), and the
+            # remaining approvers still have to be asked about a parked run.
+            try:
+                lang = await resolve_language(getattr(user, "locale", None))
+                await AutoNotificationService.send_to_user(
+                    notification_type=AutoNotificationType.TOOL_APPROVAL_PENDING,
+                    user_id=user_id,
+                    title=t("notify_tool_approval_pending_title", lang=lang),
+                    content=t(
+                        "notify_tool_approval_pending_content",
+                        lang=lang,
+                        tool_name=label,
+                    ),
+                    data=data,
+                    link_url=link_url,
+                    level=NotificationLevel.HIGH,
+                    force=True,
+                )
+            except Exception:
+                logger.exception(
+                    "Failed to notify approver %s for tool execution %s request %s",
+                    user_id,
+                    getattr(execution, "id", None),
+                    getattr(request, "id", None),
+                )
     except Exception:
         logger.exception(
             "Failed to notify approvers for tool execution %s request %s",
@@ -258,30 +272,38 @@ async def notify_pending_approvals(
 
 
 async def _stamp_bridged_messages(
-    notification_ids: list[UUID], resolution: dict[str, Any]
+    rows: list[Notification], resolution: dict[str, Any]
 ) -> None:
     """Mirror the outcome onto the IM copies of these notifications.
 
-    The bridge writes one IM message per notification, carrying the notification
-    id in its payload; the message center renders that card, so an outcome that
-    only reached the Notification row would leave the card looking undecided.
+    The bridge writes one IM message per recipient, carrying the notification id
+    in its payload; the message center renders that card, so an outcome that only
+    reached the Notification row would leave the card looking undecided.
+
+    The keys are derived rather than searched: decided cards stay in history, so
+    scanning every bridged message would get slower with each approval.
     """
-    if not notification_ids:
+    # Tool-approval notifications are user-scoped by construction (they are
+    # created through ``send_to_user``), which is what makes the key exact.
+    keys = [
+        key
+        for row in rows
+        if row.user_id is not None
+        for key in bridged_client_msg_ids(row.id, row.user_id)
+    ]
+    if not keys:
         return
     try:
         from app.models.im import ImMessage
 
-        wanted = {str(notification_id) for notification_id in notification_ids}
-        rows = await ImMessage.filter(client_msg_id__startswith="notif-bridge-").all()
-        for row in rows:
-            payload = dict(row.payload or {})
-            if str(payload.get("notification_id")) not in wanted:
-                continue
+        messages = await ImMessage.filter(client_msg_id__in=keys).all()
+        for message in messages:
+            payload = dict(message.payload or {})
             data = dict(payload.get("data") or {})
             data[RESOLUTION_KEY] = resolution
             payload["data"] = data
-            row.payload = payload
-            await row.save(update_fields=["payload"])
+            message.payload = payload
+            await message.save(update_fields=["payload"])
     except Exception:
         logger.debug("Could not stamp bridged IM messages", exc_info=True)
 
@@ -300,7 +322,7 @@ async def _stamp_resolution(rows: list[Notification], resolution: Resolution) ->
         data[RESOLUTION_KEY] = payload
         row.data = data
         await row.save(update_fields=["data"])
-    await _stamp_bridged_messages([row.id for row in rows], payload)
+    await _stamp_bridged_messages(rows, payload)
 
 
 def _data_matches(row: Notification, key: str, value: object) -> bool:

@@ -30,8 +30,9 @@ export interface ToolApprovalActionsProps {
   resolution?: ToolApprovalResolution | null
   /** What was requested (the tool name), shown with the outcome. */
   subject?: string | null
-  /** Called after a successful decision so the host can refresh or dismiss. */
-  onResolved?: () => void
+  /** Called after a successful decision; awaited so the card keeps its buttons
+   * disabled until the refreshed state arrives. */
+  onResolved?: () => void | Promise<void>
   size?: 'sm' | 'default'
 }
 

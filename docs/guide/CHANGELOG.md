@@ -15,9 +15,12 @@ versioning follows [Semantic Versioning](https://semver.org/).
 gate notifies every approver — a high-priority notification-center entry bridged as an IM
 system card — where it can be approved or rejected in place, with a link to the paused run.
 Recipients come from the same predicate that authorizes the decision, so a notified user
-can always act; inactive users are skipped, a decider's own message disappears immediately,
-and any remaining messages are cleared when the execution is approved, rejected, expires or
-is cancelled. The separate `/app/approvals` inbox page and its "Approvals" navigation
+can always act; inactive users are skipped. A decided request keeps its message: the card
+reports the outcome, who decided and when, so the conversation stays the record of an
+approval that was acted on. A gate still waiting on other approvers shows the decider's
+vote plus "waiting for other approvers" while the remaining cards stay actionable, and
+every message records approved, rejected, expired or cancelled when the execution reaches
+that state. The separate `/app/approvals` inbox page and its "Approvals" navigation
 entry are removed; `GET /api/v1/tool-approvals` stays available as the API and documented
 fallback.
 
