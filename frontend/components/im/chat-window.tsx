@@ -628,7 +628,14 @@ export function ChatWindow({
       const next = [...current, incomingMessage]
       return next.sort((a, b) => a.seq - b.seq)
     })
-  }, [incomingMessage, convId, conversation?.unread_count, loadInitialMessages])
+
+    // A card pushed over SSE carries only the delivery payload, which has no
+    // projected preview or outcome. Without this the decision buttons would stay
+    // hidden until the next background poll.
+    if (needsApprovalRefresh(incomingMessage)) {
+      void handleToolApprovalResolved(incomingMessage).catch(() => undefined)
+    }
+  }, [incomingMessage, convId, conversation?.unread_count, loadInitialMessages, handleToolApprovalResolved])
 
   // 精准视口位置锚定与滚底调度（优先处理未读分割线定位）
   React.useEffect(() => {

@@ -1357,3 +1357,71 @@ test.each(['local', 'external'])('ChatWindow refreshes a historical approval in 
   expect(nodeText(renderer.root)).toContain('statuses.approved')
   act(() => renderer.unmount())
 })
+
+test('ChatWindow refreshes an approval card the moment SSE delivers it', async () => {
+  const { imApi } = await import('@/lib/api')
+  const { ToolApprovalActions } = await import('@/components/tool-interactions/tool-approval-actions')
+  const conv: ImConversation = {
+    id: 'conv-live-approval',
+    type: 'system',
+    team_id: 'team-1',
+    is_pinned: false,
+    is_muted: false,
+    last_read_seq: 0,
+    latest_seq: 0,
+    unread_count: 0,
+    created_at: '2026-12-02T00:00:00Z',
+    updated_at: '2026-12-02T00:00:00Z',
+  }
+  // The pushed payload carries no projected preview, exactly like the bridge's.
+  const pushed: ImMessage = {
+    id: 'card-live',
+    conversation_id: conv.id,
+    seq: 1,
+    content: 'Approval request',
+    msg_type: 'card',
+    status: 'normal',
+    created_at: '2026-12-02T00:01:00Z',
+    payload: {
+      type: 'tool.approval_pending',
+      data: { tool_execution_id: 'exec-live', tool_approval_request_id: 'req-live' },
+    },
+  }
+  const projected: ImMessage = {
+    ...pushed,
+    payload: {
+      type: 'tool.approval_pending',
+      data: {
+        tool_execution_id: 'exec-live',
+        tool_approval_request_id: 'req-live',
+        approval_preview: { operation: 'calculate', parameters: { x: 1 }, account_label: null },
+      },
+    },
+  }
+  const getMessages = mock(async (_id: string, params?: { around_seq?: number }) =>
+    params?.around_seq
+      ? { messages: [projected], has_more: false }
+      : { messages: [], has_more: false }
+  )
+  imApi.getMessages = getMessages
+
+  let renderer!: ReactTestRenderer
+  await act(async () => {
+    renderer = create(<ChatWindow conversation={conv} currentUserId="viewer" />)
+  })
+  expect(renderer.root.findAllByType(ToolApprovalActions)).toHaveLength(0)
+
+  await act(async () => {
+    renderer.update(
+      <ChatWindow conversation={conv} currentUserId="viewer" incomingMessage={pushed} />
+    )
+  })
+
+  // Fetched immediately on arrival rather than waiting out the ten-second poll.
+  expect(getMessages).toHaveBeenCalledWith(conv.id, { around_seq: 1, limit: 1 })
+  const actions = renderer.root.findAllByType(ToolApprovalActions)
+  expect(actions).toHaveLength(1)
+  expect(actions[0].props.requestId).toBe('req-live')
+  expect(nodeText(renderer.root)).toContain('x')
+  act(() => renderer.unmount())
+})

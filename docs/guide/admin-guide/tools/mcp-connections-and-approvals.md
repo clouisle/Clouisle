@@ -217,12 +217,17 @@ approvers. The recipient set is the same predicate that authorizes the decision,
 so a notified user can always act and a user who cannot act is never notified;
 inactive users and non-caller gates (which this deployment cannot decide) are
 delivered nothing. The message stays after the decision as the record of what was
-asked: it shows the outcome, who decided and when, so the conversation does not
+asked: an approved or rejected gate shows the outcome together with who decided
+and when, while a gate that expired or was cancelled shows the outcome alone —
+no decision was recorded, so nobody is named. The conversation therefore does not
 lose an approval that was acted on. A gate that still needs other approvers
 records only the decider's own vote — that card shows the vote plus "waiting for
 other approvers" while the remaining cards stay actionable — and each card
 reads its current result from the approval record when its message page loads.
-The in-app approval card is always delivered so the run can be unblocked. External channels respect the `enabled_types` setting.
+The in-app card bypasses the `enabled_types` setting so a deadline cannot be
+lost to it, but delivery runs after the execution commits and stays best-effort:
+should it fail, the run waits with no card to act on. External channels respect
+`enabled_types` and are skipped while the type is disabled.
 Parameters, identity, connection version and tool definition are bound to the
 approval. Another team member, team administrator, superuser, or a different
 API key owned by the same user cannot decide, and rejection, expiry, revocation

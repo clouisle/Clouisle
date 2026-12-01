@@ -174,10 +174,12 @@ export function ToolApprovalActions({
         </div>
       )}
       <div className="flex items-center justify-end gap-2">
+        {/* Deciding is the core action here, and `size="sm"` alone is 32px tall;
+            the 44px floor keeps both controls inside the required touch target. */}
         <Button
           size={size}
           variant="outline"
-          className="cursor-pointer"
+          className="min-h-11 min-w-11 cursor-pointer"
           disabled={submitting !== null}
           onClick={(event) => {
             event.stopPropagation()
@@ -193,7 +195,7 @@ export function ToolApprovalActions({
         </Button>
         <Button
           size={size}
-          className="cursor-pointer"
+          className="min-h-11 min-w-11 cursor-pointer"
           disabled={submitting !== null}
           onClick={(event) => {
             event.stopPropagation()

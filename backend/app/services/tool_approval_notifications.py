@@ -300,8 +300,16 @@ async def approval_data_for_page(
         else:
             execution = request.execution
             role = roles.get(execution.team_id)
-            if role is None or not _request_audience_matches(
-                request, execution, viewer, team_role=role, is_team_member=True
+            # Membership is passed, not required: a caller gate stays actionable
+            # for the execution's actor even after they leave the team, so
+            # rejecting a missing membership here would hide the details of a
+            # decision they can still make.
+            if not _request_audience_matches(
+                request,
+                execution,
+                viewer,
+                team_role=role,
+                is_team_member=role is not None,
             ):
                 projected.pop(EXECUTION_ID_KEY, None)
             elif request.status == ApprovalRequestStatus.PENDING:

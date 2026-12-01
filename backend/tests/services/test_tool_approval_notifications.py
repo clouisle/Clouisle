@@ -451,3 +451,39 @@ async def test_agent_approval_link_opens_owning_conversation(monkeypatch):
     )
     filter_runs.assert_called_once_with(id=run_id)
     query.only.assert_called_once_with("agent_id", "conversation_id")
+
+
+@pytest.mark.asyncio
+async def test_actor_who_left_the_team_keeps_the_details_they_can_act_on():
+    """A caller gate stays decidable for its actor after they leave the team.
+
+    ``_assert_can_decide`` passes membership through rather than requiring it, so
+    dropping the card's run link and preview on missing membership would hide the
+    details of a decision the actor is still allowed to make.
+    """
+    from app.services.tool_approvals import _request_audience_matches
+
+    async with _database():
+        team_id = uuid4()
+        actor = await _user("departed")
+        await _team(team_id, actor)
+        execution = await _execution(team_id=team_id, actor=actor)
+        request = await _request(execution)
+        await notify.notify_pending_approval(execution, request)
+        [notification] = await _notifications(actor.id)
+
+        # Leaving the team does not change the execution's actor.
+        await TeamMember.filter(team_id=team_id, user_id=actor.id).delete()
+
+        [data] = await notify.approval_data_for_page([notification.data], actor)
+        assert data[notify.EXECUTION_ID_KEY] == str(execution.id)
+        assert data[notify.PREVIEW_KEY]["operation"] == "run"
+        assert _request_audience_matches(
+            request, execution, actor, team_role=None, is_team_member=False
+        )
+
+        # A member who is neither actor nor admin still gets nothing.
+        outsider = await _user("outsider")
+        [hidden] = await notify.approval_data_for_page([notification.data], outsider)
+        assert notify.EXECUTION_ID_KEY not in hidden
+        assert notify.PREVIEW_KEY not in hidden
