@@ -286,9 +286,7 @@ async def _stamp_bridged_messages(
         logger.debug("Could not stamp bridged IM messages", exc_info=True)
 
 
-async def _stamp_resolution(
-    rows: list[Notification], resolution: Resolution
-) -> None:
+async def _stamp_resolution(rows: list[Notification], resolution: Resolution) -> None:
     """Record the outcome on these notifications and their IM copies.
 
     ``data`` is rewritten whole because it is a JSON column: mutating the loaded
@@ -336,9 +334,7 @@ async def mark_request_decided_for(
         )
 
 
-async def mark_execution_resolved(
-    execution_id: object, resolution: Resolution
-) -> None:
+async def mark_execution_resolved(execution_id: object, resolution: Resolution) -> None:
     """Record the outcome on every message delivered for this execution."""
     try:
         rows = await Notification.filter(
@@ -350,8 +346,7 @@ async def mark_execution_resolved(
         await _stamp_resolution(matching, resolution)
     except Exception:
         logger.exception(
-            "Failed to record the outcome on tool approval messages for "
-            "execution %s",
+            "Failed to record the outcome on tool approval messages for execution %s",
             execution_id,
         )
 
