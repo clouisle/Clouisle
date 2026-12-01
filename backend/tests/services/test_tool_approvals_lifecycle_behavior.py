@@ -439,9 +439,7 @@ async def test_decisions_reject_expiry_and_invalid_payloads():
         # message must not name them as the decider.
         expired_resolutions = [
             row.data.get("resolution")
-            for row in await Notification.filter(
-                type="tool.approval_pending"
-            ).all()
+            for row in await Notification.filter(type="tool.approval_pending").all()
             if row.data.get("tool_execution_id") == str(execution.id)
         ]
         for resolution in expired_resolutions:
