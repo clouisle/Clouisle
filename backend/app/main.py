@@ -505,6 +505,15 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.error(f"Error seeding data: {e}")
 
+    from app.services.tool_approval_notifications import (
+        backfill_pending_workflow_approval_messages,
+    )
+
+    try:
+        await backfill_pending_workflow_approval_messages()
+    except Exception:
+        logger.exception("Failed to backfill pending workflow approval messages")
+
     # Validate upload storage after site settings are initialized.
     from app.api.v1.endpoints.upload import validate_upload_storage_config
 

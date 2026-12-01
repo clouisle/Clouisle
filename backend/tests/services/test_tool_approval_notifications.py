@@ -487,3 +487,58 @@ async def test_actor_who_left_the_team_keeps_the_details_they_can_act_on():
         [hidden] = await notify.approval_data_for_page([notification.data], outsider)
         assert notify.EXECUTION_ID_KEY not in hidden
         assert notify.PREVIEW_KEY not in hidden
+
+
+@pytest.mark.asyncio
+async def test_upgrade_restores_only_live_workflow_cards_in_owning_team(monkeypatch):
+    from itertools import count
+    from unittest.mock import AsyncMock
+
+    from app.models.im import ImMessage
+    from app.services import im_redis
+
+    @asynccontextmanager
+    async def lock(_conversation_id):
+        yield
+
+    seq = count(1)
+
+    async def next_seq(_conversation_id):
+        return next(seq)
+
+    monkeypatch.setattr(im_redis, "get_conversation_lock", lock)
+    monkeypatch.setattr(im_redis, "generate_next_seq", next_seq)
+    monkeypatch.setattr(im_redis, "increment_user_unread", AsyncMock())
+    monkeypatch.setattr(im_redis, "publish_im_event", AsyncMock())
+    service = notify.AutoNotificationService
+    monkeypatch.setattr(service, "is_enabled", AsyncMock(return_value=True))
+    channels = AsyncMock()
+    monkeypatch.setattr(service, "get_channels", channels)
+
+    async with _database():
+        actor = await _user("actor")
+        default_team = await _team(uuid4(), actor)
+        await Team.filter(id=default_team.id).update(is_default=True)
+        owning_team = await _team(uuid4(), actor)
+        execution = await _execution(team_id=owning_team.id, actor=actor)
+        request = await _request(execution)
+        expired = await _request(await _execution(team_id=owning_team.id, actor=actor))
+        await ToolApprovalRequest.filter(id=expired.id).update(
+            expires_at=datetime.now(timezone.utc) - timedelta(minutes=1)
+        )
+        agent = await _execution(
+            team_id=owning_team.id, actor=actor, run_kind=ExecutionRunKind.AGENT
+        )
+        await _request(agent)
+        assert await _notifications(actor.id) == []
+
+        await notify.backfill_pending_workflow_approval_messages()
+        await notify.backfill_pending_workflow_approval_messages()
+        [notification] = await _notifications(actor.id)
+        assert notification.team_id == owning_team.id
+        assert notification.data[notify.REQUEST_ID_KEY] == str(request.id)
+        [card] = await ImMessage.all().select_related("conversation")
+        assert card.conversation.team_id == owning_team.id
+        assert card.payload["notification_id"] == str(notification.id)
+        im_redis.publish_im_event.assert_awaited_once()
+        channels.assert_not_awaited()

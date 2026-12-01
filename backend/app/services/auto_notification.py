@@ -78,6 +78,8 @@ class AutoNotificationService:
         link_url: Optional[str] = None,
         level: NotificationLevel = NotificationLevel.MEDIUM,
         required_in_app: bool = False,
+        in_app_only: bool = False,
+        notification_id: UUID | None = None,
     ) -> Optional[Notification]:
         """
         发送自动通知
@@ -106,7 +108,7 @@ class AutoNotificationService:
             return None
 
         # 创建站内通知
-        notification = await Notification.create(
+        fields = dict(
             scope=scope,
             team_id=team_id,
             user_id=user_id,
@@ -120,9 +122,16 @@ class AutoNotificationService:
             created_at=now_utc(),
             updated_at=now_utc(),
         )
+        if notification_id is None:
+            notification = await Notification.create(**fields)
+            created = True
+        else:
+            notification, created = await Notification.get_or_create(
+                id=notification_id, defaults=fields
+            )
 
-        # 创建审计记录
-        await create_notification(notification)
+        if created:
+            await create_notification(notification)
 
         logger.info(
             f"Created auto notification: type={notification_type.value}, "
@@ -139,7 +148,7 @@ class AutoNotificationService:
             )
 
         # 获取配置的外部渠道并触发发送
-        if enabled:
+        if created and enabled and not in_app_only:
             channels = await cls.get_channels()
             if channels:
                 await cls._trigger_external_channels(notification, channels)
@@ -194,18 +203,24 @@ class AutoNotificationService:
         link_url: Optional[str] = None,
         level: NotificationLevel = NotificationLevel.MEDIUM,
         required_in_app: bool = False,
+        in_app_only: bool = False,
+        notification_id: UUID | None = None,
+        team_id: UUID | None = None,
     ) -> Optional[Notification]:
         """发送用户级别的自动通知（便捷方法）"""
         return await cls.send(
             notification_type=notification_type,
             scope=NotificationScope.USER,
             user_id=user_id,
+            team_id=team_id,
             title=title,
             content=content,
             data=data,
             link_url=link_url,
             level=level,
             required_in_app=required_in_app,
+            in_app_only=in_app_only,
+            notification_id=notification_id,
         )
 
     @classmethod

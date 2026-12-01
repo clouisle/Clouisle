@@ -24,9 +24,12 @@ from __future__ import annotations
 
 import logging
 from typing import TYPE_CHECKING, Any
-from uuid import UUID
+from uuid import NAMESPACE_URL, UUID, uuid5
+
+from tortoise.expressions import Q
 
 from app.core.i18n import resolve_language, t
+from app.core.timezone import now_utc
 from app.models.notification import (
     AutoNotificationType,
     NotificationLevel,
@@ -157,7 +160,7 @@ def _tool_label(execution: ToolExecution, request: ToolApprovalRequest) -> str:
 
 
 async def notify_pending_approval(
-    execution: ToolExecution, request: ToolApprovalRequest
+    execution: ToolExecution, request: ToolApprovalRequest, *, in_app_only: bool = False
 ) -> None:
     """Push one pending gate to every approver as a notification.
 
@@ -197,6 +200,7 @@ async def notify_pending_approval(
                 await AutoNotificationService.send_to_user(
                     notification_type=AutoNotificationType.TOOL_APPROVAL_PENDING,
                     user_id=user_id,
+                    team_id=execution.team_id,
                     title=t("notify_tool_approval_pending_title", lang=lang),
                     content=t(
                         "notify_tool_approval_pending_content",
@@ -207,6 +211,10 @@ async def notify_pending_approval(
                     link_url=link_url,
                     level=NotificationLevel.HIGH,
                     required_in_app=True,
+                    in_app_only=in_app_only,
+                    notification_id=uuid5(
+                        NAMESPACE_URL, f"clouisle:tool-approval:{request.id}:{user_id}"
+                    ),
                 )
             except Exception:
                 logger.exception(
@@ -236,6 +244,35 @@ async def notify_pending_approvals(
         if request.status != ApprovalRequestStatus.PENDING:
             continue
         await notify_pending_approval(execution, request)
+
+
+async def backfill_pending_workflow_approval_messages() -> None:
+    """Restore the browser decision surface for workflows parked before upgrade."""
+    cutoff = now_utc()
+    pending = ToolApprovalRequest.filter(
+        Q(expires_at__isnull=True) | Q(expires_at__gt=cutoff),
+        Q(execution__expires_at__isnull=True) | Q(execution__expires_at__gt=cutoff),
+        created_at__lte=cutoff,
+        gate_kind=ApprovalGateKind.CALLER,
+        status=ApprovalRequestStatus.PENDING,
+        execution__status=ToolExecutionStatus.AWAITING_APPROVAL,
+        execution__run_kind=ExecutionRunKind.WORKFLOW,
+    )
+    cursor = None
+    while True:
+        page = pending if cursor is None else pending.filter(id__gt=cursor)
+        requests = await page.order_by("id").limit(100).select_related("execution")
+        if not requests:
+            return
+        for request in requests:
+            now = now_utc()
+            if any(
+                deadline is not None and deadline <= now
+                for deadline in (request.expires_at, request.execution.expires_at)
+            ):
+                continue
+            await notify_pending_approval(request.execution, request, in_app_only=True)
+        cursor = requests[-1].id
 
 
 def _approval_ids(data: dict[str, Any]) -> tuple[UUID, UUID] | None:
