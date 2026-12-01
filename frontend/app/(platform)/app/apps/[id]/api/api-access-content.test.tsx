@@ -223,6 +223,16 @@ describe('ApiAccessContent', () => {
     expect(reference?.open).toBe(false)
   })
 
+  test('shows approval and answer branches directly after run_status', async () => {
+    const { container } = await renderApiContent()
+    const status = Array.from(container.querySelectorAll('tr')).find(row => row.querySelector('code')?.textContent === 'run_status')
+    expect(status?.closest('details')).toBeNull()
+    const actions = status?.nextElementSibling
+    expect(actions?.querySelectorAll('details:not([open])').length).toBe(2)
+    expect(actions?.textContent).toContain('/tool-executions/{execution_id}/decision')
+    expect(actions?.textContent).toContain('/chat/runs/{run_id}/answers')
+  })
+
   test('explains draft access without claiming that publication gates the API', async () => {
     const { container } = await renderApiContent({ status: 'draft' })
 

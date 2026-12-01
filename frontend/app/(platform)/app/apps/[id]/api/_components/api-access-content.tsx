@@ -537,7 +537,7 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
           </Section>
 
           {/* Run Lifecycle Events */}
-          <Section title={t('runLifecycleTitle')} collapsible>
+          <Section title={t('runLifecycleTitle')}>
             <p className="text-sm text-muted-foreground mb-3">{t('runLifecycleDescription')}</p>
             <div className="border rounded-lg overflow-hidden">
               <table className="w-full text-sm">
@@ -549,21 +549,15 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
                 </thead>
                 <tbody>
                   {runEvents.map((item) => (
-                    <tr key={item.event} className="border-t">
-                      <td className="px-4 py-2"><code>{item.event}</code></td>
-                      <td className="px-4 py-2 text-muted-foreground">{item.description}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </Section>
-
-          <Section title={t('nonStreamingTitle')} collapsible>
-            <p className="text-sm text-muted-foreground">{t('nonStreamingGuide')}</p>
-            <CodeBlock code={nonStreamingExample} language="bash" />
-          </Section>
-
+                    <React.Fragment key={item.event}>
+                      <tr className="border-t">
+                        <td className="px-4 py-2"><code>{item.event}</code></td>
+                        <td className="px-4 py-2 text-muted-foreground">{item.description}</td>
+                      </tr>
+                      {item.event === 'run_status' && (
+                        <tr>
+                          <td colSpan={2} className="space-y-2 px-4 pb-3">
+                            <div className="space-y-2 border-l pl-3">
           {/* Tool Approvals */}
           <Section title={t('approval.title')} collapsible>
             <p className="text-sm text-muted-foreground">{t('approval.description')}</p>
@@ -691,6 +685,21 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
             <p className="text-sm text-muted-foreground">{t('answerFlow')}</p>
             <CodeBlock code={answerExample} language="bash" />
             <CodeBlock code={apiKeyResumeSample} language="bash" />
+          </Section>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </React.Fragment>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Section>
+
+          <Section title={t('nonStreamingTitle')} collapsible>
+            <p className="text-sm text-muted-foreground">{t('nonStreamingGuide')}</p>
+            <CodeBlock code={nonStreamingExample} language="bash" />
           </Section>
 
           {/* Multi-turn Conversation */}
