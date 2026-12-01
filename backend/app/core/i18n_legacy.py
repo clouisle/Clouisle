@@ -1941,6 +1941,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "source_entity_name, target_entity_name, and relation_type are required for create_memory_relation",
         "zh": "create_memory_relation 需要 source_entity_name、target_entity_name 和 relation_type 参数",
     },
+    "agent_attachments_disabled": {
+        "en": "This agent does not accept attachments.",
+        "zh": "此智能体未启用附件。",
+    },
     "memory_entity_identifier_required": {
         "en": "Provide an entity ID or name to update memory.",
         "zh": "更新记忆时请提供实体 ID 或名称。",

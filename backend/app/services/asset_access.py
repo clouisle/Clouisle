@@ -56,8 +56,8 @@ async def authorize_asset_for_scope(
         team_id=team_id,
         user_id=user.id if user is not None else None,
     )
-
     if enforce_history_origin:
+        await _check_upload_origin(asset, scope_type, scope_id)
         # Raw asset IDs must not rebind files from another credential's history.
         refs = await AssetScopeRef.filter(asset_id=asset.id)
         if refs:
@@ -65,11 +65,31 @@ async def authorize_asset_for_scope(
     return asset
 
 
+async def _check_upload_origin(
+    asset: Asset, scope_type: AssetScopeType, scope_id: UUID
+) -> None:
+    provenance = getattr(asset, "provenance", {})
+    key_id = provenance.get("upload_api_key_id")
+    if not key_id:
+        return
+    if (
+        scope_type != AssetScopeType.CONVERSATION
+        or not await Conversation.filter(
+            id=scope_id,
+            api_key_id=key_id,
+            api_key_origin_unknown=False,
+            agent_id=provenance["upload_agent_id"],
+        ).exists()
+    ):
+        raise _access_denied()
+
+
 async def authorize_history_asset_import(
     asset: Asset, *, scope_type: AssetScopeType, scope_id: UUID, user: User | None
 ) -> None:
     """Keep worker-side URL/ID imports within their persisted history origin."""
     refs = await AssetScopeRef.filter(asset_id=asset.id)
+    await _check_upload_origin(asset, scope_type, scope_id)
     if not refs or any(
         ref.scope_type == scope_type and ref.scope_id == scope_id for ref in refs
     ):
@@ -385,6 +405,8 @@ async def authorize_protected_asset(
 
     refs = await AssetScopeRef.filter(asset_id=asset.id)
     if not refs:
+        if getattr(asset, "provenance", {}).get("upload_api_key_id"):
+            raise _not_found()
         if api_key is None and (
             user.is_superuser or getattr(asset, "created_by_id", None) == user.id
         ):

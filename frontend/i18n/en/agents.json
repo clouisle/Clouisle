@@ -458,7 +458,7 @@
       "durableGuide": "Use curl and jq. Save the run ID and conversation ID. Protect run.sse like conversation history. In your application, save each event's sequence after processing it. If disconnected before run_end, resume the same run instead of resubmitting. Wait for successful completion before using the conversation ID for another turn with the same key.",
       "nonStreamingTitle": "Get a single JSON response",
       "nonStreamingGuide": "Use this for requests that do not need live interaction. If the Agent may ask questions or need approvals, use the run API instead.",
-      "attachmentGuide": "Replace the sample variable with a configured name and supply required values without defaults. Use actual image URLs or authorized asset metadata. Image input needs a compatible model. Upload endpoints require a signed-in user; they do not accept this API key. Preserve the upload metadata and map content_type to mime_type. Asset references are scoped to their originating conversation.",
+      "attachmentGuide": "Enable Agent attachments, then upload with the same API key used for chat. Pass the returned asset_id, URL, filename and size in file_urls, mapping content_type to mime_type. Uploads are limited to 10 MiB and bound to the uploading key and Agent. Use configured variable names and a compatible model for image input.",
       "answerFlow": "Use the waiting event from the run log. Replace the sample answer key and value using pending_tool_input.questions. Submit with the original key, reconnect at the saved cursor, and consume through run_end. Repeat if another question is requested.",
       "requestBody": "Request Parameters",
       "parameter": "Parameter",

@@ -405,6 +405,18 @@ async def upload_file(
     - 支持格式：图片、PDF、文本文档
     - 最大大小：10MB
     """
+    return await _store_uploaded_file(request, file, category, current_user)
+
+
+async def _store_uploaded_file(
+    request: Request,
+    file: UploadFile,
+    category: str,
+    current_user: User,
+    *,
+    api_key: APIKey | None = None,
+    agent_id: uuid.UUID | None = None,
+) -> Any:
     category = _validate_path_segment(category, "category")
 
     allowed_types = ALLOWED_IMAGE_TYPES | ALLOWED_DOCUMENT_TYPES
@@ -432,7 +444,14 @@ async def upload_file(
         source=AssetSource.UPLOAD,
         team_id=None,
         created_by_id=current_user.id,
-        provenance={"category": category},
+        provenance={
+            "category": category,
+            **(
+                {"upload_api_key_id": str(api_key.id), "upload_agent_id": str(agent_id)}
+                if api_key is not None
+                else {}
+            ),
+        },
     )
 
     await AuditLogService.log(
@@ -444,6 +463,7 @@ async def upload_file(
         operation="create",
         status="success",
         request=request,
+        api_key=api_key,
         metadata={
             "category": category,
             "content_type": content_type,

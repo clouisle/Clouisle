@@ -458,7 +458,7 @@
       "durableGuide": "使用 curl 和 jq，并保存运行 ID 和会话 ID。像保护会话历史一样保护 run.sse。应用应在处理完每条事件后保存 sequence。若在 run_end 前断线，恢复原运行，不要重新提交。运行成功结束后，用同一把密钥和会话 ID 发起下一轮。",
       "nonStreamingTitle": "获取一次性 JSON 响应",
       "nonStreamingGuide": "适用于不需要实时交互的请求。如果智能体可能提问或需要审批，请使用运行接口。",
-      "attachmentGuide": "将示例变量换成已配置的名称，为没有默认值的必填变量传值。使用真实图片 URL 或有权使用的资产元数据。图片输入需要模型支持。上传接口需要登录用户凭据，不接受此 API 密钥。保留上传返回的资产元数据，将 content_type 映射为 mime_type。资产引用仅在其所属会话中有效。",
+      "attachmentGuide": "启用智能体附件后，用发起对话的同一把 API 密钥上传。在 file_urls 中传入返回的 asset_id、URL、文件名和大小，并将 content_type 映射为 mime_type。单文件最大 10 MiB，上传资产限定在原密钥和智能体内使用。变量使用已配置的名称，图片输入需要兼容模型。",
       "answerFlow": "从运行日志读取等待事件，根据 pending_tool_input.questions 替换示例中的问题键和值。用原密钥提交后，从保存的序号恢复并读取到 run_end；如果再次提问，重复此流程。",
       "requestBody": "请求参数",
       "parameter": "参数",

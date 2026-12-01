@@ -480,6 +480,8 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
               </div>
               <CodeBlock code={sampleRequestBody} language="json" />
               <p className="text-sm text-muted-foreground">{t('attachmentGuide')}</p>
+              <CodeBlock code={`curl --fail-with-body -sS '${apiBaseUrl}/agents/${agent.id}/upload/file' \\
+  -H "Authorization: Bearer $API_KEY" -F 'file=@./report.pdf'`} language="bash" />
               <CodeBlock code={attachmentExample} language="json" />
             </div>
           </Section>
