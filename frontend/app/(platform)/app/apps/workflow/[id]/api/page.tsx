@@ -79,7 +79,7 @@ export default function WorkflowApiPage() {
   return (
     <div className="flex h-screen flex-col">
       {/* Header */}
-      <div className="absolute top-4 left-4 z-50 flex items-center gap-2">
+      <div className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
         {/* Back Button */}
         <Button
           variant="ghost"
@@ -153,7 +153,7 @@ export default function WorkflowApiPage() {
       </div>
 
       {/* Content */}
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden pt-20">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <WorkflowApiContent workflow={workflow} />
       </div>
     </div>
