@@ -244,7 +244,7 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
   ]
   const endpoints = [
     {
-      group: t('navChat'), method: 'POST', url: `${chatBase}/stream`,
+      group: t('navChat'), method: 'POST', url: `${chatBase}/stream`, title: t('epStreamChat'),
       description: t('endpointDescription'), auth: t('authDescription'), bodyFields: runBody,
       examples: [
         { label: 'cURL', code: curlCommand, language: 'bash' },
@@ -255,32 +255,32 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
       notes: [t('attachmentGuide')],
     },
     {
-      group: t('navChat'), method: 'POST', url: chatBase,
+      group: t('navChat'), method: 'POST', url: chatBase, title: t('epChat'),
       description: t('nonStreamingGuide'), auth: t('authDescription'), bodyFields: runBody,
       request: nonStreamingExample,
       response: JSON.stringify({ code: 0, data: { conversation_id: '550e8400-e29b-41d4-a716-446655440000', message: { id: 'msg-1', role: 'assistant', content: 'Hello' }, usage: { prompt: 150, completion: 25, total: 175 } } }, null, 2),
     },
     {
-      group: t('navChat'), method: 'POST', url: `${chatBase}/runs`,
+      group: t('navChat'), method: 'POST', url: `${chatBase}/runs`, title: t('epCreateRun'),
       description: t('durableGuide'), auth: t('authDescription'), bodyFields: runBody,
       request: durableExample,
       response: JSON.stringify({ code: 0, data: { run_id: '7c1f0e9a-90f9-4f9c-9f0e-0f1d2c3b4a59', conversation_id: '550e8400-e29b-41d4-a716-446655440000', user_message_id: '4f0f2c3d-1e2a-4b3c-8d9e-0a1b2c3d4e5f', status: 'queued', stream_url: '/agents/AGENT_ID/chat/runs/RUN_ID/stream' } }, null, 2),
     },
     {
-      group: t('navChat'), method: 'GET', url: `${chatBase}/runs/{run_id}`,
+      group: t('navChat'), method: 'GET', url: `${chatBase}/runs/{run_id}`, title: t('epRunStatus'),
       description: t('descRunStatus'), auth: t('authDescription'),
       pathParams: [{ name: 'run_id', type: 'uuid', required: true, description: 'Run ID returned by POST /chat/runs' }],
       response: JSON.stringify({ code: 0, data: { id: 'RUN_ID', agent_id: 'AGENT_ID', conversation_id: 'CONVERSATION_ID', mode: 'send', status: 'waiting', pending_tool_call_id: 'call-123', pending_tool_name: 'mcp_delete_task', pending_tool_input: { interaction_kind: 'tool_approval', execution_id: 'EXECUTION_ID' } } }, null, 2),
     },
     {
-      group: t('navChat'), method: 'GET', url: `${chatBase}/runs/{run_id}/events`,
+      group: t('navChat'), method: 'GET', url: `${chatBase}/runs/{run_id}/events`, title: t('epRunEvents'),
       description: t('descRunEvents'), auth: t('authDescription'),
       pathParams: [{ name: 'run_id', type: 'uuid', required: true, description: 'Run ID' }],
       queryParams: [{ name: 'after_sequence', type: 'integer', required: false, description: 'Return only events with a larger sequence (default 0)' }],
       response: JSON.stringify({ code: 0, data: [{ run_id: 'RUN_ID', sequence: 4, timestamp: '2026-12-01T10:00:04Z', type: 'run_status', payload: { status: 'running' } }] }, null, 2),
     },
     {
-      group: t('navChat'), method: 'GET', url: `${chatBase}/runs/{run_id}/stream`,
+      group: t('navChat'), method: 'GET', url: `${chatBase}/runs/{run_id}/stream`, title: t('epRunStream'),
       description: t('sseDescription'), auth: t('authDescription'),
       pathParams: [{ name: 'run_id', type: 'uuid', required: true, description: 'Run ID' }],
       queryParams: [{ name: 'after_sequence', type: 'integer', required: false, description: 'Resume after this sequence (default 0)' }],
@@ -288,7 +288,7 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
       response: `event: run_status\ndata: {"status":"waiting","pending_tool_call_id":"call-123","pending_tool_name":"mcp_delete_task","pending_tool_input":{"interaction_kind":"tool_approval","execution_id":"EXECUTION_ID"}}\n\nevent: run_end\ndata: {"status":"completed"}`,
     },
     {
-      group: t('navChat'), method: 'POST', url: `${chatBase}/runs/{run_id}/inputs`,
+      group: t('navChat'), method: 'POST', url: `${chatBase}/runs/{run_id}/inputs`, title: t('epRunInputs'),
       description: t('descRunInputs'), auth: t('authDescription'),
       pathParams: [{ name: 'run_id', type: 'uuid', required: true, description: 'Run ID' }],
       bodyFields: [
@@ -301,7 +301,7 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
       response: JSON.stringify({ code: 0, data: { id: 'RUN_ID', status: 'running' } }, null, 2),
     },
     {
-      group: t('navChat'), method: 'POST', url: `${chatBase}/runs/{run_id}/answers`,
+      group: t('navChat'), method: 'POST', url: `${chatBase}/runs/{run_id}/answers`, title: t('epRunAnswers'),
       description: t('answerDescription'), auth: t('authDescription'),
       pathParams: [{ name: 'run_id', type: 'uuid', required: true, description: 'Run ID' }],
       bodyFields: [
@@ -313,21 +313,21 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
       notes: [t('answerNote')],
     },
     {
-      group: t('navChat'), method: 'POST', url: `${chatBase}/runs/{run_id}/stop`,
+      group: t('navChat'), method: 'POST', url: `${chatBase}/runs/{run_id}/stop`, title: t('epRunStop'),
       description: t('descRunStop'), auth: t('authDescription'),
       pathParams: [{ name: 'run_id', type: 'uuid', required: true, description: 'Run ID' }],
       request: `curl -fsS -X POST "${chatBase}/runs/{run_id}/stop" \\\n  -H "Authorization: Bearer $API_KEY"`,
       response: JSON.stringify({ code: 0, data: { id: 'RUN_ID', status: 'stopped' } }, null, 2),
     },
     {
-      group: t('navAssets'), method: 'POST', url: `${apiBaseUrl}/agents/${agent.id}/upload/file`,
+      group: t('navAssets'), method: 'POST', url: `${apiBaseUrl}/agents/${agent.id}/upload/file`, title: t('epUpload'),
       description: t('descUploadFile'), auth: t('authDescription'),
       bodyFields: [{ name: 'file', type: 'binary', required: true, description: 'Multipart file field; supported image or document up to 10 MiB' }],
       request: `curl --fail-with-body -sS '${apiBaseUrl}/agents/${agent.id}/upload/file' \\\n  -H "Authorization: Bearer $API_KEY" -F 'file=@./report.pdf'`,
       response: JSON.stringify({ code: 0, data: { asset_id: '550e8400-e29b-41d4-a716-446655440000', url: '/api/v1/upload/files/agent-attachments/2026/12/report.pdf', filename: 'report.pdf', original_name: 'report.pdf', size: 1024, content_type: 'application/pdf' } }, null, 2),
     },
     {
-      group: t('navApprovals'), method: 'GET', url: `${apiBaseUrl}/tool-approvals`,
+      group: t('navApprovals'), method: 'GET', url: `${apiBaseUrl}/tool-approvals`, title: t('epApprovals'),
       description: t('approval.viewDescription'), auth: t('authDescription'),
       queryParams: [
         { name: 'page', type: 'integer', required: false, description: 'Page number (default 1)' },
@@ -336,7 +336,7 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
       response: JSON.stringify({ code: 0, data: { items: [{ id: 'REQUEST_ID', execution_id: 'EXECUTION_ID', status: 'pending' }], total: 1, page: 1, page_size: 20 } }, null, 2),
     },
     {
-      group: t('navApprovals'), method: 'GET', url: `${apiBaseUrl}/tool-executions`,
+      group: t('navApprovals'), method: 'GET', url: `${apiBaseUrl}/tool-executions`, title: t('epExecutions'),
       description: t('approval.viewDescription'), auth: t('authDescription'),
       queryParams: [
         { name: 'page', type: 'integer', required: false, description: 'Page number (default 1)' },
@@ -349,13 +349,13 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
       response: JSON.stringify({ code: 0, data: { items: [{ id: 'EXECUTION_ID', operation: 'mcp_delete_task', status: 'awaiting_approval' }], total: 1, page: 1, page_size: 20 } }, null, 2),
     },
     {
-      group: t('navApprovals'), method: 'GET', url: `${apiBaseUrl}/tool-executions/{execution_id}`,
+      group: t('navApprovals'), method: 'GET', url: `${apiBaseUrl}/tool-executions/{execution_id}`, title: t('epExecution'),
       description: t('approval.viewResponseDescription'), auth: t('authDescription'),
       pathParams: [{ name: 'execution_id', type: 'uuid', required: true, description: 'Execution ID from run_status.pending_tool_input' }],
       request: apiKeyViewSample, response: sampleApprovalExecution,
     },
     {
-      group: t('navApprovals'), method: 'POST', url: `${apiBaseUrl}/tool-executions/{execution_id}/decision`,
+      group: t('navApprovals'), method: 'POST', url: `${apiBaseUrl}/tool-executions/{execution_id}/decision`, title: t('epDecision'),
       description: t('approval.decisionDescription'), auth: t('authDescription'),
       pathParams: [{ name: 'execution_id', type: 'uuid', required: true, description: 'Execution ID' }],
       bodyFields: [
@@ -367,7 +367,7 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
       notes: [t('approval.previewNote'), t('approval.apiKeyScopeNote')],
     },
     {
-      group: t('navApprovals'), method: 'POST', url: `${apiBaseUrl}/tool-approvals/{request_id}/decision`,
+      group: t('navApprovals'), method: 'POST', url: `${apiBaseUrl}/tool-approvals/{request_id}/decision`, title: t('epInboxDecision'),
       description: t('approval.decisionDescription'), auth: t('authDescription'),
       pathParams: [{ name: 'request_id', type: 'uuid', required: true, description: 'Approval request ID' }],
       bodyFields: [
@@ -379,7 +379,7 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
     },
   ]
   const groups = [...new Set(endpoints.map(item => item.group))].map(group => ({
-    title: group, items: [...new Set(endpoints.filter(item => item.group === group).map(item => item.url))],
+    title: group, items: [...new Set(endpoints.filter(item => item.group === group).map(item => item.title))],
   }))
 
   return (
@@ -407,7 +407,7 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
       </div>
 
       {/* Content */}
-      <ApiDocLayout label={t('title')} methods={Object.fromEntries(endpoints.map(item => [item.url, item.method])) as Record<string, 'POST' | 'GET'>} groups={groups}>
+      <ApiDocLayout label={t('title')} methods={Object.fromEntries(endpoints.map(item => [item.title, item.method])) as Record<string, 'POST' | 'GET'>} groups={groups}>
         <div className="mx-auto max-w-5xl space-y-10 p-6">
           {agent.status === 'draft' && (
             <Alert variant="destructive">
@@ -418,7 +418,7 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
           )}
           {endpoints.map((endpoint) => (
             <ApiEndpointDoc key={`${endpoint.method} ${endpoint.url}`} {...endpoint} labels={labels}>
-              {endpoint.url === `${chatBase}/stream` ? (
+              {endpoint.title === t('epStreamChat') ? (
                 <div className="space-y-2">
                   <h4 className="text-sm font-medium">{t('event')}</h4>
                   <div className="overflow-x-auto rounded-lg border">
@@ -441,7 +441,7 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
                   </div>
                 </div>
               ) : null}
-              {endpoint.url === `${chatBase}/stream` && agent.variables && agent.variables.length > 0 ? (
+              {endpoint.title === t('epStreamChat') && agent.variables && agent.variables.length > 0 ? (
                 <div className="space-y-2">
                   <h4 className="text-sm font-medium">{t('agentVariables')}</h4>
                   <div className="overflow-x-auto rounded-lg border">

@@ -573,7 +573,22 @@
       "descRunEvents": "按序号重放已缓冲的事件，无需保持流式连接。",
       "descRunInputs": "为运行中的任务追加引导文本或后续消息，auto 由工作进程判断类型。",
       "descRunStop": "请求协作式停止，任务会在下一个安全点结束。",
-      "descUploadFile": "为此智能体上传一个附件，然后把返回的资产元数据放入 file_urls。"
+      "descUploadFile": "为此智能体上传一个附件，然后把返回的资产元数据放入 file_urls。",
+      "epStreamChat": "流式发送消息",
+      "epChat": "发送消息（非流式）",
+      "epCreateRun": "创建持久化运行",
+      "epRunStatus": "查询运行状态",
+      "epRunEvents": "重放运行事件",
+      "epRunStream": "恢复运行事件流",
+      "epRunInputs": "追加运行输入",
+      "epRunAnswers": "提交运行回答",
+      "epRunStop": "停止运行",
+      "epUpload": "上传智能体附件",
+      "epApprovals": "列出审批请求",
+      "epExecutions": "列出工具执行",
+      "epExecution": "读取工具执行",
+      "epDecision": "按执行提交决定",
+      "epInboxDecision": "按请求提交决定"
     },
     "monitor": {
       "title": "监控",

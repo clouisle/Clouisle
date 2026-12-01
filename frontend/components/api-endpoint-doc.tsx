@@ -13,6 +13,7 @@ export interface ApiField {
 
 interface ApiEndpointDocProps {
   method: 'GET' | 'POST' | 'PATCH' | 'DELETE'
+  title: string
   url: string
   description: string
   auth?: string
@@ -75,12 +76,12 @@ export function FieldTable({ fields, title, labels }: { fields: ApiField[]; titl
 }
 
 export function ApiEndpointDoc({
-  method, url, description, auth, pathParams, queryParams, bodyFields, request, examples, response, notes, labels, children,
+  method, title, url, description, auth, pathParams, queryParams, bodyFields, request, examples, response, notes, labels, children,
 }: ApiEndpointDocProps) {
   const selection = useContext(ApiDocSelection)
   return (
-    <section hidden={selection !== null && selection !== url} className="space-y-4">
-      <h3 className="break-all font-mono text-lg font-semibold">{url}</h3>
+    <section hidden={selection !== null && selection !== title} className="space-y-4">
+      <h3 className="text-lg font-semibold">{title}</h3>
       <div className="flex items-center gap-2">
         <Badge variant="secondary">{method}</Badge>
         <code className="break-all text-sm">{url}</code>

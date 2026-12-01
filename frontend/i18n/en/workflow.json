@@ -172,7 +172,11 @@
       "pauseSubmitRequest": "Request Body",
       "pauseSubmitResponse": "Response",
       "pausePythonExample": "Python Example (poll & submit)",
-      "navWorkflow": "Workflow endpoints"
+      "navWorkflow": "Workflow endpoints",
+      "epTrigger": "Trigger workflow",
+      "epStream": "Stream workflow events",
+      "epPauseRequest": "Get pause request",
+      "epPauseSubmit": "Submit pause request"
     },
     "apiDocumentation": "API Documentation",
     "webhookUrl": "Webhook URL",

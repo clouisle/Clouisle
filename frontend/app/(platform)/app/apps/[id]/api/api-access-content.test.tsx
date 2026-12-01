@@ -185,14 +185,14 @@ describe('ApiAccessContent', () => {
 
   test('documents run lifecycle events and the answer endpoint', async () => {
     const { container } = await renderApiContent()
-    const runEvents = Array.from(container.querySelectorAll('nav button')).find(node => node.textContent?.endsWith('/chat/runs/{run_id}/stream')) as HTMLButtonElement
+    const runEvents = Array.from(container.querySelectorAll('nav button')).find(node => node.textContent?.endsWith('epRunStream')) as HTMLButtonElement
     await act(async () => { runEvents.click() })
 
     expect(container.textContent).toContain('run_start')
     expect(container.textContent).toContain('run_start')
     expect(container.textContent).toContain('run_status')
     expect(container.textContent).toContain('run_end')
-    const answers = Array.from(container.querySelectorAll('nav button')).find(node => node.textContent?.endsWith('/chat/runs/{run_id}/answers')) as HTMLButtonElement
+    const answers = Array.from(container.querySelectorAll('nav button')).find(node => node.textContent?.endsWith('epRunAnswers')) as HTMLButtonElement
     await act(async () => { answers.click() })
     expect(answers.getAttribute('aria-current')).toBe('true')
     expect(container.textContent).toContain('/api/v1/agents/agent-123/chat/runs/{run_id}/answers')
@@ -219,24 +219,24 @@ describe('ApiAccessContent', () => {
 
   test('shows only the selected document in the details pane', async () => {
     const { container } = await renderApiContent()
-    const request = Array.from(container.querySelectorAll('nav button')).find(node => node.textContent?.endsWith('/tool-approvals'))!
+    const request = Array.from(container.querySelectorAll('nav button')).find(node => node.textContent?.endsWith('epApprovals'))!
     expect(request.getAttribute('aria-current')).toBeNull()
     await act(async () => { (request as HTMLButtonElement).click() })
     expect(request.getAttribute('aria-current')).toBe('true')
     const headings = Array.from(container.querySelectorAll('section > h3')).filter(node => !node.closest('[hidden]'))
     expect(headings).toHaveLength(1)
-    expect(headings[0].textContent?.endsWith('/tool-approvals')).toBe(true)
+    expect(headings[0].textContent?.endsWith('epApprovals')).toBe(true)
   })
 
   test('lists each approval endpoint as its own sidebar entry', async () => {
     const { container } = await renderApiContent()
     const items = Array.from(container.querySelectorAll('nav button')).map(node => node.textContent ?? '')
-    for (const path of ['/tool-approvals', '/tool-executions', '/tool-executions/{execution_id}', '/tool-executions/{execution_id}/decision', '/tool-approvals/{request_id}/decision']) {
+    for (const path of ['epApprovals', 'epExecutions', 'epExecution', 'epDecision', 'epInboxDecision']) {
       expect(items.some(item => item.endsWith(path))).toBe(true)
     }
-    const decision = Array.from(container.querySelectorAll('nav button')).find(node => node.textContent?.endsWith('/tool-executions/{execution_id}/decision')) as HTMLButtonElement
+    const decision = Array.from(container.querySelectorAll('nav button')).find(node => node.textContent?.endsWith('epDecision')) as HTMLButtonElement
     await act(async () => { decision.click() })
-    expect(container.querySelector('section:not([hidden])')?.textContent?.endsWith('/tool-executions/{execution_id}/decision')).toBe(false)
+    expect(container.querySelector('section:not([hidden])')?.textContent?.endsWith('epDecision')).toBe(false)
     expect(container.textContent).toContain('/tool-executions/{execution_id}/decision')
   })
 

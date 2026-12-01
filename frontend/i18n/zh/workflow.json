@@ -172,7 +172,11 @@
       "pauseSubmitRequest": "请求体",
       "pauseSubmitResponse": "响应",
       "pausePythonExample": "Python 示例（轮询与提交）",
-      "navWorkflow": "工作流接口"
+      "navWorkflow": "工作流接口",
+      "epTrigger": "触发工作流",
+      "epStream": "订阅工作流事件",
+      "epPauseRequest": "查询暂停请求",
+      "epPauseSubmit": "提交暂停请求"
     },
     "apiDocumentation": "API 文档",
     "webhookUrl": "Webhook URL",

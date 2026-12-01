@@ -108,6 +108,10 @@ export type WorkflowMessages = {
       }
       sseStream: string
       navWorkflow: string
+      epTrigger: string
+      epStream: string
+      epPauseRequest: string
+      epPauseSubmit: string
       sseStreamDescription: string
       streamEndpoint: string
       queryParameters: string

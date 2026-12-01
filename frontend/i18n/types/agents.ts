@@ -470,6 +470,21 @@ export type AgentsMessages = {
       descRunInputs: string
       descRunStop: string
       descUploadFile: string
+      epStreamChat: string
+      epChat: string
+      epCreateRun: string
+      epRunStatus: string
+      epRunEvents: string
+      epRunStream: string
+      epRunInputs: string
+      epRunAnswers: string
+      epRunStop: string
+      epUpload: string
+      epApprovals: string
+      epExecutions: string
+      epExecution: string
+      epDecision: string
+      epInboxDecision: string
       requestBody: string
       parameter: string
       type: string

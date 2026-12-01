@@ -144,8 +144,8 @@ if (result.code === 0) {
 }` : ''
 
   return (
-    <ApiDocLayout label={t('endpoint')} methods={{ "/workflows/webhook/{webhook_token}": 'POST', "/workflows/runs/{run_id}/stream": 'GET', "/workflows/runs/{run_id}/pause-request": 'GET', "/workflows/runs/{run_id}/pause-requests/{pause_request_id}/submit": 'POST' }} groups={workflow.webhook_token ? [
-      { title: t('navWorkflow'), items: ["/workflows/webhook/{webhook_token}", "/workflows/runs/{run_id}/stream", "/workflows/runs/{run_id}/pause-request", "/workflows/runs/{run_id}/pause-requests/{pause_request_id}/submit"] },
+    <ApiDocLayout label={t('endpoint')} methods={{ [t('epTrigger')]: 'POST', [t('epStream')]: 'GET', [t('epPauseRequest')]: 'GET', [t('epPauseSubmit')]: 'POST' }} groups={workflow.webhook_token ? [
+      { title: t('navWorkflow'), items: [t('epTrigger'), t('epStream'), t('epPauseRequest'), t('epPauseSubmit')] },
     ] : []}>
       <div className="mx-auto max-w-5xl space-y-6 px-6 pb-20">
         {/* Workflow Status Alert */}
@@ -160,7 +160,7 @@ if (result.code === 0) {
         {workflow.webhook_token && (
           <>
             {/* Endpoint Info */}
-            <Section title="/workflows/webhook/{webhook_token}" navigable>
+            <Section title={t('epTrigger')} navigable>
               <div className="flex items-center gap-2 mb-2">
                 <Badge variant="secondary">POST</Badge>
                 <code className="text-sm bg-muted px-2 py-1 rounded break-all">{webhookUrl}</code>
@@ -169,7 +169,7 @@ if (result.code === 0) {
             </Section>
 
             {/* Authentication */}
-            <Section title="/workflows/webhook/{webhook_token}" navigable heading={false}>
+            <Section title={t('epTrigger')} navigable heading={false}>
               <div className="flex items-start justify-between gap-4 mb-3">
                 <p className="text-sm text-muted-foreground flex-1">{t('authDescription')}</p>
                 <PermissionGuard permission="apikey:read">
@@ -197,7 +197,7 @@ if (result.code === 0) {
               </Alert>
             </Section>
             {/* Code Examples */}
-            <Section title="/workflows/webhook/{webhook_token}" navigable heading={false}>
+            <Section title={t('epTrigger')} navigable heading={false}>
               <Tabs defaultValue="curl" className="w-full">
                 <TabsList>
                   <TabsTrigger value="curl">{t('tabs.curl')}</TabsTrigger>
@@ -217,7 +217,7 @@ if (result.code === 0) {
             </Section>
 
             {/* Request Body */}
-            <Section title="/workflows/webhook/{webhook_token}" navigable heading={false}>
+            <Section title={t('epTrigger')} navigable heading={false}>
               <div className="space-y-4">
                 <Alert>
                   <AlertCircle className="h-4 w-4" />
@@ -284,7 +284,7 @@ if (result.code === 0) {
             </Section>
 
             {/* Response Format */}
-            <Section title="/workflows/webhook/{webhook_token}" navigable heading={false}>
+            <Section title={t('epTrigger')} navigable heading={false}>
               <p className="text-sm text-muted-foreground mb-3">{t('responseDescription')}</p>
               <div className="space-y-4">
                 <div>
@@ -347,7 +347,7 @@ if (result.code === 0) {
             </Section>
 
             {/* SSE Stream */}
-            <Section title="/workflows/runs/{run_id}/stream" navigable>
+            <Section title={t('epStream')} navigable>
                 <p className="text-sm text-muted-foreground mb-3">{t('sseStreamDescription')}</p>
                 <FieldTable title="Query parameters" labels={{ parameter: t('parameter'), type: t('type'), required: t('required'), description: t('paramDescription'), yes: t('yes'), no: t('no') }} fields={[{ name: 'from_sequence', type: 'integer', required: false, description: 'Resume after this sequence (default 0)' }]} />
 
@@ -550,7 +550,7 @@ eventSource.onerror = (error) => {
               </div>
             </Section>
 
-          <Section title="/workflows/runs/{run_id}/pause-request" navigable>
+          <Section title={t('epPauseRequest')} navigable>
                 <p className="text-sm text-muted-foreground mb-3">{t('pauseNodeDescription')}</p>
                 <FieldTable title="Path parameters" labels={{ parameter: t('parameter'), type: t('type'), required: t('required'), description: t('paramDescription'), yes: t('yes'), no: t('no') }} fields={[
                   { name: 'workflow_id', type: 'uuid', required: true, description: 'Workflow ID' },
@@ -622,7 +622,7 @@ eventSource.onerror = (error) => {
                 </div>
           </Section>
 
-          <Section title="/workflows/runs/{run_id}/pause-requests/{pause_request_id}/submit" navigable>
+          <Section title={t('epPauseSubmit')} navigable>
                 <div className="space-y-4">
                 <FieldTable title="Path parameters" labels={{ parameter: t('parameter'), type: t('type'), required: t('required'), description: t('paramDescription'), yes: t('yes'), no: t('no') }} fields={[
                   { name: 'workflow_id', type: 'uuid', required: true, description: 'Workflow ID' },
