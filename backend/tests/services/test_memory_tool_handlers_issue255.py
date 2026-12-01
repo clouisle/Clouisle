@@ -14,6 +14,25 @@ ENTITY_ID = UUID("00000000-0000-0000-0000-000000000004")
 RELATION_ID = UUID("00000000-0000-0000-0000-000000000005")
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("cause", "expected"),
+    [
+        (memory.ModelNotFoundError(), "memory_embedding_model_unavailable"),
+        (memory.ModelDisabledError(), "memory_embedding_model_disabled"),
+        (RuntimeError("secret provider details"), "memory_embedding_failed"),
+    ],
+)
+async def test_search_reports_embedding_failure_without_exposing_details(
+    monkeypatch, cause, expected
+):
+    from app.llm import model_manager
+
+    monkeypatch.setattr(model_manager, "get_embedding", AsyncMock(side_effect=cause))
+    result = await memory.MemoryService.handle_search_memory(USER_ID, "query")
+    assert result == {"success": False, "error": expected}
+
+
 class Query:
     def __init__(self, *, first_result=None, all_results=None):
         self.first_result = first_result

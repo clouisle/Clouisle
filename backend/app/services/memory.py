@@ -14,6 +14,9 @@ from app.models.memory import MemoryEntity, MemoryRelation, EntityType, Relation
 from app.models.user import User
 from app.core.config import settings
 from app.core.i18n import t
+from app.llm.errors import ModelDisabledError, ModelNotFoundError
+from app.services.error_messages import exception_to_user_message
+from app.schemas.response import BusinessError
 from app.services.audit_log import AuditLogService
 
 AsyncQdrantClient: Any = None
@@ -26,6 +29,30 @@ except Exception:
     pass
 
 logger = logging.getLogger(__name__)
+
+
+class MemoryEmbeddingError(Exception):
+    """An embedding request failed while processing memory."""
+
+    def __init__(self, cause: Exception):
+        self.cause = cause
+        super().__init__(str(cause))
+
+
+def _memory_failure_message(error: Exception) -> str:
+    if isinstance(error, MemoryEmbeddingError):
+        if isinstance(error.cause, ModelNotFoundError):
+            return t("memory_embedding_model_unavailable")
+        if isinstance(error.cause, ModelDisabledError):
+            return t("memory_embedding_model_disabled")
+        if isinstance(error.cause, BusinessError):
+            return exception_to_user_message(error.cause)
+        return t("memory_embedding_failed")
+    if isinstance(error, BusinessError):
+        return exception_to_user_message(
+            error, fallback_key="memory_tool_execution_failed"
+        )
+    return _memory_tool_error()
 
 
 def _memory_tool_error() -> str:
@@ -489,7 +516,7 @@ class MemoryService:
             )
         except Exception as e:
             logger.error(f"Failed to get embedding for query: {e}")
-            return []
+            raise MemoryEmbeddingError(e) from e
 
         # Ensure collection exists
         collection = await _ensure_memory_collection(dimension)
@@ -781,9 +808,7 @@ class MemoryService:
             )
         except Exception as e:
             logger.error(f"Failed to generate embedding for entity {entity.id}: {e}")
-            raise RuntimeError(
-                f"Failed to generate embedding: {str(e)}. Please configure a default embedding model in settings."
-            )
+            raise MemoryEmbeddingError(e) from e
 
         # Ensure collection exists
         collection = await _ensure_memory_collection(dimension)
@@ -986,7 +1011,7 @@ class MemoryService:
 
             return {
                 "success": False,
-                "error": _memory_tool_error(),
+                "error": _memory_failure_message(e),
             }
 
     @staticmethod
@@ -1123,7 +1148,7 @@ class MemoryService:
 
             return {
                 "success": False,
-                "error": _memory_tool_error(),
+                "error": _memory_failure_message(e),
             }
 
     @staticmethod
@@ -1242,7 +1267,7 @@ class MemoryService:
 
             return {
                 "success": False,
-                "error": _memory_tool_error(),
+                "error": _memory_failure_message(e),
             }
 
     @staticmethod
@@ -1318,7 +1343,7 @@ class MemoryService:
             logger.error(f"Failed to search memory: {e}")
             return {
                 "success": False,
-                "error": _memory_tool_error(),
+                "error": _memory_failure_message(e),
             }
 
     @staticmethod
@@ -1427,5 +1452,5 @@ class MemoryService:
             logger.error(f"Failed to get memory subgraph: {e}")
             return {
                 "success": False,
-                "error": _memory_tool_error(),
+                "error": _memory_failure_message(e),
             }

@@ -291,7 +291,10 @@ async def test_search_entities_returns_empty_on_embedding_or_qdrant_failure(
     embedding = AsyncMock(side_effect=RuntimeError("embedding unavailable"))
     monkeypatch.setattr(model_manager, "get_embedding", embedding)
 
-    assert await MemoryService.search_entities(uuid4(), "query") == []
+    with pytest.raises(
+        memory_module.MemoryEmbeddingError, match="embedding unavailable"
+    ):
+        await MemoryService.search_entities(uuid4(), "query")
 
     monkeypatch.setattr(
         model_manager,
@@ -552,9 +555,7 @@ async def test_add_entity_embedding_wraps_provider_failure(monkeypatch):
         id=uuid4(), user_id=uuid4(), name="Python", description=None
     )
 
-    with pytest.raises(
-        RuntimeError, match="Failed to generate embedding: not configured"
-    ):
+    with pytest.raises(memory_module.MemoryEmbeddingError, match="not configured"):
         await MemoryService._add_entity_embedding(entity)
 
 
