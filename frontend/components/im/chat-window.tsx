@@ -15,6 +15,7 @@ import { imApi, type ImAttachment, type ImConversation, type ImMessage, type ImM
 import { Streamdown } from 'streamdown'
 import { toast } from 'sonner'
 import { PauseRequestActions } from '@/components/chat/pause-request-actions'
+import { ToolApprovalActions } from '@/components/tool-interactions/tool-approval-actions'
 import { FileTypeIcon } from '@/components/file-type-icon'
 import {
   downloadAuthenticatedAsset,
@@ -168,6 +169,12 @@ const MessageRow = React.memo(function MessageRow({
     (msg.payload?.workflow_id as string)
   const runId =
     pauseData?.run_id || pauseData?.runId || (msg.payload?.run_id as string)
+  // A tool approval is execution-scoped: the card decides that execution in
+  // place and keeps the run link for context.
+  const toolExecutionId =
+    msg.payload?.type === 'tool.approval_pending'
+      ? (pauseData?.tool_execution_id as string | undefined)
+      : undefined
 
   return (
     <React.Fragment>
@@ -201,7 +208,25 @@ const MessageRow = React.memo(function MessageRow({
         id={`im-msg-${msg.id}`}
         className={cn('flex flex-col', isMe ? 'items-end' : 'items-start')}
       >
-        {msg.msg_type === 'card' && pauseReqId && workflowId && runId ? (
+        {msg.msg_type === 'card' &&
+        !pauseReqId &&
+        toolExecutionId ? (
+          <div className="w-full max-w-2xl space-y-3 rounded-xl border bg-card p-4 shadow-xs">
+            <div className="flex items-center gap-2 text-xs font-semibold text-primary">
+              <ShieldAlert className="size-4" />
+              {t('approvalCardTitle')}
+            </div>
+            <div className="prose prose-xs max-w-none text-xs dark:prose-invert [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
+              <Streamdown>{msg.content}</Streamdown>
+            </div>
+            <div className="border-t pt-2">
+              <ToolApprovalActions
+                executionId={String(toolExecutionId)}
+                onResolved={onPauseResolved}
+              />
+            </div>
+          </div>
+        ) : msg.msg_type === 'card' && pauseReqId && workflowId && runId ? (
           <div className="w-full max-w-2xl space-y-3 rounded-xl border bg-card p-4 shadow-xs">
             <div className="flex items-center gap-2 text-xs font-semibold text-primary">
               <ShieldAlert className="size-4" />

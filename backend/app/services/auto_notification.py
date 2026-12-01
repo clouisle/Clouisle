@@ -77,6 +77,7 @@ class AutoNotificationService:
         data: Optional[dict] = None,
         link_url: Optional[str] = None,
         level: NotificationLevel = NotificationLevel.MEDIUM,
+        force: bool = False,
     ) -> Optional[Notification]:
         """
         发送自动通知
@@ -96,7 +97,11 @@ class AutoNotificationService:
             创建的通知对象，如果通知类型未启用则返回 None
         """
         # 检查通知类型是否启用
-        if not await cls.is_enabled(notification_type):
+        # ``force`` is for an actionable deadline, not a digest: an approval that
+        # nobody is told about strands a run, so it ignores the admin's
+        # enabled_types choice for the type (still delivered once, still
+        # removable when decided).
+        if not force and not await cls.is_enabled(notification_type):
             logger.debug(
                 f"Auto notification type {notification_type.value} is disabled, skipping"
             )
@@ -189,6 +194,7 @@ class AutoNotificationService:
         data: Optional[dict] = None,
         link_url: Optional[str] = None,
         level: NotificationLevel = NotificationLevel.MEDIUM,
+        force: bool = False,
     ) -> Optional[Notification]:
         """发送用户级别的自动通知（便捷方法）"""
         return await cls.send(
@@ -200,6 +206,7 @@ class AutoNotificationService:
             data=data,
             link_url=link_url,
             level=level,
+            force=force,
         )
 
     @classmethod

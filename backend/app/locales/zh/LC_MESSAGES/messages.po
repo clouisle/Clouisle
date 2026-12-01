@@ -1969,6 +1969,12 @@ msgstr "工作流等待处理"
 msgid "notify_workflow_pause_pending_content"
 msgstr "工作流 **{workflow_name}** 在节点 **{node_name}** 等待处理。"
 
+msgid "notify_tool_approval_pending_title"
+msgstr "工具待审批"
+
+msgid "notify_tool_approval_pending_content"
+msgstr "**{tool_name}** 正在等待你批准后执行。"
+
 msgid "notify_workflow_approval_pending_title"
 msgstr "工作流待审批"
 

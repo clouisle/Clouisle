@@ -2406,6 +2406,14 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "zh": "您在团队 **{team_name}** 中的角色已从 **{old_role}** 变更为 **{new_role}**。",
     },
     "notify_team_role_changed_title": {"en": "Team role changed", "zh": "团队角色变更"},
+    "notify_tool_approval_pending_content": {
+        "en": "**{tool_name}** is waiting for your approval before it runs.",
+        "zh": "**{tool_name}** 正在等待你批准后执行。",
+    },
+    "notify_tool_approval_pending_title": {
+        "en": "Tool approval requested",
+        "zh": "工具待审批",
+    },
     "notify_user_activated_content": {
         "en": "Your account has been activated by the administrator. You can now use the system.",
         "zh": "您的账户已被管理员激活，现在可以正常使用系统了。",

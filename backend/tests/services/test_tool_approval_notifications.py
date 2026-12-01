@@ -1,0 +1,338 @@
+"""Tool approvals are delivered as messages, not collected in an inbox page.
+
+The tests pin the two properties that make the message surface trustworthy:
+the set of notified users equals the set the approval list shows the request
+to, and a request stops being actionable once it is decided, expired or
+cancelled.
+"""
+
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
+from uuid import uuid4
+
+import pytest
+from tortoise import Tortoise
+
+from app.models.notification import (
+    AutoNotificationType,
+    Notification,
+    NotificationLevel,
+)
+from app.models.tool import CustomToolType, Tool, ToolType
+from app.models.tool_approval import (
+    ApprovalGateKind,
+    ApprovalRequestStatus,
+    ExecutionRunKind,
+    ToolApprovalRequest,
+    ToolExecution,
+    ToolExecutionStatus,
+)
+from app.models.user import Team, TeamMember, User
+from app.schemas.tool_approval import ExecutionEntrypoint
+from app.services import tool_approval_notifications as notify
+
+
+@asynccontextmanager
+async def _database():
+    await Tortoise.init(db_url="sqlite://:memory:", modules={"models": ["app.models"]})
+    try:
+        await Tortoise.generate_schemas()
+        yield
+    finally:
+        await Tortoise.close_connections()
+
+
+async def _user(label: str, *, is_active: bool = True, locale: str = "en") -> User:
+    return await User.create(
+        id=uuid4(),
+        username=f"{label}_{uuid4().hex[:8]}",
+        email=f"{label}_{uuid4().hex[:8]}@notify.test",
+        hashed_password="x",
+        is_active=is_active,
+        locale=locale,
+    )
+
+
+async def _team(team_id, owner: User) -> Team:
+    team = await Team.create(id=team_id, name=f"t_{uuid4().hex[:8]}")
+    await TeamMember.create(id=uuid4(), team_id=team.id, user_id=owner.id, role="owner")
+    return team
+
+
+async def _execution(
+    *,
+    team_id,
+    actor: User,
+    run_kind: ExecutionRunKind = ExecutionRunKind.WORKFLOW,
+    run_id=None,
+) -> ToolExecution:
+    tool = await Tool.create(
+        id=uuid4(),
+        team_id=team_id,
+        name=f"tool_{uuid4().hex[:8]}",
+        display_name="Approval tool",
+        description="notify test",
+        type=ToolType.CUSTOM,
+        custom_type=CustomToolType.HTTP,
+        approval_policy={"default_decision": "require_approval"},
+    )
+    return await ToolExecution.create(
+        id=uuid4(),
+        actor_user_id=actor.id,
+        effective_user_id=actor.id,
+        team_id=team_id,
+        tool_id=tool.id,
+        tool_definition_version=1,
+        operation="run",
+        entrypoint=ExecutionEntrypoint.WORKFLOW,
+        run_kind=run_kind,
+        run_id=run_id,
+        parameters_cipher="x",
+        parameters_digest="d" * 64,
+        policy_snapshot={},
+        policy_hash="h" * 64,
+        binding_hash="b" * 64,
+        status=ToolExecutionStatus.AWAITING_APPROVAL,
+        expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
+    )
+
+
+async def _request(
+    execution: ToolExecution,
+    *,
+    gate_kind: ApprovalGateKind = ApprovalGateKind.CALLER,
+    approver_user_ids: list[str] | None = None,
+) -> ToolApprovalRequest:
+    return await ToolApprovalRequest.create(
+        id=uuid4(),
+        execution_id=execution.id,
+        stage_index=0,
+        stage_key=f"gate-{uuid4().hex[:6]}",
+        gate_kind=gate_kind,
+        approver_user_ids=approver_user_ids or [],
+        approver_roles=[],
+        masked_display={"tool_name": "get_current_time", "operation": "run"},
+        status=ApprovalRequestStatus.PENDING,
+        expires_at=execution.expires_at,
+    )
+
+
+async def _notifications(user_id):
+    return await Notification.filter(
+        type=AutoNotificationType.TOOL_APPROVAL_PENDING.value, user_id=user_id
+    ).all()
+
+
+@pytest.mark.asyncio
+async def test_workflow_caller_gate_notifies_initiator_and_team_admins():
+    async with _database():
+        team_id = uuid4()
+        initiator = await _user("initiator")
+        admin = await _user("admin")
+        member = await _user("member")
+        await _team(team_id, initiator)
+        await TeamMember.create(
+            id=uuid4(), team_id=team_id, user_id=admin.id, role="admin"
+        )
+        await TeamMember.create(
+            id=uuid4(), team_id=team_id, user_id=member.id, role="member"
+        )
+        execution = await _execution(team_id=team_id, actor=initiator)
+        request = await _request(execution)
+
+        await notify.notify_pending_approval(execution, request)
+
+        assert len(await _notifications(initiator.id)) == 1
+        assert len(await _notifications(admin.id)) == 1
+        # A plain member is not part of the audience, so nothing is delivered —
+        # the message surface must not widen who may decide.
+        assert await _notifications(member.id) == []
+
+
+@pytest.mark.asyncio
+async def test_agent_caller_gate_notifies_only_the_actor():
+    async with _database():
+        team_id = uuid4()
+        actor = await _user("actor")
+        admin = await _user("admin")
+        await _team(team_id, admin)
+        await TeamMember.create(
+            id=uuid4(), team_id=team_id, user_id=actor.id, role="member"
+        )
+        execution = await _execution(
+            team_id=team_id, actor=actor, run_kind=ExecutionRunKind.AGENT
+        )
+        request = await _request(execution)
+
+        await notify.notify_pending_approval(execution, request)
+
+        assert len(await _notifications(actor.id)) == 1
+        # The team-admin fallback exists for unattended workflow runs only.
+        assert await _notifications(admin.id) == []
+
+
+@pytest.mark.asyncio
+async def test_pinned_user_gate_is_not_delivered_because_it_cannot_be_decided():
+    """A non-caller gate has no message audience.
+
+    ``_request_audience_matches`` refuses every non-``caller`` gate, so its
+    pinned users cannot decide either. Notifying them would render an
+    actionable-looking card that always fails.
+    """
+    async with _database():
+        team_id = uuid4()
+        owner = await _user("owner")
+        chosen = await _user("chosen")
+        await _team(team_id, owner)
+        await TeamMember.create(
+            id=uuid4(), team_id=team_id, user_id=chosen.id, role="member"
+        )
+        execution = await _execution(team_id=team_id, actor=owner)
+        request = await _request(
+            execution,
+            gate_kind=ApprovalGateKind.USER,
+            approver_user_ids=[str(chosen.id)],
+        )
+
+        await notify.notify_pending_approval(execution, request)
+
+        assert await notify.resolve_approval_recipient_ids(execution, request) == []
+        assert await _notifications(chosen.id) == []
+        assert await _notifications(owner.id) == []
+
+
+@pytest.mark.asyncio
+async def test_inactive_recipient_is_not_delivered_but_others_are():
+    async with _database():
+        team_id = uuid4()
+        initiator = await _user("initiator", is_active=False)
+        admin = await _user("admin")
+        await _team(team_id, admin)
+        await TeamMember.create(
+            id=uuid4(), team_id=team_id, user_id=initiator.id, role="member"
+        )
+        execution = await _execution(team_id=team_id, actor=initiator)
+        request = await _request(execution)
+
+        await notify.notify_pending_approval(execution, request)
+
+        assert await _notifications(initiator.id) == []
+        assert len(await _notifications(admin.id)) == 1
+
+
+@pytest.mark.asyncio
+async def test_notification_carries_execution_and_request_coordinates():
+    async with _database():
+        team_id = uuid4()
+        initiator = await _user("initiator")
+        await _team(team_id, initiator)
+        execution = await _execution(team_id=team_id, actor=initiator)
+        request = await _request(execution)
+
+        await notify.notify_pending_approval(execution, request)
+
+        row = (await _notifications(initiator.id))[0]
+        assert row.level is NotificationLevel.HIGH
+        assert row.data[notify.EXECUTION_ID_KEY] == str(execution.id)
+        assert row.data[notify.REQUEST_ID_KEY] == str(request.id)
+        assert row.data["tool_name"] == "get_current_time"
+        # The card decides the execution, so the row needs no page of its own.
+        assert row.link_url is None or row.link_url.startswith("/run/")
+
+
+@pytest.mark.asyncio
+async def test_decision_cleanup_drops_the_resolved_execution_messages():
+    async with _database():
+        team_id = uuid4()
+        initiator = await _user("initiator")
+        admin = await _user("admin")
+        await _team(team_id, initiator)
+        await TeamMember.create(
+            id=uuid4(), team_id=team_id, user_id=admin.id, role="admin"
+        )
+        execution = await _execution(team_id=team_id, actor=initiator)
+        request = await _request(execution)
+        await notify.notify_pending_approval(execution, request)
+        assert len(await _notifications(admin.id)) == 1
+
+        await notify.remove_execution_notifications(execution.id)
+
+        assert await _notifications(initiator.id) == []
+        assert await _notifications(admin.id) == []
+
+
+@pytest.mark.asyncio
+async def test_one_decider_loses_their_message_while_others_keep_theirs():
+    async with _database():
+        team_id = uuid4()
+        initiator = await _user("initiator")
+        admin = await _user("admin")
+        await _team(team_id, initiator)
+        await TeamMember.create(
+            id=uuid4(), team_id=team_id, user_id=admin.id, role="admin"
+        )
+        execution = await _execution(team_id=team_id, actor=initiator)
+        request = await _request(execution)
+        await notify.notify_pending_approval(execution, request)
+
+        await notify.remove_request_notification_for(request.id, admin.id)
+
+        assert await _notifications(admin.id) == []
+        # The gate is still waiting on the initiator, so their card stays.
+        assert len(await _notifications(initiator.id)) == 1
+
+
+@pytest.mark.asyncio
+async def test_notified_recipients_match_the_approval_list_audience():
+    """Every recipient sees the request, and nobody else is notified.
+
+    Notifier and list used to be computed separately (that split is what the
+    inbox page drifted into), so this pins the two together for both kinds of
+    gate.
+    """
+    from app.services import tool_approvals
+
+    async with _database():
+        team_id = uuid4()
+        initiator = await _user("initiator")
+        admin = await _user("admin")
+        member = await _user("member")
+        pin = await _user("pin")
+        outsider = await _user("outsider")
+        await _team(team_id, initiator)
+        for user, role in ((admin, "admin"), (member, "member"), (pin, "member")):
+            await TeamMember.create(
+                id=uuid4(), team_id=team_id, user_id=user.id, role=role
+            )
+
+        for gate, approvers in (
+            (ApprovalGateKind.CALLER, []),
+            (ApprovalGateKind.USER, [str(pin.id)]),
+        ):
+            # Each gate starts from a clean message surface so one iteration's
+            # notifications cannot be attributed to the next.
+            await Notification.filter(
+                type=AutoNotificationType.TOOL_APPROVAL_PENDING.value
+            ).delete()
+            execution = await _execution(team_id=team_id, actor=initiator)
+            request = await _request(
+                execution, gate_kind=gate, approver_user_ids=approvers
+            )
+            await notify.notify_pending_approval(execution, request)
+
+            notified = {
+                user
+                for user in (initiator, admin, member, pin, outsider)
+                if await _notifications(user.id)
+            }
+            visible = set()
+            for user in (initiator, admin, member, pin, outsider):
+                rows, _total = await tool_approvals.list_pending_approvals_for_user(
+                    user
+                )
+                if any(row.id == request.id for row in rows):
+                    visible.add(user)
+
+            assert notified == visible, gate

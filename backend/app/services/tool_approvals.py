@@ -1326,6 +1326,7 @@ async def create_execution(
 
     async with in_transaction() as conn:
         await execution.save(using_db=conn)
+        requests: list[ToolApprovalRequest] = []
         for plan in gate_plans:
             request = ToolApprovalRequest(
                 execution_id=execution.id,
@@ -1341,6 +1342,14 @@ async def create_execution(
             )
             request.validate_invariants()
             await request.save(using_db=conn)
+            requests.append(request)
+
+    # Deliver after the commit: a notification must never point at a gate that
+    # could still roll back, and a delivery failure must not fail the execution.
+    if requests:
+        from app.services.tool_approval_notifications import notify_pending_approvals
+
+        await notify_pending_approvals(execution, requests)
     return execution
 
 
@@ -2349,6 +2358,20 @@ async def _decide_approval_record(
         ) from exc
 
     state["outcome"] = outcome
+    # Keep the message surface honest after the commit: a gate that is decided,
+    # rejected, expired or cancelled must stop showing an actionable card. An
+    # approval that still needs other approvers only drops this decider's own
+    # notification.
+    if request is not None and execution is not None:
+        from app.services.tool_approval_notifications import (
+            remove_execution_notifications,
+            remove_request_notification_for,
+        )
+
+        if outcome == "awaiting_approval":
+            await remove_request_notification_for(request.id, approver.id)
+        else:
+            await remove_execution_notifications(execution.id)
     if outcome == "expired":
         raise _error(
             ResponseCode.TOOL_APPROVAL_EXPIRED,
@@ -2530,6 +2553,11 @@ async def expire_execution(execution_id: UUID, *, now: datetime | None = None) -
         await _expire_execution_locked(execution, conn, current)
         expired = True
     if expired:
+        from app.services.tool_approval_notifications import (
+            remove_execution_notifications,
+        )
+
+        await remove_execution_notifications(execution_id)
         await _schedule_run_resume(execution_id)
     return expired
 
@@ -2612,6 +2640,11 @@ async def cancel_execution(
         await _cancel_execution_locked(execution, conn, reason, current)
         cancelled = True
     if cancelled:
+        from app.services.tool_approval_notifications import (
+            remove_execution_notifications,
+        )
+
+        await remove_execution_notifications(execution_id)
         await _schedule_run_resume(execution_id)
     return execution
 

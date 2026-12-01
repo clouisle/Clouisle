@@ -9,6 +9,17 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Tool approvals are delivered as messages instead of a separate inbox page. Opening a
+gate notifies every approver — a high-priority notification-center entry bridged as an IM
+system card — where it can be approved or rejected in place, with a link to the paused run.
+Recipients come from the same predicate that authorizes the decision, so a notified user
+can always act; inactive users are skipped, a decider's own message disappears immediately,
+and any remaining messages are cleared when the execution is approved, rejected, expires or
+is cancelled. The "Approvals" navigation entry is gone; the `/app/approvals` page and
+`GET /api/v1/tool-approvals` stay available for one release as a fallback.
+
 ### Added
 
 - Agent chat history is isolated per calling surface. One conversation belongs to

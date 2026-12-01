@@ -30,7 +30,7 @@ mock.module('@/lib/api', () => ({ notificationsApi: { list, markRead } }))
 mock.module('@/lib/api/workflows', () => ({ workflowsApi: { getPendingPauseRequest: mock(async () => null), submitPauseRequest: mock(async () => ({})) } }))
 mock.module('@/components/chat/pause-request-actions', () => ({ PauseRequestActions: () => null }))
 mock.module('@/hooks/use-debounce', () => ({ useDebounce: (value: string) => value }))
-mock.module('@/lib/notifications/display', () => ({ getNotificationDisplayMeta: () => ({ kind: 'general', isAnnouncement: false }), getPauseActionMeta: () => null }))
+mock.module('@/lib/notifications/display', () => ({ getNotificationDisplayMeta: () => ({ kind: 'general', isAnnouncement: false }), getPauseActionMeta: () => null, getToolApprovalActionMeta: () => null }))
 mock.module('@/lib/utils', () => ({ formatDateTime: String, cn: (...values: string[]) => values.filter(Boolean).join(' ') }))
 mock.module('sonner', () => ({ toast }))
 const element = ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => <div {...props}>{children}</div>

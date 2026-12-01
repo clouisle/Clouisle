@@ -206,6 +206,21 @@ owner/admin of the run's team is accepted as fallback. Plain members never see
 the request. Stopping the run cancels any pending gate. This applies to every
 workflow origin (UI run, workflow API key, embed, schedule, nested Agent node
 and sub-workflow).
+
+Approvals are delivered as messages, not collected in a separate inbox. When a
+gate opens, every approver receives a notification (a high-priority entry in the
+notification center, bridged as an IM system card) that can approve or reject
+in place through `POST /api/v1/tool-executions/{execution_id}/decision`. The
+notification carries the run it belongs to so "open run" still works. Because a
+parked run has no open conversation, this is the only surface that reaches its
+approvers. The recipient set is the same predicate that authorizes the decision,
+so a notified user can always act and a user who cannot act is never notified;
+inactive users and non-caller gates (which this deployment cannot decide) are
+delivered nothing. The message disappears as soon as the decision is recorded —
+only the decider's own message drops while other approvers are still pending —
+and any remaining messages are removed when the execution is approved, rejected,
+expires or is cancelled. Delivery bypasses the `enabled_types` switch for this
+notification type on purpose: a missed approval strands a run.
 Parameters, identity, connection version and tool definition are bound to the
 approval. Another team member, team administrator, superuser, or a different
 API key owned by the same user cannot decide, and rejection, expiry, revocation

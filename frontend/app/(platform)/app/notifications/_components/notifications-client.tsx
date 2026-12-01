@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from 'next-intl'
 import { Check, Loader2, Megaphone, Search, ShieldAlert, Sparkles, X } from 'lucide-react'
 import { notificationsApi, type NotificationItem, type NotificationLevel, type NotificationScope } from '@/lib/api'
 import { PauseRequestActions } from '@/components/chat/pause-request-actions'
+import { ToolApprovalActions } from '@/components/tool-interactions/tool-approval-actions'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -30,7 +31,7 @@ import dynamic from 'next/dynamic'
 import { useTheme } from 'next-themes'
 import { useDebounce } from '@/hooks/use-debounce'
 import { useInfiniteScroll } from '@/hooks/use-infinite-scroll'
-import { getNotificationDisplayMeta, getPauseActionMeta, type NotificationDisplayKind } from '@/lib/notifications/display'
+import { getNotificationDisplayMeta, getPauseActionMeta, getToolApprovalActionMeta, type NotificationDisplayKind } from '@/lib/notifications/display'
 
 const MDPreview = dynamic(() => import('@uiw/react-md-editor').then(mod => mod.default.Markdown), {
   ssr: false,
@@ -465,7 +466,12 @@ export function NotificationsClient({ onReadUpdated }: NotificationsClientProps)
                     </TableCell>
                     <TableCell>{formatDateTime(item.created_at, locale)}</TableCell>
                     <TableCell className="text-right">
-                      {getPauseActionMeta(item) ? (
+                      {getToolApprovalActionMeta(item) ? (
+                        <ToolApprovalActions
+                          executionId={getToolApprovalActionMeta(item)!.executionId}
+                          onResolved={() => void handleInlineResolved()}
+                        />
+                      ) : getPauseActionMeta(item) ? (
                         <PauseRequestActions
                           variant="compact"
                           workflowId={getPauseActionMeta(item)!.workflowId}
