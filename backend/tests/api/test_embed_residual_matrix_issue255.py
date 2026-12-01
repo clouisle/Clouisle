@@ -135,35 +135,41 @@ async def test_get_embed_agent_authorization_and_state_matrix(monkeypatch):
 @pytest.mark.anyio
 async def test_get_embed_workflow_authorization_and_state_matrix(monkeypatch):
     workflow_id = uuid4()
-    api_key = object()
-    access = AsyncMock()
+    api_key = SimpleNamespace(workflows=SimpleNamespace(all=AsyncMock()))
     published = SimpleNamespace(
+        id=workflow_id,
         status=WorkflowStatus.PUBLISHED,
         embed_config={"enabled": True, "allowed_domains": ["*.example.com"]},
+        access_policy={"operations": {"view": {"decision": "deny"}}},
     )
-    monkeypatch.setattr(embed.deps, "check_api_key_workflow_access", access)
-    monkeypatch.setattr(
-        embed.Workflow,
-        "filter",
-        MagicMock(
-            side_effect=[
-                Query(None),
-                Query(SimpleNamespace(status=WorkflowStatus.DRAFT)),
-                Query(
-                    SimpleNamespace(status=WorkflowStatus.PUBLISHED, embed_config=None)
-                ),
-                Query(published),
-            ]
-        ),
+    read_workflow = MagicMock(
+        side_effect=[
+            Query(None),
+            Query(SimpleNamespace(status=WorkflowStatus.DRAFT)),
+            Query(SimpleNamespace(status=WorkflowStatus.PUBLISHED, embed_config=None)),
+            Query(published),
+            Query(published),
+        ]
     )
+    monkeypatch.setattr(embed.Workflow, "filter", read_workflow)
+    api_key.workflows.all.return_value = [SimpleNamespace(id=uuid4())]
 
+    with pytest.raises(BusinessError) as denied:
+        await embed._get_embed_workflow(workflow_id, api_key, request())
+    assert denied.value.msg_key == "api_key_no_workflow_access"
+    read_workflow.assert_not_called()
+
+    api_key.workflows.all.return_value = [published]
     for expected_code in [
         ResponseCode.NOT_FOUND,
         ResponseCode.NOT_FOUND,
         ResponseCode.PERMISSION_DENIED,
+        ResponseCode.PERMISSION_DENIED,
     ]:
         with pytest.raises(BusinessError) as denied:
-            await embed._get_embed_workflow(workflow_id, api_key, request())
+            await embed._get_embed_workflow(
+                workflow_id, api_key, request(origin="https://outside.test")
+            )
         assert denied.value.code == expected_code
 
     assert (
@@ -172,7 +178,6 @@ async def test_get_embed_workflow_authorization_and_state_matrix(monkeypatch):
         )
         is published
     )
-    assert access.await_count == 4
 
 
 @pytest.mark.anyio

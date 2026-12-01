@@ -477,12 +477,30 @@ async def test_stream_allows_the_creating_key(monkeypatch):
     row = run(triggered_by_id=key.user_id, api_key_id=key.id)
     _patch_stream(monkeypatch, row)
 
-    response = await workflows.stream_workflow_run(
-        row.id, auth_result=(SimpleNamespace(id=key.user_id), key)
-    )
+    user = SimpleNamespace(id=key.user_id)
+    response = await workflows.stream_workflow_run(row.id, auth_result=(user, key))
 
     assert [chunk async for chunk in response.body_iterator] == ["data: complete\n\n"]
     deps.check_api_key_workflow_access.assert_awaited_once_with(key, row.workflow_id)  # type: ignore[attr-defined]
+    workflows.check_workflow_access.assert_awaited_once_with(row.workflow_id, user)  # type: ignore[attr-defined]
+
+
+@pytest.mark.anyio
+async def test_stream_requires_workflow_access_even_with_the_creating_key(monkeypatch):
+    key = api_key()
+    row = run(triggered_by_id=key.user_id, api_key_id=key.id)
+    _patch_stream(monkeypatch, row)
+    access_error = BusinessError(msg_key="workflow_access_denied", status_code=403)
+    monkeypatch.setattr(
+        workflows, "check_workflow_access", AsyncMock(side_effect=access_error)
+    )
+
+    with pytest.raises(BusinessError) as denied:
+        await workflows.stream_workflow_run(
+            row.id, auth_result=(SimpleNamespace(id=key.user_id), key)
+        )
+
+    assert denied.value is access_error
 
 
 @pytest.mark.anyio
@@ -612,6 +630,7 @@ async def test_webhook_run_persists_the_key(monkeypatch):
         status=workflows.WorkflowStatus.PUBLISHED,
         trigger_type=workflows.TriggerType.WEBHOOK,
         webhook_token="token",
+        access_policy={"operations": {"run": {"decision": "deny"}}},
     )
     monkeypatch.setattr(
         deps, "_authenticate_api_key", AsyncMock(return_value=(user, key))

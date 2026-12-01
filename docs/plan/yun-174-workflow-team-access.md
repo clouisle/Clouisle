@@ -1,6 +1,6 @@
 # YUN-174：移除工作流独立访问策略
 
-状态：**方案已记录，暂不实施**。对应 [YUN-174](https://linear.app/yunhai/issue/YUN-174) / [GitHub #517](https://github.com/clouisle/Clouisle/issues/517)。行为基线取引入策略的 [PR #512](https://github.com/clouisle/Clouisle/pull/512) 之前各入口的规则，并保留此后已有的独立保护和功能；不整体回退该 PR。
+状态：**实施中**。对应 [YUN-174](https://linear.app/yunhai/issue/YUN-174) / [GitHub #517](https://github.com/clouisle/Clouisle/issues/517)。行为基线取引入策略的 [PR #512](https://github.com/clouisle/Clouisle/pull/512) 之前各入口的规则，并保留此后已有的独立保护和功能；不整体回退该 PR。
 
 ## 目标与边界
 
@@ -72,4 +72,8 @@ bun run coverage:check
 bun run build # Next 构建同时检查 TypeScript
 ```
 
-本次只核对源代码及入口和数据库默认值生成逻辑，未实施、运行上述功能测试、启动服务或操作数据库。
+## 验证记录
+
+- 后端聚焦回归：230 项通过。确认旧策略接口返回 `404` 且不在 OpenAPI 中，旧策略不再影响执行，平台权限、入口校验、运行凭据隔离和子工作流等待行为保留。
+- 后端全量（新增 PostgreSQL 实例用例前）：11,821 项通过，5 项跳过；行覆盖率 96.75%，分支覆盖率 95.09%，均达到 95% 门槛。Ruff lint 和格式检查通过。
+- 数据库兼容：SQLite 新库 ORM 写入、PostgreSQL 默认值 DDL 模拟检查共 4 项通过。真实 PostgreSQL 的新表、旧列无默认值、部分有默认值、全部有默认值四个用例已编写，未连接实例执行；上线前须在可丢弃的 PostgreSQL 数据库验证，不得对部署库运行这些测试。

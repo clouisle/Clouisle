@@ -518,11 +518,8 @@ async def _get_embed_workflow(
     workflow_id: UUID,
     api_key: APIKey,
     request: Request,
-    *,
-    user: User | None = None,
-    operation: str = "view",
 ) -> Workflow:
-    """Get workflow with embed access checks, then its own access policy."""
+    """Get a workflow that passes the embed access checks."""
     await deps.check_api_key_workflow_access(api_key, workflow_id)
 
     workflow = (
@@ -546,16 +543,6 @@ async def _get_embed_workflow(
 
     _check_embed_enabled(workflow)
     _check_embed_domain(request, workflow)
-
-    from app.services.workflow_access import ensure_workflow_operation
-
-    await ensure_workflow_operation(
-        workflow,
-        operation,
-        user=user or getattr(api_key, "user", None),
-        api_key=api_key,
-    )
-
     return workflow
 
 
@@ -634,7 +621,7 @@ async def embed_upload_workflow_file(
     from app.api.v1.endpoints.upload import _store_uploaded_file
 
     user, api_key = auth_result
-    await _get_embed_workflow(workflow_id, api_key, request, user=user, operation="run")
+    await _get_embed_workflow(workflow_id, api_key, request)
     return await _store_uploaded_file(
         request,
         file,
@@ -677,10 +664,8 @@ async def get_embed_workflow_info(
     auth_result: tuple[User, APIKey] = Depends(get_embed_auth),
 ):
     """Get workflow info for embed page."""
-    user, api_key = auth_result
-    workflow = await _get_embed_workflow(
-        workflow_id, api_key, request, user=user, operation="view"
-    )
+    _, api_key = auth_result
+    workflow = await _get_embed_workflow(workflow_id, api_key, request)
 
     return success(
         data={
@@ -712,9 +697,7 @@ async def embed_run_workflow(
     from app.tasks.workflow import run_workflow_task
 
     user, api_key = auth_result
-    workflow = await _get_embed_workflow(
-        workflow_id, api_key, request, user=user, operation="run"
-    )
+    workflow = await _get_embed_workflow(workflow_id, api_key, request)
 
     body = await request.json()
     inputs = body.get("inputs", {})
