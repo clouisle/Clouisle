@@ -49,6 +49,10 @@
       "approvedToast": "已批准执行",
       "rejectedToast": "已拒绝执行",
       "decisionFailed": "提交审批决定失败。",
+      "resolution": {
+        "byDecider": "由 {name}",
+        "pendingOthers": "等待其他审批人"
+      },
       "statuses": {
         "pending": "待处理",
         "approved": "已批准",

@@ -2358,20 +2358,53 @@ async def _decide_approval_record(
         ) from exc
 
     state["outcome"] = outcome
-    # Keep the message surface honest after the commit: a gate that is decided,
-    # rejected, expired or cancelled must stop showing an actionable card. An
-    # approval that still needs other approvers only drops this decider's own
-    # notification.
+    # Record the outcome on the messages that delivered the request: a gate that
+    # is decided, rejected, expired or cancelled keeps its message as the record
+    # of what was asked, but stops showing an actionable card. An approval that
+    # still needs other approvers records only this decider's own vote.
     if request is not None and execution is not None:
         from app.services.tool_approval_notifications import (
-            remove_execution_notifications,
-            remove_request_notification_for,
+            Resolution,
+            ResolutionStatus,
+            mark_execution_resolved,
+            mark_request_decided_for,
         )
 
+        vote_status = (
+            ResolutionStatus.APPROVED
+            if decision == ApprovalVote.APPROVE
+            else ResolutionStatus.REJECTED
+        )
+        # A rejection cancels the execution, and a binding change cancels it
+        # too: both end the gate as "the request will not run".
+        resolved_status = {
+            "ready": ResolutionStatus.APPROVED,
+            "rejected": ResolutionStatus.REJECTED,
+            "expired": ResolutionStatus.EXPIRED,
+            "binding_changed": ResolutionStatus.CANCELLED,
+        }.get(outcome, vote_status)
         if outcome == "awaiting_approval":
-            await remove_request_notification_for(request.id, approver.id)
+            await mark_request_decided_for(
+                request.id,
+                approver.id,
+                Resolution(
+                    status=vote_status,
+                    decided_by_id=approver.id,
+                    decided_by_name=approver.username,
+                    decided_at=current,
+                    pending_others=True,
+                ),
+            )
         else:
-            await remove_execution_notifications(execution.id)
+            await mark_execution_resolved(
+                execution.id,
+                Resolution(
+                    status=resolved_status,
+                    decided_by_id=approver.id,
+                    decided_by_name=approver.username,
+                    decided_at=current,
+                ),
+            )
     if outcome == "expired":
         raise _error(
             ResponseCode.TOOL_APPROVAL_EXPIRED,
@@ -2554,10 +2587,14 @@ async def expire_execution(execution_id: UUID, *, now: datetime | None = None) -
         expired = True
     if expired:
         from app.services.tool_approval_notifications import (
-            remove_execution_notifications,
+            Resolution,
+            ResolutionStatus,
+            mark_execution_resolved,
         )
 
-        await remove_execution_notifications(execution_id)
+        await mark_execution_resolved(
+            execution_id, Resolution(status=ResolutionStatus.EXPIRED)
+        )
         await _schedule_run_resume(execution_id)
     return expired
 
@@ -2641,10 +2678,14 @@ async def cancel_execution(
         cancelled = True
     if cancelled:
         from app.services.tool_approval_notifications import (
-            remove_execution_notifications,
+            Resolution,
+            ResolutionStatus,
+            mark_execution_resolved,
         )
 
-        await remove_execution_notifications(execution_id)
+        await mark_execution_resolved(
+            execution_id, Resolution(status=ResolutionStatus.CANCELLED)
+        )
         await _schedule_run_resume(execution_id)
     return execution
 

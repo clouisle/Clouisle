@@ -8,6 +8,7 @@ const toastError = mock(() => {})
 
 mock.module('next-intl', () => ({
   useTranslations: () => (key: string) => key,
+  useLocale: () => 'en',
 }))
 mock.module('sonner', () => ({ toast: { success: toastSuccess, error: toastError } }))
 mock.module('@/lib/api/tool-approvals', () => ({
@@ -95,4 +96,54 @@ test('reports a rejected decision without claiming success', async () => {
   expect(toastError).toHaveBeenCalledWith('not-authored')
   expect(toastSuccess).not.toHaveBeenCalled()
   expect(onResolved).not.toHaveBeenCalled()
+})
+
+test('a decided request shows the outcome instead of usable buttons', () => {
+  const tree = render(
+    <ToolApprovalActions
+      executionId="exec-3"
+      subject="format_datetime"
+      resolution={{
+        status: 'approved',
+        decided_by_id: 'user-1',
+        decided_by_name: 'qaadmin',
+        decided_at: '2026-12-01T05:00:00+00:00',
+        pending_others: false,
+      }}
+    />,
+  )
+
+  // The message stays as the record of the request, so it must not keep
+  // buttons that can no longer work.
+  expect(button(tree, 'approve')).toBeUndefined()
+  expect(button(tree, 'reject')).toBeUndefined()
+
+  const outcome = tree.root.findAll(
+    item => item.props?.['data-testid'] === 'tool-approval-outcome',
+  )
+  expect(outcome.length).toBe(1)
+  const text = textOf(outcome[0].props.children)
+  expect(text).toContain('statuses.approved')
+  expect(text).toContain('format_datetime')
+  expect(text).toContain('resolution.byDecider')
+})
+
+test('a gate still awaiting other approvers says so', () => {
+  const tree = render(
+    <ToolApprovalActions
+      executionId="exec-4"
+      resolution={{
+        status: 'approved',
+        decided_by_id: 'user-1',
+        decided_by_name: 'qaadmin',
+        decided_at: null,
+        pending_others: true,
+      }}
+    />,
+  )
+
+  const outcome = tree.root.findAll(
+    item => item.props?.['data-testid'] === 'tool-approval-outcome',
+  )
+  expect(textOf(outcome[0].props.children)).toContain('resolution.pendingOthers')
 })

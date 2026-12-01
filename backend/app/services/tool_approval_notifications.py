@@ -13,11 +13,19 @@ and the notifier's audience were computed independently.
 Best effort throughout: an approval that nobody is told about is bad, but a
 delivery failure must never fail or roll back the tool execution that is
 asking.
+
+A delivered request is never deleted once it is decided: the message records
+what was asked and how it ended, and only its actionable part goes away. That
+keeps the message center as the audit trail of approvals a user was asked for,
+which deletion used to erase.
 """
 
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
+from datetime import datetime
+from enum import Enum
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
@@ -46,6 +54,42 @@ logger = logging.getLogger(__name__)
 REQUEST_ID_KEY = "tool_approval_request_id"
 #: Marks a notification as belonging to one execution (all of its gates).
 EXECUTION_ID_KEY = "tool_execution_id"
+#: Holds how the request ended, once it is no longer actionable.
+RESOLUTION_KEY = "resolution"
+
+
+class ResolutionStatus(str, Enum):
+    """How an approval request ended."""
+
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    EXPIRED = "expired"
+    CANCELLED = "cancelled"
+
+
+@dataclass(frozen=True)
+class Resolution:
+    """Outcome of one delivered request, as stored on its messages.
+
+    Storing structured data rather than rewritten prose keeps the message
+    language-neutral: every reader renders the outcome in their own locale.
+    """
+
+    status: ResolutionStatus
+    decided_by_id: UUID | None = None
+    decided_by_name: str | None = None
+    decided_at: datetime | None = None
+    #: True while the gate still waits for other approvers.
+    pending_others: bool = False
+
+    def as_data(self) -> dict[str, Any]:
+        return {
+            "status": self.status.value,
+            "decided_by_id": str(self.decided_by_id) if self.decided_by_id else None,
+            "decided_by_name": self.decided_by_name,
+            "decided_at": self.decided_at.isoformat() if self.decided_at else None,
+            "pending_others": self.pending_others,
+        }
 
 
 def _active(user: Any) -> bool:
@@ -213,13 +257,14 @@ async def notify_pending_approvals(
         await notify_pending_approval(execution, request)
 
 
-async def _delete_bridged_messages(notification_ids: list[UUID]) -> None:
-    """Remove the IM copies of these notifications.
+async def _stamp_bridged_messages(
+    notification_ids: list[UUID], resolution: dict[str, Any]
+) -> None:
+    """Mirror the outcome onto the IM copies of these notifications.
 
     The bridge writes one IM message per notification, carrying the notification
-    id in its payload. Deleting only the Notification row leaves the card in the
-    message center with live approve/reject buttons for a request that no longer
-    exists; the card is the primary surface now, so it has to go too.
+    id in its payload; the message center renders that card, so an outcome that
+    only reached the Notification row would leave the card looking undecided.
     """
     if not notification_ids:
         return
@@ -228,26 +273,50 @@ async def _delete_bridged_messages(notification_ids: list[UUID]) -> None:
 
         wanted = {str(notification_id) for notification_id in notification_ids}
         rows = await ImMessage.filter(client_msg_id__startswith="notif-bridge-").all()
-        doomed = [
-            row.id
-            for row in rows
-            if str((row.payload or {}).get("notification_id")) in wanted
-        ]
-        if doomed:
-            await ImMessage.filter(id__in=doomed).delete()
+        for row in rows:
+            payload = dict(row.payload or {})
+            if str(payload.get("notification_id")) not in wanted:
+                continue
+            data = dict(payload.get("data") or {})
+            data[RESOLUTION_KEY] = resolution
+            payload["data"] = data
+            row.payload = payload
+            await row.save(update_fields=["payload"])
     except Exception:
-        logger.debug("Could not delete bridged IM messages", exc_info=True)
+        logger.debug("Could not stamp bridged IM messages", exc_info=True)
+
+
+async def _stamp_resolution(
+    rows: list[Notification], resolution: Resolution
+) -> None:
+    """Record the outcome on these notifications and their IM copies.
+
+    ``data`` is rewritten whole because it is a JSON column: mutating the loaded
+    dict in place would not mark the field dirty for the update.
+    """
+    if not rows:
+        return
+    payload = resolution.as_data()
+    for row in rows:
+        data = dict(row.data or {})
+        data[RESOLUTION_KEY] = payload
+        row.data = data
+        await row.save(update_fields=["data"])
+    await _stamp_bridged_messages([row.id for row in rows], payload)
 
 
 def _data_matches(row: Notification, key: str, value: object) -> bool:
     return str((row.data or {}).get(key)) == str(value)
 
 
-async def remove_request_notification_for(request_id: object, user_id: object) -> None:
-    """Drop one approver's notification for one request.
+async def mark_request_decided_for(
+    request_id: object, user_id: object, resolution: Resolution
+) -> None:
+    """Record one approver's vote on their own message.
 
-    Used when a gate needs every approver: whoever has decided stops seeing an
-    actionable card, while the others keep theirs until the gate resolves.
+    Used when a gate needs every approver: the decider's card stops being
+    actionable and shows their vote, while the others keep theirs until the
+    gate resolves.
     """
     try:
         rows = await Notification.filter(
@@ -255,61 +324,47 @@ async def remove_request_notification_for(request_id: object, user_id: object) -
             user_id=user_id,
         ).all()
         matching = [
-            row.id for row in rows if _data_matches(row, REQUEST_ID_KEY, request_id)
+            row for row in rows if _data_matches(row, REQUEST_ID_KEY, request_id)
         ]
-        if matching:
-            await Notification.filter(id__in=matching).delete()
-            await _delete_bridged_messages(matching)
+        await _stamp_resolution(matching, resolution)
     except Exception:
         logger.exception(
-            "Failed to remove tool approval notification for request %s user %s",
+            "Failed to record the decision on the tool approval messages for "
+            "request %s user %s",
             request_id,
             user_id,
         )
 
 
-async def remove_request_notifications(request_id: object) -> None:
-    """Drop every recipient's notification for one resolved request."""
+async def mark_execution_resolved(
+    execution_id: object, resolution: Resolution
+) -> None:
+    """Record the outcome on every message delivered for this execution."""
     try:
         rows = await Notification.filter(
             type=AutoNotificationType.TOOL_APPROVAL_PENDING.value
         ).all()
         matching = [
-            row.id for row in rows if _data_matches(row, REQUEST_ID_KEY, request_id)
+            row for row in rows if _data_matches(row, EXECUTION_ID_KEY, execution_id)
         ]
-        if matching:
-            await Notification.filter(id__in=matching).delete()
-            await _delete_bridged_messages(matching)
+        await _stamp_resolution(matching, resolution)
     except Exception:
         logger.exception(
-            "Failed to remove tool approval notifications for request %s", request_id
-        )
-
-
-async def remove_execution_notifications(execution_id: object) -> None:
-    """Drop every notification for an execution that can no longer be decided."""
-    try:
-        rows = await Notification.filter(
-            type=AutoNotificationType.TOOL_APPROVAL_PENDING.value
-        ).all()
-        matching = [
-            row.id for row in rows if _data_matches(row, EXECUTION_ID_KEY, execution_id)
-        ]
-        if matching:
-            await Notification.filter(id__in=matching).delete()
-            await _delete_bridged_messages(matching)
-    except Exception:
-        logger.exception(
-            "Failed to remove tool approval notifications for execution %s",
+            "Failed to record the outcome on tool approval messages for "
+            "execution %s",
             execution_id,
         )
 
 
 __all__ = [
+    "EXECUTION_ID_KEY",
+    "REQUEST_ID_KEY",
+    "RESOLUTION_KEY",
+    "Resolution",
+    "ResolutionStatus",
+    "mark_execution_resolved",
+    "mark_request_decided_for",
     "notify_pending_approval",
     "notify_pending_approvals",
-    "remove_execution_notifications",
-    "remove_request_notification_for",
-    "remove_request_notifications",
     "resolve_approval_recipient_ids",
 ]

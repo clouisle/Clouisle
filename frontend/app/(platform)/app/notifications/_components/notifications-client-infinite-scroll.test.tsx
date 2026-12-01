@@ -25,7 +25,7 @@ globalThis.IntersectionObserver = TestIntersectionObserver as unknown as typeof 
 mock.module('next-intl', () => ({ useLocale: () => 'en', useTranslations: () => (key: string) => key }))
 mock.module('next-themes', () => ({ useTheme: () => ({ resolvedTheme: 'light' }) }))
 mock.module('next/dynamic', () => ({ default: () => () => null }))
-mock.module('lucide-react', () => Object.fromEntries(['Check', 'Loader2', 'Megaphone', 'Search', 'ShieldAlert', 'Sparkles', 'X'].map(name => [name, () => null])))
+mock.module('lucide-react', () => Object.fromEntries(['Check', 'Clock', 'Loader2', 'Megaphone', 'Search', 'ShieldAlert', 'Sparkles', 'X'].map(name => [name, () => null])))
 mock.module('@/lib/api', () => ({ notificationsApi: { list, markRead } }))
 mock.module('@/lib/api/workflows', () => ({ workflowsApi: { getPendingPauseRequest: mock(async () => null), submitPauseRequest: mock(async () => ({})) } }))
 mock.module('@/components/chat/pause-request-actions', () => ({ PauseRequestActions: () => null }))

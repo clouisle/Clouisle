@@ -469,6 +469,7 @@ export function NotificationsClient({ onReadUpdated }: NotificationsClientProps)
                       {getToolApprovalActionMeta(item) ? (
                         <ToolApprovalActions
                           executionId={getToolApprovalActionMeta(item)!.executionId}
+                          resolution={getToolApprovalActionMeta(item)!.resolution}
                           onResolved={() => void handleInlineResolved()}
                         />
                       ) : getPauseActionMeta(item) ? (

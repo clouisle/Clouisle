@@ -8,10 +8,12 @@ import {
   Loader2,
   Paperclip,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
   X,
 } from 'lucide-react'
 import { imApi, type ImAttachment, type ImConversation, type ImMessage, type ImMessageType } from '@/lib/api'
+import { parseToolApprovalResolution } from '@/lib/api/tool-approvals'
 import { Streamdown } from 'streamdown'
 import { toast } from 'sonner'
 import { PauseRequestActions } from '@/components/chat/pause-request-actions'
@@ -175,6 +177,12 @@ const MessageRow = React.memo(function MessageRow({
     msg.payload?.type === 'tool.approval_pending'
       ? (pauseData?.tool_execution_id as string | undefined)
       : undefined
+  // A decided request keeps its message; the card then reports the outcome
+  // instead of offering buttons that can no longer work.
+  const approvalResolution =
+    msg.payload?.type === 'tool.approval_pending'
+      ? parseToolApprovalResolution(pauseData?.resolution)
+      : null
 
   return (
     <React.Fragment>
@@ -212,19 +220,42 @@ const MessageRow = React.memo(function MessageRow({
         !pauseReqId &&
         toolExecutionId ? (
           <div className="w-full max-w-2xl space-y-3 rounded-xl border bg-card p-4 shadow-xs">
-            <div className="flex items-center gap-2 text-xs font-semibold text-primary">
-              <ShieldAlert className="size-4" />
-              {t('approvalCardTitle')}
+            <div
+              className={cn(
+                'flex items-center gap-2 text-xs font-semibold',
+                // A resolved card is a record, not a call to action.
+                approvalResolution ? 'text-muted-foreground' : 'text-primary'
+              )}
+            >
+              {approvalResolution ? (
+                <ShieldCheck className="size-4" />
+              ) : (
+                <ShieldAlert className="size-4" />
+              )}
+              {approvalResolution
+                ? t('approvalCardResolvedTitle')
+                : t('approvalCardTitle')}
             </div>
-            <div className="prose prose-xs max-w-none text-xs dark:prose-invert [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
-              <Streamdown>{msg.content}</Streamdown>
-            </div>
-            <div className="border-t pt-2">
+            {approvalResolution ? (
               <ToolApprovalActions
                 executionId={String(toolExecutionId)}
+                resolution={approvalResolution}
+                subject={pauseData?.tool_name as string | undefined}
                 onResolved={onPauseResolved}
               />
-            </div>
+            ) : (
+              <>
+                <div className="prose prose-xs max-w-none text-xs dark:prose-invert [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
+                  <Streamdown>{msg.content}</Streamdown>
+                </div>
+                <div className="border-t pt-2">
+                  <ToolApprovalActions
+                    executionId={String(toolExecutionId)}
+                    onResolved={onPauseResolved}
+                  />
+                </div>
+              </>
+            )}
           </div>
         ) : msg.msg_type === 'card' && pauseReqId && workflowId && runId ? (
           <div className="w-full max-w-2xl space-y-3 rounded-xl border bg-card p-4 shadow-xs">

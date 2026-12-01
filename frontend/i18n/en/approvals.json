@@ -49,6 +49,10 @@
       "approvedToast": "Execution approved",
       "rejectedToast": "Execution rejected",
       "decisionFailed": "Could not record the decision.",
+      "resolution": {
+        "byDecider": "by {name}",
+        "pendingOthers": "Waiting for other approvers"
+      },
       "statuses": {
         "pending": "Pending",
         "approved": "Approved",

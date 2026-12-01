@@ -148,6 +148,7 @@
       "loadEarlierMessages": "加载更早的消息",
       "noMessagesInConversation": "会话中暂无消息",
       "approvalCardTitle": "待处理审批",
+      "approvalCardResolvedTitle": "审批已处理",
       "inputPlaceholder": "输入消息... (Enter 发送，Shift+Enter 换行)"
       ,
       "messagesMatched": "条相关聊天记录",

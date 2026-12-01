@@ -27,6 +27,7 @@ mock.module("next-themes", () => ({ useTheme: () => ({ resolvedTheme: "dark" }) 
 mock.module("next/dynamic", () => ({ default: () => (props: Record<string, unknown>) => <div data-markdown-source={props.source} /> }));
 mock.module("lucide-react", () => ({
   Check: () => null,
+  Clock: () => null,
   Loader2: () => null,
   Megaphone: () => null,
   Search: () => null,

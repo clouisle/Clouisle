@@ -1,9 +1,9 @@
 """Tool approvals are delivered as messages, not collected in an inbox page.
 
-The tests pin the two properties that make the message surface trustworthy:
+The tests pin the three properties that make the message surface trustworthy:
 the set of notified users equals the set the approval list shows the request
-to, and a request stops being actionable once it is decided, expired or
-cancelled.
+to, a request stops being actionable once it is decided, expired or cancelled,
+and its message survives with the outcome recorded on it.
 """
 
 from __future__ import annotations
@@ -243,7 +243,7 @@ async def test_notification_carries_execution_and_request_coordinates():
 
 
 @pytest.mark.asyncio
-async def test_decision_cleanup_drops_the_resolved_execution_messages():
+async def test_resolving_an_execution_records_the_outcome_on_every_message():
     async with _database():
         team_id = uuid4()
         initiator = await _user("initiator")
@@ -257,14 +257,27 @@ async def test_decision_cleanup_drops_the_resolved_execution_messages():
         await notify.notify_pending_approval(execution, request)
         assert len(await _notifications(admin.id)) == 1
 
-        await notify.remove_execution_notifications(execution.id)
+        await notify.mark_execution_resolved(
+            execution.id,
+            notify.Resolution(
+                status=notify.ResolutionStatus.APPROVED,
+                decided_by_id=admin.id,
+                decided_by_name="admin",
+                decided_at=datetime.now(timezone.utc),
+            ),
+        )
 
-        assert await _notifications(initiator.id) == []
-        assert await _notifications(admin.id) == []
+        for user in (initiator, admin):
+            rows = await _notifications(user.id)
+            assert len(rows) == 1, "the message must survive the decision"
+            resolution = rows[0].data[notify.RESOLUTION_KEY]
+            assert resolution["status"] == "approved"
+            assert resolution["decided_by_id"] == str(admin.id)
+            assert resolution["pending_others"] is False
 
 
 @pytest.mark.asyncio
-async def test_one_decider_loses_their_message_while_others_keep_theirs():
+async def test_one_decider_records_their_vote_while_others_keep_theirs_open():
     async with _database():
         team_id = uuid4()
         initiator = await _user("initiator")
@@ -277,11 +290,23 @@ async def test_one_decider_loses_their_message_while_others_keep_theirs():
         request = await _request(execution)
         await notify.notify_pending_approval(execution, request)
 
-        await notify.remove_request_notification_for(request.id, admin.id)
+        await notify.mark_request_decided_for(
+            request.id,
+            admin.id,
+            notify.Resolution(
+                status=notify.ResolutionStatus.APPROVED,
+                decided_by_id=admin.id,
+                decided_by_name="admin",
+                pending_others=True,
+            ),
+        )
 
-        assert await _notifications(admin.id) == []
-        # The gate is still waiting on the initiator, so their card stays.
-        assert len(await _notifications(initiator.id)) == 1
+        [decided] = await _notifications(admin.id)
+        assert decided.data[notify.RESOLUTION_KEY]["status"] == "approved"
+        assert decided.data[notify.RESOLUTION_KEY]["pending_others"] is True
+        # The gate is still waiting on the initiator, so their card stays open.
+        [waiting] = await _notifications(initiator.id)
+        assert notify.RESOLUTION_KEY not in waiting.data
 
 
 @pytest.mark.asyncio
@@ -339,12 +364,13 @@ async def test_notified_recipients_match_the_approval_list_audience():
 
 
 @pytest.mark.asyncio
-async def test_cleanup_removes_the_bridged_im_card_too():
-    """The IM copy must go with the notification it was bridged from.
+async def test_the_bridged_im_card_records_the_outcome_too():
+    """The IM copy must carry the outcome, because it is the card users see.
 
-    The message center renders the bridged card, so deleting only the
-    Notification row leaves live approve/reject buttons for a request that no
-    longer exists. This was observed in a real browser session, not predicted.
+    The message center renders the bridged card, so recording the outcome only
+    on the Notification row would leave live approve/reject buttons on a
+    request that is already decided. This was observed in a real browser
+    session, not predicted.
     """
     from app.models.im import (
         ImConversation,
@@ -371,23 +397,23 @@ async def test_cleanup_removes_the_bridged_im_card_too():
             latest_seq=0,
         )
         # Stand in for the bridge's write for this notification.
-        await ImMessage.create(
+        bridge_card = await ImMessage.create(
             id=uuid4(),
             conversation_id=conversation.id,
             client_msg_id=f"notif-bridge-{uuid4().hex}",
             seq=1,
             msg_type=ImMessageType.CARD,
             content="card",
-            payload={"notification_id": str(row.id), "type": row.type},
+            payload={"notification_id": str(row.id), "type": row.type, "data": {}},
             status=ImMessageStatus.NORMAL,
         )
-        await notify.remove_execution_notifications(execution.id)
 
-        assert await _notifications(initiator.id) == []
-        remaining = await ImMessage.filter(
-            client_msg_id__startswith="notif-bridge-"
-        ).all()
-        assert all(
-            str((message.payload or {}).get("notification_id")) != str(row.id)
-            for message in remaining
+        await notify.mark_execution_resolved(
+            execution.id, notify.Resolution(status=notify.ResolutionStatus.CANCELLED)
         )
+
+        message = await ImMessage.get(id=bridge_card.id)
+        resolution = (message.payload or {})["data"][notify.RESOLUTION_KEY]
+        assert resolution["status"] == "cancelled"
+        # The card stays in the conversation as the record of the request.
+        assert await ImMessage.filter(id=message.id).exists()

@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-01T04:28:28.827Z
+// GENERATED — 2026-12-01T05:16:21.302Z
 // Source: i18n/en/approvals.json
 export type ApprovalsMessages = {
   approvals: {
@@ -51,6 +51,10 @@ export type ApprovalsMessages = {
       approvedToast: string
       rejectedToast: string
       decisionFailed: string
+      resolution: {
+        byDecider: string
+        pendingOthers: string
+      }
       statuses: {
         pending: string
         approved: string

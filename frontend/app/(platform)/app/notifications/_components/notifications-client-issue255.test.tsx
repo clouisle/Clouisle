@@ -24,6 +24,7 @@ mock.module('next-themes', () => ({ useTheme: () => ({ resolvedTheme: 'dark' }) 
 mock.module('next/dynamic', () => ({ default: () => ({ source }: { source: string }) => <article>{source}</article> }))
 mock.module('lucide-react', () => ({
   Check: () => null,
+  Clock: () => null,
   Loader2: () => null,
   Megaphone: () => null,
   Search: () => null,

@@ -1,29 +1,111 @@
 'use client'
 
 import * as React from 'react'
-import { Check, Loader2, X } from 'lucide-react'
-import { useTranslations } from 'next-intl'
+import { Check, Clock, Loader2, X } from 'lucide-react'
+import { useLocale, useTranslations } from 'next-intl'
 import { toast } from 'sonner'
-import { toolExecutionsApi } from '@/lib/api/tool-approvals'
+import {
+  toolExecutionsApi,
+  type ToolApprovalResolution,
+} from '@/lib/api/tool-approvals'
 import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { formatDateTime } from '@/lib/utils'
 
 /**
- * Inline approve/reject for one tool execution.
+ * Inline approve/reject for one tool execution, or the outcome once decided.
  *
  * Shared by the notification-center row and the bridged IM card so an
  * approval delivered as a message can be decided where it was read, without
  * opening a run page. The decision goes through the execution-level endpoint,
  * which re-checks that this caller is still part of the audience.
+ *
+ * A decided request keeps its message: `resolution` replaces the buttons with
+ * what was decided, by whom and when, so the conversation stays a record of the
+ * approval instead of losing it.
  */
 export interface ToolApprovalActionsProps {
   executionId: string
+  /** Recorded outcome; renders in place of the buttons when present. */
+  resolution?: ToolApprovalResolution | null
+  /** What was requested (the tool name), shown with the outcome. */
+  subject?: string | null
   /** Called after a successful decision so the host can refresh or dismiss. */
   onResolved?: () => void
   size?: 'sm' | 'default'
 }
 
+const RESOLUTION_ICON = {
+  approved: Check,
+  rejected: X,
+  expired: Clock,
+  cancelled: X,
+} as const
+
+const RESOLUTION_VARIANT = {
+  approved: 'default',
+  rejected: 'destructive',
+  expired: 'secondary',
+  cancelled: 'secondary',
+} as const
+
+function ToolApprovalOutcome({
+  resolution,
+  subject,
+}: {
+  resolution: ToolApprovalResolution
+  subject?: string | null
+}) {
+  const t = useTranslations('approvals.approval')
+  const locale = useLocale()
+  const Icon = RESOLUTION_ICON[resolution.status]
+  const meta = [
+    resolution.decided_by_name
+      ? t('resolution.byDecider', { name: resolution.decided_by_name })
+      : null,
+    resolution.decided_at
+      ? formatDateTime(resolution.decided_at, locale)
+      : null,
+    resolution.pending_others ? t('resolution.pendingOthers') : null,
+  ].filter((part): part is string => Boolean(part))
+
+  return (
+    <div
+      className="flex items-center justify-between gap-3"
+      data-testid="tool-approval-outcome"
+    >
+      {/* Two lines so the subject and the outcome stay readable separately; the
+          single-line variant this replaced ran the tool name, verdict, decider
+          and timestamp together. */}
+      <div className="min-w-0">
+        {subject && (
+          <div className="truncate text-sm font-medium text-foreground">
+            {subject}
+          </div>
+        )}
+        {meta.length > 0 && (
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+            {meta.map((part, index) => (
+              <React.Fragment key={part}>
+                {index > 0 && <span aria-hidden>·</span>}
+                <span>{part}</span>
+              </React.Fragment>
+            ))}
+          </div>
+        )}
+      </div>
+      <Badge variant={RESOLUTION_VARIANT[resolution.status]} className="shrink-0">
+        <Icon />
+        {t(`statuses.${resolution.status}`)}
+      </Badge>
+    </div>
+  )
+}
+
 export function ToolApprovalActions({
   executionId,
+  resolution,
+  subject,
   onResolved,
   size = 'sm',
 }: ToolApprovalActionsProps) {
@@ -61,6 +143,10 @@ export function ToolApprovalActions({
     } finally {
       if (!disposedRef.current) setSubmitting(null)
     }
+  }
+
+  if (resolution) {
+    return <ToolApprovalOutcome resolution={resolution} subject={subject} />
   }
 
   return (
