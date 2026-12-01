@@ -42,6 +42,7 @@ interface VariableFormProps {
   compact?: boolean
   disabled?: boolean
   onUploadingChange?: (uploading: boolean) => void
+  uploadFile?: (file: File) => Promise<{ url: string; asset_id: string }>
 }
 
 function getUploadValidationMessage(
@@ -174,6 +175,7 @@ export function VariableForm({
   compact = true,
   disabled = false,
   onUploadingChange,
+  uploadFile,
 }: VariableFormProps) {
   const t = useTranslations('chat.variables')
   const tCommon = useTranslations('common')
@@ -227,6 +229,7 @@ export function VariableForm({
           compact={compact}
           disabled={disabled}
           onUploadingChange={onUploadingChange}
+          uploadFile={uploadFile}
         />
       ))}
 
@@ -248,6 +251,7 @@ interface VariableFieldProps {
   compact?: boolean
   disabled?: boolean
   onUploadingChange?: (uploading: boolean) => void
+  uploadFile?: VariableFormProps['uploadFile']
 }
 
 function VariableField({
@@ -258,6 +262,7 @@ function VariableField({
   compact = false,
   disabled = false,
   onUploadingChange,
+  uploadFile,
   onAssetIdsChange,
 }: VariableFieldProps) {
   const t = useTranslations('chat.variables')
@@ -311,10 +316,10 @@ function VariableField({
         return <Textarea value={typeof value === 'object' && value !== null ? JSON.stringify(value, null, 2) : (value as string) ?? ''} onChange={(e) => { const text = e.target.value; try { const parsed = JSON.parse(text); onChange(typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? parsed : text) } catch { onChange(text) } }} placeholder={variable.description || t('objectPlaceholder')} rows={compact ? 3 : 4} className={compact ? 'text-xs min-h-16 font-mono' : 'font-mono'} aria-invalid={!!error} disabled={disabled} />
       case 'file':
       case 'image':
-        return <FileUploadInput variable={variable} value={value} error={error} onChange={onChange} onAssetIdsChange={onAssetIdsChange} compact={compact} disabled={disabled} onUploadingChange={onUploadingChange} />
+        return <FileUploadInput variable={variable} value={value} error={error} onChange={onChange} onAssetIdsChange={onAssetIdsChange} compact={compact} disabled={disabled} onUploadingChange={onUploadingChange} uploadFile={uploadFile} />
       case 'files':
       case 'images':
-        return <MultiFileUploadInput variable={variable} value={value} error={error} onChange={onChange} onAssetIdsChange={onAssetIdsChange} compact={compact} disabled={disabled} onUploadingChange={onUploadingChange} />
+        return <MultiFileUploadInput variable={variable} value={value} error={error} onChange={onChange} onAssetIdsChange={onAssetIdsChange} compact={compact} disabled={disabled} onUploadingChange={onUploadingChange} uploadFile={uploadFile} />
       default:
         return null
     }
@@ -459,9 +464,10 @@ export interface FileUploadInputProps {
   compact?: boolean
   disabled?: boolean
   onUploadingChange?: (uploading: boolean) => void
+  uploadFile?: VariableFormProps['uploadFile']
 }
 
-export function FileUploadInput({ variable, value, error, onChange, onAssetIdsChange, compact, disabled, onUploadingChange }: FileUploadInputProps) {
+export function FileUploadInput({ variable, value, error, onChange, onAssetIdsChange, compact, disabled, onUploadingChange, uploadFile }: FileUploadInputProps) {
   const t = useTranslations('chat.variables')
   const tCommon = useTranslations('common')
   const [uploading, setUploading] = React.useState(false)
@@ -499,7 +505,7 @@ export function FileUploadInput({ variable, value, error, onChange, onAssetIdsCh
     setUploading(true)
     onUploadingChange?.(true)
     try {
-      const result = await uploadApi.uploadFile(file, 'workflow-input')
+      const result = await (uploadFile ? uploadFile(file) : uploadApi.uploadFile(file, 'workflow-input'))
       setUploadError(null)
       onChange(result.url)
       onAssetIdsChange?.(result.asset_id ?? null)
@@ -615,9 +621,10 @@ export interface MultiFileUploadInputProps {
   compact?: boolean
   disabled?: boolean
   onUploadingChange?: (uploading: boolean) => void
+  uploadFile?: VariableFormProps['uploadFile']
 }
 
-export function MultiFileUploadInput({ variable, value, error, onChange, onAssetIdsChange, compact, disabled, onUploadingChange }: MultiFileUploadInputProps) {
+export function MultiFileUploadInput({ variable, value, error, onChange, onAssetIdsChange, compact, disabled, onUploadingChange, uploadFile }: MultiFileUploadInputProps) {
   const t = useTranslations('chat.variables')
   const tCommon = useTranslations('common')
   const [uploading, setUploading] = React.useState(false)
@@ -682,7 +689,7 @@ export function MultiFileUploadInput({ variable, value, error, onChange, onAsset
     setUploading(true)
     onUploadingChange?.(true)
     try {
-      const uploadPromises = files.map(file => uploadApi.uploadFile(file, 'workflow-input'))
+      const uploadPromises = files.map(file => uploadFile ? uploadFile(file) : uploadApi.uploadFile(file, 'workflow-input'))
       const results = await Promise.all(uploadPromises)
       const newUrls = results.map((result) => result.url)
       const nextAssets = [

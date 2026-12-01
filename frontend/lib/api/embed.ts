@@ -398,6 +398,19 @@ export const embedApi = {
     { cache: 'no-store' },
   ),
 
+  uploadWorkflowFile: async (workflowId: string, file: File, apiKey: string): Promise<{ url: string; asset_id: string }> => {
+    const body = new FormData()
+    body.append('file', file)
+    const response = await fetch(`${API_BASE_URL}/embed/workflows/${workflowId}/upload/file`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}` },
+      body,
+    })
+    const result = await response.json().catch(() => ({}))
+    if (!response.ok) throw new Error(resolveEmbedApiErrorMessage(response.status, result.msg))
+    return result.data
+  },
+
   uploadFile: async (
     agentId: string,
     file: File,

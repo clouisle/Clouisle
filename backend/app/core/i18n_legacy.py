@@ -19,6 +19,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "You don't have access to this agent",
         "zh": "您无权访问此智能体",
     },
+    "agent_attachments_disabled": {
+        "en": "This agent does not accept attachments.",
+        "zh": "此智能体未启用附件。",
+    },
     "agent_context_required": {
         "en": "Agent context is required",
         "zh": "需要智能体上下文",
@@ -1853,6 +1857,22 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Provider '{provider}' is not allowed for this agent",
         "zh": "当前智能体不允许使用提供商“{provider}”",
     },
+    "memory_embedding_failed": {
+        "en": "Memory embedding failed. Check the embedding model configuration and service availability.",
+        "zh": "记忆向量生成失败，请检查嵌入模型配置及服务状态。",
+    },
+    "memory_embedding_model_disabled": {
+        "en": "The embedding model used by memory is disabled. Enable it in model settings and for your team.",
+        "zh": "记忆功能使用的嵌入模型已禁用。请在模型设置及团队中启用该模型。",
+    },
+    "memory_embedding_model_unavailable": {
+        "en": "Memory requires an embedding model. Configure a default embedding model and authorize it for your team.",
+        "zh": "记忆功能需要嵌入模型。请配置默认嵌入模型，并将其授权给当前团队。",
+    },
+    "memory_entity_ambiguous_name": {
+        "en": "Multiple memory entities have this name. Search memory and use the entity ID.",
+        "zh": "多个记忆实体使用此名称，请搜索记忆并使用实体 ID。",
+    },
     "memory_entity_create_failed": {
         "en": "Failed to create memory entity",
         "zh": "创建记忆实体失败",
@@ -1868,6 +1888,22 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "memory_entity_deleted": {
         "en": "Memory entity deleted successfully",
         "zh": "记忆实体删除成功",
+    },
+    "memory_entity_identifier_required": {
+        "en": "Provide an entity ID or name to update memory.",
+        "zh": "更新记忆时请提供实体 ID 或名称。",
+    },
+    "memory_entity_invalid_id": {
+        "en": "The memory entity ID is invalid.",
+        "zh": "记忆实体 ID 无效。",
+    },
+    "memory_entity_invalid_name": {
+        "en": "The new entity name must be non-empty and at most 255 characters.",
+        "zh": "新的实体名称不能为空，且不能超过 255 个字符。",
+    },
+    "memory_entity_name_conflict": {
+        "en": "A memory entity of the same type already has this name.",
+        "zh": "同类型的记忆实体已使用此名称。",
     },
     "memory_entity_named_not_found": {
         "en": "Entity '{entity_name}' not found",

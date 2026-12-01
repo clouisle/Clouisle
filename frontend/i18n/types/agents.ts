@@ -456,6 +456,36 @@ export type AgentsMessages = {
       endpointDescription: string
       authentication: string
       authDescription: string
+      navChat: string
+      navAssets: string
+      navApprovals: string
+      durableTitle: string
+      durableGuide: string
+      nonStreamingTitle: string
+      nonStreamingGuide: string
+      attachmentGuide: string
+      answerFlow: string
+      descRunStatus: string
+      descRunEvents: string
+      descRunInputs: string
+      descRunStop: string
+      descUploadFile: string
+      epStreamChat: string
+      epChat: string
+      epCreateRun: string
+      epRunStatus: string
+      epRunEvents: string
+      epRunStream: string
+      resumeSequenceDescription: string
+      epRunInputs: string
+      epRunAnswers: string
+      epRunStop: string
+      epUpload: string
+      epApprovals: string
+      epExecutions: string
+      epExecution: string
+      epDecision: string
+      epInboxDecision: string
       requestBody: string
       parameter: string
       type: string

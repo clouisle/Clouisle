@@ -32,6 +32,7 @@ export interface RunDetail {
 export interface WorkflowRunAdapter {
   getWorkflow: (id: string) => Promise<Workflow>
   createRunApi: () => WorkflowRunApi
+  uploadFile?: (id: string, file: File) => Promise<{ url: string; asset_id: string }>
   loadHistory: (id: string) => Promise<WorkflowRunListItem[]>
   /**
    * Paginated history for scroll-loading. When absent the run page falls back

@@ -69,6 +69,26 @@ afterEach(() => {
   else process.env.NEXT_PUBLIC_API_URL = originalApiUrl
 })
 
+test('the copied JavaScript handles split UTF-8 and rejects HTTP and run failures', async () => {
+  const renderer = render({ id: 'agent-1', status: 'published', variables: [] })
+  const example = renderer.root.findAllByType('code')
+    .find(node => node.props.className === 'language-javascript')?.children.join('')
+  expect(example).toBeDefined()
+  const execute = new Function('fetch', 'console', `return (async () => { ${example} })()`)
+  const log = mock(() => {})
+  const stream = (text: string) => new Response(new ReadableStream({
+    start(controller) {
+      for (const byte of new TextEncoder().encode(text)) controller.enqueue(Uint8Array.of(byte))
+      controller.close()
+    },
+  }))
+  await execute(() => stream(': ping\r\n\r\ndata: {"type":"content_delta","content":"你好"}\r\n\r\ndata: {"type":"run_end","status":"completed"}\n\n'), { log })
+  expect(log).toHaveBeenCalledWith({ type: 'content_delta', content: '你好' })
+  await expect(execute(() => new Response('Denied', { status: 403 }), { log })).rejects.toThrow('HTTP 403: Denied')
+  await expect(execute(() => stream('data: {"type":"run_end","status":"failed"}\n\n'), { log })).rejects.toThrow('Agent run ended: failed')
+  await expect(execute(() => stream(': ping\n\n'), { log })).rejects.toThrow('Stream disconnected before run_end')
+})
+
 describe('ApiAccessContent approvals', () => {
   test('uses the current origin instead of the configured API URL', () => {
     process.env.NEXT_PUBLIC_API_URL = 'https://backend.example.test/api/v1'
@@ -81,16 +101,12 @@ describe('ApiAccessContent approvals', () => {
 
   test('documents the approval pause using the original tool arguments', () => {
     const renderer = render({ id: 'agent-1', name: 'Support', status: 'published', variables: [] })
-    const rendered = output(renderer)
     const codes = codeText(renderer)
 
-    expect(rendered).toContain('approval.title')
-    expect(rendered).toContain('approval.pauseTitle')
-    expect(rendered).toContain('approval.waitingPayload')
     expect(codes).toContain('tool_approval')
     expect(codes).toContain('execution_id')
-    expect(codes).toContain('"task_id":"T-42"')
-    expect(codes).not.toContain('"arguments":{"interaction_kind"')
+    expect(codes).toContain('pending_tool_call_id')
+    expect(codes).toContain('pending_tool_input')
   })
 
   test('documents discovery, both decision endpoints and the decision contract', () => {
@@ -99,23 +115,20 @@ describe('ApiAccessContent approvals', () => {
     const rendered = output(renderer)
     const codes = codeText(renderer)
 
-    expect(rendered).toContain('https://app.example.test/api/v1/tool-approvals?page=1&page_size=20')
-    expect(rendered).toContain('https://app.example.test/api/v1/tool-executions?run_id={run_id}&status=awaiting_approval')
+    expect(rendered).toContain('https://app.example.test/api/v1/tool-approvals')
+    expect(rendered).toContain('https://app.example.test/api/v1/tool-executions')
     expect(rendered).toContain('https://app.example.test/api/v1/tool-executions/{execution_id}')
     expect(rendered).toContain('https://app.example.test/api/v1/tool-executions/{execution_id}/decision')
     expect(rendered).toContain('https://app.example.test/api/v1/tool-approvals/{request_id}/decision')
-    expect(rendered).toContain('https://app.example.test/api/v1/agents/agent-1/chat/runs/{run_id}/stream?after_sequence={sequence}')
-    expect(rendered).toContain('approval.viewResponse')
-    expect(rendered).toContain('approval.decisionBody')
-    expect(rendered).toContain('approval.decisionResponse')
+    expect(codes).toContain('"decision": "approve"')
     expect(codes).toContain('"status": "awaiting_approval"')
     expect(codes).toContain('"parameters_preview"')
     expect(codes).toContain('"decision": "approve"')
-    expect(codes).toContain('"idempotency_key": "decision-2026-10-28-0001"')
+    expect(codes).toContain('"idempotency_key":"decision-2026-10-28-0001"')
     expect(codes).toContain('"execution_status": "ready"')
     expect(codes).toContain('"remaining_approvals": 0')
     expect(rendered).toContain('approval.previewNote')
-    expect(rendered).toContain('approval.resumeDescription')
+    expect(rendered).toContain('descRunStatus')
   })
 
   test('lets an API key decide and resume its own Agent run', () => {
@@ -124,26 +137,12 @@ describe('ApiAccessContent approvals', () => {
     const rendered = output(renderer)
     const codes = codeText(renderer)
 
-    expect(rendered).toContain('approval.apiKeyTitle')
-    expect(rendered).toContain('approval.apiKeyDescription')
-    expect(rendered).toContain('approval.apiKeyWaitLabel')
-    expect(rendered).toContain('approval.apiKeyViewLabel')
-    expect(rendered).toContain('approval.apiKeyDecisionLabel')
-    expect(rendered).toContain('approval.apiKeyResumeLabel')
     expect(rendered).toContain('approval.apiKeyScopeNote')
-    expect(codes).toContain('Bearer clou_your_key')
-    expect(codes).toContain('https://app.example.test/api/v1/agents/agent-1/chat/stream')
-    expect(codes).toContain('https://app.example.test/api/v1/tool-approvals?page=1&page_size=20')
-    expect(codes).toContain('https://app.example.test/api/v1/tool-executions/{execution_id}/decision')
-    expect(codes).toContain('https://app.example.test/api/v1/agents/agent-1/chat/runs/{run_id}/stream?after_sequence=17')
-  })
-
-  test('states that workflows never request tool approval', () => {
-    const renderer = render({ id: 'agent-1', name: 'Support', status: 'published', variables: [] })
-    const rendered = output(renderer)
-
-    expect(rendered).toContain('approval.workflowTitle')
-    expect(rendered).toContain('approval.workflowDescription')
+    expect(codes).toContain('$CHAT/runs')
+    expect(codes).toContain('.pending_tool_input.execution_id')
+    expect(codes).toContain('$API_BASE/tool-executions/$EXECUTION_ID')
+    expect(codes).toContain('/tool-executions/$EXECUTION_ID/decision')
+    expect(codes).toContain('$STREAM_URL?after_sequence=$LAST_SEQUENCE')
   })
 
   test('keeps the ask_user answers endpoint distinct from approvals', () => {

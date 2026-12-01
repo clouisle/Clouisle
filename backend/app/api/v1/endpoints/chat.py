@@ -19,7 +19,7 @@ from uuid import UUID, uuid4
 if TYPE_CHECKING:
     from app.models.api_key import APIKey
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, File, Request, UploadFile
 from fastapi.responses import StreamingResponse
 from tortoise.expressions import F, Q
 from tortoise.transactions import in_transaction
@@ -1486,6 +1486,32 @@ async def _build_non_stream_run_response(run: _AgentRunModel) -> dict:
 
 
 # ============ Chat Endpoints ============
+@router.post("/{agent_id}/upload/file")
+async def upload_agent_file(
+    agent_id: UUID,
+    request: Request,
+    file: UploadFile = File(...),
+    auth_result: tuple[User, "APIKey | None"] = Depends(
+        deps.get_current_user_or_api_key
+    ),
+) -> Any:
+    """Upload a protected chat attachment on behalf of an Agent caller."""
+    from app.api.v1.endpoints.upload import _store_uploaded_file
+
+    user, api_key = auth_result
+    await deps.check_api_key_agent_access(api_key, agent_id)
+    agent = await check_agent_chat_access(agent_id, user)
+    if not agent.enable_attachments:
+        raise BusinessError(
+            code=ResponseCode.PERMISSION_DENIED,
+            msg_key="agent_attachments_disabled",
+            status_code=403,
+        )
+    return await _store_uploaded_file(
+        request, file, "agent-attachments", user, api_key=api_key, agent_id=agent_id
+    )
+
+
 @router.post("/{agent_id}/chat", response_model=Response[ChatResponse])
 async def chat(
     agent_id: UUID,

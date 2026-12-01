@@ -623,6 +623,53 @@ def _embed_input_parameter(parameter: dict) -> dict:
 # ============ Workflow Embed Endpoints ============
 
 
+@router.post("/workflows/{workflow_id}/upload/file")
+async def embed_upload_workflow_file(
+    workflow_id: UUID,
+    request: Request,
+    file: UploadFile = FastAPIFile(...),
+    auth_result: tuple[User, APIKey] = Depends(get_embed_auth),
+):
+    """Upload a file for one embedded workflow and API key."""
+    from app.api.v1.endpoints.upload import _store_uploaded_file
+
+    user, api_key = auth_result
+    await _get_embed_workflow(workflow_id, api_key, request, user=user, operation="run")
+    return await _store_uploaded_file(
+        request,
+        file,
+        "workflow-attachments",
+        user,
+        api_key=api_key,
+        workflow_id=workflow_id,
+    )
+
+
+async def _resolve_embed_workflow_files(
+    workflow: Workflow, api_key: APIKey, inputs: dict
+):
+    from app.services.workflow.uploaded_files import resolve_workflow_uploads
+
+    if not inputs:
+        return []
+
+    urls = []
+
+    for parameter in _embedded_workflow_input_parameters(workflow):
+        if parameter["type"] not in {"file", "files", "image", "images"}:
+            continue
+        value = inputs.get(parameter["name"])
+        if value is None:
+            continue
+        if isinstance(value, list) != (parameter["type"] in {"files", "images"}):
+            raise BusinessError(msg_key="validation_error")
+        for url in value if isinstance(value, list) else [value]:
+            if not isinstance(url, str):
+                raise BusinessError(msg_key="validation_error")
+            urls.append(url)
+    return await resolve_workflow_uploads(workflow.id, api_key.id, urls)
+
+
 @router.get("/workflows/{workflow_id}/info")
 async def get_embed_workflow_info(
     workflow_id: UUID,
@@ -671,6 +718,9 @@ async def embed_run_workflow(
 
     body = await request.json()
     inputs = body.get("inputs", {})
+    if not isinstance(inputs, dict):
+        raise BusinessError(msg_key="validation_error")
+    assets = await _resolve_embed_workflow_files(workflow, api_key, inputs)
 
     # The embed surface is its own entrypoint: grants bind to the embedded
     # resource, not to the API key owner or the workflow's configured trigger.
@@ -694,6 +744,15 @@ async def embed_run_workflow(
             ORIGIN_SNAPSHOT_KEY: origin_snapshot(embed_origin(workflow_id))
         },
     )
+    if assets:
+        from app.models.asset import AssetScopeType
+        from app.services.asset import asset_service
+
+        for asset in assets:
+            await asset_service.get_or_create_ref(
+                scope_type=AssetScopeType.WORKFLOW_RUN, scope_id=run.id, asset=asset
+            )
+
     from app.services.observability_v2 import record_workflow_submission
 
     await record_workflow_submission(run, workflow)

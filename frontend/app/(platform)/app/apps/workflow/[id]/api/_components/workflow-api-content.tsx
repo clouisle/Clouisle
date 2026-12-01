@@ -3,11 +3,10 @@
 import { API_BASE_URL, UPLOAD_FILES_PATH } from '@/lib/constants'
 import * as React from 'react'
 import { useTranslations } from 'next-intl'
-import { Copy, Check, ExternalLink, Key, AlertCircle } from 'lucide-react'
-import { toast } from 'sonner'
-import { cn } from '@/lib/utils'
-import { Button } from '@/components/ui/button'
+import { ExternalLink, Key, AlertCircle } from 'lucide-react'
+import { ApiDocCodeBlock as CodeBlock } from '@/components/api-doc-code-block'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import {
   Tabs,
@@ -17,79 +16,26 @@ import {
 } from '@/components/ui/tabs'
 import { PermissionGuard } from '@/components/permission-guard'
 import type { Workflow } from '@/lib/api/workflows'
+import { ApiDocSection as Section } from '@/components/api-doc-section'
+import { ApiDocLayout } from '@/components/api-doc-layout'
+import { FieldTable } from '@/components/api-endpoint-doc'
 
 interface WorkflowApiContentProps {
   workflow: Workflow
 }
 
-// Code block with copy button
-function CodeBlock({
-  code,
-  language = 'bash',
-  className,
-}: {
-  code: string
-  language?: string
-  className?: string
-}) {
-  const [copied, setCopied] = React.useState(false)
-  const t = useTranslations('common')
-
-  const handleCopy = async () => {
-    await navigator.clipboard.writeText(code)
-    setCopied(true)
-    toast.success(t('copiedToClipboard'))
-    setTimeout(() => setCopied(false), 2000)
-  }
-
-  return (
-    <div className={cn("relative group", className)}>
-      <pre className="bg-muted rounded-lg p-4 overflow-x-auto text-sm">
-        <code className={`language-${language}`}>{code}</code>
-      </pre>
-      <Button
-        variant="ghost"
-        size="icon"
-        className="absolute top-2 right-2 h-8 w-8 opacity-0 group-hover:opacity-100 transition-opacity"
-        onClick={handleCopy}
-      >
-        {copied ? (
-          <Check className="h-4 w-4 text-green-500" />
-        ) : (
-          <Copy className="h-4 w-4" />
-        )}
-      </Button>
-    </div>
-  )
-}
-
-// Section component
-function Section({
-  title,
-  children,
-  className,
-}: {
-  title: string
-  children: React.ReactNode
-  className?: string
-}) {
-  return (
-    <section className={cn("space-y-3", className)}>
-      <h3 className="text-lg font-semibold">{title}</h3>
-      {children}
-    </section>
-  )
-}
-
 export function WorkflowApiContent({ workflow }: WorkflowApiContentProps) {
   const t = useTranslations('workflow.api')
+  const doc = useTranslations('common')
 
   const [origin, setOrigin] = React.useState('')
   React.useEffect(() => setOrigin(window.location.origin), [])
 
   const sampleInputs = workflow.variables?.reduce((acc, v) => ({
     ...acc,
-    [v.name]: v.type === 'number' ? 0 : ""
+    [v.name]: v.type === 'number' ? 0
+      : v.type === 'files' || v.type === 'images' ? ['<data.url>']
+        : v.type === 'file' || v.type === 'image' ? '<data.url>' : ""
   }), {}) || {}
 
   const apiBaseUrl = `${origin}${API_BASE_URL}`
@@ -98,6 +44,7 @@ export function WorkflowApiContent({ workflow }: WorkflowApiContentProps) {
   const webhookUrl = workflow.webhook_token
     ? `${apiBaseUrl}/workflows/webhook/${workflow.webhook_token}`
     : ''
+  const uploadUrl = `${webhookUrl}/upload/file`
 
   // Sample request body
   const sampleRequestBody = JSON.stringify(sampleInputs, null, 2)
@@ -159,8 +106,10 @@ if (result.code === 0) {
 }` : ''
 
   return (
-    <div className="mx-auto max-w-4xl px-6 pb-20">
-      <div className="space-y-12">
+    <ApiDocLayout label={t('endpoint')} methods={{ [t('epTrigger')]: 'POST', [t('epUpload')]: 'POST', [t('epStream')]: 'GET', [t('epPauseRequest')]: 'GET', [t('epPauseSubmit')]: 'POST' }} groups={workflow.webhook_token ? [
+      { title: t('navWorkflow'), items: [t('epTrigger'), t('epUpload'), t('epStream'), t('epPauseRequest'), t('epPauseSubmit')] },
+    ] : []}>
+      <div className="mx-auto max-w-5xl space-y-6 px-6 pb-20">
         {/* Workflow Status Alert */}
         {!workflow.webhook_token && (
           <Alert variant="destructive">
@@ -172,8 +121,32 @@ if (result.code === 0) {
 
         {workflow.webhook_token && (
           <>
+            <Section title={t('epUpload')} navigable>
+              <p className="mb-3 text-sm text-muted-foreground">{t('uploadDescription')}</p>
+              <CodeBlock code={`curl --fail-with-body -sS '${uploadUrl}' \\
+  -H "Authorization: Bearer $API_KEY" -F 'file=@./report.pdf'`} />
+              <p className="text-sm">{t('uploadResponseHint')}</p>
+              <CodeBlock language="json" code={JSON.stringify({
+                code: 0,
+                data: {
+                  asset_id: '550e8400-e29b-41d4-a716-446655440000',
+                  url: `${UPLOAD_FILES_PATH}workflow-attachments/2026/12/report.pdf`,
+                  filename: 'report.pdf',
+                  original_name: 'report.pdf',
+                  size: 1024,
+                  content_type: 'application/pdf',
+                },
+              }, null, 2)} />
+              <p className="text-sm">{t('uploadTriggerHint')}</p>
+              <CodeBlock code={`curl --fail-with-body -sS '${webhookUrl}' \\
+  -H "Authorization: Bearer $API_KEY" -H 'Content-Type: application/json' \\
+  -d '{"report":"<data.url>"}'`} />
+              <p className="text-sm">{t('uploadMultipleHint')}</p>
+              <CodeBlock code={'{"reports":["<first data.url>","<second data.url>"]}'} language="json" />
+            </Section>
+
             {/* Endpoint Info */}
-            <Section title={t('endpoint')}>
+            <Section title={t('epTrigger')} navigable>
               <div className="flex items-center gap-2 mb-2">
                 <Badge variant="secondary">POST</Badge>
                 <code className="text-sm bg-muted px-2 py-1 rounded break-all">{webhookUrl}</code>
@@ -182,7 +155,7 @@ if (result.code === 0) {
             </Section>
 
             {/* Authentication */}
-            <Section title={t('authentication')}>
+            <Section title={t('epTrigger')} navigable heading={false}>
               <div className="flex items-start justify-between gap-4 mb-3">
                 <p className="text-sm text-muted-foreground flex-1">{t('authDescription')}</p>
                 <PermissionGuard permission="apikey:read">
@@ -209,9 +182,28 @@ if (result.code === 0) {
                 </AlertDescription>
               </Alert>
             </Section>
+            {/* Code Examples */}
+            <Section title={t('epTrigger')} navigable heading={false}>
+              <Tabs defaultValue="curl" className="w-full">
+                <TabsList>
+                  <TabsTrigger value="curl">{t('tabs.curl')}</TabsTrigger>
+                  <TabsTrigger value="python">{t('tabs.python')}</TabsTrigger>
+                  <TabsTrigger value="javascript">{t('tabs.javascript')}</TabsTrigger>
+                </TabsList>
+                <TabsContent value="curl" className="mt-4">
+                  <CodeBlock code={curlCommand} language="bash" />
+                </TabsContent>
+                <TabsContent value="python" className="mt-4">
+                  <CodeBlock code={pythonCode} language="python" />
+                </TabsContent>
+                <TabsContent value="javascript" className="mt-4">
+                  <CodeBlock code={javascriptCode} language="javascript" />
+                </TabsContent>
+              </Tabs>
+            </Section>
 
             {/* Request Body */}
-            <Section title={t('requestBody')}>
+            <Section title={t('epTrigger')} navigable heading={false}>
               <div className="space-y-4">
                 <Alert>
                   <AlertCircle className="h-4 w-4" />
@@ -222,6 +214,8 @@ if (result.code === 0) {
                     </code>
                   </AlertDescription>
                 </Alert>
+
+                <p className="text-sm text-muted-foreground">{t('triggerFileInputs')}</p>
 
                 <div className="border rounded-lg overflow-hidden">
                   <table className="w-full text-sm">
@@ -278,7 +272,7 @@ if (result.code === 0) {
             </Section>
 
             {/* Response Format */}
-            <Section title={t('responseFormat')}>
+            <Section title={t('epTrigger')} navigable heading={false}>
               <p className="text-sm text-muted-foreground mb-3">{t('responseDescription')}</p>
               <div className="space-y-4">
                 <div>
@@ -340,30 +334,10 @@ if (result.code === 0) {
               </div>
             </Section>
 
-            {/* Code Examples */}
-            <Section title={t('codeExamples')}>
-              <Tabs defaultValue="curl" className="w-full">
-                <TabsList>
-                  <TabsTrigger value="curl">{t('tabs.curl')}</TabsTrigger>
-                  <TabsTrigger value="python">{t('tabs.python')}</TabsTrigger>
-                  <TabsTrigger value="javascript">{t('tabs.javascript')}</TabsTrigger>
-                </TabsList>
-                <TabsContent value="curl" className="mt-4">
-                  <CodeBlock code={curlCommand} language="bash" />
-                </TabsContent>
-                <TabsContent value="python" className="mt-4">
-                  <CodeBlock code={pythonCode} language="python" />
-                </TabsContent>
-                <TabsContent value="javascript" className="mt-4">
-                  <CodeBlock code={javascriptCode} language="javascript" />
-                </TabsContent>
-              </Tabs>
-            </Section>
-
             {/* SSE Stream */}
-            <div className="pt-8 border-t">
-              <Section title={t('sseStream')}>
+            <Section title={t('epStream')} navigable>
                 <p className="text-sm text-muted-foreground mb-3">{t('sseStreamDescription')}</p>
+                <FieldTable title={doc('apiDoc.queryParameters')} labels={{ parameter: t('parameter'), type: t('type'), required: t('required'), description: t('paramDescription'), yes: t('yes'), no: t('no') }} fields={[{ name: 'from_sequence', type: 'integer', required: false, description: t('resumeSequenceDescription') }]} />
 
               <div className="space-y-4">
                 <div>
@@ -563,12 +537,13 @@ eventSource.onerror = (error) => {
                 </div>
               </div>
             </Section>
-            </div>
 
-            {/* Pause Node (Human Input & Approval) */}
-            <div className="pt-8 border-t">
-              <Section title={t('pauseNode')}>
+          <Section title={t('epPauseRequest')} navigable>
                 <p className="text-sm text-muted-foreground mb-3">{t('pauseNodeDescription')}</p>
+                <FieldTable title={doc('apiDoc.pathParameters')} labels={{ parameter: t('parameter'), type: t('type'), required: t('required'), description: t('paramDescription'), yes: t('yes'), no: t('no') }} fields={[
+                  { name: 'workflow_id', type: 'uuid', required: true, description: doc('apiDoc.workflowId') },
+                  { name: 'run_id', type: 'uuid', required: true, description: doc('apiDoc.workflowRunId') },
+                ]} />
 
                 <div className="space-y-4">
                   <div>
@@ -632,7 +607,20 @@ eventSource.onerror = (error) => {
                     />
                     <p className="text-sm text-muted-foreground mt-2">{t('pauseGetFieldHint')}</p>
                   </div>
+                </div>
+          </Section>
 
+          <Section title={t('epPauseSubmit')} navigable>
+                <div className="space-y-4">
+                <FieldTable title={doc('apiDoc.pathParameters')} labels={{ parameter: t('parameter'), type: t('type'), required: t('required'), description: t('paramDescription'), yes: t('yes'), no: t('no') }} fields={[
+                  { name: 'workflow_id', type: 'uuid', required: true, description: doc('apiDoc.workflowId') },
+                  { name: 'run_id', type: 'uuid', required: true, description: doc('apiDoc.runId') },
+                  { name: 'pause_request_id', type: 'uuid', required: true, description: doc('apiDoc.pauseId') },
+                ]} />
+                <FieldTable title={doc('apiDoc.requestBody')} labels={{ parameter: t('parameter'), type: t('type'), required: t('required'), description: t('paramDescription'), yes: t('yes'), no: t('no') }} fields={[
+                  { name: 'values', type: 'object', required: true, description: doc('apiDoc.inputValues') },
+                  { name: 'comment', type: 'string', required: false, description: doc('apiDoc.reviewNote') },
+                ]} />
                   <div>
                     <p className="text-sm font-medium mb-2">{t('pauseSubmitEndpoint')}:</p>
                     <div className="flex items-center gap-2 mb-2">
@@ -706,11 +694,11 @@ print(submit)`}
                     />
                   </div>
                 </div>
-              </Section>
-            </div>
+          </Section>
+
           </>
         )}
       </div>
-    </div>
+    </ApiDocLayout>
   )
 }

@@ -258,7 +258,8 @@ async def test_memory_search_handles_embedding_and_vector_failures(monkeypatch):
     monkeypatch.setattr(
         model_manager, "get_embedding", AsyncMock(side_effect=RuntimeError("offline"))
     )
-    assert await MemoryService.search_entities(uuid4(), "query") == []
+    with pytest.raises(memory_module.MemoryEmbeddingError, match="offline"):
+        await MemoryService.search_entities(uuid4(), "query")
 
     monkeypatch.setattr(
         model_manager,

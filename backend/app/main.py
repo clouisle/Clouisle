@@ -393,6 +393,12 @@ async def lifespan(app: FastAPI):
 
     await migrate_workflow_access_policy_columns()
 
+    # Existing history tables need the credential columns before Tortoise
+    # creates the indexes that reference them. Fresh tables can be skipped.
+    from app.core.execution_history_migration import migrate_execution_history_schema
+
+    await migrate_execution_history_schema()
+
     # Generate schemas
     await Tortoise.generate_schemas()
 
@@ -400,12 +406,6 @@ async def lifespan(app: FastAPI):
         await init_workflow_pause_requests_table()
     except Exception as e:
         logger.warning(f"Workflow pause requests table migration failed: {e}")
-
-    # Backfill after the legacy workflow context and AgentRun payload columns
-    # are available. Do not serve partially classified history on failure.
-    from app.core.execution_history_migration import migrate_execution_history_schema
-
-    await migrate_execution_history_schema()
 
     try:
         await init_im_rich_media_columns()

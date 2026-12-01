@@ -665,6 +665,7 @@ export function WorkflowRunPage({ id, adapter = jwtWorkflowRunAdapter, embedMode
                   compact={false}
                   disabled={isActive}
                   onUploadingChange={setIsUploading}
+                  uploadFile={adapter.uploadFile?.bind(adapter, id)}
                 />
                 <Button className="mt-8" onClick={() => void handleRun()} disabled={isUploading}>
                   <Play className="mr-2 h-4 w-4" />

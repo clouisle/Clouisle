@@ -132,9 +132,21 @@ curl -X POST "https://your-domain.com/api/v1/api-keys" \
 Include the API key in the `Authorization` header with `Bearer` prefix:
 
 ```bash
-curl -X GET "https://your-domain.com/api/v1/agents" \
-  -H "Authorization: Bearer clou_a1b2c3d4e5f67890a1b2c3d4e5f67890a1b2c3d4e5f67890a1b2c3d4e5f67890"
+curl --fail-with-body -X POST 'https://your-domain.com/api/v1/agents/AGENT_UUID/chat' \
+  -H "Authorization: Bearer $API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"message":"Hello"}'
 ```
+
+API keys are accepted only on routes that explicitly support them; they are not a substitute for JWT on management routes such as `GET /agents` or `/api-keys`. Paths below are relative to `/api/v1`.
+
+| Surface | API-key routes |
+|---|---|
+| Direct Agent | [Chat, durable runs, file upload and key-owned conversation reads](endpoints/chat.md) |
+| Tool approvals | [List/read approvals and executions, and decide eligible requests](endpoints/chat.md); the submitting credential and approval policy still apply |
+| Embed Agent | `/embed/agents/{agent_id}`: `GET /info`; `POST /upload/file`, `/chat/stream`, `/chat/runs`; run status, events, stream, inputs, answers and stop; conversation message reads, rename and delete |
+| Embed workflow | `GET /embed/workflows/{workflow_id}/info`, `POST /embed/workflows/{workflow_id}/upload/file`, `POST /embed/workflows/{workflow_id}/run`, `GET /embed/workflows/runs/{run_id}/stream`; direct `GET /workflows/runs/{run_id}/stream` also accepts the owning key when the view policy allows it |
+| Asset download | `GET /upload/files/{category}/{year}/{month}/{filename}` accepts an API key for authorized scoped assets; this is not a general file upload endpoint |
 
 ### API Key Format
 
