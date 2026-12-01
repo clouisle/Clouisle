@@ -453,6 +453,22 @@ POST /api/v1/workflows/{workflow_id}/duplicate
 
 Returns the duplicated `WorkflowOut` object (`200 OK`) in `draft` status.
 
+## Upload files for an embedded workflow
+
+Use the same API key to upload and run a published workflow that has embedding enabled. The workflow's embed settings, allowed origins, key scope and run policy apply to both requests. Direct `POST /api/v1/workflows/{workflow_id}/run` still requires JWT.
+
+```bash
+endpoint="$BASE_URL/api/v1/embed/workflows/$WORKFLOW_ID"
+uploaded=$(curl --fail-with-body -sS "$endpoint/upload/file" \
+  -H "Authorization: Bearer $API_KEY" -F 'file=@./report.pdf') || exit 1
+
+printf '%s' "$uploaded" | jq '{inputs: {report: .data.url}}' | \
+  curl --fail-with-body -sS "$endpoint/run" \
+    -H "Authorization: Bearer $API_KEY" -H 'Content-Type: application/json' -d @-
+```
+
+Replace `report` with the start parameter name. Pass one returned `url` for `file` or `image`, and an array of URLs for `files` or `images`. The multipart `file` accepts supported images and documents up to 10 MiB per upload. An uploaded file belongs to the uploading key and workflow. The run response includes `run_id` and `stream_url` for following execution.
+
 ## Workflow Run Statistics & Trends
 
 ### Overall Runs Statistics

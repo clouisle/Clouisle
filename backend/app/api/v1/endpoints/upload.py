@@ -416,6 +416,7 @@ async def _store_uploaded_file(
     *,
     api_key: APIKey | None = None,
     agent_id: uuid.UUID | None = None,
+    workflow_id: uuid.UUID | None = None,
 ) -> Any:
     category = _validate_path_segment(category, "category")
 
@@ -447,7 +448,14 @@ async def _store_uploaded_file(
         provenance={
             "category": category,
             **(
-                {"upload_api_key_id": str(api_key.id), "upload_agent_id": str(agent_id)}
+                {
+                    "upload_api_key_id": str(api_key.id),
+                    **(
+                        {"upload_workflow_id": str(workflow_id)}
+                        if workflow_id is not None
+                        else {"upload_agent_id": str(agent_id)}
+                    ),
+                }
                 if api_key is not None
                 else {}
             ),

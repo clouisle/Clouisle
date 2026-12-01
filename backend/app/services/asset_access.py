@@ -22,6 +22,7 @@ from app.schemas.response import BusinessError, ResponseCode
 PROTECTED_FILE_CATEGORIES = frozenset(
     {
         "agent-attachments",
+        "workflow-attachments",
         "sandbox-artifacts",
         "generated-images",
         "generated-videos",
@@ -71,6 +72,19 @@ async def _check_upload_origin(
     provenance = getattr(asset, "provenance", {})
     key_id = provenance.get("upload_api_key_id")
     if not key_id:
+        return
+    workflow_id = provenance.get("upload_workflow_id")
+    if workflow_id:
+        if (
+            scope_type != AssetScopeType.WORKFLOW_RUN
+            or not await WorkflowRun.filter(
+                id=scope_id,
+                workflow_id=workflow_id,
+                api_key_id=key_id,
+                api_key_origin_unknown=False,
+            ).exists()
+        ):
+            raise _access_denied()
         return
     if (
         scope_type != AssetScopeType.CONVERSATION

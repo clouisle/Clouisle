@@ -2,6 +2,11 @@
 
 ## Active
 
+- **embed-workflow-file-upload** — [Plan](plan/embed-workflow-file-upload.md)
+  - [x] Backend upload and run authorization
+  - [x] Embed form and API documentation
+  - [x] Targeted verification
+
 - **message-center-im** — Completed; verification via backend pytest/ruff and frontend bun test/tsc/i18n-lint. See `docs/plan/message-center-im.md`.
   - [x] 1. Backend models, database schemas, and Redis concurrency infrastructure
   - [x] 2. High-concurrency IM core service layer and sequence/dedup logic
