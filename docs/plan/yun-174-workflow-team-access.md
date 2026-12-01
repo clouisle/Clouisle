@@ -1,6 +1,6 @@
 # YUN-174：移除工作流独立访问策略
 
-状态：**实施及本地回归完成；真实 PostgreSQL 兼容性和旧页面的登录态 HTTP 验收待执行**。对应 [YUN-174](https://linear.app/yunhai/issue/YUN-174) / [GitHub #517](https://github.com/clouisle/Clouisle/issues/517)。行为基线取引入策略的 [PR #512](https://github.com/clouisle/Clouisle/pull/512) 之前各入口的规则，并保留此后已有的独立保护和功能；不整体回退该 PR。
+状态：**实施及本地回归完成，旧页面与 Webhook 已用实际服务验收；真实 PostgreSQL 兼容性待执行**。对应 [YUN-174](https://linear.app/yunhai/issue/YUN-174) / [GitHub #517](https://github.com/clouisle/Clouisle/issues/517)。行为基线取引入策略的 [PR #512](https://github.com/clouisle/Clouisle/pull/512) 之前各入口的规则，并保留此后已有的独立保护和功能；不整体回退该 PR。
 
 ## 目标与边界
 
@@ -93,4 +93,5 @@ bun run build # 同时检查 TypeScript；检查 .next/app-path-routes-manifest.
 - 后端全量：11,821 项通过，9 项跳过（含 4 项真实 PostgreSQL 用例）；行覆盖率 96.75%，分支覆盖率 95.10%，均达到 95% 门槛。Ruff lint、格式和 i18n 检查通过。
 - 数据库兼容：SQLite 新库 ORM 写入、PostgreSQL 默认值 DDL 模拟检查共 4 项通过。真实 PostgreSQL 的新表、旧列无默认值、部分有默认值、全部有默认值四个用例已编写，未连接实例执行；上线前须在可丢弃的 PostgreSQL 数据库验证，不得对部署库运行这些测试。
 - 前端聚焦用例 360 项通过，确认四处菜单不再显示权限项。全量用例 3,392 项通过，函数覆盖率 95.37%、行覆盖率 97.79%，603 个应统计文件全部进入 LCOV。ESLint（0 错误、9 条现有警告）和两项 i18n 检查通过。
-- 隔离目录中的 Next.js 生产构建和 TypeScript 检查通过；路由清单保留编辑器、API、日志和监控，没有旧权限页。未连接开发服务或操作浏览器，未实测登录后访问旧页面的 HTTP `404`。
+- 隔离目录中的 Next.js 生产构建和 TypeScript 检查通过；路由清单保留编辑器、API、日志和监控，没有旧权限页。
+- 实际服务验收（隔离 QA 数据库 `clouisle_yun174_qa`，本机后端与前端）：浏览器登录超级管理员后，编排、访问 API、日志、监控四个菜单均不含「权限」；登录态访问 `/app/apps/workflow/{id}/permissions` 显示 404 页；访问策略的 GET/PUT 与 evaluate 接口均返回 `404`，且不在 OpenAPI 中。Webhook 使用所有者 API Key 触发返回 `200`，返回的 SSE 地址可正常建立（`200`）；使用无团队权限用户的 API Key 触发返回 `403` 且未创建运行（运行总数前后不变），该用户的密钥读取他人运行仍按凭据隔离返回 `404`。真实 PostgreSQL 兼容性仍未连接实例执行。
