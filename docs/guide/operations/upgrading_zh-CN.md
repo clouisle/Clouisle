@@ -82,12 +82,13 @@ docker push "$REGISTRY/clouisle-frontend:$IMAGE_TAG"
 docker push "$REGISTRY/clouisle-sandbox-worker:$IMAGE_TAG"
 
 kubectl -n clouisle set image deployment/api api="$REGISTRY/clouisle-backend:$IMAGE_TAG"
+kubectl -n clouisle rollout status deployment/api
+
 kubectl -n clouisle set image deployment/worker worker="$REGISTRY/clouisle-backend:$IMAGE_TAG"
 kubectl -n clouisle set image daemonset/sandbox-worker sandbox-worker="$REGISTRY/clouisle-sandbox-worker:$IMAGE_TAG"
 kubectl -n clouisle set image deployment/beat beat="$REGISTRY/clouisle-backend:$IMAGE_TAG"
 kubectl -n clouisle set image deployment/frontend frontend="$REGISTRY/clouisle-frontend:$IMAGE_TAG"
 
-kubectl -n clouisle rollout status deployment/api
 kubectl -n clouisle rollout status deployment/worker
 kubectl -n clouisle rollout status daemonset/sandbox-worker
 kubectl -n clouisle rollout status deployment/beat
@@ -105,6 +106,7 @@ docker compose up -d --force-recreate
 
 # Kubernetes：在 clouisle 命名空间回滚每个应用 Deployment。
 kubectl -n clouisle rollout undo deployment/api
+kubectl -n clouisle rollout status deployment/api
 kubectl -n clouisle rollout undo deployment/worker
 kubectl -n clouisle rollout undo daemonset/sandbox-worker
 kubectl -n clouisle rollout undo deployment/beat
