@@ -17,8 +17,9 @@ system card — where it can be approved or rejected in place, with a link to th
 Recipients come from the same predicate that authorizes the decision, so a notified user
 can always act; inactive users are skipped, a decider's own message disappears immediately,
 and any remaining messages are cleared when the execution is approved, rejected, expires or
-is cancelled. The "Approvals" navigation entry is gone; the `/app/approvals` page and
-`GET /api/v1/tool-approvals` stay available for one release as a fallback.
+is cancelled. The separate `/app/approvals` inbox page and its "Approvals" navigation
+entry are removed; `GET /api/v1/tool-approvals` stays available as the API and documented
+fallback.
 
 ### Added
 
@@ -39,8 +40,8 @@ rules, so the feature only ever narrows access; a policy that no longer validate
   resumes it. The run's initiator decides; a team owner/admin of that team is accepted as
   fallback, since a scheduled or webhook run may have no reachable initiator. Plain members
   see nothing. Stopping a waiting run cancels its pending gate.
-- `/app/approvals` lists pending tool approvals with their originating run, so a background
-  workflow run can be decided without an open chat.
+- The pending-approval inbox page (removed in the entry above) originally listed tool
+  approvals with their originating run; approvals are now delivered as messages instead.
 
 ### Changed
 

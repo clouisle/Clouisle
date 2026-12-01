@@ -1,31 +1,21 @@
-// GENERATED — 2026-10-28T12:09:56.989Z
+// GENERATED — 2026-12-01T04:28:28.827Z
 // Source: i18n/en/approvals.json
 export type ApprovalsMessages = {
   approvals: {
     title: string
     description: string
-    inboxLink: string
-    inboxLinkHint: string
-    backToCapabilities: string
     tabs: {
       approvals: string
-      interactions: string
     }
     approval: {
-      listTitle: string
-      listDescription: string
       empty: string
       emptyHint: string
       loading: string
       loadFailed: string
       retry: string
       refresh: string
-      filteredByExecution: string
-      clearFilter: string
       tool: string
       operation: string
-      requestedBy: string
-      entrypoint: string
       entrypoints: {
         chat: string
         agent_run: string
@@ -41,41 +31,26 @@ export type ApprovalsMessages = {
         tool_test: string
         admin_test: string
       }
-      gateKind: string
       gateKinds: {
         caller: string
         user: string
         team_role: string
       }
-      stage: string
       expiresAt: string
       connection: string
-      accountLabel: string
       parameters: string
       noParameters: string
-      policySources: string
-      viewRun: string
       runKinds: {
         agent: string
         workflow: string
       }
       approve: string
       reject: string
-      decisionTitleApprove: string
-      decisionTitleReject: string
-      decisionDescriptionApprove: string
-      decisionDescriptionReject: string
-      reasonLabel: string
-      reasonPlaceholder: string
-      confirmApprove: string
-      confirmReject: string
       cancel: string
       submitting: string
       approvedToast: string
       rejectedToast: string
       decisionFailed: string
-      remainingApprovals: string
-      executionStatus: string
       statuses: {
         pending: string
         approved: string
@@ -97,8 +72,6 @@ export type ApprovalsMessages = {
       next: string
     }
     interaction: {
-      listTitle: string
-      listDescription: string
       empty: string
       emptyHint: string
       loading: string
@@ -143,9 +116,7 @@ export type ApprovalsMessages = {
       declinedToast: string
       cancelledToast: string
       responseFailed: string
-      expiredNotice: string
       connectionLostNotice: string
-      runLink: string
       toolLabel: string
       expiresAt: string
       pageInfo: string
@@ -158,7 +129,6 @@ export type ApprovalsMessages = {
       account: string
       approve: string
       reject: string
-      openInbox: string
       refreshStatus: string
       refreshing: string
       refreshFailed: string
