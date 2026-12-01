@@ -427,8 +427,13 @@ async def stream_im_events(
                     break
 
                 try:
-                    msg = await asyncio.wait_for(
-                        pubsub.get_message(ignore_subscribe_messages=True), timeout=15.0
+                    # ``get_message`` is non-blocking unless given a timeout:
+                    # without one it returns ``None`` immediately and this loop
+                    # spins, starving the event loop for every open stream and
+                    # delaying the very events it exists to deliver. The timeout
+                    # doubles as the heartbeat interval.
+                    msg = await pubsub.get_message(
+                        ignore_subscribe_messages=True, timeout=15.0
                     )
                     if msg and msg.get("type") == "message":
                         raw_data = msg["data"]
@@ -444,6 +449,10 @@ async def stream_im_events(
                             yield f"event: {event_type}\ndata: {event_data}\n\n"
                         except json.JSONDecodeError:
                             yield f"event: message\ndata: {payload_str}\n\n"
+                    else:
+                        # An idle stream still needs traffic, or a proxy in front
+                        # of it may close the connection.
+                        yield ":ping\n\n"
                 except asyncio.TimeoutError:
                     yield ":ping\n\n"
         finally:
