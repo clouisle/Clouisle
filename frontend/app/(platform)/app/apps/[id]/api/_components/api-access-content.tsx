@@ -14,6 +14,11 @@ interface ApiAccessContentProps {
   agent: Agent
 }
 
+type ApiEndpointEntry = Omit<
+  React.ComponentProps<typeof ApiEndpointDoc>,
+  'labels' | 'children'
+> & { group: string }
+
 export function ApiAccessContent({ agent }: ApiAccessContentProps) {
   const t = useTranslations('agents.apiAccess')
   const doc = useTranslations('common')
@@ -243,7 +248,7 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
     { name: 'images', type: 'array', required: false, description: t('params.images') },
     { name: 'file_urls', type: 'array', required: false, description: t('params.fileUrls') },
   ]
-  const endpoints = [
+  const endpoints: ApiEndpointEntry[] = [
     {
       group: t('navChat'), method: 'POST', url: `${chatBase}/stream`, title: t('epStreamChat'),
       description: t('endpointDescription'), auth: t('authDescription'), bodyFields: runBody,
