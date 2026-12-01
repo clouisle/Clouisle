@@ -46,6 +46,14 @@ function CodeSample({ code, language }: { code: string; language: string }) {
   )
 }
 
+export const METHOD_STYLES: Record<string, string> = {
+  GET: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
+  POST: 'border-sky-500/40 bg-sky-500/10 text-sky-600 dark:text-sky-400',
+  PUT: 'border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400',
+  PATCH: 'border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400',
+  DELETE: 'border-red-500/40 bg-red-500/10 text-red-600 dark:text-red-400',
+}
+
 export function FieldTable({ fields, title, labels }: { fields: ApiField[]; title: string; labels: ApiEndpointDocProps['labels'] }) {
   return (
     <div className="space-y-2">
@@ -65,7 +73,7 @@ export function FieldTable({ fields, title, labels }: { fields: ApiField[]; titl
               <tr key={field.name} className="border-t">
                 <th scope="row" className="px-4 py-2 text-left font-normal"><code>{field.name}</code></th>
                 <td className="px-4 py-2"><code>{field.type}</code></td>
-                <td className="px-4 py-2">{field.required === false ? labels.no : labels.yes}</td>
+                <td className={`px-4 py-2 ${field.required === false ? '' : 'font-medium text-destructive'}`}>{field.required === false ? labels.no : labels.yes}</td>
                 <td className="px-4 py-2 text-muted-foreground">{field.description}</td>
               </tr>
             ))}
@@ -84,7 +92,7 @@ export function ApiEndpointDoc({
     <section hidden={selection !== null && selection !== title} className="space-y-4">
       <h3 className="text-lg font-semibold">{title}</h3>
       <div className="flex items-center gap-2">
-        <Badge variant="secondary">{method}</Badge>
+        <Badge variant="outline" className={METHOD_STYLES[method]}>{method}</Badge>
         <code className="break-all text-sm">{url}</code>
       </div>
       <p className="text-sm text-muted-foreground">{description}</p>

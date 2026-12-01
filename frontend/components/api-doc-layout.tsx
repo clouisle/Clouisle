@@ -13,6 +13,7 @@ export function ApiDocLayout({ label, groups, methods, children }: {
   children: ReactNode
 }) {
   const [selection, setSelection] = useState<string>()
+  const methodClass: Record<string, string> = { GET: 'text-emerald-600 dark:text-emerald-400', POST: 'text-sky-600 dark:text-sky-400', PUT: 'text-amber-600 dark:text-amber-400', PATCH: 'text-amber-600 dark:text-amber-400', DELETE: 'text-red-600 dark:text-red-400' }
   const pane = useRef<HTMLDivElement>(null)
   const active = groups.some(group => group.items.includes(selection ?? ''))
     ? selection
@@ -37,7 +38,7 @@ export function ApiDocLayout({ label, groups, methods, children }: {
                             setSelection(item)
                             if (pane.current) pane.current.scrollTop = 0
                           }}>
-                          {methods?.[item] && <span className="mr-2 font-mono text-xs font-semibold text-primary">{methods[item]}</span>}
+                          {methods?.[item] && <span className={`mr-2 font-mono text-xs font-semibold ${methodClass[methods[item]]}`}>{methods[item]}</span>}
                           {item}
                         </button>
                       </li>
