@@ -23,7 +23,7 @@ export function ApiDocLayout({ label, groups, methods, children }: {
     <ApiDocSelection.Provider value={active ?? null}>
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         {active && (
-          <nav aria-label={label} className="max-h-56 shrink-0 overflow-auto border-b bg-muted/40 md:max-h-none md:w-60 md:border-r md:border-b-0">
+          <nav aria-label={label} className="max-h-56 shrink-0 overflow-auto border-b bg-muted/40 md:sticky md:top-0 md:max-h-[calc(100vh-2rem)] md:w-60 md:self-start md:border-r md:border-b-0">
             <div className="border-b px-4 py-3 text-sm font-semibold">{label}</div>
             <div className="space-y-2 p-3">
               {groups.map(group => (
