@@ -336,3 +336,58 @@ async def test_notified_recipients_match_the_approval_list_audience():
                     visible.add(user)
 
             assert notified == visible, gate
+
+
+@pytest.mark.asyncio
+async def test_cleanup_removes_the_bridged_im_card_too():
+    """The IM copy must go with the notification it was bridged from.
+
+    The message center renders the bridged card, so deleting only the
+    Notification row leaves live approve/reject buttons for a request that no
+    longer exists. This was observed in a real browser session, not predicted.
+    """
+    from app.models.im import (
+        ImConversation,
+        ImConversationType,
+        ImMessage,
+        ImMessageStatus,
+        ImMessageType,
+    )
+
+    async with _database():
+        team_id = uuid4()
+        initiator = await _user("initiator")
+        await _team(team_id, initiator)
+        execution = await _execution(team_id=team_id, actor=initiator)
+        request = await _request(execution)
+        await notify.notify_pending_approval(execution, request)
+
+        row = (await _notifications(initiator.id))[0]
+        conversation = await ImConversation.create(
+            id=uuid4(),
+            team_id=team_id,
+            type=ImConversationType.SYSTEM,
+            user1_id=initiator.id,
+            latest_seq=0,
+        )
+        # Stand in for the bridge's write for this notification.
+        await ImMessage.create(
+            id=uuid4(),
+            conversation_id=conversation.id,
+            client_msg_id=f"notif-bridge-{uuid4().hex}",
+            seq=1,
+            msg_type=ImMessageType.CARD,
+            content="card",
+            payload={"notification_id": str(row.id), "type": row.type},
+            status=ImMessageStatus.NORMAL,
+        )
+        await notify.remove_execution_notifications(execution.id)
+
+        assert await _notifications(initiator.id) == []
+        remaining = await ImMessage.filter(
+            client_msg_id__startswith="notif-bridge-"
+        ).all()
+        assert all(
+            str((message.payload or {}).get("notification_id")) != str(row.id)
+            for message in remaining
+        )

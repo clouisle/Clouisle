@@ -110,8 +110,11 @@ async def _run_link(execution: ToolExecution) -> str | None:
         if execution.run_kind == ExecutionRunKind.WORKFLOW:
             from app.models.workflow import WorkflowRun
 
-            run = await WorkflowRun.filter(id=execution.run_id).only("workflow_id")
-            row = await run.first()
+            row = (
+                await WorkflowRun.filter(id=execution.run_id)
+                .only("workflow_id")
+                .first()
+            )
             workflow_id = getattr(row, "workflow_id", None)
             if workflow_id is None:
                 return None
@@ -210,12 +213,30 @@ async def notify_pending_approvals(
         await notify_pending_approval(execution, request)
 
 
-async def _delete_matching(**filters: Any) -> None:
-    rows = await Notification.filter(
-        type=AutoNotificationType.TOOL_APPROVAL_PENDING.value, **filters
-    ).all()
-    if rows:
-        await Notification.filter(id__in=[row.id for row in rows]).delete()
+async def _delete_bridged_messages(notification_ids: list[UUID]) -> None:
+    """Remove the IM copies of these notifications.
+
+    The bridge writes one IM message per notification, carrying the notification
+    id in its payload. Deleting only the Notification row leaves the card in the
+    message center with live approve/reject buttons for a request that no longer
+    exists; the card is the primary surface now, so it has to go too.
+    """
+    if not notification_ids:
+        return
+    try:
+        from app.models.im import ImMessage
+
+        wanted = {str(notification_id) for notification_id in notification_ids}
+        rows = await ImMessage.filter(client_msg_id__startswith="notif-bridge-").all()
+        doomed = [
+            row.id
+            for row in rows
+            if str((row.payload or {}).get("notification_id")) in wanted
+        ]
+        if doomed:
+            await ImMessage.filter(id__in=doomed).delete()
+    except Exception:
+        logger.debug("Could not delete bridged IM messages", exc_info=True)
 
 
 def _data_matches(row: Notification, key: str, value: object) -> bool:
@@ -238,6 +259,7 @@ async def remove_request_notification_for(request_id: object, user_id: object) -
         ]
         if matching:
             await Notification.filter(id__in=matching).delete()
+            await _delete_bridged_messages(matching)
     except Exception:
         logger.exception(
             "Failed to remove tool approval notification for request %s user %s",
@@ -257,6 +279,7 @@ async def remove_request_notifications(request_id: object) -> None:
         ]
         if matching:
             await Notification.filter(id__in=matching).delete()
+            await _delete_bridged_messages(matching)
     except Exception:
         logger.exception(
             "Failed to remove tool approval notifications for request %s", request_id
@@ -274,6 +297,7 @@ async def remove_execution_notifications(execution_id: object) -> None:
         ]
         if matching:
             await Notification.filter(id__in=matching).delete()
+            await _delete_bridged_messages(matching)
     except Exception:
         logger.exception(
             "Failed to remove tool approval notifications for execution %s",
