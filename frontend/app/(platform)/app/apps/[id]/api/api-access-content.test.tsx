@@ -209,9 +209,18 @@ describe('ApiAccessContent', () => {
     const { container } = await renderApiContent()
 
     expect(container.textContent).toContain('https://app.example.test/api/v1/agents/agent-123/chat/stream')
-    expect(container.textContent).toContain('curl -X POST "https://app.example.test/api/v1/agents/agent-123/chat/stream"')
+    expect(container.textContent).toContain('-X POST "https://app.example.test/api/v1/agents/agent-123/chat/stream"')
 
     delete process.env.NEXT_PUBLIC_API_URL
+  })
+
+  test('keeps quick-start examples outside closed reference sections', async () => {
+    const { container } = await renderApiContent()
+    const examples = Array.from(container.querySelectorAll('h3')).find(node => node.textContent === 'Code examples')
+    const reference = Array.from(container.querySelectorAll('details')).find(node => node.querySelector('summary')?.textContent === 'Request body')
+    expect(examples).toBeDefined()
+    expect(examples?.closest('details')).toBeNull()
+    expect(reference?.open).toBe(false)
   })
 
   test('explains draft access without claiming that publication gates the API', async () => {

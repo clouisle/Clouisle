@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/tabs'
 import type { Agent } from '@/lib/api'
 import { PermissionGuard } from '@/components/permission-guard'
+import { ApiDocSection as Section } from '@/components/api-doc-section'
 
 interface ApiAccessContentProps {
   agent: Agent
@@ -60,24 +61,6 @@ function CodeBlock({
         )}
       </Button>
     </div>
-  )
-}
-
-// Section component
-function Section({ 
-  title, 
-  children,
-  className,
-}: { 
-  title: string
-  children: React.ReactNode
-  className?: string
-}) {
-  return (
-    <section className={cn("space-y-3", className)}>
-      <h3 className="text-lg font-semibold">{title}</h3>
-      {children}
-    </section>
   )
 }
 
@@ -430,9 +413,35 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
               language="http"
             />
           </Section>
+          {/* Code Examples */}
+          <Section title={t('codeExamples')}>
+            <Tabs defaultValue="curl" className="w-full">
+              <TabsList>
+                <TabsTrigger value="curl">{t('tabs.curl')}</TabsTrigger>
+                <TabsTrigger value="python">{t('tabs.python')}</TabsTrigger>
+                <TabsTrigger value="javascript">{t('tabs.javascript')}</TabsTrigger>
+              </TabsList>
+              <TabsContent value="curl" className="mt-4">
+                <CodeBlock code={curlCommand} language="bash" />
+              </TabsContent>
+              <TabsContent value="python" className="mt-4">
+                <CodeBlock code={pythonCode} language="python" />
+              </TabsContent>
+              <TabsContent value="javascript" className="mt-4">
+                <CodeBlock code={javascriptCode} language="javascript" />
+              </TabsContent>
+            </Tabs>
+          </Section>
+
+          <Section title={t('durableTitle')} collapsible>
+            <p className="text-sm text-muted-foreground">{t('durableGuide')}</p>
+            <CodeBlock code={durableExample} language="bash" />
+            <CodeBlock code={runControls} language="text" />
+            <CodeBlock code={apiKeyResumeSample} language="bash" />
+          </Section>
 
           {/* Request Body */}
-          <Section title={t('requestBody')}>
+          <Section title={t('requestBody')} collapsible>
             <div className="space-y-4">
               <div className="border rounded-lg overflow-hidden">
                 <table className="w-full text-sm">
@@ -487,7 +496,7 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
           </Section>
 
           {/* Response Format */}
-          <Section title={t('responseFormat')}>
+          <Section title={t('responseFormat')} collapsible>
             <p className="text-sm text-muted-foreground mb-3">{t('sseDescription')}</p>
             <div className="border rounded-lg overflow-hidden">
               <table className="w-full text-sm">
@@ -528,7 +537,7 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
           </Section>
 
           {/* Run Lifecycle Events */}
-          <Section title={t('runLifecycleTitle')}>
+          <Section title={t('runLifecycleTitle')} collapsible>
             <p className="text-sm text-muted-foreground mb-3">{t('runLifecycleDescription')}</p>
             <div className="border rounded-lg overflow-hidden">
               <table className="w-full text-sm">
@@ -550,20 +559,13 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
             </div>
           </Section>
 
-          <Section title={t('durableTitle')}>
-            <p className="text-sm text-muted-foreground">{t('durableGuide')}</p>
-            <CodeBlock code={durableExample} language="bash" />
-            <CodeBlock code={runControls} language="text" />
-            <CodeBlock code={apiKeyResumeSample} language="bash" />
-          </Section>
-
-          <Section title={t('nonStreamingTitle')}>
+          <Section title={t('nonStreamingTitle')} collapsible>
             <p className="text-sm text-muted-foreground">{t('nonStreamingGuide')}</p>
             <CodeBlock code={nonStreamingExample} language="bash" />
           </Section>
 
           {/* Tool Approvals */}
-          <Section title={t('approval.title')}>
+          <Section title={t('approval.title')} collapsible>
             <p className="text-sm text-muted-foreground">{t('approval.description')}</p>
 
             <div className="mt-4 space-y-5">
@@ -666,7 +668,7 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
           </Section>
 
           {/* Submit Answers */}
-          <Section title={t('answerTitle')}>
+          <Section title={t('answerTitle')} collapsible>
             <p className="text-sm text-muted-foreground mb-3">{t('answerDescription')}</p>
             <CodeBlock code={answerEndpoint} language="text" />
             <p className="text-sm text-muted-foreground mt-4 mb-2">{t('answerBody')}</p>
@@ -691,28 +693,8 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
             <CodeBlock code={apiKeyResumeSample} language="bash" />
           </Section>
 
-          {/* Code Examples */}
-          <Section title={t('codeExamples')}>
-            <Tabs defaultValue="curl" className="w-full">
-              <TabsList>
-                <TabsTrigger value="curl">{t('tabs.curl')}</TabsTrigger>
-                <TabsTrigger value="python">{t('tabs.python')}</TabsTrigger>
-                <TabsTrigger value="javascript">{t('tabs.javascript')}</TabsTrigger>
-              </TabsList>
-              <TabsContent value="curl" className="mt-4">
-                <CodeBlock code={curlCommand} language="bash" />
-              </TabsContent>
-              <TabsContent value="python" className="mt-4">
-                <CodeBlock code={pythonCode} language="python" />
-              </TabsContent>
-              <TabsContent value="javascript" className="mt-4">
-                <CodeBlock code={javascriptCode} language="javascript" />
-              </TabsContent>
-            </Tabs>
-          </Section>
-
           {/* Multi-turn Conversation */}
-          <Section title={t('multiTurn.title')}>
+          <Section title={t('multiTurn.title')} collapsible>
             <p className="text-sm text-muted-foreground mb-3">{t('multiTurn.description')}</p>
             <div className="space-y-4">
               <div>
@@ -754,7 +736,7 @@ data: {"conversation_id": "550e8400-e29b-41d4-a716-446655440000", "message_id": 
 
           {/* Variables Info */}
           {agent.variables && agent.variables.length > 0 && (
-            <Section title={t('agentVariables')}>
+            <Section title={t('agentVariables')} collapsible>
               <p className="text-sm text-muted-foreground mb-3">{t('variablesDescription')}</p>
               <div className="border rounded-lg overflow-hidden">
                 <table className="w-full text-sm">

@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/tabs'
 import { PermissionGuard } from '@/components/permission-guard'
 import type { Workflow } from '@/lib/api/workflows'
+import { ApiDocSection as Section } from '@/components/api-doc-section'
 
 interface WorkflowApiContentProps {
   workflow: Workflow
@@ -60,24 +61,6 @@ function CodeBlock({
         )}
       </Button>
     </div>
-  )
-}
-
-// Section component
-function Section({
-  title,
-  children,
-  className,
-}: {
-  title: string
-  children: React.ReactNode
-  className?: string
-}) {
-  return (
-    <section className={cn("space-y-3", className)}>
-      <h3 className="text-lg font-semibold">{title}</h3>
-      {children}
-    </section>
   )
 }
 
@@ -160,7 +143,7 @@ if (result.code === 0) {
 
   return (
     <div className="mx-auto max-w-4xl px-6 pb-20">
-      <div className="space-y-12">
+      <div className="space-y-8">
         {/* Workflow Status Alert */}
         {!workflow.webhook_token && (
           <Alert variant="destructive">
@@ -209,9 +192,28 @@ if (result.code === 0) {
                 </AlertDescription>
               </Alert>
             </Section>
+            {/* Code Examples */}
+            <Section title={t('codeExamples')}>
+              <Tabs defaultValue="curl" className="w-full">
+                <TabsList>
+                  <TabsTrigger value="curl">{t('tabs.curl')}</TabsTrigger>
+                  <TabsTrigger value="python">{t('tabs.python')}</TabsTrigger>
+                  <TabsTrigger value="javascript">{t('tabs.javascript')}</TabsTrigger>
+                </TabsList>
+                <TabsContent value="curl" className="mt-4">
+                  <CodeBlock code={curlCommand} language="bash" />
+                </TabsContent>
+                <TabsContent value="python" className="mt-4">
+                  <CodeBlock code={pythonCode} language="python" />
+                </TabsContent>
+                <TabsContent value="javascript" className="mt-4">
+                  <CodeBlock code={javascriptCode} language="javascript" />
+                </TabsContent>
+              </Tabs>
+            </Section>
 
             {/* Request Body */}
-            <Section title={t('requestBody')}>
+            <Section title={t('requestBody')} collapsible>
               <div className="space-y-4">
                 <Alert>
                   <AlertCircle className="h-4 w-4" />
@@ -278,7 +280,7 @@ if (result.code === 0) {
             </Section>
 
             {/* Response Format */}
-            <Section title={t('responseFormat')}>
+            <Section title={t('responseFormat')} collapsible>
               <p className="text-sm text-muted-foreground mb-3">{t('responseDescription')}</p>
               <div className="space-y-4">
                 <div>
@@ -340,29 +342,8 @@ if (result.code === 0) {
               </div>
             </Section>
 
-            {/* Code Examples */}
-            <Section title={t('codeExamples')}>
-              <Tabs defaultValue="curl" className="w-full">
-                <TabsList>
-                  <TabsTrigger value="curl">{t('tabs.curl')}</TabsTrigger>
-                  <TabsTrigger value="python">{t('tabs.python')}</TabsTrigger>
-                  <TabsTrigger value="javascript">{t('tabs.javascript')}</TabsTrigger>
-                </TabsList>
-                <TabsContent value="curl" className="mt-4">
-                  <CodeBlock code={curlCommand} language="bash" />
-                </TabsContent>
-                <TabsContent value="python" className="mt-4">
-                  <CodeBlock code={pythonCode} language="python" />
-                </TabsContent>
-                <TabsContent value="javascript" className="mt-4">
-                  <CodeBlock code={javascriptCode} language="javascript" />
-                </TabsContent>
-              </Tabs>
-            </Section>
-
             {/* SSE Stream */}
-            <div className="pt-8 border-t">
-              <Section title={t('sseStream')}>
+            <Section title={t('sseStream')} collapsible>
                 <p className="text-sm text-muted-foreground mb-3">{t('sseStreamDescription')}</p>
 
               <div className="space-y-4">
@@ -563,11 +544,9 @@ eventSource.onerror = (error) => {
                 </div>
               </div>
             </Section>
-            </div>
 
             {/* Pause Node (Human Input & Approval) */}
-            <div className="pt-8 border-t">
-              <Section title={t('pauseNode')}>
+              <Section title={t('pauseNode')} collapsible>
                 <p className="text-sm text-muted-foreground mb-3">{t('pauseNodeDescription')}</p>
 
                 <div className="space-y-4">
@@ -707,7 +686,6 @@ print(submit)`}
                   </div>
                 </div>
               </Section>
-            </div>
           </>
         )}
       </div>
