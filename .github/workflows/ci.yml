@@ -95,6 +95,12 @@ jobs:
     - name: Lint
       run: bun run lint
 
+    - name: Check translation catalogs
+      run: bun run i18n:lint
+
+    - name: Check translation key usage
+      run: bun run i18n:check
+
     - name: Run tests with coverage
       run: bun run test:coverage
 
