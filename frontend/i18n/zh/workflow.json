@@ -171,7 +171,8 @@
       "pauseSubmitDescription": "提交所需参数（变量模式）或审批决定（审批模式：values.decision = approved | rejected，可附 comment）。仅授权的审批人可提交。运行恢复时返回 status: submitted；require-all 审批仍在等待其他审批人时返回 pending。",
       "pauseSubmitRequest": "请求体",
       "pauseSubmitResponse": "响应",
-      "pausePythonExample": "Python 示例（轮询与提交）"
+      "pausePythonExample": "Python 示例（轮询与提交）",
+      "navWorkflow": "工作流接口"
     },
     "apiDocumentation": "API 文档",
     "webhookUrl": "Webhook URL",

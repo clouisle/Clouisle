@@ -104,8 +104,6 @@ describe('ApiAccessContent approvals', () => {
     const rendered = output(renderer)
     const codes = codeText(renderer)
 
-    expect(rendered).toContain('approval.title')
-    expect(rendered).toContain('approval.pauseTitle')
     expect(rendered).toContain('approval.waitingPayload')
     expect(codes).toContain('tool_approval')
     expect(codes).toContain('execution_id')
@@ -125,7 +123,6 @@ describe('ApiAccessContent approvals', () => {
     expect(rendered).toContain('https://app.example.test/api/v1/tool-executions/{execution_id}/decision')
     expect(rendered).toContain('https://app.example.test/api/v1/tool-approvals/{request_id}/decision')
     expect(rendered).toContain('https://app.example.test/api/v1/agents/agent-1/chat/runs/{run_id}/stream?after_sequence={sequence}')
-    expect(rendered).toContain('approval.viewResponse')
     expect(rendered).toContain('approval.decisionBody')
     expect(rendered).toContain('approval.decisionResponse')
     expect(codes).toContain('"status": "awaiting_approval"')
@@ -144,26 +141,12 @@ describe('ApiAccessContent approvals', () => {
     const rendered = output(renderer)
     const codes = codeText(renderer)
 
-    expect(rendered).toContain('approval.apiKeyTitle')
-    expect(rendered).toContain('approval.apiKeyDescription')
-    expect(rendered).toContain('approval.apiKeyWaitLabel')
-    expect(rendered).toContain('approval.apiKeyViewLabel')
-    expect(rendered).toContain('approval.apiKeyDecisionLabel')
-    expect(rendered).toContain('approval.apiKeyResumeLabel')
     expect(rendered).toContain('approval.apiKeyScopeNote')
     expect(codes).toContain('$CHAT/runs')
     expect(codes).toContain('.pending_tool_input.execution_id')
     expect(codes).toContain('$API_BASE/tool-executions/$EXECUTION_ID')
     expect(codes).toContain('/tool-executions/$EXECUTION_ID/decision')
     expect(codes).toContain('$STREAM_URL?after_sequence=$LAST_SEQUENCE')
-  })
-
-  test('states that workflows never request tool approval', () => {
-    const renderer = render({ id: 'agent-1', name: 'Support', status: 'published', variables: [] })
-    const rendered = output(renderer)
-
-    expect(rendered).toContain('approval.workflowTitle')
-    expect(rendered).toContain('approval.workflowDescription')
   })
 
   test('keeps the ask_user answers endpoint distinct from approvals', () => {

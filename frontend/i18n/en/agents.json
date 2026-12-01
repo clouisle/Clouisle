@@ -565,7 +565,10 @@
       "agentVariables": "Agent Variables",
       "variablesDescription": "This Agent has the following variables defined. You need to provide values for them in your requests:",
       "variableName": "Variable Name",
-      "displayName": "Display Name"
+      "displayName": "Display Name",
+      "navChat": "Chat",
+      "navAssets": "Files",
+      "navApprovals": "Tool approvals"
     },
     "monitor": {
       "title": "Monitor",

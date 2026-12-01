@@ -456,6 +456,9 @@ export type AgentsMessages = {
       endpointDescription: string
       authentication: string
       authDescription: string
+      navChat: string
+      navAssets: string
+      navApprovals: string
       durableTitle: string
       durableGuide: string
       nonStreamingTitle: string

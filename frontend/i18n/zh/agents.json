@@ -565,7 +565,10 @@
       "agentVariables": "Agent 变量",
       "variablesDescription": "此 Agent 定义了以下变量，需要在请求中提供对应的值：",
       "variableName": "变量名",
-      "displayName": "显示名称"
+      "displayName": "显示名称",
+      "navChat": "对话",
+      "navAssets": "文件",
+      "navApprovals": "工具审批"
     },
     "monitor": {
       "title": "监控",

@@ -360,6 +360,24 @@ printf '\\n' >> run.sse
 curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
   -H "Authorization: Bearer $API_KEY" | tee -a run.sse`
 
+  const methods = {
+    '/agents/{agent_id}/chat/stream': 'POST',
+    '/agents/{agent_id}/chat': 'POST',
+    '/agents/{agent_id}/chat/runs': 'POST',
+    '/agents/{agent_id}/chat/runs/{run_id}': 'GET',
+    '/agents/{agent_id}/chat/runs/{run_id}/events': 'GET',
+    '/agents/{agent_id}/chat/runs/{run_id}/stream': 'GET',
+    '/agents/{agent_id}/chat/runs/{run_id}/inputs': 'POST',
+    '/agents/{agent_id}/chat/runs/{run_id}/answers': 'POST',
+    '/agents/{agent_id}/chat/runs/{run_id}/stop': 'POST',
+    '/agents/{agent_id}/upload/file': 'POST',
+    '/tool-approvals': 'GET',
+    '/tool-executions': 'GET',
+    '/tool-executions/{execution_id}': 'GET',
+    '/tool-executions/{execution_id}/decision': 'POST',
+    '/tool-approvals/{request_id}/decision': 'POST',
+  } as const
+
   return (
     <div className="flex-1 flex flex-col min-h-0">
       {/* Header */}
@@ -385,10 +403,10 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
       </div>
 
       {/* Content */}
-      <ApiDocLayout label={t('title')} methods={{ [t('endpoint')]: 'POST', [t('durableTitle')]: 'POST', [t('nonStreamingTitle')]: 'POST' }} groups={[
-        { title: t('codeExamples'), items: [t('endpoint'), t('authentication'), t('codeExamples')] },
-        { title: t('durableTitle'), items: [t('durableTitle'), t('nonStreamingTitle'), t('multiTurn.title')] },
-        { title: t('responseFormat'), items: [t('requestBody'), ...(agent.variables?.length ? [t('agentVariables')] : []), t('responseFormat'), t('runLifecycleTitle')] },
+      <ApiDocLayout label={t('title')} methods={methods} groups={[
+        { title: t('navChat'), items: ['/agents/{agent_id}/chat/stream', '/agents/{agent_id}/chat', '/agents/{agent_id}/chat/runs', '/agents/{agent_id}/chat/runs/{run_id}', '/agents/{agent_id}/chat/runs/{run_id}/events', '/agents/{agent_id}/chat/runs/{run_id}/stream', '/agents/{agent_id}/chat/runs/{run_id}/inputs', '/agents/{agent_id}/chat/runs/{run_id}/answers', '/agents/{agent_id}/chat/runs/{run_id}/stop'] },
+        { title: t('navAssets'), items: ['/agents/{agent_id}/upload/file'] },
+        { title: t('navApprovals'), items: ['/tool-approvals', '/tool-executions', '/tool-executions/{execution_id}', '/tool-executions/{execution_id}/decision', '/tool-approvals/{request_id}/decision'] },
       ]}>
         <div className="mx-auto max-w-5xl space-y-6 p-6">
 
@@ -402,7 +420,7 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
           )}
 
           {/* Endpoint Info */}
-          <Section title={t('endpoint')} navigable>
+          <Section title="/agents/{agent_id}/chat/stream" navigable>
             <div className="flex items-center gap-2 mb-2">
               <Badge variant="secondary">POST</Badge>
               <code className="text-sm bg-muted px-2 py-1 rounded">{chatEndpoint}</code>
@@ -411,7 +429,7 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
           </Section>
 
           {/* Authentication */}
-          <Section title={t('authentication')} navigable>
+          <Section title="/agents/{agent_id}/chat/stream" navigable heading={false}>
             <p className="text-sm text-muted-foreground mb-3">{t('authDescription')}</p>
             <CodeBlock 
               code={`Authorization: Bearer YOUR_API_KEY`}
@@ -419,7 +437,7 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
             />
           </Section>
           {/* Code Examples */}
-          <Section title={t('codeExamples')} navigable>
+          <Section title="/agents/{agent_id}/chat/stream" navigable heading={false}>
             <Tabs defaultValue="curl" className="w-full">
               <TabsList>
                 <TabsTrigger value="curl">{t('tabs.curl')}</TabsTrigger>
@@ -438,7 +456,7 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
             </Tabs>
           </Section>
 
-          <Section title={t('durableTitle')} navigable>
+          <Section title="/agents/{agent_id}/chat/runs" navigable>
             <p className="text-sm text-muted-foreground">{t('durableGuide')}</p>
             <CodeBlock code={durableExample} language="bash" />
             <CodeBlock code={runControls} language="text" />
@@ -446,7 +464,7 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
           </Section>
 
           {/* Request Body */}
-          <Section title={t('requestBody')} navigable>
+          <Section title="/agents/{agent_id}/chat/stream" navigable heading={false}>
             <div className="space-y-4">
               <div className="border rounded-lg overflow-hidden">
                 <table className="w-full text-sm">
@@ -493,15 +511,18 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
                 </table>
               </div>
               <CodeBlock code={sampleRequestBody} language="json" />
-              <p className="text-sm text-muted-foreground">{t('attachmentGuide')}</p>
-              <CodeBlock code={`curl --fail-with-body -sS '${apiBaseUrl}/agents/${agent.id}/upload/file' \\
-  -H "Authorization: Bearer $API_KEY" -F 'file=@./report.pdf'`} language="bash" />
-              <CodeBlock code={attachmentExample} language="json" />
             </div>
           </Section>
 
+          <Section title="/agents/{agent_id}/upload/file" navigable>
+            <p className="text-sm text-muted-foreground">{t('attachmentGuide')}</p>
+            <CodeBlock code={`curl --fail-with-body -sS '${apiBaseUrl}/agents/${agent.id}/upload/file' \\
+  -H "Authorization: Bearer $API_KEY" -F 'file=@./report.pdf'`} language="bash" />
+            <CodeBlock code={attachmentExample} language="json" />
+          </Section>
+
           {/* Response Format */}
-          <Section title={t('responseFormat')} navigable>
+          <Section title="/agents/{agent_id}/chat/stream" navigable heading={false}>
             <p className="text-sm text-muted-foreground mb-3">{t('sseDescription')}</p>
             <div className="border rounded-lg overflow-hidden">
               <table className="w-full text-sm">
@@ -541,9 +562,16 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
             />
           </Section>
 
-          {/* Run Lifecycle Events */}
-          <Section title={t('runLifecycleTitle')} navigable>
+          {/* Run Events */}
+          <Section title="/agents/{agent_id}/chat/runs/{run_id}/stream" navigable>
             <p className="text-sm text-muted-foreground mb-3">{t('runLifecycleDescription')}</p>
+            <CodeBlock code={approvalToolCallEvent} language="text" />
+            <p className="text-sm text-muted-foreground mt-3 mb-1">{t('approval.waitingPayload')}</p>
+            <CodeBlock code={approvalWaitingEvent} language="text" />
+            <Badge variant="secondary">GET</Badge>{' '}
+            <code className="text-sm bg-muted px-2 py-1 rounded break-all">{approvalStreamEndpoint}</code>
+            <CodeBlock code={apiKeyWaitSample} language="bash" />
+            <CodeBlock code={apiKeyResumeSample} language="bash" />
             <div className="border rounded-lg overflow-hidden">
               <table className="w-full text-sm">
                 <thead className="bg-muted/50">
@@ -554,120 +582,91 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
                 </thead>
                 <tbody>
                   {runEvents.map((item) => (
-                    <React.Fragment key={item.event}>
-                      <tr className="border-t">
-                        <td className="px-4 py-2"><code>{item.event}</code></td>
-                        <td className="px-4 py-2 text-muted-foreground">{item.description}</td>
-                      </tr>
-                      {item.event === 'run_status' && (
-                        <tr>
-                          <td colSpan={2} className="space-y-2 px-4 pb-3">
-                            <div className="space-y-2 border-l pl-3">
-          {/* Tool Approvals */}
-          <Section title={t('approval.title')}>
-            <p className="text-sm text-muted-foreground">{t('approval.description')}</p>
-
-            <div className="mt-4 space-y-5">
-              <div>
-                <h4 className="text-sm font-medium mb-2">{t('approval.pauseTitle')}</h4>
-                <p className="text-sm text-muted-foreground mb-2">{t('approval.pauseDescription')}</p>
-                <CodeBlock code={approvalToolCallEvent} language="text" />
-                <p className="text-sm text-muted-foreground mt-3 mb-2">{t('approval.waitingPayload')}</p>
-                <CodeBlock code={approvalWaitingEvent} language="text" />
-              </div>
-
-              <div>
-                <h4 className="text-sm font-medium mb-2">{t('approval.viewTitle')}</h4>
-                <p className="text-sm text-muted-foreground">{t('approval.viewDescription')}</p>
-
-                <p className="text-sm text-muted-foreground mt-3 mb-1">{t('approval.listEndpoint')}</p>
-                <div className="flex flex-col gap-2">
-                  <div className="flex items-center gap-2">
-                    <Badge variant="secondary">GET</Badge>
-                    <code className="text-sm bg-muted px-2 py-1 rounded break-all">{approvalPendingListEndpoint}</code>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Badge variant="secondary">GET</Badge>
-                    <code className="text-sm bg-muted px-2 py-1 rounded break-all">{approvalExecutionListEndpoint}</code>
-                  </div>
-                </div>
-
-                <p className="text-sm text-muted-foreground mt-3 mb-1">{t('approval.streamEndpoint')}</p>
-                <div className="flex items-center gap-2">
-                  <Badge variant="secondary">GET</Badge>
-                  <code className="text-sm bg-muted px-2 py-1 rounded break-all">{approvalStreamEndpoint}</code>
-                </div>
-
-                <p className="text-sm text-muted-foreground mt-3 mb-1">{t('approval.readEndpoint')}</p>
-                <div className="flex items-center gap-2">
-                  <Badge variant="secondary">GET</Badge>
-                  <code className="text-sm bg-muted px-2 py-1 rounded break-all">{approvalExecutionReadEndpoint}</code>
-                </div>
-
-                <p className="text-sm text-muted-foreground mt-4 mb-2">{t('approval.viewResponse')}</p>
-                <CodeBlock code={sampleApprovalExecution} language="json" />
-                <p className="text-sm text-muted-foreground mt-3">{t('approval.viewResponseDescription')}</p>
-              </div>
-
-              <div>
-                <h4 className="text-sm font-medium mb-2">{t('approval.decisionTitle')}</h4>
-                <p className="text-sm text-muted-foreground">{t('approval.decisionDescription')}</p>
-
-                <p className="text-sm text-muted-foreground mt-3 mb-1">{t('approval.executionEndpoint')}</p>
-                <div className="flex items-center gap-2">
-                  <Badge variant="secondary">POST</Badge>
-                  <code className="text-sm bg-muted px-2 py-1 rounded break-all">{approvalExecutionEndpoint}</code>
-                </div>
-
-                <p className="text-sm text-muted-foreground mt-3 mb-1">{t('approval.inboxEndpoint')}</p>
-                <div className="flex items-center gap-2">
-                  <Badge variant="secondary">POST</Badge>
-                  <code className="text-sm bg-muted px-2 py-1 rounded break-all">{approvalInboxEndpoint}</code>
-                </div>
-
-                <p className="text-sm text-muted-foreground mt-4 mb-2">{t('approval.decisionBody')}</p>
-                <CodeBlock code={sampleApprovalBody} language="json" />
-                <p className="text-sm text-muted-foreground mt-4 mb-2">{t('approval.decisionResponse')}</p>
-                <CodeBlock code={sampleApprovalResponse} language="json" />
-                <p className="text-sm text-muted-foreground mt-3">{t('approval.decisionResponseDescription')}</p>
-                <p className="text-sm text-muted-foreground mt-3">{t('approval.previewNote')}</p>
-              </div>
-
-              <div>
-                <h4 className="text-sm font-medium mb-2">{t('approval.resumeTitle')}</h4>
-                <p className="text-sm text-muted-foreground">{t('approval.resumeDescription')}</p>
-
-                <p className="text-sm text-muted-foreground mt-3 mb-1">{t('approval.statusEndpoint')}</p>
-                <div className="flex items-center gap-2">
-                  <Badge variant="secondary">GET</Badge>
-                  <code className="text-sm bg-muted px-2 py-1 rounded break-all">{approvalRunStatusEndpoint}</code>
-                </div>
-              </div>
-
-              <div>
-                <h4 className="text-sm font-medium mb-2">{t('approval.apiKeyTitle')}</h4>
-                <p className="text-sm text-muted-foreground">{t('approval.apiKeyDescription')}</p>
-
-                <p className="text-sm text-muted-foreground mt-3 mb-2">{t('approval.apiKeyWaitLabel')}</p>
-                <CodeBlock code={apiKeyWaitSample} language="bash" />
-                <p className="text-sm text-muted-foreground mt-3 mb-2">{t('approval.apiKeyViewLabel')}</p>
-                <CodeBlock code={apiKeyViewSample} language="bash" />
-                <p className="text-sm text-muted-foreground mt-3 mb-2">{t('approval.apiKeyDecisionLabel')}</p>
-                <CodeBlock code={apiKeyDecisionSample} language="bash" />
-                <p className="text-sm text-muted-foreground mt-3 mb-2">{t('approval.apiKeyResumeLabel')}</p>
-                <CodeBlock code={apiKeyResumeSample} language="bash" />
-                <p className="text-sm text-muted-foreground mt-3">{t('approval.apiKeyScopeNote')}</p>
-              </div>
-
-              <div>
-                <h4 className="text-sm font-medium mb-2">{t('approval.workflowTitle')}</h4>
-                <p className="text-sm text-muted-foreground">{t('approval.workflowDescription')}</p>
-              </div>
+                    <tr key={item.event} className="border-t">
+                      <td className="px-4 py-2"><code>{item.event}</code></td>
+                      <td className="px-4 py-2 text-muted-foreground">{item.description}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </Section>
 
+          <Section title="/agents/{agent_id}/chat/runs/{run_id}" navigable>
+            <p className="text-sm text-muted-foreground mb-2">{t('approval.resumeDescription')}</p>
+            <Badge variant="secondary">GET</Badge>{' '}
+            <code className="text-sm bg-muted px-2 py-1 rounded break-all">{approvalRunStatusEndpoint}</code>
+          </Section>
+
+          <Section title="/agents/{agent_id}/chat/runs/{run_id}/events" navigable>
+            <p className="text-sm text-muted-foreground mb-2">{t('runLifecycleDescription')}</p>
+            <Badge variant="secondary">GET</Badge>{' '}
+            <code className="text-sm bg-muted px-2 py-1 rounded break-all">{chatBase}/runs/&#123;run_id&#125;/events?after_sequence=&#123;sequence&#125;</code>
+          </Section>
+
+          <Section title="/agents/{agent_id}/chat/runs/{run_id}/inputs" navigable>
+            <p className="text-sm text-muted-foreground mb-2">{t('durableGuide')}</p>
+            <CodeBlock code={`curl -fsS -X POST "${chatBase}/runs/{run_id}/inputs" \\
+  -H "Authorization: Bearer $API_KEY" -H 'Content-Type: application/json' \\
+  -d '{"delivery":"auto","content":"Focus on the main risks"}'`} language="bash" />
+          </Section>
+
+          <Section title="/agents/{agent_id}/chat/runs/{run_id}/stop" navigable>
+            <p className="text-sm text-muted-foreground mb-2">{t('durableGuide')}</p>
+            <CodeBlock code={`curl -fsS -X POST "${chatBase}/runs/{run_id}/stop" \\
+  -H "Authorization: Bearer $API_KEY"`} language="bash" />
+          </Section>
+
+          <Section title="/tool-approvals" navigable>
+            <p className="text-sm text-muted-foreground mb-2">{t('approval.viewDescription')}</p>
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center gap-2">
+                <Badge variant="secondary">GET</Badge>
+                <code className="text-sm bg-muted px-2 py-1 rounded break-all">{approvalPendingListEndpoint}</code>
+              </div>
+              <div className="flex items-center gap-2">
+                <Badge variant="secondary">GET</Badge>
+                <code className="text-sm bg-muted px-2 py-1 rounded break-all">{approvalExecutionListEndpoint}</code>
+              </div>
+            </div>
+            <p className="text-sm text-muted-foreground mt-3">{t('approval.apiKeyScopeNote')}</p>
+          </Section>
+
+          <Section title="/tool-executions" navigable>
+            <p className="text-sm text-muted-foreground mb-2">{t('approval.viewDescription')}</p>
+            <Badge variant="secondary">GET</Badge>{' '}
+            <code className="text-sm bg-muted px-2 py-1 rounded break-all">{approvalExecutionListEndpoint}</code>
+          </Section>
+
+          <Section title="/tool-executions/{execution_id}" navigable>
+            <p className="text-sm text-muted-foreground mb-2">{t('approval.viewResponseDescription')}</p>
+            <Badge variant="secondary">GET</Badge>{' '}
+            <code className="text-sm bg-muted px-2 py-1 rounded break-all">{approvalExecutionReadEndpoint}</code>
+            <CodeBlock code={sampleApprovalExecution} language="json" />
+            <CodeBlock code={apiKeyViewSample} language="bash" />
+          </Section>
+
+          <Section title="/tool-executions/{execution_id}/decision" navigable>
+            <p className="text-sm text-muted-foreground">{t('approval.decisionDescription')}</p>
+            <Badge variant="secondary">POST</Badge>{' '}
+            <code className="text-sm bg-muted px-2 py-1 rounded break-all">{approvalExecutionEndpoint}</code>
+            <p className="text-sm text-muted-foreground mt-3 mb-2">{t('approval.decisionBody')}</p>
+            <CodeBlock code={sampleApprovalBody} language="json" />
+            <p className="text-sm text-muted-foreground mt-3 mb-2">{t('approval.decisionResponse')}</p>
+            <CodeBlock code={sampleApprovalResponse} language="json" />
+            <p className="text-sm text-muted-foreground mt-3">{t('approval.previewNote')}</p>
+            <CodeBlock code={apiKeyDecisionSample} language="bash" />
+          </Section>
+
+          <Section title="/tool-approvals/{request_id}/decision" navigable>
+            <p className="text-sm text-muted-foreground mb-2">{t('approval.decisionDescription')}</p>
+            <Badge variant="secondary">POST</Badge>{' '}
+            <code className="text-sm bg-muted px-2 py-1 rounded break-all">{approvalInboxEndpoint}</code>
+            <CodeBlock code={sampleApprovalBody} language="json" />
+          </Section>
+
           {/* Submit Answers */}
-          <Section title={t('answerTitle')}>
+          <Section title="/agents/{agent_id}/chat/runs/{run_id}/answers" navigable>
             <p className="text-sm text-muted-foreground mb-3">{t('answerDescription')}</p>
             <CodeBlock code={answerEndpoint} language="text" />
             <p className="text-sm text-muted-foreground mt-4 mb-2">{t('answerBody')}</p>
@@ -698,28 +697,16 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
               </table>
             </div>
             <p className="text-sm text-muted-foreground mt-3">{t('answerNote')}</p>
-            <p className="text-sm text-muted-foreground">{t('answerFlow')}</p>
             <CodeBlock code={answerExample} language="bash" />
-            <CodeBlock code={apiKeyResumeSample} language="bash" />
-          </Section>
-                            </div>
-                          </td>
-                        </tr>
-                      )}
-                    </React.Fragment>
-                  ))}
-                </tbody>
-              </table>
-            </div>
           </Section>
 
-          <Section title={t('nonStreamingTitle')} navigable>
+          <Section title="/agents/{agent_id}/chat" navigable>
             <p className="text-sm text-muted-foreground">{t('nonStreamingGuide')}</p>
             <CodeBlock code={nonStreamingExample} language="bash" />
           </Section>
 
           {/* Multi-turn Conversation */}
-          <Section title={t('multiTurn.title')} navigable>
+          <Section title="/agents/{agent_id}/chat/stream" navigable heading={false}>
             <p className="text-sm text-muted-foreground mb-3">{t('multiTurn.description')}</p>
             <div className="space-y-4">
               <div>
@@ -761,7 +748,7 @@ data: {"conversation_id": "550e8400-e29b-41d4-a716-446655440000", "message_id": 
 
           {/* Variables Info */}
           {agent.variables && agent.variables.length > 0 && (
-            <Section title={t('agentVariables')} navigable>
+            <Section title="/agents/{agent_id}/chat/stream" navigable heading={false}>
               <p className="text-sm text-muted-foreground mb-3">{t('variablesDescription')}</p>
               <div className="border rounded-lg overflow-hidden">
                 <table className="w-full text-sm">

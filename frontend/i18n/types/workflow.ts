@@ -107,6 +107,7 @@ export type WorkflowMessages = {
         javascript: string
       }
       sseStream: string
+      navWorkflow: string
       sseStreamDescription: string
       streamEndpoint: string
       queryParameters: string
