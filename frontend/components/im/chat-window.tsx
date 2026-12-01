@@ -281,7 +281,16 @@ const MessageRow = React.memo(function MessageRow({
                 <div className="prose prose-xs max-w-none text-xs dark:prose-invert [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
                   <Streamdown>{msg.content}</Streamdown>
                 </div>
-                <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-2">
+                <div
+                  className={cn(
+                    'border-t pt-2',
+                    // A preview needs the full card width; without one the link
+                    // and the buttons share a row.
+                    approvalPreview
+                      ? 'space-y-3'
+                      : 'flex flex-wrap items-center justify-between gap-3'
+                  )}
+                >
                   {openRun}
                   {approvalPreview && typeof approvalRequestId === 'string' && (
                     <ToolApprovalActions
