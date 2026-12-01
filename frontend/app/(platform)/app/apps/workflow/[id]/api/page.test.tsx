@@ -68,7 +68,10 @@ test("loads the routed workflow and exposes API navigation", async () => {
 
   expect(getWorkflow).toHaveBeenCalledWith("workflow-1");
   expect(view.root.findByProps({ "data-workflow": "workflow-1" })).toBeTruthy();
-  expect(JSON.stringify(view.toJSON())).toContain("Incident triage");
+  const output = JSON.stringify(view.toJSON());
+  expect(output).toContain("Incident triage");
+  expect(output).toContain('"accessApi"');
+  expect(output).not.toContain('"permissions"');
 
   act(() => view.root.findAllByType("button")[0]!.props.onClick());
   expect(push).toHaveBeenCalledWith("/app/apps");

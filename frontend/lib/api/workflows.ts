@@ -255,45 +255,6 @@ export interface VariableDefinition {
   fileConfig?: { maxSize?: number; accept?: string[]; maxFiles?: number } | null
 }
 
-// ============ Access policy ============
-
-export type WorkflowAccessOperation = 'view' | 'run' | 'edit' | 'publish' | 'delete'
-
-export interface WorkflowAccessGate {
-  kind: 'team_role' | 'user' | 'api_key'
-  roles?: string[]
-  user_ids?: string[]
-  api_key_ids?: string[]
-}
-
-export interface WorkflowAccessOperationPolicy {
-  decision: 'allow' | 'deny'
-  gates?: WorkflowAccessGate[]
-}
-
-export interface WorkflowAccessPolicyDocument {
-  operations: Partial<Record<WorkflowAccessOperation, WorkflowAccessOperationPolicy>>
-}
-
-export interface WorkflowAccessDecision {
-  source: 'policy' | 'inherit'
-  allowed: boolean | null
-  decision: 'allow' | 'deny' | null
-  reason: string
-  matched_gate?: number | null
-}
-
-export interface WorkflowAccessPolicyResponse {
-  policy: WorkflowAccessPolicyDocument
-  version: number
-  effective: Record<WorkflowAccessOperation, WorkflowAccessDecision>
-}
-
-export interface WorkflowAccessEvaluation {
-  operations: Record<WorkflowAccessOperation, WorkflowAccessDecision>
-  principal: { user_id: string; team_role: string | null; api_key_id: string | null }
-}
-
 // ============ Input Types ============
 
 export interface WorkflowCreateInput {
@@ -818,41 +779,5 @@ export const workflowsApi = {
     data: { description?: string } = {}
   ): Promise<Workflow> => {
     return api.post<Workflow>(`/workflows/${workflowId}/versions/${version}/restore`, data)
-  },
-
-  /**
-   * 读取工作流的访问策略与当前用户的有效权限
-   */
-  getWorkflowAccessPolicy: async (workflowId: string): Promise<WorkflowAccessPolicyResponse> => {
-    return api.get<WorkflowAccessPolicyResponse>(`/workflows/${workflowId}/access-policy`)
-  },
-
-  /**
-   * 覆盖工作流的访问策略；空 operations 表示完全继承旧规则
-   */
-  updateWorkflowAccessPolicy: async (
-    workflowId: string,
-    policy: WorkflowAccessPolicyDocument
-  ): Promise<WorkflowAccessPolicyResponse> => {
-    return api.put<WorkflowAccessPolicyResponse>(
-      `/workflows/${workflowId}/access-policy`,
-      policy
-    )
-  },
-
-  /**
-   * 预览某个用户（与可选 Key）在该工作流上的有效权限
-   */
-  evaluateWorkflowAccessPolicy: async (
-    workflowId: string,
-    params: { userId?: string; apiKeyId?: string } = {}
-  ): Promise<WorkflowAccessEvaluation> => {
-    const query = new URLSearchParams()
-    if (params.userId) query.append('user_id', params.userId)
-    if (params.apiKeyId) query.append('api_key_id', params.apiKeyId)
-    const suffix = query.toString()
-    return api.post<WorkflowAccessEvaluation>(
-      `/workflows/${workflowId}/access-policy/evaluate${suffix ? `?${suffix}` : ''}`
-    )
   },
 }

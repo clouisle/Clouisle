@@ -135,6 +135,8 @@ test("loads workflow metrics, trends, and recent activity", async () => {
   expect(output).toContain("70.0%");
   expect(output).toContain("1.5s");
   expect(output).toContain("workflow.monitor_page:stats.success");
+  expect(output).toContain("workflow:monitor");
+  expect(output).not.toContain("workflow:permissions");
 });
 
 test("reloads the selected period and exposes workflow navigation", async () => {
