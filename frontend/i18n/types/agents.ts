@@ -456,6 +456,12 @@ export type AgentsMessages = {
       endpointDescription: string
       authentication: string
       authDescription: string
+      durableTitle: string
+      durableGuide: string
+      nonStreamingTitle: string
+      nonStreamingGuide: string
+      attachmentGuide: string
+      answerFlow: string
       requestBody: string
       parameter: string
       type: string

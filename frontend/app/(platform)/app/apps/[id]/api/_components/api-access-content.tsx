@@ -88,6 +88,49 @@ export function ApiAccessContent({ agent }: ApiAccessContentProps) {
   React.useEffect(() => setOrigin(window.location.origin), [])
   
   const apiBaseUrl = `${origin}${API_BASE_URL}`
+  const chatBase = `${apiBaseUrl}/agents/${agent.id}/chat`
+  const durableExample = `export API_KEY='YOUR_API_KEY'
+export API_BASE='${apiBaseUrl}'
+export CHAT='${chatBase}'
+
+run=$(curl -fsS "$CHAT/runs" \\
+  -H "Authorization: Bearer $API_KEY" -H 'Content-Type: application/json' \\
+  -d '{"message":"Hello"}')
+RUN_ID=$(printf '%s' "$run" | jq -er '.data.run_id')
+CONVERSATION_ID=$(printf '%s' "$run" | jq -er '.data.conversation_id')
+STREAM_URL="$API_BASE$(printf '%s' "$run" | jq -er '.data.stream_url')"
+LAST_SEQUENCE=0
+
+curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
+  -H "Authorization: Bearer $API_KEY" | tee run.sse`
+  const runControls = `GET  ${chatBase}/runs/{run_id}
+GET  ${chatBase}/runs/{run_id}/events?after_sequence={sequence}
+POST ${chatBase}/runs/{run_id}/inputs
+     {"delivery":"auto","content":"Focus on the main risks"}
+POST ${chatBase}/runs/{run_id}/stop`
+  const nonStreamingExample = `curl -fsS -X POST "${chatBase}" \\
+  -H "Authorization: Bearer $API_KEY" -H 'Content-Type: application/json' \\
+  -d '{"message":"Hello"}' | jq '.data | {conversation_id, reply: .message.content}'`
+  const secondTurnExample = `jq -n --arg id "$CONVERSATION_ID" \\
+  '{message:"Can you explain further?",conversation_id:$id}' | \\
+  curl -fsSN "$CHAT/stream" -H "Authorization: Bearer $API_KEY" \\
+    -H 'Content-Type: application/json' -d @-`
+  const answerExample = `TOOL_CALL_ID=$(sed -n 's/^data: //p' run.sse | jq -Rr \\
+  'fromjson? | select(.type == "run_status" and .status == "waiting" and .pending_tool_name == "ask_user") | .pending_tool_call_id' | tail -n 1)
+jq -n --arg id "$TOOL_CALL_ID" \\
+  '{tool_call_id:$id,answers:{deployment_target:"cloud"},skipped:false}' | \\
+  curl -fsS "$CHAT/runs/$RUN_ID/answers" -H "Authorization: Bearer $API_KEY" \\
+    -H 'Content-Type: application/json' -d @-`
+  const attachmentExample = JSON.stringify({
+    message: 'Summarize these attachments',
+    variables: { customer_tier: 'premium' },
+    images: [{ type: 'image_url', url: 'https://example.com/image.png' }],
+    file_urls: [{
+      asset_id: '550e8400-e29b-41d4-a716-446655440000',
+      filename: 'report.pdf', url: 'https://example.com/authorized-download',
+      size: 1024, mime_type: 'application/pdf',
+    }],
+  }, null, 2)
 
   // API endpoint
   const chatEndpoint = `${apiBaseUrl}/agents/${agent.id}/chat/stream`
@@ -102,7 +145,7 @@ export function ApiAccessContent({ agent }: ApiAccessContentProps) {
   }, null, 2)
 
   // Sample cURL command
-  const curlCommand = `curl -X POST "${chatEndpoint}" \\
+  const curlCommand = `curl --no-buffer --fail-with-body -X POST "${chatEndpoint}" \\
   -H "Authorization: Bearer YOUR_API_KEY" \\
   -H "Content-Type: application/json" \\
   -H "Accept: text/event-stream" \\
@@ -116,6 +159,7 @@ export function ApiAccessContent({ agent }: ApiAccessContentProps) {
 
   // Sample Python code
   const pythonCode = `import requests
+import json
 
 API_KEY = "YOUR_API_KEY"
 AGENT_ID = "${agent.id}"
@@ -134,13 +178,22 @@ data = {
     "file_urls": [],
 }
 
-response = requests.post(url, headers=headers, json=data, stream=True)
-
-for line in response.iter_lines():
-    if line:
-        line = line.decode('utf-8')
-        if line.startswith('data: '):
-            print(line[6:])`
+with requests.post(url, headers=headers, json=data, stream=True, timeout=(10, 90)) as response:
+    response.raise_for_status()
+    terminal = False
+    for line in response.iter_lines():
+        # Clouisle emits one JSON data line per SSE frame.
+        if not line.startswith(b'data: '):
+            continue
+        event = json.loads(line[6:])
+        print(event)
+        if event['type'] == 'run_end':
+            terminal = True
+            if event['status'] != 'completed':
+                raise RuntimeError(f"Agent run ended: {event['status']}")
+            break
+    if not terminal:
+        raise RuntimeError('Stream disconnected before run_end')`
 
   // Sample JavaScript code
   const javascriptCode = `const API_KEY = "YOUR_API_KEY";
@@ -165,24 +218,33 @@ const response = await fetch(
   }
 );
 
-const reader = response.body.getReader();
-const decoder = new TextDecoder();
+if (!response.ok) throw new Error(\`HTTP \${response.status}: \${await response.text()}\`);
+if (!response.body) throw new Error("Missing SSE response body");
 
-while (true) {
-  const { done, value } = await reader.read();
-  if (done) break;
-
-  const text = decoder.decode(value);
-  const lines = text.split("\\n");
-
-  for (const line of lines) {
-    if (line.startsWith("data: ")) {
-      const data = JSON.parse(line.slice(6));
-      // Replace this with your own UI state update.
-      console.log("SSE payload:", data);
+let buffer = "";
+let terminal = false;
+for await (const text of response.body.pipeThrough(new TextDecoderStream())) {
+  buffer += text;
+  let boundary;
+  while ((boundary = /\\r?\\n\\r?\\n/.exec(buffer))) {
+    const frame = buffer.slice(0, boundary.index);
+    buffer = buffer.slice(boundary.index + boundary[0].length);
+    const data = frame.split(/\\r?\\n/)
+      .filter(line => line.startsWith("data:"))
+      .map(line => line.slice(5).replace(/^ /, ""))
+      .join("\\n");
+    if (!data) continue; // Heartbeat comment.
+    const event = JSON.parse(data);
+    console.log(event);
+    if (event.type === "run_end") {
+      terminal = true;
+      if (event.status !== "completed") throw new Error(\`Agent run ended: \${event.status}\`);
+      break;
     }
   }
-}`
+  if (terminal) break;
+}
+if (!terminal) throw new Error("Stream disconnected before run_end");`
 
   // SSE events description
   const sseEvents = [
@@ -296,28 +358,23 @@ data: ${JSON.stringify({
     msg: "success",
   }, null, 2)
 
-  const apiKeyWaitSample = `curl -N -X POST "${apiBaseUrl}/agents/${agent.id}/chat/stream" \\
-  -H "Authorization: Bearer clou_your_key" \\
-  -H "Content-Type: application/json" \\
-  -d '{"message":"Delete task T-42"}'
+  const apiKeyWaitSample = `sed -n 's/^data: //p' run.sse | jq -R \\
+  'fromjson? | select(.type == "run_status" and .status == "waiting")'`
 
-# tool_call ...
-# run_status: {"status":"waiting","pending_tool_call_id":"call-123",
-#   "pending_tool_input":{"interaction_kind":"tool_approval","execution_id":"…"}}`
+  const apiKeyViewSample = `EXECUTION_ID=$(sed -n 's/^data: //p' run.sse | jq -Rr \\
+  'fromjson? | select(.type == "run_status" and .status == "waiting") | .pending_tool_input.execution_id // empty' | tail -n 1)
+curl -fsS "$API_BASE/tool-executions/$EXECUTION_ID" \\
+  -H "Authorization: Bearer $API_KEY"`
 
-  const apiKeyViewSample = `curl "${apiBaseUrl}/tool-approvals?page=1&page_size=20" \\
-  -H "Authorization: Bearer clou_your_key"
-
-curl "${apiBaseUrl}/tool-executions/{execution_id}" \\
-  -H "Authorization: Bearer clou_your_key"`
-
-  const apiKeyDecisionSample = `curl -X POST "${apiBaseUrl}/tool-executions/{execution_id}/decision" \\
-  -H "Authorization: Bearer clou_your_key" \\
+  const apiKeyDecisionSample = `curl -fsS "$API_BASE/tool-executions/$EXECUTION_ID/decision" \\
+  -H "Authorization: Bearer $API_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{"decision":"approve","reason":"checked the order id","idempotency_key":"decision-2026-10-28-0001"}'`
 
-  const apiKeyResumeSample = `curl -N "${apiBaseUrl}/agents/${agent.id}/chat/runs/{run_id}/stream?after_sequence=17" \\
-  -H "Authorization: Bearer clou_your_key"`
+  const apiKeyResumeSample = `LAST_SEQUENCE=$(sed -n 's/^data: //p' run.sse | jq -Rn 'reduce (inputs | fromjson?) as $event (0; $event.sequence // .)')
+printf '\\n' >> run.sse
+curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
+  -H "Authorization: Bearer $API_KEY" | tee -a run.sse`
 
   return (
     <div className="flex-1 flex flex-col min-h-0">
@@ -422,6 +479,8 @@ curl "${apiBaseUrl}/tool-executions/{execution_id}" \\
                 </table>
               </div>
               <CodeBlock code={sampleRequestBody} language="json" />
+              <p className="text-sm text-muted-foreground">{t('attachmentGuide')}</p>
+              <CodeBlock code={attachmentExample} language="json" />
             </div>
           </Section>
 
@@ -487,6 +546,18 @@ curl "${apiBaseUrl}/tool-executions/{execution_id}" \\
                 </tbody>
               </table>
             </div>
+          </Section>
+
+          <Section title={t('durableTitle')}>
+            <p className="text-sm text-muted-foreground">{t('durableGuide')}</p>
+            <CodeBlock code={durableExample} language="bash" />
+            <CodeBlock code={runControls} language="text" />
+            <CodeBlock code={apiKeyResumeSample} language="bash" />
+          </Section>
+
+          <Section title={t('nonStreamingTitle')}>
+            <p className="text-sm text-muted-foreground">{t('nonStreamingGuide')}</p>
+            <CodeBlock code={nonStreamingExample} language="bash" />
           </Section>
 
           {/* Tool Approvals */}
@@ -613,6 +684,9 @@ curl "${apiBaseUrl}/tool-executions/{execution_id}" \\
               </div>
             </div>
             <p className="text-sm text-muted-foreground mt-3">{t('answerNote')}</p>
+            <p className="text-sm text-muted-foreground">{t('answerFlow')}</p>
+            <CodeBlock code={answerExample} language="bash" />
+            <CodeBlock code={apiKeyResumeSample} language="bash" />
           </Section>
 
           {/* Code Examples */}
@@ -673,6 +747,7 @@ data: {"conversation_id": "550e8400-e29b-41d4-a716-446655440000", "message_id": 
                 />
               </div>
             </div>
+            <CodeBlock code={secondTurnExample} language="bash" />
           </Section>
 
           {/* Variables Info */}

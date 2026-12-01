@@ -69,6 +69,26 @@ afterEach(() => {
   else process.env.NEXT_PUBLIC_API_URL = originalApiUrl
 })
 
+test('the copied JavaScript handles split UTF-8 and rejects HTTP and run failures', async () => {
+  const renderer = render({ id: 'agent-1', status: 'published', variables: [] })
+  const example = renderer.root.findAllByType('code')
+    .find(node => node.props.className === 'language-javascript')?.children.join('')
+  expect(example).toBeDefined()
+  const execute = new Function('fetch', 'console', `return (async () => { ${example} })()`)
+  const log = mock(() => {})
+  const stream = (text: string) => new Response(new ReadableStream({
+    start(controller) {
+      for (const byte of new TextEncoder().encode(text)) controller.enqueue(Uint8Array.of(byte))
+      controller.close()
+    },
+  }))
+  await execute(() => stream(': ping\r\n\r\ndata: {"type":"content_delta","content":"你好"}\r\n\r\ndata: {"type":"run_end","status":"completed"}\n\n'), { log })
+  expect(log).toHaveBeenCalledWith({ type: 'content_delta', content: '你好' })
+  await expect(execute(() => new Response('Denied', { status: 403 }), { log })).rejects.toThrow('HTTP 403: Denied')
+  await expect(execute(() => stream('data: {"type":"run_end","status":"failed"}\n\n'), { log })).rejects.toThrow('Agent run ended: failed')
+  await expect(execute(() => stream(': ping\n\n'), { log })).rejects.toThrow('Stream disconnected before run_end')
+})
+
 describe('ApiAccessContent approvals', () => {
   test('uses the current origin instead of the configured API URL', () => {
     process.env.NEXT_PUBLIC_API_URL = 'https://backend.example.test/api/v1'
@@ -131,11 +151,11 @@ describe('ApiAccessContent approvals', () => {
     expect(rendered).toContain('approval.apiKeyDecisionLabel')
     expect(rendered).toContain('approval.apiKeyResumeLabel')
     expect(rendered).toContain('approval.apiKeyScopeNote')
-    expect(codes).toContain('Bearer clou_your_key')
-    expect(codes).toContain('https://app.example.test/api/v1/agents/agent-1/chat/stream')
-    expect(codes).toContain('https://app.example.test/api/v1/tool-approvals?page=1&page_size=20')
-    expect(codes).toContain('https://app.example.test/api/v1/tool-executions/{execution_id}/decision')
-    expect(codes).toContain('https://app.example.test/api/v1/agents/agent-1/chat/runs/{run_id}/stream?after_sequence=17')
+    expect(codes).toContain('$CHAT/runs')
+    expect(codes).toContain('.pending_tool_input.execution_id')
+    expect(codes).toContain('$API_BASE/tool-executions/$EXECUTION_ID')
+    expect(codes).toContain('/tool-executions/$EXECUTION_ID/decision')
+    expect(codes).toContain('$STREAM_URL?after_sequence=$LAST_SEQUENCE')
   })
 
   test('states that workflows never request tool approval', () => {

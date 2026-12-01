@@ -22,6 +22,8 @@ Chat endpoints live under the agents router, which also registers the user-scope
 
 `POST /api/v1/agents/{agent_id}/chat` and `/chat/stream` support either a JWT bearer token or an API key. Conversation management and message-version routes require the authenticated JWT user who owns the conversation.
 
+For a reconnectable API-key integration, create the run with `POST /api/v1/agents/{agent_id}/chat/runs`. Keep `data.run_id` and `data.conversation_id`, and prepend `/api/v1` to `data.stream_url`. Save the last processed SSE payload's `sequence` and use it as `after_sequence` when reconnecting. Use the same API key to resume the run or continue its conversation. The key must allow the Agent and its owner must have chat access. These are direct Agent routes, not `/embed` routes.
+
 **Required scopes:**
 - `agent:read` - View agents
 - `agent:chat` - Chat with agents
