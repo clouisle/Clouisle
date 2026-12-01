@@ -740,7 +740,7 @@ If access is denied, check that both requests use the same API key and Webhook t
 
 ## Webhook Trigger
 
-Trigger a workflow via webhook. The webhook token is in the URL path, and the request must additionally authenticate with an API key via the `Authorization` header (`Bearer clou_...`). The workflow must be published and its trigger type must be `webhook`. The API key must be allowed to access the workflow. The token and stream URL are not public/no-auth access; workflow access is still enforced.
+Trigger a workflow via webhook. The webhook token is in the URL path, and the request must additionally authenticate with an API key via the `Authorization` header (`Bearer clou_...`). The workflow must be published and its trigger type must be `webhook`. The API key must be allowed to access the workflow, and its owner must have platform access to the workflow: the same check guards the returned run stream, so a key whose owner cannot open that stream is rejected before a run is queued. The token and stream URL are not public/no-auth access.
 
 ### Endpoint
 

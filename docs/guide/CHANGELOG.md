@@ -47,6 +47,7 @@ rules, so the feature only ever narrows access; a policy that no longer validate
 
 ### Changed
 
+- Webhook trigger submissions now also require the API key owner to have platform access to the workflow, matching the check that guards the returned run stream. A key whose owner cannot open that stream gets `403` instead of queuing a run nobody can follow. Webhook file uploads and API-key scope are unchanged.
 - Workflow tool calls no longer bypass tool approval: the tool's stored policy applies to
   them exactly as to Agent calls, and a legacy `user`/`team_role` audience now fails closed
   (`6510`) for workflows instead of being silently ignored.

@@ -1,6 +1,6 @@
 # YUN-174：移除工作流独立访问策略
 
-状态：**实施及本地回归完成；真实 PostgreSQL 兼容性和旧页面的登录态 HTTP 验收待执行**。对应 [YUN-174](https://linear.app/yunhai/issue/YUN-174) / [GitHub #517](https://github.com/clouisle/Clouisle/issues/517)。行为基线取引入策略的 [PR #512](https://github.com/clouisle/Clouisle/pull/512) 之前各入口的规则，并保留此后已有的独立保护和功能；不整体回退该 PR。
+状态：**实施及本地回归完成，旧页面与 Webhook 已用实际服务验收；真实 PostgreSQL 兼容性待执行**。对应 [YUN-174](https://linear.app/yunhai/issue/YUN-174) / [GitHub #517](https://github.com/clouisle/Clouisle/issues/517)。行为基线取引入策略的 [PR #512](https://github.com/clouisle/Clouisle/pull/512) 之前各入口的规则，并保留此后已有的独立保护和功能；不整体回退该 PR。
 
 ## 目标与边界
 
@@ -14,10 +14,10 @@
 | --- | --- |
 | 平台详情、列表、统计和管理操作 | 保留 `check_workflow_access` 的既有规则、`workflow_read_visibility_filter`、各路由的 `require_write`、`PermissionChecker` 和 `check_team_permission`。有创建者的 `private` 在资源检查中只允许创建者（系统管理员例外），团队管理员并不自动获得访问；无创建者的旧记录回退到团队检查，写入需要团队管理员。平台侧 `team/public` 仍检查团队访问，普通非创建者不能写，`public` 不等于匿名或跨团队开放。保留路由现有 RBAC 码 `workflow:read/create/update/delete/publish/run`，不合并或重新分配。 |
 | 平台运行、调试和个人历史 | 保留运行/调试自身的状态和权限检查。`/runs/mine` 的列表、详情、节点继续独立检查工作流访问、API Key 作用域和精确凭据绑定；JWT 不能看到密钥运行，同一用户的不同密钥也不能互读。保留 SSE、运行来源、编排日志原有边界。 |
-| Embed 与 Webhook | Embed 的 info、上传和运行保留 API Key 作用域、已发布、Embed 开关和域名限制；Webhook 的上传和触发保留 API Key 鉴权、既有工作流关联限制、token、发布和触发类型检查。两个入口都保留文件与工作流、凭据的归属检查；运行继续绑定原凭据。 |
+| Embed 与 Webhook | Embed 的 info、上传和运行保留 API Key 作用域、已发布、Embed 开关和域名限制；Webhook 的上传和触发保留 API Key 鉴权、既有工作流关联限制、token、发布和触发类型检查。触发提交前还检查密钥所有者在平台的既有工作流访问，与 SSE 的最终校验一致，避免排队后返回无法打开的 stream；上传仍保持原规则。两个入口都保留文件与工作流、凭据的归属检查；运行继续绑定原凭据。 |
 | 子工作流 | 只去掉子流程的独立策略求值。保持现有嵌套执行、错误处理、父子等待、运行来源和凭据继承。现有执行器没有单独的团队/RBAC 判定；不能把删除求值描述为给子流程加上团队门禁。 |
 
-这里的「入口一致」指**所有入口都忽略独立策略**，不是把平台的鉴权函数强行套到 Embed、Webhook 或子工作流。若产品要求这些入口也逐一执行平台的 `visibility`/团队/RBAC 检查，落地前须另行确认；这会改变既有入口行为，不属于等价移除。
+这里的「入口一致」指**所有入口都忽略独立策略**，不是把平台的鉴权函数强行套到 Embed、Webhook 或子工作流。若产品要求这些入口也逐一执行平台的 `visibility`/团队/RBAC 检查，落地前须另行确认；这会改变既有入口行为，不属于等价移除。Webhook 触发提交按评审决定增加了与 SSE 一致的密钥所有者工作流访问检查（见上表），其余入口未加平台门禁。
 
 ## 实施与分阶段验证
 
@@ -93,4 +93,5 @@ bun run build # 同时检查 TypeScript；检查 .next/app-path-routes-manifest.
 - 后端全量：11,821 项通过，9 项跳过（含 4 项真实 PostgreSQL 用例）；行覆盖率 96.75%，分支覆盖率 95.10%，均达到 95% 门槛。Ruff lint、格式和 i18n 检查通过。
 - 数据库兼容：SQLite 新库 ORM 写入、PostgreSQL 默认值 DDL 模拟检查共 4 项通过。真实 PostgreSQL 的新表、旧列无默认值、部分有默认值、全部有默认值四个用例已编写，未连接实例执行；上线前须在可丢弃的 PostgreSQL 数据库验证，不得对部署库运行这些测试。
 - 前端聚焦用例 360 项通过，确认四处菜单不再显示权限项。全量用例 3,392 项通过，函数覆盖率 95.37%、行覆盖率 97.79%，603 个应统计文件全部进入 LCOV。ESLint（0 错误、9 条现有警告）和两项 i18n 检查通过。
-- 隔离目录中的 Next.js 生产构建和 TypeScript 检查通过；路由清单保留编辑器、API、日志和监控，没有旧权限页。未连接开发服务或操作浏览器，未实测登录后访问旧页面的 HTTP `404`。
+- 隔离目录中的 Next.js 生产构建和 TypeScript 检查通过；路由清单保留编辑器、API、日志和监控，没有旧权限页。
+- 实际服务验收（隔离 QA 数据库 `clouisle_yun174_qa`，本机后端与前端）：浏览器登录超级管理员后，编排、访问 API、日志、监控四个菜单均不含「权限」；登录态访问 `/app/apps/workflow/{id}/permissions` 显示 404 页；访问策略的 GET/PUT 与 evaluate 接口均返回 `404`，且不在 OpenAPI 中。Webhook 使用所有者 API Key 触发返回 `200`，返回的 SSE 地址可正常建立（`200`）；使用无团队权限用户的 API Key 触发返回 `403` 且未创建运行（运行总数前后不变），该用户的密钥读取他人运行仍按凭据隔离返回 `404`。真实 PostgreSQL 兼容性仍未连接实例执行。

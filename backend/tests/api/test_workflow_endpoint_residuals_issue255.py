@@ -311,6 +311,9 @@ async def test_webhook_matching_skips_empty_token_before_constant_time_match(
     monkeypatch.setattr(
         workflows.Workflow, "filter", lambda **kwargs: _Query(candidates)
     )
+    monkeypatch.setattr(
+        workflows, "check_workflow_access", AsyncMock(return_value=matching)
+    )
     monkeypatch.setattr(workflows.WorkflowRun, "create", AsyncMock(return_value=run))
     monkeypatch.setattr(
         "app.api.deps._authenticate_api_key", AsyncMock(return_value=(user, None))
