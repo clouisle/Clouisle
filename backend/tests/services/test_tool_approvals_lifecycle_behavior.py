@@ -18,6 +18,7 @@ import pytest
 from tortoise import Tortoise
 
 from app.models.notification import Notification
+from app.services.tool_approval_notifications import approval_data_for_page
 from app.models.tool import CustomToolType, Tool, ToolType
 from app.models.user import Team, TeamMember, User
 from app.schemas.response import BusinessError, ResponseCode
@@ -437,16 +438,14 @@ async def test_decisions_reject_expiry_and_invalid_payloads():
         assert expired.value.code == ResponseCode.TOOL_APPROVAL_EXPIRED
         # An expired gate ends without this approver deciding anything, so the
         # message must not name them as the decider.
-        expired_resolutions = [
-            row.data.get("resolution")
-            for row in await Notification.filter(type="tool.approval_pending").all()
-            if row.data.get("tool_execution_id") == str(execution.id)
-        ]
-        for resolution in expired_resolutions:
-            assert resolution is not None
-            assert resolution["status"] == "expired"
-            assert resolution["decided_by_id"] is None
-            assert resolution["decided_by_name"] is None
+        notification = await Notification.get(
+            type="tool.approval_pending", user_id=actor.id
+        )
+        [data] = await approval_data_for_page([notification.data], actor)
+        resolution = data["resolution"]
+        assert resolution["status"] == "expired"
+        assert resolution["decided_by_id"] is None
+        assert resolution["decided_by_name"] is None
         refreshed = await service.get_execution(execution.id)
         assert refreshed.status == ToolExecutionStatus.CANCELLED
         assert refreshed.cancel_reason == ToolExecutionCancelReason.EXPIRED

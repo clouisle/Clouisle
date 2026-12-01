@@ -440,6 +440,9 @@ export function NotificationsClient({ onReadUpdated }: NotificationsClientProps)
             ) : (
               items.map((item) => {
                 const meta = getNotificationDisplayMeta(item)
+                const approval = getToolApprovalActionMeta(item)
+                const requestId = item.data?.tool_approval_request_id
+                const preview = item.data?.approval_preview
 
                 return (
                   <TableRow key={item.id} className={getRowClassName(item)}>
@@ -466,10 +469,14 @@ export function NotificationsClient({ onReadUpdated }: NotificationsClientProps)
                     </TableCell>
                     <TableCell>{formatDateTime(item.created_at, locale)}</TableCell>
                     <TableCell className="text-right">
-                      {getToolApprovalActionMeta(item) ? (
+                      {approval && (approval.resolution || (
+                        typeof requestId === 'string' && preview && typeof preview === 'object'
+                      )) ? (
                         <ToolApprovalActions
-                          executionId={getToolApprovalActionMeta(item)!.executionId}
-                          resolution={getToolApprovalActionMeta(item)!.resolution}
+                          executionId={approval.executionId}
+                          resolution={approval.resolution}
+                          requestId={typeof requestId === 'string' ? requestId : undefined}
+                          preview={preview as Record<string, unknown> | undefined}
                           onResolved={handleInlineResolved}
                         />
                       ) : getPauseActionMeta(item) ? (

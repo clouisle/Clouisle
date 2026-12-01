@@ -5,6 +5,7 @@ import { Check, Clock, Loader2, X } from 'lucide-react'
 import { useLocale, useTranslations } from 'next-intl'
 import { toast } from 'sonner'
 import {
+  toolApprovalsApi,
   toolExecutionsApi,
   type ToolApprovalResolution,
 } from '@/lib/api/tool-approvals'
@@ -17,8 +18,8 @@ import { formatDateTime } from '@/lib/utils'
  *
  * Shared by the notification-center row and the bridged IM card so an
  * approval delivered as a message can be decided where it was read, without
- * opening a run page. The decision goes through the execution-level endpoint,
- * which re-checks that this caller is still part of the audience.
+ * opening a run page. When a request ID is available, the decision binds to
+ * that exact gate rather than whichever gate is currently pending.
  *
  * A decided request keeps its message: `resolution` replaces the buttons with
  * what was decided, by whom and when, so the conversation stays a record of the
@@ -26,6 +27,8 @@ import { formatDateTime } from '@/lib/utils'
  */
 export interface ToolApprovalActionsProps {
   executionId: string
+  requestId?: string
+  preview?: Record<string, unknown> | null
   /** Recorded outcome; renders in place of the buttons when present. */
   resolution?: ToolApprovalResolution | null
   /** What was requested (the tool name), shown with the outcome. */
@@ -105,6 +108,8 @@ function ToolApprovalOutcome({
 
 export function ToolApprovalActions({
   executionId,
+  requestId,
+  preview,
   resolution,
   subject,
   onResolved,
@@ -126,11 +131,13 @@ export function ToolApprovalActions({
   const decide = async (decision: 'approve' | 'reject') => {
     setSubmitting(decision)
     try {
-      await toolExecutionsApi.decide(executionId, {
+      const input = {
         decision,
         // One decision per click: a double submit must not record twice.
         idempotency_key: crypto.randomUUID(),
-      })
+      }
+      if (requestId) await toolApprovalsApi.decide(requestId, input)
+      else await toolExecutionsApi.decide(executionId, input)
       toast.success(
         t(decision === 'approve' ? 'approvedToast' : 'rejectedToast')
       )
@@ -151,40 +158,56 @@ export function ToolApprovalActions({
   }
 
   return (
-    <div className="flex items-center justify-end gap-2">
-      <Button
-        size={size}
-        variant="outline"
-        className="cursor-pointer"
-        disabled={submitting !== null}
-        onClick={(event) => {
-          event.stopPropagation()
-          void decide('reject')
-        }}
-      >
-        {submitting === 'reject' ? (
-          <Loader2 className="mr-1 h-4 w-4 animate-spin" />
-        ) : (
-          <X className="mr-1 h-4 w-4" />
-        )}
-        {t('reject')}
-      </Button>
-      <Button
-        size={size}
-        className="cursor-pointer"
-        disabled={submitting !== null}
-        onClick={(event) => {
-          event.stopPropagation()
-          void decide('approve')
-        }}
-      >
-        {submitting === 'approve' ? (
-          <Loader2 className="mr-1 h-4 w-4 animate-spin" />
-        ) : (
-          <Check className="mr-1 h-4 w-4" />
-        )}
-        {t('approve')}
-      </Button>
+    <div className="space-y-3">
+      {preview && (
+        <div className="space-y-2 break-words text-xs">
+          {typeof preview.operation === 'string' && (
+            <p>{t('operation')}: {preview.operation}</p>
+          )}
+          {typeof preview.account_label === 'string' && (
+            <p>{t('connection')}: {preview.account_label}</p>
+          )}
+          <p className="text-muted-foreground">{t('parameters')}</p>
+          <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded bg-muted/50 p-2">
+            {JSON.stringify(preview.parameters, null, 2)}
+          </pre>
+        </div>
+      )}
+      <div className="flex items-center justify-end gap-2">
+        <Button
+          size={size}
+          variant="outline"
+          className="cursor-pointer"
+          disabled={submitting !== null}
+          onClick={(event) => {
+            event.stopPropagation()
+            void decide('reject')
+          }}
+        >
+          {submitting === 'reject' ? (
+            <Loader2 className="mr-1 h-4 w-4 animate-spin" />
+          ) : (
+            <X className="mr-1 h-4 w-4" />
+          )}
+          {t('reject')}
+        </Button>
+        <Button
+          size={size}
+          className="cursor-pointer"
+          disabled={submitting !== null}
+          onClick={(event) => {
+            event.stopPropagation()
+            void decide('approve')
+          }}
+        >
+          {submitting === 'approve' ? (
+            <Loader2 className="mr-1 h-4 w-4 animate-spin" />
+          ) : (
+            <Check className="mr-1 h-4 w-4" />
+          )}
+          {t('approve')}
+        </Button>
+      </div>
     </div>
   )
 }

@@ -210,7 +210,7 @@ and sub-workflow).
 Approvals are delivered as messages, not collected in a separate inbox. When a
 gate opens, every approver receives a notification (a high-priority entry in the
 notification center, bridged as an IM system card) that can approve or reject
-in place through `POST /api/v1/tool-executions/{execution_id}/decision`. The
+in place through `POST /api/v1/tool-approvals/{request_id}/decision`. The
 notification carries the run it belongs to so "open run" still works. Because a
 parked run has no open conversation, this is the only surface that reaches its
 approvers. The recipient set is the same predicate that authorizes the decision,
@@ -220,10 +220,9 @@ delivered nothing. The message stays after the decision as the record of what wa
 asked: it shows the outcome, who decided and when, so the conversation does not
 lose an approval that was acted on. A gate that still needs other approvers
 records only the decider's own vote — that card shows the vote plus "waiting for
-other approvers" while the remaining cards stay actionable — and every message
-is marked approved, rejected, expired or cancelled when the execution reaches
-that state. Delivery bypasses the `enabled_types` switch for this
-notification type on purpose: a missed approval strands a run.
+other approvers" while the remaining cards stay actionable — and each card
+reads its current result from the approval record when its message page loads.
+The in-app approval card is always delivered so the run can be unblocked. External channels respect the `enabled_types` setting.
 Parameters, identity, connection version and tool definition are bound to the
 approval. Another team member, team administrator, superuser, or a different
 API key owned by the same user cannot decide, and rejection, expiry, revocation

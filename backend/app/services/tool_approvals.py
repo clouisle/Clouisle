@@ -2358,54 +2358,6 @@ async def _decide_approval_record(
         ) from exc
 
     state["outcome"] = outcome
-    # Record the outcome on the messages that delivered the request: a gate that
-    # is decided, rejected, expired or cancelled keeps its message as the record
-    # of what was asked, but stops showing an actionable card. An approval that
-    # still needs other approvers records only this decider's own vote.
-    if request is not None and execution is not None:
-        from app.services.tool_approval_notifications import (
-            Resolution,
-            ResolutionStatus,
-            mark_execution_resolved,
-            mark_request_decided_for,
-        )
-
-        vote_status = (
-            ResolutionStatus.APPROVED
-            if decision == ApprovalVote.APPROVE
-            else ResolutionStatus.REJECTED
-        )
-        # A rejection cancels the execution, and a binding change cancels it
-        # too: both end the gate as "the request will not run".
-        resolved_status = {
-            "ready": ResolutionStatus.APPROVED,
-            "rejected": ResolutionStatus.REJECTED,
-            "expired": ResolutionStatus.EXPIRED,
-            "binding_changed": ResolutionStatus.CANCELLED,
-        }.get(outcome, vote_status)
-        # Only a recorded decision names a decider. An expired or invalidated
-        # gate ends without this approver deciding anything, and attributing the
-        # outcome to them would put a name on a vote they never cast.
-        attribution: dict[str, Any] = (
-            {
-                "decided_by_id": approver.id,
-                "decided_by_name": approver.username,
-                "decided_at": current,
-            }
-            if created is not None
-            else {}
-        )
-        if outcome == "awaiting_approval":
-            await mark_request_decided_for(
-                request.id,
-                approver.id,
-                Resolution(status=vote_status, pending_others=True, **attribution),
-            )
-        else:
-            await mark_execution_resolved(
-                execution.id,
-                Resolution(status=resolved_status, **attribution),
-            )
     if outcome == "expired":
         raise _error(
             ResponseCode.TOOL_APPROVAL_EXPIRED,
@@ -2587,15 +2539,6 @@ async def expire_execution(execution_id: UUID, *, now: datetime | None = None) -
         await _expire_execution_locked(execution, conn, current)
         expired = True
     if expired:
-        from app.services.tool_approval_notifications import (
-            Resolution,
-            ResolutionStatus,
-            mark_execution_resolved,
-        )
-
-        await mark_execution_resolved(
-            execution_id, Resolution(status=ResolutionStatus.EXPIRED)
-        )
         await _schedule_run_resume(execution_id)
     return expired
 
@@ -2678,15 +2621,6 @@ async def cancel_execution(
         await _cancel_execution_locked(execution, conn, reason, current)
         cancelled = True
     if cancelled:
-        from app.services.tool_approval_notifications import (
-            Resolution,
-            ResolutionStatus,
-            mark_execution_resolved,
-        )
-
-        await mark_execution_resolved(
-            execution_id, Resolution(status=ResolutionStatus.CANCELLED)
-        )
         await _schedule_run_resume(execution_id)
     return execution
 

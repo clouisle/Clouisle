@@ -1,4 +1,4 @@
-import { test, expect, mock } from 'bun:test'
+import { test, expect, jest, mock } from 'bun:test'
 import * as React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { ConversationList } from './conversation-list'
@@ -1287,4 +1287,73 @@ test('NewChatDialog filters candidates and selects a user', async () => {
     candidate!.props.onClick()
   })
   expect(picked).toEqual(['user-charlie'])
+})
+
+test.each(['local', 'external'])('ChatWindow refreshes a historical approval in place after a %s decision', async (origin) => {
+  const { imApi } = await import('@/lib/api')
+  const { ToolApprovalActions } = await import('@/components/tool-interactions/tool-approval-actions')
+  const conv: ImConversation = {
+    id: 'conv-approval',
+    type: 'system',
+    team_id: 'team-1',
+    is_pinned: false,
+    is_muted: false,
+    last_read_seq: 2,
+    latest_seq: 2,
+    unread_count: 0,
+    created_at: '2026-11-04T00:00:00Z',
+    updated_at: '2026-11-04T00:00:00Z',
+  }
+  const newer: ImMessage = {
+    id: 'newer', conversation_id: conv.id, seq: 2, content: 'Newer message',
+    msg_type: 'text', status: 'normal', created_at: '2026-11-04T00:00:00Z',
+  }
+  const data = {
+    tool_execution_id: 'exec-1', tool_approval_request_id: 'request-1', tool_name: 'calculate',
+    approval_preview: { operation: 'calculate', parameters: { expression: '3+4' }, account_label: 'demo' },
+  }
+  const older: ImMessage = {
+    ...newer, id: 'older', seq: 1, msg_type: 'card', content: 'Approval request',
+    payload: { type: 'tool.approval_pending', data },
+  }
+  const resolved: ImMessage = {
+    ...older, payload: { ...older.payload, data: { ...data, resolution: { status: 'approved' } } },
+  }
+  const getMessages = mock(async (_id: string, params?: { before_seq?: number; around_seq?: number }) => {
+    if (params?.around_seq) return { messages: [resolved], has_more: false }
+    if (params?.before_seq) return { messages: [older], has_more: false }
+    return { messages: [newer], has_more: true }
+  })
+  imApi.getMessages = getMessages
+  let renderer!: ReactTestRenderer
+  await act(async () => {
+    renderer = create(<ChatWindow conversation={conv} currentUserId="viewer" />)
+  })
+  const loadEarlier = renderer.root.findAllByType('button')
+    .find((node) => nodeText(node) === 'loadEarlierMessages')!
+  await act(async () => { await loadEarlier.props.onClick() })
+  const card = renderer.root.findByType(ToolApprovalActions)
+  expect(card.props.resolution).toBeUndefined()
+  expect(card.props.requestId).toBe('request-1')
+  expect(nodeText(renderer.root)).toContain('3+4')
+  expect(nodeText(renderer.root)).toContain('demo')
+  if (origin === 'local') {
+    await act(async () => { await card.props.onResolved() })
+  } else {
+    // A live card is refreshed by the same timer even without a click.
+    jest.useFakeTimers()
+    try {
+      await act(async () => { renderer.update(<ChatWindow key="poll" conversation={conv} currentUserId="viewer" />) })
+      const loadButton = renderer.root.findAllByType('button')
+        .find((node) => nodeText(node) === 'loadEarlierMessages')!
+      await act(async () => { await loadButton.props.onClick() })
+      await act(async () => { jest.advanceTimersByTime(10000) })
+    } finally {
+      jest.useRealTimers()
+    }
+  }
+  expect(getMessages).toHaveBeenCalledWith(conv.id, { around_seq: 1, limit: 1 })
+  expect(nodeText(renderer.root)).toContain('Newer message')
+  expect(nodeText(renderer.root)).toContain('statuses.approved')
+  act(() => renderer.unmount())
 })

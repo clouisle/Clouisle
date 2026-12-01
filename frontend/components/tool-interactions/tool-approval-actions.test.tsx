@@ -3,6 +3,7 @@ import React from 'react'
 import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
 
 const decide = mock(async () => ({ status: 'ready' }))
+const decideRequest = mock(async () => ({ status: 'ready' }))
 const toastSuccess = mock(() => {})
 const toastError = mock(() => {})
 
@@ -13,6 +14,7 @@ mock.module('next-intl', () => ({
 mock.module('sonner', () => ({ toast: { success: toastSuccess, error: toastError } }))
 mock.module('@/lib/api/tool-approvals', () => ({
   toolExecutionsApi: { decide },
+  toolApprovalsApi: { decide: decideRequest },
 }))
 
 const { ToolApprovalActions } = await import('./tool-approval-actions')
@@ -28,6 +30,7 @@ afterEach(() => {
     renderer = undefined
   }
   decide.mockClear()
+  decideRequest.mockClear()
   toastSuccess.mockClear()
   toastError.mockClear()
 })
@@ -76,6 +79,15 @@ test('approves the execution through the execution-level endpoint', async () => 
   // One click records one decision.
   expect(input.idempotency_key).toBeTruthy()
   expect(onResolved).toHaveBeenCalled()
+})
+
+test('decides the exact request whose preview was displayed', async () => {
+  const tree = render(<ToolApprovalActions executionId="exec-1" requestId="gate-1" />)
+  await act(async () => {
+    button(tree, 'approve').props.onClick({ stopPropagation: () => {} })
+  })
+  expect(decideRequest).toHaveBeenCalledWith('gate-1', expect.objectContaining({ decision: 'approve' }))
+  expect(decide).not.toHaveBeenCalled()
 })
 
 test('reports a rejected decision without claiming success', async () => {

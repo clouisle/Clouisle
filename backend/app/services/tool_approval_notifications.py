@@ -23,28 +23,25 @@ which deletion used to erase.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
-from datetime import datetime
-from enum import Enum
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from app.core.i18n import resolve_language, t
 from app.models.notification import (
     AutoNotificationType,
-    Notification,
     NotificationLevel,
 )
 from app.models.tool_approval import (
     ApprovalGateKind,
     ApprovalRequestStatus,
     ExecutionRunKind,
+    ToolApprovalDecision,
     ToolApprovalRequest,
     ToolExecution,
+    ToolExecutionStatus,
 )
 from app.models.user import TeamMember, User
 from app.services.auto_notification import AutoNotificationService
-from app.services.im_system_bridge import bridged_client_msg_ids
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -57,40 +54,7 @@ REQUEST_ID_KEY = "tool_approval_request_id"
 EXECUTION_ID_KEY = "tool_execution_id"
 #: Holds how the request ended, once it is no longer actionable.
 RESOLUTION_KEY = "resolution"
-
-
-class ResolutionStatus(str, Enum):
-    """How an approval request ended."""
-
-    APPROVED = "approved"
-    REJECTED = "rejected"
-    EXPIRED = "expired"
-    CANCELLED = "cancelled"
-
-
-@dataclass(frozen=True)
-class Resolution:
-    """Outcome of one delivered request, as stored on its messages.
-
-    Storing structured data rather than rewritten prose keeps the message
-    language-neutral: every reader renders the outcome in their own locale.
-    """
-
-    status: ResolutionStatus
-    decided_by_id: UUID | None = None
-    decided_by_name: str | None = None
-    decided_at: datetime | None = None
-    #: True while the gate still waits for other approvers.
-    pending_others: bool = False
-
-    def as_data(self) -> dict[str, Any]:
-        return {
-            "status": self.status.value,
-            "decided_by_id": str(self.decided_by_id) if self.decided_by_id else None,
-            "decided_by_name": self.decided_by_name,
-            "decided_at": self.decided_at.isoformat() if self.decided_at else None,
-            "pending_others": self.pending_others,
-        }
+PREVIEW_KEY = "approval_preview"
 
 
 def _active(user: Any) -> bool:
@@ -145,9 +109,7 @@ async def resolve_approval_recipient_ids(
 async def _run_link(execution: ToolExecution) -> str | None:
     """Deep link that opens the paused run, when there is one.
 
-    The run page reads ``[id]`` as the *workflow* or *agent* id and the run id
-    from ``?run=``, so the link has to be built from the run row: an execution
-    only stores ``run_id``.
+    Workflows open by run ID; the Agent surface opens by conversation ID.
     """
     if execution.run_id is None:
         return None
@@ -167,11 +129,17 @@ async def _run_link(execution: ToolExecution) -> str | None:
 
         from app.models.agent_run import AgentRun
 
-        agent_run = await AgentRun.filter(id=execution.run_id).only("agent_id").first()
-        agent_id = getattr(agent_run, "agent_id", None)
-        if agent_id is None:
+        agent_run = (
+            await AgentRun.filter(id=execution.run_id)
+            .only("agent_id", "conversation_id")
+            .first()
+        )
+        if agent_run is None or not agent_run.conversation_id:
             return None
-        return f"/run/{agent_id}?type=agent&run={execution.run_id}"
+        return (
+            f"/run/{agent_run.agent_id}?type=agent"
+            f"&conversation={agent_run.conversation_id}"
+        )
     except Exception:
         logger.debug(
             "Could not build a run link for execution %s",
@@ -193,9 +161,8 @@ async def notify_pending_approval(
 ) -> None:
     """Push one pending gate to every approver as a notification.
 
-    ``force`` bypasses the admin's ``enabled_types`` switch: this is a
-    deadline-bearing request, not a digest, and silently dropping it leaves a
-    run parked with nobody asked.
+    The in-app card is required to unblock the run. Optional external delivery
+    still follows the site's notification settings.
     """
     try:
         recipient_ids = await resolve_approval_recipient_ids(execution, request)
@@ -239,7 +206,7 @@ async def notify_pending_approval(
                     data=data,
                     link_url=link_url,
                     level=NotificationLevel.HIGH,
-                    force=True,
+                    required_in_app=True,
                 )
             except Exception:
                 logger.exception(
@@ -271,117 +238,95 @@ async def notify_pending_approvals(
         await notify_pending_approval(execution, request)
 
 
-async def _stamp_bridged_messages(
-    rows: list[Notification], resolution: dict[str, Any]
-) -> None:
-    """Mirror the outcome onto the IM copies of these notifications.
-
-    The bridge writes one IM message per recipient, carrying the notification id
-    in its payload; the message center renders that card, so an outcome that only
-    reached the Notification row would leave the card looking undecided.
-
-    The keys are derived rather than searched: decided cards stay in history, so
-    scanning every bridged message would get slower with each approval.
-    """
-    # Tool-approval notifications are user-scoped by construction (they are
-    # created through ``send_to_user``), which is what makes the key exact.
-    keys = [
-        key
-        for row in rows
-        if row.user_id is not None
-        for key in bridged_client_msg_ids(row.id, row.user_id)
-    ]
-    if not keys:
-        return
+def _approval_ids(data: dict[str, Any]) -> tuple[UUID, UUID] | None:
     try:
-        from app.models.im import ImMessage
-
-        messages = await ImMessage.filter(client_msg_id__in=keys).all()
-        for message in messages:
-            payload = dict(message.payload or {})
-            data = dict(payload.get("data") or {})
-            data[RESOLUTION_KEY] = resolution
-            payload["data"] = data
-            message.payload = payload
-            await message.save(update_fields=["payload"])
-    except Exception:
-        logger.debug("Could not stamp bridged IM messages", exc_info=True)
-
-
-async def _stamp_resolution(rows: list[Notification], resolution: Resolution) -> None:
-    """Record the outcome on these notifications and their IM copies.
-
-    ``data`` is rewritten whole because it is a JSON column: mutating the loaded
-    dict in place would not mark the field dirty for the update.
-    """
-    if not rows:
-        return
-    payload = resolution.as_data()
-    for row in rows:
-        data = dict(row.data or {})
-        data[RESOLUTION_KEY] = payload
-        row.data = data
-        await row.save(update_fields=["data"])
-    await _stamp_bridged_messages(rows, payload)
-
-
-def _data_matches(row: Notification, key: str, value: object) -> bool:
-    return str((row.data or {}).get(key)) == str(value)
-
-
-async def mark_request_decided_for(
-    request_id: object, user_id: object, resolution: Resolution
-) -> None:
-    """Record one approver's vote on their own message.
-
-    Used when a gate needs every approver: the decider's card stops being
-    actionable and shows their vote, while the others keep theirs until the
-    gate resolves.
-    """
-    try:
-        rows = await Notification.filter(
-            type=AutoNotificationType.TOOL_APPROVAL_PENDING.value,
-            user_id=user_id,
-        ).all()
-        matching = [
-            row for row in rows if _data_matches(row, REQUEST_ID_KEY, request_id)
-        ]
-        await _stamp_resolution(matching, resolution)
-    except Exception:
-        logger.exception(
-            "Failed to record the decision on the tool approval messages for "
-            "request %s user %s",
-            request_id,
-            user_id,
+        return UUID(str(data.get(REQUEST_ID_KEY))), UUID(
+            str(data.get(EXECUTION_ID_KEY))
         )
+    except ValueError:
+        return None
 
 
-async def mark_execution_resolved(execution_id: object, resolution: Resolution) -> None:
-    """Record the outcome on every message delivered for this execution."""
-    try:
-        rows = await Notification.filter(
-            type=AutoNotificationType.TOOL_APPROVAL_PENDING.value
-        ).all()
-        matching = [
-            row for row in rows if _data_matches(row, EXECUTION_ID_KEY, execution_id)
-        ]
-        await _stamp_resolution(matching, resolution)
-    except Exception:
-        logger.exception(
-            "Failed to record the outcome on tool approval messages for execution %s",
-            execution_id,
+async def approval_data_for_page(
+    rows: list[dict[str, Any]], viewer: User
+) -> list[dict[str, Any]]:
+    """Project approval state onto an already authorized page, without editing history."""
+    from app.services.tool_approvals import _request_audience_matches
+
+    coordinates = [_approval_ids(data) for data in rows]
+    request_ids = {ids[0] for ids in coordinates if ids is not None}
+    requests = {}
+    decisions = {}
+    roles = {}
+    if request_ids:
+        requests = {
+            request.id: request
+            for request in await ToolApprovalRequest.filter(
+                id__in=request_ids
+            ).select_related("execution")
+        }
+        roles = dict(
+            await TeamMember.filter(
+                user_id=viewer.id,
+                team_id__in={
+                    request.execution.team_id for request in requests.values()
+                },
+            ).values_list("team_id", "role")
         )
+        decisions = {
+            vote.request_id: vote
+            for vote in await ToolApprovalDecision.filter(
+                request_id__in={
+                    request.id
+                    for request in requests.values()
+                    if request.status
+                    in {ApprovalRequestStatus.APPROVED, ApprovalRequestStatus.REJECTED}
+                }
+            ).select_related("decided_by")
+        }
 
-
-__all__ = [
-    "EXECUTION_ID_KEY",
-    "REQUEST_ID_KEY",
-    "RESOLUTION_KEY",
-    "Resolution",
-    "ResolutionStatus",
-    "mark_execution_resolved",
-    "mark_request_decided_for",
-    "notify_pending_approval",
-    "notify_pending_approvals",
-    "resolve_approval_recipient_ids",
-]
+    result = []
+    for data, ids in zip(rows, coordinates, strict=True):
+        # Old payloads may still have a stored result. Never use it in preference
+        # to the approval record (or expose it when access no longer holds).
+        projected = {
+            key: value
+            for key, value in data.items()
+            if key not in {RESOLUTION_KEY, PREVIEW_KEY}
+        }
+        request = requests.get(ids[0]) if ids else None
+        if request is None or ids is None or request.execution_id != ids[1]:
+            projected.pop(EXECUTION_ID_KEY, None)
+        else:
+            execution = request.execution
+            role = roles.get(execution.team_id)
+            if role is None or not _request_audience_matches(
+                request, execution, viewer, team_role=role, is_team_member=True
+            ):
+                projected.pop(EXECUTION_ID_KEY, None)
+            elif request.status == ApprovalRequestStatus.PENDING:
+                display = request.masked_display or {}
+                connection = display.get("connection") or {}
+                projected[PREVIEW_KEY] = {
+                    "operation": display.get("operation") or execution.operation,
+                    "parameters": display.get("parameters") or {},
+                    "account_label": connection.get("account_label"),
+                }
+            else:
+                vote = decisions.get(request.id)
+                projected[RESOLUTION_KEY] = {
+                    "status": request.status.value,
+                    "decided_by_id": str(vote.decided_by_id)
+                    if vote and vote.decided_by_id
+                    else None,
+                    "decided_by_name": vote.decided_by.username
+                    if vote and vote.decided_by
+                    else None,
+                    "decided_at": request.resolved_at.isoformat()
+                    if vote and request.resolved_at
+                    else None,
+                    "pending_others": execution.status
+                    == ToolExecutionStatus.AWAITING_APPROVAL,
+                }
+        result.append(projected)
+    return result

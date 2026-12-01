@@ -77,7 +77,7 @@ class AutoNotificationService:
         data: Optional[dict] = None,
         link_url: Optional[str] = None,
         level: NotificationLevel = NotificationLevel.MEDIUM,
-        force: bool = False,
+        required_in_app: bool = False,
     ) -> Optional[Notification]:
         """
         发送自动通知
@@ -92,16 +92,14 @@ class AutoNotificationService:
             data: 附加数据
             link_url: 相关链接
             level: 通知级别
+            required_in_app: 即使类型被禁用，仍投递必须处理的站内消息
 
         Returns:
             创建的通知对象，如果通知类型未启用则返回 None
         """
         # 检查通知类型是否启用
-        # ``force`` is for an actionable deadline, not a digest: an approval that
-        # nobody is told about strands a run, so it ignores the admin's
-        # enabled_types choice for the type (still delivered once, still
-        # removable when decided).
-        if not force and not await cls.is_enabled(notification_type):
+        enabled = await cls.is_enabled(notification_type)
+        if not enabled and not required_in_app:
             logger.debug(
                 f"Auto notification type {notification_type.value} is disabled, skipping"
             )
@@ -141,9 +139,10 @@ class AutoNotificationService:
             )
 
         # 获取配置的外部渠道并触发发送
-        channels = await cls.get_channels()
-        if channels:
-            await cls._trigger_external_channels(notification, channels)
+        if enabled:
+            channels = await cls.get_channels()
+            if channels:
+                await cls._trigger_external_channels(notification, channels)
 
         return notification
 
@@ -194,7 +193,7 @@ class AutoNotificationService:
         data: Optional[dict] = None,
         link_url: Optional[str] = None,
         level: NotificationLevel = NotificationLevel.MEDIUM,
-        force: bool = False,
+        required_in_app: bool = False,
     ) -> Optional[Notification]:
         """发送用户级别的自动通知（便捷方法）"""
         return await cls.send(
@@ -206,7 +205,7 @@ class AutoNotificationService:
             data=data,
             link_url=link_url,
             level=level,
-            force=force,
+            required_in_app=required_in_app,
         )
 
     @classmethod

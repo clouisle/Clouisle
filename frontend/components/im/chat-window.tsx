@@ -29,6 +29,14 @@ import { Textarea } from '@/components/ui/textarea'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { cn } from '@/lib/utils'
 
+function needsApprovalRefresh(message: ImMessage) {
+  if (message.sender_id || message.msg_type !== 'card' ||
+      message.payload?.type !== 'tool.approval_pending') return false
+  const data = message.payload.data as Record<string, unknown> | undefined
+  const resolution = parseToolApprovalResolution(data?.resolution)
+  return typeof data?.tool_execution_id === 'string' && (!resolution || resolution.pending_others)
+}
+
 function isSameMessage(a: ImMessage, b: ImMessage): boolean {
   if (a.id === b.id) return true
   return Boolean(
@@ -138,6 +146,7 @@ interface MessageRowProps {
   isTarget: boolean
   locale: string
   onPauseResolved: () => void
+  onToolApprovalResolved: (message: ImMessage) => Promise<void>
 }
 
 /**
@@ -153,6 +162,7 @@ const MessageRow = React.memo(function MessageRow({
   isTarget,
   locale,
   onPauseResolved,
+  onToolApprovalResolved,
 }: MessageRowProps) {
   const t = useTranslations('notifications.im')
   const currentDate = new Date(msg.created_at)
@@ -174,20 +184,24 @@ const MessageRow = React.memo(function MessageRow({
     pauseData?.run_id || pauseData?.runId || (msg.payload?.run_id as string)
   // A tool approval is execution-scoped: the card decides that execution in
   // place and keeps the run link for context.
-  const toolExecutionId =
-    msg.payload?.type === 'tool.approval_pending'
-      ? (pauseData?.tool_execution_id as string | undefined)
-      : undefined
+  const isToolApproval =
+    isSystem && !msg.sender_id && msg.payload?.type === 'tool.approval_pending'
+  const toolExecutionId = isToolApproval ? pauseData?.tool_execution_id : undefined
   // A decided request keeps its message; the card then reports the outcome
   // instead of offering buttons that can no longer work.
-  const approvalResolution =
-    msg.payload?.type === 'tool.approval_pending'
-      ? parseToolApprovalResolution(pauseData?.resolution)
-      : null
+  const approvalResolution = isToolApproval
+    ? parseToolApprovalResolution(pauseData?.resolution)
+    : null
+  const approvalRequestId = pauseData?.tool_approval_request_id
+  const rawPreview = pauseData?.approval_preview
+  const approvalPreview = rawPreview && typeof rawPreview === 'object'
+    ? rawPreview as Record<string, unknown>
+    : null
   // The run link is the only way to reach the parked run from the card.
   const approvalRunLink =
-    msg.payload?.type === 'tool.approval_pending' &&
-    typeof msg.payload?.link_url === 'string'
+    isToolApproval &&
+    typeof msg.payload?.link_url === 'string' &&
+    msg.payload.link_url.startsWith('/run/')
       ? msg.payload.link_url
       : null
   const openRun = approvalRunLink ? (
@@ -259,7 +273,6 @@ const MessageRow = React.memo(function MessageRow({
                   executionId={String(toolExecutionId)}
                   resolution={approvalResolution}
                   subject={pauseData?.tool_name as string | undefined}
-                  onResolved={onPauseResolved}
                 />
                 {openRun}
               </>
@@ -268,12 +281,16 @@ const MessageRow = React.memo(function MessageRow({
                 <div className="prose prose-xs max-w-none text-xs dark:prose-invert [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
                   <Streamdown>{msg.content}</Streamdown>
                 </div>
-                <div className="flex items-center justify-between gap-3 border-t pt-2">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-2">
                   {openRun}
-                  <ToolApprovalActions
-                    executionId={String(toolExecutionId)}
-                    onResolved={onPauseResolved}
-                  />
+                  {approvalPreview && typeof approvalRequestId === 'string' && (
+                    <ToolApprovalActions
+                      executionId={String(toolExecutionId)}
+                      requestId={approvalRequestId}
+                      preview={approvalPreview}
+                      onResolved={() => onToolApprovalResolved(msg)}
+                    />
+                  )}
                 </div>
               </>
             )}
@@ -466,6 +483,50 @@ export function ChatWindow({
     // the new state (the recorded outcome) has actually arrived.
     return loadInitialMessages(convId, null, null, conversation?.unread_count)
   }, [convId, conversation?.unread_count, loadInitialMessages])
+
+  const handleToolApprovalResolved = React.useCallback(async (message: ImMessage) => {
+    // Refresh this card even if it was loaded from an earlier page. Do not reset
+    // the conversation to the latest page or discard the user's scroll position.
+    const id = message.conversation_id
+    const { messages: refreshed } = await imApi.getMessages(id, {
+      around_seq: message.seq,
+      limit: 1,
+    })
+    const updated = refreshed.find((item) => item.id === message.id)
+    if (updated && currentConvIdRef.current === id) {
+      setMessages((current) => current.map((item) => {
+        if (item.id !== updated.id) return item
+        const previous = item.payload?.data as Record<string, unknown> | undefined
+        const next = updated.payload?.data as Record<string, unknown> | undefined
+        // An older response must not put the buttons back after a decision.
+        return previous?.resolution && next?.approval_preview ? item : updated
+      }))
+    }
+  }, [])
+
+  const hasPendingApprovals = isSystem && messages.some((message) =>
+    message.conversation_id === convId && needsApprovalRefresh(message)
+  )
+
+  React.useEffect(() => {
+    if (!hasPendingApprovals) return
+    let cancelled = false
+    let timer: ReturnType<typeof setTimeout>
+    const refreshPending = async () => {
+      for (const message of messagesRef.current) {
+        if (cancelled) return
+        if (message.conversation_id !== convId || !needsApprovalRefresh(message)) continue
+        // Sequential requests keep work bounded while preserving earlier pages.
+        await handleToolApprovalResolved(message).catch(() => undefined)
+      }
+      if (!cancelled) timer = setTimeout(refreshPending, 10000)
+    }
+    timer = setTimeout(refreshPending, 10000)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [convId, hasPendingApprovals, handleToolApprovalResolved])
 
   React.useEffect(() => {
     if (!convId || !conversation) {
@@ -868,6 +929,7 @@ export function ChatWindow({
                   )}
                   locale={locale}
                   onPauseResolved={handlePauseResolved}
+                  onToolApprovalResolved={handleToolApprovalResolved}
                 />
               )
             })

@@ -243,73 +243,6 @@ async def test_notification_carries_execution_and_request_coordinates():
 
 
 @pytest.mark.asyncio
-async def test_resolving_an_execution_records_the_outcome_on_every_message():
-    async with _database():
-        team_id = uuid4()
-        initiator = await _user("initiator")
-        admin = await _user("admin")
-        await _team(team_id, initiator)
-        await TeamMember.create(
-            id=uuid4(), team_id=team_id, user_id=admin.id, role="admin"
-        )
-        execution = await _execution(team_id=team_id, actor=initiator)
-        request = await _request(execution)
-        await notify.notify_pending_approval(execution, request)
-        assert len(await _notifications(admin.id)) == 1
-
-        await notify.mark_execution_resolved(
-            execution.id,
-            notify.Resolution(
-                status=notify.ResolutionStatus.APPROVED,
-                decided_by_id=admin.id,
-                decided_by_name="admin",
-                decided_at=datetime.now(timezone.utc),
-            ),
-        )
-
-        for user in (initiator, admin):
-            rows = await _notifications(user.id)
-            assert len(rows) == 1, "the message must survive the decision"
-            resolution = rows[0].data[notify.RESOLUTION_KEY]
-            assert resolution["status"] == "approved"
-            assert resolution["decided_by_id"] == str(admin.id)
-            assert resolution["pending_others"] is False
-
-
-@pytest.mark.asyncio
-async def test_one_decider_records_their_vote_while_others_keep_theirs_open():
-    async with _database():
-        team_id = uuid4()
-        initiator = await _user("initiator")
-        admin = await _user("admin")
-        await _team(team_id, initiator)
-        await TeamMember.create(
-            id=uuid4(), team_id=team_id, user_id=admin.id, role="admin"
-        )
-        execution = await _execution(team_id=team_id, actor=initiator)
-        request = await _request(execution)
-        await notify.notify_pending_approval(execution, request)
-
-        await notify.mark_request_decided_for(
-            request.id,
-            admin.id,
-            notify.Resolution(
-                status=notify.ResolutionStatus.APPROVED,
-                decided_by_id=admin.id,
-                decided_by_name="admin",
-                pending_others=True,
-            ),
-        )
-
-        [decided] = await _notifications(admin.id)
-        assert decided.data[notify.RESOLUTION_KEY]["status"] == "approved"
-        assert decided.data[notify.RESOLUTION_KEY]["pending_others"] is True
-        # The gate is still waiting on the initiator, so their card stays open.
-        [waiting] = await _notifications(initiator.id)
-        assert notify.RESOLUTION_KEY not in waiting.data
-
-
-@pytest.mark.asyncio
 async def test_notified_recipients_match_the_approval_list_audience():
     """Every recipient sees the request, and nobody else is notified.
 
@@ -364,63 +297,97 @@ async def test_notified_recipients_match_the_approval_list_audience():
 
 
 @pytest.mark.asyncio
-async def test_the_bridged_im_card_records_the_outcome_too():
-    """The IM copy must carry the outcome, because it is the card users see.
-
-    The message center renders the bridged card, so recording the outcome only
-    on the Notification row would leave live approve/reject buttons on a
-    request that is already decided. This was observed in a real browser
-    session, not predicted.
-    """
+@pytest.mark.parametrize(
+    "vote, expected", [("approve", "approved"), ("reject", "rejected")]
+)
+async def test_message_page_reads_current_outcome_without_rewriting_history(
+    vote, expected
+):
+    from app.api.v1.endpoints import im
     from app.models.im import (
         ImConversation,
         ImConversationType,
         ImMessage,
-        ImMessageStatus,
         ImMessageType,
     )
+    from app.schemas.tool_approval import ApprovalVote
+    from app.services import tool_approvals
 
     async with _database():
         team_id = uuid4()
-        initiator = await _user("initiator")
-        await _team(team_id, initiator)
-        execution = await _execution(team_id=team_id, actor=initiator)
+        actor = await _user("actor")
+        admin = await _user("admin")
+        await _team(team_id, actor)
+        await TeamMember.create(
+            id=uuid4(), team_id=team_id, user_id=admin.id, role="admin"
+        )
+        execution = await _execution(team_id=team_id, actor=actor)
+        execution.binding_hash = tool_approvals.binding_hash_for_execution(execution)
+        await execution.save(update_fields=["binding_hash"])
         request = await _request(execution)
         await notify.notify_pending_approval(execution, request)
-
-        row = (await _notifications(initiator.id))[0]
-        conversation = await ImConversation.create(
-            id=uuid4(),
-            team_id=team_id,
-            type=ImConversationType.SYSTEM,
-            user1_id=initiator.id,
-            latest_seq=0,
+        [notification] = await _notifications(actor.id)
+        conversation, _ = await ImConversation.get_or_create(
+            team_id=team_id, type=ImConversationType.SYSTEM, user1_id=actor.id
         )
-        # Stand in for the bridge's write, using the key the bridge really uses:
-        # the outcome is addressed by that key, not by scanning payloads.
-        from app.services.im_system_bridge import bridged_client_msg_ids
-
-        bridged_key = bridged_client_msg_ids(row.id, initiator.id)[0]
-        bridge_card = await ImMessage.create(
-            id=uuid4(),
+        earlier = await ImMessage.create(
             conversation_id=conversation.id,
-            client_msg_id=bridged_key,
-            seq=1,
+            seq=10,
             msg_type=ImMessageType.CARD,
-            content="card",
-            payload={"notification_id": str(row.id), "type": row.type, "data": {}},
-            status=ImMessageStatus.NORMAL,
+            content="Approval request",
+            payload={"type": notification.type, "data": notification.data},
+        )
+        await ImMessage.create(
+            conversation_id=conversation.id,
+            seq=11,
+            msg_type=ImMessageType.TEXT,
+            content="Later",
         )
 
-        await notify.mark_execution_resolved(
-            execution.id, notify.Resolution(status=notify.ResolutionStatus.CANCELLED)
-        )
+        async def page(**cursor):
+            return (
+                await im.get_messages(
+                    conversation.id,
+                    current_user=actor,
+                    limit=1,
+                    before_seq=cursor.get("before_seq"),
+                    after_seq=None,
+                    around_seq=None,
+                )
+            )["data"]
 
-        message = await ImMessage.get(id=bridge_card.id)
-        resolution = (message.payload or {})["data"][notify.RESOLUTION_KEY]
-        assert resolution["status"] == "cancelled"
-        # The card stays in the conversation as the record of the request.
-        assert await ImMessage.filter(id=message.id).exists()
+        [pending] = (await page(before_seq=11)).messages
+        assert "resolution" not in pending.payload["data"]
+        assert pending.payload["data"]["approval_preview"] == {
+            "operation": "run",
+            "parameters": {},
+            "account_label": None,
+        }
+        await tool_approvals.decide_approval(
+            request.id, admin, decision=ApprovalVote(vote), idempotency_key=str(uuid4())
+        )
+        assert (await page()).messages[0].content == "Later"
+        [decided] = (await page(before_seq=11)).messages
+        assert decided.id == str(earlier.id)
+        resolution = decided.payload["data"]["resolution"]
+        assert resolution["status"] == expected
+        assert resolution["decided_by_name"] == admin.username
+        assert "resolution" not in (await ImMessage.get(id=earlier.id)).payload["data"]
+        assert "resolution" not in (await Notification.get(id=notification.id)).data
+
+        # A stale copy addressed to a viewer outside the audience is not actionable.
+        outsider = await _user("outsider")
+        [hidden] = await notify.approval_data_for_page(
+            [{**notification.data, "resolution": resolution}], outsider
+        )
+        assert "resolution" not in hidden
+        assert notify.EXECUTION_ID_KEY not in hidden
+        assert notify.PREVIEW_KEY not in hidden
+
+        # Another recipient can get the original delivery payload after the vote.
+        [late] = await notify.approval_data_for_page([notification.data], admin)
+        assert late["resolution"] == resolution
+        assert notify.PREVIEW_KEY not in late
 
 
 @pytest.mark.asyncio
@@ -460,3 +427,27 @@ async def test_one_failing_recipient_does_not_silence_the_others(monkeypatch):
         # Both approvers were attempted, and the second one really was told.
         assert len(calls) == 2
         assert len(await _notifications(admin.id)) == 1
+
+
+@pytest.mark.asyncio
+async def test_agent_approval_link_opens_owning_conversation(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, Mock
+
+    from app.models.agent_run import AgentRun
+
+    run_id, agent_id, conversation_id = uuid4(), uuid4(), uuid4()
+    query = Mock()
+    query.only.return_value.first = AsyncMock(
+        return_value=SimpleNamespace(agent_id=agent_id, conversation_id=conversation_id)
+    )
+    filter_runs = Mock(return_value=query)
+    monkeypatch.setattr(AgentRun, "filter", filter_runs)
+    assert (
+        await notify._run_link(
+            SimpleNamespace(run_id=run_id, run_kind=ExecutionRunKind.AGENT)
+        )
+        == f"/run/{agent_id}?type=agent&conversation={conversation_id}"
+    )
+    filter_runs.assert_called_once_with(id=run_id)
+    query.only.assert_called_once_with("agent_id", "conversation_id")

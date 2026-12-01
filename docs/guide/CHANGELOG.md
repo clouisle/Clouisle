@@ -19,9 +19,8 @@ can always act; inactive users are skipped. A decided request keeps its message:
 reports the outcome, who decided and when, so the conversation stays the record of an
 approval that was acted on. A gate still waiting on other approvers shows the decider's
 vote plus "waiting for other approvers" while the remaining cards stay actionable, and
-every message records approved, rejected, expired or cancelled when the execution reaches
-that state. The separate `/app/approvals` inbox page and its "Approvals" navigation
-entry are removed; `GET /api/v1/tool-approvals` stays available as the API and documented
+cards display the current result from the approval record when their message page loads.
+The separate `/app/approvals` inbox page and its "Approvals" navigation entry are removed; `GET /api/v1/tool-approvals` stays available as the API and documented
 fallback.
 
 ### Added
