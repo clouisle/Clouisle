@@ -85,13 +85,21 @@ CREATE_MEMORY_RELATION_TOOL = {
 
 UPDATE_MEMORY_ENTITY_TOOL = {
     "name": "update_memory_entity",
-    "description": "Update an existing memory entity. Use this when the user provides new information about something you already know.",
+    "description": "Update or rename an existing memory entity. Provide entity_id from search_memory or the current entity_name.",
     "input_schema": {
         "type": "object",
         "properties": {
             "entity_name": {
                 "type": "string",
                 "description": "Name of entity to update",
+            },
+            "entity_id": {
+                "type": "string",
+                "description": "Entity ID from search_memory; preferred when names are ambiguous",
+            },
+            "new_name": {
+                "type": "string",
+                "description": "New non-empty entity name, at most 255 characters",
             },
             "description": {
                 "type": "string",
@@ -102,7 +110,7 @@ UPDATE_MEMORY_ENTITY_TOOL = {
                 "description": "Properties to update/add",
             },
         },
-        "required": ["entity_name"],
+        "required": [],
     },
 }
 

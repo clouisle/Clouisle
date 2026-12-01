@@ -1941,6 +1941,26 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "source_entity_name, target_entity_name, and relation_type are required for create_memory_relation",
         "zh": "create_memory_relation 需要 source_entity_name、target_entity_name 和 relation_type 参数",
     },
+    "memory_entity_identifier_required": {
+        "en": "Provide an entity ID or name to update memory.",
+        "zh": "更新记忆时请提供实体 ID 或名称。",
+    },
+    "memory_entity_invalid_id": {
+        "en": "The memory entity ID is invalid.",
+        "zh": "记忆实体 ID 无效。",
+    },
+    "memory_entity_invalid_name": {
+        "en": "The new entity name must be non-empty and at most 255 characters.",
+        "zh": "新的实体名称不能为空，且不能超过 255 个字符。",
+    },
+    "memory_entity_ambiguous_name": {
+        "en": "Multiple memory entities have this name. Search memory and use the entity ID.",
+        "zh": "多个记忆实体使用此名称，请搜索记忆并使用实体 ID。",
+    },
+    "memory_entity_name_conflict": {
+        "en": "A memory entity of the same type already has this name.",
+        "zh": "同类型的记忆实体已使用此名称。",
+    },
     "memory_embedding_model_unavailable": {
         "en": "Memory requires an embedding model. Configure a default embedding model and authorize it for your team.",
         "zh": "记忆功能需要嵌入模型。请配置默认嵌入模型，并将其授权给当前团队。",

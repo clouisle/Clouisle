@@ -44,6 +44,10 @@ class Query:
     async def all(self):
         return self.all_results
 
+    def limit(self, count):
+        self.all_results = self.all_results[:count]
+        return self
+
 
 @pytest.fixture(autouse=True)
 def fake_i18n(monkeypatch):
@@ -244,7 +248,7 @@ async def test_handle_update_entity_branches(monkeypatch):
         memory.MemoryEntity,
         "filter",
         lambda **kwargs: (
-            Query(first_result=entity)
+            Query(all_results=[entity])
             if kwargs == {"user_id": USER_ID, "name": "Python"}
             else Query()
         ),
@@ -270,7 +274,7 @@ async def test_handle_update_entity_branches(monkeypatch):
     monkeypatch.setattr(
         memory.MemoryEntity,
         "filter",
-        lambda **_kwargs: Query(first_result=entity),
+        lambda **_kwargs: Query(all_results=[entity]),
     )
     monkeypatch.setattr(
         memory.MemoryService,
@@ -281,6 +285,80 @@ async def test_handle_update_entity_branches(monkeypatch):
         USER_ID, "Python", description="updated"
     )
     assert res_err == {"success": False, "error": "memory_tool_execution_failed"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("arguments", "expected"),
+    [
+        ({}, "memory_entity_identifier_required"),
+        ({"entity_id": "bad"}, "memory_entity_invalid_id"),
+        ({"entity_name": "Python"}, "memory_entity_ambiguous_name"),
+        ({"entity_id": str(ENTITY_ID), "new_name": " "}, "memory_entity_invalid_name"),
+        (
+            {"entity_id": str(ENTITY_ID), "new_name": "x" * 256},
+            "memory_entity_invalid_name",
+        ),
+    ],
+)
+async def test_update_rejects_invalid_or_ambiguous_target(
+    monkeypatch, arguments, expected
+):
+    monkeypatch.setattr(memory.User, "get", AsyncMock())
+    monkeypatch.setattr(
+        memory.MemoryEntity,
+        "filter",
+        lambda **kwargs: Query(all_results=[object(), object()]),
+    )
+    result = await memory.MemoryService.handle_update_entity(USER_ID, **arguments)
+    assert result == {"success": False, "error": expected}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("conflict", [False, True])
+async def test_update_renames_by_id_or_rejects_conflict(monkeypatch, conflict):
+    entity = SimpleNamespace(
+        id=ENTITY_ID,
+        name="Python",
+        entity_type=EntityType.SKILL,
+        description="",
+        properties={},
+        save=AsyncMock(),
+    )
+
+    def lookup(**filters):
+        if filters == {"user_id": USER_ID, "id": ENTITY_ID}:
+            return Query(first_result=entity)
+        assert filters == {
+            "user_id": USER_ID,
+            "name": "Python 3",
+            "entity_type": EntityType.SKILL,
+        }
+        return Query(first_result=object() if conflict else None)
+
+    monkeypatch.setattr(memory.MemoryEntity, "filter", lookup)
+    monkeypatch.setattr(memory.User, "get", AsyncMock())
+    audit = AsyncMock()
+    monkeypatch.setattr(memory.AuditLogService, "log", audit)
+    refresh = AsyncMock()
+    monkeypatch.setattr(memory.MemoryService, "_update_entity_embedding", refresh)
+    result = await memory.MemoryService.handle_update_entity(
+        USER_ID, entity_id=str(ENTITY_ID), new_name="Python 3"
+    )
+    if conflict:
+        assert "same type" in result["error"]
+        assert entity.name == "Python"
+        entity.save.assert_not_awaited()
+        refresh.assert_not_awaited()
+    else:
+        assert result["entity_id"] == str(ENTITY_ID)
+        assert entity.name == "Python 3"
+        entity.save.assert_awaited_once()
+        refresh.assert_awaited_once_with(entity)
+        assert audit.await_args.kwargs["changes"]["name"] == {
+            "before": "Python",
+            "after": "Python 3",
+        }
 
 
 @pytest.mark.asyncio

@@ -329,6 +329,7 @@ class MemoryService:
         entity_id: UUID,
         description: str | None = None,
         properties: dict | None = None,
+        new_name: str | None = None,
     ) -> MemoryEntity:
         """
         Update an existing memory entity.
@@ -345,6 +346,14 @@ class MemoryService:
         entity = await MemoryEntity.filter(id=entity_id, user_id=user_id).first()
         if not entity:
             raise ValueError("memory_entity_not_found")
+
+        if new_name is not None and new_name != entity.name:
+            conflict = await MemoryEntity.filter(
+                user_id=user_id, name=new_name, entity_type=entity.entity_type
+            ).first()
+            if conflict:
+                raise BusinessError(msg_key="memory_entity_name_conflict")
+            entity.name = new_name
 
         # Merge description
         if description:
@@ -1154,9 +1163,11 @@ class MemoryService:
     @staticmethod
     async def handle_update_entity(
         user_id: UUID,
-        entity_name: str,
+        entity_name: str = "",
         description: str | None = None,
         properties: dict | None = None,
+        entity_id: str | None = None,
+        new_name: str | None = None,
     ) -> dict[str, Any]:
         """
         Tool handler for updating memory entity.
@@ -1170,10 +1181,39 @@ class MemoryService:
             # Get user for audit log
             user = await User.get(id=user_id)
 
-            # Find entity by name
-            entity = await MemoryEntity.filter(
-                user_id=user_id, name=entity_name
-            ).first()
+            if new_name is not None and (
+                not isinstance(new_name, str)
+                or not new_name.strip()
+                or len(new_name) > 255
+            ):
+                return {"success": False, "error": t("memory_entity_invalid_name")}
+            if entity_id is not None:
+                try:
+                    parsed_id = UUID(str(entity_id))
+                except ValueError:
+                    return {"success": False, "error": t("memory_entity_invalid_id")}
+                entity = await MemoryEntity.filter(
+                    user_id=user_id, id=parsed_id
+                ).first()
+                if not entity:
+                    return {"success": False, "error": t("memory_entity_not_found")}
+            elif entity_name:
+                matches = (
+                    await MemoryEntity.filter(user_id=user_id, name=entity_name)
+                    .limit(2)
+                    .all()
+                )
+                if len(matches) > 1:
+                    return {
+                        "success": False,
+                        "error": t("memory_entity_ambiguous_name"),
+                    }
+                entity = matches[0] if matches else None
+            else:
+                return {
+                    "success": False,
+                    "error": t("memory_entity_identifier_required"),
+                }
 
             if not entity:
                 # Log failed audit
@@ -1199,6 +1239,7 @@ class MemoryService:
                 }
 
             # Store old values for audit
+            old_name = entity.name
             old_description = entity.description
             old_properties = entity.properties
             old_dimension = getattr(entity, "embedding_dimension", None)
@@ -1208,10 +1249,13 @@ class MemoryService:
                 entity_id=entity.id,
                 description=description,
                 properties=properties,
+                new_name=new_name,
             )
 
             # Log audit
             changes = {}
+            if entity.name != old_name:
+                changes["name"] = {"before": old_name, "after": entity.name}
             if description is not None and description != old_description:
                 changes["description"] = {
                     "before": old_description,

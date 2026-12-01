@@ -15,6 +15,7 @@ def _query(*, first=None, all=None):
     query.first = AsyncMock(return_value=first)
     query.all = AsyncMock(return_value=[] if all is None else all)
     query.prefetch_related.return_value = query
+    query.limit.return_value = query
     return query
 
 
@@ -717,7 +718,7 @@ async def test_handle_update_entity_records_changes_and_success(monkeypatch):
     monkeypatch.setattr(
         memory_module.MemoryEntity,
         "filter",
-        MagicMock(return_value=_query(first=entity)),
+        MagicMock(return_value=_query(all=[entity])),
     )
 
     async def fake_update_entity(*args, **kwargs):
