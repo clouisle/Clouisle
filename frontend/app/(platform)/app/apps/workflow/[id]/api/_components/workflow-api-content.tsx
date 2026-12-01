@@ -26,6 +26,7 @@ interface WorkflowApiContentProps {
 
 export function WorkflowApiContent({ workflow }: WorkflowApiContentProps) {
   const t = useTranslations('workflow.api')
+  const doc = useTranslations('common')
 
   const [origin, setOrigin] = React.useState('')
   React.useEffect(() => setOrigin(window.location.origin), [])
@@ -336,7 +337,7 @@ if (result.code === 0) {
             {/* SSE Stream */}
             <Section title={t('epStream')} navigable>
                 <p className="text-sm text-muted-foreground mb-3">{t('sseStreamDescription')}</p>
-                <FieldTable title="Query parameters" labels={{ parameter: t('parameter'), type: t('type'), required: t('required'), description: t('paramDescription'), yes: t('yes'), no: t('no') }} fields={[{ name: 'from_sequence', type: 'integer', required: false, description: 'Resume after this sequence (default 0)' }]} />
+                <FieldTable title={doc('apiDoc.queryParameters')} labels={{ parameter: t('parameter'), type: t('type'), required: t('required'), description: t('paramDescription'), yes: t('yes'), no: t('no') }} fields={[{ name: 'from_sequence', type: 'integer', required: false, description: t('resumeSequenceDescription') }]} />
 
               <div className="space-y-4">
                 <div>
@@ -539,9 +540,9 @@ eventSource.onerror = (error) => {
 
           <Section title={t('epPauseRequest')} navigable>
                 <p className="text-sm text-muted-foreground mb-3">{t('pauseNodeDescription')}</p>
-                <FieldTable title="Path parameters" labels={{ parameter: t('parameter'), type: t('type'), required: t('required'), description: t('paramDescription'), yes: t('yes'), no: t('no') }} fields={[
-                  { name: 'workflow_id', type: 'uuid', required: true, description: 'Workflow ID' },
-                  { name: 'run_id', type: 'uuid', required: true, description: 'Run ID returned when the workflow starts' },
+                <FieldTable title={doc('apiDoc.pathParameters')} labels={{ parameter: t('parameter'), type: t('type'), required: t('required'), description: t('paramDescription'), yes: t('yes'), no: t('no') }} fields={[
+                  { name: 'workflow_id', type: 'uuid', required: true, description: doc('apiDoc.workflowId') },
+                  { name: 'run_id', type: 'uuid', required: true, description: doc('apiDoc.workflowRunId') },
                 ]} />
 
                 <div className="space-y-4">
@@ -611,14 +612,14 @@ eventSource.onerror = (error) => {
 
           <Section title={t('epPauseSubmit')} navigable>
                 <div className="space-y-4">
-                <FieldTable title="Path parameters" labels={{ parameter: t('parameter'), type: t('type'), required: t('required'), description: t('paramDescription'), yes: t('yes'), no: t('no') }} fields={[
-                  { name: 'workflow_id', type: 'uuid', required: true, description: 'Workflow ID' },
-                  { name: 'run_id', type: 'uuid', required: true, description: 'Run ID' },
-                  { name: 'pause_request_id', type: 'uuid', required: true, description: 'Pause request ID' },
+                <FieldTable title={doc('apiDoc.pathParameters')} labels={{ parameter: t('parameter'), type: t('type'), required: t('required'), description: t('paramDescription'), yes: t('yes'), no: t('no') }} fields={[
+                  { name: 'workflow_id', type: 'uuid', required: true, description: doc('apiDoc.workflowId') },
+                  { name: 'run_id', type: 'uuid', required: true, description: doc('apiDoc.runId') },
+                  { name: 'pause_request_id', type: 'uuid', required: true, description: doc('apiDoc.pauseId') },
                 ]} />
-                <FieldTable title="Request body" labels={{ parameter: t('parameter'), type: t('type'), required: t('required'), description: t('paramDescription'), yes: t('yes'), no: t('no') }} fields={[
-                  { name: 'values', type: 'object', required: true, description: 'Values keyed by input variable name' },
-                  { name: 'comment', type: 'string', required: false, description: 'Optional review note' },
+                <FieldTable title={doc('apiDoc.requestBody')} labels={{ parameter: t('parameter'), type: t('type'), required: t('required'), description: t('paramDescription'), yes: t('yes'), no: t('no') }} fields={[
+                  { name: 'values', type: 'object', required: true, description: doc('apiDoc.inputValues') },
+                  { name: 'comment', type: 'string', required: false, description: doc('apiDoc.reviewNote') },
                 ]} />
                   <div>
                     <p className="text-sm font-medium mb-2">{t('pauseSubmitEndpoint')}:</p>

@@ -45,6 +45,36 @@ export type CommonMessages = {
     openMenu: string
     copy: string
     copiedToClipboard: string
+    apiDoc: {
+      runId: string
+      runIdCreated: string
+      replaySequence: string
+      deliveryMode: string
+      inputText: string
+      attachmentMetadata: string
+      idempotencyKey: string
+      multipartFile: string
+      pageNumber: string
+      pageSize: string
+      filterTool: string
+      filterRun: string
+      executionOrigin: string
+      executionId: string
+      auditNote: string
+      decisionRetry: string
+      approvalId: string
+      workflowId: string
+      workflowRunId: string
+      pauseId: string
+      inputValues: string
+      reviewNote: string
+      pathParameters: string
+      queryParameters: string
+      requestBody: string
+      examples: string
+      exampleRequest: string
+      exampleResponse: string
+    }
     confirmBulkDelete: string
     rowsPerPage: string
     deleteSuccess: string

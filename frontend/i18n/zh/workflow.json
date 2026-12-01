@@ -181,6 +181,7 @@
       "uploadMultipleHint": "多文件或多图片需要逐个上传，再将返回的 URL 放进数组。将 reports 改为实际输入名称。其他工作流或其他 API 密钥上传的附件会被拒绝。",
       "triggerFileInputs": "传入文件时，先使用相同的 Webhook 令牌和 API 密钥调用「上传文件」接口。触发请求使用 JSON，以配置的输入名称为键：file 或 image 类型传入返回的 data.url 字符串，files 或 images 类型传入 URL 数组。不要向触发接口发送 multipart 表单。",
       "epStream": "订阅工作流事件",
+      "resumeSequenceDescription": "从此序号之后继续接收事件（默认值：0）",
       "epPauseRequest": "查询暂停请求",
       "epPauseSubmit": "提交暂停请求"
     },

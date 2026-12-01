@@ -580,6 +580,7 @@
       "epRunStatus": "查询运行状态",
       "epRunEvents": "重放运行事件",
       "epRunStream": "恢复运行事件流",
+      "resumeSequenceDescription": "从此序号之后继续接收事件（默认值：0）",
       "epRunInputs": "追加运行输入",
       "epRunAnswers": "提交运行回答",
       "epRunStop": "停止运行",

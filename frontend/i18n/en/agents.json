@@ -580,6 +580,7 @@
       "epRunStatus": "Get run status",
       "epRunEvents": "Replay run events",
       "epRunStream": "Resume run events",
+      "resumeSequenceDescription": "Resume after this sequence (default 0)",
       "epRunInputs": "Send run input",
       "epRunAnswers": "Submit run answers",
       "epRunStop": "Stop a run",

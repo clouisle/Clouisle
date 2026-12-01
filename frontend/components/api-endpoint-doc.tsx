@@ -2,6 +2,7 @@
 
 import { useContext, type ReactNode } from 'react'
 import { ApiDocCodeBlock as CodeSample } from '@/components/api-doc-code-block'
+import { useTranslations } from 'next-intl'
 import { ApiDocSelection } from '@/components/api-doc-layout'
 import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -72,6 +73,7 @@ export function ApiEndpointDoc({
   method, title, url, description, auth, pathParams, queryParams, bodyFields, request, examples, response, notes, labels, children,
 }: ApiEndpointDocProps) {
   const selection = useContext(ApiDocSelection)
+  const doc = useTranslations('common')
   return (
     <section hidden={selection !== null && selection !== title} className="space-y-4">
       <h3 className="text-lg font-semibold">{title}</h3>
@@ -82,12 +84,12 @@ export function ApiEndpointDoc({
       <p className="text-sm text-muted-foreground">{description}</p>
       {auth && <p className="text-sm text-muted-foreground">{auth}</p>}
       {auth && <CodeSample code="Authorization: Bearer YOUR_API_KEY" language="http" />}
-      {pathParams?.length ? <FieldTable fields={pathParams} title="Path parameters" labels={labels} /> : null}
-      {queryParams?.length ? <FieldTable fields={queryParams} title="Query parameters" labels={labels} /> : null}
-      {bodyFields?.length ? <FieldTable fields={bodyFields} title="Request body" labels={labels} /> : null}
+      {pathParams?.length ? <FieldTable fields={pathParams} title={doc('apiDoc.pathParameters')} labels={labels} /> : null}
+      {queryParams?.length ? <FieldTable fields={queryParams} title={doc('apiDoc.queryParameters')} labels={labels} /> : null}
+      {bodyFields?.length ? <FieldTable fields={bodyFields} title={doc('apiDoc.requestBody')} labels={labels} /> : null}
       {examples?.length ? (
         <div className="space-y-2">
-          <h4 className="text-sm font-medium">Examples</h4>
+          <h4 className="text-sm font-medium">{doc('apiDoc.examples')}</h4>
           <Tabs defaultValue={examples[0].label}>
             <TabsList>
               {examples.map(example => (
@@ -104,13 +106,13 @@ export function ApiEndpointDoc({
       ) : null}
       {request && (
         <div className="space-y-2">
-          <h4 className="text-sm font-medium">Example request</h4>
+          <h4 className="text-sm font-medium">{doc('apiDoc.exampleRequest')}</h4>
           <CodeSample code={request} language="bash" />
         </div>
       )}
       {response && (
         <div className="space-y-2">
-          <h4 className="text-sm font-medium">Example response</h4>
+          <h4 className="text-sm font-medium">{doc('apiDoc.exampleResponse')}</h4>
           <CodeSample code={response} language="json" />
         </div>
       )}

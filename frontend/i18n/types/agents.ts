@@ -476,6 +476,7 @@ export type AgentsMessages = {
       epRunStatus: string
       epRunEvents: string
       epRunStream: string
+      resumeSequenceDescription: string
       epRunInputs: string
       epRunAnswers: string
       epRunStop: string

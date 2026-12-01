@@ -181,6 +181,7 @@
       "uploadMultipleHint": "For multiple files or images, upload each file separately and pass an array of URLs. Replace reports with the configured input name. Uploads from another workflow or API key are rejected.",
       "triggerFileInputs": "For file inputs, first use the Upload a file endpoint with the same Webhook token and API key. In the trigger JSON, use the configured input name as the key and pass the returned data.url as a string for file or image, or an array of URLs for files or images. Do not send multipart data to the trigger endpoint.",
       "epStream": "Stream workflow events",
+      "resumeSequenceDescription": "Resume after this sequence (default 0)",
       "epPauseRequest": "Get pause request",
       "epPauseSubmit": "Submit pause request"
     },
