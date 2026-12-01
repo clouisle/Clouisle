@@ -153,7 +153,7 @@ export default function WorkflowApiPage() {
       </div>
 
       {/* Content */}
-      <div className="flex-1 overflow-hidden pt-20">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden pt-20">
         <WorkflowApiContent workflow={workflow} />
       </div>
     </div>
