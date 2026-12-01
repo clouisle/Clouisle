@@ -179,6 +179,7 @@
       "uploadResponseHint": "2. 确认 code 为 0，原样保留 data.url，即使它是相对路径。不要把 asset_id 或本地文件名作为文件输入。",
       "uploadTriggerHint": "3. 用同一个 API 密钥触发同一个工作流。在下方 JSON 中填入返回的 URL，将 report 改为实际的单文件或图片输入名称，并补齐其他必填输入。上传本身不会启动工作流。",
       "uploadMultipleHint": "多文件或多图片需要逐个上传，再将返回的 URL 放进数组。将 reports 改为实际输入名称。其他工作流或其他 API 密钥上传的附件会被拒绝。",
+      "triggerFileInputs": "传入文件时，先使用相同的 Webhook 令牌和 API 密钥调用「上传文件」接口。触发请求使用 JSON，以配置的输入名称为键：file 或 image 类型传入返回的 data.url 字符串，files 或 images 类型传入 URL 数组。不要向触发接口发送 multipart 表单。",
       "epStream": "订阅工作流事件",
       "epPauseRequest": "查询暂停请求",
       "epPauseSubmit": "提交暂停请求"

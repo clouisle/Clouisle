@@ -770,6 +770,15 @@ Raw JSON object of workflow inputs:
 }
 ```
 
+For file inputs, [upload each file first](#upload-a-file-for-a-webhook-run) with the same Webhook token and API key. Use the configured input name as the top-level JSON key. For `file` or `image`, pass the returned `data.url` string. For `files` or `images`, pass an array of returned URLs. Do not send multipart data or an asset ID to the trigger endpoint.
+
+```json
+{
+  "report": "/api/v1/upload/files/workflow-attachments/2026/12/report.pdf",
+  "images": ["/api/v1/upload/files/workflow-attachments/2026/12/photo.png"]
+}
+```
+
 ### Request Example
 
 ```bash

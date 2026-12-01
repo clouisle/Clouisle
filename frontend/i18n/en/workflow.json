@@ -179,6 +179,7 @@
       "uploadResponseHint": "2. Check that code is 0 and keep data.url exactly as returned, even if it is relative. Do not use asset_id or the local filename as the file input.",
       "uploadTriggerHint": "3. Trigger the same workflow with the same key. In the JSON below, use the returned URL as the value and replace report with the configured file or image input name. Include all other required inputs. Uploading alone does not start a run.",
       "uploadMultipleHint": "For multiple files or images, upload each file separately and pass an array of URLs. Replace reports with the configured input name. Uploads from another workflow or API key are rejected.",
+      "triggerFileInputs": "For file inputs, first use the Upload a file endpoint with the same Webhook token and API key. In the trigger JSON, use the configured input name as the key and pass the returned data.url as a string for file or image, or an array of URLs for files or images. Do not send multipart data to the trigger endpoint.",
       "epStream": "Stream workflow events",
       "epPauseRequest": "Get pause request",
       "epPauseSubmit": "Submit pause request"

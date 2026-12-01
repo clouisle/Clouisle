@@ -32,7 +32,9 @@ export function WorkflowApiContent({ workflow }: WorkflowApiContentProps) {
 
   const sampleInputs = workflow.variables?.reduce((acc, v) => ({
     ...acc,
-    [v.name]: v.type === 'number' ? 0 : ""
+    [v.name]: v.type === 'number' ? 0
+      : v.type === 'files' || v.type === 'images' ? ['<data.url>']
+        : v.type === 'file' || v.type === 'image' ? '<data.url>' : ""
   }), {}) || {}
 
   const apiBaseUrl = `${origin}${API_BASE_URL}`
@@ -211,6 +213,8 @@ if (result.code === 0) {
                     </code>
                   </AlertDescription>
                 </Alert>
+
+                <p className="text-sm text-muted-foreground">{t('triggerFileInputs')}</p>
 
                 <div className="border rounded-lg overflow-hidden">
                   <table className="w-full text-sm">

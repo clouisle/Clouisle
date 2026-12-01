@@ -102,6 +102,8 @@ describe('WorkflowApiContent', () => {
       variables: [
         { name: 'query', type: 'text', required: true, description: 'Question' },
         { name: 'count', type: 'number', required: false },
+        { name: 'report', type: 'file', required: true },
+        { name: 'photos', type: 'images', required: false },
       ],
     })
     const rendered = output(renderer)
@@ -115,6 +117,11 @@ describe('WorkflowApiContent', () => {
     const jsonExamples = renderer.root.findAllByProps({ className: 'language-json' })
     expect(jsonExamples.some((node) => node.children.join('').includes('"query": ""'))).toBe(true)
     expect(jsonExamples.some((node) => node.children.join('').includes('"count": 0'))).toBe(true)
+    const payloads = jsonExamples.flatMap((node) => {
+      const text = node.children.join('')
+      return text.includes('"query": ""') ? [JSON.parse(text)] : []
+    })
+    expect(payloads).toContainEqual({ query: '', count: 0, report: '<data.url>', photos: ['<data.url>'] })
   })
 
   test('opens API key management and copies a code sample with confirmation reset', async () => {
