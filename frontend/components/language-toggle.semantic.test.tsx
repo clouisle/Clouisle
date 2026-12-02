@@ -3,7 +3,7 @@ import type { ReactElement, ReactNode } from 'react'
 
 const changeLocale = mock(() => {})
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useLocale: () => 'en',
   useTranslations: () => (key: string) => key === 'changeLanguage' ? 'Change language' : key,
 }))

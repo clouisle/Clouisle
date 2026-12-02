@@ -12,8 +12,8 @@ const toastSuccess = mock(() => {})
 const push = mock(() => {})
 let permissions = new Set<string>()
 
-mock.module('next-intl', () => ({ useLocale: () => 'en', useTranslations: () => (key: string) => key }))
-mock.module('next/navigation', () => ({ useRouter: () => ({ push }) }))
+mock.module('@/lib/i18n', () => ({ useLocale: () => 'en', useTranslations: () => (key: string) => key }))
+mock.module('@/lib/navigation', () => ({ useRouter: () => ({ push }) }))
 mock.module('sonner', () => ({ toast: { success: toastSuccess } }))
 mock.module('@/lib/api', () => ({
   adminKnowledgeBasesApi: { getKnowledgeBases, updateKnowledgeBase, deleteKnowledgeBase },

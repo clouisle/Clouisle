@@ -18,7 +18,7 @@ mock.module('react', () => ({
   useEffect: (effect: () => void) => effect(),
 }))
 mock.module('@uiw/react-md-editor', () => ({ default: () => null }))
-mock.module('next/dynamic', () => ({
+mock.module('@/lib/dynamic', () => ({
   default: (loader: () => Promise<unknown>) => {
     void loader()
     return function Editor() {}

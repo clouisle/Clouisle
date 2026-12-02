@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { Check, ChevronDown, ChevronRight, Copy, Loader2, RefreshCw, Save } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -52,6 +52,7 @@ function DepartmentRow({
   onToggle: (department: FeishuDepartment, checked: boolean) => void
   canUpdate: boolean
 }) {
+  const t = useTranslations('siteSettings')
   const [expanded, setExpanded] = React.useState(true)
   const childIds = department.children.flatMap(collectDepartmentIds)
   const allIds = [department.department_id, ...childIds]
@@ -67,7 +68,7 @@ function DepartmentRow({
             variant="ghost"
             size="icon"
             className="h-7 w-7 shrink-0"
-            aria-label={expanded ? 'Collapse department' : 'Expand department'}
+            aria-label={expanded ? t('integrations.collapseDepartment') : t('integrations.expandDepartment')}
             aria-expanded={expanded}
             onClick={() => setExpanded((value) => !value)}
           >

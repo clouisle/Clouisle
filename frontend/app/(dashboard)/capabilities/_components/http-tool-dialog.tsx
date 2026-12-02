@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect, useMemo } from 'react'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { Loader2, Plus, Trash2, ChevronDown } from 'lucide-react'
 import {
   Dialog,
@@ -407,13 +407,13 @@ export function HttpToolDialog({
                 {headers.map((header, index) => (
                   <div key={index} className="flex gap-2">
                     <Input
-                      placeholder="Key"
+                      placeholder={t('parameterKey')}
                       value={header.key}
                       onChange={(e) => updateKeyValuePair(index, 'key', e.target.value, headers, setHeaders, 'headers')}
                       className="flex-1"
                     />
                     <VariableInput
-                      placeholder="Value"
+                      placeholder={t('parameterValue')}
                       value={header.value}
                       onChange={(val) => updateKeyValuePair(index, 'value', val, headers, setHeaders, 'headers')}
                       variables={completionVariables}
@@ -453,13 +453,13 @@ export function HttpToolDialog({
                 {queryParams.map((param, index) => (
                   <div key={index} className="flex gap-2">
                     <Input
-                      placeholder="Key"
+                      placeholder={t('parameterKey')}
                       value={param.key}
                       onChange={(e) => updateKeyValuePair(index, 'key', e.target.value, queryParams, setQueryParams, 'queryParams')}
                       className="flex-1"
                     />
                     <VariableInput
-                      placeholder="Value"
+                      placeholder={t('parameterValue')}
                       value={param.value}
                       onChange={(val) => updateKeyValuePair(index, 'value', val, queryParams, setQueryParams, 'queryParams')}
                       variables={completionVariables}

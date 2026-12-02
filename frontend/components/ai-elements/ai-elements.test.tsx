@@ -7,7 +7,7 @@ const codeToHtml = mock(async (code: string, options: { theme: string }) =>
   `<pre data-theme="${options.theme}"><code>${code}</code></pre>`,
 )
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string) => key,
 }))
 
@@ -309,8 +309,8 @@ describe('ai elements', () => {
     expect(carousel).toContain('header')
     expect(carousel).toContain('content')
     expect(carousel).toContain('item')
-    expect(carousel).toContain('aria-label="Previous"')
-    expect(carousel).toContain('aria-label="Next"')
+    expect(carousel).toContain('aria-label="previousSlide"')
+    expect(carousel).toContain('aria-label="nextSlide"')
     expect(carousel).toContain('0/0')
   })
 
@@ -471,8 +471,8 @@ describe('ai elements', () => {
 
     const buttons = renderer.root.findAllByType('button')
     expect(buttons.map(button => button.props['aria-label'])).toEqual([
-      'Previous branch',
-      'Next branch',
+      'previousBranch',
+      'nextBranch',
     ])
     expect(renderer.root.findByProps({ 'data-slot': 'button-group-text' }).children).toEqual(['1', ' of ', '2'])
 

@@ -29,7 +29,7 @@ mock.module('react', () => ({
   useEffect: (effect: () => void) => effect(),
   useMemo: <T,>(factory: () => T) => factory(),
 }))
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: (namespace: string) => (key: string) => `${namespace}.${key}`,
 }))
 mock.module('lucide-react', () => ({

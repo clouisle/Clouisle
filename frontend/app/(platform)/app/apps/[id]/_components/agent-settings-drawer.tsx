@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { Bot, ChevronDown, AlertCircle } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useTeam } from '@/contexts/team-context'

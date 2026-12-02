@@ -1,9 +1,8 @@
 'use client'
 
 import * as React from 'react'
-import { use } from 'react'
-import { useTranslations } from 'next-intl'
-import { useRouter } from 'next/navigation'
+import { useTranslations } from '@/lib/i18n'
+import { useParams, useRouter } from '@/lib/navigation'
 import {
   ArrowLeft,
   Upload,
@@ -31,12 +30,8 @@ import { ProviderLabel } from '@/components/model-provider'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { DocumentsTable, UploadDocumentDialog, ImportUrlDialog } from './_components'
 import { KnowledgeBaseDialog } from '../_components/kb-dialog'
-export default function KnowledgeBaseDetailPage({
-  params,
-}: {
-  params: Promise<{ id: string }>
-}) {
-  const { id: knowledgeBaseId } = use(params)
+export default function KnowledgeBaseDetailPage() {
+  const { id: knowledgeBaseId = '' } = useParams<{ id: string }>()
   const t = useTranslations('knowledgeBases')
   const router = useRouter()
   const { currentTeam } = useTeam()

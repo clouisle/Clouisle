@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import { Check, Copy, Download, Expand, FileText, Loader2, ZoomIn, ZoomOut, X } from 'lucide-react'
-import { useLocale, useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from '@/lib/i18n'
 import { useTheme } from 'next-themes'
 import { Streamdown } from 'streamdown'
 import type { MermaidConfig } from 'mermaid'
@@ -211,8 +211,8 @@ async function getMermaidRenderer(theme: MermaidTheme) {
   return mermaid
 }
 
-function getMermaidRenderErrorMessage(error: unknown) {
-  return error instanceof Error ? error.message : 'Failed to render Mermaid chart'
+function getMermaidRenderErrorMessage(error: unknown, fallback: string) {
+  return error instanceof Error ? error.message : fallback
 }
 
 function clampMermaidZoom(zoom: number) {
@@ -270,7 +270,7 @@ function MermaidPreview({ code }: { code: string }) {
         }
       } catch (renderError) {
         if (!cancelled) {
-          setError(getMermaidRenderErrorMessage(renderError))
+          setError(getMermaidRenderErrorMessage(renderError, t('mermaidRenderFailed')))
           setIsRendering(false)
         }
       }

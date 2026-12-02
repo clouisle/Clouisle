@@ -2,6 +2,17 @@
 
 ## Active
 
+- **chat-idle-state** — [Plan](plan/chat-idle-state.md)
+  - [x] Add a credential-scoped conversation state read without loading messages
+  - [x] Switch idle chat to state checks and verify history recovery
+
+- **static-frontend** — [Plan](plan/static-frontend.md)
+  - [x] Replace the Next.js runtime with a static SPA without changing public routes
+  - [x] Preserve chat preview metadata, iframe behavior, and same-origin API routing
+  - [x] Switch deployment artifacts for Compose, Helm, and Kubernetes
+  - [x] Verify static build, route inventory, and focused regressions
+  - [ ] Before release: verify end-to-end feature parity in a browser
+
 - **YUN-174 — Remove per-workflow access policy** — Implementation complete. [Plan](plan/yun-174-workflow-team-access.md)
   - [x] 1. Remove backend policy checks and add database compatibility handling
   - [x] 2. Remove the workflow permissions page and frontend policy client

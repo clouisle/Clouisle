@@ -6,7 +6,7 @@ const jsx = (type: unknown, props: Record<string, unknown>) => ({ type, props })
 mock.module('react/jsx-runtime', () => ({ jsx, jsxs: jsx }))
 mock.module('react/jsx-dev-runtime', () => ({ jsxDEV: jsx }))
 mock.module('react', () => ({ useMemo: <T,>(factory: () => T) => factory() }))
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string, params?: Record<string, unknown>) =>
     params ? `${key}:${JSON.stringify(params)}` : key,
 }))

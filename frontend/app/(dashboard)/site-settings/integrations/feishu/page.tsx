@@ -1,9 +1,9 @@
 'use client'
 
 import * as React from 'react'
-import Link from 'next/link'
+import Link from '@/lib/link'
 import { ArrowLeft } from 'lucide-react'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { useCanPerform } from '@/components/permission-guard'
 import { usePermissions } from '@/hooks/use-permissions'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'

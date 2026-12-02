@@ -1,8 +1,8 @@
 'use client'
 
 import * as React from 'react'
-import { useSearchParams, useParams } from 'next/navigation'
-import { useTranslations } from 'next-intl'
+import { useSearchParams, useParams } from '@/lib/navigation'
+import { useTranslations } from '@/lib/i18n'
 import { createEmbedWorkflowRunAdapter } from '@/lib/workflow/embed-run-adapter'
 import { WorkflowRunPage } from '@/app/(chat)/run/[id]/_components/workflow-run-page'
 import { Suspense } from 'react'

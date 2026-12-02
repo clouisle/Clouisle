@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import * as ReactDOM from 'react-dom'
-import { useLocale, useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from '@/lib/i18n'
 import { Copy, Check, ThumbsUp, ThumbsDown, RefreshCw, Loader2, SearchIcon, SparklesIcon, ChevronLeft, ChevronRight, AlertTriangle, Timer, Brain, Square, Eye, Volume2, Pencil, MessageSquare, BookOpen, Terminal, FileText, FilePen, FolderOpen, Calculator, ImageIcon, Download, Globe } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { getToolProgressPercent } from '@/lib/utils/tool-progress'
@@ -1064,7 +1064,7 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
           >
             <AuthenticatedImage
               src={imagePart.url}
-              alt={imagePart.alt || 'Uploaded image'}
+              alt={imagePart.alt || t('uploadedImage')}
               className="h-auto w-full object-cover"
             />
             <span aria-hidden="true" className="absolute right-2 top-2 inline-flex h-8 w-8 items-center justify-center rounded-md bg-background/90 text-foreground shadow-sm">
@@ -2136,7 +2136,7 @@ function LinkSafetyModal({
 const CODE_BLOCK_REGEX = /(```[\s\S]*?(?:```|$)|`[^`]*?(?:`|$))/g
 const ESCAPED_MATH_BLOCK_REGEX = /\\\[([\s\S]*?)\\\]/g
 const ESCAPED_MATH_INLINE_REGEX = /\\\(([\s\S]*?)\\\)/g
-const BARE_MATH_BLOCK_REGEX = /(^|\n)\s*\[((?:\[[^\[\]]*\]|[^\[\]])*)\]\s*(?=\n|$)/g
+const BARE_MATH_BLOCK_REGEX = /(^|\n)\s*\[((?:\[[^[\]]*\]|[^[\]])*)\]\s*(?=\n|$)/g
 const BARE_LATEX_INLINE_REGEX = /(^|[\s，。；：、])\(\s*((?:\([^()]*\)|[^()])*)\s*\)(?=$|[\s，。；：、,.!?])/g
 const BARE_LATEX_FORMULA_LINE_REGEX = /^(\s*)(\\(?:cos|sin|tan|log|ln|text|frac|sqrt|sum|prod|int|mathbf|mathrm|mathbb|cdot|times|leq|geq)\b.*(?:=|\\frac|\\sum|\\sqrt|\\cdot).*)\s*$/
 const MATH_COMMAND_REGEX = /\\[A-Za-z]+/

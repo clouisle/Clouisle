@@ -40,6 +40,7 @@ from app.schemas.agent import (
     CreatorInfo,
     ConversationOut,
     ConversationListOut,
+    ConversationStateOut,
     ConversationUpdate,
     ConversationWithMessages,
 )
@@ -1222,9 +1223,19 @@ async def _conversation_detail_payload(
     related_agent = conversation.agent
     conv_data["agent_name"] = related_agent.name if related_agent else None
     conv_data["agent_icon"] = related_agent.icon if related_agent else None
+    run_query = _active_conversation_runs(conversation, current_user)
+    if api_key is not None:
+        run_query = run_query.filter(api_key_id=api_key.id)
+    active_run = await run_query.first()
+    conv_data["active_run_id"] = active_run.id if active_run else None
+    conv_data["messages"] = messages_out
+    return conv_data
+
+
+def _active_conversation_runs(conversation: Conversation, current_user: User):
     from app.models.agent_run import AgentRun, AgentRunStatus
 
-    run_query = AgentRun.filter(
+    return AgentRun.filter(
         conversation_id=conversation.id,
         agent_id=conversation.agent_id,
         user_id=current_user.id,
@@ -1235,14 +1246,7 @@ async def _conversation_detail_payload(
             AgentRunStatus.COMPLETING,
             AgentRunStatus.WAITING,
         ],
-    )
-    if api_key is not None:
-        # An API key only ever sees the run it submitted, never a mixed row.
-        run_query = run_query.filter(api_key_id=getattr(api_key, "id", None))
-    active_run = await run_query.order_by("-submitted_at").first()
-    conv_data["active_run_id"] = active_run.id if active_run else None
-    conv_data["messages"] = messages_out
-    return conv_data
+    ).order_by("-submitted_at")
 
 
 async def _delete_owned_conversation(conversation: Conversation) -> None:
@@ -1330,25 +1334,19 @@ async def list_my_conversations(
     )
 
 
-@router.get(
-    "/conversations/{conversation_id}",
-    response_model=Response[ConversationWithMessages],
-)
-async def get_conversation(
-    conversation_id: UUID,
-    auth_result: Any = Depends(_history_reader),
-) -> Any:
-    """Get one conversation of the caller's own chat surface, with messages."""
-    current_user, api_key = _split_auth(auth_result)
-    conversation = (
-        await Conversation.filter(
-            id=conversation_id,
-            user=current_user,
-            **history_origin_filter(api_key),
-        )
-        .prefetch_related("agent")
-        .first()
+async def _read_owned_conversation(
+    conversation_id: UUID, current_user: User, api_key: Any, *, with_agent: bool
+) -> Conversation:
+    query = Conversation.filter(
+        id=conversation_id,
+        user=current_user,
+        **history_origin_filter(api_key),
     )
+    conversation = await (
+        query.prefetch_related("agent")
+        if with_agent
+        else query.only("id", "agent_id", "updated_at", "api_key_id")
+    ).first()
 
     if not conversation:
         raise BusinessError(
@@ -1367,6 +1365,48 @@ async def get_conversation(
         await check_agent_access(conversation.agent_id, current_user)
         await deps.check_api_key_agent_access(api_key, conversation.agent_id)
 
+    return conversation
+
+
+@router.get(
+    "/conversations/{conversation_id}/state",
+    response_model=Response[ConversationStateOut],
+)
+async def get_conversation_state(
+    conversation_id: UUID, auth_result: Any = Depends(_history_reader)
+) -> Any:
+    """Read the history update timestamp and active run without loading messages."""
+    current_user, api_key = _split_auth(auth_result)
+    conversation = await _read_owned_conversation(
+        conversation_id, current_user, api_key, with_agent=False
+    )
+    active_run_ids = await (
+        _active_conversation_runs(conversation, current_user)
+        .filter(api_key_id=conversation.api_key_id)
+        .limit(1)
+        .values_list("id", flat=True)
+    )
+    return success(
+        data=ConversationStateOut(
+            updated_at=conversation.updated_at,
+            active_run_id=active_run_ids[0] if active_run_ids else None,
+        ).model_dump()
+    )
+
+
+@router.get(
+    "/conversations/{conversation_id}",
+    response_model=Response[ConversationWithMessages],
+)
+async def get_conversation(
+    conversation_id: UUID,
+    auth_result: Any = Depends(_history_reader),
+) -> Any:
+    """Get one conversation of the caller's own chat surface, with messages."""
+    current_user, api_key = _split_auth(auth_result)
+    conversation = await _read_owned_conversation(
+        conversation_id, current_user, api_key, with_agent=True
+    )
     return success(
         data=await _conversation_detail_payload(
             conversation, current_user, api_key=api_key

@@ -1,12 +1,11 @@
+'use client'
+
 import { Header } from '@/components/layout/header'
 import { SkillDetailClient } from '@/components/skill-detail-client'
+import { useParams } from '@/lib/navigation'
 
-export default async function AdminSkillDetailPage({
-  params,
-}: {
-  params: Promise<{ id: string }>
-}) {
-  const { id } = await params
+export default function AdminSkillDetailPage() {
+  const { id = '' } = useParams<{ id: string }>()
 
   return (
     <div className="flex h-full flex-col">

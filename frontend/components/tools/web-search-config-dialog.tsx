@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { toast } from 'sonner'
 import { AlertCircle, CheckCircle2, Loader2, Play } from 'lucide-react'
 import {

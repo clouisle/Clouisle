@@ -1,9 +1,9 @@
 'use client'
 
 import * as React from 'react'
-import { useRouter, useSearchParams } from 'next/navigation'
-import Image from 'next/image'
-import { useLocale, useTranslations } from 'next-intl'
+import { useRouter, useSearchParams } from '@/lib/navigation'
+import Image from '@/lib/image'
+import { useLocale, useTranslations } from '@/lib/i18n'
 import { AlertCircle, CheckCircle2, ChevronDown, Circle, GitBranch, Loader2, PanelLeft, PanelLeftClose, Play, RotateCcw, SkipForward, Square, SquarePlay, XCircle } from 'lucide-react'
 import { ApiError, type NodeExecution, type Workflow, type WorkflowPauseRequest, type WorkflowRun, type WorkflowRunListItem } from '@/lib/api'
 import { ExecutionTimeline, PauseRequestActions, VariableForm, useVariableForm } from '@/components/chat'

@@ -7,7 +7,7 @@ mock.module('react/jsx-runtime', () => ({ jsx, jsxs: jsx, Fragment: Symbol.for('
 mock.module('react/jsx-dev-runtime', () => ({ jsxDEV: jsx, Fragment: Symbol.for('react.fragment') }))
 mock.module('@xyflow/react', () => ({ Handle, Position: { Left: 'left', Right: 'right' } }))
 mock.module('lucide-react', () => ({ GitBranch: 'git-branch' }))
-mock.module('next-intl', () => ({ useTranslations: (namespace: string) => (key: string) => `${namespace}.${key}` }))
+mock.module('@/lib/i18n', () => ({ useTranslations: (namespace: string) => (key: string) => `${namespace}.${key}` }))
 mock.module('@/lib/utils', () => ({ cn: (...values: unknown[]) => values.filter(Boolean).join(' ') }))
 
 const { DecisionNode } = await import('./decision-node')

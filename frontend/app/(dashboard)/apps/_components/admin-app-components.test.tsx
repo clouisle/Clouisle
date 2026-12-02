@@ -111,10 +111,10 @@ mock.module('react', () => ({
     return refs[index] as { current: T }
   },
 }))
-mock.module('next-intl', () => ({ useLocale: () => 'en', useTranslations: translator }))
+mock.module('@/lib/i18n', () => ({ useLocale: () => 'en', useTranslations: translator }))
 mock.module('sonner', () => ({ toast: { success: toastSuccess, error: toastError } }))
-mock.module('next/image', () => ({ default: ({ children, ...props }: Record<string, unknown>) => ({ type: 'img', props: { ...props, children } }) }))
-mock.module('next/link', () => ({ default: ({ children, ...props }: Record<string, unknown>) => ({ type: 'a', props: { ...props, children } }) }))
+mock.module('@/lib/image', () => ({ default: ({ children, ...props }: Record<string, unknown>) => ({ type: 'img', props: { ...props, children } }) }))
+mock.module('@/lib/link', () => ({ default: ({ children, ...props }: Record<string, unknown>) => ({ type: 'a', props: { ...props, children } }) }))
 const icon = (name: string) => ({ children, ...props }: Record<string, unknown>) => ({ type: name, props: { ...props, children } })
 mock.module('lucide-react', () => ({
   Copy: icon('Copy'),
@@ -227,13 +227,13 @@ function find(node: ReactNode, predicate: (tree: Tree) => boolean): Tree {
   for (const child of Array.isArray(node) ? node : [node]) {
     const resolved = resolve(child)
     if (Array.isArray(resolved)) {
-      try { return find(resolved, predicate) } catch {}
+      try { return find(resolved, predicate) } catch { /* ignore malformed subtree */ }
       continue
     }
     if (!resolved || typeof resolved !== 'object' || !('type' in resolved)) continue
     const tree = resolved as Tree
     if (predicate(tree)) return tree
-    try { return find(tree.props.children as ReactNode, predicate) } catch {}
+    try { return find(tree.props.children as ReactNode, predicate) } catch { /* ignore malformed subtree */ }
   }
   throw new Error('Element not found')
 }

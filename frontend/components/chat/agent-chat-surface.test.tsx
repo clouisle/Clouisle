@@ -12,10 +12,10 @@ const variableFormProps: Array<Record<string, unknown>> = []
 const pendingApprovalProps: Array<Record<string, unknown>> = []
 const interactionPanelProps: Array<Record<string, unknown>> = []
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string) => key,
 }))
-mock.module('next/image', () => ({
+mock.module('@/lib/image', () => ({
   default: ({ alt }: { alt: string }) => <img alt={alt} />,
 }))
 mock.module('lucide-react', () => ({

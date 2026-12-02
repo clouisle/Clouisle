@@ -6,7 +6,7 @@ import { createPortal } from 'react-dom'
 import Editor, { Monaco } from '@monaco-editor/react'
 import type { editor } from 'monaco-editor'
 import { useTheme } from 'next-themes'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { Copy, Check, Maximize2, X, HelpCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -97,7 +97,7 @@ const pythonLanguageDefinition = {
           '@default': 'identifier',
         },
       }],
-      [/[{}()\[\]]/, '@brackets'],
+      [/[{}()[\]]/, '@brackets'],
       [/[<>]=?|[!=]=?|[-+*/%&|^~]/, 'operator'],
       [/[,;:]/, 'delimiter'],
     ],
@@ -179,7 +179,7 @@ const jinja2LanguageDefinition = {
       }],
       [/\|/, 'operator'],
       [/[=<>!]+/, 'operator'],
-      [/[(),.\[\]]/, 'delimiter'],
+      [/[(),.[\]]/, 'delimiter'],
       [/\s+/, ''],
     ],
     expression: [
@@ -196,7 +196,7 @@ const jinja2LanguageDefinition = {
       }],
       [/\|/, 'operator'],
       [/[=<>!]+/, 'operator'],
-      [/[(),.\[\]]/, 'delimiter'],
+      [/[(),.[\]]/, 'delimiter'],
       [/\s+/, ''],
     ],
   },

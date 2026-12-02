@@ -1,5 +1,7 @@
 import { expect, mock, test } from 'bun:test'
 
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
+
 const jsx = (type: unknown, props: Record<string, unknown>) => ({ type, props })
 let mounted = false
 let resolvedTheme = 'light'
@@ -17,7 +19,7 @@ mock.module('react', () => ({
   useState: () => [mounted, mock(() => {})],
   useEffect: (effect: () => void) => effect(),
 }))
-mock.module('next/image', () => ({ default: function Image() {} }))
+mock.module('@/lib/image', () => ({ default: function Image() {} }))
 mock.module('next-themes', () => ({
   useTheme: () => ({ resolvedTheme }),
 }))

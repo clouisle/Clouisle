@@ -9,7 +9,7 @@ let siteSettings: Record<string, unknown>
 mock.module('@/contexts/site-settings-context', () => ({
   useSiteSettings: () => siteSettings,
 }))
-mock.module('next/image', () => ({ default: (props: Record<string, unknown>) => jsx('img', props) }))
+mock.module('@/lib/image', () => ({ default: (props: Record<string, unknown>) => jsx('img', props) }))
 mock.module('@/components/default-site-icon', () => ({
   DefaultSiteIcon: (props: Record<string, unknown>) => jsx('default-site-icon', props),
 }))

@@ -11,7 +11,7 @@ const jsx = (type: unknown, props: Record<string, unknown>) => ({ type, props })
 mock.module('react/jsx-runtime', () => ({ jsx, jsxs: jsx, Fragment: Symbol.for('react.fragment') }))
 mock.module('react/jsx-dev-runtime', () => ({ jsxDEV: jsx, Fragment: Symbol.for('react.fragment') }))
 mock.module('react', () => ({ useMemo: <T,>(factory: () => T) => factory() }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 
 const element = (tag: string) => ({ children, ...props }: { children?: ReactNode }) => ({
   type: tag,

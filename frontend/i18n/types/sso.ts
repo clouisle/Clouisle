@@ -1,4 +1,4 @@
-// GENERATED — 2026-10-27T04:04:22.665Z
+// GENERATED — 2026-12-02T08:57:05.392Z
 // Source: i18n/en/sso.json
 export type SsoMessages = {
   sso: {
@@ -23,14 +23,10 @@ export type SsoMessages = {
     configuration: string
     attributeMapping: string
     basicInfo: string
-    clientId: string
     clientSecret: string
-    issuerUrl: string
     authorizationUrl: string
     tokenUrl: string
-    userinfoUrl: string
     scopes: string
-    noProviders: string
     deleteConfirm: string
     testSuccess: string
     testFailed: string
@@ -41,8 +37,6 @@ export type SsoMessages = {
     saveError: string
     deleteError: string
     updateError: string
-    enableSuccess: string
-    disableSuccess: string
     enable: string
     disable: string
     yes: string
@@ -71,16 +65,11 @@ export type SsoMessages = {
     connectedAccounts: string
     connectedAccountsDescription: string
     noConnectedAccounts: string
-    connectedWith: string
-    connectedEmail: string
     lastLogin: string
-    firstLogin: string
     disconnect: string
     disconnectConfirm: string
     disconnectSuccess: string
     disconnectError: string
-    cannotDisconnect: string
-    linkAccounts: string
     linkAccountsDescription: string
     linkableFeishu: string
     linkableEmpty: string

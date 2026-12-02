@@ -33,9 +33,9 @@ mock.module('react/jsx-runtime', () => ({
 }))
 let searchParams = new URLSearchParams()
 const replaceMock = mock(() => {})
-mock.module('next/navigation', () => ({ useRouter: () => ({ push: mock(() => {}), replace: replaceMock }), useSearchParams: () => searchParams }))
-mock.module('next/image', () => ({ default: () => null }))
-mock.module('next-intl', () => ({ useLocale: () => 'en', useTranslations: () => (key: string) => key }))
+mock.module('@/lib/navigation', () => ({ useRouter: () => ({ push: mock(() => {}), replace: replaceMock }), useSearchParams: () => searchParams }))
+mock.module('@/lib/image', () => ({ default: () => null }))
+mock.module('@/lib/i18n', () => ({ useLocale: () => 'en', useTranslations: () => (key: string) => key }))
 mock.module('lucide-react', () => ({
   AlertCircle: () => null, CheckCircle2: () => null, ChevronDown: () => null, Circle: () => null, GitBranch: () => null, Loader2: () => null,
   PanelLeft: () => null, PanelLeftClose: () => null, Play: () => null, RotateCcw: () => null, SkipForward: () => null,

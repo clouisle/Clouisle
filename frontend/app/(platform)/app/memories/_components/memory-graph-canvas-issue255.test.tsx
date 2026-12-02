@@ -50,7 +50,7 @@ let filterProps: ChildProps
 let detailProps: ChildProps
 
 const translations = new Map<string, ((key: string) => string) & { has: (key: string) => boolean }>()
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: (namespace: string) => {
     if (!translations.has(namespace)) {
       translations.set(namespace, Object.assign(

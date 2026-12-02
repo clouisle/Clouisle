@@ -1,9 +1,9 @@
 'use client'
 
-import { usePathname } from 'next/navigation'
+import { usePathname } from '@/lib/navigation'
 import { useEffect, useState } from 'react'
-import Link from 'next/link'
-import { useTranslations } from 'next-intl'
+import Link from '@/lib/link'
+import { useTranslations } from '@/lib/i18n'
 import { Button } from '@/components/ui/button'
 import { Home, ArrowLeft } from 'lucide-react'
 

@@ -8,11 +8,11 @@ let canUpdate = true
 
 const tabProps: Array<Record<string, unknown>> = []
 
-mock.module('next/link', () => ({
+mock.module('@/lib/link', () => ({
   default: ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) =>
     <a {...props}>{children}</a>,
 }))
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: (namespace: string) => (key: string) => `${namespace}.${key}`,
 }))
 mock.module('@/components/permission-guard', () => ({

@@ -16,8 +16,8 @@ const router = { push }
 const getKnowledgeBase = mock(async () => knowledgeBase)
 const getStats = mock(async () => stats)
 
-mock.module('next/navigation', () => ({ useRouter: () => router }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/navigation', () => ({ useRouter: () => router }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('@/lib/api', () => ({ adminKnowledgeBasesApi: { getKnowledgeBase, getStats } }))
 const icon = (name: string) => function MockIcon({ className }: { className?: string }) {
   return <span data-icon={name} className={className} />

@@ -17,7 +17,7 @@ const setup = mock<() => Promise<unknown>>()
 const enable = mock<(code: string) => Promise<void>>()
 const toastSuccess = mock<(message: string) => void>()
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string) => key,
 }))
 
@@ -113,11 +113,11 @@ describe('TOTPSetupWizard', () => {
     const { TOTPSetupWizard } = await import('./totp-setup-wizard')
 
     await render(<TOTPSetupWizard open onOpenChange={onOpenChange} />)
-    expect(container.textContent).toContain('Step 1 of 5')
+    expect(container.textContent).toContain('setupTwoFactorStep')
 
     await click('setupStepNext')
     expect(setup).toHaveBeenCalledTimes(1)
-    expect(container.textContent).toContain('Step 2 of 5')
+    expect(container.textContent).toContain('setupTwoFactorStep')
     expect(container.textContent).not.toContain(setupData.secret)
 
     await click('setupStepNext')

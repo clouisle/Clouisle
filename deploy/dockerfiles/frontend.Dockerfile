@@ -1,6 +1,3 @@
-# Both the standalone rewrite and SSR use the same image build argument.
-ARG BACKEND_INTERNAL_URL=http://api:8000
-
 # ---- Builder ----
 FROM oven/bun:1-debian AS builder
 
@@ -10,36 +7,44 @@ RUN bun install
 
 COPY frontend/ ./
 
-ENV NEXT_TELEMETRY_DISABLED=1 \
-    NODE_ENV=production
+ENV NODE_ENV=production
 
-ARG BACKEND_INTERNAL_URL
-ENV BACKEND_INTERNAL_URL=${BACKEND_INTERNAL_URL}
-
-ARG NEXT_PUBLIC_APP_VERSION=0.0.0-dev
-ARG NEXT_PUBLIC_BUILD_DATE=unknown
-ENV NEXT_PUBLIC_APP_VERSION=${NEXT_PUBLIC_APP_VERSION}
-ENV NEXT_PUBLIC_BUILD_DATE=${NEXT_PUBLIC_BUILD_DATE}
+ARG VITE_APP_VERSION=0.0.0-dev
+ARG VITE_BUILD_DATE=unknown
+ENV VITE_APP_VERSION=${VITE_APP_VERSION}
+ENV VITE_BUILD_DATE=${VITE_BUILD_DATE}
 
 RUN bun run build
 
 # ---- Runtime ----
-FROM node:22-alpine
-ARG BACKEND_INTERNAL_URL
+FROM nginx:1.27.5-alpine
+
+# Runtime-configurable upstream origin (no path), rendered into
+# /etc/nginx/conf.d/default.conf by the official image entrypoint. No rebuild
+# is needed to point at a differently named API service.
+ARG BACKEND_INTERNAL_URL=http://api:8000
 ENV BACKEND_INTERNAL_URL=${BACKEND_INTERNAL_URL}
 
-WORKDIR /app
+# Makes the official entrypoint export /etc/resolv.conf nameservers as
+# NGINX_LOCAL_RESOLVERS, used by the resolver directive in the template.
+ENV NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
 
-# Copy Next.js standalone build
-COPY --from=builder /app/.next/standalone ./
-COPY --from=builder /app/.next/static ./.next/static
-COPY --from=builder /app/public ./public
+COPY deploy/nginx/default.conf /etc/nginx/templates/default.conf.template
+COPY deploy/nginx/security-headers.conf /etc/nginx/snippets/security-headers.conf
+COPY deploy/nginx/api-proxy.conf /etc/nginx/snippets/api-proxy.conf
+COPY deploy/nginx/docker-entrypoint.sh /usr/local/bin/clouisle-entrypoint
 
-ENV NODE_ENV=production \
-    NEXT_TELEMETRY_DISABLED=1 \
-    PORT=3000 \
-    HOSTNAME=0.0.0.0
+RUN chmod +x /usr/local/bin/clouisle-entrypoint
+
+COPY --from=builder /app/dist /usr/share/nginx/html
+
+RUN rm -f /etc/nginx/conf.d/default.conf
 
 EXPOSE 3000
 
-CMD ["node", "server.js"]
+ENTRYPOINT ["/usr/local/bin/clouisle-entrypoint"]
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
+    CMD wget -qO- http://127.0.0.1:3000/healthz || exit 1
+
+CMD ["nginx", "-g", "daemon off;"]

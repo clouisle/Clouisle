@@ -8,11 +8,11 @@ Object.assign(globalThis, {
   window: { parent: { postMessage }, addEventListener: () => {}, removeEventListener: () => {} },
 });
 
-mock.module("next/navigation", () => ({
+mock.module("@/lib/navigation", () => ({
   useParams: () => ({ id: "workflow-1" }),
   useSearchParams: () => ({ get: (key: string) => search.get(key) ?? null }),
 }));
-mock.module("next-intl", () => ({ useTranslations: () => (key: string) => key }));
+mock.module("@/lib/i18n", () => ({ useTranslations: () => (key: string) => key }));
 mock.module("@/lib/api/embed", () => ({
   embedApi: {
     getWorkflowInfo: mock(() =>

@@ -1,8 +1,8 @@
 'use client'
 
 import * as React from 'react'
-import { useLocale, useTranslations } from 'next-intl'
-import { usePathname, useRouter, useSearchParams } from 'next/navigation'
+import { useLocale, useTranslations } from '@/lib/i18n'
+import { usePathname, useRouter, useSearchParams } from '@/lib/navigation'
 import { useDebounce } from '@/hooks/use-debounce'
 import { Activity, AlertTriangle, Bell, Boxes, CalendarIcon, Check, CheckCircle2, ChevronDown, Clock3, Coins, Database, ExternalLink, Gauge, RefreshCw, Search, Server, Workflow } from 'lucide-react'
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'

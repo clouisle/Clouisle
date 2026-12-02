@@ -1,9 +1,11 @@
-import { getTranslations } from 'next-intl/server'
+'use client'
+
+import { useTranslations } from '@/lib/i18n'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { ForgotPasswordForm } from './_components'
 
-export default async function ForgotPasswordPage() {
-  const t = await getTranslations('auth')
+export default function ForgotPasswordPage() {
+  const t = useTranslations('auth')
 
   return (
     <Card className="bg-transparent shadow-none ring-0">

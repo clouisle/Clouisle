@@ -34,11 +34,11 @@ const consoleError = mock()
 let permissions = new Set(['admin:capability:create', 'admin:capability:read', 'admin:capability:update', 'admin:capability:delete', 'admin:capability:execute'])
 let search = ''
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: (namespace: string) => (key: string, values?: Record<string, unknown>) =>
     `${namespace}.${key}${values ? `:${JSON.stringify(values)}` : ''}`,
 }))
-mock.module('next/navigation', () => ({ useRouter: () => ({ push }) }))
+mock.module('@/lib/navigation', () => ({ useRouter: () => ({ push }) }))
 mock.module('sonner', () => ({ toast: { success, error: errorToast } }))
 mock.module('@/hooks/use-url-search-state', () => ({
   useUrlSearchState: () => {
@@ -57,7 +57,7 @@ mock.module('@/components/permission-guard', () => ({
     permissions.has(permission) ? <>{children}</> : null,
 }))
 function NextImage(props: React.ImgHTMLAttributes<HTMLImageElement>) { return <img alt={props.alt ?? ''} {...props} /> }
-mock.module('next/image', () => ({ default: NextImage }))
+mock.module('@/lib/image', () => ({ default: NextImage }))
 const Icon = (props: React.SVGProps<SVGSVGElement>) => <svg {...props} />
 mock.module('lucide-react', () => ({
   Plus: Icon, Search: Icon, MoreHorizontal: Icon, Pencil: Icon, Trash2: Icon, ChevronLeft: Icon, ChevronRight: Icon,

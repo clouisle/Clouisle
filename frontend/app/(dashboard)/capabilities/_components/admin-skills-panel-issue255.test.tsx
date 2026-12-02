@@ -9,8 +9,8 @@ function SelectMock({ children, value, onValueChange }: React.PropsWithChildren<
   return <div data-select-value={value} data-on-value-change={onValueChange}>{children}</div>
 }
 
-mock.module('next-intl', () => ({ useTranslations: (namespace: string) => (key: string) => `${namespace}.${key}` }))
-mock.module('next/link', () => ({ default: ({ children }: { children: React.ReactNode }) => <>{children}</> }))
+mock.module('@/lib/i18n', () => ({ useTranslations: (namespace: string) => (key: string) => `${namespace}.${key}` }))
+mock.module('@/lib/link', () => ({ default: ({ children }: { children: React.ReactNode }) => <>{children}</> }))
 const icon = () => null
 mock.module('lucide-react', () => ({
   AlertCircle: icon, CheckCircle2: icon, ChevronLeft: icon, ChevronRight: icon,
@@ -151,7 +151,7 @@ test('handles zip boundaries and preview API failures', async () => {
 
   act(() => renderer.root.findByProps({ placeholder: 'https://github.com/org/repo.git' }).props.onChange({ target: { value: 'repo' } }))
   await act(async () => renderer.root.findAllByType('button').filter((item) => text(item.props.children).includes('platform.skills.import.scan')).at(-1)!.props.onClick())
-  expect(toastError).toHaveBeenCalledWith('Unknown error')
+  expect(toastError).toHaveBeenCalledWith('platform.skills.unknownError')
 })
 
 test('switches duplicate selection/action and reports rejected installation', async () => {

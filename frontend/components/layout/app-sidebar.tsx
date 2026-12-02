@@ -1,10 +1,10 @@
 'use client'
 
 import * as React from 'react'
-import Link from 'next/link'
-import Image from 'next/image'
-import { usePathname, useRouter } from 'next/navigation'
-import { useTranslations } from 'next-intl'
+import Link from '@/lib/link'
+import Image from '@/lib/image'
+import { usePathname, useRouter } from '@/lib/navigation'
+import { useTranslations } from '@/lib/i18n'
 import { toast } from 'sonner'
 import {
   LayoutDashboard,

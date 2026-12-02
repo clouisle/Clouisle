@@ -40,11 +40,11 @@ mock.module('react', () => ({
     }] as const
   },
 }))
-mock.module('next/navigation', () => ({
+mock.module('@/lib/navigation', () => ({
   useParams: () => params,
   useRouter: () => ({ push }),
 }))
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useLocale: () => 'en',
   useTranslations: () => (key: string, values?: Record<string, number>) => values ? `${key}:${values.from}-${values.to}-${values.total}` : key,
 }))

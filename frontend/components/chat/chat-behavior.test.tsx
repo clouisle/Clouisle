@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test'
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: (namespace?: string) => (key: string, values?: Record<string, unknown>) => {
     if (namespace === 'chat.input' && key === 'maxFilesReached') return `Max ${values?.max} files`
     return key

@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test"
 
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
+
 type Props = Record<string, unknown>
 type Node = { type: unknown; props: Props }
 type Effect = () => void | (() => void)
@@ -101,7 +103,7 @@ describe("dialog wrappers", () => {
     expect((bare.props.children as Node[])[1].props.children).toEqual(["body", false])
 
     const footer = dialog.DialogFooter({ children: "action", showCloseButton: true }) as Node
-    expect((footer.props.children as Node[])[1]).toMatchObject({ type: Close, props: { children: "Close" } })
+    expect((footer.props.children as Node[])[1]).toMatchObject({ type: Close, props: { children: "close" } })
     expect((dialog.DialogFooter({ children: "action" }) as Node).props.children).toEqual(["action", false])
   })
 })

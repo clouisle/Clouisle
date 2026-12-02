@@ -54,8 +54,8 @@ const getTrends = mock(() => Promise.resolve({
 }))
 const getStats = mock(() => Promise.resolve({ total_conversations: 5, total_messages: 10 }))
 const getWorkflowRunStats = mock(() => Promise.resolve({ total_runs: 4, runs_by_status: { completed: 3 } }))
-mock.module('next-intl', () => ({ useLocale: () => 'en', useTranslations: () => (key: string) => key }))
-mock.module('next/link', () => ({
+mock.module('@/lib/i18n', () => ({ useLocale: () => 'en', useTranslations: () => (key: string) => key }))
+mock.module('@/lib/link', () => ({
   default: ({ href, children }: React.PropsWithChildren<{ href: string }>) => <a href={href}>{children}</a>,
 }))
 mock.module('lucide-react', () => ({

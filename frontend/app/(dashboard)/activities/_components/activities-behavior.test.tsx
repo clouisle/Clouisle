@@ -24,12 +24,12 @@ const onOpenChange = mock(() => {})
 
 const routerReplace = mock(() => {})
 const urlSearchParams = new URLSearchParams()
-mock.module('next/navigation', () => ({
+mock.module('@/lib/navigation', () => ({
   useRouter: () => ({ replace: routerReplace }),
   usePathname: () => '/activities',
   useSearchParams: () => urlSearchParams,
 }))
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useLocale: () => 'en',
   useTranslations: () => (key: string, values?: Record<string, unknown>) =>
     values ? `${key}:${Object.values(values).join('/')}` : key,

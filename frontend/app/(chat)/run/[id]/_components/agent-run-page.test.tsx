@@ -25,9 +25,9 @@ mock.module('react/jsx-runtime', () => ({
   jsxs: (type: unknown, props: Record<string, unknown> = {}) => ({ type, props }),
   Fragment: Symbol.for('react.fragment'),
 }))
-mock.module('next/navigation', () => ({ useRouter: () => ({ push: mock(() => {}), replace: mock(() => {}) }), useSearchParams: () => ({ get: () => null }) }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
-mock.module('next/image', () => ({ default: () => null }))
+mock.module('@/lib/navigation', () => ({ useRouter: () => ({ push: mock(() => {}), replace: mock(() => {}) }), useSearchParams: () => ({ get: () => null }) }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/image', () => ({ default: () => null }))
 mock.module('lucide-react', () => ({ AlertCircle: () => null, ChevronDown: () => null, ChevronUp: () => null, Loader2: () => null, RefreshCw: () => null, Sparkles: () => null }))
 const MockApiError = class extends Error {
   code = 0

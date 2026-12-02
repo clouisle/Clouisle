@@ -3,7 +3,7 @@ import React from 'react'
 import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
 import { ApiError } from '@/lib/api/client'
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: (namespace: string) => (key: string) => `${namespace}.${key}`,
 }))
 mock.module('lucide-react', () => ({
@@ -72,7 +72,7 @@ function render(props: Partial<React.ComponentProps<typeof HttpToolDialog>> = {}
 
 const button = (renderer: ReactTestRenderer, label: string) => renderer.root.findAllByType('button').find((item) => text(item.props.children).includes(label))!
 const input = (renderer: ReactTestRenderer, props: Record<string, unknown>) => renderer.root.findAllByType('input').find((item) => Object.entries(props).every(([key, value]) => item.props[key] === value))!
-const pairInputs = (renderer: ReactTestRenderer, placeholder: 'Key' | 'Value') =>
+const pairInputs = (renderer: ReactTestRenderer, placeholder: 'tools.parameterKey' | 'tools.parameterValue') =>
   renderer.root.findAll((node) => node.type === 'input' && node.props.placeholder === placeholder)
 
 function changeInput(renderer: ReactTestRenderer, props: Record<string, unknown>, value: string) {
@@ -100,8 +100,8 @@ describe('HttpToolDialog', () => {
     changeInput(renderer, { placeholder: 'tools.httpDialog.urlPlaceholder' }, 'https://api.example.test/weather')
     act(() => button(renderer, 'tools.httpDialog.addHeader').props.onClick())
     act(() => button(renderer, 'tools.httpDialog.addParam').props.onClick())
-    const keyInputs = () => pairInputs(renderer, 'Key')
-    const valueInputs = () => pairInputs(renderer, 'Value')
+    const keyInputs = () => pairInputs(renderer, 'tools.parameterKey')
+    const valueInputs = () => pairInputs(renderer, 'tools.parameterValue')
     expect(keyInputs()).toHaveLength(4)
     act(() => keyInputs()[0]!.props.onChange({ target: { value: 'Authorization' } }))
     act(() => valueInputs()[0]!.props.onChange({ target: { value: 'Bearer test' } }))
@@ -183,8 +183,8 @@ describe('HttpToolDialog', () => {
     changeInput(renderer, { id: 'displayName' }, 'Create event')
     changeInput(renderer, { placeholder: 'tools.httpDialog.urlPlaceholder' }, 'https://api.example.test/events')
 
-    const keyInputs = () => pairInputs(renderer, 'Key')
-    const valueInputs = () => pairInputs(renderer, 'Value')
+    const keyInputs = () => pairInputs(renderer, 'tools.parameterKey')
+    const valueInputs = () => pairInputs(renderer, 'tools.parameterValue')
     act(() => button(renderer, 'tools.httpDialog.addHeader').props.onClick())
     act(() => button(renderer, 'tools.httpDialog.addParam').props.onClick())
     expect(keyInputs()).toHaveLength(4)

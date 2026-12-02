@@ -5,7 +5,7 @@ import * as d3 from 'd3-force'
 import { select } from 'd3-selection'
 import { zoom as d3Zoom, zoomIdentity, zoomTransform, type ZoomBehavior } from 'd3-zoom'
 import { drag as d3Drag } from 'd3-drag'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { toast } from 'sonner'
 
 import type { MemoryEntity, MemoryRelation } from '@/lib/api/memories'

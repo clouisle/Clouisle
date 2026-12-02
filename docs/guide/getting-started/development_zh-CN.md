@@ -129,8 +129,8 @@ clouisle/
 │   ├── tests/        # 测试套件
 │   ├── scripts/      # 工具脚本
 │   └── pyproject.toml
-├── frontend/         # Next.js 前端
-│   ├── app/          # App Router 页面
+├── frontend/         # 用 Vite 构建的 React 前端
+│   ├── app/          # React 页面与布局
 │   ├── components/   # React 组件
 │   ├── lib/          # 工具函数和 API 客户端
 │   ├── hooks/        # 自定义 React Hooks

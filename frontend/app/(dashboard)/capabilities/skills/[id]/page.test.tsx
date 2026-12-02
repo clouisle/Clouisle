@@ -12,11 +12,12 @@ mock.module('react/jsx-dev-runtime', () => ({
 }))
 mock.module('@/components/layout/header', () => ({ Header }))
 mock.module('@/components/skill-detail-client', () => ({ SkillDetailClient }))
+mock.module('@/lib/navigation', () => ({ useParams: () => ({ id: 'skill-1' }) }))
 
 const { default: AdminSkillDetailPage } = await import('./page')
 
 test('renders the selected admin skill with a return route to the skills tab', async () => {
-  const tree = (await AdminSkillDetailPage({ params: Promise.resolve({ id: 'skill-1' }) })) as {
+  const tree = AdminSkillDetailPage() as {
     props: Record<string, unknown>
   }
   const [header, content] = tree.props.children as Array<{ props: Record<string, unknown> }>

@@ -19,7 +19,7 @@ mock.module('react', () => ({
 }))
 mock.module('react/jsx-runtime', () => ({ jsx, jsxs: jsx, Fragment: Symbol.for('react.fragment') }))
 mock.module('react/jsx-dev-runtime', () => ({ jsxDEV: jsx, Fragment: Symbol.for('react.fragment') }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('lucide-react', () => Object.fromEntries(['Bot', 'Check', 'ChevronDown', 'ExternalLink', 'Loader2', 'Search', 'Trash2'].map(name => [name, component])))
 for (const [path, names] of [
   ['@/components/ui/badge', ['Badge']],

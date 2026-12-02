@@ -118,7 +118,7 @@ mock.module('react', () => ({
     }
   },
 }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('sonner', () => ({ toast: { success: toastSuccess } }))
 mock.module('@/components/permission-guard', () => ({
   useCanPerform: () => ({ canPerform: () => canUpdate }),

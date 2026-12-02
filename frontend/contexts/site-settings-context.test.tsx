@@ -1,10 +1,14 @@
 import { afterEach, describe, expect, mock, spyOn, test } from 'bun:test'
 import React from 'react'
-import { NextIntlClientProvider } from 'next-intl'
+import { NextIntlClientProvider } from '@/lib/i18n'
 import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
 
 import { siteSettingsApi, type PublicSiteSettings } from '@/lib/api'
 import { SiteSettingsProvider, useSiteSettings } from './site-settings-context'
+import ChatLayout from '@/app/(chat)/layout'
+import { useDocumentMetadata } from '@/lib/document-title'
+
+mock.module('@/components/watermark/global-watermark', () => ({ GlobalWatermark: () => null }))
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
@@ -25,23 +29,19 @@ function Consumer() {
 
 const latest = () => captured.current!
 
-function Harness({ children, ...props }: React.PropsWithChildren<React.ComponentProps<typeof SiteSettingsProvider>>) {
+function Harness({ children }: React.PropsWithChildren) {
   return (
-    <NextIntlClientProvider locale="en" timeZone="UTC" messages={{ platform: { admin: 'Admin' } }}>
-      <SiteSettingsProvider {...props}>{children}</SiteSettingsProvider>
+    <NextIntlClientProvider locale="en" timeZone="UTC" messages={{ platform: { admin: 'Admin', home: { description: 'Home' } } }}>
+      <SiteSettingsProvider>{children}</SiteSettingsProvider>
     </NextIntlClientProvider>
   )
 }
 
 const fakeDocument = () => {
-  const icon = { href: '' }
   return {
     title: '',
     documentElement: { style: { setProperty() {}, removeProperty() {} } },
-    querySelector: () => icon,
-    createElement: () => ({ rel: '', href: '' }),
-    head: { appendChild() {} },
-    icon,
+    querySelector: () => ({ setAttribute() {} }),
   }
 }
 
@@ -75,7 +75,6 @@ describe('SiteSettingsProvider', () => {
     expect(latest().loading).toBe(false)
     expect(latest().settings.site_name).toBe('Acme')
     expect(document.title).toBe('Acme - Admin')
-    expect(document.icon.href).toBe('/acme.svg')
     act(() => renderer!.unmount())
   })
 
@@ -96,25 +95,33 @@ describe('SiteSettingsProvider', () => {
     act(() => renderer!.unmount())
   })
 
-  test('refreshes settings while respecting metadata boundaries', async () => {
+  test('loads settings once on a direct chat visit in StrictMode and allows an explicit refresh', async () => {
     const document = fakeDocument()
-    document.title = 'Unchanged'
-    document.icon.href = '/unchanged.svg'
     globalThis.document = document as unknown as Document
     const getPublic = spyOn(siteSettingsApi, 'getPublic')
       .mockResolvedValueOnce(settings('First'))
       .mockResolvedValueOnce(settings('Second', '/second.svg'))
 
+    function ChatContent() {
+      useDocumentMetadata({ title: 'Agent chat' })
+      return <Consumer />
+    }
+
     let renderer: ReactTestRenderer
     await act(async () => {
-      renderer = create(<Harness skipTitleUpdate skipFaviconUpdate><Consumer /></Harness>)
+      renderer = create(
+        <React.StrictMode>
+          <Harness><ChatLayout><ChatContent /></ChatLayout></Harness>
+        </React.StrictMode>,
+      )
     })
+    expect(latest().settings.site_name).toBe('First')
+    expect(getPublic).toHaveBeenCalledTimes(1)
     await act(() => latest().refresh())
 
     expect(latest().settings.site_name).toBe('Second')
     expect(latest().loading).toBe(false)
-    expect(document.title).toBe('Unchanged')
-    expect(document.icon.href).toBe('/unchanged.svg')
+    expect(document.title).toBe('Agent chat')
     expect(getPublic).toHaveBeenCalledTimes(2)
     act(() => renderer!.unmount())
   })

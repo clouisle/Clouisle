@@ -2,6 +2,8 @@ import { describe, expect, mock, test } from 'bun:test'
 import * as React from 'react'
 import { act, create } from '@/test-utils/rtl-renderer'
 
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
+
 function primitive(name: string) {
   function Primitive({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) {
     return React.createElement(name, props, children)

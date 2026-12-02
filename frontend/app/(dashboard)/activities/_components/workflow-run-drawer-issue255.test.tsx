@@ -36,7 +36,7 @@ let allowed = true
 mock.module('react', () => ({ default: hooks, ...hooks }))
 mock.module('react/jsx-runtime', () => ({ jsx, jsxs: jsx, Fragment: component('Fragment') }))
 mock.module('react/jsx-dev-runtime', () => ({ jsxDEV: jsx, Fragment: component('Fragment') }))
-mock.module('next-intl', () => ({ useLocale: () => 'en', useTranslations: (namespace: string) => (key: string) => `${namespace}.${key}` }))
+mock.module('@/lib/i18n', () => ({ useLocale: () => 'en', useTranslations: (namespace: string) => (key: string) => `${namespace}.${key}` }))
 mock.module('sonner', () => ({ toast }))
 mock.module('lucide-react', () => Object.fromEntries(['CheckCircle', 'XCircle', 'Clock', 'Loader', 'Ban', 'AlertTriangle', 'ChevronDown', 'ChevronRight', 'SkipForward', 'Trash2'].map((name) => [name, component(name)])))
 mock.module('@/lib/api', () => ({ workflowsApi: { getWorkflowRun, getRunNodeExecutions, deleteWorkflowRun } }))

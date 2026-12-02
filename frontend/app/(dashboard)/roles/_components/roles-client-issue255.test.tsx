@@ -25,7 +25,7 @@ const success = mock()
 let permissions = new Set(['admin:role:create', 'admin:role:update', 'admin:role:delete'])
 let search = ''
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: (namespace: string) => (key: string, values?: Record<string, unknown>) =>
     `${namespace}.${key}${values ? `:${JSON.stringify(values)}` : ''}`,
 }))

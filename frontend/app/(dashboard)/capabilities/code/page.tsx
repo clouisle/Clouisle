@@ -1,8 +1,8 @@
 'use client'
 
 import { useState, useEffect, useRef, useCallback, Suspense } from 'react'
-import { useRouter, useSearchParams } from 'next/navigation'
-import { useTranslations } from 'next-intl'
+import { useRouter, useSearchParams } from '@/lib/navigation'
+import { useTranslations } from '@/lib/i18n'
 import {
   ArrowLeft,
   Save,
@@ -249,7 +249,7 @@ function CodeToolPageContent() {
 
   // 参数定义
   const [parameters, setParameters] = useState<ToolParameter[]>([
-    { name: 'input', type: 'string', description: '输入内容', required: true },
+    { name: 'input', type: 'string', description: t('codeEditor.defaultInputDescription'), required: true },
   ])
 
   // 代码配置

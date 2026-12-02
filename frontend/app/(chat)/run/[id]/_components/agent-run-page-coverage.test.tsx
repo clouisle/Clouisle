@@ -132,9 +132,9 @@ const useRun = (options: Record<string, unknown>) => {
 const extractVariables = (agent: { variables?: unknown[] } | null) => agent?.variables ?? []
 const cn = (...values: unknown[]) => values.filter(Boolean).join(' ')
 
-mock.module('next/navigation', () => ({ useRouter: () => router, useSearchParams: () => navigationSearchParams }))
-mock.module('next-intl', () => ({ useTranslations: () => translate }))
-mock.module('next/image', () => ({ default: () => null }))
+mock.module('@/lib/navigation', () => ({ useRouter: () => router, useSearchParams: () => navigationSearchParams }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => translate }))
+mock.module('@/lib/image', () => ({ default: () => null }))
 mock.module('lucide-react', () => ({ AlertCircle: () => null, ChevronDown: () => null, ChevronUp: () => null, Loader2: () => null, RefreshCw: () => null, Sparkles: () => null }))
 mock.module('@/lib/api', () => ({
   ApiError: MockApiError,

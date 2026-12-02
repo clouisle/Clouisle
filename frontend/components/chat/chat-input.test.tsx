@@ -6,7 +6,7 @@ import type { ChatInputFile } from './chat-input'
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string, values?: Record<string, unknown>) => (
     values ? `${key}:${JSON.stringify(values)}` : key
   ),

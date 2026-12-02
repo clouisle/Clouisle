@@ -155,7 +155,7 @@ clouisle-api-1           "python main.py server…"            api              
 clouisle-worker-1        "python main.py worker…"            worker           Up
 clouisle-sandbox-worker-1 "python main.py sandbox…"          sandbox-worker   Up
 clouisle-beat-1          "python main.py beat"               beat             Up
-clouisle-frontend-1      "node server.js"                    frontend         Up
+clouisle-frontend-1      "/docker-entrypoint.…"              frontend         Up
 ```
 
 ### Initialize Database
@@ -187,9 +187,9 @@ The production Compose file (`deploy/docker-compose.yml`) defines these services
 | `worker` | `registry.cn-shanghai.aliyuncs.com/clouisle/clouisle-backend:latest` | `python main.py worker -c 4 -Q default,agent,knowledge,workflow` | — |
 | `sandbox-worker` | `registry.cn-shanghai.aliyuncs.com/clouisle/clouisle-sandbox-worker:latest` | `python main.py sandbox-worker -c ${SANDBOX_WORKER_CONCURRENCY:-1}` | — |
 | `beat` | `registry.cn-shanghai.aliyuncs.com/clouisle/clouisle-backend:latest` | `python main.py beat` | — |
-| `frontend` | `registry.cn-shanghai.aliyuncs.com/clouisle/clouisle-frontend:latest` | `node server.js` (image default) | 3000 |
+| `frontend` | `registry.cn-shanghai.aliyuncs.com/clouisle/clouisle-frontend:latest` | Nginx (image default) | 3000 |
 
-There is **no `nginx` service** in Compose. The frontend container runs the Next.js standalone server and proxies `/api/*` to the backend via Next.js rewrites (the frontend image builds with `BACKEND_INTERNAL_URL=http://api:8000` by default). Both SSR and the proxy use that image build argument. For a different internal destination, build a custom frontend image with `--build-arg BACKEND_INTERNAL_URL=http://your-api:8000`; do not set a runtime override.
+There is no separate `nginx` service in Compose. The frontend container runs Nginx to serve the static app and forward `/api/*` and `/chat/<id>` to FastAPI at `api:8000`. FastAPI uses `FRONTEND_INTERNAL_URL` to read the static HTML shell for chat share previews. Upgrade the two images together.
 
 Representative excerpt (condensed; see `deploy/docker-compose.yml` for the full file):
 

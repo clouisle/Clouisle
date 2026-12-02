@@ -12,7 +12,7 @@ const Recharts = {
   YAxis: () => null,
 }
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string) => key,
 }))
 

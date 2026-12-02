@@ -1,4 +1,4 @@
-// GENERATED — 2026-10-27T04:04:22.621Z
+// GENERATED — 2026-12-02T08:57:05.387Z
 // Source: i18n/en/apps.json
 export type AppsMessages = {
   apps: {
@@ -30,14 +30,11 @@ export type AppsMessages = {
       private: string
       team: string
     }
-    comingSoon: string
-    workflowComingSoon: string
     noApps: string
     noAppsHint: string
     createFirstApp: string
     noDescription: string
     appCreated: string
-    appSaved: string
     appDeleted: string
     appPublished: string
     appUnpublished: string
@@ -45,9 +42,6 @@ export type AppsMessages = {
     loadFailed: string
     createFailed: string
     saveFailed: string
-    deleteFailed: string
-    publishFailed: string
-    duplicateFailed: string
     published: string
     draft: string
     conversations: string
@@ -58,7 +52,6 @@ export type AppsMessages = {
     configure: string
     chat: string
     run: string
-    openPublicChat: string
     publish: string
     unpublish: string
     duplicate: string

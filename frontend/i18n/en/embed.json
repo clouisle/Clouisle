@@ -48,11 +48,7 @@
     "page": {
       "close": "Close",
       "newChat": "New Chat",
-      "loadingAgent": "Loading agent...",
-      "errorLoading": "Failed to load agent",
       "invalidToken": "Invalid or missing API key",
-      "defaultGreeting": "Hi! How can I help you?",
-      "configureVariables": "Configure Variables",
       "fillRequired": "Please fill in required fields first",
       "history": "History",
       "noHistory": "No history yet",

@@ -1,8 +1,8 @@
 'use client'
 
 import * as React from 'react'
-import { useParams, useRouter } from 'next/navigation'
-import { useLocale, useTranslations } from 'next-intl'
+import { useParams, useRouter } from '@/lib/navigation'
+import { useLocale, useTranslations } from '@/lib/i18n'
 import { useTeam } from '@/contexts/team-context'
 import { usePermissions } from '@/hooks/use-permissions'
 import {
@@ -22,7 +22,7 @@ import {
   LayoutGrid,
   GitBranch,
 } from 'lucide-react'
-import Image from 'next/image'
+import Image from '@/lib/image'
 import { workflowsApi, type Workflow, type WorkflowRunListItem } from '@/lib/api/workflows'
 import { formatDateTime } from '@/lib/utils'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'

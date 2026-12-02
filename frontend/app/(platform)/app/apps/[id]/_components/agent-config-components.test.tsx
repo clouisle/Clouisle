@@ -6,12 +6,12 @@ const noop = () => {}
 const t = (key: string, values?: Record<string, unknown>) => values ? `${key}:${JSON.stringify(values)}` : key
 const currentTeam = { id: 'team-1', name: 'Team One' }
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => t,
   useLocale: () => 'en',
 }))
 
-mock.module('next/link', () => ({
+mock.module('@/lib/link', () => ({
   default: ({ children, href, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) => <a href={href} {...props}>{children}</a>,
 }))
 

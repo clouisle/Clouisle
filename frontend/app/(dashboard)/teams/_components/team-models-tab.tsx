@@ -1,13 +1,13 @@
 'use client'
 
 import * as React from 'react'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { toast } from 'sonner'
 import {
   Plus,
   Trash2,
   Settings2,
-  Infinity,
+  Infinity as InfinityIcon,
   AlertCircle,
   Search,
 } from 'lucide-react'
@@ -87,7 +87,7 @@ function UsageBar({ used, limit }: { used: number; limit: number | null }) {
       <div className="flex items-center gap-1 text-xs text-muted-foreground">
         <span>{formatQuota(used)}</span>
         <span>/</span>
-        <Infinity className="h-3 w-3" />
+        <InfinityIcon className="h-3 w-3" />
       </div>
     )
   }
@@ -440,7 +440,7 @@ export function TeamModelsTab({ teamId }: TeamModelsTabProps) {
                       />
                     ) : (
                       <Badge variant={tm.is_enabled ? 'default' : 'outline'} className="text-[10px]">
-                        {tm.is_enabled ? '已启用' : '已停用'}
+                        {tm.is_enabled ? t('enabled') : t('disabled')}
                       </Badge>
                     )}
                   </TableCell>

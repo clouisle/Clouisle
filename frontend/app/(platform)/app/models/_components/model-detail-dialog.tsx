@@ -1,9 +1,9 @@
 'use client'
 
 import * as React from 'react'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import {
-  Infinity,
+  Infinity as InfinityIcon,
   TrendingUp,
   Calendar,
   CalendarDays,
@@ -146,7 +146,7 @@ export function ModelDetailDialog({
                     <span className="flex items-center gap-1">
                       {formatNumber(teamModel.daily_tokens_used)}
                       <span className="text-muted-foreground">/</span>
-                      <Infinity className="h-4 w-4 text-muted-foreground" />
+                      <InfinityIcon className="h-4 w-4 text-muted-foreground" />
                     </span>
                   )}
                 </span>
@@ -182,7 +182,7 @@ export function ModelDetailDialog({
                     <span className="flex items-center gap-1">
                       {formatNumber(teamModel.monthly_tokens_used)}
                       <span className="text-muted-foreground">/</span>
-                      <Infinity className="h-4 w-4 text-muted-foreground" />
+                      <InfinityIcon className="h-4 w-4 text-muted-foreground" />
                     </span>
                   )}
                 </span>
@@ -228,7 +228,7 @@ export function ModelDetailDialog({
                     <span className="flex items-center gap-1">
                       {formatNumber(teamModel.daily_requests_used)}
                       <span className="text-muted-foreground">/</span>
-                      <Infinity className="h-4 w-4 text-muted-foreground" />
+                      <InfinityIcon className="h-4 w-4 text-muted-foreground" />
                     </span>
                   )}
                 </span>
@@ -264,7 +264,7 @@ export function ModelDetailDialog({
                     <span className="flex items-center gap-1">
                       {formatNumber(teamModel.monthly_requests_used)}
                       <span className="text-muted-foreground">/</span>
-                      <Infinity className="h-4 w-4 text-muted-foreground" />
+                      <InfinityIcon className="h-4 w-4 text-muted-foreground" />
                     </span>
                   )}
                 </span>

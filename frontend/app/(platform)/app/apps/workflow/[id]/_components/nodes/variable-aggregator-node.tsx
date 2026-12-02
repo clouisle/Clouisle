@@ -3,7 +3,7 @@
 import * as React from 'react'
 import { Handle, Position } from '@xyflow/react'
 import { Combine, Home, Braces, List, Link, Merge } from 'lucide-react'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 
 // 聚合模式

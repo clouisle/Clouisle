@@ -1,11 +1,8 @@
-// GENERATED — 2026-10-28T12:09:56.988Z
+// GENERATED — 2026-12-02T08:57:05.387Z
 // Source: i18n/en/agents.json
 export type AgentsMessages = {
   agents: {
     createAgent: string
-    editAgent: string
-    createAgentDescription: string
-    editAgentDescription: string
     name: string
     namePlaceholder: string
     nameRequired: string
@@ -65,17 +62,11 @@ export type AgentsMessages = {
       autoExtractDesc: string
       saveFailed: string
     }
-    agentCreated: string
-    agentUpdated: string
-    agentDeleted: string
     agentSaved: string
     agentPublished: string
     agentUnpublished: string
-    agentDuplicated: string
     confirmDelete: string
-    deleteAgentConfirm: string
     noAgents: string
-    createAgentHint: string
     published: string
     draft: string
     conversations: string
@@ -87,9 +78,7 @@ export type AgentsMessages = {
     systemPrompt: string
     systemPromptPlaceholder: string
     temperature: string
-    temperatureHint: string
     maxTokens: string
-    maxTokensHint: string
     openingMessage: string
     openingMessagePlaceholder: string
     suggestedQuestions: string
@@ -101,29 +90,19 @@ export type AgentsMessages = {
     knowledgeBasesHint: string
     addKnowledgeBase: string
     noKnowledgeBasesSelected: string
-    retrievalTopK: string
-    scoreThreshold: string
     tools: string
-    toolsHint: string
     variables: string
     variablesHint: string
     addVariable: string
     variableName: string
-    variableType: string
-    variableRequired: string
-    variableDefault: string
     visibility: string
     visibilityPrivate: string
     visibilityTeam: string
-    saveAndPublish: string
-    saveDraft: string
     preview: string
     chatWithAgent: string
-    newConversation: string
     conversationHistory: string
     noConversations: string
     deleteConversation: string
-    deleteConversationConfirm: string
     sendMessage: string
     typePlaceholder: string
     thinking: string
@@ -149,7 +128,6 @@ export type AgentsMessages = {
         publish: string
         confirmPublish: string
         confirmUnpublish: string
-        openPublicChat: string
         showSidebar: string
         hideSidebar: string
       }
@@ -350,13 +328,9 @@ export type AgentsMessages = {
         tooltip: string
         description: string
         defaultModel: string
-        defaultModelPlaceholder: string
-        useSystemDefault: string
         defaultWidth: string
         defaultHeight: string
         maxImages: string
-        allowModelOverride: string
-        allowModelOverrideHint: string
         allowReferenceImages: string
         allowReferenceImagesHint: string
       }
@@ -365,15 +339,11 @@ export type AgentsMessages = {
         tooltip: string
         description: string
         defaultModel: string
-        defaultModelPlaceholder: string
-        useSystemDefault: string
         defaultDuration: string
         maxDuration: string
         aspectRatio: string
         pollInterval: string
         pollTimeout: string
-        allowModelOverride: string
-        allowModelOverrideHint: string
       }
       preview: {
         title: string
@@ -381,8 +351,6 @@ export type AgentsMessages = {
         empty: string
         placeholder: string
         thinking: string
-        mockResponse: string
-        featureEnabled: string
         manage: string
       }
     }
@@ -395,7 +363,6 @@ export type AgentsMessages = {
       noSearchResults: string
       untitledConversation: string
       messageCount: string
-      selectConversation: string
       searchPlaceholder: string
       filters: {
         allTime: string
@@ -412,8 +379,6 @@ export type AgentsMessages = {
         title: string
         conversationId: string
         messageCount: string
-        userFeedback: string
-        adminFeedback: string
         updatedAt: string
         createdAt: string
       }
@@ -421,23 +386,17 @@ export type AgentsMessages = {
         showing: string
       }
       drawer: {
-        conversationDetail: string
-        conversationInfo: string
         tokens: string
         inputTokens: string
         outputTokens: string
         variables: string
         noVariables: string
         messages: string
-        noMessages: string
       }
       user: string
       assistant: string
       tool: string
       modelUsed: string
-      tokenBreakdown: string
-      responseDuration: string
-      ragContextCount: string
       segment: string
       relevance: string
       reasoning: string
@@ -456,36 +415,9 @@ export type AgentsMessages = {
       endpointDescription: string
       authentication: string
       authDescription: string
-      navChat: string
-      navAssets: string
-      navApprovals: string
-      durableTitle: string
       durableGuide: string
-      nonStreamingTitle: string
       nonStreamingGuide: string
       attachmentGuide: string
-      answerFlow: string
-      descRunStatus: string
-      descRunEvents: string
-      descRunInputs: string
-      descRunStop: string
-      descUploadFile: string
-      epStreamChat: string
-      epChat: string
-      epCreateRun: string
-      epRunStatus: string
-      epRunEvents: string
-      epRunStream: string
-      resumeSequenceDescription: string
-      epRunInputs: string
-      epRunAnswers: string
-      epRunStop: string
-      epUpload: string
-      epApprovals: string
-      epExecutions: string
-      epExecution: string
-      epDecision: string
-      epInboxDecision: string
       requestBody: string
       parameter: string
       type: string
@@ -540,34 +472,12 @@ export type AgentsMessages = {
       approval: {
         title: string
         description: string
-        pauseTitle: string
-        pauseDescription: string
-        waitingPayload: string
-        viewTitle: string
         viewDescription: string
-        listEndpoint: string
         streamEndpoint: string
-        readEndpoint: string
-        executionEndpoint: string
-        viewResponse: string
         viewResponseDescription: string
-        decisionTitle: string
         decisionDescription: string
-        inboxEndpoint: string
-        decisionBody: string
-        decisionResponse: string
-        decisionResponseDescription: string
         previewNote: string
-        resumeTitle: string
-        resumeDescription: string
-        statusEndpoint: string
-        apiKeyTitle: string
         apiKeyDescription: string
-        apiKeyWaitLabel: string
-        apiKeyViewLabel: string
-        apiKeyDecisionLabel: string
-        apiKeyResumeLabel: string
-        workflowTitle: string
         workflowDescription: string
         apiKeyScopeNote: string
       }
@@ -592,6 +502,30 @@ export type AgentsMessages = {
       variablesDescription: string
       variableName: string
       displayName: string
+      navChat: string
+      navAssets: string
+      navApprovals: string
+      descRunStatus: string
+      descRunEvents: string
+      descRunInputs: string
+      descRunStop: string
+      descUploadFile: string
+      epStreamChat: string
+      epChat: string
+      epCreateRun: string
+      epRunStatus: string
+      epRunEvents: string
+      epRunStream: string
+      resumeSequenceDescription: string
+      epRunInputs: string
+      epRunAnswers: string
+      epRunStop: string
+      epUpload: string
+      epApprovals: string
+      epExecutions: string
+      epExecution: string
+      epDecision: string
+      epInboxDecision: string
     }
     monitor: {
       title: string

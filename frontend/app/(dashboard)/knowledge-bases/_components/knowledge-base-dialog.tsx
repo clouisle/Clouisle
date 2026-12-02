@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { toast } from 'sonner'
 import { adminKnowledgeBasesApi, modelsApi, type KnowledgeBase, type KnowledgeBaseCreateInput, type ModelBrief } from '@/lib/api'
 import { teamsApi as adminTeamsApi, type Team } from '@/lib/api/admin'

@@ -59,12 +59,12 @@ let user = {
   }],
 }
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useLocale: () => 'en',
   useTranslations: () => (key: string, values?: Record<string, unknown>) =>
     values ? `${key}:${Object.values(values).join(',')}` : key,
 }))
-mock.module('next/navigation', () => ({ useRouter: () => ({ push }) }))
+mock.module('@/lib/navigation', () => ({ useRouter: () => ({ push }) }))
 mock.module('./wechat-knowledge', () => ({ WeChatKnowledge: () => null }))
 mock.module('./feishu-agent-settings', () => ({ FeishuAgentSettings: () => null }))
 mock.module('sonner', () => ({ toast: { info: infoToast, success: successToast, warning: warningToast, error: errorToast } }))

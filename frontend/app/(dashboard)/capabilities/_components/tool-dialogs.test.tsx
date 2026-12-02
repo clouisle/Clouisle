@@ -19,7 +19,7 @@ const shareTool = mock(async () => {})
 const unshareTool = mock(async () => {})
 const toastSuccess = mock()
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: (namespace: string) => (key: string, values?: Record<string, string>) =>
     `${namespace}.${key}${values ? `:${Object.values(values).join(',')}` : ''}`,
 }))

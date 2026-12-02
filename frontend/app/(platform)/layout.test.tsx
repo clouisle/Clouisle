@@ -4,8 +4,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 let pathname = "/app";
 
-mock.module("next/navigation", () => ({ usePathname: () => pathname }));
-mock.module("next-intl", () => ({
+mock.module("@/lib/navigation", () => ({ usePathname: () => pathname }));
+mock.module("@/lib/i18n", () => ({
   useTranslations: () => (key: string) => key,
   useLocale: () => "zh",
 }));

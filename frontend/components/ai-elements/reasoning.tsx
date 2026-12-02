@@ -12,6 +12,7 @@ import {
   TraceTitle,
 } from "@/components/ui/trace";
 import { cn } from "@/lib/utils";
+import { useTranslations } from "@/lib/i18n";
 import { BrainIcon, Loader2Icon } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { createContext, memo, useContext, useEffect, useState, useRef, Children, isValidElement } from "react";
@@ -107,15 +108,16 @@ export type ReasoningTriggerProps = ComponentProps<typeof TraceCollapsibleTrigge
   getThinkingMessage?: (isStreaming: boolean, duration?: number) => ReactNode;
 };
 
-const defaultGetThinkingMessage = (isStreaming: boolean, duration?: number) => {
-  if (isStreaming || duration === 0) return "Thinking...";
-  if (duration === undefined) return "Thought for a few seconds";
-  return `Thought for ${duration} seconds`;
-};
-
 export const ReasoningTrigger = memo(
-  ({ className, children, getThinkingMessage = defaultGetThinkingMessage, ...props }: ReasoningTriggerProps) => {
+  ({ className, children, getThinkingMessage, ...props }: ReasoningTriggerProps) => {
+    const t = useTranslations("chat.message");
     const { isStreaming, duration } = useReasoning();
+    const defaultMessage =
+      isStreaming || duration === 0
+        ? t("thinking")
+        : duration === undefined
+          ? t("thoughtForSeconds")
+          : t("thoughtForSecondsWithDuration", { duration });
     return (
       <TraceCollapsibleTrigger
         className={cn(
@@ -127,7 +129,7 @@ export const ReasoningTrigger = memo(
         {children ?? (
           <TraceLine status={isStreaming ? "running" : undefined}>
             <TraceIcon>{isStreaming ? <Loader2Icon className="size-4 animate-spin" /> : <BrainIcon className="size-4" />}</TraceIcon>
-            <TraceTitle>{getThinkingMessage(isStreaming, duration)}</TraceTitle>
+            <TraceTitle>{getThinkingMessage ? getThinkingMessage(isStreaming, duration) : defaultMessage}</TraceTitle>
             {duration !== undefined && !isStreaming && <TraceDescription>{duration}s</TraceDescription>}
           </TraceLine>
         )}

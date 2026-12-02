@@ -5,7 +5,7 @@ const element = function Element() {}
 
 mock.module('react/jsx-runtime', () => ({ jsx, jsxs: jsx, Fragment: Symbol.for('react.fragment') }))
 mock.module('react/jsx-dev-runtime', () => ({ jsxDEV: jsx, Fragment: Symbol.for('react.fragment') }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string, values?: Record<string, unknown>) => values ? `${key}:${Object.values(values).join('/')}` : key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string, values?: Record<string, unknown>) => values ? `${key}:${Object.values(values).join('/')}` : key }))
 mock.module('@xyflow/react', () => ({ Handle: element, Position: { Left: 'left', Right: 'right' } }))
 mock.module('lucide-react', () => ({ Wrench: element, AlertCircle: element, Clock3: element, Calculator: element, Search: element, Globe: element, FolderOpen: element, Code2: element, Link: element, ChartColumn: element }))
 mock.module('@/lib/api', () => ({ isPresetToolCategory: (category: string) => ['time', 'math', 'search', 'web', 'file', 'code', 'sandbox', 'api', 'data', 'other'].includes(category) }))

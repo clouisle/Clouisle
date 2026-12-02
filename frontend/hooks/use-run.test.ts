@@ -25,7 +25,7 @@ mock.module('react', () => ({
   },
 }))
 
-mock.module('next-intl', () => ({ useTranslations: (namespace: string) => (key: string) => `${namespace}.${key}` }))
+mock.module('@/lib/i18n', () => ({ useTranslations: (namespace: string) => (key: string) => `${namespace}.${key}` }))
 mock.module('./use-chat', () => ({
   useChat: mock((options: Record<string, unknown>) => {
     agentOptions = options

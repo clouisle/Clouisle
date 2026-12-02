@@ -16,7 +16,7 @@ mock.module('react', () => ({
     return [state[index] as T, (value: T) => { state[index] = value }] as const
   },
 }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('@/lib/api', () => ({
   isPresetToolCategory: (category: string) => ['time', 'math', 'search', 'web', 'file', 'code', 'sandbox', 'api', 'data', 'other'].includes(category),
   toolsApi: {},
@@ -37,7 +37,7 @@ mock.module('@/components/tools/connection-picker', () => ({
 mock.module('@/components/tools/web-search-engine-select', () => ({
   WebSearchEngineSelect: element('select'),
 }))
-mock.module('next/image', () => ({ default: element('img') }))
+mock.module('@/lib/image', () => ({ default: element('img') }))
 mock.module('@/components/ui/button', () => ({ Button: element('button') }))
 mock.module('@/components/ui/tooltip', () => ({ Tooltip: element('tooltip'), TooltipContent: element('tooltip-content'), TooltipTrigger: element('button') }))
 mock.module('@/components/ui/badge', () => ({ Badge: element('badge') }))

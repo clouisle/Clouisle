@@ -9,7 +9,7 @@ import zhDashboard from '@/i18n/zh/dashboard.json'
 import type { TimeRange } from './time-range-selector'
 
 let locale: 'en' | 'zh' = 'en'
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useLocale: () => locale,
   useTranslations: () => (key: string) => (locale === 'zh' ? zhDashboard : enDashboard).dashboard.timeRange[key as keyof typeof enDashboard.dashboard.timeRange],
 }))

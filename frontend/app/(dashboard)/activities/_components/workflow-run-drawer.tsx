@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { useLocale, useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from '@/lib/i18n'
 import {
   CheckCircle,
   XCircle,
@@ -368,7 +368,7 @@ export function WorkflowRunDrawer({ runId, open, onOpenChange, onDelete }: Workf
                     </AlertDescription>
                     {run.error_node_id && (
                       <AlertDescription className="mt-2 text-xs text-muted-foreground">
-                        Node: <code>{run.error_node_id}</code>
+                        {tWorkflow('runDrawer.nodeLabel')}: <code>{run.error_node_id}</code>
                       </AlertDescription>
                     )}
                   </Alert>

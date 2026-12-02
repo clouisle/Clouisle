@@ -4,6 +4,8 @@ import { Window } from 'happy-dom'
 import { createRoot, type Root } from 'react-dom/client'
 import { CodeBlock, CodeBlockActions, CodeBlockContent, CodeBlockCopyButton, CodeBlockFooter, CodeBlockHeader, CodeBlockTitle } from './code-block'
 
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
+
 const window = new Window({ url: 'http://localhost' })
 Object.assign(globalThis, { window, document: window.document, navigator: window.navigator, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true })
 let root: Root | undefined

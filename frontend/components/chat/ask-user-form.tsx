@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import type { AgentRunAnswerPayload, AskUserQuestion } from '@/lib/api'
 import type { ChatMessage } from './types'

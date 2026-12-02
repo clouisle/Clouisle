@@ -2,6 +2,8 @@ import { afterEach, beforeAll, describe, expect, mock, test } from 'bun:test'
 import React, { createContext, useContext } from 'react'
 import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
 
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
+
 const CollapsibleContext = createContext<{ open: boolean; toggle: () => void }>({
   open: false,
   toggle: () => {},
@@ -158,8 +160,8 @@ describe('inline citation AI element', () => {
     expect(renderer.root.findByType('blockquote').children).toEqual(['Verify before rollout.'])
     expect(empty.root.findByProps({ 'data-testid': 'empty' }).findAllByType('p')).toHaveLength(0)
     expect(navigation.root.findAllByType('button').map(button => button.props['aria-label'])).toEqual([
-      'Previous',
-      'Next',
+      'previousSlide',
+      'nextSlide',
     ])
   })
 })

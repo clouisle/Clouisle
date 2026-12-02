@@ -1,9 +1,5 @@
 import { describe, expect, mock, test } from 'bun:test'
 
-mock.module('next/font/local', () => ({
-  default: () => ({ className: 'font-local', variable: 'font-local' }),
-}))
-
 mock.module('@monaco-editor/react', () => ({
   default: () => null,
 }))

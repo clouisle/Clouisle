@@ -1,8 +1,8 @@
 'use client'
 
 import { useEffect } from 'react'
-import { useRouter, useSearchParams } from 'next/navigation'
-import { useTranslations, useLocale } from 'next-intl'
+import { useRouter, useSearchParams } from '@/lib/navigation'
+import { useTranslations, useLocale } from '@/lib/i18n'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { authApi, usersApi } from '@/lib/api'

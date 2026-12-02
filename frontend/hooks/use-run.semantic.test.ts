@@ -14,7 +14,7 @@ let agentOptions: Record<string, unknown>
 let workflowOptions: Record<string, unknown>
 
 mock.module('react', () => ({ useMemo: (factory: () => unknown) => factory() }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('./use-chat', () => ({
   useChat: (options: Record<string, unknown>) => {
     agentOptions = options

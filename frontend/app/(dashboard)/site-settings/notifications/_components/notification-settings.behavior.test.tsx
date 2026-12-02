@@ -5,7 +5,7 @@ import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
 const success = mock(() => {})
 const translate = Object.assign((key: string) => key, { has: () => true })
 
-mock.module('next-intl', () => ({ useTranslations: () => translate }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => translate }))
 mock.module('sonner', () => ({ toast: { success } }))
 mock.module('lucide-react', () => ({ Loader2: () => null }))
 

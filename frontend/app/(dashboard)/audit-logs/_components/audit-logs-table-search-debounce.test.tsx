@@ -23,7 +23,7 @@ function text(value: unknown): string {
   return ''
 }
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useLocale: () => 'en',
   useTranslations: (namespace: string) => Object.assign(
     (key: string, values?: Record<string, unknown>) =>

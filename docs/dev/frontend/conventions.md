@@ -1,6 +1,6 @@
 # Frontend Conventions
 
-This document collects implementation rules for the Next.js frontend.
+This document collects implementation rules for the React frontend.
 
 ## API client usage
 
@@ -30,6 +30,12 @@ Use `axiosInstance` directly with `responseType: "blob"` for downloads.
 ### Select with i18n
 
 If `SelectItem` labels are translated, render the translated label explicitly inside `SelectValue` so raw option values do not appear.
+
+## Translation diagnostics
+
+From the repository root, run `bun run --cwd frontend i18n:x18n` to check the frontend JSON and backend Babel PO catalogs. Pass `--project frontend` or `--project backend` to check just one, or `--json` for machine-readable output. English (`en`) is the source locale; both projects ship `en` and `zh`.
+
+x18n is a local diagnostic, not a replacement for the existing translation checks in CI. Review unused-key reports before deleting translations: keys assembled at runtime may not be found by static scanning.
 
 ## Input handling
 

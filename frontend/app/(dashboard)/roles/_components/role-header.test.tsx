@@ -4,7 +4,7 @@ import { act, create } from "@/test-utils/rtl-renderer";
 
 const onCreateClick = mock();
 
-mock.module("next-intl", () => ({
+mock.module("@/lib/i18n", () => ({
   useTranslations: () => (key: string) => key,
 }));
 mock.module("lucide-react", () => ({ Plus: () => null }));

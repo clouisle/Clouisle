@@ -1,8 +1,8 @@
 'use client'
 
 import * as React from 'react'
-import { useLocale, useTranslations } from 'next-intl'
-import { useRouter } from 'next/navigation'
+import { useLocale, useTranslations } from '@/lib/i18n'
+import { useRouter } from '@/lib/navigation'
 import { toast } from 'sonner'
 import {
   ArrowLeft,
@@ -611,9 +611,9 @@ export function DocumentsPreviewClient({ knowledgeBaseId, documentIds }: Documen
   ).length
   const activeDocument = documentsState[activeDocId]?.document ?? null
   const loadActiveOriginalFile = React.useCallback(() => {
-    if (!activeDocId) return Promise.reject(new Error('Document is not selected'))
+    if (!activeDocId) return Promise.reject(new Error(t('documentNotSelected')))
     return adminKnowledgeBasesApi.getDocumentFile(knowledgeBaseId, activeDocId)
-  }, [knowledgeBaseId, activeDocId])
+  }, [knowledgeBaseId, activeDocId, t])
 
   const validDocuments = Object.entries(documentsState).filter(([, state]) => state.document)
 

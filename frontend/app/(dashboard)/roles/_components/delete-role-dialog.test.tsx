@@ -5,7 +5,7 @@ import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
 const deleteRole = mock()
 const toast = { success: mock() }
 
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('sonner', () => ({ toast }))
 mock.module('@/lib/api/admin/roles', () => ({ rolesApi: { deleteRole } }))
 mock.module('@/components/ui/alert-dialog', () => ({

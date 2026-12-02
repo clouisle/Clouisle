@@ -12,7 +12,7 @@ mock.module('react', () => ({
 }))
 mock.module('react/jsx-runtime', () => ({ jsx, jsxs: jsx, Fragment: Symbol.for('react.fragment') }))
 mock.module('react/jsx-dev-runtime', () => ({ jsxDEV: jsx, Fragment: Symbol.for('react.fragment') }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('sonner', () => ({ toast: { success: successToast, error: mock(() => {}) } }))
 mock.module('@/lib/api', () => ({ apiKeysApi: { deleteAPIKey } }))
 mock.module('@/components/ui/button', () => ({

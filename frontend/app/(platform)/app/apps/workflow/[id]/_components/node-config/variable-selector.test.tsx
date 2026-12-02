@@ -12,7 +12,7 @@ mock.module('react', () => ({
 mock.module('react/jsx-runtime', () => ({ jsx, jsxs: jsx, Fragment: Symbol.for('react.fragment') }))
 mock.module('react/jsx-dev-runtime', () => ({ jsxDEV: jsx, Fragment: Symbol.for('react.fragment') }))
 mock.module('lucide-react', () => ({ Search: component }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string, values?: Record<string, string>) => values ? `${key}:${values.expected}:${values.actual}` : key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string, values?: Record<string, string>) => values ? `${key}:${values.expected}:${values.actual}` : key }))
 mock.module('@/components/ui/input', () => ({ Input: component }))
 mock.module('@/components/ui/popover', () => ({ Popover: component, PopoverContent: component, PopoverTrigger: component }))
 mock.module('@/components/ui/scroll-area', () => ({ ScrollArea: component }))

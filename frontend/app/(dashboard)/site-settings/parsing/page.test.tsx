@@ -35,7 +35,7 @@ const getModel = mock((id: string) => Promise.resolve({
 }))
 let canUpdate = true
 
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 const toastError = mock(() => {})
 mock.module('sonner', () => ({ toast: { success: () => {}, error: toastError } }))
 mock.module('lucide-react', () => ({ Loader2: () => null, Image: () => null, ImageIcon: () => null }))

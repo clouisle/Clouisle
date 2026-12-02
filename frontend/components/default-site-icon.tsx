@@ -1,9 +1,10 @@
 'use client'
 
 import * as React from 'react'
-import Image from 'next/image'
+import Image from '@/lib/image'
 import { useTheme } from 'next-themes'
 import { cn } from '@/lib/utils'
+import { useTranslations } from '@/lib/i18n'
 
 interface DefaultSiteIconProps {
   className?: string
@@ -12,6 +13,7 @@ interface DefaultSiteIconProps {
 }
 
 export function DefaultSiteIcon({ className, width = 32, height = 32 }: DefaultSiteIconProps) {
+  const t = useTranslations('siteSettings')
   const { resolvedTheme } = useTheme()
   const [mounted, setMounted] = React.useState(false)
 
@@ -30,7 +32,7 @@ export function DefaultSiteIcon({ className, width = 32, height = 32 }: DefaultS
   return (
     <Image
       src={iconSrc}
-      alt="Site Icon"
+      alt={t('siteIcon')}
       width={width}
       height={height}
       className={cn('object-contain', className)}

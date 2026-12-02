@@ -5,9 +5,9 @@ import { act, create, type ReactTestRenderer } from "@/test-utils/rtl-renderer";
 let pathname = "/missing";
 const back = mock();
 
-mock.module("next/navigation", () => ({ usePathname: () => pathname }));
-mock.module("next-intl", () => ({ useTranslations: () => (key: string) => key }));
-mock.module("next/link", () => ({
+mock.module("@/lib/navigation", () => ({ usePathname: () => pathname }));
+mock.module("@/lib/i18n", () => ({ useTranslations: () => (key: string) => key }));
+mock.module("@/lib/link", () => ({
   default: ({ children, href }: React.PropsWithChildren<{ href: string }>) => <a href={href}>{children}</a>,
 }));
 mock.module("@/components/ui/button", () => ({

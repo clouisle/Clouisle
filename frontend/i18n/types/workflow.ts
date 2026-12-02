@@ -1,4 +1,4 @@
-// GENERATED — 2026-10-27T04:04:22.676Z
+// GENERATED — 2026-12-02T08:57:05.393Z
 // Source: i18n/en/workflow.json
 export type WorkflowMessages = {
   workflow: {
@@ -9,19 +9,16 @@ export type WorkflowMessages = {
     accessApi: string
     logs: string
     monitor: string
-    dragToAdd: string
     loadFailed: string
     saved: string
     saveFailed: string
     noDescription: string
     run: string
-    legacyDefinitionPleaseResave: string
     runWorkflow: string
     publish: string
     embed: string
     published: string
     unpublished: string
-    publishFailed: string
     publishSettings: {
       title: string
       description: string
@@ -37,7 +34,6 @@ export type WorkflowMessages = {
     }
     showSidebar: string
     hideSidebar: string
-    canvasHint: string
     startNodes: {
       selectTitle: string
       selectDescription: string
@@ -107,18 +103,6 @@ export type WorkflowMessages = {
         javascript: string
       }
       sseStream: string
-      navWorkflow: string
-      epTrigger: string
-      epUpload: string
-      uploadDescription: string
-      uploadResponseHint: string
-      uploadTriggerHint: string
-      uploadMultipleHint: string
-      triggerFileInputs: string
-      epStream: string
-      resumeSequenceDescription: string
-      epPauseRequest: string
-      epPauseSubmit: string
       sseStreamDescription: string
       streamEndpoint: string
       queryParameters: string
@@ -152,15 +136,25 @@ export type WorkflowMessages = {
       pauseSubmitRequest: string
       pauseSubmitResponse: string
       pausePythonExample: string
+      navWorkflow: string
+      epTrigger: string
+      epUpload: string
+      uploadDescription: string
+      uploadResponseHint: string
+      uploadTriggerHint: string
+      uploadMultipleHint: string
+      triggerFileInputs: string
+      epStream: string
+      resumeSequenceDescription: string
+      epPauseRequest: string
+      epPauseSubmit: string
     }
-    apiDocumentation: string
     webhookUrl: string
     webhookUrlDescription: string
     overview: string
     examples: string
     playground: string
     response: string
-    copyUrl: string
     copy: string
     copied: string
     invalidJSON: string
@@ -192,9 +186,6 @@ export type WorkflowMessages = {
     webhookNote3: string
     requestBody: string
     requestBodyDescription: string
-    responseBody: string
-    responseBodyDescription: string
-    noResponseYet: string
     playgroundDescription: string
     successResponse: string
     successResponseDescription: string
@@ -220,9 +211,6 @@ export type WorkflowMessages = {
     webhookNotConfigured: string
     workflowNotFound: string
     backToWorkflows: string
-    workflowTriggered: string
-    viewLogs: string
-    copyRunId: string
     executionLog: string
     executionLogDescription: string
     running: string
@@ -306,7 +294,6 @@ export type WorkflowMessages = {
       copyFailed: string
       nodesCopied: string
       nodesPasted: string
-      selectNodesToCopy: string
     }
     nodeLabels: {
       llm: string
@@ -441,6 +428,7 @@ export type WorkflowMessages = {
       containerNodeNoInput: string
       nodeNoInput: string
       pauseInsideContainer: string
+      toolInContainer: string
       pauseVariablesRequired: string
       noOutputNode: string
     }
@@ -637,7 +625,6 @@ export type WorkflowMessages = {
       totalTokens: string
     }
     nodesCommon: {
-      debugRun: string
       required: string
       unnamed: string
       unknown: string
@@ -818,8 +805,6 @@ export type WorkflowMessages = {
       noMatchingVariables: string
       typeMismatch: string
       inferredSchema: string
-      inferredSchemaEmpty: string
-      clearInferred: string
       invalidVariableName: string
       invalidVariableNameFormat: string
       duplicateVariableName: string
@@ -851,7 +836,6 @@ export type WorkflowMessages = {
       cancel: string
       save: string
       description: string
-      descriptionOptional: string
       descriptionPlaceholder: string
       defaultValue: string
       defaultValueJson: string
@@ -975,10 +959,7 @@ export type WorkflowMessages = {
       addElseIfBranch: string
     }
     configFileToUrl: {
-      fileType: string
       imageType: string
-      multiFileType: string
-      multiImageType: string
       fileInput: string
       noFileInputs: string
       addFileParamHint: string
@@ -1311,7 +1292,6 @@ export type WorkflowMessages = {
       searchKnowledgeBase: string
       noKnowledgeBase: string
       noMatchingKnowledgeBases: string
-      loadingKnowledgeBases: string
       query: string
       queryDescription: string
       queryPlaceholder: string
@@ -1328,7 +1308,6 @@ export type WorkflowMessages = {
       outputVariables: string
       results: string
       resultsDescription: string
-      resultsPlaceholder: string
     }
     nodesKnowledgeRetrieval: {
       label: string

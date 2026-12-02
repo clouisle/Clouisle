@@ -1,7 +1,7 @@
 import { describe, expect, mock, test } from 'bun:test'
 import type { ReactElement, ReactNode } from 'react'
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string) => key,
 }))
 

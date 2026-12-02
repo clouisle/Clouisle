@@ -471,11 +471,14 @@ async def test_activate_branch_dedups_version_groups_keeping_newest():
     deactivate_query = query(update=1)
     activate_query = query(update=1)
 
-    with patch.object(
-        branching.Message,
-        "filter",
-        side_effect=[round_query, active_query, deactivate_query, activate_query],
-    ) as message_filter:
+    with (
+        patch.object(
+            branching.Message,
+            "filter",
+            side_effect=[round_query, active_query, deactivate_query, activate_query],
+        ) as message_filter,
+        patch.object(branching.Conversation, "filter", return_value=query(update=1)),
+    ):
         await branching.activate_conversation_branch(
             conversation_id,
             [v1, old_reply, v2, new_reply],
@@ -520,11 +523,14 @@ async def test_activate_branch_persists_canonical_round_steps_and_deactivates_ot
     deactivate_query = query(update=1)
     activate_query = query(update=1)
 
-    with patch.object(
-        branching.Message,
-        "filter",
-        side_effect=[round_query, active_query, deactivate_query, activate_query],
-    ) as message_filter:
+    with (
+        patch.object(
+            branching.Message,
+            "filter",
+            side_effect=[round_query, active_query, deactivate_query, activate_query],
+        ) as message_filter,
+        patch.object(branching.Conversation, "filter", return_value=query(update=1)),
+    ):
         await branching.activate_conversation_branch(
             conversation_id, [plain, canonical], using_db=db
         )
@@ -559,7 +565,7 @@ async def test_activate_empty_branch_only_deactivates_messages():
 
     # Bare call (no using_db): the function must serialize itself by locking
     # the conversation row inside a transaction before touching message state.
-    lock_query = MagicMock()
+    lock_query = query(update=1)
     lock_query.using_db.return_value = lock_query
     lock_query.select_for_update.return_value = lock_query
     lock_query.first = AsyncMock(return_value=None)
@@ -577,14 +583,11 @@ async def test_activate_empty_branch_only_deactivates_messages():
             "filter",
             side_effect=[active_query, deactivate_query],
         ) as message_filter,
-        patch.object(
-            branching.Conversation, "filter", return_value=lock_query
-        ) as conversation_filter,
+        patch.object(branching.Conversation, "filter", return_value=lock_query),
         patch.object(branching, "in_transaction", return_value=_Transaction()),
     ):
         await branching.activate_conversation_branch(conversation_id, [])
 
-    conversation_filter.assert_called_once_with(id=conversation_id)
     lock_query.select_for_update.assert_called_once_with()
     lock_query.first.assert_awaited_once_with()
     assert message_filter.call_args_list[0] == call(
@@ -664,7 +667,7 @@ async def test_activate_branch_excludes_user_message_round_steps():
     deactivate_query = query(update=1)
     activate_ids = query(update=1)
 
-    lock_query = MagicMock()
+    lock_query = query(update=1)
     lock_query.using_db.return_value = lock_query
     lock_query.select_for_update.return_value = lock_query
     lock_query.first = AsyncMock(return_value=None)
@@ -812,11 +815,14 @@ async def test_canonical_path_newest_by_root_superseding_branches():
     act_query = query(update=None)
     conn = MagicMock()
 
-    with patch.object(
-        branching.Message,
-        "filter",
-        side_effect=[steps_query, active_query, deact_query, act_query],
-    ) as message_filter:
+    with (
+        patch.object(
+            branching.Message,
+            "filter",
+            side_effect=[steps_query, active_query, deact_query, act_query],
+        ) as message_filter,
+        patch.object(branching.Conversation, "filter", return_value=query(update=1)),
+    ):
         await branching.activate_conversation_branch(
             conv_id, [m_v2, m_v1], using_db=conn
         )

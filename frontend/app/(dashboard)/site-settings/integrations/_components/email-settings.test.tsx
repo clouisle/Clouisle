@@ -6,7 +6,7 @@ const updateEmail = mock(async () => ({}))
 const sendTestEmail = mock(async () => ({}))
 const toastSuccess = mock(() => {})
 
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('sonner', () => ({ toast: { success: toastSuccess } }))
 mock.module('@/lib/api/admin/integrations', () => ({ integrationsApi: { updateEmail, sendTestEmail } }))
 mock.module('lucide-react', () => ({ Loader2: () => <span>loading</span> }))

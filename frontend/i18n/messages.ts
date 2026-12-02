@@ -1,13 +1,5 @@
-import { getRequestConfig } from 'next-intl/server'
-import { cookies, headers } from 'next/headers'
 import { defaultLocale, locales, type Locale } from './config'
 
-// 静态导入全部翻译模块。动态 `await import(expr)` 在 Turbopack 开发模式下会
-// 缓存旧的 JSON 模块（新增键后不刷新即 MISSING_MESSAGE），静态导入随构建/HMR
-// 一起更新，并让构建期校验所有 JSON 存在。
-// 注意：长时间运行的 dev server 在新增 key 后仍可能短暂沿用旧的 JSON 模块，
-// 表现为 MISSING_MESSAGE 且只有部分新键报错。刷新页面即可；仍报错则重启
-// `next dev`（必要时先删 `.next`）。生产构建在构建期读取 JSON，不受影响。
 import enCommon from './en/common.json'
 import enNav from './en/nav.json'
 import enAuth from './en/auth.json'
@@ -78,6 +70,8 @@ import zhOnboarding from './zh/onboarding.json'
 import zhDeliveryLog from './zh/deliveryLog.json'
 import zhApprovals from './zh/approvals.json'
 
+// Static imports keep every catalog in the bundle, matching the previous
+// request-time loader and letting the build validate that each JSON exists.
 const MESSAGE_MODULES: Record<Locale, Record<string, unknown>[]> = {
   en: [
     enCommon, enNav, enAuth, enDashboard, enTeams, enUsers, enRoles,
@@ -97,43 +91,33 @@ const MESSAGE_MODULES: Record<Locale, Record<string, unknown>[]> = {
   ],
 }
 
-function loadMessages(locale: Locale) {
-  const messages: Record<string, unknown> = {}
+export type Messages = Record<string, unknown>
+
+export function loadMessages(locale: Locale): Messages {
+  const messages: Messages = {}
   for (const moduleMessages of MESSAGE_MODULES[locale]) {
     Object.assign(messages, moduleMessages)
   }
   return messages
 }
 
-export default getRequestConfig(async () => {
-  // Try to get locale from cookie first
-  const cookieStore = await cookies()
-  const localeCookie = cookieStore.get('locale')?.value as Locale | undefined
+export function isLocale(value: unknown): value is Locale {
+  return typeof value === 'string' && (locales as readonly string[]).includes(value)
+}
 
-  if (localeCookie && locales.includes(localeCookie)) {
-    return {
-      locale: localeCookie,
-      messages: loadMessages(localeCookie),
-    }
+export function resolveInitialLocale(): Locale {
+  if (typeof document !== 'undefined') {
+    const cookieLocale = document.cookie
+      .split('; ')
+      .find((row) => row.startsWith('locale='))
+      ?.split('=')[1]
+    if (isLocale(cookieLocale)) return cookieLocale
   }
 
-  // Fall back to Accept-Language header
-  const headersList = await headers()
-  const acceptLanguage = headersList.get('accept-language')
-
-  if (acceptLanguage) {
-    const browserLocale = acceptLanguage.split(',')[0].split('-')[0] as Locale
-    if (locales.includes(browserLocale)) {
-      return {
-        locale: browserLocale,
-        messages: loadMessages(browserLocale),
-      }
-    }
+  if (typeof navigator !== 'undefined' && navigator.language) {
+    const browserLocale = navigator.language.split('-')[0]
+    if (isLocale(browserLocale)) return browserLocale
   }
 
-  // Default locale
-  return {
-    locale: defaultLocale,
-    messages: loadMessages(defaultLocale),
-  }
-})
+  return defaultLocale
+}

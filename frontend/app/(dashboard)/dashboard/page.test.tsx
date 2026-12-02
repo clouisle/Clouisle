@@ -19,8 +19,8 @@ const getTOTPStats = mock<() => Promise<unknown>>(() => Promise.resolve({ enable
 const push = mock<(url: string, options: { scroll: boolean }) => void>(() => {})
 let params = new URLSearchParams()
 
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
-mock.module('next/navigation', () => ({ useRouter: () => ({ push }), useSearchParams: () => params }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/navigation', () => ({ useRouter: () => ({ push }), useSearchParams: () => params }))
 mock.module('lucide-react', () => ({ Loader2: () => <span data-icon="loader" />, RefreshCw: () => null }))
 mock.module('@/lib/api/admin/dashboard', () => ({ dashboardApi: { getStats, getTrends, getModelDistribution, getTeamTokenUsage, getTopAgents, getWorkflowSummary } }))
 mock.module('@/lib/api/admin/users', () => ({ adminTOTPApi: { getStats: getTOTPStats } }))

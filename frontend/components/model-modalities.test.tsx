@@ -2,7 +2,7 @@ import { expect, mock, test } from 'bun:test'
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 const { ModelModalities } = await import('./model-modalities')
 
 test('shows model type defaults and combines declared modalities without duplicates', () => {

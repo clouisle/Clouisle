@@ -5,7 +5,7 @@ import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
 let tooltipActive = false
 let tooltipPayload: unknown[] | undefined
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => Object.assign(
     (key: string) => key === 'triggers.manual' ? 'Manual' : key,
     { has: (key: string) => key === 'triggers.manual' },

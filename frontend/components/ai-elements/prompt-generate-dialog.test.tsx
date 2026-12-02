@@ -28,7 +28,7 @@ mock.module('react', () => ({
   useMemo: <T,>(factory: () => T) => factory(),
   useEffect: (effect: () => void | (() => void)) => effects.push(effect),
 }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('lucide-react', () => ({ Sparkles: element, Wand2: element, Check: element, Copy: element, ChevronDown: element, Loader2: element }))
 mock.module('@/lib/api', () => ({
   ApiError: class ApiError extends Error { isValidationError() { return false } },

@@ -1,10 +1,10 @@
 'use client'
 
 import * as React from 'react'
-import { useRouter, useSearchParams } from 'next/navigation'
-import { useTranslations } from 'next-intl'
+import { useRouter, useSearchParams } from '@/lib/navigation'
+import { useTranslations } from '@/lib/i18n'
 import { AlertCircle, Loader2, RefreshCw, Sparkles } from 'lucide-react'
-import Image from 'next/image'
+import Image from '@/lib/image'
 import { ApiError, publicAgentsApi, uploadApi, type PublicAgent, type ChatFileUrl, type ChatImageContent } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'

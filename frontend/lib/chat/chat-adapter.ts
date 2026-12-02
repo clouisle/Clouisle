@@ -35,8 +35,9 @@ export const defaultChatAdapter: ChatPageAdapter = {
   getConversations: (agentId, params) => publicAgentsApi.getConversations(agentId, params),
   getConversation: async (id) => {
     const data = await publicAgentsApi.getConversation(id)
-    return { messages: convertBackendMessages(data.messages as BackendMessage[]), activeRunId: data.active_run_id }
+    return { messages: convertBackendMessages(data.messages as BackendMessage[]), activeRunId: data.active_run_id, updatedAt: data.updated_at }
   },
+  getConversationState: (id) => agentsApi.getConversationState(id),
   deleteConversation: (id) => publicAgentsApi.deleteConversation(id),
   updateConversation: async (id, data) => { await publicAgentsApi.updateConversation(id, data) },
   uploadFile: (file, category, onProgress) => uploadApi.uploadFileWithProgress(file, category, onProgress),

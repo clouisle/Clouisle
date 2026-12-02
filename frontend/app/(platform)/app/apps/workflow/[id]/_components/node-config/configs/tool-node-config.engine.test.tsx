@@ -35,8 +35,8 @@ const listMcpTools = mock(async () => ({ tools: [] }))
 const getWebSearchEngines = mock(async () => ['tavily', 'searxng'])
 const currentTeam = { id: 'team-1' }
 
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => labels[key] || key }))
-mock.module('next/image', () => ({ default: function Image() { return null } }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => labels[key] || key }))
+mock.module('@/lib/image', () => ({ default: function Image() { return null } }))
 mock.module('@/contexts/team-context', () => ({ useTeam: () => ({ currentTeam }) }))
 mock.module('@/lib/api', () => ({
   toolsApi: { list, listMcpTools, getWebSearchEngines },

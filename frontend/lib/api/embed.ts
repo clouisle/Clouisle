@@ -11,6 +11,7 @@ import type {
   AgentRunStartOut,
   AgentRunStatusOut,
   ConversationListItem,
+  ConversationState,
   PageData,
 } from './agents'
 import type { NodeExecution, WorkflowRun, WorkflowRunListItem } from './workflows'
@@ -97,6 +98,7 @@ export interface EmbedConversationSummary {
 
 export interface EmbedConversationDetail {
   id: string
+  updated_at: string
   title?: string | null
   /** Visible messages of the conversation, newest last. */
   messages: EmbedMessage[]
@@ -343,6 +345,9 @@ export const embedApi = {
       apiKey,
       { cache: 'no-store' },
     ),
+
+  getConversationState: (conversationId: string, apiKey: string): Promise<ConversationState> =>
+    requestEmbedRun<ConversationState>(`/agents/conversations/${conversationId}/state`, apiKey, { cache: 'no-store' }),
 
   renameConversation: (
     agentId: string,

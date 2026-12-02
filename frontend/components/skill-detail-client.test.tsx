@@ -42,8 +42,8 @@ mock.module('react', () => ({
   },
   useMemo: (factory: () => unknown) => factory(),
 }))
-mock.module('next/navigation', () => ({ useRouter: () => ({ push }) }))
-mock.module('next-intl', () => ({ useLocale: () => 'en', useTranslations: () => (key: string) => key }))
+mock.module('@/lib/navigation', () => ({ useRouter: () => ({ push }) }))
+mock.module('@/lib/i18n', () => ({ useLocale: () => 'en', useTranslations: () => (key: string) => key }))
 mock.module('streamdown', () => ({ Streamdown }))
 mock.module('lucide-react', () => ({ ArrowLeft, Loader2, PackageOpen }))
 mock.module('@/components/ui/badge', () => ({ Badge }))
@@ -132,5 +132,5 @@ test('uses standard and fallback messages for failed loads', async () => {
   await Promise.resolve()
 
   expect(toastError).toHaveBeenCalledWith('Network unavailable')
-  expect(toastError).toHaveBeenCalledWith('Unknown error')
+  expect(toastError).toHaveBeenCalledWith('unknownError')
 })

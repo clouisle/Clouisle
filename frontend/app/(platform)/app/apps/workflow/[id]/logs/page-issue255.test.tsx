@@ -43,12 +43,12 @@ mock.module('@/hooks/use-permissions', () => ({
 }))
 mock.module('react/jsx-runtime', () => ({ jsx, jsxs: jsx, Fragment: Symbol.for('react.fragment') }))
 mock.module('react/jsx-dev-runtime', () => ({ jsxDEV: jsx, Fragment: Symbol.for('react.fragment') }))
-mock.module('next/navigation', () => ({ useParams: () => ({ id: 'workflow-1' }), useRouter: () => ({ push }) }))
-mock.module('next-intl', () => ({
+mock.module('@/lib/navigation', () => ({ useParams: () => ({ id: 'workflow-1' }), useRouter: () => ({ push }) }))
+mock.module('@/lib/i18n', () => ({
   useLocale: () => 'en',
   useTranslations: () => (key: string, values?: Props) => values ? `${key}:${JSON.stringify(values)}` : key,
 }))
-mock.module('next/image', () => ({ default: component('Image') }))
+mock.module('@/lib/image', () => ({ default: component('Image') }))
 mock.module('lucide-react', () => Object.fromEntries([
   'Calendar', 'Activity', 'ArrowLeft', 'ExternalLink', 'FileText',
   'LayoutGrid', 'GitBranch', 'CheckCircle', 'XCircle', 'Clock', 'Ban', 'AlertTriangle', 'Search', 'X', 'Loader2',

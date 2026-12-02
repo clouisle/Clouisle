@@ -1,8 +1,7 @@
-import { afterEach, describe, expect, mock, spyOn, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test'
 import React from 'react'
-import { NextIntlClientProvider } from 'next-intl'
-import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime'
-import { SearchParamsContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime'
+import { NextIntlClientProvider } from '@/lib/i18n'
+import * as navigation from '@/lib/navigation'
 import { ThemeProvider } from 'next-themes'
 import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
 
@@ -26,24 +25,27 @@ const legalSettings = {
 const brandingSettings = {
   site_name: 'Acme', site_description: 'Knowledge for everyone', site_icon: '', theme_branding_display: 'full' as const,
 }
+let currentSearch = ''
 
 function render(component: React.ReactNode, search = '') {
   let renderer: ReactTestRenderer
+  currentSearch = search
   act(() => {
     renderer = create(
-      <AppRouterContext.Provider value={router}>
-        <SearchParamsContext.Provider value={new URLSearchParams(search)}>
-          <NextIntlClientProvider locale="en" timeZone="UTC" messages={{ ...authMessages, ...commonMessages }}>
-            {component}
-          </NextIntlClientProvider>
-        </SearchParamsContext.Provider>
-      </AppRouterContext.Provider>,
+      <NextIntlClientProvider locale="en" timeZone="UTC" messages={{ ...authMessages, ...commonMessages }}>
+        {component}
+      </NextIntlClientProvider>,
     )
   })
   return renderer!
 }
 
 const json = (renderer: ReactTestRenderer) => JSON.stringify(renderer.toJSON())
+
+beforeEach(() => {
+  spyOn(navigation, 'useRouter').mockReturnValue(router as never)
+  spyOn(navigation, 'useSearchParams').mockImplementation(() => new URLSearchParams(currentSearch))
+})
 
 afterEach(() => {
   mock.restore()

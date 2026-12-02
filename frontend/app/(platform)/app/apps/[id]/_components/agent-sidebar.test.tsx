@@ -19,10 +19,10 @@ function Sparkles() {}
 
 mock.module('react/jsx-runtime', () => ({ jsx, jsxs: jsx, Fragment: Symbol.for('react.fragment') }))
 mock.module('react/jsx-dev-runtime', () => ({ jsxDEV: jsx, Fragment: Symbol.for('react.fragment') }))
-mock.module('next/link', () => ({ default: Link }))
-mock.module('next/image', () => ({ default: Image }))
-mock.module('next/navigation', () => ({ usePathname: () => pathname }))
-mock.module('next-intl', () => ({
+mock.module('@/lib/link', () => ({ default: Link }))
+mock.module('@/lib/image', () => ({ default: Image }))
+mock.module('@/lib/navigation', () => ({ usePathname: () => pathname }))
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string) => `sidebar.${key}`,
 }))
 let currentTeam: { id: string; role: string } | null = { id: 'team-1', role: 'admin' }

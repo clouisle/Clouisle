@@ -1,14 +1,13 @@
+'use client'
+
 import { RoutePermissionGuard } from '@/components/auth/permission-guard'
 import { Header } from '@/components/layout/header'
+import { useParams } from '@/lib/navigation'
 
 import { RunInspector } from './_components/run-inspector'
 
-export default async function ObservabilityRunDetailPage({
-  params,
-}: {
-  params: Promise<{ source: string; runId: string }>
-}) {
-  const { source, runId } = await params
+export default function ObservabilityRunDetailPage() {
+  const { source = '', runId = '' } = useParams<{ source: string; runId: string }>()
 
   return (
     <RoutePermissionGuard>

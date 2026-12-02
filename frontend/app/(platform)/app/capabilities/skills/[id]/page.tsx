@@ -1,16 +1,12 @@
 'use client'
 
-import { use, useEffect } from 'react'
-import { useRouter } from 'next/navigation'
+import { useEffect } from 'react'
+import { useParams, useRouter } from '@/lib/navigation'
 import { SkillDetailClient } from '@/components/skill-detail-client'
 import { useTeam } from '@/contexts/team-context'
 
-export default function PlatformSkillDetailPage({
-  params,
-}: {
-  params: Promise<{ id: string }>
-}) {
-  const { id } = use(params)
+export default function PlatformSkillDetailPage() {
+  const { id = '' } = useParams<{ id: string }>()
   const router = useRouter()
   const { currentTeam, isLoading } = useTeam()
 

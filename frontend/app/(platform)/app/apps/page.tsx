@@ -1,10 +1,10 @@
 'use client'
 
 import * as React from 'react'
-import Link from 'next/link'
-import Image from 'next/image'
-import { useTranslations } from 'next-intl'
-import { useRouter, useSearchParams } from 'next/navigation'
+import Link from '@/lib/link'
+import Image from '@/lib/image'
+import { useTranslations } from '@/lib/i18n'
+import { useRouter, useSearchParams } from '@/lib/navigation'
 import { toast } from 'sonner'
 import {
   AppWindow,
@@ -589,12 +589,12 @@ export default function AppsPage() {
                           {app.type === 'agent' ? (
                             <>
                               <Sparkles className="mr-0.5 h-2.5 w-2.5" />
-                              Agent
+                              {t('types.agent.title')}
                             </>
                           ) : (
                             <>
                               <GitBranch className="mr-0.5 h-2.5 w-2.5" />
-                              Workflow
+                              {t('types.workflow.title')}
                             </>
                           )}
                         </Badge>

@@ -3,13 +3,14 @@ import * as React from 'react'
 import { renderToStaticMarkup, renderToString } from 'react-dom/server'
 
 import type { KnowledgeBase } from '@/lib/api'
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useLocale: () => 'en',
   useTranslations: () => (key: string, values?: Record<string, unknown>) => values ? `${key}:${JSON.stringify(values)}` : key,
 }))
 
-mock.module('next/navigation', () => ({
+mock.module('@/lib/navigation', () => ({
   useRouter: () => ({ push: mock() }),
+  useParams: () => ({ id: 'kb-1', docId: 'doc-1' }),
 }))
 
 mock.module('sonner', () => ({

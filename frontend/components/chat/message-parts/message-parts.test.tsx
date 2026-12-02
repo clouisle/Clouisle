@@ -20,7 +20,7 @@ Object.assign(globalThis, {
 const dom = { window }
 ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string, values?: { seconds?: string }) =>
     key === 'thoughtFor' ? `Thought for ${values?.seconds}` : key,
 }))

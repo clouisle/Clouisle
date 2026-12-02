@@ -524,7 +524,7 @@ async def test_tool(
     if len(custom_tools) > 1:
         raise BusinessError(
             code=ResponseCode.BAD_REQUEST,
-            msg="Multiple tools share this name; pass team_id to disambiguate",
+            msg_key="tool_name_ambiguous",
             status_code=400,
         )
 

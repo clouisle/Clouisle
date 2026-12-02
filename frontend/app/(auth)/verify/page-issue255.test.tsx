@@ -15,11 +15,11 @@ const push = mock<(path: string) => void>()
 const verifyEmailByToken = mock<(token: string) => Promise<unknown>>()
 let token: string | null = null
 
-mock.module('next/navigation', () => ({
+mock.module('@/lib/navigation', () => ({
   useRouter: () => ({ push }),
   useSearchParams: () => ({ get: () => token }),
 }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('@/lib/api', () => ({
   authApi: { verifyEmailByToken },
   ApiError: class ApiError extends Error {},

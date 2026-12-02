@@ -1,9 +1,9 @@
 'use client'
 
 import * as React from 'react'
-import Link from 'next/link'
+import Link from '@/lib/link'
 import { ArrowLeft, Loader2, Save } from 'lucide-react'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { toast } from 'sonner'
 import { useCanPerform } from '@/components/permission-guard'
 import { Button } from '@/components/ui/button'

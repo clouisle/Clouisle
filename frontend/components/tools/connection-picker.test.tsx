@@ -7,7 +7,7 @@ import type { ToolConnectionBinding } from './connection-picker'
 if (!GlobalRegistrator.isRegistered) GlobalRegistrator.register({ url: 'http://localhost' })
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => `connections.${key}` }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => `connections.${key}` }))
 mock.module('lucide-react', () => ({
   ChevronDown: () => null,
   Loader2: () => null,

@@ -1,6 +1,5 @@
-import { redirect } from 'next/navigation'
+import { Navigate } from 'react-router-dom'
 
 export default function Home() {
-  // TODO: Check auth status and redirect accordingly
-  redirect('/app')
+  return <Navigate to="/app" replace />
 }

@@ -1,10 +1,9 @@
-// GENERATED — 2026-10-28T13:25:31.466Z
+// GENERATED — 2026-12-02T08:57:05.392Z
 // Source: i18n/en/teams.json
 export type TeamsMessages = {
   teams: {
     title: string
     description: string
-    myTeams: string
     createTeam: string
     editTeam: string
     createTeamDescription: string
@@ -67,10 +66,8 @@ export type TeamsMessages = {
     allModelsAuthorized: string
     noModelsAuthorized: string
     addModelHint: string
-    authorizeModel: string
     authorizeModels: string
     selectedCount: string
-    modelAuthorized: string
     modelsAuthorized: string
     modelAuthUpdated: string
     modelAuthRevoked: string
@@ -100,7 +97,6 @@ export type TeamsMessages = {
     dangerZoneDesc: string
     leaveTeamDesc: string
     ownerCannotLeaveWarning: string
-    addMemberPrompt: string
     addMemberExactHint: string
     userIdentifier: string
     userIdentifierPlaceholder: string

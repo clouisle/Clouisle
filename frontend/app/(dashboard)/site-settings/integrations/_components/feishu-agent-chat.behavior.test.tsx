@@ -11,7 +11,7 @@ const translate = (key: string, values?: Record<string, unknown>) => {
   return key
 }
 
-mock.module('next-intl', () => ({ useTranslations: () => translate }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => translate }))
 mock.module('sonner', () => ({ toast: { success, error } }))
 mock.module('lucide-react', () => ({
   Check: () => null,

@@ -23,7 +23,7 @@ globalThis.ResizeObserver = class {
   disconnect() {}
 } as unknown as typeof ResizeObserver
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string, values?: Record<string, unknown>) => `${key}:${values?.ordinal ?? ''}`,
 }))
 mock.module('lucide-react', () => ({

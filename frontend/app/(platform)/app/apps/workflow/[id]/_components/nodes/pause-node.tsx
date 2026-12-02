@@ -2,7 +2,7 @@
 
 import { Handle, Position } from '@xyflow/react'
 import { CirclePause } from 'lucide-react'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import type { PauseNodeConfig } from '../node-config/configs/pause-node-config'
 

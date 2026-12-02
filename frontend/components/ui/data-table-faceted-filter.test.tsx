@@ -11,7 +11,7 @@ function primitive(name: string) {
   return Primitive
 }
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string) => key,
 }))
 

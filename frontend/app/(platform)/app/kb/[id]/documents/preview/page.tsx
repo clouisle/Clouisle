@@ -1,14 +1,11 @@
-import { DocumentsPreviewClient } from './_components/documents-preview-client'
+'use client'
 
-export default async function DocumentsPreviewPage({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ id: string }>
-  searchParams: Promise<{ docs?: string }>
-}) {
-  const { id } = await params
-  const { docs } = await searchParams
+import { DocumentsPreviewClient } from './_components/documents-preview-client'
+import { useParams, useSearchParams } from '@/lib/navigation'
+
+export default function DocumentsPreviewPage() {
+  const { id = '' } = useParams<{ id: string }>()
+  const docs = useSearchParams().get('docs') ?? undefined
   
   // 解析文档 ID 列表
   const documentIds = docs ? docs.split(',') : []

@@ -1,9 +1,9 @@
 'use client'
 
 import * as React from 'react'
-import Link from 'next/link'
-import { useTranslations } from 'next-intl'
-import { useSearchParams, useRouter } from 'next/navigation'
+import Link from '@/lib/link'
+import { useTranslations } from '@/lib/i18n'
+import { useSearchParams, useRouter } from '@/lib/navigation'
 import { toast } from 'sonner'
 import { 
   Database, 

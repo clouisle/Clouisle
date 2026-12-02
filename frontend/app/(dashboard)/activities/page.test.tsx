@@ -10,20 +10,13 @@ mock.module('react/jsx-dev-runtime', () => ({
   jsxDEV: jsx,
   Fragment: Symbol.for('react.fragment'),
 }))
-mock.module('next-intl/server', () => ({
-  getTranslations: () => (key: string) => `activities.${key}`,
-}))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/document-title', () => ({ useDocumentMetadata: () => {} }))
 mock.module('@/components/layout/header', () => ({ Header }))
 mock.module('./_components/activities-client', () => ({ ActivitiesClient }))
 
-const { default: ActivitiesPage, generateMetadata } = await import('./page')
-
-test('provides localized activity metadata', async () => {
-  await expect(generateMetadata()).resolves.toEqual({
-    title: 'activities.title',
-    description: 'activities.description',
-  })
-})
+// Dynamic import: mock.module() registrations above must take effect first.
+const { default: ActivitiesPage } = await import('./page')
 
 test('renders the activities client inside the guarded dashboard layout', () => {
   const tree = ActivitiesPage() as { type: { name?: string }; props: Record<string, unknown> }

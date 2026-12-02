@@ -1,8 +1,9 @@
 'use client'
 
 import { ThemeProvider } from 'next-themes'
-import { useSearchParams } from 'next/navigation'
+import { useSearchParams } from '@/lib/navigation'
 import { Suspense } from 'react'
+import { Outlet } from 'react-router-dom'
 
 function EmbedThemeWrapper({ children }: { children: React.ReactNode }) {
   const searchParams = useSearchParams()
@@ -25,13 +26,13 @@ function EmbedThemeWrapper({ children }: { children: React.ReactNode }) {
 export default function EmbedLayout({
   children,
 }: {
-  children: React.ReactNode
+  children?: React.ReactNode
 }) {
   return (
     <Suspense fallback={null}>
       <EmbedThemeWrapper>
         <div className="fixed inset-0 bg-background">
-          {children}
+          {children ?? <Outlet />}
         </div>
       </EmbedThemeWrapper>
     </Suspense>

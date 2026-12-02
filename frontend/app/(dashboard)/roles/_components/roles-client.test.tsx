@@ -27,7 +27,7 @@ mock.module('react', () => ({
 }))
 
 const element = 'div'
-mock.module('next-intl', () => ({ useTranslations: () => (key: string, values?: Record<string, unknown>) => values ? `${key}:${JSON.stringify(values)}` : key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string, values?: Record<string, unknown>) => values ? `${key}:${JSON.stringify(values)}` : key }))
 mock.module('lucide-react', () => Object.fromEntries(['Plus', 'Search', 'MoreHorizontal', 'Pencil', 'Trash2', 'Shield', 'ShieldCheck', 'X', 'ChevronLeft', 'ChevronRight', 'ChevronsLeft', 'ChevronsRight'].map((name) => [name, element])))
 mock.module('@/components/ui/button', () => ({ Button: element }))
 mock.module('@/components/ui/input', () => ({ Input: element }))

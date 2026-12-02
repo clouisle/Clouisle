@@ -39,11 +39,11 @@ class TestApiError extends Error {
 }
 
 const router = { push }
-mock.module('next/navigation', () => ({
+mock.module('@/lib/navigation', () => ({
   useRouter: () => router,
   useSearchParams: () => ({ get: (key: string) => key === 'id' ? toolId : null }),
 }))
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string, values?: Record<string, string>) =>
     values?.value ? `${key}:${values.value}` : key,
 }))

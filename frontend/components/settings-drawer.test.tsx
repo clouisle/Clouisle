@@ -33,7 +33,7 @@ mock.module('next-themes', () => ({
   useTheme: () => ({ theme: 'dark', setTheme }),
 }))
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useLocale: () => 'en',
   useTranslations: () => (key: string) => key,
 }))

@@ -27,7 +27,7 @@ mock.module('react', () => ({
     }
   },
 }))
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: (namespace: string) => (key: string) => `${namespace}.${key}`,
 }))
 mock.module('sonner', () => ({ toast: { success: toastSuccess, error: toastError } }))

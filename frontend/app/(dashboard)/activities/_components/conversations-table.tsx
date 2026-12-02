@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import { ApiKeyHistoryFilter } from '@/components/api-key-history-filter'
-import { useLocale, useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from '@/lib/i18n'
 import {
   Search,
   MessageSquare,

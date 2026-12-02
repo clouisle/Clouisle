@@ -32,7 +32,7 @@ mock.module('react', () => ({
   useEffect: (effect: () => void) => effects.push(effect),
   useCallback: <T,>(callback: T) => callback,
 }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('lucide-react', () => ({
   ...actualLucide,
   Loader2: element, Plus: element, Trash2: element, Info: element, Terminal: element,

@@ -6,7 +6,7 @@ const sendEmail = mock(() => Promise.resolve({ sent_count: 2, skipped_count: 0 }
 const success = mock(() => {})
 const warning = mock(() => {})
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string, values?: Record<string, unknown>) =>
     values ? `${key}:${JSON.stringify(values)}` : key,
 }))

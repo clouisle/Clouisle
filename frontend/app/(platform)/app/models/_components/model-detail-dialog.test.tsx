@@ -2,7 +2,7 @@ import { expect, mock, test } from "bun:test";
 import React from "react";
 import { act, create } from "@/test-utils/rtl-renderer";
 
-mock.module("next-intl", () => ({
+mock.module("@/lib/i18n", () => ({
   useTranslations: () => {
     const translate = (
       key: string,

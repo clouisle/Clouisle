@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import { NodeProps, NodeResizer, useReactFlow } from '@xyflow/react'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { Streamdown } from 'streamdown'
 import { cn } from '@/lib/utils'
 

@@ -16,7 +16,7 @@ const translations: Record<string, string> = {
   cancel: 'Cancel', create: 'Create', save: 'Save', delete: 'Delete', loading: 'Loading',
 }
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string, values?: Record<string, string>) =>
     Object.entries(values ?? {}).reduce((text, [name, value]) => text.replace(`{${name}}`, value), translations[key] ?? key),
 }))

@@ -1,6 +1,6 @@
 'use client'
 
-import { useRouter } from 'next/navigation'
+import { useRouter } from '@/lib/navigation'
 import { usersApi } from '@/lib/api'
 import type { Locale } from '@/i18n/config'
 

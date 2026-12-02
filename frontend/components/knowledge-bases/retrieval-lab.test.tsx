@@ -14,9 +14,9 @@ const translate = Object.assign(
   (key: string, values?: Record<string, unknown>) => values ? `${key}:${Object.values(values).join(',')}` : key,
   { has: (key: string) => !key.startsWith('retrievalError_recall_') }
 )
-mock.module('next-intl', () => ({ useTranslations: () => translate }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => translate }))
 mock.module('next-themes', () => ({ useTheme: () => ({ resolvedTheme: 'dark' }) }))
-mock.module('next/dynamic', () => ({ default: () => 'markdown-preview' }))
+mock.module('@/lib/dynamic', () => ({ default: () => 'markdown-preview' }))
 mock.module('@/lib/utils', () => ({
   cn: (...values: unknown[]) => values.filter(Boolean).join(' '),
   formatDuration: (ms: number) => `${Math.round(ms)}ms`,

@@ -1,8 +1,8 @@
 'use client'
 
 import * as React from 'react'
-import { useTranslations, useLocale } from 'next-intl'
-import { useRouter } from 'next/navigation'
+import { useTranslations, useLocale } from '@/lib/i18n'
+import { useRouter } from '@/lib/navigation'
 import { toast } from 'sonner'
 import { User, Shield, Loader2, Link as LinkIcon, Link2, Unlink, KeyRound, Download, Copy, Mail } from 'lucide-react'
 import { formatDateTime, isValidEmail } from '@/lib/utils'

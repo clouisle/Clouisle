@@ -2,7 +2,7 @@ import { afterEach, expect, mock, test } from "bun:test";
 import React from "react";
 import { act, create, type ReactTestRenderer } from "@/test-utils/rtl-renderer";
 
-mock.module("next-intl", () => ({ useTranslations: () => (key: string) => key }));
+mock.module("@/lib/i18n", () => ({ useTranslations: () => (key: string) => key }));
 mock.module("@/components/ui/badge", () => ({ Badge: ({ children, ...props }: React.ComponentProps<"span">) => <span {...props}>{children}</span> }));
 mock.module("@/components/ui/card", () => ({
   Card: ({ children }: { children: React.ReactNode }) => <section>{children}</section>,

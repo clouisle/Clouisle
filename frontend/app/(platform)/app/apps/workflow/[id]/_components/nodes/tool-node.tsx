@@ -1,10 +1,10 @@
 'use client'
 
 import * as React from 'react'
-import Image from 'next/image'
+import Image from '@/lib/image'
 import { Handle, Position } from '@xyflow/react'
 import { Wrench, AlertCircle, Clock3, Calculator, Search, Globe, FolderOpen, Code2, Link, ChartColumn } from 'lucide-react'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { renderToolIcon } from '@/components/tools/tool-icons'
 import { isPresetToolCategory, type PresetToolCategory, type ToolCategory, type ToolType } from '@/lib/api'

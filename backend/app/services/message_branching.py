@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from datetime import UTC, datetime
 from uuid import UUID
 
 from tortoise.backends.base.client import BaseDBAsyncClient
@@ -408,6 +409,14 @@ async def activate_conversation_branch(
             Message.filter(id__in=list(activate_ids))
             .using_db(using_db)
             .update(is_active=True)
+        )
+
+    if deactivate_ids or activate_ids:
+        # Idle clients use this timestamp to detect changes to visible history.
+        await (
+            Conversation.filter(id=conversation_id)
+            .using_db(using_db)
+            .update(updated_at=datetime.now(UTC))
         )
 
 

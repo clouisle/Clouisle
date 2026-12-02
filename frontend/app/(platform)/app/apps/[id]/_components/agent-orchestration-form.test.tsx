@@ -64,7 +64,7 @@ mock.module('react', () => ({
   },
   useMemo: <T,>(factory: () => T) => factory(),
 }))
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useLocale: () => 'zh',
   useTranslations: () => (key: string, values?: Record<string, unknown>) =>
     values ? `${key}:${JSON.stringify(values)}` : key,

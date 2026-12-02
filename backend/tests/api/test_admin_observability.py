@@ -350,7 +350,8 @@ def test_acknowledge_missing_alert_returns_not_found(observability_client):
         )
 
     assert response.status_code == 404
-    assert response.json()["detail"] == "Active alert not found"
+    assert response.json()["code"] == 4000
+    assert response.json()["msg"] == "Active alert not found"
 
 
 def test_silence_alert_handles_missing_and_active_events(observability_client):

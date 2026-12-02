@@ -101,6 +101,9 @@ jobs:
     - name: Check translation key usage
       run: bun run i18n:check
 
+    - name: Check translations with x18n
+      run: bun run i18n:x18n
+
     - name: Run tests with coverage
       run: bun run test:coverage
 
@@ -116,6 +119,6 @@ jobs:
 
     - name: Build check
       env:
-        NEXT_PUBLIC_APP_VERSION: ${{ github.ref_name }}
-        NEXT_PUBLIC_BUILD_DATE: ${{ github.event.head_commit.timestamp }}
+        VITE_APP_VERSION: ${{ github.ref_name }}
+        VITE_BUILD_DATE: ${{ github.event.head_commit.timestamp }}
       run: bun run build

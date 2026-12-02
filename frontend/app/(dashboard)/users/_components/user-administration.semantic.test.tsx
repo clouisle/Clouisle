@@ -10,7 +10,7 @@ const usersApi = {
   sendEmail: mock(async () => ({ sent_count: 1, skipped_count: 0, total: 1 })),
 }
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useLocale: () => 'en',
   useTranslations: () => (key: string, values?: Record<string, string | number>) =>
     values ? `${key}:${Object.values(values).join(',')}` : key,

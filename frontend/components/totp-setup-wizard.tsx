@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { toast } from 'sonner'
 import { Loader2, Download, Copy, Check, Shield, Key, CheckCircle2 } from 'lucide-react'
 import {
@@ -285,7 +285,7 @@ export function TOTPSetupWizard({ open, onOpenChange, onSuccess }: TOTPSetupWiza
         <DialogHeader>
           <DialogTitle>{t('setupTwoFactorTitle')}</DialogTitle>
           <DialogDescription>
-            Step {step} of 5
+            {t('setupTwoFactorStep', { step })}
           </DialogDescription>
         </DialogHeader>
         {renderStep()}

@@ -29,11 +29,11 @@ mock.module('react', () => ({
     }] as const
   },
 }))
-mock.module('next/navigation', () => ({
+mock.module('@/lib/navigation', () => ({
   useRouter: () => ({ push }),
   useSearchParams: () => search,
 }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('sonner', () => ({ toast: { success } }))
 mock.module('@/lib/api', () => ({ usersApi: { changePassword } }))
 mock.module('@/lib/validation', () => ({

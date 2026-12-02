@@ -30,7 +30,7 @@ let lastLinkCheck: ((url: string) => boolean) | undefined
 let lastDialogProps: Record<string, unknown> = {}
 let rendersCodeActions = true
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useLocale: () => 'en-US',
   useTranslations: (namespace?: string) => (key: string, values?: Record<string, unknown>) => {
     const prefix = namespace ? `${namespace}.` : ''
