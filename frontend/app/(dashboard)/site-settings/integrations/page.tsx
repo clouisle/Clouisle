@@ -4,13 +4,14 @@ import * as React from 'react'
 import { useTranslations } from 'next-intl'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import { Globe, Mail, MessageCircle, Plus, Settings2, Shield, Trash2 } from 'lucide-react'
+import { Plus, Settings2, Trash2 } from 'lucide-react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
-import { Badge } from '@/components/ui/badge'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { IntegrationIcon } from '@/components/integrations/integration-icon'
 import { useCanPerform } from '@/components/permission-guard'
 import { integrationsApi, type Integration, type IntegrationType } from '@/lib/api/admin/integrations'
 import type { EmailSettings, WebhookSettings } from '@/lib/api/site-settings'
@@ -129,17 +130,43 @@ export default function SiteSettingsIntegrationsPage() {
             if (builtin) router.push(`/site-settings/integrations/${builtin}`)
             else { setEditIntegration(integration); setShowLoginDialog(true) }
           }
-          return <Card key={integration.id} size="sm" className="!gap-0 !py-0" data-integration-id={integration.id}>
-            <div className="flex items-center gap-3 px-3 py-3">
-              <button type="button" className="flex min-w-0 flex-1 items-center gap-3 text-left" aria-label={builtin ? t(`integrations.${builtin}`) : integration.display_name} onClick={open}>
-                {integration.icon_url ? <img src={integration.icon_url} alt="" className="h-7 w-7 object-contain" /> : builtin === 'email' ? <Mail className="h-7 w-7 shrink-0 text-muted-foreground" /> : builtin === 'webhook' ? <Globe className="h-7 w-7 shrink-0 text-muted-foreground" /> : builtin === 'feishu' ? <img src="/integrations/feishu.png" alt="" className="h-7 w-7 object-contain" /> : builtin === 'wechat' ? <MessageCircle className="h-7 w-7 shrink-0 text-muted-foreground" /> : <Shield className="h-7 w-7 shrink-0 text-muted-foreground" />}
-                <div className="min-w-0"><CardTitle>{builtin ? t(`integrations.${builtin}`) : integration.display_name}</CardTitle><CardDescription className="text-xs">{builtin ? builtin === 'email' ? t('email.basicSettingsDesc') : builtin === 'webhook' ? t('webhook.basicSettingsDesc') : t(`integrations.${builtin}Description`) : integration.provider_type.toUpperCase()}</CardDescription></div>
-              </button>
-              <Button type="button" variant="ghost" size="icon-sm" aria-label={t('integrations.configure')} onClick={open}><Settings2 className="h-4 w-4" /></Button>
-              {!messaging && <Switch aria-label={builtin === 'email' ? t('email.smtpEnabled') : builtin === 'webhook' ? t('webhook.enabled') : `${integration.display_name}: ${tLogin('enabled')}`} checked={Boolean(enabled)} disabled={!editable} onCheckedChange={(checked) => toggle(integration, checked)} />}
-            </div>
-            <div className="flex flex-wrap items-center gap-2 px-3 pb-3">{integration.supported_capabilities.map((capability) => <Badge key={capability} variant={integration.is_enabled && integration.enabled_capabilities.includes(capability) ? 'secondary' : 'outline'}>{t(`integrations.capabilities.${capability}`)}: {integration.is_enabled && integration.enabled_capabilities.includes(capability) ? t('integrations.enabled') : t('integrations.disabled')}</Badge>)}{!builtin && <><Button variant="outline" size="sm" disabled={!editable} onClick={() => testConnection(integration)}>{tLogin('testConnection')}</Button><Button variant="ghost" size="icon-sm" aria-label={`${tLogin('deleteProvider')}: ${integration.display_name}`} disabled={!editable} onClick={() => setDeleteIntegration(integration)}><Trash2 className="h-4 w-4" /></Button></>}</div>
-          </Card>
+          return <Tooltip key={integration.id}>
+            <TooltipTrigger
+              className="cursor-default"
+              render={<Card size="sm" className="!gap-0 !py-0" data-integration-id={integration.id} />}
+            >
+              <div className="flex items-center gap-3 px-3 py-3">
+                <button type="button" className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left" aria-label={builtin ? t(`integrations.${builtin}`) : integration.display_name} onClick={open}>
+                  <IntegrationIcon providerType={integration.provider_type} iconUrl={integration.icon_url} />
+                  <div className="min-w-0"><CardTitle>{builtin ? t(`integrations.${builtin}`) : integration.display_name}</CardTitle><CardDescription className="text-xs">{builtin ? builtin === 'email' ? t('email.basicSettingsDesc') : builtin === 'webhook' ? t('webhook.basicSettingsDesc') : t(`integrations.${builtin}Description`) : integration.provider_type.toUpperCase()}</CardDescription></div>
+                </button>
+                <Button type="button" variant="ghost" size="icon-sm" aria-label={t('integrations.configure')} onClick={open}><Settings2 className="h-4 w-4" /></Button>
+                {!messaging && <Switch aria-label={builtin === 'email' ? t('email.smtpEnabled') : builtin === 'webhook' ? t('webhook.enabled') : `${integration.display_name}: ${tLogin('enabled')}`} checked={Boolean(enabled)} disabled={!editable} onCheckedChange={(checked) => toggle(integration, checked)} />}
+              </div>
+              {!builtin && (
+                <div className="flex flex-wrap items-center justify-end gap-2 px-3 pb-3">
+                  <Button variant="outline" size="sm" disabled={!editable} onClick={() => testConnection(integration)}>{tLogin('testConnection')}</Button>
+                  <Button variant="ghost" size="icon-sm" aria-label={`${tLogin('deleteProvider')}: ${integration.display_name}`} disabled={!editable} onClick={() => setDeleteIntegration(integration)}><Trash2 className="h-4 w-4" /></Button>
+                </div>
+              )}
+            </TooltipTrigger>
+            <TooltipContent className="space-y-1.5 py-2">
+              {integration.supported_capabilities.map((capability) => {
+                const capabilityEnabled = integration.is_enabled && integration.enabled_capabilities.includes(capability)
+                return (
+                  <div key={capability} className="flex items-center justify-between gap-4">
+                    <span className="flex items-center gap-1.5">
+                      <span aria-hidden="true" className={`size-1.5 rounded-full ${capabilityEnabled ? 'bg-emerald-400' : 'bg-current opacity-40'}`} />
+                      {t(`integrations.capabilities.${capability}`)}
+                    </span>
+                    <span className={capabilityEnabled ? 'font-medium' : 'opacity-65'}>
+                      {capabilityEnabled ? t('integrations.enabled') : t('integrations.disabled')}
+                    </span>
+                  </div>
+                )
+              })}
+            </TooltipContent>
+          </Tooltip>
         })}
       </div>
       {canReadLogin && <LoginIntegrationDialog open={showLoginDialog} provider={editIntegration} types={types} onClose={(success) => { setShowLoginDialog(false); setEditIntegration(null); if (success) load() }} />}
