@@ -3568,3 +3568,21 @@ msgstr "The tool entry point is invalid or incomplete."
 
 msgid "tool_execution_timeout"
 msgstr "Tool execution timed out."
+
+msgid "tool_name_ambiguous"
+msgstr "Multiple tools share this name; pass team_id to disambiguate"
+
+msgid "tool_payload_not_recorded"
+msgstr "Tool payload not recorded"
+
+msgid "trajectory_entry_not_found"
+msgstr "Trajectory entry not found"
+
+msgid "active_alert_not_found"
+msgstr "Active alert not found"
+
+msgid "alert_rule_not_found"
+msgstr "Alert rule not found"
+
+msgid "email_recipient_greeting"
+msgstr "Hi {name},"

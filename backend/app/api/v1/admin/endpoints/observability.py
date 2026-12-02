@@ -15,11 +15,15 @@ from pydantic import BaseModel, Field
 
 from app.api.deps import PermissionChecker
 from app.models.user import User
-from app.schemas.response import Response, success
+from app.schemas.response import BusinessError, Response, ResponseCode, success
 from app.services import observability_v2 as service
 
 router = APIRouter()
 Period = Literal["15m", "1h", "24h", "7d", "custom"]
+
+
+def _not_found(msg_key: str) -> BusinessError:
+    return BusinessError(code=ResponseCode.NOT_FOUND, msg_key=msg_key, status_code=404)
 
 
 class ObservabilityMeta(BaseModel):
@@ -372,7 +376,7 @@ async def get_run(
     # Permission dependency resolves before service loads any trace content.
     data = await service.run_detail(source, run_id)
     if data is None:
-        raise HTTPException(status_code=404, detail="Run not found")
+        raise _not_found("run_not_found")
     return success(data=data)
 
 
@@ -392,12 +396,12 @@ async def get_run_tool_payload(
 
     run = await ObservabilityRun.get_or_none(id=run_id, source=source)
     if run is None:
-        raise HTTPException(status_code=404, detail="Run not found")
+        raise _not_found("run_not_found")
     if source != "agent":
-        raise HTTPException(status_code=404, detail="Tool payload not recorded")
+        raise _not_found("tool_payload_not_recorded")
     payload = await load_tool_payload(run_id=run_id, tool_call_id=tool_call_id)
     if payload is None:
-        raise HTTPException(status_code=404, detail="Tool payload not recorded")
+        raise _not_found("tool_payload_not_recorded")
     return success(data=payload)
 
 
@@ -414,7 +418,7 @@ async def get_run_trajectory_entry(
     """Load one recorded model, tool or workflow-node snapshot on demand."""
     data = await service.trajectory_detail(source, run_id, entry_id)
     if data is None:
-        raise HTTPException(status_code=404, detail="Trajectory entry not found")
+        raise _not_found("trajectory_entry_not_found")
     return success(data=data)
 
 
@@ -464,7 +468,7 @@ async def acknowledge_alert(
 ) -> Any:
     event = await service.acknowledge_alert(alert_id, str(current_user.id))
     if event is None:
-        raise HTTPException(status_code=404, detail="Active alert not found")
+        raise _not_found("active_alert_not_found")
     return success(data=event)
 
 
@@ -476,7 +480,7 @@ async def silence_alert(
 ) -> Any:
     event = await service.silence_alert(alert_id, duration_seconds)
     if event is None:
-        raise HTTPException(status_code=404, detail="Active alert not found")
+        raise _not_found("active_alert_not_found")
     return success(data=event)
 
 
@@ -495,5 +499,5 @@ async def put_alert_rule(
         rule_id, body.model_dump(exclude_unset=True, exclude_none=True)
     )
     if data is None:
-        raise HTTPException(status_code=404, detail="Alert rule not found")
+        raise _not_found("alert_rule_not_found")
     return success(data=data)

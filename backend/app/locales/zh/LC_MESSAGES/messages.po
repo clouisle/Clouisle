@@ -3602,3 +3602,21 @@ msgstr "工具入口无效或不完整。"
 
 msgid "tool_execution_timeout"
 msgstr "工具执行超时。"
+
+msgid "tool_name_ambiguous"
+msgstr "多个工具使用相同名称，请传入 team_id 以区分"
+
+msgid "tool_payload_not_recorded"
+msgstr "未记录工具载荷"
+
+msgid "trajectory_entry_not_found"
+msgstr "轨迹记录未找到"
+
+msgid "active_alert_not_found"
+msgstr "活动告警未找到"
+
+msgid "alert_rule_not_found"
+msgstr "告警规则未找到"
+
+msgid "email_recipient_greeting"
+msgstr "您好，{name}，"

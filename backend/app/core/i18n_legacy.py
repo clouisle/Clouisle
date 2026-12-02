@@ -15,6 +15,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Too many failed login attempts. Account has been locked.",
         "zh": "登录失败次数过多，账户已被锁定。",
     },
+    "active_alert_not_found": {"en": "Active alert not found", "zh": "活动告警未找到"},
     "agent_access_denied": {
         "en": "You don't have access to this agent",
         "zh": "您无权访问此智能体",
@@ -70,6 +71,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "zh": "智能体已取消发布",
     },
     "agent_updated": {"en": "Agent updated successfully", "zh": "智能体更新成功"},
+    "alert_rule_not_found": {"en": "Alert rule not found", "zh": "告警规则未找到"},
     "all_chunks_failed_to_embed": {
         "en": "All chunks failed to embed: {error}",
         "zh": "所有分块嵌入失败：{error}",
@@ -978,6 +980,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Email sending rate limit exceeded. Please try again later.",
         "zh": "邮件发送频率超限，请稍后再试",
     },
+    "email_recipient_greeting": {"en": "Hi {name},", "zh": "您好，{name}，"},
     "email_required": {
         "en": "Email is required for SSO registration",
         "zh": "SSO 注册需要邮箱地址",
@@ -3174,6 +3177,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     },
     "tool_get_memory_subgraph": {"en": "Get Memory Subgraph", "zh": "获取记忆关系图"},
     "tool_knowledge_search": {"en": "Knowledge Search", "zh": "知识库搜索"},
+    "tool_name_ambiguous": {
+        "en": "Multiple tools share this name; pass team_id to disambiguate",
+        "zh": "多个工具使用相同名称，请传入 team_id 以区分",
+    },
     "tool_name_exists": {
         "en": "Tool with this name already exists",
         "zh": "该工具名称已存在",
@@ -3247,6 +3254,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "The connection changed since authorization started; try again",
         "zh": "连接在授权开始后已变更，请重试",
     },
+    "tool_payload_not_recorded": {
+        "en": "Tool payload not recorded",
+        "zh": "未记录工具载荷",
+    },
     "tool_search_memory": {"en": "Search Memory", "zh": "搜索记忆"},
     "tool_secret_inline_not_allowed": {
         "en": "Secret values are not accepted in tool definitions: {fields}. Declare a connection field and store the secret in a connection, then reference it as {{{{field}}}}.",
@@ -3299,6 +3310,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "totp_verification_success": {
         "en": "Two-factor authentication verified successfully",
         "zh": "双因素认证验证成功",
+    },
+    "trajectory_entry_not_found": {
+        "en": "Trajectory entry not found",
+        "zh": "轨迹记录未找到",
     },
     "truncation_marker": {
         "en": "...[content truncated]...",
