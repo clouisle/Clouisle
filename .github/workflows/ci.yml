@@ -101,6 +101,9 @@ jobs:
     - name: Check translation key usage
       run: bun run i18n:check
 
+    - name: Check translations with x18n
+      run: bun run i18n:x18n
+
     - name: Run tests with coverage
       run: bun run test:coverage
 

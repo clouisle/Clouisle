@@ -10,6 +10,7 @@ let teamState: { currentTeam: { id: string } | null; isLoading: boolean } = {
 
 mock.module("@/lib/navigation", () => ({
   useRouter: () => ({ push }),
+  useParams: () => ({ id: "skill-1" }),
 }));
 mock.module("@/contexts/team-context", () => ({
   useTeam: () => teamState,

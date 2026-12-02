@@ -13,7 +13,8 @@ import {
 
 describe('utility helpers', () => {
   test('combines conditional classes and resolves Tailwind conflicts', () => {
-    expect(cn('px-2', false && 'hidden', ['block', { 'px-4': true }])).toBe('block px-4')
+    const hidden = false
+    expect(cn('px-2', hidden && 'hidden', ['block', { 'px-4': true }])).toBe('block px-4')
   })
 
   test('formats Chinese datetimes with 24h slashes and English with 12h clock', () => {

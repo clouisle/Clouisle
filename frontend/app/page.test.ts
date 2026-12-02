@@ -9,5 +9,6 @@ const { default: Home } = await import('./page')
 test('redirects the root route to the application home', () => {
   const tree = Home()
 
-  expect(tree).toEqual({ type: 'Navigate', props: { to: '/app', replace: true } })
+  expect(tree.type).toBe(Navigate)
+  expect(tree.props).toEqual({ to: '/app', replace: true })
 })

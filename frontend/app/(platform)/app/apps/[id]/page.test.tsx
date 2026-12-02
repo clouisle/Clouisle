@@ -29,6 +29,7 @@ mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }
 mock.module('@/lib/navigation', () => ({
   useRouter: () => ({ push }),
   usePathname: () => '/app/apps/agent-1',
+  useParams: () => ({ id: 'agent-1' }),
 }))
 mock.module('@/lib/link', () => ({ default: ({ children, href }: { children: ReactNode; href: string }) => <a href={href}>{children}</a> }))
 mock.module('@/lib/image', () => ({ default: ({ alt }: { alt: string }) => <img alt={alt} /> }))

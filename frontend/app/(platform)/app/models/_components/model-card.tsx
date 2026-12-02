@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import { useTranslations } from '@/lib/i18n'
-import { Infinity, TrendingUp } from 'lucide-react'
+import { Infinity as InfinityIcon, TrendingUp } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
@@ -128,7 +128,7 @@ export function ModelCard({ teamModel, onClick }: ModelCardProps) {
                 ) : (
                   <>
                     {teamModel.daily_tokens_used > 0 && `${formatNumber(teamModel.daily_tokens_used)}/`}
-                    <Infinity className="h-3 w-3 inline" />
+                    <InfinityIcon className="h-3 w-3 inline" />
                   </>
                 )}
               </span>
@@ -152,7 +152,7 @@ export function ModelCard({ teamModel, onClick }: ModelCardProps) {
                 ) : (
                   <>
                     {teamModel.monthly_tokens_used > 0 && `${formatNumber(teamModel.monthly_tokens_used)}/`}
-                    <Infinity className="h-3 w-3 inline" />
+                    <InfinityIcon className="h-3 w-3 inline" />
                   </>
                 )}
               </span>

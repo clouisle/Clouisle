@@ -8,6 +8,7 @@ import tseslint from 'typescript-eslint'
 export default defineConfig([
   globalIgnores([
     'dist/**',
+    '.next/**',
     'coverage/**',
     'node_modules/**',
   ]),
@@ -31,6 +32,29 @@ export default defineConfig([
       'react-refresh/only-export-components': 'off',
       '@typescript-eslint/no-explicit-any': 'off',
       '@typescript-eslint/no-unused-vars': ['warn', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
+    },
+  },
+  {
+    files: ['scripts/**/*.{js,mjs,cjs}', '*.config.{js,mjs,cjs}'],
+    languageOptions: {
+      globals: {
+        ...globals.node,
+      },
+    },
+  },
+  {
+    files: ['public/**/*.js'],
+    languageOptions: {
+      globals: {
+        ...globals.browser,
+      },
+    },
+  },
+  {
+    files: ['**/*.test.{ts,tsx}'],
+    rules: {
+      'no-useless-assignment': 'off',
+      'no-empty': 'off',
     },
   },
 ])

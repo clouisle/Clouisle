@@ -1,6 +1,6 @@
 import {
   Home, Zap, Bot, GitBranch, Workflow, Wrench, Code,
-  Type, AlignLeft, ListChecks, Hash, CheckSquare, RefreshCw, Infinity,
+  Type, AlignLeft, ListChecks, Hash, CheckSquare, RefreshCw, Infinity as InfinityIcon,
   Brackets, Braces, FileText, Combine, Variable, Image, File, Files, Images, Link, Tags, MessageSquareText, StickyNote, Sparkles, Database, CirclePause
 } from 'lucide-react'
 import type { ParameterType, SystemParameter, Parameter } from './types'
@@ -41,7 +41,7 @@ export const nodeTypeInfo: Record<string, { icon: React.ElementType; color: stri
   media_generation: { icon: Images, color: 'bg-fuchsia-500', titleKey: 'media_generation' },
   condition: { icon: GitBranch, color: 'bg-cyan-500', titleKey: 'condition' },
   iteration: { icon: RefreshCw, color: 'bg-cyan-500', titleKey: 'iteration' },
-  loop: { icon: Infinity, color: 'bg-cyan-500', titleKey: 'loop' },
+  loop: { icon: InfinityIcon, color: 'bg-cyan-500', titleKey: 'loop' },
   pause: { icon: CirclePause, color: 'bg-amber-500', titleKey: 'pause' },
   question_classifier: { icon: Tags, color: 'bg-violet-500', titleKey: 'question_classifier' },
   decision: { icon: GitBranch, color: 'bg-violet-500', titleKey: 'decision' },

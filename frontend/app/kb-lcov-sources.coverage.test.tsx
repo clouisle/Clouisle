@@ -10,6 +10,7 @@ mock.module('@/lib/i18n', () => ({
 
 mock.module('@/lib/navigation', () => ({
   useRouter: () => ({ push: mock() }),
+  useParams: () => ({ id: 'kb-1', docId: 'doc-1' }),
 }))
 
 mock.module('sonner', () => ({

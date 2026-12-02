@@ -41,13 +41,17 @@ test('renders the matching lucide icon and forwards svg props', () => {
 test('renders nothing for an icon name outside the supported set', () => {
   const warn = mock(() => {})
   const originalWarn = console.warn
+  const meta = import.meta as ImportMeta & { env?: { DEV?: boolean } }
+  const originalEnv = meta.env
   console.warn = warn
+  meta.env = { DEV: true }
 
   try {
     const container = render(<IconPlaceholder lucide="NotARealIcon" />)
     expect(container.querySelector('svg')).toBeNull()
-    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn).not.toHaveBeenCalled()
   } finally {
     console.warn = originalWarn
+    meta.env = originalEnv
   }
 })

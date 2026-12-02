@@ -123,7 +123,7 @@ describe('AuditLogsTable', () => {
     expect(tree).toContain('actionLogin')
     expect(tree).toContain('operationCreate')
     expect(tree).toContain('pageInfo')
-    expect(tree).toContain('total\\\":2')
+    expect(tree).toContain('total\\":2')
 
     await act(async () => renderer.root.findByType('input').props.onChange({ target: { value: 'alex' } }))
     await settleSearchDebounce()

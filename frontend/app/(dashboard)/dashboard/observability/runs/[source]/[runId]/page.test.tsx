@@ -10,6 +10,7 @@ const hasPermission = (permission: string) => allowed && permission === 'admin:d
 mock.module('@/lib/navigation', () => ({
   usePathname: () => pathname,
   useRouter: () => ({ replace }),
+  useParams: () => ({ source: 'agent', runId: 'run-private' }),
 }))
 mock.module('@/hooks/use-permissions', () => ({
   usePermissions: () => ({ hasPermission, isSuperuser: false, loading }),

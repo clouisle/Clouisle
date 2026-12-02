@@ -63,6 +63,9 @@ mock.module('./[id]/search/_components/search-test-client', () => ({
   ),
 }))
 
+let searchRouteId = 'kb-search'
+mock.module('@/lib/navigation', () => ({ useParams: () => ({ id: searchRouteId }) }))
+
 const { DeleteKnowledgeBaseDialog } = await import('./_components/delete-knowledge-base-dialog')
 const { default: KnowledgeBasesPage } = await import('./page')
 const { default: SearchTestPage } = await import('./[id]/search/page')
@@ -149,7 +152,8 @@ describe('lightweight knowledge-base UI', () => {
   })
 
   test('forwards the resolved route id to the search client', async () => {
-    const page = await SearchTestPage({ params: Promise.resolve({ id: 'kb-search' }) })
+    searchRouteId = 'kb-search'
+    const page = await SearchTestPage()
     let renderer!: ReactTestRenderer
     act(() => { renderer = create(page) })
     renderers.push(renderer)

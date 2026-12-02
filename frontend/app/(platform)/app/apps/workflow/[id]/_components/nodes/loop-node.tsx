@@ -3,7 +3,7 @@
 import * as React from 'react'
 import { Handle, Position, NodeResizeControl } from '@xyflow/react'
 import { useTranslations } from '@/lib/i18n'
-import { Infinity, LogOut } from 'lucide-react'
+import { Infinity as InfinityIcon, LogOut } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { ConditionRule } from './condition-node'
 
@@ -124,7 +124,7 @@ export function LoopNode({ selected, data, width, height }: LoopNodeProps) {
       <div className="flex items-center justify-between px-3 pt-2 h-8">
         <div className="flex items-center gap-1.5">
           <div className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-cyan-500 text-white">
-            <Infinity className="h-2.5 w-2.5" />
+            <InfinityIcon className="h-2.5 w-2.5" />
           </div>
           <span className="text-xs font-medium">{data.label || t('nodesLoop.label')}</span>
         </div>
@@ -183,7 +183,7 @@ export function LoopStartNode({ selected, data }: LoopStartNodeProps) {
             : 'border-cyan-500/50 hover:border-cyan-500'
         )}
       >
-        <Infinity className="h-4 w-4 text-cyan-500" />
+        <InfinityIcon className="h-4 w-4 text-cyan-500" />
         
         {/* Output Handle - 连接到子图内的节点 */}
         <Handle

@@ -1,14 +1,14 @@
 import { expect, mock, test } from 'bun:test'
 
 const jsx = (type: unknown, props: Record<string, unknown>) => ({ type, props })
-const getTranslations = mock(() => Promise.resolve((key: string) => key))
 
 mock.module('react/jsx-runtime', () => ({ jsx, jsxs: jsx, Fragment: Symbol.for('react.fragment') }))
 mock.module('react/jsx-dev-runtime', () => ({
   jsxDEV: jsx,
   Fragment: Symbol.for('react.fragment'),
 }))
-mock.module('@/lib/i18n', () => ({ getTranslations }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/document-title', () => ({ useDocumentMetadata: () => {} }))
 mock.module('@/components/auth/permission-guard', () => ({
   RoutePermissionGuard: function RoutePermissionGuard() {},
 }))
@@ -17,12 +17,8 @@ mock.module('./_components/delivery-log-client', () => ({
   DeliveryLogClient: function DeliveryLogClient() {},
 }))
 
-const { default: DeliveriesPage, generateMetadata } = await import('./page')
-
-test('generates delivery log metadata from its translations', async () => {
-  expect(await generateMetadata()).toEqual({ title: 'title', description: 'description' })
-  expect(getTranslations).toHaveBeenCalledWith('deliveryLog')
-})
+// Dynamic import: mock.module() registrations above must take effect first.
+const { default: DeliveriesPage } = await import('./page')
 
 test('renders the delivery log inside the permission-protected dashboard layout', () => {
   const tree = DeliveriesPage() as { props: Record<string, unknown> }
