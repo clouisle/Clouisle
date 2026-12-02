@@ -110,6 +110,16 @@ def _runtime_duration_ms(runtime_result: Any) -> int | None:
     return getattr(metadata, "duration_ms", None)
 
 
+def _user_locale(user: Any) -> str | None:
+    locale = getattr(user, "locale", None)
+    return locale if isinstance(locale, str) and locale else None
+
+
+def _locale_kwargs(user: Any) -> dict[str, str]:
+    locale = _user_locale(user)
+    return {"user_locale": locale} if locale else {}
+
+
 def _elapsed_ms(started_at: float) -> int:
     return int((time.time() - started_at) * 1000)
 
@@ -613,10 +623,11 @@ async def _build_accessible_tools(user: User, teams: Iterable[Team]) -> list[Too
     accessible_teams = list(teams)
     deduped_tools: dict[str, ToolOut] = {}
 
+    user_locale = _user_locale(user)
     builtin_tools = (
-        await get_builtin_tools_for_team(accessible_teams[0].id, user.locale)
+        await get_builtin_tools_for_team(accessible_teams[0].id, user_locale)
         if accessible_teams
-        else get_builtin_tools(user.locale)
+        else get_builtin_tools(user_locale)
     )
     for builtin_tool in builtin_tools:
         deduped_tools[f"builtin:{builtin_tool.name}"] = builtin_tool
@@ -821,7 +832,9 @@ async def list_tools_legacy(
     """兼容旧版团队工具列表接口。"""
     await check_team_access(team_id, current_user)
 
-    builtin_tools = await get_builtin_tools_for_team(team_id, current_user.locale)
+    builtin_tools = await get_builtin_tools_for_team(
+        team_id, _user_locale(current_user)
+    )
 
     custom_db_tools = (
         await Tool.filter(
@@ -912,7 +925,7 @@ async def list_builtin_tools(
 ) -> Any:
     """获取所有内置工具"""
     return success(
-        data=get_builtin_tools(current_user.locale),
+        data=get_builtin_tools(_user_locale(current_user)),
         msg_key="success",
     )
 
@@ -932,12 +945,13 @@ async def list_file_parsers(
     await check_team_access(team_id, current_user)
 
     parsers: list[ToolOut] = []
+    user_locale = _user_locale(current_user)
 
     # 1. 获取内置的文件解析器
     for tool_info in tool_registry.get_all_tools():
         metadata = BUILTIN_TOOLS_METADATA.get(tool_info.name, {})
         if metadata.get("is_file_parser"):
-            parsers.append(_tool_info_to_out(tool_info, current_user.locale))
+            parsers.append(_tool_info_to_out(tool_info, user_locale))
 
     # 2. 获取自定义的文件解析工具（category=file 的自定义工具）
     custom_tools = await Tool.filter(
@@ -1125,7 +1139,7 @@ async def get_tool_by_id(
 
     creator_name = tool.created_by.username if tool.created_by else None
     return success(
-        data=db_tool_to_detail(tool, creator_name, user_locale=current_user.locale),
+        data=db_tool_to_detail(tool, creator_name, **_locale_kwargs(current_user)),
         msg_key="success",
     )
 
@@ -1137,6 +1151,8 @@ async def get_tool_by_name(
     current_user: User = Depends(deps.PermissionChecker("tool:read")),
 ) -> Any:
     """根据名称获取工具（内置或自定义）"""
+    user_locale = _user_locale(current_user)
+    locale_kwargs = _locale_kwargs(current_user)
     tool_info = tool_registry.get_tool(tool_name)
     if tool_info is None and tool_name in SANDBOX_BUILTIN_TOOLS:
         sandbox_tool_infos = tool_registry.get_sandbox_tool_infos([tool_name])
@@ -1146,12 +1162,12 @@ async def get_tool_by_name(
         if tool:
             await check_tool_access(tool, current_user)
             return success(
-                data=db_tool_to_out(tool, user_locale=current_user.locale),
+                data=db_tool_to_out(tool, **locale_kwargs),
                 msg_key="success",
             )
     if tool_info:
         return success(
-            data=_tool_info_to_out(tool_info, current_user.locale),
+            data=_tool_info_to_out(tool_info, user_locale),
             msg_key="success",
         )
 
@@ -1161,7 +1177,7 @@ async def get_tool_by_name(
         tool = await Tool.filter(team_id=team_id, name=tool_name).first()
         if tool:
             return success(
-                data=db_tool_to_out(tool, user_locale=current_user.locale),
+                data=db_tool_to_out(tool, **locale_kwargs),
                 msg_key="success",
             )
 
@@ -1288,7 +1304,7 @@ async def update_tool(
 
     creator_name = tool.created_by.username if tool.created_by else None
     return success(
-        data=db_tool_to_detail(tool, creator_name, user_locale=current_user.locale),
+        data=db_tool_to_detail(tool, creator_name, **_locale_kwargs(current_user)),
         msg_key="tool_updated",
     )
 
@@ -1507,7 +1523,7 @@ async def toggle_tool(
 
     creator_name = tool.created_by.username if tool.created_by else None
     return success(
-        data=db_tool_to_detail(tool, creator_name, user_locale=current_user.locale),
+        data=db_tool_to_detail(tool, creator_name, **_locale_kwargs(current_user)),
         msg_key="tool_updated",
     )
 
