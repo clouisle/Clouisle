@@ -310,7 +310,7 @@ async def get_tool_by_id(
 ) -> Any:
     tool = await _get_db_tool(tool_id, detail=True)
     creator_name = tool.created_by.username if tool.created_by else None
-    detail = db_tool_to_detail(tool, creator_name)
+    detail = db_tool_to_detail(tool, creator_name, user_locale=current_user.locale)
     detail.owner_team_id = tool.team_id
     detail.owner_team_name = tool.team.name if tool.team else None
     detail.shared_with_count = await ToolShare.filter(tool_id=tool.id).count()
@@ -395,7 +395,10 @@ async def update_tool(
     )
 
     creator_name = tool.created_by.username if tool.created_by else None
-    return success(data=db_tool_to_detail(tool, creator_name), msg_key="tool_updated")
+    return success(
+        data=db_tool_to_detail(tool, creator_name, user_locale=current_user.locale),
+        msg_key="tool_updated",
+    )
 
 
 @router.delete("/{tool_id}", response_model=Response[None])
@@ -417,7 +420,10 @@ async def toggle_tool(
     tool.is_enabled = not tool.is_enabled
     await tool.save()
     creator_name = tool.created_by.username if tool.created_by else None
-    return success(data=db_tool_to_detail(tool, creator_name), msg_key="tool_updated")
+    return success(
+        data=db_tool_to_detail(tool, creator_name, user_locale=current_user.locale),
+        msg_key="tool_updated",
+    )
 
 
 @router.post("/{tool_id}/duplicate", response_model=Response[ToolDetailOut])

@@ -758,3 +758,60 @@ async def test_admin_tool_list_never_duplicates_a_materialized_builtin(
     listed = await tools._build_admin_tools(user, uuid4())
 
     assert [item.id for item in listed] == [builtin.id]
+
+
+@pytest.mark.anyio
+async def test_get_tool_by_id_resolves_localized_metadata_for_materialized_builtins(
+    monkeypatch, user
+):
+    from app.api.v1.endpoints import tools as platform_tools
+    from app.llm.tools import tool_registry
+
+    user.locale = "zh"
+    edit_builtin = db_tool(
+        name="edit",
+        display_name="edit",
+        description="Edit a file",
+        category="other",
+        icon=None,
+        type=DBToolType.BUILTIN,
+        custom_type=None,
+        credentials={},
+        identity_policy="none",
+        connection_fields=[],
+    )
+    pg_builtin = db_tool(
+        name="postgresql_query",
+        display_name="postgresql_query",
+        description="Query PostgreSQL",
+        category="other",
+        icon=None,
+        type=DBToolType.BUILTIN,
+        custom_type=None,
+        credentials={},
+        identity_policy="selectable",
+        connection_fields=[],
+    )
+
+    monkeypatch.setattr(tools.ToolShare, "filter", lambda **_kwargs: Query(count=0))
+    monkeypatch.setattr(tool_registry, "get_tool", lambda _name: None)
+    monkeypatch.setattr(tool_registry, "get_sandbox_tool_infos", lambda _names: [])
+
+    monkeypatch.setattr(
+        tools.Tool, "filter", lambda **_kwargs: Query(first=edit_builtin)
+    )
+    edit_detail = response_data(await tools.get_tool_by_id(edit_builtin.id, user))
+    assert edit_detail.display_name == "编辑文件"
+    assert edit_detail.category == "sandbox"
+    assert edit_detail.requires_config is False
+
+    monkeypatch.setattr(tools.Tool, "filter", lambda **_kwargs: Query(first=pg_builtin))
+    pg_detail = response_data(await tools.get_tool_by_id(pg_builtin.id, user))
+    assert pg_detail.display_name == "PostgreSQL 查询"
+    assert pg_detail.category == "data"
+    assert pg_detail.icon == "postgresql"
+    assert pg_detail.requires_config is True
+    assert (
+        platform_tools._resolve_builtin_display_fields(pg_builtin, "en")["display_name"]
+        == "PostgreSQL Query"
+    )

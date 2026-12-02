@@ -440,25 +440,100 @@ async def get_builtin_tools_for_team(
     return tools
 
 
-def db_tool_to_out(tool: Tool, creator_name: str | None = None) -> ToolOut:
+def _get_builtin_tool_info(tool_name: str) -> Any | None:
+    tool_info = tool_registry.get_tool(tool_name)
+    if tool_info is None and tool_name in SANDBOX_BUILTIN_TOOLS:
+        sandbox_tool_infos = tool_registry.get_sandbox_tool_infos([tool_name])
+        tool_info = sandbox_tool_infos[0] if sandbox_tool_infos else None
+    return tool_info
+
+
+def _resolve_builtin_display_fields(
+    tool: Tool, user_locale: str | None = None
+) -> dict[str, Any]:
+    tool_type = getattr(tool.type, "value", tool.type)
+    if tool_type != ToolType.BUILTIN.value:
+        return {
+            "display_name": tool.display_name,
+            "description": tool.description,
+            "category": _category_value(tool.category),
+            "icon": tool.icon,
+            "parameters": [ToolParameterSchema(**p) for p in tool.parameters],
+            "requires_config": bool(tool.credentials),
+            "config_fields": list(tool.credentials.keys()) if tool.credentials else [],
+        }
+
+    metadata = BUILTIN_TOOLS_METADATA.get(tool.name, {})
+    tool_info = _get_builtin_tool_info(tool.name)
+
+    display_name_key = metadata.get("display_name_key")
+    if display_name_key:
+        display_name = t(display_name_key, lang=user_locale)
+    elif "display_name" in metadata:
+        display_name = metadata["display_name"]
+    else:
+        display_name = tool.display_name
+
+    description = (
+        _get_builtin_tool_description(tool_info, user_locale)
+        if tool_info is not None
+        else tool.description
+    )
+    parameters = (
+        _get_builtin_tool_parameters(tool_info, user_locale)
+        if tool_info is not None
+        else [ToolParameterSchema(**p) for p in tool.parameters]
+    )
+    category = (
+        _category_value(metadata["category"])
+        if "category" in metadata
+        else _category_value(tool.category)
+    )
+    icon = metadata.get("icon") if metadata else tool.icon
+    requires_config = bool(metadata.get("requires_config", False)) or bool(
+        tool.credentials
+    )
+    config_fields = (
+        list(metadata.get("config_fields", []))
+        if metadata
+        else (list(tool.credentials.keys()) if tool.credentials else [])
+    )
+
+    return {
+        "display_name": display_name,
+        "description": description,
+        "category": category,
+        "icon": icon,
+        "parameters": parameters,
+        "requires_config": requires_config,
+        "config_fields": config_fields,
+    }
+
+
+def db_tool_to_out(
+    tool: Tool,
+    creator_name: str | None = None,
+    user_locale: str | None = None,
+) -> ToolOut:
     """将数据库工具转换为输出格式"""
+    resolved = _resolve_builtin_display_fields(tool, user_locale)
     return ToolOut(
         id=tool.id,
         name=tool.name,
-        display_name=tool.display_name,
-        description=tool.description,
+        display_name=resolved["display_name"],
+        description=resolved["description"],
         type=ToolType(tool.type.value),
         visibility=ToolVisibility(_tool_visibility(tool).value),
-        category=_category_value(tool.category),
-        icon=tool.icon,
-        parameters=[ToolParameterSchema(**p) for p in tool.parameters],
+        category=resolved["category"],
+        icon=resolved["icon"],
+        parameters=resolved["parameters"],
         is_enabled=tool.is_enabled,
         identity_policy=tool.identity_policy,
         connection_fields=tool.connection_fields,
         approval_policy=tool.approval_policy,
         definition_version=tool.definition_version,
-        requires_config=bool(tool.credentials),
-        config_fields=list(tool.credentials.keys()) if tool.credentials else [],
+        requires_config=resolved["requires_config"],
+        config_fields=resolved["config_fields"],
         custom_type=CustomToolType(tool.custom_type.value)
         if tool.custom_type
         else None,
@@ -471,25 +546,30 @@ def db_tool_to_out(tool: Tool, creator_name: str | None = None) -> ToolOut:
     )
 
 
-def db_tool_to_detail(tool: Tool, creator_name: str | None = None) -> ToolDetailOut:
+def db_tool_to_detail(
+    tool: Tool,
+    creator_name: str | None = None,
+    user_locale: str | None = None,
+) -> ToolDetailOut:
     """将数据库工具转换为详情输出格式"""
+    resolved = _resolve_builtin_display_fields(tool, user_locale)
     return ToolDetailOut(
         id=tool.id,
         name=tool.name,
-        display_name=tool.display_name,
-        description=tool.description,
+        display_name=resolved["display_name"],
+        description=resolved["description"],
         type=ToolType(tool.type.value),
         visibility=ToolVisibility(_tool_visibility(tool).value),
-        category=_category_value(tool.category),
-        icon=tool.icon,
-        parameters=[ToolParameterSchema(**p) for p in tool.parameters],
+        category=resolved["category"],
+        icon=resolved["icon"],
+        parameters=resolved["parameters"],
         is_enabled=tool.is_enabled,
         identity_policy=tool.identity_policy,
         connection_fields=tool.connection_fields,
         approval_policy=tool.approval_policy,
         definition_version=tool.definition_version,
-        requires_config=bool(tool.credentials),
-        config_fields=list(tool.credentials.keys()) if tool.credentials else [],
+        requires_config=resolved["requires_config"],
+        config_fields=resolved["config_fields"],
         custom_type=CustomToolType(tool.custom_type.value)
         if tool.custom_type
         else None,
@@ -1045,7 +1125,7 @@ async def get_tool_by_id(
 
     creator_name = tool.created_by.username if tool.created_by else None
     return success(
-        data=db_tool_to_detail(tool, creator_name),
+        data=db_tool_to_detail(tool, creator_name, user_locale=current_user.locale),
         msg_key="success",
     )
 
@@ -1066,7 +1146,7 @@ async def get_tool_by_name(
         if tool:
             await check_tool_access(tool, current_user)
             return success(
-                data=db_tool_to_out(tool),
+                data=db_tool_to_out(tool, user_locale=current_user.locale),
                 msg_key="success",
             )
     if tool_info:
@@ -1081,7 +1161,7 @@ async def get_tool_by_name(
         tool = await Tool.filter(team_id=team_id, name=tool_name).first()
         if tool:
             return success(
-                data=db_tool_to_out(tool),
+                data=db_tool_to_out(tool, user_locale=current_user.locale),
                 msg_key="success",
             )
 
@@ -1208,7 +1288,7 @@ async def update_tool(
 
     creator_name = tool.created_by.username if tool.created_by else None
     return success(
-        data=db_tool_to_detail(tool, creator_name),
+        data=db_tool_to_detail(tool, creator_name, user_locale=current_user.locale),
         msg_key="tool_updated",
     )
 
@@ -1427,7 +1507,7 @@ async def toggle_tool(
 
     creator_name = tool.created_by.username if tool.created_by else None
     return success(
-        data=db_tool_to_detail(tool, creator_name),
+        data=db_tool_to_detail(tool, creator_name, user_locale=current_user.locale),
         msg_key="tool_updated",
     )
 
