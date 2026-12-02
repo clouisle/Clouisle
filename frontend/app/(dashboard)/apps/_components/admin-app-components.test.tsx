@@ -227,13 +227,13 @@ function find(node: ReactNode, predicate: (tree: Tree) => boolean): Tree {
   for (const child of Array.isArray(node) ? node : [node]) {
     const resolved = resolve(child)
     if (Array.isArray(resolved)) {
-      try { return find(resolved, predicate) } catch {}
+      try { return find(resolved, predicate) } catch { /* ignore malformed subtree */ }
       continue
     }
     if (!resolved || typeof resolved !== 'object' || !('type' in resolved)) continue
     const tree = resolved as Tree
     if (predicate(tree)) return tree
-    try { return find(tree.props.children as ReactNode, predicate) } catch {}
+    try { return find(tree.props.children as ReactNode, predicate) } catch { /* ignore malformed subtree */ }
   }
   throw new Error('Element not found')
 }

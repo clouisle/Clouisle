@@ -53,8 +53,8 @@ export default defineConfig([
   {
     files: ['**/*.test.{ts,tsx}'],
     rules: {
+      // Test scaffolding assigns a renderer inside act() before asserting.
       'no-useless-assignment': 'off',
-      'no-empty': 'off',
     },
   },
 ])

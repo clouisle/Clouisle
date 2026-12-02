@@ -10,16 +10,16 @@ mock.module('lucide-react', () => ({
   Loader2: (props: React.ComponentProps<'svg'>) => <svg data-loader="" {...props} />,
 }))
 
+// Dynamic import: mock.module() registrations above must take effect first.
 const { RouteErrorFallback } = await import('./route-error-fallback')
 const { RouteLoadingFallback } = await import('./route-loading-fallback')
 
 const renderers: ReactTestRenderer[] = []
 afterEach(() => {
   for (const renderer of renderers.splice(0)) act(() => renderer.unmount())
-  mock.restore()
 })
 
-test('route error fallback offers a retry that reloads the window', () => {
+test('route error fallback renders the load failure and retry control', () => {
   const error = mock(() => {})
   const originalError = console.error
   console.error = error
