@@ -129,6 +129,9 @@
     "@typescript-eslint/typescript-estree": "8.65.0",
     "@typescript-eslint/utils": "8.65.0"
   },
+  "optionalDependencies": {
+    "@esbuild/linux-x64": "0.28.2"
+  },
   "ignoreScripts": [
     "sharp",
     "unrs-resolver"
