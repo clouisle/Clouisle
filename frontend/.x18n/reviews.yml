@@ -49,6 +49,14 @@ sources:
     zh: d5f3c1756207
   common.close:
     zh: 15e916371129dc
+  common.copyCode:
+    zh: a47bff3a8f271
+  common.more:
+    zh: bb02209cd4791
+  common.nextSlide:
+    zh: 7df616e5d61c5
+  common.previousSlide:
+    zh: 3ae9fe902dc08
   common.uploaded:
     zh: 139e0105124abb
   knowledgeBases.documentNotSelected:

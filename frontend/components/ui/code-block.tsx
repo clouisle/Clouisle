@@ -5,6 +5,7 @@ import { CheckIcon, CopyIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
+import { useTranslations } from "@/lib/i18n"
 
 type CodeBlockVariant = "default" | "destructive"
 type CodeBlockSize = "default" | "sm"
@@ -185,6 +186,7 @@ function CodeBlockCopyButton({
   className,
   ...props
 }: CodeBlockCopyButtonProps) {
+  const t = useTranslations("common")
   const [isCopied, setIsCopied] = React.useState(false)
   const timeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -217,7 +219,7 @@ function CodeBlockCopyButton({
   return (
     <Button
       data-slot="code-block-copy-button"
-      aria-label="Copy code"
+      aria-label={t("copyCode")}
       className={cn("shrink-0", className)}
       onClick={(event) => {
         onClick?.(event)

@@ -22,7 +22,10 @@ const settings = (overrides: Partial<PublicSiteSettings> = {}) => ({
   ...overrides,
 } as PublicSiteSettings)
 
-const platformMessages = { platform: { admin: 'Admin', home: { description: 'Home' } } }
+const platformMessages = {
+  platform: { admin: 'Admin', home: { description: 'Home' } },
+  siteSettings: { siteIcon: 'Site Icon' },
+}
 
 function SiteHarness({ children, value = settings() }: React.PropsWithChildren<{ value?: PublicSiteSettings }>) {
   spyOn(siteSettingsApi, 'getPublic').mockResolvedValue(value)
@@ -51,9 +54,11 @@ afterAll(() => GlobalRegistrator.unregister())
 describe('branding and theme components', () => {
   it('renders the default icon with its requested dimensions after mounting', async () => {
     const light = render(
-      <NextThemesProvider forcedTheme="light">
-        <DefaultSiteIcon className="brand-icon" width={24} height={20} />
-      </NextThemesProvider>,
+      <NextIntlClientProvider locale="en" timeZone="UTC" messages={platformMessages}>
+        <NextThemesProvider forcedTheme="light">
+          <DefaultSiteIcon className="brand-icon" width={24} height={20} />
+        </NextThemesProvider>
+      </NextIntlClientProvider>,
     )
 
     await waitFor(() => expect(within(document.body).getByAltText('Site Icon').getAttribute('src')).toBe('/clouisle-light.svg'))

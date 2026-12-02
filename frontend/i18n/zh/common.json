@@ -202,6 +202,10 @@
       "openCsvActions": "打开 CSV 操作"
     },
     "uploaded": "已上传",
-    "close": "关闭"
+    "close": "关闭",
+    "more": "更多",
+    "previousSlide": "上一张",
+    "nextSlide": "下一张",
+    "copyCode": "复制代码"
   }
 }

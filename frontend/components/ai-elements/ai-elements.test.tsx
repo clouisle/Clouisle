@@ -309,8 +309,8 @@ describe('ai elements', () => {
     expect(carousel).toContain('header')
     expect(carousel).toContain('content')
     expect(carousel).toContain('item')
-    expect(carousel).toContain('aria-label="Previous"')
-    expect(carousel).toContain('aria-label="Next"')
+    expect(carousel).toContain('aria-label="previousSlide"')
+    expect(carousel).toContain('aria-label="nextSlide"')
     expect(carousel).toContain('0/0')
   })
 

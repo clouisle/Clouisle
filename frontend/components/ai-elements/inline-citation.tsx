@@ -9,6 +9,7 @@ import {
   CarouselContent,
   CarouselItem,
 } from "@/components/ui/carousel";
+import { useTranslations } from "@/lib/i18n";
 import {
   HoverCard,
   HoverCardContent,
@@ -219,6 +220,7 @@ export const InlineCitationCarouselPrev = ({
   className,
   ...props
 }: InlineCitationCarouselPrevProps) => {
+  const t = useTranslations("common");
   const api = useCarouselApi();
 
   const handleClick = useCallback(() => {
@@ -229,7 +231,7 @@ export const InlineCitationCarouselPrev = ({
 
   return (
     <button
-      aria-label="Previous"
+      aria-label={t("previousSlide")}
       className={cn("shrink-0", className)}
       onClick={handleClick}
       type="button"
@@ -246,6 +248,7 @@ export const InlineCitationCarouselNext = ({
   className,
   ...props
 }: InlineCitationCarouselNextProps) => {
+  const t = useTranslations("common");
   const api = useCarouselApi();
 
   const handleClick = useCallback(() => {
@@ -256,7 +259,7 @@ export const InlineCitationCarouselNext = ({
 
   return (
     <button
-      aria-label="Next"
+      aria-label={t("nextSlide")}
       className={cn("shrink-0", className)}
       onClick={handleClick}
       type="button"

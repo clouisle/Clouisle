@@ -1,5 +1,7 @@
 import { expect, mock, test } from 'bun:test'
 
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
+
 const jsx = (type: unknown, props: Record<string, unknown>) => ({ type, props })
 let mounted = false
 let resolvedTheme = 'light'

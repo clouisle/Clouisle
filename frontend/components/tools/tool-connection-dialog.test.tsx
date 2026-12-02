@@ -254,7 +254,7 @@ describe('ToolConnectionDialog', () => {
     const onOpenChange = mock()
     await renderDialog({ onOpenChange })
 
-    await clickButton('Close')
+    await clickButton('common.close')
 
     expect(onOpenChange).toHaveBeenCalled()
     expect(onOpenChange.mock.calls[0][0]).toBe(false)
