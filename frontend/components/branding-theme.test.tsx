@@ -22,12 +22,14 @@ const settings = (overrides: Partial<PublicSiteSettings> = {}) => ({
   ...overrides,
 } as PublicSiteSettings)
 
+const platformMessages = { platform: { admin: 'Admin', home: { description: 'Home' } } }
+
 function SiteHarness({ children, value = settings() }: React.PropsWithChildren<{ value?: PublicSiteSettings }>) {
   spyOn(siteSettingsApi, 'getPublic').mockResolvedValue(value)
   return (
-    <NextIntlClientProvider locale="en" timeZone="UTC" messages={{ platform: { admin: 'Admin' } }}>
+    <NextIntlClientProvider locale="en" timeZone="UTC" messages={platformMessages}>
       <NextThemesProvider forcedTheme="dark">
-        <SiteSettingsProvider skipTitleUpdate skipFaviconUpdate>{children}</SiteSettingsProvider>
+        <SiteSettingsProvider>{children}</SiteSettingsProvider>
       </NextThemesProvider>
     </NextIntlClientProvider>
   )
@@ -67,7 +69,7 @@ describe('branding and theme components', () => {
     const pending = Promise.withResolvers<PublicSiteSettings>()
     spyOn(siteSettingsApi, 'getPublic').mockReturnValue(pending.promise)
     const loading = render(
-      <NextIntlClientProvider locale="en" timeZone="UTC" messages={{ platform: { admin: 'Admin' } }}>
+      <NextIntlClientProvider locale="en" timeZone="UTC" messages={platformMessages}>
         <NextThemesProvider><SiteSettingsProvider><SiteBranding className="extra" /></SiteSettingsProvider></NextThemesProvider>
       </NextIntlClientProvider>,
     )
@@ -93,8 +95,8 @@ describe('branding and theme components', () => {
     document.head.appendChild(original)
 
     const view = render(
-      <NextIntlClientProvider locale="en" timeZone="UTC" messages={{ platform: { admin: 'Admin' } }}>
-        <NextThemesProvider forcedTheme="dark"><SiteSettingsProvider skipTitleUpdate skipFaviconUpdate><DynamicFavicon /></SiteSettingsProvider></NextThemesProvider>
+      <NextIntlClientProvider locale="en" timeZone="UTC" messages={platformMessages}>
+        <NextThemesProvider forcedTheme="dark"><SiteSettingsProvider><DynamicFavicon /></SiteSettingsProvider></NextThemesProvider>
       </NextIntlClientProvider>,
     )
     await waitFor(() => expect(document.head.querySelector('link[rel="icon"]')?.getAttribute('href')).toMatch(/^\/clouisle-(light|dark)\.svg\?v=\d+$/))
