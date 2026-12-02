@@ -11,6 +11,7 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Idle Agent Chat checks for conversation or run changes without repeatedly downloading messages. Deploy the updated backend before the frontend.
 - The frontend no longer needs a Node.js server in production. Existing page URLs and the same-origin API are unchanged. Upgrade the frontend and backend images together; custom proxies must keep API requests separate from the page fallback.
 
 - Tool approvals are delivered as messages instead of a separate inbox page. Opening a

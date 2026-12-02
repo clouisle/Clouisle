@@ -2,6 +2,10 @@
 
 ## Active
 
+- **chat-idle-state** — [Plan](plan/chat-idle-state.md)
+  - [x] Add a credential-scoped conversation state read without loading messages
+  - [x] Switch idle chat to state checks and verify history recovery
+
 - **static-frontend** — [Plan](plan/static-frontend.md)
   - [x] Replace the Next.js runtime with a static SPA without changing public routes
   - [x] Preserve chat preview metadata, iframe behavior, and same-origin API routing

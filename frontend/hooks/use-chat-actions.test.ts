@@ -38,6 +38,7 @@ const chatStream = mock(() => ({ stream: Promise.resolve(new Response()), abort:
 const editMessageStream = mock(() => ({ stream: Promise.resolve(new Response()), abort: mock() }))
 const regenerateStream = mock(() => ({ stream: Promise.resolve(new Response()), abort: mock() }))
 const getConversation = mock(() => Promise.resolve({ messages: [] }))
+const getConversationState = mock(async (_id: string): Promise<{ updated_at: string; active_run_id: string | null }> => ({ updated_at: 'initial', active_run_id: null }))
 const getMessageVersions = mock(() => Promise.resolve<Array<{ id: string }>>([]))
 const switchMessageVersion = mock(() => Promise.resolve())
 const getRunStatus = mock(() => Promise.resolve())
@@ -54,6 +55,7 @@ const agentsApi = {
   editMessageStream,
   regenerateStream,
   getConversation,
+  getConversationState,
   getMessageVersions,
   switchMessageVersion,
   getRunStatus,
@@ -190,6 +192,7 @@ beforeEach(() => {
     editMessageStream,
     regenerateStream,
     getConversation,
+    getConversationState,
     getMessageVersions,
     switchMessageVersion,
     getRunStatus,
@@ -204,6 +207,7 @@ beforeEach(() => {
   editMessageStream.mockReturnValue({ stream: Promise.resolve(new Response()), abort: mock() })
   regenerateStream.mockReturnValue({ stream: Promise.resolve(new Response()), abort: mock() })
   getConversation.mockResolvedValue({ messages: [] })
+  getConversationState.mockResolvedValue({ updated_at: 'initial', active_run_id: null })
   getMessageVersions.mockResolvedValue([])
   switchMessageVersion.mockResolvedValue()
   getRunStatus.mockResolvedValue({})
@@ -694,7 +698,7 @@ describe('useChat failure and lifecycle actions', () => {
     }
   })
 
-  it('refreshes IM messages while an open conversation is idle', async () => {
+  it('checks idle state without reloading unchanged history, then loads an external update once', async () => {
     const originalSetInterval = globalThis.setInterval
     const originalClearInterval = globalThis.clearInterval
     let tick: (() => void) | undefined
@@ -702,12 +706,37 @@ describe('useChat failure and lifecycle actions', () => {
     globalThis.clearInterval = (() => {}) as typeof clearInterval
     try {
       options = { agentId: 'agent-1', conversationId: 'conversation-1' }
+      getConversation.mockResolvedValue({ messages: [], updated_at: 'initial' })
       renderHookHarness()
       runEffects()
       await flush()
-      getConversation.mockResolvedValue({ messages: [{ id: 'im-message', role: 'user', parts: [{ type: 'text', text: 'IM 消息' }], createdAt: new Date() }] })
+      expect(getConversation).toHaveBeenCalledTimes(1)
+      tick?.()
+      await flush()
+      tick?.()
+      await flush()
+      expect(getConversationState).toHaveBeenCalledTimes(2)
+      expect(getConversationState).toHaveBeenCalledWith('conversation-1')
+      expect(getConversation).toHaveBeenCalledTimes(1)
+
+      getConversationState.mockResolvedValue({ updated_at: 'changed', active_run_id: null })
+      getConversation.mockResolvedValue({ updated_at: 'changed', messages: [{ id: 'im-message', role: 'user', parts: [{ type: 'text', text: 'IM 消息' }], createdAt: new Date() }] })
       tick?.()
       await waitFor(() => result.messages.some((message) => message.id === 'im-message'))
+      await flush()
+      tick?.()
+      await flush()
+      expect(getConversation).toHaveBeenCalledTimes(2)
+
+      const never = deferred<Response>()
+      streamRun.mockReturnValue({ stream: never.promise, abort: mock() })
+      getConversationState.mockResolvedValue({ updated_at: 'changed', active_run_id: 'im-run' })
+      getConversation.mockResolvedValue({ updated_at: 'changed', messages: [], active_run_id: 'im-run' })
+      getRunStatus.mockResolvedValue({ id: 'im-run', status: 'running' })
+      tick?.()
+      await waitFor(() => streamRun.mock.calls.some((call) => call[1] === 'im-run'))
+      expect(getRunStatus).toHaveBeenCalledWith('agent-1', 'im-run')
+      expect(getConversation).toHaveBeenCalledTimes(3)
     } finally {
       result.reset()
       unmount()
@@ -731,6 +760,40 @@ describe('useChat failure and lifecycle actions', () => {
     expect(result.pendingToolApproval).toBeNull()
     result.reset()
     unmount()
+  })
+
+  it('ignores an idle state response after switching conversations', async () => {
+    const originalSetInterval = globalThis.setInterval
+    const originalClearInterval = globalThis.clearInterval
+    let tick: (() => void) | undefined
+    globalThis.setInterval = ((callback: () => void) => { tick = callback; return 1 }) as typeof setInterval
+    globalThis.clearInterval = (() => {}) as typeof clearInterval
+    try {
+      const state = deferred<{ updated_at: string; active_run_id: string | null }>()
+      getConversationState.mockReturnValueOnce(state.promise)
+      getConversation.mockResolvedValue({ messages: [], updated_at: 'initial' })
+      options = { agentId: 'agent-1', conversationId: 'conversation-1' }
+      renderHookHarness()
+      runEffects()
+      await flush()
+      tick?.()
+      expect(getConversationState).toHaveBeenCalledWith('conversation-1')
+
+      result.setConversationId('conversation-2')
+      await flush()
+      runEffects()
+      await flush()
+      state.resolve({ updated_at: 'changed', active_run_id: 'old-run' })
+      await flush()
+
+      expect(getConversation.mock.calls).toEqual([['conversation-1'], ['conversation-2']])
+      expect(getRunStatus).not.toHaveBeenCalled()
+    } finally {
+      result.reset()
+      unmount()
+      globalThis.setInterval = originalSetInterval
+      globalThis.clearInterval = originalClearInterval
+    }
   })
 
   it('rebuilds an in-flight assistant message from persisted parts on reconnect', async () => {

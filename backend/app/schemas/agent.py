@@ -808,6 +808,11 @@ class ConversationWithMessages(ConversationOut):
     messages: list[MessageOut] = []
 
 
+class ConversationStateOut(BaseModel):
+    updated_at: datetime
+    active_run_id: UUID | None
+
+
 # ============ Chat Schemas ============
 
 

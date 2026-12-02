@@ -29,6 +29,7 @@ import type {
   AgentRunStartOut,
   AgentRunStatus,
   AgentRunStatusOut,
+  ConversationState,
   WorkflowAssetRef,
 } from '@/lib/api/agents'
 import type {
@@ -86,13 +87,17 @@ export interface UseChatOptions {
 // Re-export for convenience
 export type { ChatImageContent, ChatFileContent, ChatFileUrl }
 
-/**
- * Injectable chat streaming API used by useChat.
- * The default wraps agentsApi; embed pages pass an embed-backed implementation.
- */
+interface ConversationHistory {
+  messages: ChatMessage[]
+  activeRunId?: string | null
+  updatedAt?: string
+}
+
+/** Injectable chat streaming API for the platform and API-key embed surfaces. */
 export interface ChatStreamApi {
   chatStream(agentId: string, request: ChatRequest): { stream: Promise<Response>; abort: () => void }
-  getConversation(conversationId: string): Promise<{ messages: ChatMessage[]; activeRunId?: string | null }>
+  getConversation(conversationId: string): Promise<ConversationHistory>
+  getConversationState?(conversationId: string): Promise<ConversationState>
   editMessageStream(agentId: string, messageId: string, content: string): { stream: Promise<Response>; abort: () => void }
   regenerateStream(agentId: string, messageId: string, variables: Record<string, unknown>): { stream: Promise<Response>; abort: () => void }
   getMessageVersions(agentId: string, messageId: string): Promise<MessageVersion[]>
@@ -121,8 +126,9 @@ const defaultChatApi: ChatStreamApi = {
     : undefined,
   getConversation: async (conversationId) => {
     const data = await agentsApi.getConversation(conversationId)
-    return { messages: convertBackendMessages(data.messages as BackendMessage[]), activeRunId: data.active_run_id }
+    return { messages: convertBackendMessages(data.messages as BackendMessage[]), activeRunId: data.active_run_id, updatedAt: data.updated_at }
   },
+  getConversationState: (conversationId) => agentsApi.getConversationState(conversationId),
   editMessageStream: (agentId, messageId, content) => agentsApi.editMessageStream(agentId, messageId, content),
   regenerateStream: (agentId, messageId, variables) => agentsApi.regenerateStream(agentId, messageId, variables),
   getMessageVersions: (agentId, messageId) => agentsApi.getMessageVersions(agentId, messageId),
@@ -470,15 +476,19 @@ export function useChat(options: UseChatOptions): UseChatReturn {
     return session
   }, [syncStreamingState])
 
+  const loadedHistory = useRef<{ conversationId: string; updatedAt: string } | null>(null)
   const reloadConversationMessages = useCallback(async (
     targetConversationId = conversationIdRef.current,
     isCurrent?: () => boolean,
-    prefetched?: { messages: ChatMessage[] },
+    prefetched?: ConversationHistory,
     preserveTransientState = true,
   ) => {
     if (!targetConversationId) return
-    const { messages: convertedMessages } = prefetched ?? await api.getConversation(targetConversationId)
+    const { messages: convertedMessages, updatedAt } = prefetched ?? await api.getConversation(targetConversationId)
     if (isCurrent && !isCurrent()) return
+    if (updatedAt && conversationIdRef.current === targetConversationId) {
+      loadedHistory.current = { conversationId: targetConversationId, updatedAt }
+    }
     const currentById = new Map(messagesRef.current.map((message) => [message.id, message]))
     const transientKeys = ['errorCode', 'errorMessage', 'preservedPartialProgress', 'isManuallyStopped', 'runInputState', 'runInputKind', 'runInputSequence']
     const nextMessages = convertedMessages.map((message) => {
@@ -1052,7 +1062,7 @@ export function useChat(options: UseChatOptions): UseChatReturn {
     cancelScheduledStreamingFlush()
   }, [cancelScheduledStreamingFlush])
 
-  const reconnectToRun = useCallback(async (targetConversationId = conversationIdRef.current) => {
+  const reconnectToRun = useCallback(async (targetConversationId = conversationIdRef.current, checkState = false) => {
     const generation = ++reconnectGenerationRef.current
     if (!agentId || !targetConversationId || !runApi.getRunStatus) return
     const currentRunId = activeRunConversationRef.current === targetConversationId
@@ -1062,17 +1072,26 @@ export function useChat(options: UseChatOptions): UseChatReturn {
       ? { runId: currentRunId, lastSequence: lastSequenceRef.current }
       : getStoredRunSnapshot(agentId, targetConversationId)
     if (!stored) {
+      const isCurrent = () => reconnectGenerationRef.current === generation
+        && conversationIdRef.current === targetConversationId
+        && (!checkState || (!runIdRef.current && statusRef.current === 'idle'))
       try {
+        let discoveredRunId: string | null = null
+        if (checkState) {
+          if (!api.getConversationState) return
+          const state = await api.getConversationState(targetConversationId)
+          if (!isCurrent()) return
+          const loaded = loadedHistory.current
+          if (!state.active_run_id && loaded?.conversationId === targetConversationId && loaded.updatedAt === state.updated_at) return
+          discoveredRunId = state.active_run_id
+        }
         const conversation = await api.getConversation(targetConversationId)
-        if (reconnectGenerationRef.current !== generation || conversationIdRef.current !== targetConversationId) return
-        await reloadConversationMessages(
-          targetConversationId,
-          () => reconnectGenerationRef.current === generation && conversationIdRef.current === targetConversationId,
-          conversation,
-        )
-        if (reconnectGenerationRef.current !== generation || conversationIdRef.current !== targetConversationId) return
-        if (!conversation.activeRunId) return
-        stored = { runId: conversation.activeRunId, lastSequence: 0 }
+        if (!isCurrent()) return
+        await reloadConversationMessages(targetConversationId, isCurrent, conversation)
+        if (!isCurrent()) return
+        const foundRunId = conversation.activeRunId ?? discoveredRunId
+        if (!foundRunId) return
+        stored = { runId: foundRunId, lastSequence: 0 }
       } catch {
         return
       }
@@ -1224,27 +1243,21 @@ export function useChat(options: UseChatOptions): UseChatReturn {
   }, [reconnect])
 
   useEffect(() => {
-    if (!conversationId || !runApi.getRunStatus) return
+    if (!conversationId || !runApi.getRunStatus || !api.getConversationState) return
     let cancelled = false
     let checking = false
     const refresh = async () => {
       if (checking || cancelled || conversationIdRef.current !== conversationId || runIdRef.current || statusRef.current !== 'idle') return
       checking = true
       try {
-        // reconnectToRun loads history and discovers the active run; a separate
-        // reload here would fetch the same conversation twice per tick.
-        if (conversationIdRef.current === conversationId && !runIdRef.current && statusRef.current === 'idle') {
-          await reconnectToRunRef.current(conversationId)
-        }
-      } catch {
-        // Retry on the next interval; transient failures must not clear chat.
+        await reconnectToRunRef.current(conversationId, true)
       } finally {
         checking = false
       }
     }
     const timer = globalThis.setInterval(() => { void refresh() }, 3000)
     return () => { cancelled = true; globalThis.clearInterval(timer) }
-  }, [conversationId, runApi])
+  }, [api, conversationId, runApi])
 
   useEffect(() => () => {
     disconnectLocalSubscription()
