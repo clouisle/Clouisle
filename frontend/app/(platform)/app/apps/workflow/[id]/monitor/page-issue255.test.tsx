@@ -21,7 +21,7 @@ const getWorkflowRuns = mock(() => Promise.resolve({ items: [{
 const passthrough = ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) => <div {...props}>{children}</div>
 const Icon = (props: ComponentProps<'i'>) => <i {...props} />
 
-mock.module('next/navigation', () => ({
+mock.module('@/lib/navigation', () => ({
   useParams: () => ({ id: 'workflow-1' }),
   useRouter: () => router,
 }))
@@ -31,11 +31,11 @@ mock.module('@/contexts/team-context', () => ({
 mock.module('@/hooks/use-permissions', () => ({
   usePermissions: () => ({ user: currentUser, loading: false }),
 }))
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useLocale: () => 'en',
   useTranslations: (namespace: string) => (key: string) => `${namespace}.${key}`,
 }))
-mock.module('next/image', () => ({ default: (props: ComponentProps<'img'>) => <span {...props} /> }))
+mock.module('@/lib/image', () => ({ default: (props: ComponentProps<'img'>) => <span {...props} /> }))
 mock.module('lucide-react', () => ({
   Activity: Icon, TrendingUp: Icon, Clock: Icon, CheckCircle2: Icon, XCircle: Icon,
   AlertTriangle: Icon, Zap: Icon, ArrowLeft: Icon, RefreshCw: Icon, BarChart3: Icon,

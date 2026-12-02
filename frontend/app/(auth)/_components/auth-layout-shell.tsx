@@ -1,13 +1,13 @@
 'use client'
 
 import * as React from 'react'
-import Image from 'next/image'
+import Image from '@/lib/image'
 import { LocaleSwitcher } from '@/components/locale-switcher'
 import {
   Dialog,
   DialogTrigger,
 } from '@/components/ui/dialog'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import type { AuthPageLayout, PublicSiteSettings } from '@/lib/api/site-settings'
 import { LegalMarkdownDialogContent, preloadLegalMarkdown } from './legal-markdown'
 import { DefaultSiteIcon } from '@/components/default-site-icon'

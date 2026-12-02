@@ -12,7 +12,7 @@ Object.assign(globalThis, {
   cancelAnimationFrame: clearTimeout,
   IS_REACT_ACT_ENVIRONMENT: true,
 })
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 // Load after the translation mock is registered.
 const { ChainOfThought, ChainOfThoughtContent, ChainOfThoughtHeader } = await import('./chain-of-thought')
 

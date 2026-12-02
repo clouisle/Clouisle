@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import { Bell } from 'lucide-react'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { authApi, imApi, type User } from '@/lib/api'
 import { useTeam } from '@/contexts/team-context'
 import { Button } from '@/components/ui/button'

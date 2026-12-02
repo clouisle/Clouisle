@@ -17,6 +17,9 @@ export function eligibleSource(path: string): boolean {
     && /\.tsx?$/.test(path)
     && !/\.(?:test|spec)\.tsx?$/.test(path)
     && !path.endsWith('.d.ts')
+    // Bootstrap wiring: the route table is imported by main.tsx and covered by
+    // the route contract test rather than a rendered renderer test.
+    && path !== 'app/router.tsx'
     && !VENDORED_VIEWER_SOURCES.has(path)
     && path !== 'components/onboarding/steps/types.ts'
 }

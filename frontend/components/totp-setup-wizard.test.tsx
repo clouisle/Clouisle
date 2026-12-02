@@ -17,7 +17,7 @@ const setup = mock<() => Promise<unknown>>()
 const enable = mock<(code: string) => Promise<void>>()
 const toastSuccess = mock<(message: string) => void>()
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string) => key,
 }))
 

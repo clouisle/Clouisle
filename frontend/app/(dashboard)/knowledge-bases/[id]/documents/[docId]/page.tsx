@@ -1,12 +1,11 @@
+'use client'
+
 import { Header } from '@/components/layout/header'
 import { DocumentDetailClient } from './_components/document-detail-client'
+import { useParams } from '@/lib/navigation'
 
-export default async function DocumentDetailPage({
-  params,
-}: {
-  params: Promise<{ id: string; docId: string }>
-}) {
-  const { id, docId } = await params
+export default function DocumentDetailPage() {
+  const { id = '', docId = '' } = useParams<{ id: string; docId: string }>()
   
   return (
     <div className="flex h-svh flex-col overflow-hidden">

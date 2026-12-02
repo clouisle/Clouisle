@@ -77,11 +77,11 @@ class FakeIntersectionObserver {
 
 globalThis.IntersectionObserver = FakeIntersectionObserver as unknown as typeof IntersectionObserver
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useLocale: () => 'en',
   useTranslations: () => (key: string) => key,
 }))
-mock.module('next/navigation', () => ({ useRouter: () => ({ push: mock(() => {}) }) }))
+mock.module('@/lib/navigation', () => ({ useRouter: () => ({ push: mock(() => {}) }) }))
 mock.module('sonner', () => ({ toast: { success: mock(() => {}), error: mock(() => {}) } }))
 mock.module('@/components/permission-guard', () => ({ useCanPerform: () => ({ canPerform: () => true }) }))
 mock.module('@/lib/utils', () => ({ formatDate: () => 'date' }))

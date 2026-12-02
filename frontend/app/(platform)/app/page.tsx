@@ -1,8 +1,8 @@
 'use client'
 
 import * as React from 'react'
-import Link from 'next/link'
-import { useLocale, useTranslations } from 'next-intl'
+import Link from '@/lib/link'
+import { useLocale, useTranslations } from '@/lib/i18n'
 import {
   Bot,
   Wrench,

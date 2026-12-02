@@ -1,10 +1,10 @@
 'use client'
 
 import * as React from 'react'
-import { useRouter, useSearchParams } from 'next/navigation'
-import Link from 'next/link'
-import Image from 'next/image'
-import { useTranslations } from 'next-intl'
+import { useRouter, useSearchParams } from '@/lib/navigation'
+import Link from '@/lib/link'
+import Image from '@/lib/image'
+import { useTranslations } from '@/lib/i18n'
 import {
   Loader2,
   LogIn,
@@ -58,6 +58,7 @@ import {
 import { getStoredRunSnapshot, removeRunSnapshot, useChat, type ChatImageContent } from '@/hooks/use-chat'
 import { isRunOpenForInteractions } from '@/lib/chat/pending-approval'
 import { consumeMcpDraft } from '@/lib/chat/mcp-draft'
+import { useDocumentMetadata } from '@/lib/document-title'
 import { PendingToolApprovalCard } from '@/components/tool-interactions'
 import { RunInteractionPanel } from '@/components/chat/run-interaction-panel'
 import { defaultChatAdapter, type ChatPageAdapter } from '@/lib/chat/chat-adapter'
@@ -335,10 +336,10 @@ export default function PublicChatPage({
     }
   }, [embedMode, agent, conversationId, messages.length, setMessages])
 
-  React.useEffect(() => {
-    if (!agent?.name) return
-    document.title = agent.name
-  }, [agent?.name])
+  useDocumentMetadata({
+    title: agent?.name,
+    description: agent ? agent.description || `Chat with ${agent.name}` : undefined,
+  })
 
   // Tab favicon follows the agent logo when it is an image URL; otherwise the
   // app default (root layout) stays. Like DynamicFavicon, existing favicon

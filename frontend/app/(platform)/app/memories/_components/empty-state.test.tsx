@@ -4,8 +4,8 @@ import { act, create } from "@/test-utils/rtl-renderer";
 
 const push = mock();
 
-mock.module("next/navigation", () => ({ useRouter: () => ({ push }) }));
-mock.module("next-intl", () => ({
+mock.module("@/lib/navigation", () => ({ useRouter: () => ({ push }) }));
+mock.module("@/lib/i18n", () => ({
   useTranslations: () => (key: string) => key,
 }));
 mock.module("lucide-react", () => ({ Brain: () => null }));

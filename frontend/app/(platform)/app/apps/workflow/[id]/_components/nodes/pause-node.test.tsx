@@ -4,7 +4,7 @@ const jsx = (type: unknown, props: Record<string, unknown>) => ({ type, props })
 const element = function Element() {}
 mock.module('react/jsx-runtime', () => ({ jsx, jsxs: jsx, Fragment: Symbol.for('react.fragment') }))
 mock.module('react/jsx-dev-runtime', () => ({ jsxDEV: jsx, Fragment: Symbol.for('react.fragment') }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string, values?: Record<string, unknown>) => values ? `${key}:${values.count}` : key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string, values?: Record<string, unknown>) => values ? `${key}:${values.count}` : key }))
 mock.module('@xyflow/react', () => ({ Handle: element, Position: { Left: 'left', Right: 'right' } }))
 mock.module('lucide-react', () => ({ CirclePause: element }))
 mock.module('@/lib/utils', () => ({ cn: (...values: string[]) => values.filter(Boolean).join(' ') }))

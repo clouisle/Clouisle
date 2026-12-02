@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { QRCodeSVG } from 'qrcode.react'
 import { HelpCircle, Loader2, RefreshCw, Square } from 'lucide-react'
 import {

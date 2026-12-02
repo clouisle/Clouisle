@@ -10,7 +10,7 @@ mock.module('react/jsx-dev-runtime', () => ({
   jsxDEV: jsx,
   Fragment: Symbol.for('react.fragment'),
 }))
-mock.module('next-intl/server', () => ({
+mock.module('@/lib/i18n', () => ({
   getTranslations: () => (key: string) => `activities.${key}`,
 }))
 mock.module('@/components/layout/header', () => ({ Header }))

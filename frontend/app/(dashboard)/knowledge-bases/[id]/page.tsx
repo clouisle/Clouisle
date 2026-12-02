@@ -1,12 +1,11 @@
+'use client'
+
 import { Header } from '@/components/layout/header'
 import { KnowledgeBaseDetailClient } from './_components'
+import { useParams } from '@/lib/navigation'
 
-export default async function KnowledgeBaseDetailPage({
-  params,
-}: {
-  params: Promise<{ id: string }>
-}) {
-  const { id } = await params
+export default function KnowledgeBaseDetailPage() {
+  const { id = '' } = useParams<{ id: string }>()
   
   return (
     <div className="flex h-full flex-col">

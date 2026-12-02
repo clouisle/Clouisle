@@ -7,7 +7,7 @@ const codeToHtml = mock(async (code: string, options: { theme: string }) =>
   `<pre data-theme="${options.theme}"><code>${code}</code></pre>`,
 )
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string) => key,
 }))
 

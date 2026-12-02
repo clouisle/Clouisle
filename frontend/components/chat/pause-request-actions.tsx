@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import { Check, CirclePause, Loader2, X } from 'lucide-react'
-import { useLocale, useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from '@/lib/i18n'
 import { toast } from 'sonner'
 import { VariableForm } from '@/components/chat/variable-form'
 import { Alert, AlertDescription } from '@/components/ui/alert'

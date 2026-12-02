@@ -1,8 +1,8 @@
 'use client'
 
 import * as React from 'react'
-import { usePathname, useRouter, useSearchParams } from 'next/navigation'
-import { useTranslations } from 'next-intl'
+import { usePathname, useRouter, useSearchParams } from '@/lib/navigation'
+import { useTranslations } from '@/lib/i18n'
 import { Activity, MessageSquare, Users, Workflow } from 'lucide-react'
 import { StatCard } from '@/components/dashboard/stat-card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'

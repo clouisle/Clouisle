@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { useTranslations, useLocale } from 'next-intl'
+import { useTranslations, useLocale } from '@/lib/i18n'
 import { Mail, MessageSquareText, CheckCircle2, XCircle, Loader2, Clock } from 'lucide-react'
 import { Streamdown } from 'streamdown'
 import type { NotificationItem } from '@/lib/api/admin/notifications'

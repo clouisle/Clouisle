@@ -48,12 +48,12 @@ mock.module('react', () => ({
     return [state[index], setState] as const
   },
 }))
-mock.module('next/navigation', () => ({
+mock.module('@/lib/navigation', () => ({
   useRouter: () => ({ push: (path: string) => pushes.push(path) }),
   useSearchParams: () => ({ get: (key: string) => key === 'redirect' ? '/safe-target' : null }),
 }))
-mock.module('next-intl', () => ({ useLocale: () => 'fr', useTranslations: () => (key: string, values?: { seconds?: number }) => values?.seconds === undefined ? key : `${key}:${values.seconds}` }))
-mock.module('next/link', () => ({ default: component('link') }))
+mock.module('@/lib/i18n', () => ({ useLocale: () => 'fr', useTranslations: () => (key: string, values?: { seconds?: number }) => values?.seconds === undefined ? key : `${key}:${values.seconds}` }))
+mock.module('@/lib/link', () => ({ default: component('link') }))
 mock.module('sonner', () => ({ toast: { success: toastSuccess, info: toastInfo } }))
 mock.module('lucide-react', () => ({ Loader2: component('loader'), Mail: component('mail'), ArrowLeft: component('back'), ChevronDown: component('down') }))
 mock.module('@/lib/api', () => ({

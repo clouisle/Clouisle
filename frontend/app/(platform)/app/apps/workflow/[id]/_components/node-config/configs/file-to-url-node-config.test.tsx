@@ -8,7 +8,7 @@ let stateIndex = 0
 mock.module('react', () => ({ default: { useState: (initial: unknown) => [states[stateIndex] ?? initial, setters[stateIndex++]] }, useState: (initial: unknown) => [states[stateIndex] ?? initial, setters[stateIndex++]] }))
 mock.module('react/jsx-runtime', () => ({ jsx, jsxs: jsx, Fragment: Symbol.for('react.fragment') }))
 mock.module('react/jsx-dev-runtime', () => ({ jsxDEV: jsx, Fragment: Symbol.for('react.fragment') }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('lucide-react', () => ({ Plus: component, Trash2: component, ChevronDown: component, Pencil: component, File: component, Image: component, Files: component, Images: component }))
 for (const [path, names] of [
   ['@/components/ui/button', ['Button']], ['@/components/ui/label', ['Label']], ['@/components/ui/switch', ['Switch']],

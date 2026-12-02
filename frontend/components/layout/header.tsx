@@ -1,8 +1,8 @@
 'use client'
 
 import * as React from 'react'
-import { usePathname, useRouter } from 'next/navigation'
-import { useTranslations } from 'next-intl'
+import { usePathname, useRouter } from '@/lib/navigation'
+import { useTranslations } from '@/lib/i18n'
 import {
   Activity,
   BarChart3,

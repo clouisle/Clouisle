@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import dynamic from 'next/dynamic'
+import dynamic from '@/lib/dynamic'
 import { useTheme } from 'next-themes'
 import rehypeSanitize from 'rehype-sanitize'
 import { getAuthenticatedApiAssetUrl } from '@/components/chat/authenticated-asset'

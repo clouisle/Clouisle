@@ -53,15 +53,17 @@ const Alert = component('Alert')
 const AlertTitle = component('AlertTitle')
 const AlertDescription = component('AlertDescription')
 mock.module('react', () => ({
-  use: () => ({ id: 'kb-1' }),
   useCallback: <T,>(callback: T) => callback,
   useEffect: (effect: () => void) => effects.push(effect),
   useState,
 }))
 mock.module('react/jsx-runtime', () => ({ jsx, jsxs: jsx, Fragment: Symbol.for('react.fragment') }))
 mock.module('react/jsx-dev-runtime', () => ({ jsxDEV: jsx, Fragment: Symbol.for('react.fragment') }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
-mock.module('next/navigation', () => ({ useRouter: () => ({ push }) }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/navigation', () => ({
+  useParams: () => ({ id: 'kb-1' }),
+  useRouter: () => ({ push }),
+}))
 mock.module('@/contexts/team-context', () => ({ useTeam: () => ({ currentTeam }) }))
 mock.module('@/hooks/use-permissions', () => ({ usePermissions: () => ({ user }) }))
 mock.module('@/lib/api', () => ({ knowledgeBasesApi: { getKnowledgeBase, getStats, getDocuments } }))
@@ -93,7 +95,7 @@ const { default: KnowledgeBaseDetailPage } = await import('./page')
 function render() {
   stateIndex = 0
   effects.length = 0
-  return KnowledgeBaseDetailPage({ params: Promise.resolve({ id: 'kb-1' }) }) as Node
+  return KnowledgeBaseDetailPage() as Node
 }
 
 function descendants(value: unknown): Node[] {

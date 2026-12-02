@@ -1,8 +1,8 @@
 'use client'
 
 import * as React from 'react'
-import { useTranslations } from 'next-intl'
-import { useRouter } from 'next/navigation'
+import { useTranslations } from '@/lib/i18n'
+import { useRouter } from '@/lib/navigation'
 import { Link, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { knowledgeBasesApi } from '@/lib/api'

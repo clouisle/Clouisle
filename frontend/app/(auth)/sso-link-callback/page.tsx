@@ -1,8 +1,8 @@
 'use client'
 
 import * as React from 'react'
-import { useRouter, useSearchParams } from 'next/navigation'
-import { useTranslations } from 'next-intl'
+import { useRouter, useSearchParams } from '@/lib/navigation'
+import { useTranslations } from '@/lib/i18n'
 import { toast } from 'sonner'
 import { CheckCircle2, Loader2, XCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'

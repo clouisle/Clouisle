@@ -63,11 +63,11 @@ mock.module('react', () => ({
     return value
   },
 }))
-mock.module('next/navigation', () => ({
+mock.module('@/lib/navigation', () => ({
   useRouter: () => ({ replace, push }),
   useSearchParams: () => searchParams,
 }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('sonner', () => ({ toast: { error: toastError, success: toastSuccess } }))
 mock.module('@/lib/api', () => ({
   toolsApi: {

@@ -48,8 +48,8 @@ mock.module('react', () => ({
     }] as const
   },
 }))
-mock.module('next/navigation', () => ({ useRouter: () => ({ push }) }))
-mock.module('next-intl', () => ({
+mock.module('@/lib/navigation', () => ({ useRouter: () => ({ push }) }))
+mock.module('@/lib/i18n', () => ({
   useLocale: () => 'en',
   useTranslations: () => (key: string, values?: Record<string, unknown>) =>
     values ? `${key}:${JSON.stringify(values)}` : key,

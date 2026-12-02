@@ -1,7 +1,7 @@
 'use client'
 
 import { ArrowDownWideNarrow, ArrowRight, AudioLines, Boxes, File, Gavel, Image, Type, Video } from 'lucide-react'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 
 const modalities = {

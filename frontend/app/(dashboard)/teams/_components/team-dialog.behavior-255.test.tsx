@@ -8,7 +8,7 @@ const teamsApi = {
 }
 const toast = { success: mock() }
 
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('sonner', () => ({ toast }))
 mock.module('@/lib/api/admin', () => ({ teamsApi }))
 mock.module('@/lib/validation', () => ({

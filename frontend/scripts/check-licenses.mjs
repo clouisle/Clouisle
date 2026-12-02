@@ -10,7 +10,6 @@ const __dirname = path.dirname(__filename)
 const rootDir = path.resolve(__dirname, '..', '..')
 const frontendDir = path.resolve(__dirname, '..')
 const policyPath = path.join(rootDir, 'license-policy.yml')
-const nextConfigPath = path.join(frontendDir, 'next.config.ts')
 const bunLockPath = path.join(frontendDir, 'bun.lock')
 
 
@@ -291,19 +290,6 @@ async function runLicenseChecker() {
   )
 }
 
-async function isNextImageOptimizationDisabled() {
-  const config = await readFile(nextConfigPath, 'utf-8')
-  return /images\s*:\s*\{[\s\S]*?unoptimized\s*:\s*true/.test(config)
-}
-
-function shouldIgnorePackage(name, disableNextImageOptimization) {
-  if (!disableNextImageOptimization) {
-    return false
-  }
-
-  return name === 'sharp' || name.startsWith('@img/sharp-') || name.startsWith('@img/sharp-libvips-')
-}
-
 function parsePackageKey(key) {
   const separatorIndex = key.lastIndexOf('@')
   return {
@@ -315,17 +301,11 @@ function parsePackageKey(key) {
 async function main() {
   const policy = await loadPolicy()
   const packages = await runLicenseChecker()
-  const disableNextImageOptimization = await isNextImageOptimizationDisabled()
   const failures = []
-  let ignoredPackages = 0
 
   for (const [key, info] of Object.entries(packages)) {
     const { name, version } = parsePackageKey(key)
     if (name === 'clouisle') {
-      continue
-    }
-    if (shouldIgnorePackage(name, disableNextImageOptimization)) {
-      ignoredPackages += 1
       continue
     }
 
@@ -347,13 +327,7 @@ async function main() {
     process.exit(1)
   }
 
-  const checkedCount = Object.keys(packages).length - ignoredPackages
-  if (ignoredPackages > 0) {
-    console.log(`Frontend license compliance check passed for ${checkedCount} dependencies. Ignored ${ignoredPackages} optional Next image optimization packages because images.unoptimized is enabled.`)
-    return
-  }
-
-  console.log(`Frontend license compliance check passed for ${checkedCount} dependencies.`)
+  console.log(`Frontend license compliance check passed for ${Object.keys(packages).length} dependencies.`)
 }
 
 main().catch((error) => {

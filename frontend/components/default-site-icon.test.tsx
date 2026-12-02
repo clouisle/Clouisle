@@ -17,7 +17,7 @@ mock.module('react', () => ({
   useState: () => [mounted, mock(() => {})],
   useEffect: (effect: () => void) => effect(),
 }))
-mock.module('next/image', () => ({ default: function Image() {} }))
+mock.module('@/lib/image', () => ({ default: function Image() {} }))
 mock.module('next-themes', () => ({
   useTheme: () => ({ resolvedTheme }),
 }))

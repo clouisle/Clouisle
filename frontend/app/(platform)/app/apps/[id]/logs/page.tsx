@@ -1,8 +1,8 @@
 'use client'
 
 import * as React from 'react'
-import { useRouter, useParams } from 'next/navigation'
-import { useTranslations, useLocale } from 'next-intl'
+import { useRouter, useParams } from '@/lib/navigation'
+import { useTranslations, useLocale } from '@/lib/i18n'
 import { Search, Calendar, ArrowUpDown, MessageSquare, Loader2, X } from 'lucide-react'
 import { agentsApi, type Agent, type ConversationListItem, type ConversationWithMessages } from '@/lib/api'
 import { formatDateTime } from '@/lib/utils'

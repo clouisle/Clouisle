@@ -8,13 +8,13 @@ if (!GlobalRegistrator.isRegistered) GlobalRegistrator.register({ url: 'http://l
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
 const push = mock(() => {})
-mock.module('next/navigation', () => ({
+mock.module('@/lib/navigation', () => ({
   useRouter: () => ({ push, replace: () => {}, back: () => {}, refresh: () => {} }),
   usePathname: () => '/app/capabilities',
   useSearchParams: () => new URLSearchParams(),
   useParams: () => ({}),
 }))
-mock.module('next-intl', () => ({ useTranslations: (namespace: string) => (key: string) => `${namespace}.${key}` }))
+mock.module('@/lib/i18n', () => ({ useTranslations: (namespace: string) => (key: string) => `${namespace}.${key}` }))
 mock.module('lucide-react', () => ({
   AlertCircle: () => null, ChevronDown: () => null, Loader2: () => null,
   Plus: () => null, RefreshCw: () => null, Trash2: () => null,

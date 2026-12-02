@@ -12,7 +12,7 @@ let canManageSSO = false
 const onOpenChange = mock()
 const onSuccess = mock()
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string, values?: { length?: string }) =>
     values?.length ? `${key}:${values.length}` : key,
 }))

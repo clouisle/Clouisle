@@ -2,7 +2,7 @@ import { expect, mock, test } from 'bun:test'
 import { isValidElement, type ReactElement, type ReactNode } from 'react'
 import type { Tool } from '@/lib/api'
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: (namespace: string) =>
     (key: string, values?: Record<string, string>) =>
       `${namespace}.${key}${values?.teamName ? `:${values.teamName}` : ''}`,

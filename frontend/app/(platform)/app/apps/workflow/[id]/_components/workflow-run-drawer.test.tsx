@@ -68,7 +68,7 @@ const React = {
 mock.module('react', () => React)
 mock.module('react/jsx-runtime', () => ({ jsx, jsxs: jsx, Fragment: Symbol.for('react.fragment') }))
 mock.module('react/jsx-dev-runtime', () => ({ jsxDEV: jsx, Fragment: Symbol.for('react.fragment') }))
-mock.module('next-intl', () => ({ useLocale: () => 'en', useTranslations: () => (key: string, values?: Record<string, unknown>) => values ? `${key}:${Object.values(values).join(',')}` : key }))
+mock.module('@/lib/i18n', () => ({ useLocale: () => 'en', useTranslations: () => (key: string, values?: Record<string, unknown>) => values ? `${key}:${Object.values(values).join(',')}` : key }))
 mock.module('sonner', () => ({ toast }))
 mock.module('lucide-react', () => ({
   Play: element, Bug: element, X: element, Loader2: element, CheckCircle2: element, XCircle: element,

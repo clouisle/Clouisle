@@ -8,7 +8,7 @@ const getAvailableModels = mock(() => Promise.resolve([]))
 const getTeams = mock(() => Promise.resolve({ items: [] }))
 const toastSuccess = mock(() => {})
 
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('sonner', () => ({ toast: { success: toastSuccess } }))
 mock.module('@/lib/api', () => ({
   adminKnowledgeBasesApi: { createKnowledgeBase, updateKnowledgeBase },

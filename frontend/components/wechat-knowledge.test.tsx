@@ -31,8 +31,8 @@ const translate = (key: string, values?: Record<string, string>) => {
   return key
 }
 
-mock.module('next-intl', () => ({ useTranslations: () => translate }))
-mock.module('next/link', () => ({
+mock.module('@/lib/i18n', () => ({ useTranslations: () => translate }))
+mock.module('@/lib/link', () => ({
   default: ({ children, href }: { children?: React.ReactNode; href: string }) => <a href={href}>{children}</a>,
 }))
 mock.module('qrcode.react', () => ({ QRCodeSVG: () => <div data-testid="qr" /> }))

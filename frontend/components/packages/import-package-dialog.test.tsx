@@ -4,7 +4,7 @@ import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
 
 const toast = { error: mock(() => undefined), success: mock(() => undefined) }
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useLocale: () => 'en',
   useTranslations: () => Object.assign((key: string) => key, { has: () => false }),
 }))

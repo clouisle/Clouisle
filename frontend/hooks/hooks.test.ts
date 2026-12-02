@@ -62,7 +62,7 @@ mock.module('react', () => ({
   },
 }))
 
-mock.module('next/navigation', () => ({
+mock.module('@/lib/navigation', () => ({
   usePathname: () => pathname,
   useRouter: () => ({ replace }),
   useSearchParams: () => searchParams,

@@ -1,8 +1,8 @@
 'use client'
 
 import * as React from 'react'
-import { useTranslations } from 'next-intl'
-import { useRouter, useSearchParams } from 'next/navigation'
+import { useTranslations } from '@/lib/i18n'
+import { useRouter, useSearchParams } from '@/lib/navigation'
 import { Loader2, RefreshCw } from 'lucide-react'
 import { dashboardApi, type DashboardActivitySummary, type DashboardStats, type DashboardTrends, type ModelDistribution, type TeamTokenUsage, type TopAgent, type WorkflowSummary } from '@/lib/api/admin/dashboard'
 import { adminTOTPApi, type TOTPStatsResponse } from '@/lib/api/admin/users'

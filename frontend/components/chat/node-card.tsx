@@ -3,7 +3,7 @@ import type { ExecutionNode } from '@/components/chat/types'
 import { CheckCircle2, Circle, Loader2, XCircle, SkipForward } from 'lucide-react'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { ChevronDown } from 'lucide-react'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { useState } from 'react'
 
 interface NodeCardProps {

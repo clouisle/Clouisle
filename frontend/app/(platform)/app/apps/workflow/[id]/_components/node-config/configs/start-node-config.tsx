@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import { Plus, Pencil, Trash2 } from 'lucide-react'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { systemParameters, parameterTypeConfig } from '../constants'

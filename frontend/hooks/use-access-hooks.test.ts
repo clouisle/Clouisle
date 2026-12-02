@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test'
 import * as React from 'react'
-import * as navigation from 'next/navigation'
+import * as navigation from '@/lib/navigation'
 import * as teamContext from '@/contexts/team-context'
 import { authApi, type User } from '@/lib/api'
 

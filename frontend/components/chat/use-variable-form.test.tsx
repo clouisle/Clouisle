@@ -15,7 +15,7 @@ function Probe({ variables }: { variables: Parameters<typeof useVariableForm>[0]
   })} />
 }
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string, values?: Record<string, unknown>) =>
     values ? `${key}:${Object.values(values).join(',')}` : key,
 }))

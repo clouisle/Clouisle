@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 
 const uploadedUrls: string[] = []
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useLocale: () => 'en-US',
   useTranslations: (namespace?: string) => (key: string, values?: Record<string, unknown>) => {
     if (key === 'maxFilesReached') return `max ${values?.max}`

@@ -34,8 +34,8 @@ mock.module('react', () => ({
     }] as const
   },
 }))
-mock.module('next/navigation', () => ({ useRouter: () => ({ push }) }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/navigation', () => ({ useRouter: () => ({ push }) }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('sonner', () => ({ toast: { success: toastSuccess } }))
 mock.module('@/lib/api/agents', () => ({ agentsApi: { createAgent: defaultCreateAgent } }))
 mock.module('@/lib/api/workflows', () => ({ workflowsApi: { createWorkflow: defaultCreateWorkflow } }))

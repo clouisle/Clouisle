@@ -2,7 +2,7 @@ import { afterEach, describe, expect, jest, mock, test } from 'bun:test'
 import React from 'react'
 import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
 
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 
 mock.module('@/components/ui/trace', () => {
   const Context = React.createContext({ open: false, toggle: () => {} })

@@ -4,7 +4,7 @@ import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
 
 const SelectContext = React.createContext<(value: string) => void>(() => {})
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => Object.assign((key: string) => key, { has: () => true }),
 }))
 

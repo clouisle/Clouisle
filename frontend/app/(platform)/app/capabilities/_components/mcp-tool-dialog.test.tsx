@@ -6,7 +6,7 @@ const listMcpTools = mock(async () => ({ tools: [] as Array<{ name: string; desc
 const toastInfo = mock(() => undefined)
 const toastSuccess = mock(() => undefined)
 
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('sonner', () => ({ toast: { info: toastInfo, success: toastSuccess } }))
 mock.module('@/lib/api/tools', () => ({ toolsApi: { listMcpTools } }))
 mock.module('@/lib/validation', () => ({

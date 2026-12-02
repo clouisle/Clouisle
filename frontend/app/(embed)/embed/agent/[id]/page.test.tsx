@@ -11,7 +11,7 @@ Object.assign(globalThis, {
   window: { parent: { postMessage }, addEventListener, removeEventListener },
 });
 
-mock.module("next/navigation", () => ({
+mock.module("@/lib/navigation", () => ({
   useParams: () => ({ id: "agent-1" }),
   useSearchParams: () => ({ get: (key: string) => search.get(key) ?? null }),
 }));

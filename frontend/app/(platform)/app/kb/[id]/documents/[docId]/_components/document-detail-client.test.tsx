@@ -23,8 +23,8 @@ Object.defineProperty(globalThis, 'window', {
   },
 })
 
-mock.module('next-intl', () => ({ useTranslations: () => translate, useLocale: () => 'en' }))
-mock.module('next/navigation', () => ({ useRouter: () => router }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => translate, useLocale: () => 'en' }))
+mock.module('@/lib/navigation', () => ({ useRouter: () => router }))
 mock.module('sonner', () => ({ toast: { success: toastSuccess, error: toastError } }))
 mock.module('@/contexts/team-context', () => ({ useTeam: () => ({ currentTeam: { id: 'team-1', role: 'admin' } }) }))
 mock.module('@/hooks/use-permissions', () => ({ usePermissions: () => ({ user: { id: 'user-1' } }) }))

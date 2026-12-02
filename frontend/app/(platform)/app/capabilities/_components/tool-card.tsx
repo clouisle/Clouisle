@@ -1,7 +1,7 @@
 'use client'
 
-import Image from 'next/image'
-import { useTranslations } from 'next-intl'
+import Image from '@/lib/image'
+import { useTranslations } from '@/lib/i18n'
 import { Tool, ToolType, isPresetToolCategory, type PresetToolCategory } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { Card, CardContent, CardDescription, CardTitle } from '@/components/ui/card'

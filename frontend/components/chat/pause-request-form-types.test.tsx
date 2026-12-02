@@ -13,7 +13,7 @@ mock.module('react', () => ({
   useRef: <T,>(initial: T) => ({ current: initial }),
   useState: <T,>(initial: T) => [initial, mock()] as const,
 }))
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string, values?: Record<string, unknown>) =>
     values ? `${key}:${Object.values(values).join(',')}` : key,
   useLocale: () => 'en',

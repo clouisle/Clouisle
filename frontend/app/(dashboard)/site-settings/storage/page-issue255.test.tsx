@@ -31,7 +31,7 @@ mock.module('react', () => ({
   useCallback: (callback: unknown) => callback,
   useMemo: (factory: () => unknown) => factory(),
 }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string, values?: { count?: number }) => values ? `${key}:${values.count}` : key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string, values?: { count?: number }) => values ? `${key}:${values.count}` : key }))
 mock.module('sonner', () => ({ toast: { success, error } }))
 mock.module('lucide-react', () => ({ Loader2: 'loader', Archive: 'archive', Database: 'database', FileText: 'file' }))
 mock.module('@/components/ui/card', () => ({ Card: components.Card, CardContent: components.CardContent, CardDescription: components.CardDescription, CardHeader: components.CardHeader, CardTitle: components.CardTitle }))

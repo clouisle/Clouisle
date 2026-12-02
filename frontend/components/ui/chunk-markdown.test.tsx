@@ -18,7 +18,7 @@ mock.module('react', () => ({
 }))
 mock.module('@uiw/react-markdown-preview', () => ({ default: () => null }))
 mock.module('rehype-sanitize', () => ({ default: rehypeSanitize }))
-mock.module('next/dynamic', () => ({
+mock.module('@/lib/dynamic', () => ({
   default: (loader: () => Promise<unknown>) => {
     void loader()
     return function MarkdownPreview() {}

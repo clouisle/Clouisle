@@ -15,17 +15,17 @@ let pathname = '/knowledge-bases/detail'
 let allowedPermissions = new Set(['teams:read', 'knowledge_bases:read'])
 let canAccessDashboard = false
 
-mock.module('next/navigation', () => ({
+mock.module('@/lib/navigation', () => ({
   usePathname: () => pathname,
   useRouter: () => ({ push }),
 }))
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string) => key,
 }))
-mock.module('next/link', () => ({
+mock.module('@/lib/link', () => ({
   default: ({ children, href }: { children: React.ReactNode; href: string }) => <a href={href}>{children}</a>,
 }))
-mock.module('next/image', () => ({
+mock.module('@/lib/image', () => ({
   default: ({ alt = '', ...props }: React.ComponentProps<'img'>) => <img alt={alt} {...props} />,
 }))
 mock.module('sonner', () => ({ toast: { success: toastSuccess } }))

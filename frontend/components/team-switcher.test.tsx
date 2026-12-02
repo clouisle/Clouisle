@@ -23,8 +23,8 @@ mock.module('react/jsx-dev-runtime', () => ({
   jsxDEV: jsx,
   Fragment: Symbol.for('react.fragment'),
 }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
-mock.module('next/link', () => ({ default: Link }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/link', () => ({ default: Link }))
 mock.module('@/contexts/team-context', () => ({ useTeam: () => teamState }))
 mock.module('@/hooks/use-permissions', () => ({
   usePermissions: () => ({

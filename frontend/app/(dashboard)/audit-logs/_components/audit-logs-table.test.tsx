@@ -14,7 +14,7 @@ const element = (tag: string) => {
   return Component
 }
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useLocale: () => 'en',
   useTranslations: () => Object.assign((key: string, values?: Record<string, unknown>) =>
     values ? `${key}:${JSON.stringify(values)}` : key, { has: (key: string) => key === 'operationCreate' || key === 'actionLogin' }),

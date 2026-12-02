@@ -5,7 +5,7 @@ import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
 
 const success = mock(() => {})
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string) => key,
 }))
 

@@ -5,6 +5,7 @@ let states: unknown[] = []
 let stateIndex = 0
 let effects: Array<() => void> = []
 let search = new Map<string, string>()
+let currentId = 'item-1'
 let variables: Array<{ name: string; type: string; required?: boolean; hidden?: boolean }> = []
 let variableForm = {
   values: {} as Record<string, unknown>,
@@ -69,15 +70,16 @@ mock.module('react', () => ({
   useMemo: (factory: () => unknown) => factory(),
   useCallback: (callback: unknown) => callback,
 }))
-mock.module('next/navigation', () => ({
+mock.module('@/lib/navigation', () => ({
   useRouter: () => ({ push }),
+  useParams: () => ({ id: currentId }),
   useSearchParams: () => ({ get: (key: string) => search.get(key) ?? null }),
 }))
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: (namespace: string) => (key: string, values?: { name?: string }) =>
     values?.name ? `${namespace}.${key}:${values.name}` : `${namespace}.${key}`,
 }))
-mock.module('next/image', () => ({ default: 'img' }))
+mock.module('@/lib/image', () => ({ default: 'img' }))
 mock.module('lucide-react', () => ({
   Loader2: 'loader', AlertCircle: 'alert-circle', Sparkles: 'sparkles', GitBranch: 'git-branch',
   ChevronDown: 'chevron-down', ChevronUp: 'chevron-up',
@@ -108,10 +110,11 @@ mock.module('./_components/workflow-run-page', () => ({ WorkflowRunPage }))
 type Page = typeof import('./page').default
 let UnifiedRunPage: Page
 
-function render(params: Promise<{ id: string }> = Promise.resolve({ id: 'item-1' })) {
+function render(id = 'item-1') {
   stateIndex = 0
   effects = []
-  return UnifiedRunPage({ params })
+  currentId = id
+  return UnifiedRunPage()
 }
 
 async function runEffects() {
@@ -164,26 +167,19 @@ beforeEach(() => {
 
 describe('UnifiedRunPage', () => {
   test('shows loading until params resolve', () => {
-    const pending = Promise.withResolvers<{ id: string }>()
-    const tree = render(pending.promise)
-    expect(findByType(tree, 'loader')).toBeDefined()
+    const tree = render('agent-1')
+    expect(findByType(tree, AgentRunPage)).toBeDefined()
   })
 
   test('defaults invalid types to the Agent runner', async () => {
-    const params = Promise.resolve({ id: 'agent-1' })
-    render(params)
-    await runEffects()
-    const tree = render(params)
+    const tree = render('agent-1')
     expect(tree.type).toBe(AgentRunPage)
     expect(tree.props).toEqual({ id: 'agent-1' })
   })
 
   test('routes workflow runs to the form runner and ignores debug query state', async () => {
     search = new Map([['type', 'workflow'], ['debug', 'true']])
-    const params = Promise.resolve({ id: 'workflow-1' })
-    render(params)
-    await runEffects()
-    const tree = render(params)
+    const tree = render('workflow-1')
     expect(tree.type).toBe(WorkflowRunPage)
     expect(tree.props).toEqual({ id: 'workflow-1' })
   })

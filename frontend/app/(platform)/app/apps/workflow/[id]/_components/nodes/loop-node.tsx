@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import { Handle, Position, NodeResizeControl } from '@xyflow/react'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { Infinity, LogOut } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { ConditionRule } from './condition-node'

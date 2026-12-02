@@ -19,6 +19,12 @@ mock.module('@/app/(dashboard)/knowledge-bases/[id]/documents/[docId]/_component
 mock.module('@/app/(dashboard)/knowledge-bases/[id]/documents/preview/_components/documents-preview-client', () => ({
   DocumentsPreviewClient: (props: { knowledgeBaseId: string; documentIds: string[] }) => <main data-client="preview" {...props} />,
 }))
+let routeParams: Record<string, string> = {}
+let routeSearch = new URLSearchParams()
+mock.module('@/lib/navigation', () => ({
+  useParams: () => routeParams,
+  useSearchParams: () => routeSearch,
+}))
 
 let KnowledgeBaseDetailPage: typeof import('./knowledge-bases/[id]/page').default
 let SearchTestPage: typeof import('./knowledge-bases/[id]/search/page').default
@@ -54,14 +60,16 @@ function expectDashboardShell(renderer: ReactTestRenderer) {
 
 describe('knowledge base dashboard page wrappers', () => {
   test('renders detail and search landmarks with the route id delegated', async () => {
-    const detail = await renderPage(KnowledgeBaseDetailPage({ params: Promise.resolve({ id: 'kb-12' }) }))
+    routeParams = { id: 'kb-12' }
+    const detail = await renderPage(KnowledgeBaseDetailPage())
     expectDashboardShell(detail)
     expect(detail.root.findByType('main').props).toMatchObject({
       'data-client': 'detail',
       knowledgeBaseId: 'kb-12',
     })
 
-    const search = await renderPage(SearchTestPage({ params: Promise.resolve({ id: 'kb-34' }) }))
+    routeParams = { id: 'kb-34' }
+    const search = await renderPage(SearchTestPage())
     expectDashboardShell(search)
     expect(search.root.findByType('main').props).toMatchObject({
       'data-client': 'search',
@@ -70,9 +78,8 @@ describe('knowledge base dashboard page wrappers', () => {
   })
 
   test('delegates both route ids to document detail', async () => {
-    const renderer = await renderPage(DocumentDetailPage({
-      params: Promise.resolve({ id: 'kb-56', docId: 'doc-78' }),
-    }))
+    routeParams = { id: 'kb-56', docId: 'doc-78' }
+    const renderer = await renderPage(DocumentDetailPage())
 
     expectDashboardShell(renderer)
     expect(renderer.root.findByType('main').props).toMatchObject({
@@ -83,10 +90,9 @@ describe('knowledge base dashboard page wrappers', () => {
   })
 
   test('parses preview document ids and preserves the empty boundary', async () => {
-    const populated = await renderPage(DocumentsPreviewPage({
-      params: Promise.resolve({ id: 'kb-90' }),
-      searchParams: Promise.resolve({ docs: 'doc-1,doc-2' }),
-    }))
+    routeParams = { id: 'kb-90' }
+    routeSearch = new URLSearchParams('docs=doc-1,doc-2')
+    const populated = await renderPage(DocumentsPreviewPage())
     expectDashboardShell(populated)
     expect(populated.root.findByType('main').props).toMatchObject({
       'data-client': 'preview',
@@ -94,10 +100,8 @@ describe('knowledge base dashboard page wrappers', () => {
       documentIds: ['doc-1', 'doc-2'],
     })
 
-    const empty = await renderPage(DocumentsPreviewPage({
-      params: Promise.resolve({ id: 'kb-90' }),
-      searchParams: Promise.resolve({}),
-    }))
+    routeSearch = new URLSearchParams()
+    const empty = await renderPage(DocumentsPreviewPage())
     expect(empty.root.findByType('main').props.documentIds).toEqual([])
   })
 })

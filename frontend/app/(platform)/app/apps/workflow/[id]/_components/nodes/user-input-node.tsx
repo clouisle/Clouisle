@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { Handle, Position } from '@xyflow/react'
 import { Home, Type, AlignLeft, ListChecks, Hash, CheckSquare, File, Image, Files, Images } from 'lucide-react'
 import { cn } from '@/lib/utils'

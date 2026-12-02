@@ -8,7 +8,7 @@ let teamState: { currentTeam: { id: string } | null; isLoading: boolean } = {
   isLoading: false,
 };
 
-mock.module("next/navigation", () => ({
+mock.module("@/lib/navigation", () => ({
   useRouter: () => ({ push }),
 }));
 mock.module("@/contexts/team-context", () => ({

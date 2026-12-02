@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { Coins, MessageSquare } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { ModelDistributionChart } from '@/components/dashboard/model-distribution-chart'

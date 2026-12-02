@@ -5,8 +5,8 @@ import { act, create, type ReactTestRenderer } from "@/test-utils/rtl-renderer";
 const writeText = mock(() => Promise.resolve());
 Object.assign(globalThis, { navigator: { clipboard: { writeText } } });
 
-mock.module("next-intl", () => ({ useTranslations: () => (key: string) => key }));
-mock.module("next/link", () => ({ default: ({ children, ...props }: React.ComponentProps<"a">) => <a {...props}>{children}</a> }));
+mock.module("@/lib/i18n", () => ({ useTranslations: () => (key: string) => key }));
+mock.module("@/lib/link", () => ({ default: ({ children, ...props }: React.ComponentProps<"a">) => <a {...props}>{children}</a> }));
 mock.module("@/components/ui/button", () => ({ Button: ({ children, ...props }: React.ComponentProps<"button">) => <button {...props}>{children}</button> }));
 mock.module("@/components/ui/badge", () => ({ Badge: ({ children, ...props }: React.ComponentProps<"span">) => <span {...props}>{children}</span> }));
 mock.module("@/components/ui/card", () => ({

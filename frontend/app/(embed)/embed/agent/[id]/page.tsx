@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { useSearchParams, useParams } from 'next/navigation'
+import { useSearchParams, useParams } from '@/lib/navigation'
 import { Loader2 } from 'lucide-react'
 import { createEmbedChatAdapter } from '@/lib/chat/embed-chat-adapter'
 import { setAuthenticatedAssetToken } from '@/components/chat/authenticated-asset'

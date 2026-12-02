@@ -18,7 +18,7 @@ const loadedSettings = {
   watermark_color: '#ff0000',
 }
 
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('sonner', () => ({ toast: { success, error: errorToast } }))
 mock.module('lucide-react', () => ({ Droplets: () => null, Loader2: () => null }))
 mock.module('@/components/ui/card', () => ({

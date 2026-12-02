@@ -18,16 +18,16 @@ let user: { id: string; is_superuser?: boolean } | null = { id: 'user-1' }
 let actionParam: string | null = null
 let searchString = ''
 
-mock.module('next/link', () => ({
+mock.module('@/lib/link', () => ({
   default: ({ children, href, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) => (
     <a href={href} {...props}>{children}</a>
   ),
 }))
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string, values?: Record<string, unknown>) =>
     values ? `${key}:${Object.values(values).join(',')}` : key,
 }))
-mock.module('next/navigation', () => ({
+mock.module('@/lib/navigation', () => ({
   useRouter: () => ({ replace }),
   useSearchParams: () => ({
     get: (key: string) => (key === 'action' ? actionParam : null),

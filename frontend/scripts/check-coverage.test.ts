@@ -12,6 +12,7 @@ describe('coverage source census', () => {
     expect(eligibleSource('components/onboarding/steps/types.ts')).toBe(false)
     expect(eligibleSource('components/extend/pdf-viewer.tsx')).toBe(false)
     expect(eligibleSource('components/extend/viewer-i18n.tsx')).toBe(true)
+    expect(eligibleSource('app/router.tsx')).toBe(false)
   })
 
   test('returns eligible tracked files absent from LCOV', () => {

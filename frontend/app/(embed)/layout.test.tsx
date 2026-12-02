@@ -4,7 +4,7 @@ import { act, create, type ReactTestRenderer } from "@/test-utils/rtl-renderer";
 
 let theme = "auto";
 
-mock.module("next/navigation", () => ({
+mock.module("@/lib/navigation", () => ({
   useSearchParams: () => ({ get: () => theme }),
 }));
 mock.module("next-themes", () => ({

@@ -4,7 +4,7 @@ import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
 import { integrationsApi, type LoginSettings } from '@/lib/api/admin/integrations'
 
 const success = mock(() => undefined)
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('sonner', () => ({ toast: { success } }))
 mock.module('@/components/ui/card', () => ({
   Card: ({ children }: React.PropsWithChildren) => <section>{children}</section>,

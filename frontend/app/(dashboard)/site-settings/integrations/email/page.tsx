@@ -1,8 +1,8 @@
 'use client'
 
 import * as React from 'react'
-import Link from 'next/link'
-import { useTranslations } from 'next-intl'
+import Link from '@/lib/link'
+import { useTranslations } from '@/lib/i18n'
 import { useCanPerform } from '@/components/permission-guard'
 import { integrationsApi, type Integration } from '@/lib/api/admin/integrations'
 import type { EmailSettings } from '@/lib/api/site-settings'

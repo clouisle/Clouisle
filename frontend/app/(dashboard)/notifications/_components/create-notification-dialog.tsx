@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { notificationsApi } from '@/lib/api/admin/notifications'
 import type { NotificationChannel, NotificationLevel, NotificationScope } from '@/lib/api/notifications'
 import { usersApi } from '@/lib/api/admin/users'

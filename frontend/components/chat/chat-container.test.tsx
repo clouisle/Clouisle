@@ -10,7 +10,7 @@ const artifactListProps: Array<{
   onOpenPreview?: (file: FilePart) => void
 }> = []
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string, values?: Record<string, unknown>) => `${key}:${values?.count ?? ''}`,
 }))
 mock.module('lucide-react', () => ({

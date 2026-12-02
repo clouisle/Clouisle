@@ -7,7 +7,7 @@ const decideRequest = mock(async () => ({ status: 'ready' }))
 const toastSuccess = mock(() => {})
 const toastError = mock(() => {})
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string) => key,
   useLocale: () => 'en',
 }))

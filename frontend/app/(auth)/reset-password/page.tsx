@@ -1,7 +1,7 @@
 'use client'
 
-import { useSearchParams, useRouter } from 'next/navigation'
-import { useTranslations } from 'next-intl'
+import { useSearchParams, useRouter } from '@/lib/navigation'
+import { useTranslations } from '@/lib/i18n'
 import { useEffect } from 'react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { ResetPasswordByTokenForm } from './_components'

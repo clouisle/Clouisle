@@ -160,8 +160,8 @@ const getRun = mock(async (): Promise<RunDetailResponse> => ({
 const getTrajectoryEntry = mock(async (_source: string, _runId: string, entryId: string): Promise<TrajectoryEntryDetail> => entryId === 'tool-1' ? toolDetail : modelDetail)
 const getRunToolPayload = mock(async () => ({ tool_call_id: 'call-1', tool_name: 'weather', display: '巴黎 晴 21°C', model_input: 'sunny 21C', display_bytes: 12, model_bytes: 8, model_sha256: null, renderer: null, eof: true, has_cursor: false, partial: false, error: null, recorded: true }))
 
-mock.module('next-intl', () => ({ useLocale: () => 'en', useTranslations: () => translate }))
-mock.module('next/navigation', () => ({ useRouter: () => ({ push }), useSearchParams: () => new URLSearchParams('tab=runs&period=24h') }))
+mock.module('@/lib/i18n', () => ({ useLocale: () => 'en', useTranslations: () => translate }))
+mock.module('@/lib/navigation', () => ({ useRouter: () => ({ push }), useSearchParams: () => new URLSearchParams('tab=runs&period=24h') }))
 mock.module('lucide-react', () => {
   const Icon = () => null
   return { AlertTriangle: Icon, ArrowLeft: Icon, Clock3: Icon, RefreshCw: Icon, Search: Icon }

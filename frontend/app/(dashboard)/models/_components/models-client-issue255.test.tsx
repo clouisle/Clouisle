@@ -15,7 +15,7 @@ const toastError = mock(() => {})
 const toastDismiss = mock(() => {})
 let permissions = new Set(['admin:model:create', 'admin:model:update', 'admin:model:delete'])
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => {
     const translate = (key: string, values?: Record<string, unknown>) => values?.count === undefined ? key : `${key}:${values.count}`
     translate.has = (key: string) => key === 'providers.openai' || key === 'modelTypes.chat'

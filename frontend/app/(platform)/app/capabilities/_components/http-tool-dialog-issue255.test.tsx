@@ -40,7 +40,7 @@ mock.module('react', () => ({
   useCallback: <T,>(callback: T) => callback,
   useMemo: <T,>(factory: () => T) => factory(),
 }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('lucide-react', () => ({ ...actualLucide, Loader2: element('loader'), Plus: element('plus'), Trash2: element('trash'), ChevronDown: element('chevron') }))
 mock.module('@/components/ui/dialog', () => ({
   Dialog: element('dialog'), DialogContent: element('section'), DialogDescription: element('p'),

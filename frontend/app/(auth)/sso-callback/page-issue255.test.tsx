@@ -18,11 +18,11 @@ const getCurrentUser = mock(async (): Promise<{ locale?: string }> => ({ locale:
 const updateProfile = mock(async () => {})
 let searchParams = new URLSearchParams()
 
-mock.module('next/navigation', () => ({
+mock.module('@/lib/navigation', () => ({
   useRouter: () => ({ push }),
   useSearchParams: () => searchParams,
 }))
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useLocale: () => 'en',
   useTranslations: () => (key: string) => key,
 }))

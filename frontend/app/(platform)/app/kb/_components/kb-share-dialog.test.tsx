@@ -10,7 +10,7 @@ const knowledgeBasesApi = {
   unshareKnowledgeBase: mock(async () => undefined),
 }
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => Object.assign(
     (key: string, values?: Record<string, unknown>) => `${key}${values ? `:${Object.values(values).join(',')}` : ''}`,
     { has: () => true }

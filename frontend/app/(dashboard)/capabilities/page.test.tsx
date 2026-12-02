@@ -25,11 +25,11 @@ mock.module('react/jsx-dev-runtime', () => ({
   jsxDEV: jsx,
   Fragment: Symbol.for('react.fragment'),
 }))
-mock.module('next/navigation', () => ({
+mock.module('@/lib/navigation', () => ({
   useRouter: () => ({ replace }),
   useSearchParams: () => searchParams,
 }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('lucide-react', () => ({ Wrench, PackageOpen }))
 mock.module('@/components/auth/permission-guard', () => ({ RoutePermissionGuard }))
 mock.module('@/components/layout/header', () => ({ Header }))

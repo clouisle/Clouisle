@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import { Languages } from 'lucide-react'
-import { useLocale, useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from '@/lib/i18n'
 
 import {
   DropdownMenu,

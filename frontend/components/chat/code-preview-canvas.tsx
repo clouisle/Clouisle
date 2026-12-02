@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import { Check, Copy, Download, Expand, FileText, Loader2, ZoomIn, ZoomOut, X } from 'lucide-react'
-import { useLocale, useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from '@/lib/i18n'
 import { useTheme } from 'next-themes'
 import { Streamdown } from 'streamdown'
 import type { MermaidConfig } from 'mermaid'

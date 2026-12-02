@@ -19,7 +19,7 @@ const listMcpTools = mock<() => Promise<{ tools: Array<{ name: string; descripti
 const toastInfo = mock()
 const toastSuccess = mock()
 
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('sonner', () => ({ toast: { info: toastInfo, success: toastSuccess } }))
 mock.module('lucide-react', () => ({
   ...actualLucide,

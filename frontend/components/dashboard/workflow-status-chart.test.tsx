@@ -12,7 +12,7 @@ const translations: Record<string, string> = {
 
 let tooltipProps: { active?: boolean; payload?: Array<{ payload: unknown }> } = {}
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => Object.assign(
     (key: string) => translations[key] ?? key,
     { has: (key: string) => key in translations }

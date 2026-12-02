@@ -7,7 +7,7 @@ const pathname = '/dashboard/observability/runs/agent/run-private'
 let allowed = false
 let loading = false
 const hasPermission = (permission: string) => allowed && permission === 'admin:dashboard:access'
-mock.module('next/navigation', () => ({
+mock.module('@/lib/navigation', () => ({
   usePathname: () => pathname,
   useRouter: () => ({ replace }),
 }))

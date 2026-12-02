@@ -1,6 +1,6 @@
 import { cn } from '@/lib/utils'
 import type { ExecutionState } from '@/components/chat/types'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { NodeCard } from './node-card'
 
 interface ExecutionTimelineProps {

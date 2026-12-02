@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react'
 import { adminKnowledgeBasesApi, type Document, type DocumentChunk, type PageData } from '@/lib/api'
 import { Button } from '@/components/ui/button'

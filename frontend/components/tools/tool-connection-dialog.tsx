@@ -1,6 +1,6 @@
 'use client'
 
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 
 import { ToolConnectionManager } from '@/components/tools/connection-picker'
 import { renderToolIcon } from '@/components/tools/tool-icons'

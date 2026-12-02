@@ -10,7 +10,7 @@ const getWorkflow = mock(() => Promise.resolve({
   icon: "🔀",
 }));
 
-mock.module("next/navigation", () => ({
+mock.module("@/lib/navigation", () => ({
   useParams: () => ({ id: "workflow-1" }),
   useRouter: () => router,
 }));
@@ -22,10 +22,10 @@ mock.module("@/contexts/team-context", () => ({
 mock.module("@/hooks/use-permissions", () => ({
   usePermissions: () => ({ user: currentUser }),
 }));
-mock.module("next-intl", () => ({
+mock.module("@/lib/i18n", () => ({
   useTranslations: () => (key: string) => key,
 }));
-mock.module("next/image", () => ({
+mock.module("@/lib/image", () => ({
   default: (props: React.ComponentProps<"img">) => <img {...props} alt={props.alt ?? ""} />,
 }));
 mock.module("@/lib/api/workflows", () => ({ workflowsApi: { getWorkflow } }));

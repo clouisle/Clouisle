@@ -1,7 +1,7 @@
 import { describe, expect, mock, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string, values?: { count: string }) => {
     if (key === 'common.loading') return 'Loading'
     if (key === 'common.noData') return 'No data'

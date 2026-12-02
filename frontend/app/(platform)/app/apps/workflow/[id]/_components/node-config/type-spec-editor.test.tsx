@@ -11,7 +11,7 @@ mock.module('react', () => ({
 mock.module('react/jsx-runtime', () => ({ jsx, jsxs: jsx, Fragment: Symbol.for('react.fragment') }))
 mock.module('react/jsx-dev-runtime', () => ({ jsxDEV: jsx, Fragment: Symbol.for('react.fragment') }))
 mock.module('lucide-react', () => ({ Plus: component, Trash2: component, ChevronDown: component, ChevronRight: component }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('@/components/ui/button', () => ({ Button: component }))
 mock.module('@/components/ui/input', () => ({ Input: component }))
 mock.module('@/components/ui/select', () => ({ Select: component, SelectContent: component, SelectItem: component, SelectTrigger: component, SelectValue: component }))

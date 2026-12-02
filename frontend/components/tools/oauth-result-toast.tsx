@@ -1,8 +1,8 @@
 'use client'
 
 import * as React from 'react'
-import { useTranslations } from 'next-intl'
-import { usePathname } from 'next/navigation'
+import { useTranslations } from '@/lib/i18n'
+import { usePathname } from '@/lib/navigation'
 import { toast } from 'sonner'
 
 const KNOWN_ERRORS = new Set([

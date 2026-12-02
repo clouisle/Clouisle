@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { toast } from 'sonner'
 import { Loader2 } from 'lucide-react'
 import { notificationsApi } from '@/lib/api/admin/notifications'

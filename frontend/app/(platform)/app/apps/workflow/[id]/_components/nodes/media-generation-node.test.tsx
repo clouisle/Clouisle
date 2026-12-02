@@ -9,7 +9,7 @@ const setVideoLightboxOpen = mock(() => {})
 mock.module('react', () => ({ useState: (value: unknown) => [value, setVideoLightboxOpen] }))
 mock.module('react/jsx-runtime', () => ({ jsx, jsxs: jsx, Fragment: Symbol.for('react.fragment') }))
 mock.module('react/jsx-dev-runtime', () => ({ jsxDEV: jsx, Fragment: Symbol.for('react.fragment') }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('@xyflow/react', () => ({ Handle: element, Position: { Left: 'left', Right: 'right' } }))
 mock.module('lucide-react', () => ({ Image: element, Loader2: element, Video: element, XCircle: element }))
 mock.module('@/components/chat/image-lightbox', () => ({

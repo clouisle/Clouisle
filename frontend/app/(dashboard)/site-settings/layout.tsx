@@ -1,8 +1,9 @@
 'use client'
 
-import Link from 'next/link'
-import { usePathname } from 'next/navigation'
-import { useTranslations } from 'next-intl'
+import Link from '@/lib/link'
+import { usePathname } from '@/lib/navigation'
+import { Outlet } from 'react-router-dom'
+import { useTranslations } from '@/lib/i18n'
 import { RoutePermissionGuard } from '@/components/auth/permission-guard'
 import { Header } from '@/components/layout/header'
 import { usePermissions } from '@/hooks/use-permissions'
@@ -12,7 +13,7 @@ import { cn } from '@/lib/utils'
 export default function SiteSettingsLayout({
   children,
 }: {
-  children: React.ReactNode
+  children?: React.ReactNode
 }) {
   const t = useTranslations('siteSettings')
   const pathname = usePathname()
@@ -69,7 +70,7 @@ export default function SiteSettingsLayout({
 
             {/* Settings Content */}
             <div className="flex-1 min-h-0 overflow-auto p-1">
-              {children}
+              {children ?? <Outlet />}
             </div>
           </div>
         </div>

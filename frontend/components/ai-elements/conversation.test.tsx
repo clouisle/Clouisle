@@ -1,6 +1,6 @@
 import { describe, expect, mock, test } from 'bun:test'
 import { createElement } from 'react'
-import { NextIntlClientProvider } from 'next-intl'
+import { NextIntlClientProvider } from '@/lib/i18n'
 import { renderToStaticMarkup } from 'react-dom/server'
 import {
   Conversation,

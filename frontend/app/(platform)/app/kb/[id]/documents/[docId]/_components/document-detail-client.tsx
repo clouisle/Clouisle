@@ -2,8 +2,8 @@
 
 import * as React from 'react'
 import { FeishuDocumentSource, isFeishuManaged } from '@/components/knowledge-bases/feishu-document-source'
-import { useLocale, useTranslations } from 'next-intl'
-import { useRouter } from 'next/navigation'
+import { useLocale, useTranslations } from '@/lib/i18n'
+import { useRouter } from '@/lib/navigation'
 import { toast } from 'sonner'
 import {
   ArrowLeft,

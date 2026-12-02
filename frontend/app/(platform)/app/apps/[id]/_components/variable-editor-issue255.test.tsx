@@ -64,7 +64,7 @@ mock.module('react', () => ({
     return [states[index] as T, (value) => setState(index, value)]
   },
 }))
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => Object.assign(
     (key: string, values?: { index?: number }) => values?.index ? `${key}:${values.index}` : key,
     { has: (key: string) => key !== 'types.unknown' },

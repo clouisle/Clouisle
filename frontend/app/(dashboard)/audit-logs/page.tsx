@@ -1,18 +1,15 @@
-import { Metadata } from "next";
-import { getTranslations } from "next-intl/server";
-import { RoutePermissionGuard } from "@/components/auth/permission-guard";
-import { Header } from "@/components/layout/header";
-import { AuditLogsClient } from "./_components/audit-logs-client";
+'use client'
 
-export async function generateMetadata(): Promise<Metadata> {
-  const t = await getTranslations("auditLogs");
-  return {
-    title: t("title"),
-    description: t("description"),
-  };
-}
+import { RoutePermissionGuard } from '@/components/auth/permission-guard'
+import { Header } from '@/components/layout/header'
+import { useTranslations } from '@/lib/i18n'
+import { useDocumentMetadata } from '@/lib/document-title'
+import { AuditLogsClient } from './_components/audit-logs-client'
 
 export default function AuditLogsPage() {
+  const t = useTranslations('auditLogs')
+  useDocumentMetadata({ title: t('title'), description: t('description') })
+
   return (
     <RoutePermissionGuard>
       <div className="flex h-full flex-col">
@@ -22,5 +19,5 @@ export default function AuditLogsPage() {
         </div>
       </div>
     </RoutePermissionGuard>
-  );
+  )
 }

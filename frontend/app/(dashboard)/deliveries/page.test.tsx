@@ -8,7 +8,7 @@ mock.module('react/jsx-dev-runtime', () => ({
   jsxDEV: jsx,
   Fragment: Symbol.for('react.fragment'),
 }))
-mock.module('next-intl/server', () => ({ getTranslations }))
+mock.module('@/lib/i18n', () => ({ getTranslations }))
 mock.module('@/components/auth/permission-guard', () => ({
   RoutePermissionGuard: function RoutePermissionGuard() {},
 }))

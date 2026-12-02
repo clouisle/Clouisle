@@ -18,7 +18,7 @@ mock.module('sonner', () => ({
   toast: { success: toastSuccess },
 }))
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: (namespace: string) => (key: string, values?: { name?: string }) => {
     const messages: Record<string, string> = {
       'knowledgeBases.confirmDelete': 'Delete knowledge base?',

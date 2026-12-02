@@ -4,11 +4,11 @@ import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
 
 const toast = { error: mock(() => {}), success: mock(() => {}) }
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string, values?: { allowed?: string }) =>
     values?.allowed ? `${key}:${values.allowed}` : key,
 }))
-mock.module('next/image', () => ({
+mock.module('@/lib/image', () => ({
   default: (props: React.ImgHTMLAttributes<HTMLImageElement>) => <img alt="" {...props} />,
 }))
 mock.module('sonner', () => ({ toast }))

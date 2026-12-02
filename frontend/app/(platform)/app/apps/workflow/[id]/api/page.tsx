@@ -1,12 +1,12 @@
 'use client'
 
 import * as React from 'react'
-import { useParams, useRouter } from 'next/navigation'
-import { useTranslations } from 'next-intl'
+import { useParams, useRouter } from '@/lib/navigation'
+import { useTranslations } from '@/lib/i18n'
 import { useTeam } from '@/contexts/team-context'
 import { usePermissions } from '@/hooks/use-permissions'
 import { ArrowLeft, Loader2, ExternalLink, FileText, Activity, LayoutGrid, GitBranch } from 'lucide-react'
-import Image from 'next/image'
+import Image from '@/lib/image'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,

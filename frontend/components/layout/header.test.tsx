@@ -12,11 +12,11 @@ const iconNames = [
   'UsersRound', 'Wrench', 'Globe', 'Mail', 'Plug', 'Image',
 ]
 
-mock.module('next/navigation', () => ({
+mock.module('@/lib/navigation', () => ({
   usePathname: () => pathname,
   useRouter: () => ({ push }),
 }))
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: (namespace: string) => Object.assign(
     (key: string) => `${namespace}.${key}`,
     { has: (key: string) => key !== 'missing' },

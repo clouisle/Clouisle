@@ -16,7 +16,7 @@ mock.module('react', () => ({
   ...React,
   useEffect: (callback: () => void) => callback(),
 }))
-mock.module('next/navigation', () => ({
+mock.module('@/lib/navigation', () => ({
   usePathname: () => pathname,
   useRouter: () => ({ replace }),
 }))

@@ -9,8 +9,8 @@ function SelectMock({ children, value, onValueChange }: React.PropsWithChildren<
   return <div data-select-value={value} data-on-value-change={onValueChange}>{children}</div>
 }
 
-mock.module('next-intl', () => ({ useTranslations: (namespace: string) => (key: string) => `${namespace}.${key}` }))
-mock.module('next/link', () => ({ default: ({ children }: { children: React.ReactNode }) => <>{children}</> }))
+mock.module('@/lib/i18n', () => ({ useTranslations: (namespace: string) => (key: string) => `${namespace}.${key}` }))
+mock.module('@/lib/link', () => ({ default: ({ children }: { children: React.ReactNode }) => <>{children}</> }))
 const icon = () => null
 mock.module('lucide-react', () => ({
   AlertCircle: icon, CheckCircle2: icon, ChevronLeft: icon, ChevronRight: icon,

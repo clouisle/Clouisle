@@ -17,8 +17,8 @@ const getCurrentUser = mock<() => Promise<unknown>>()
 const toastSuccess = mock<(message: string) => void>()
 const toastError = mock<(message: string) => void>()
 
-mock.module('next/navigation', () => ({ useRouter: () => ({ push }) }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/navigation', () => ({ useRouter: () => ({ push }) }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('sonner', () => ({ toast: { success: toastSuccess, error: toastError } }))
 mock.module('@/lib/api', () => ({ authApi: { getCurrentUser } }))
 mock.module('@/components/totp-setup-wizard-forced', () => ({

@@ -30,8 +30,8 @@ class FakeEventSource {
 
 Object.assign(globalThis, { fetch: fetchMock, EventSource: FakeEventSource })
 
-mock.module('next-intl', () => ({ useLocale: () => 'en', useTranslations: () => (key: string) => key }))
-mock.module('next/link', () => ({
+mock.module('@/lib/i18n', () => ({ useLocale: () => 'en', useTranslations: () => (key: string) => key }))
+mock.module('@/lib/link', () => ({
   default: ({ children, ...props }: React.ComponentProps<'a'>) => <a {...props}>{children}</a>,
 }))
 const Icon = (props: React.ComponentProps<'svg'>) => <svg {...props} />

@@ -27,8 +27,8 @@ mock.module('react', () => ({
   useRef: <T,>(initial: T) => ({ current: initial }),
   useCallback: <T,>(factory: T) => factory,
 }))
-mock.module('next-intl', () => ({ useLocale: () => 'en', useTranslations: () => (key: string) => key }))
-mock.module('next/navigation', () => ({ useRouter: () => ({ push: mock(() => {}) }) }))
+mock.module('@/lib/i18n', () => ({ useLocale: () => 'en', useTranslations: () => (key: string) => key }))
+mock.module('@/lib/navigation', () => ({ useRouter: () => ({ push: mock(() => {}) }) }))
 mock.module('./wechat-knowledge', () => ({ WeChatKnowledge: component('WeChatKnowledge') }))
 mock.module('./feishu-agent-settings', () => ({ FeishuAgentSettings: component('FeishuAgentSettings') }))
 mock.module('sonner', () => ({ toast: { success, info: mock(() => {}), warning: mock(() => {}), error: mock(() => {}) } }))

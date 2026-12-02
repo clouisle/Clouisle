@@ -1,10 +1,10 @@
 'use client'
 
 import * as React from 'react'
-import { useRouter } from 'next/navigation'
+import { useParams, useRouter } from '@/lib/navigation'
 import { useTeam } from '@/contexts/team-context'
 import { usePermissions } from '@/hooks/use-permissions'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { toast } from 'sonner'
 import {
   agentsApi,
@@ -32,10 +32,6 @@ import { AgentPreviewPanel } from './_components/agent-preview-panel'
 import { AgentSettingsDrawer } from './_components/agent-settings-drawer'
 import { EmbedConfigDialog } from './_components/embed-config-dialog'
 import { useCanPerform } from '@/components/permission-guard'
-
-interface AgentConfigPageProps {
-  params: Promise<{ id: string }>
-}
 
 interface AgentEditorApi {
   getAgent: (id: string) => Promise<Agent>
@@ -450,15 +446,8 @@ export function AgentEditor({
   )
 }
 
-export default function AgentConfigPage({ params }: AgentConfigPageProps) {
-  const [resolvedParams, setResolvedParams] = React.useState<{ id: string } | null>(null)
-
-  React.useEffect(() => {
-    params.then(setResolvedParams)
-  }, [params])
-
-  if (!resolvedParams) return null
-
-  return <AgentEditor agentId={resolvedParams.id} />
+export default function AgentConfigPage() {
+  const { id = '' } = useParams<{ id: string }>()
+  return <AgentEditor agentId={id} />
 }
 

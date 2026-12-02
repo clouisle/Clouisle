@@ -19,7 +19,7 @@ const chart = (name: string) => {
   return Component
 }
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: (namespace: string) => (key: string) => `${namespace}.${key}`,
 }))
 mock.module('@/components/ui/card', () => ({

@@ -25,13 +25,13 @@ mock.module('react', () => ({
   useEffect: (effect: () => void) => effect(),
   useState: (initial: unknown) => [stateValues.length ? stateValues.shift() : initial, setState],
 }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
-mock.module('next/navigation', () => ({
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/navigation', () => ({
   useRouter: () => ({ push }),
   usePathname: () => '/app/apps/agent-1',
 }))
-mock.module('next/link', () => ({ default: ({ children, href }: { children: ReactNode; href: string }) => <a href={href}>{children}</a> }))
-mock.module('next/image', () => ({ default: ({ alt }: { alt: string }) => <img alt={alt} /> }))
+mock.module('@/lib/link', () => ({ default: ({ children, href }: { children: ReactNode; href: string }) => <a href={href}>{children}</a> }))
+mock.module('@/lib/image', () => ({ default: ({ alt }: { alt: string }) => <img alt={alt} /> }))
 mock.module('sonner', () => ({ toast: { success: toastSuccess, error: toastError } }))
 mock.module('@/contexts/team-context', () => ({ useTeam: () => ({ currentTeam }) }))
 mock.module('@/hooks/use-permissions', () => ({ usePermissions: () => ({ user: currentUser }) }))

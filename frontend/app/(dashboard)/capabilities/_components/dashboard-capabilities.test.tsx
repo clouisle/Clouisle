@@ -52,13 +52,13 @@ const downloadBlob = mock(() => {})
 
 mock.module('@/lib/api/admin', () => ({ adminToolsApi: adminToolsApiMock, adminSkillsApi: adminSkillsApiMock, teamsApi: teamsApiMock }))
 mock.module('@/lib/api/packages', () => ({ adminPackagesApi: adminPackagesApiMock, downloadBlob }))
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: (namespace: string) => (key: string, values?: Record<string, unknown>) =>
     `${namespace}.${key}${values ? JSON.stringify(values) : ''}`,
 }))
-mock.module('next/link', () => ({ default: ({ href, children, ...props }: React.ComponentProps<'a'>) => <a href={href} {...props}>{children}</a> }))
-mock.module('next/image', () => ({ default: (props: React.ComponentProps<'img'>) => <img alt="" {...props} /> }))
-mock.module('next/navigation', () => ({ useRouter: () => ({ push: routerPush }) }))
+mock.module('@/lib/link', () => ({ default: ({ href, children, ...props }: React.ComponentProps<'a'>) => <a href={href} {...props}>{children}</a> }))
+mock.module('@/lib/image', () => ({ default: (props: React.ComponentProps<'img'>) => <img alt="" {...props} /> }))
+mock.module('@/lib/navigation', () => ({ useRouter: () => ({ push: routerPush }) }))
 mock.module('sonner', () => ({ toast: { error: toastError, success: toastSuccess, info: toastInfo } }))
 const Icon = (props: React.SVGProps<SVGSVGElement>) => <svg {...props} />
 mock.module('lucide-react', () => ({

@@ -3,9 +3,9 @@
 import { API_BASE_URL } from '@/lib/constants'
 import * as React from 'react'
 import type { IframeHTMLAttributes } from 'react'
-import dynamic from 'next/dynamic'
+import dynamic from '@/lib/dynamic'
 import { useTheme } from 'next-themes'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { AlertTriangle, Download, Expand, ShieldAlert, ZoomIn, ZoomOut, X } from 'lucide-react'
 import { Streamdown } from 'streamdown'
 import {

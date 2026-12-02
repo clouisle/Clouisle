@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { MessageSquare } from 'lucide-react'
 import { type VariableDefinition, type VariableType } from '@/lib/api'
 import { PromptVariableEditor, type PromptVariableItem } from '@/components/prompt-variable-editor'

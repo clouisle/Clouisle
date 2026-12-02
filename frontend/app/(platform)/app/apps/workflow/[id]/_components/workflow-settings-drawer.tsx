@@ -2,8 +2,8 @@
 
 import { API_BASE_URL } from '@/lib/constants'
 import * as React from 'react'
-import Image from 'next/image'
-import { useLocale, useTranslations } from 'next-intl'
+import Image from '@/lib/image'
+import { useLocale, useTranslations } from '@/lib/i18n'
 import { X, Copy, Check, RefreshCw, Loader2, ChevronDown, History, RotateCcw, GitBranch } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'

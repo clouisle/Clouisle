@@ -2,9 +2,9 @@
 
 import { API_BASE_URL } from '@/lib/constants'
 import * as React from 'react'
-import { useLocale, useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from '@/lib/i18n'
 import { Send, Loader2, AlertCircle, CheckCircle, XCircle, Clock, ExternalLink, ArrowRight, SkipForward } from 'lucide-react'
-import Link from 'next/link'
+import Link from '@/lib/link'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'

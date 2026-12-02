@@ -18,7 +18,7 @@ mock.module("react/jsx-dev-runtime", () => ({
 mock.module("react", () => ({
   useState: <T,>(initial: T) => [initial, () => undefined] as const,
 }));
-mock.module("next-intl", () => ({
+mock.module("@/lib/i18n", () => ({
   useTranslations: () => (key: string) => key,
 }));
 mock.module("@/lib/utils", () => ({

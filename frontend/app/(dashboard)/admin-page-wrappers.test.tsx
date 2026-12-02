@@ -37,6 +37,16 @@ mock.module('./roles/_components', () => ({
 mock.module('./users/_components', () => ({
   UsersClient: () => <main data-client="users"><h1>Users</h1></main>,
 }))
+let routeParams: Record<string, string> = {}
+mock.module('@/lib/navigation', () => ({
+  useParams: () => routeParams,
+}))
+mock.module('@/lib/i18n', () => ({
+  useTranslations: () => (key: string) => key,
+}))
+mock.module('@/lib/document-title', () => ({
+  useDocumentMetadata: () => {},
+}))
 
 let AdminAgentEditPage: typeof import('./apps/agents/[id]/edit/page').default
 let AdminWorkflowEditPage: typeof import('./apps/workflows/[id]/edit/page').default
@@ -76,14 +86,16 @@ function expectRestrictedAdminPage(renderer: ReactTestRenderer, heading: string)
 
 describe('admin dashboard page wrappers', () => {
   test('delegates agent and workflow route ids within restricted editing pages', async () => {
-    const agent = await renderPage(AdminAgentEditPage({ params: Promise.resolve({ id: 'agent-42' }) }))
+    routeParams = { id: 'agent-42' }
+    const agent = await renderPage(AdminAgentEditPage())
     expectRestrictedAdminPage(agent, 'Edit agent')
     expect(agent.root.findByType('main').props).toMatchObject({
       'data-client': 'agent-edit',
       'data-agent-id': 'agent-42',
     })
 
-    const workflow = await renderPage(AdminWorkflowEditPage({ params: Promise.resolve({ id: 'workflow-84' }) }))
+    routeParams = { id: 'workflow-84' }
+    const workflow = await renderPage(AdminWorkflowEditPage())
     expectRestrictedAdminPage(workflow, 'Edit workflow')
     expect(workflow.root.findByType('main').props).toMatchObject({
       'data-client': 'workflow-edit',

@@ -1,14 +1,13 @@
+'use client'
+
 import { RoutePermissionGuard } from '@/components/auth/permission-guard'
 import { Header } from '@/components/layout/header'
 import { AdminWorkflowEditClient } from '../../../_components/admin-workflow-edit-client'
 import { AdminAppEditProviders } from '../../../_components/admin-app-edit-providers'
+import { useParams } from '@/lib/navigation'
 
-export default async function AdminWorkflowEditPage({
-  params,
-}: {
-  params: Promise<{ id: string }>
-}) {
-  const { id } = await params
+export default function AdminWorkflowEditPage() {
+  const { id = '' } = useParams<{ id: string }>()
 
   return (
     <RoutePermissionGuard>

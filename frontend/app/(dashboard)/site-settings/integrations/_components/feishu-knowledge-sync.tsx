@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { usePermissions } from '@/hooks/use-permissions'
 import { feishuKnowledgeApi, type FeishuKnowledgeSource, type FeishuKnowledgeSpace, type FeishuKnowledgeTarget } from '@/lib/api/admin/feishu-knowledge'
 import { ApiError } from '@/lib/api/client'

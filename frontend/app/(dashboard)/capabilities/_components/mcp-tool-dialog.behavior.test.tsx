@@ -6,7 +6,7 @@ const toastError = mock(() => {})
 const toastInfo = mock(() => {})
 const toastSuccess = mock(() => {})
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: (namespace: string) => (key: string, values?: Record<string, unknown>) =>
     `${namespace}.${key}${values ? JSON.stringify(values) : ''}`,
 }))

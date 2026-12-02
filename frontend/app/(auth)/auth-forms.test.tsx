@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test'
 import React from 'react'
-import { NextIntlClientProvider } from 'next-intl'
-import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime'
-import { SearchParamsContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime'
+import { NextIntlClientProvider } from '@/lib/i18n'
+import * as navigation from '@/lib/navigation'
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
 import { toast } from 'sonner'
 
@@ -33,18 +32,16 @@ const router = {
   replace: mock(() => {}),
   prefetch: mock(() => Promise.resolve()),
 }
+let currentSearch = ''
 
 function render(component: React.ReactNode, search = '') {
   let renderer: ReactTestRenderer
+  currentSearch = search
   act(() => {
     renderer = create(
-      <AppRouterContext.Provider value={router}>
-        <SearchParamsContext.Provider value={new URLSearchParams(search)}>
-          <NextIntlClientProvider locale="en" timeZone="UTC" messages={authMessages}>
-            {component}
-          </NextIntlClientProvider>
-        </SearchParamsContext.Provider>
-      </AppRouterContext.Provider>,
+      <NextIntlClientProvider locale="en" timeZone="UTC" messages={authMessages}>
+        {component}
+      </NextIntlClientProvider>,
     )
   })
   return renderer!
@@ -65,6 +62,8 @@ const text = (renderer: ReactTestRenderer) => JSON.stringify(renderer.toJSON())
 beforeEach(() => {
   globalThis.document = documentStub
   Object.values(router).forEach(fn => fn.mockClear())
+  spyOn(navigation, 'useRouter').mockReturnValue(router as never)
+  spyOn(navigation, 'useSearchParams').mockImplementation(() => new URLSearchParams(currentSearch))
   const storage = new Map<string, string>()
   globalThis.localStorage = {
     getItem: key => storage.get(key) ?? null,

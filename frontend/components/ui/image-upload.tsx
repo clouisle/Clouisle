@@ -2,8 +2,8 @@
 
 import { UPLOAD_FILES_PATH } from '@/lib/constants'
 import * as React from 'react'
-import Image from 'next/image'
-import { useTranslations } from 'next-intl'
+import Image from '@/lib/image'
+import { useTranslations } from '@/lib/i18n'
 import { toast } from 'sonner'
 import { X, Loader2, ImageIcon } from 'lucide-react'
 import { ApiError, uploadApi } from '@/lib/api'

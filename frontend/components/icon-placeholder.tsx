@@ -67,7 +67,7 @@ export function IconPlaceholder({
   const Icon = LUCIDE_ICONS[lucide as LucideIconName]
 
   if (!Icon) {
-    if (process.env.NODE_ENV !== "production") {
+    if ((import.meta as ImportMeta & { env?: { DEV?: boolean } }).env?.DEV) {
       console.warn(`[IconPlaceholder] Unknown Lucide icon: ${lucide}`)
     }
     return null

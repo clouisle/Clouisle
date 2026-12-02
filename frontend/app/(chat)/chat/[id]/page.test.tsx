@@ -72,13 +72,13 @@ class ApiError extends Error {
   }
 }
 
-mock.module('next/navigation', () => ({
+mock.module('@/lib/navigation', () => ({
   useRouter: () => router,
   useSearchParams: () => searchParams,
 }))
-mock.module('next/link', () => ({ default: ({ children, href }: React.PropsWithChildren<{ href: string }>) => <a href={href}>{children}</a> }))
-mock.module('next/image', () => ({ default: ({ alt, src }: { alt: string; src: string }) => <img alt={alt} src={src} /> }))
-mock.module('next-intl', () => ({ useTranslations: () => translate }))
+mock.module('@/lib/link', () => ({ default: ({ children, href }: React.PropsWithChildren<{ href: string }>) => <a href={href}>{children}</a> }))
+mock.module('@/lib/image', () => ({ default: ({ alt, src }: { alt: string; src: string }) => <img alt={alt} src={src} /> }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => translate }))
 mock.module('sonner', () => ({ toast: { error: toastError } }))
 mock.module('@/lib/api', () => ({
   ApiError,

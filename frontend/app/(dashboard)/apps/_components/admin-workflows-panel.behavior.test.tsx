@@ -26,15 +26,15 @@ function text(value: unknown): string {
 }
 
 const translations = new Map<string, (key: string, values?: Record<string, unknown>) => string>()
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useLocale: () => 'en',
   useTranslations: (namespace: string) => {
     if (!translations.has(namespace)) translations.set(namespace, (key, values) => values ? `${namespace}.${key}:${JSON.stringify(values)}` : `${namespace}.${key}`)
     return translations.get(namespace)!
   },
 }))
-mock.module('next/image', () => ({ default: element('img') }))
-mock.module('next/link', () => ({ default: element('a') }))
+mock.module('@/lib/image', () => ({ default: element('img') }))
+mock.module('@/lib/link', () => ({ default: element('a') }))
 mock.module('sonner', () => ({ toast: { success: toastSuccess, error: toastError } }))
 mock.module('lucide-react', () => Object.fromEntries(['Copy', 'Download', 'FileEdit', 'Loader2', 'MoreHorizontal', 'Plus', 'Search', 'Send', 'Trash2', 'Upload', 'X'].map((name) => [name, element('svg')])))
 mock.module('@/components/permission-guard', () => ({ PermissionGuard: ({ children }: React.PropsWithChildren) => <>{children}</> }))

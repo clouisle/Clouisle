@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { Loader2, Plus, Trash2, Info, Terminal, Globe, RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
 import {

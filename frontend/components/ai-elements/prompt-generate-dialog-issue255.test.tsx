@@ -10,7 +10,7 @@ const parseStream = mock(async function* () {
 const toastSuccess = mock(() => {})
 const toastError = mock(() => {})
 
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('sonner', () => ({ toast: { success: toastSuccess, error: toastError } }))
 mock.module('@/lib/api', () => ({
   ApiError: class ApiError extends Error { isValidationError() { return false } },

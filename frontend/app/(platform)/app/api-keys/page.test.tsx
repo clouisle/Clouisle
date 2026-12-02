@@ -7,7 +7,7 @@ const deactivateAPIKey = mock(() => Promise.resolve({}));
 const activateAPIKey = mock(() => Promise.resolve({}));
 const success = mock();
 
-mock.module("next-intl", () => ({
+mock.module("@/lib/i18n", () => ({
   useLocale: () => 'en',
   useTranslations: () => (key: string) => key,
 }));

@@ -2,7 +2,7 @@
 
 import { useContext, type ReactNode } from 'react'
 import { ApiDocCodeBlock as CodeSample } from '@/components/api-doc-code-block'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { ApiDocSelection } from '@/components/api-doc-layout'
 import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'

@@ -9,7 +9,7 @@ let theme: string | undefined = 'light'
 let showLoading = false
 let markdownLoad: Promise<unknown>
 
-mock.module('next/dynamic', () => ({
+mock.module('@/lib/dynamic', () => ({
   default: (
     loader: () => Promise<unknown>,
     options: { loading: ComponentType },

@@ -9,7 +9,7 @@ const icon = ({ name, className }: { name: string; className?: string }) => (
   <svg data-icon={name} className={className} />
 )
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string, values?: Record<string, unknown>) => {
     if (key === 'preview') return 'Preview'
     if (key === 'download') return 'Download'

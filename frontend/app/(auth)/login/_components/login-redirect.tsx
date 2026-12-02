@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect } from 'react'
-import { useRouter, useSearchParams } from 'next/navigation'
+import { useRouter, useSearchParams } from '@/lib/navigation'
 import { authApi } from '@/lib/api'
 import { ApiError } from '@/lib/api/client'
 

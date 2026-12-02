@@ -8,9 +8,9 @@ mock.module('react/jsx-dev-runtime', () => ({
   jsxDEV: jsx,
   Fragment: Symbol.for('react.fragment'),
 }))
-mock.module('next/link', () => ({ default: function Link() {} }))
-mock.module('next/navigation', () => ({ usePathname: () => '/site-settings/security' }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => `siteSettings.${key}` }))
+mock.module('@/lib/link', () => ({ default: function Link() {} }))
+mock.module('@/lib/navigation', () => ({ usePathname: () => '/site-settings/security' }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => `siteSettings.${key}` }))
 mock.module('@/components/auth/permission-guard', () => ({
   RoutePermissionGuard: function RoutePermissionGuard() {},
 }))
