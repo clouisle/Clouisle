@@ -311,6 +311,9 @@ async def test_webhook_matching_skips_empty_token_before_constant_time_match(
     monkeypatch.setattr(
         workflows.Workflow, "filter", lambda **kwargs: _Query(candidates)
     )
+    monkeypatch.setattr(
+        workflows, "check_workflow_access", AsyncMock(return_value=matching)
+    )
     monkeypatch.setattr(workflows.WorkflowRun, "create", AsyncMock(return_value=run))
     monkeypatch.setattr(
         "app.api.deps._authenticate_api_key", AsyncMock(return_value=(user, None))
@@ -405,7 +408,7 @@ async def test_list_my_workflow_runs_applies_filters_and_handles_invalid_uuid_se
         auth_result=user,
     )
 
-    access.assert_awaited_once_with(workflow_id, user, api_key=None)
+    access.assert_awaited_once_with(workflow_id, user)
     kwargs_list = [call[1] for call in run_query.filters]
     assert {
         "workflow_id": workflow_id,

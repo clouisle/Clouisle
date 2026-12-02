@@ -14,6 +14,9 @@ from app.models.memory import MemoryEntity, MemoryRelation, EntityType, Relation
 from app.models.user import User
 from app.core.config import settings
 from app.core.i18n import t
+from app.llm.errors import ModelDisabledError, ModelNotFoundError
+from app.services.error_messages import exception_to_user_message
+from app.schemas.response import BusinessError
 from app.services.audit_log import AuditLogService
 
 AsyncQdrantClient: Any = None
@@ -26,6 +29,30 @@ except Exception:
     pass
 
 logger = logging.getLogger(__name__)
+
+
+class MemoryEmbeddingError(Exception):
+    """An embedding request failed while processing memory."""
+
+    def __init__(self, cause: Exception):
+        self.cause = cause
+        super().__init__(str(cause))
+
+
+def _memory_failure_message(error: Exception) -> str:
+    if isinstance(error, MemoryEmbeddingError):
+        if isinstance(error.cause, ModelNotFoundError):
+            return t("memory_embedding_model_unavailable")
+        if isinstance(error.cause, ModelDisabledError):
+            return t("memory_embedding_model_disabled")
+        if isinstance(error.cause, BusinessError):
+            return exception_to_user_message(error.cause)
+        return t("memory_embedding_failed")
+    if isinstance(error, BusinessError):
+        return exception_to_user_message(
+            error, fallback_key="memory_tool_execution_failed"
+        )
+    return _memory_tool_error()
 
 
 def _memory_tool_error() -> str:
@@ -302,6 +329,7 @@ class MemoryService:
         entity_id: UUID,
         description: str | None = None,
         properties: dict | None = None,
+        new_name: str | None = None,
     ) -> MemoryEntity:
         """
         Update an existing memory entity.
@@ -318,6 +346,14 @@ class MemoryService:
         entity = await MemoryEntity.filter(id=entity_id, user_id=user_id).first()
         if not entity:
             raise ValueError("memory_entity_not_found")
+
+        if new_name is not None and new_name != entity.name:
+            conflict = await MemoryEntity.filter(
+                user_id=user_id, name=new_name, entity_type=entity.entity_type
+            ).first()
+            if conflict:
+                raise BusinessError(msg_key="memory_entity_name_conflict")
+            entity.name = new_name
 
         # Merge description
         if description:
@@ -489,7 +525,7 @@ class MemoryService:
             )
         except Exception as e:
             logger.error(f"Failed to get embedding for query: {e}")
-            return []
+            raise MemoryEmbeddingError(e) from e
 
         # Ensure collection exists
         collection = await _ensure_memory_collection(dimension)
@@ -781,9 +817,7 @@ class MemoryService:
             )
         except Exception as e:
             logger.error(f"Failed to generate embedding for entity {entity.id}: {e}")
-            raise RuntimeError(
-                f"Failed to generate embedding: {str(e)}. Please configure a default embedding model in settings."
-            )
+            raise MemoryEmbeddingError(e) from e
 
         # Ensure collection exists
         collection = await _ensure_memory_collection(dimension)
@@ -986,7 +1020,7 @@ class MemoryService:
 
             return {
                 "success": False,
-                "error": _memory_tool_error(),
+                "error": _memory_failure_message(e),
             }
 
     @staticmethod
@@ -1123,15 +1157,17 @@ class MemoryService:
 
             return {
                 "success": False,
-                "error": _memory_tool_error(),
+                "error": _memory_failure_message(e),
             }
 
     @staticmethod
     async def handle_update_entity(
         user_id: UUID,
-        entity_name: str,
+        entity_name: str = "",
         description: str | None = None,
         properties: dict | None = None,
+        entity_id: str | None = None,
+        new_name: str | None = None,
     ) -> dict[str, Any]:
         """
         Tool handler for updating memory entity.
@@ -1145,10 +1181,39 @@ class MemoryService:
             # Get user for audit log
             user = await User.get(id=user_id)
 
-            # Find entity by name
-            entity = await MemoryEntity.filter(
-                user_id=user_id, name=entity_name
-            ).first()
+            if new_name is not None and (
+                not isinstance(new_name, str)
+                or not new_name.strip()
+                or len(new_name) > 255
+            ):
+                return {"success": False, "error": t("memory_entity_invalid_name")}
+            if entity_id is not None:
+                try:
+                    parsed_id = UUID(str(entity_id))
+                except ValueError:
+                    return {"success": False, "error": t("memory_entity_invalid_id")}
+                entity = await MemoryEntity.filter(
+                    user_id=user_id, id=parsed_id
+                ).first()
+                if not entity:
+                    return {"success": False, "error": t("memory_entity_not_found")}
+            elif entity_name:
+                matches = (
+                    await MemoryEntity.filter(user_id=user_id, name=entity_name)
+                    .limit(2)
+                    .all()
+                )
+                if len(matches) > 1:
+                    return {
+                        "success": False,
+                        "error": t("memory_entity_ambiguous_name"),
+                    }
+                entity = matches[0] if matches else None
+            else:
+                return {
+                    "success": False,
+                    "error": t("memory_entity_identifier_required"),
+                }
 
             if not entity:
                 # Log failed audit
@@ -1174,6 +1239,7 @@ class MemoryService:
                 }
 
             # Store old values for audit
+            old_name = entity.name
             old_description = entity.description
             old_properties = entity.properties
             old_dimension = getattr(entity, "embedding_dimension", None)
@@ -1183,10 +1249,13 @@ class MemoryService:
                 entity_id=entity.id,
                 description=description,
                 properties=properties,
+                new_name=new_name,
             )
 
             # Log audit
             changes = {}
+            if entity.name != old_name:
+                changes["name"] = {"before": old_name, "after": entity.name}
             if description is not None and description != old_description:
                 changes["description"] = {
                     "before": old_description,
@@ -1242,7 +1311,7 @@ class MemoryService:
 
             return {
                 "success": False,
-                "error": _memory_tool_error(),
+                "error": _memory_failure_message(e),
             }
 
     @staticmethod
@@ -1318,7 +1387,7 @@ class MemoryService:
             logger.error(f"Failed to search memory: {e}")
             return {
                 "success": False,
-                "error": _memory_tool_error(),
+                "error": _memory_failure_message(e),
             }
 
     @staticmethod
@@ -1427,5 +1496,5 @@ class MemoryService:
             logger.error(f"Failed to get memory subgraph: {e}")
             return {
                 "success": False,
-                "error": _memory_tool_error(),
+                "error": _memory_failure_message(e),
             }

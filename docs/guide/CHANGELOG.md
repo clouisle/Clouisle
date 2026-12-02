@@ -9,6 +9,20 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Tool approvals are delivered as messages instead of a separate inbox page. Opening a
+gate notifies every approver — a high-priority notification-center entry bridged as an IM
+system card — where it can be approved or rejected in place, with a link to the paused run.
+Recipients come from the same predicate that authorizes the decision, so a notified user
+can always act; inactive users are skipped. A decided request keeps its message: the card
+reports the outcome, who decided and when, so the conversation stays the record of an
+approval that was acted on. A gate still waiting on other approvers shows the decider's
+vote plus "waiting for other approvers" while the remaining cards stay actionable, and
+cards display the current result from the approval record when their message page loads.
+The separate `/app/approvals` inbox page and its "Approvals" navigation entry are removed; `GET /api/v1/tool-approvals` stays available as the API and documented
+fallback.
+
 ### Added
 
 - Agent chat history is isolated per calling surface. One conversation belongs to
@@ -28,11 +42,12 @@ rules, so the feature only ever narrows access; a policy that no longer validate
   resumes it. The run's initiator decides; a team owner/admin of that team is accepted as
   fallback, since a scheduled or webhook run may have no reachable initiator. Plain members
   see nothing. Stopping a waiting run cancels its pending gate.
-- `/app/approvals` lists pending tool approvals with their originating run, so a background
-  workflow run can be decided without an open chat.
+- The pending-approval inbox page (removed in the entry above) originally listed tool
+  approvals with their originating run; approvals are now delivered as messages instead.
 
 ### Changed
 
+- Webhook trigger submissions now also require the API key owner to have platform access to the workflow, matching the check that guards the returned run stream. A key whose owner cannot open that stream gets `403` instead of queuing a run nobody can follow. Webhook file uploads and API-key scope are unchanged.
 - Workflow tool calls no longer bypass tool approval: the tool's stored policy applies to
   them exactly as to Agent calls, and a legacy `user`/`team_role` audience now fails closed
   (`6510`) for workflows instead of being silently ignored.
@@ -44,6 +59,11 @@ rules, so the feature only ever narrows access; a policy that no longer validate
   its `api_key_id` column or, for pre-column rows, its worker payload. A run that names no key
   is no longer decidable by an explicit execution id, matching the key-scoped list, which
   already excluded it.
+
+### Removed
+
+- **Breaking: per-workflow access policies.** The workflow Permissions page (`/app/apps/workflow/{id}/permissions`) is gone. `GET` and `PUT /api/v1/workflows/{id}/access-policy` and `POST /api/v1/workflows/{id}/access-policy/evaluate` now return `404` and have no replacements. Remove these API calls rather than retrying them.
+- Stored policies no longer restrict access. A previously denied operation can succeed if the existing entrypoint rules allow it. Workflow visibility, team and endpoint permissions, API-key scope, and credential-isolated run history are unchanged. Review affected workflows before switching versions; see the [upgrade and rollback instructions](operations/upgrading.md#workflow-access-policy-removal).
 
 ## [0.3.0] - 2026-11-01
 

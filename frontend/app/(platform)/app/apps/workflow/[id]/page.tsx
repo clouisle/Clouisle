@@ -49,7 +49,6 @@ import {
   GitBranch,
   Code,
   GraduationCap,
-  ShieldCheck,
 } from 'lucide-react'
 import Image from 'next/image'
 import { Button } from '@/components/ui/button'
@@ -1566,13 +1565,6 @@ export function WorkflowEditorContent({
                       <span>{t('monitor')}</span>
                     </DropdownMenuItem>
                   )}
-                  <DropdownMenuItem
-                    className="gap-2"
-                    onClick={() => router.push(`${baseUrl}/permissions`)}
-                  >
-                    <ShieldCheck className="h-4 w-4" />
-                    <span>{t('permissions')}</span>
-                  </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>

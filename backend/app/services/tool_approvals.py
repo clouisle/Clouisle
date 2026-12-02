@@ -1326,6 +1326,7 @@ async def create_execution(
 
     async with in_transaction() as conn:
         await execution.save(using_db=conn)
+        requests: list[ToolApprovalRequest] = []
         for plan in gate_plans:
             request = ToolApprovalRequest(
                 execution_id=execution.id,
@@ -1341,6 +1342,14 @@ async def create_execution(
             )
             request.validate_invariants()
             await request.save(using_db=conn)
+            requests.append(request)
+
+    # Deliver after the commit: a notification must never point at a gate that
+    # could still roll back, and a delivery failure must not fail the execution.
+    if requests:
+        from app.services.tool_approval_notifications import notify_pending_approvals
+
+        await notify_pending_approvals(execution, requests)
     return execution
 
 

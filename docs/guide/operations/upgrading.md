@@ -50,6 +50,20 @@ Feishu and WeChat Agent chat now share one durable outbound table, `integration_
 
 Inspect outcomes afterward on the **Delivery log** page (`/deliveries`), or through `GET /api/v1/admin/deliveries`.
 
+## Workflow access policy removal
+
+1. Before upgrading, check whether `public.workflows` has an `access_policy` column. If it does, use a read-only database session to identify workflows with stored policies, including any invalid policies:
+
+   ```sql
+   SELECT id, team_id, name
+   FROM public.workflows
+   WHERE access_policy IS NOT NULL AND access_policy <> '{}'::jsonb;
+   ```
+
+2. Ask the workflow owners to confirm that each workflow can rely on its existing visibility, team permissions, and entrypoint rules. Roles, users, or keys previously blocked only by the stored policy may regain access. Policies are not converted into new team rules. Defer the upgrade if a required restriction would be lost.
+3. Switch the frontend, API, and workflow workers together in a maintenance window. Mixed versions can make different authorization decisions or expose UI actions with no API. Start the matching API before the workers: startup fills in missing defaults on existing policy columns without removing either column or changing stored values. New databases do not get the retired columns.
+4. To roll back, restore the matching previous versions that include [PR #512](https://github.com/clouisle/Clouisle/pull/512) credential isolation. Stored policies take effect again. If the database was created without the retired columns, start the previous API first so its startup migration adds them before the old workers start. Rollback does not undo operations performed after the upgrade.
+
 ## Docker Compose Upgrade
 
 Run from the installation directory that contains the active `docker-compose.yml` and `.env` (for the installer default, `/opt/clouisle`). The commands below replace `IMAGE_TAG` in your Compose/environment configuration with the tag you have published; they do not build images locally.
@@ -99,12 +113,13 @@ docker push "$REGISTRY/clouisle-frontend:$IMAGE_TAG"
 docker push "$REGISTRY/clouisle-sandbox-worker:$IMAGE_TAG"
 
 kubectl -n clouisle set image deployment/api api="$REGISTRY/clouisle-backend:$IMAGE_TAG"
+kubectl -n clouisle rollout status deployment/api
+
 kubectl -n clouisle set image deployment/worker worker="$REGISTRY/clouisle-backend:$IMAGE_TAG"
 kubectl -n clouisle set image daemonset/sandbox-worker sandbox-worker="$REGISTRY/clouisle-sandbox-worker:$IMAGE_TAG"
 kubectl -n clouisle set image deployment/beat beat="$REGISTRY/clouisle-backend:$IMAGE_TAG"
 kubectl -n clouisle set image deployment/frontend frontend="$REGISTRY/clouisle-frontend:$IMAGE_TAG"
 
-kubectl -n clouisle rollout status deployment/api
 kubectl -n clouisle rollout status deployment/worker
 kubectl -n clouisle rollout status daemonset/sandbox-worker
 kubectl -n clouisle rollout status deployment/beat
@@ -122,6 +137,7 @@ docker compose up -d --force-recreate
 
 # Kubernetes: undo each application Deployment in the clouisle namespace.
 kubectl -n clouisle rollout undo deployment/api
+kubectl -n clouisle rollout status deployment/api
 kubectl -n clouisle rollout undo deployment/worker
 kubectl -n clouisle rollout undo daemonset/sandbox-worker
 kubectl -n clouisle rollout undo deployment/beat

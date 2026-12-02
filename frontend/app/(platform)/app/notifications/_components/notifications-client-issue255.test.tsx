@@ -24,6 +24,7 @@ mock.module('next-themes', () => ({ useTheme: () => ({ resolvedTheme: 'dark' }) 
 mock.module('next/dynamic', () => ({ default: () => ({ source }: { source: string }) => <article>{source}</article> }))
 mock.module('lucide-react', () => ({
   Check: () => null,
+  Clock: () => null,
   Loader2: () => null,
   Megaphone: () => null,
   Search: () => null,
@@ -44,6 +45,7 @@ mock.module('@/hooks/use-infinite-scroll', () => ({
 mock.module('@/lib/notifications/display', () => ({
   getNotificationDisplayMeta: () => ({ kind: 'delivery', isAnnouncement: false, priorityScore: 5 }),
   getPauseActionMeta: () => null,
+  getToolApprovalActionMeta: () => null,
 }))
 mock.module('@/lib/utils', () => ({ formatDateTime: (value: unknown) => String(value), cn: (...values: unknown[]) => values.filter(Boolean).join(' ') }))
 mock.module('sonner', () => ({ toast: { success: toastSuccess } }))

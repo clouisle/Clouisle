@@ -57,6 +57,9 @@ async def test_webhook_rejects_restricted_api_key_without_workflow_access():
             AsyncMock(return_value=(user, api_key)),
         ),
         patch.object(workflows.Workflow, "filter", return_value=query),
+        patch.object(
+            workflows, "check_workflow_access", AsyncMock(return_value=workflow)
+        ),
         patch.object(workflows.WorkflowRun, "create", AsyncMock(return_value=run)),
         patch.dict(
             "sys.modules",

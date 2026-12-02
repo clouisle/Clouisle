@@ -131,12 +131,6 @@ class Workflow(models.Model):
         description="Embed configuration (enabled, allowed_domains, theme, bubble)",
     )  # type: ignore[assignment]
 
-    # Per-workflow access policy; an empty object keeps the legacy rules.
-    access_policy: dict = fields.JSONField(
-        default=dict, description="Per-operation access policy (empty = inherit)"
-    )  # type: ignore[assignment]
-    access_policy_version = fields.IntField(default=1)
-
     # Public run-page presentation configuration
     run_page_config: dict = fields.JSONField(
         default=lambda: {"presentation_mode": "simple"},

@@ -19,6 +19,7 @@ export function createEmbedWorkflowRunAdapter(apiKey: string): WorkflowRunAdapte
 
   return {
     getWorkflow: async (id) => mapEmbedWorkflow(await embedApi.getWorkflowInfo(id, apiKey)),
+    uploadFile: (id, file) => embedApi.uploadWorkflowFile(id, file, apiKey),
     createRunApi: (): WorkflowRunApi => ({
       runWorkflow: (id, body) => embedApi.runWorkflow(id, body.inputs, apiKey),
       streamWorkflowRun: (runId, handlers) =>

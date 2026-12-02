@@ -92,6 +92,7 @@ describe('WorkflowApiContent', () => {
     expect(rendered).toContain('noWebhookTitle')
     expect(rendered).toContain('noWebhookDescription')
     expect(rendered).not.toContain('endpointDescription')
+    expect(rendered).not.toContain('epUpload')
   })
 
   test('builds endpoint examples from the workflow token and variables', () => {
@@ -101,16 +102,26 @@ describe('WorkflowApiContent', () => {
       variables: [
         { name: 'query', type: 'text', required: true, description: 'Question' },
         { name: 'count', type: 'number', required: false },
+        { name: 'report', type: 'file', required: true },
+        { name: 'photos', type: 'images', required: false },
       ],
     })
     const rendered = output(renderer)
 
     expect(rendered).toContain('https://app.example.test/api/v1/workflows/webhook/hook-token')
+    expect(rendered).toContain('/workflows/webhook/hook-token/upload/file')
+    expect(rendered).toContain('file=@./report.pdf')
+    expect(rendered).toContain('<data.url>')
     expect(rendered).toContain('Question')
     expect(rendered).toContain('required')
     const jsonExamples = renderer.root.findAllByProps({ className: 'language-json' })
     expect(jsonExamples.some((node) => node.children.join('').includes('"query": ""'))).toBe(true)
     expect(jsonExamples.some((node) => node.children.join('').includes('"count": 0'))).toBe(true)
+    const payloads = jsonExamples.flatMap((node) => {
+      const text = node.children.join('')
+      return text.includes('"query": ""') ? [JSON.parse(text)] : []
+    })
+    expect(payloads).toContainEqual({ query: '', count: 0, report: '<data.url>', photos: ['<data.url>'] })
   })
 
   test('opens API key management and copies a code sample with confirmation reset', async () => {
@@ -120,7 +131,13 @@ describe('WorkflowApiContent', () => {
       return 0 as unknown as ReturnType<typeof setTimeout>
     }) as typeof setTimeout
     const renderer = render({ webhook_token: 'hook-token', variables: [] })
-    const buttons = renderer.root.findAllByType('button')
+    const auth = renderer.root.findAllByType('button').find(button => String(button.children.join('')).endsWith('epTrigger'))!
+    act(() => auth.props.onClick())
+    expect(auth.props['aria-current']).toBe('true')
+    const section = renderer.root.findAllByType('section').find(node =>
+      !node.props.hidden && node.findAllByType('code').some(code => code.children.join('') === 'Authorization: Bearer YOUR_API_KEY')
+    )!
+    const buttons = section.findAllByType('button')
 
     act(() => buttons[0].props.onClick())
     expect(open).toHaveBeenCalledWith('/app/api-keys', '_blank')

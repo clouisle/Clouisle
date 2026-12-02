@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Header, Request
+from fastapi import APIRouter, Depends, File, Query, Header, Request, UploadFile
 from fastapi.responses import StreamingResponse
 from tortoise.expressions import Q
 from tortoise.transactions import in_transaction
@@ -19,7 +19,6 @@ from app.api.team_access import check_team_access, check_team_permission
 from app.api.workflow_access import (
     check_workflow_access,
     workflow_read_visibility_filter,
-    workflow_team_role,
 )
 from app.api.workflow_run_access import (
     api_key_may_read_run,
@@ -775,176 +774,6 @@ async def update_workflow(
     )
 
 
-@router.get("/{workflow_id}/access-policy", response_model=Response[dict])
-async def get_workflow_access_policy(
-    workflow_id: UUID,
-    current_user: User = Depends(deps.get_current_active_user),
-) -> Any:
-    """Read one workflow's access policy plus the caller's effective access.
-
-    Managing a policy is an owner/team-admin action, so this deliberately does
-    not require the ``edit`` operation to be allowed: otherwise a policy could
-    lock every administrator out of its own configuration.
-    """
-    from app.schemas.workflow_access import normalize_workflow_access_policy
-    from app.services.workflow_access import (
-        AccessPrincipal,
-        describe_effective_access,
-    )
-
-    workflow = await check_workflow_access(
-        workflow_id, current_user, require_write=True, enforce_policy=False
-    )
-    policy = normalize_workflow_access_policy(workflow.access_policy)
-    return success(
-        data={
-            "policy": policy.model_dump(mode="json"),
-            "version": workflow.access_policy_version,
-            "effective": describe_effective_access(
-                workflow,
-                AccessPrincipal.from_parts(
-                    current_user,
-                    team_role=await workflow_team_role(workflow, current_user),
-                ),
-            ),
-        }
-    )
-
-
-@router.put("/{workflow_id}/access-policy", response_model=Response[dict])
-async def update_workflow_access_policy(
-    workflow_id: UUID,
-    payload: dict,
-    request: Request,
-    current_user: User = Depends(deps.get_current_active_user),
-) -> Any:
-    """Replace one workflow's access policy.
-
-    The body is the policy document itself; an empty ``{"operations": {}}``
-    restores full inheritance of the legacy rules.
-    """
-    from app.schemas.workflow_access import normalize_workflow_access_policy
-    from app.services.workflow_access import (
-        AccessPrincipal,
-        describe_effective_access,
-    )
-
-    workflow = await check_workflow_access(
-        workflow_id, current_user, require_write=True, enforce_policy=False
-    )
-    await check_team_permission(workflow.team_id, current_user, "workflow:update")
-    try:
-        policy = normalize_workflow_access_policy(payload)
-    except ValueError as exc:
-        raise BusinessError(
-            code=ResponseCode.VALIDATION_ERROR,
-            msg_key="workflow_access_policy_invalid",
-            status_code=400,
-            data={"detail": str(exc)},
-        ) from exc
-
-    audit_before = AuditLogService.snapshot(workflow, "workflow")
-    workflow.access_policy = policy.model_dump(mode="json", exclude_defaults=True)
-    workflow.access_policy_version = int(workflow.access_policy_version or 1) + 1
-    await workflow.save()
-
-    await AuditLogService.log(
-        user=current_user,
-        action="update_workflow_access_policy",
-        resource_type="workflow",
-        resource_id=workflow_id,
-        resource_name=workflow.name,
-        operation="update",
-        status="success",
-        request=request,
-        metadata={"team_id": str(workflow.team_id)},
-        changes=AuditLogService.build_changes(
-            audit_before, AuditLogService.snapshot(workflow, "workflow")
-        ),
-    )
-
-    return success(
-        data={
-            "policy": policy.model_dump(mode="json"),
-            "version": workflow.access_policy_version,
-            "effective": describe_effective_access(
-                workflow,
-                AccessPrincipal.from_parts(
-                    current_user,
-                    team_role=await workflow_team_role(workflow, current_user),
-                ),
-            ),
-        },
-        msg_key="workflow_access_policy_updated",
-    )
-
-
-@router.post("/{workflow_id}/access-policy/evaluate", response_model=Response[dict])
-async def evaluate_workflow_access_policy(
-    workflow_id: UUID,
-    current_user: User = Depends(deps.get_current_active_user),
-    user_id: UUID | None = Query(default=None),
-    api_key_id: UUID | None = Query(default=None),
-) -> Any:
-    """Preview the policy for one principal without changing anything."""
-    from app.models.api_key import APIKey
-    from app.models.user import User as UserModel
-    from app.services.workflow_access import (
-        AccessPrincipal,
-        describe_effective_access,
-    )
-
-    workflow = await check_workflow_access(
-        workflow_id, current_user, require_write=True, enforce_policy=False
-    )
-
-    target_user = current_user
-    if user_id is not None:
-        found_user = await UserModel.get_or_none(id=user_id)
-        if found_user is None:
-            raise BusinessError(
-                code=ResponseCode.NOT_FOUND,
-                msg_key="user_not_found",
-                status_code=404,
-            )
-        target_user = found_user
-    target_key = (
-        await APIKey.get_or_none(id=api_key_id) if api_key_id is not None else None
-    )
-    if api_key_id is not None and target_key is None:
-        raise BusinessError(
-            code=ResponseCode.NOT_FOUND,
-            msg_key="api_key_not_found",
-            status_code=404,
-        )
-
-    team_role = None
-    if workflow.team_id:
-        from app.models.user import TeamMember
-
-        target_member = await TeamMember.filter(
-            team_id=workflow.team_id, user_id=target_user.id
-        ).first()
-        team_role = str(target_member.role) if target_member is not None else None
-
-    # The preview reports the policy answer; it never runs or mutates anything.
-    decision_principal = AccessPrincipal.from_parts(
-        target_user, team_role=team_role, api_key=target_key
-    )
-    effective = describe_effective_access(workflow, decision_principal)
-
-    return success(
-        data={
-            "operations": effective,
-            "principal": {
-                "user_id": str(target_user.id),
-                "team_role": team_role,
-                "api_key_id": str(target_key.id) if target_key else None,
-            },
-        }
-    )
-
-
 @router.delete("/{workflow_id}", response_model=Response[dict])
 async def delete_workflow(
     workflow_id: UUID,
@@ -953,7 +782,7 @@ async def delete_workflow(
 ) -> Any:
     """Delete a workflow and all its runs."""
     workflow = await check_workflow_access(
-        workflow_id, current_user, require_write=True, operation="delete"
+        workflow_id, current_user, require_write=True
     )
 
     workflow_name = workflow.name
@@ -985,7 +814,7 @@ async def publish_workflow(
 ) -> Any:
     """Publish a workflow and save a version snapshot."""
     workflow = await check_workflow_access(
-        workflow_id, current_user, require_write=True, operation="publish"
+        workflow_id, current_user, require_write=True
     )
     audit_before = AuditLogService.snapshot(workflow, "workflow")
 
@@ -1038,7 +867,7 @@ async def unpublish_workflow(
 ) -> Any:
     """Unpublish a workflow."""
     workflow = await check_workflow_access(
-        workflow_id, current_user, require_write=True, operation="publish"
+        workflow_id, current_user, require_write=True
     )
     audit_before = AuditLogService.snapshot(workflow, "workflow")
 
@@ -1166,29 +995,7 @@ async def regenerate_webhook_token(
 # ============ Webhook API (Public) ============
 
 
-@router.post("/webhook/{webhook_token}", response_model=Response[dict])
-async def trigger_workflow_webhook(
-    webhook_token: str,
-    inputs: dict[str, Any],
-    authorization: str | None = Header(None),
-) -> Any:
-    """
-    Webhook endpoint to trigger workflow execution.
-
-    Requires API key authentication via Authorization header.
-    Format: Authorization: Bearer clou_xxxxx
-
-    Args:
-        webhook_token: The workflow's webhook token
-        inputs: Input parameters for the workflow
-        authorization: API key in Authorization header
-
-    Returns:
-        run_id and stream_url for tracking execution
-    """
-    from app.tasks.workflow import run_workflow_task
-    from app.api.deps import _authenticate_api_key
-
+async def _authorize_workflow_webhook(webhook_token: str, authorization: str | None):
     # Verify API key is provided
     if not authorization:
         raise BusinessError(
@@ -1214,7 +1021,7 @@ async def trigger_workflow_webhook(
 
     # Authenticate API key and get user
     try:
-        user, api_key = await _authenticate_api_key(api_key_str)
+        user, api_key = await deps._authenticate_api_key(api_key_str)
     except BusinessError:
         raise
     except Exception as e:
@@ -1275,20 +1082,62 @@ async def trigger_workflow_webhook(
                 status_code=403,
             )
 
-    # A webhook caller has no team role and no gate audience, so a policy that
-    # restricts ``run`` also closes this entry point. That is the point: an
-    # administrator who limits a workflow to named roles is also saying it must
-    # not be reachable by an unauthenticated trigger.
-    from app.services.workflow_access import ensure_workflow_operation
+    return matched_workflow, user, api_key
 
-    webhook_user = getattr(api_key, "user", None) if api_key else None
-    await ensure_workflow_operation(
-        matched_workflow, "run", user=webhook_user, api_key=api_key
+
+@router.post("/webhook/{webhook_token}/upload/file", response_model=Response[dict])
+async def upload_workflow_webhook_file(
+    webhook_token: str,
+    request: Request,
+    file: UploadFile = File(...),
+    authorization: str | None = Header(None),
+) -> Any:
+    """Upload one file for a workflow webhook using its execution API key."""
+    from app.api.v1.endpoints.upload import _store_uploaded_file
+
+    workflow, user, api_key = await _authorize_workflow_webhook(
+        webhook_token, authorization
+    )
+    return await _store_uploaded_file(
+        request,
+        file,
+        "workflow-attachments",
+        user,
+        api_key=api_key,
+        workflow_id=workflow.id,
+    )
+
+
+@router.post("/webhook/{webhook_token}", response_model=Response[dict])
+async def trigger_workflow_webhook(
+    webhook_token: str,
+    inputs: dict[str, Any],
+    authorization: str | None = Header(None),
+) -> Any:
+    """Trigger a workflow with an API key and return its run ID and stream URL."""
+    from app.services.workflow.uploaded_files import resolve_workflow_uploads
+    from app.tasks.workflow import run_workflow_task
+
+    matched_workflow, user, api_key = await _authorize_workflow_webhook(
+        webhook_token, authorization
+    )
+    # The response advertises a stream URL that is later opened with the key
+    # owner's platform access. Reject a submission whose stream could never be
+    # opened instead of queuing a run nobody can follow.
+    await check_workflow_access(matched_workflow.id, user)
+    normalized_inputs = normalize_webhook_inputs(inputs)
+    assets = await resolve_workflow_uploads(
+        matched_workflow.id,
+        api_key.id if api_key is not None else None,
+        (
+            item
+            for value in normalized_inputs.values()
+            for item in (value if isinstance(value, list) else (value,))
+            if isinstance(item, str)
+        ),
     )
 
     try:
-        normalized_inputs = normalize_webhook_inputs(inputs)
-
         # Provenance comes from the authenticated surface, never from the body:
         # an API-key call must bind grants to this key, not to the workflow.
         from app.services.workflow.execution_origin import (
@@ -1317,6 +1166,14 @@ async def trigger_workflow_webhook(
             inputs=normalized_inputs,
             context_snapshot={ORIGIN_SNAPSHOT_KEY: origin_snapshot(origin)},
         )
+        if assets:
+            from app.models.asset import AssetScopeType
+            from app.services.asset import asset_service
+
+            for asset in assets:
+                await asset_service.get_or_create_ref(
+                    scope_type=AssetScopeType.WORKFLOW_RUN, scope_id=run.id, asset=asset
+                )
         from app.services.observability_v2 import record_workflow_submission
 
         await record_workflow_submission(run, matched_workflow)
@@ -1364,7 +1221,7 @@ async def run_workflow(
     """
     from app.tasks.workflow import run_workflow_task
 
-    workflow = await check_workflow_access(workflow_id, current_user, operation="run")
+    workflow = await check_workflow_access(workflow_id, current_user)
 
     # Check if workflow is published
     if workflow.status != WorkflowStatus.PUBLISHED:
@@ -1449,11 +1306,9 @@ async def debug_workflow(
     """
     from app.tasks.workflow import run_workflow_task
 
-    # The draft editor still requires write access, and a debug run is a run, so
-    # the policy's ``run`` operation applies here too. Without it a policy that
-    # denies ``run`` but allows ``edit`` could execute the workflow anyway.
+    # Debugging runs the draft, so it still requires write access.
     workflow = await check_workflow_access(
-        workflow_id, current_user, require_write=True, operation="run"
+        workflow_id, current_user, require_write=True
     )
 
     try:
@@ -1566,9 +1421,6 @@ async def stream_workflow_run(
         if not api_key_may_read_run(run, api_key):
             raise run_not_found_error()
         await deps.check_api_key_workflow_access(api_key, run.workflow_id)
-        # The policy's view gate may name this exact key, so evaluate it with the
-        # credential; a key audience is unreachable through the user alone.
-        await check_workflow_access(run.workflow_id, current_user, api_key=api_key)
     else:
         if (
             getattr(run, "api_key_origin_unknown", False)
@@ -1583,7 +1435,7 @@ async def stream_workflow_run(
             )
         if run.triggered_by_id != current_user.id:
             raise run_not_found_error()
-        await check_workflow_access(run.workflow_id, current_user)
+    await check_workflow_access(run.workflow_id, current_user)
 
     async def event_generator():
         async for event in stream_to_sse(str(run_id), from_sequence):
@@ -2093,7 +1945,7 @@ async def list_my_workflow_runs(
     every source (see ``app.api.workflow_run_access``).
     """
     current_user, api_key = split_run_principal(auth_result)
-    await check_workflow_access(workflow_id, current_user, api_key=api_key)
+    await check_workflow_access(workflow_id, current_user)
     await deps.check_api_key_workflow_access(api_key, workflow_id)
 
     scope = run_history_filter(current_user, api_key)
@@ -2145,7 +1997,7 @@ async def get_my_workflow_run(
 ) -> Any:
     """Get one run from the caller's own history."""
     current_user, api_key = split_run_principal(auth_result)
-    await check_workflow_access(workflow_id, current_user, api_key=api_key)
+    await check_workflow_access(workflow_id, current_user)
     await deps.check_api_key_workflow_access(api_key, workflow_id)
 
     scope = run_history_filter(current_user, api_key)
@@ -2178,7 +2030,7 @@ async def list_my_run_node_executions(
 ) -> Any:
     """Get node executions for one run in the caller's own history."""
     current_user, api_key = split_run_principal(auth_result)
-    await check_workflow_access(workflow_id, current_user, api_key=api_key)
+    await check_workflow_access(workflow_id, current_user)
     await deps.check_api_key_workflow_access(api_key, workflow_id)
 
     scope = run_history_filter(current_user, api_key)

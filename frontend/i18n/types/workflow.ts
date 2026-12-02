@@ -107,6 +107,18 @@ export type WorkflowMessages = {
         javascript: string
       }
       sseStream: string
+      navWorkflow: string
+      epTrigger: string
+      epUpload: string
+      uploadDescription: string
+      uploadResponseHint: string
+      uploadTriggerHint: string
+      uploadMultipleHint: string
+      triggerFileInputs: string
+      epStream: string
+      resumeSequenceDescription: string
+      epPauseRequest: string
+      epPauseSubmit: string
       sseStreamDescription: string
       streamEndpoint: string
       queryParameters: string

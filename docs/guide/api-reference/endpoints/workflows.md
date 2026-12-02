@@ -19,13 +19,16 @@ The Workflows API allows you to:
 
 ## Authentication
 
-Workflow management and user-initiated run/status routes require an authenticated JWT user session; API-key authentication is not accepted by those routes. The webhook trigger is the exception: `POST /api/v1/workflows/webhook/{webhook_token}` requires a `clou_` API key in its `Authorization` header.
+Workflow management and the standard `/run` and `/debug` endpoints require a JWT user session. Platform access depends on the workflow's visibility, the team's access rules, and the permissions required by the endpoint. A workflow marked `public` does not grant anonymous or cross-team access to platform endpoints.
 
-**Required scopes:**
+Webhook trigger and file upload require a `clou_` API key in the `Authorization` header, a valid webhook token, and access to the workflow. Personal run history and SSE also support API keys; a key can only read runs started with that exact credential and only while it still has access to the workflow.
+
+**Platform permissions:**
 - `workflow:read` - List and view workflows
 - `workflow:create` - Create workflows
 - `workflow:update` - Update workflows
 - `workflow:delete` - Delete workflows
+- `workflow:publish` - Publish and unpublish workflows
 - `workflow:run` - Execute workflows
 
 ## List Workflows
@@ -453,6 +456,22 @@ POST /api/v1/workflows/{workflow_id}/duplicate
 
 Returns the duplicated `WorkflowOut` object (`200 OK`) in `draft` status.
 
+## Upload files for an embedded workflow
+
+Use the same API key to upload and run a published workflow that has embedding enabled. The workflow's embed settings, allowed origins, key scope and run policy apply to both requests. Direct `POST /api/v1/workflows/{workflow_id}/run` still requires JWT.
+
+```bash
+endpoint="$BASE_URL/api/v1/embed/workflows/$WORKFLOW_ID"
+uploaded=$(curl --fail-with-body -sS "$endpoint/upload/file" \
+  -H "Authorization: Bearer $API_KEY" -F 'file=@./report.pdf') || exit 1
+
+printf '%s' "$uploaded" | jq '{inputs: {report: .data.url}}' | \
+  curl --fail-with-body -sS "$endpoint/run" \
+    -H "Authorization: Bearer $API_KEY" -H 'Content-Type: application/json' -d @-
+```
+
+Replace `report` with the start parameter name. Pass one returned `url` for `file` or `image`, and an array of URLs for `files` or `images`. The multipart `file` accepts supported images and documents up to 10 MiB per upload. An uploaded file belongs to the uploading key and workflow. The run response includes `run_id` and `stream_url` for following execution.
+
 ## Workflow Run Statistics & Trends
 
 ### Overall Runs Statistics
@@ -685,9 +704,43 @@ curl -X POST "https://your-domain.com/api/v1/workflows/runs/run-789/cancel" \
 }
 ```
 
+## Upload a file for a Webhook run
+
+`POST /api/v1/workflows/webhook/{webhook_token}/upload/file`
+
+Use the same Webhook token and `Authorization: Bearer clou_…` API key for upload and execution. The workflow must be published, have its Webhook trigger enabled, and allow the key to run it. Send one file per request in the `multipart/form-data` field `file`. Standard upload size and file-type restrictions apply.
+
+### 1. Upload a local file
+
+Set `WEBHOOK_URL` to the full trigger URL shown on the workflow's API page, without `/upload/file`. Set `API_KEY` to an API key that can run the workflow. `curl -F` sets the multipart boundary for you.
+
+```bash
+curl --fail-with-body -sS "$WEBHOOK_URL/upload/file" \
+  -H "Authorization: Bearer $API_KEY" -F 'file=@./report.pdf'
+```
+
+### 2. Read the upload response
+
+When `code` is `0`, keep `data.url` exactly as returned, even if it is a relative path. Do not substitute `data.asset_id` or the local filename. The response also includes the stored `filename`, `original_name`, `size` in bytes, and `content_type`.
+
+### 3. Trigger the workflow with the returned URL
+
+Replace `/api/v1/upload/files/workflow-attachments/2026/12/report.pdf` with the actual `data.url`, and `report` with the configured input name. Include any other required inputs.
+
+```bash
+curl --fail-with-body -sS "$WEBHOOK_URL" \
+  -H "Authorization: Bearer $API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"report":"/api/v1/upload/files/workflow-attachments/2026/12/report.pdf"}'
+```
+
+For a multi-file or multi-image input, upload each file separately and pass the returned URLs as an array: `{"reports":["<first data.url>","<second data.url>"]}`. Uploading alone does not start a run; the trigger response returns the `run_id` and `stream_url`.
+
+If access is denied, check that both requests use the same API key and Webhook token, that the workflow is still published with Webhook enabled, and that the key can run it. A file uploaded under a different key or workflow must be uploaded again with the intended credentials.
+
 ## Webhook Trigger
 
-Trigger a workflow via webhook. The webhook token is in the URL path, and the request must additionally authenticate with an API key via the `Authorization` header (`Bearer clou_...`). The workflow must be published and its trigger type must be `webhook`. The API key must be allowed to access the workflow. The token and stream URL are not public/no-auth access; workflow access is still enforced.
+Trigger a workflow via webhook. The webhook token is in the URL path, and the request must additionally authenticate with an API key via the `Authorization` header (`Bearer clou_...`). The workflow must be published and its trigger type must be `webhook`. The API key must be allowed to access the workflow, and its owner must have platform access to the workflow: the same check guards the returned run stream, so a key whose owner cannot open that stream is rejected before a run is queued. The token and stream URL are not public/no-auth access.
 
 ### Endpoint
 
@@ -717,6 +770,15 @@ Raw JSON object of workflow inputs:
 {
   "document_url": "https://example.com/document.pdf",
   "summary_length": "short"
+}
+```
+
+For file inputs, [upload each file first](#upload-a-file-for-a-webhook-run) with the same Webhook token and API key. Use the configured input name as the top-level JSON key. For `file` or `image`, pass the returned `data.url` string. For `files` or `images`, pass an array of returned URLs. Do not send multipart data or an asset ID to the trigger endpoint.
+
+```json
+{
+  "report": "/api/v1/upload/files/workflow-attachments/2026/12/report.pdf",
+  "images": ["/api/v1/upload/files/workflow-attachments/2026/12/photo.png"]
 }
 ```
 
@@ -870,67 +932,6 @@ curl -X GET "https://your-domain.com/api/v1/workflows/550e8400-e29b-41d4-a716-44
 
 A trends endpoint is also available: `GET /api/v1/workflows/{workflow_id}/stats/trends?period=7d` (period: `7d`, `30d`).
 
-## Workflow Access Policy
-
-A workflow can narrow who may use it. The policy sits on top of the team role and
-`workflow:read/update/delete/publish/run` permissions: it can only restrict what
-those already allow. An empty policy (the default) inherits the previous rules,
-so existing workflows behave exactly as before.
-
-Operations are `view`, `run`, `edit`, `publish`, `delete`. An operation that is
-absent from the policy is inherited. A `deny` always wins; an `allow` with gates
-requires the caller to match at least one gate (`team_role`, `user`, `api_key`).
-Superusers are never locked out. `require_approval` is not supported: a workflow
-run starts a worker and a sandbox, so gating it on a person before it starts is a
-separate feature rather than a policy value.
-
-Denials are reported as `404` (`workflow_not_found`) for `view` and `run`, so a
-workflow the caller may not use is indistinguishable from one that does not
-exist. Management operations (`edit`, `publish`, `delete`) return `403` with
-`data.reason`.
-
-### 1. Read the Policy
-
-```http
-GET /api/v1/workflows/{workflow_id}/access-policy HTTP/1.1
-Authorization: Bearer <token>
-```
-
-Requires the workflow owner or a team admin. Returns the stored policy, its
-version, and `effective`: this caller's answer for every operation (`source` is
-`policy` or `inherit`).
-
-### 2. Replace the Policy
-
-```http
-PUT /api/v1/workflows/{workflow_id}/access-policy HTTP/1.1
-Authorization: Bearer <token>
-Content-Type: application/json
-
-{
-  "operations": {
-    "run":  {"decision": "allow", "gates": [{"kind": "team_role", "roles": ["owner", "admin"]}]},
-    "edit": {"decision": "deny"}
-  }
-}
-```
-
-An empty `{"operations": {}}` restores full inheritance. Invalid policies are
-rejected with `400` (`workflow_access_policy_invalid`) and nothing is saved. The
-change is audited as `update_workflow_access_policy` with field-level before and
-after values.
-
-### 3. Preview a Decision
-
-```http
-POST /api/v1/workflows/{workflow_id}/access-policy/evaluate?user_id=<uuid>&api_key_id=<uuid> HTTP/1.1
-Authorization: Bearer <token>
-```
-
-Reports the policy answer for a chosen user (and optionally that key) without
-changing anything. Use it in the editor before saving so an administrator can see
-whether a change would lock someone out.
-
 ## Error Codes
 
 | Code | Message | Description |
@@ -953,4 +954,4 @@ whether a change would lock someone out.
 
 ---
 
-**Last Updated**: 2026-09-26
+**Last Updated**: 2026-12-01

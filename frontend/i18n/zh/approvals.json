@@ -2,28 +2,18 @@
   "approvals": {
     "title": "审批与交互",
     "description": "处理等待审批的工具执行，响应 MCP 服务端发起的请求。",
-    "inboxLink": "审批",
-    "inboxLinkHint": "查看待审批的工具执行与 MCP 请求",
-    "backToCapabilities": "返回能力管理",
     "tabs": {
-      "approvals": "工具审批",
-      "interactions": "MCP 交互"
+      "approvals": "工具审批"
     },
     "approval": {
-      "listTitle": "待审批的工具执行",
-      "listDescription": "仅显示审批人范围包含你的请求。审批仅针对已绑定的具体操作，不能在此修改执行参数。",
       "empty": "暂无待审批请求",
       "emptyHint": "需要你审批的工具调用会显示在这里。",
       "loading": "正在加载待审批请求...",
       "loadFailed": "加载待审批请求失败。",
       "retry": "重试",
       "refresh": "刷新",
-      "filteredByExecution": "仅显示指定执行的审批请求。",
-      "clearFilter": "清除筛选",
       "tool": "工具",
       "operation": "操作",
-      "requestedBy": "发起人",
-      "entrypoint": "来源入口",
       "entrypoints": {
         "chat": "聊天",
         "agent_run": "智能体运行",
@@ -39,41 +29,30 @@
         "tool_test": "工具测试",
         "admin_test": "管理端测试"
       },
-      "gateKind": "审批关卡",
       "gateKinds": {
         "caller": "调用者确认",
         "user": "指定审批人",
         "team_role": "团队角色"
       },
-      "stage": "第 {index} 关",
       "expiresAt": "{time} 过期",
       "connection": "执行账号",
-      "accountLabel": "账号",
       "parameters": "请求参数（已脱敏）",
       "noParameters": "没有可展示的参数。",
-      "policySources": "策略来源",
-      "viewRun": "打开运行",
       "runKinds": {
         "agent": "智能体运行",
         "workflow": "工作流运行"
       },
       "approve": "批准",
       "reject": "拒绝",
-      "decisionTitleApprove": "批准这次工具执行？",
-      "decisionTitleReject": "拒绝这次工具执行？",
-      "decisionDescriptionApprove": "批准后后台将使用绑定的参数执行原始工具调用。审批仅对本次具体操作有效，不能用于其他请求。",
-      "decisionDescriptionReject": "拒绝将取消本次执行。原始工具调用不会运行，对话将在没有该副作用的情况下继续。",
-      "reasonLabel": "备注（可选）",
-      "reasonPlaceholder": "说明审批理由，供审计记录",
-      "confirmApprove": "确认批准",
-      "confirmReject": "确认拒绝",
       "cancel": "取消",
       "submitting": "提交中...",
       "approvedToast": "已批准执行",
       "rejectedToast": "已拒绝执行",
       "decisionFailed": "提交审批决定失败。",
-      "remainingApprovals": "还有 {count} 个审批关卡",
-      "executionStatus": "执行状态：{status}",
+      "resolution": {
+        "byDecider": "由 {name}",
+        "pendingOthers": "等待其他审批人"
+      },
       "statuses": {
         "pending": "待处理",
         "approved": "已批准",
@@ -95,8 +74,6 @@
       "next": "下一页"
     },
     "interaction": {
-      "listTitle": "待处理的 MCP 交互",
-      "listDescription": "MCP 服务端发给授权受众的 sampling 与 elicitation 请求。响应仅针对该请求本身，绝不代表批准外层工具执行。",
       "empty": "暂无待处理的 MCP 交互",
       "emptyHint": "需要你响应的 MCP 服务端请求会显示在这里。",
       "loading": "正在加载待处理交互...",
@@ -141,9 +118,7 @@
       "declinedToast": "已拒绝请求",
       "cancelledToast": "已取消请求",
       "responseFailed": "提交响应失败。",
-      "expiredNotice": "该请求已过期。",
       "connectionLostNotice": "MCP 会话在返回响应前已断开，外层工具调用不会重试。",
-      "runLink": "打开运行",
       "toolLabel": "工具",
       "expiresAt": "{time} 过期",
       "pageInfo": "第 {page} / {totalPages} 页",
@@ -156,7 +131,6 @@
       "account": "使用账号：{account}",
       "approve": "允许执行",
       "reject": "拒绝执行",
-      "openInbox": "前往审批",
       "refreshStatus": "刷新状态",
       "refreshing": "刷新中...",
       "refreshFailed": "刷新审批状态失败。",

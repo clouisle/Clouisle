@@ -125,7 +125,8 @@ async def test_memory_service_search_covers_embedding_and_qdrant_failures(monkey
         "get_embedding",
         AsyncMock(side_effect=RuntimeError("model down")),
     )
-    assert await MemoryService.search_entities(uuid4(), "query") == []
+    with pytest.raises(memory.MemoryEmbeddingError, match="model down"):
+        await MemoryService.search_entities(uuid4(), "query")
 
     monkeypatch.setattr(
         model_manager,

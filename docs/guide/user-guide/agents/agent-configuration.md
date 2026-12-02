@@ -252,7 +252,7 @@ Configure tools as a JSON list of `{type, name/tool_id/server_id/skill_id, confi
 
 Long conversations are kept within the model's context window automatically. In the Agent editor, **Context Compression** controls:
 
-- **Enabled**: summarize older history and compact completed tool results before each model call. Disabling it keeps the previous behavior of sending the full history (the model call may then fail when the history exceeds its window).
+- **Enabled**: compress only when the estimated input approaches the model's input budget, keeping the most recent turns verbatim. Original records are never changed.
 - **Summary Token Budget** (`summary_max_tokens`, 128–8000): target size of the generated history summary. Larger summaries preserve more detail but leave less room for the current round.
 - **Show compression progress** (`emit_sse_events`): emit `compression_start` / `compression_end` events. When off, compression still happens but stays silent in chat and the SSE stream.
 

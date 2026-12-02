@@ -191,3 +191,37 @@ async def test_send_to_team_sets_team_scope():
 
     assert send.await_args.kwargs["scope"] is NotificationScope.TEAM
     assert send.await_args.kwargs["team_id"] == team_id
+
+
+@pytest.mark.asyncio
+async def test_required_approval_stays_in_app_when_type_is_disabled():
+    notification = SimpleNamespace(id=uuid4())
+    with (
+        patch.object(
+            AutoNotificationService, "is_enabled", new=AsyncMock(return_value=False)
+        ),
+        patch.object(Notification, "create", new=AsyncMock(return_value=notification)),
+        patch("app.services.auto_notification.create_notification", new=AsyncMock()),
+        patch(
+            "app.services.im_system_bridge.bridge_notification_to_im", new=AsyncMock()
+        ) as bridge,
+        patch.object(
+            AutoNotificationService,
+            "get_channels",
+            new=AsyncMock(return_value=[NotificationChannel.EMAIL]),
+        ) as channels,
+        patch.object(
+            AutoNotificationService, "_trigger_external_channels", new=AsyncMock()
+        ) as dispatch,
+    ):
+        result = await AutoNotificationService.send_to_user(
+            AutoNotificationType.TOOL_APPROVAL_PENDING,
+            uuid4(),
+            "Title",
+            "Content",
+            required_in_app=True,
+        )
+    assert result is notification
+    bridge.assert_awaited_once_with(notification)
+    channels.assert_not_awaited()
+    dispatch.assert_not_awaited()

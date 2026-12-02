@@ -145,7 +145,6 @@ mock.module('lucide-react', () => ({
   GraduationCap: element,
   StickyNote: element, ClipboardCheck: element, Globe: element, GlobeLock: element, LayoutGrid: element,
   ExternalLink: element, FileText: element, Activity: element, GitBranch: element, Code: element,
-  ShieldCheck: element,
   XIcon: element, ChevronDownIcon: element, CheckIcon: element, X: element, ChevronDown: element, ChevronUp: element,
 }))
 mock.module('@/lib/api/auth', () => ({ authApi: { getCurrentUser } }))
@@ -572,6 +571,7 @@ test('supports run refetch, settings, save failure recovery, and custom navigati
   const apiItem = descendants(tree).find((node) => node.props.onClick && text(node.props.children).includes('accessApi'))!
   ;(apiItem.props.onClick as () => void)()
   expect(push).toHaveBeenCalledWith('/custom/workflows/workflow-1/api')
+  expect(text(tree)).not.toContain('permissions')
 })
 
 test('enforces read-only permissions while preserving run and canvas navigation', async () => {

@@ -63,6 +63,7 @@ When an Agent has memory enabled, the model can use read and write tools for the
 |------|---------|---------------------|
 | `search_memory` | Find relevant user memory entities | Supports `top_k` (clamped to 1-10), an optional time window, and an entity-type filter |
 | `get_memory_subgraph` | Read relationships connected to search results | Accepts at most 5 seed IDs or exact names, traverses 1-3 levels, follows `incoming`, `outgoing`, or `both` directions (default `both`), and can filter relation types |
+| `update_memory_entity` | Update or rename a memory entity | Supply an entity ID from search or an exact name; ambiguous names require an ID. Renaming preserves relationships and rejects names already used by the same entity type. |
 
 Use `search_memory` first, then `get_memory_subgraph` only when the answer depends on relationships. Treat returned relationships as the source of truth; do not infer edges that were not returned.
 

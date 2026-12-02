@@ -24,6 +24,9 @@ msgstr "登录失败次数过多，账户已被锁定。"
 msgid "agent_access_denied"
 msgstr "您无权访问此智能体"
 
+msgid "agent_attachments_disabled"
+msgstr "此智能体未启用附件。"
+
 msgid "agent_created"
 msgstr "智能体创建成功"
 
@@ -1452,6 +1455,30 @@ msgstr "MCP 服务器拒绝了请求"
 msgid "mcp_tool_invalid_type"
 msgstr "该工具不是 MCP 服务器定义"
 
+msgid "memory_embedding_failed"
+msgstr "记忆向量生成失败，请检查嵌入模型配置及服务状态。"
+
+msgid "memory_embedding_model_disabled"
+msgstr "记忆功能使用的嵌入模型已禁用。请在模型设置及团队中启用该模型。"
+
+msgid "memory_embedding_model_unavailable"
+msgstr "记忆功能需要嵌入模型。请配置默认嵌入模型，并将其授权给当前团队。"
+
+msgid "memory_entity_ambiguous_name"
+msgstr "多个记忆实体使用此名称，请搜索记忆并使用实体 ID。"
+
+msgid "memory_entity_identifier_required"
+msgstr "更新记忆时请提供实体 ID 或名称。"
+
+msgid "memory_entity_invalid_id"
+msgstr "记忆实体 ID 无效。"
+
+msgid "memory_entity_invalid_name"
+msgstr "新的实体名称不能为空，且不能超过 255 个字符。"
+
+msgid "memory_entity_name_conflict"
+msgstr "同类型的记忆实体已使用此名称。"
+
 msgid "memory_entity_deleted"
 msgstr "记忆实体删除成功"
 
@@ -1968,6 +1995,12 @@ msgstr "工作流等待处理"
 
 msgid "notify_workflow_pause_pending_content"
 msgstr "工作流 **{workflow_name}** 在节点 **{node_name}** 等待处理。"
+
+msgid "notify_tool_approval_pending_title"
+msgstr "工具待审批"
+
+msgid "notify_tool_approval_pending_content"
+msgstr "**{tool_name}** 正在等待你批准后执行。"
 
 msgid "notify_workflow_approval_pending_title"
 msgstr "工作流待审批"

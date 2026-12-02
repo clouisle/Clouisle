@@ -7,40 +7,6 @@
     "accessApi": "访问 API",
     "logs": "日志",
     "monitor": "监控",
-    "permissions": "权限",
-    "accessPolicy": {
-      "loading": "正在加载权限策略...",
-      "introTitle": "默认继承团队规则",
-      "introBody": "不配置的操作沿用团队角色与全局权限码；配置后只会在它们的范围内进一步收紧，不会放宽。目标用户、API Key 之外的调用方（如 Webhook 触发）不属于任何受众。",
-      "operations": {
-        "view": "查看",
-        "run": "运行",
-        "edit": "编辑",
-        "publish": "发布",
-        "delete": "删除"
-      },
-      "decisions": {
-        "inherit": "继承团队规则",
-        "allow": "允许",
-        "deny": "拒绝"
-      },
-      "roles": {
-        "owner": "团队所有者",
-        "admin": "团队管理员",
-        "member": "团队成员",
-        "viewer": "只读成员"
-      },
-      "rolesLabel": "允许的角色（不选则不限制角色）",
-      "usersLabel": "指定用户",
-      "keysLabel": "指定 API Key",
-      "gatesHint": "选择角色、用户或 Key 后，只有命中者可以使用该操作。",
-      "effectiveInherit": "当前：继承",
-      "effectiveAllowed": "当前：可访问",
-      "effectiveDenied": "当前：被拒",
-      "save": "保存权限",
-      "reset": "重置为继承",
-      "saveHint": "保存后会记入审计日志，可在工作流日志里查到前后差异。"
-    },
     "dragToAdd": "拖拽节点到画布",
     "loadFailed": "加载工作流失败",
     "saved": "工作流已保存",
@@ -171,7 +137,19 @@
       "pauseSubmitDescription": "提交所需参数（变量模式）或审批决定（审批模式：values.decision = approved | rejected，可附 comment）。仅授权的审批人可提交。运行恢复时返回 status: submitted；require-all 审批仍在等待其他审批人时返回 pending。",
       "pauseSubmitRequest": "请求体",
       "pauseSubmitResponse": "响应",
-      "pausePythonExample": "Python 示例（轮询与提交）"
+      "pausePythonExample": "Python 示例（轮询与提交）",
+      "navWorkflow": "工作流接口",
+      "epTrigger": "触发工作流",
+      "epUpload": "上传文件",
+      "uploadDescription": "1. 上传单个文件。工作流必须已发布并启用 Webhook 触发。将 API_KEY 设为有权运行该工作流的 API 密钥。表单字段名为 file；curl -F 会自动设置 multipart 请求头和边界。",
+      "uploadResponseHint": "2. 确认 code 为 0，原样保留 data.url，即使它是相对路径。不要把 asset_id 或本地文件名作为文件输入。",
+      "uploadTriggerHint": "3. 用同一个 API 密钥触发同一个工作流。在下方 JSON 中填入返回的 URL，将 report 改为实际的单文件或图片输入名称，并补齐其他必填输入。上传本身不会启动工作流。",
+      "uploadMultipleHint": "多文件或多图片需要逐个上传，再将返回的 URL 放进数组。将 reports 改为实际输入名称。其他工作流或其他 API 密钥上传的附件会被拒绝。",
+      "triggerFileInputs": "传入文件时，先使用相同的 Webhook 令牌和 API 密钥调用「上传文件」接口。触发请求使用 JSON，以配置的输入名称为键：file 或 image 类型传入返回的 data.url 字符串，files 或 images 类型传入 URL 数组。不要向触发接口发送 multipart 表单。",
+      "epStream": "订阅工作流事件",
+      "resumeSequenceDescription": "从此序号之后继续接收事件（默认值：0）",
+      "epPauseRequest": "查询暂停请求",
+      "epPauseSubmit": "提交暂停请求"
     },
     "apiDocumentation": "API 文档",
     "webhookUrl": "Webhook URL",
