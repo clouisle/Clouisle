@@ -48,11 +48,7 @@
     "page": {
       "close": "关闭",
       "newChat": "新对话",
-      "loadingAgent": "正在加载 Agent...",
-      "errorLoading": "加载 Agent 失败",
       "invalidToken": "无效或缺少 API 密钥",
-      "defaultGreeting": "你好！有什么可以帮你的？",
-      "configureVariables": "配置变量",
       "fillRequired": "请先填写必填项",
       "history": "历史",
       "noHistory": "暂无历史记录",

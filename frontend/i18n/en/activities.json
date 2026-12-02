@@ -52,7 +52,6 @@
       "outputs": "Outputs",
       "nodeExecutions": "Node Executions",
       "errorInfo": "Error Information",
-      "noError": "No errors",
       "noOutputs": "No outputs yet",
       "executedNodes": "Executed Nodes",
       "failedNodes": "Failed Nodes",
@@ -67,7 +66,6 @@
       "deleteSuccess": "Run deleted successfully",
       "deleteSelected": "Delete {count} run{count, plural, one {} other {s}}",
       "loadFailed": "Failed to load run details",
-      "deleteFailed": "Failed to delete run",
       "noNodeExecutions": "No node executions yet"
     },
     "searchPlaceholder": "Search conversations...",

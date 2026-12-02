@@ -7,19 +7,16 @@
     "accessApi": "Access API",
     "logs": "Logs",
     "monitor": "Monitor",
-    "dragToAdd": "Drag nodes to canvas",
     "loadFailed": "Failed to load workflow",
     "saved": "Workflow saved",
     "saveFailed": "Failed to save workflow",
     "noDescription": "No description",
     "run": "Run",
-    "legacyDefinitionPleaseResave": "This workflow was created by an older version — please re-save to adopt the new type system.",
     "runWorkflow": "Run Workflow",
     "publish": "Publish",
     "embed": "Embed",
     "published": "Published",
     "unpublished": "Unpublished",
-    "publishFailed": "Failed to publish",
     "publishSettings": {
       "title": "Publish workflow",
       "description": "Choose how people will view results on the published run page.",
@@ -35,7 +32,6 @@
     },
     "showSidebar": "Show sidebar",
     "hideSidebar": "Hide sidebar",
-    "canvasHint": "Drag nodes from left panel, connect them to build workflow",
     "startNodes": {
       "selectTitle": "Select Start Node",
       "selectDescription": "A workflow needs a start node to define the entry point",
@@ -151,14 +147,12 @@
       "epPauseRequest": "Get pause request",
       "epPauseSubmit": "Submit pause request"
     },
-    "apiDocumentation": "API Documentation",
     "webhookUrl": "Webhook URL",
     "webhookUrlDescription": "Use this URL to trigger the workflow from external systems",
     "overview": "Overview",
     "examples": "Examples",
     "playground": "Playground",
     "response": "Response",
-    "copyUrl": "Copy URL",
     "copy": "Copy",
     "copied": "Copied",
     "invalidJSON": "Invalid JSON format",
@@ -190,9 +184,6 @@
     "webhookNote3": "The workflow will execute asynchronously - use the stream_url to monitor progress",
     "requestBody": "Request Body",
     "requestBodyDescription": "JSON object containing input parameters",
-    "responseBody": "Response Body",
-    "responseBodyDescription": "The API response will appear here",
-    "noResponseYet": "No response yet. Send a request to see the response.",
     "playgroundDescription": "Test your webhook endpoint by sending requests directly from this page",
     "successResponse": "Success Response",
     "successResponseDescription": "When the workflow is triggered successfully",
@@ -218,9 +209,6 @@
     "webhookNotConfigured": "Webhook is not configured for this workflow. Please generate a webhook token in the workflow settings.",
     "workflowNotFound": "Workflow not found",
     "backToWorkflows": "Back to Workflows",
-    "workflowTriggered": "Workflow triggered successfully! Run ID:",
-    "viewLogs": "View Logs",
-    "copyRunId": "Copy Run ID",
     "executionLog": "Execution Log",
     "executionLogDescription": "Real-time workflow execution events",
     "running": "Running",
@@ -303,8 +291,7 @@
       "copiedToClipboard": "Copied to clipboard",
       "copyFailed": "Copy failed",
       "nodesCopied": "{count} node(s) copied",
-      "nodesPasted": "{count} node(s) pasted",
-      "selectNodesToCopy": "Select nodes to copy first"
+      "nodesPasted": "{count} node(s) pasted"
     },
     "nodeLabels": {
       "llm": "LLM",
@@ -636,7 +623,6 @@
       "totalTokens": "Total Tokens"
     },
     "nodesCommon": {
-      "debugRun": "Debug Run",
       "required": "Required",
       "unnamed": "(Unnamed)",
       "unknown": "Unknown",
@@ -817,8 +803,6 @@
       "noMatchingVariables": "No matching variables found",
       "typeMismatch": "Type mismatch: expected {expected}, got {actual}",
       "inferredSchema": "Inferred fields (from debug run)",
-      "inferredSchemaEmpty": "Not inferred yet — fields appear after the first debug run.",
-      "clearInferred": "Clear inferred",
       "invalidVariableName": "Invalid variable name format",
       "invalidVariableNameFormat": "Invalid variable name format (only letters, numbers, underscores; cannot start with a number)",
       "duplicateVariableName": "Duplicate variable names exist",
@@ -850,7 +834,6 @@
       "cancel": "Cancel",
       "save": "Save",
       "description": "Description",
-      "descriptionOptional": "Description (optional)",
       "descriptionPlaceholder": "Enter description (optional)",
       "defaultValue": "Default value",
       "defaultValueJson": "Default value (JSON)",
@@ -974,10 +957,7 @@
       "addElseIfBranch": "Add ELSE IF branch"
     },
     "configFileToUrl": {
-      "fileType": "File",
       "imageType": "Image",
-      "multiFileType": "Multiple files",
-      "multiImageType": "Multiple images",
       "fileInput": "File input",
       "noFileInputs": "No inputs yet, click + to add file variable",
       "addFileParamHint": "Tip: Please add file/image type parameters in the start node first",
@@ -1310,7 +1290,6 @@
       "searchKnowledgeBase": "Search knowledge bases...",
       "noKnowledgeBase": "No knowledge base available",
       "noMatchingKnowledgeBases": "No matching knowledge bases",
-      "loadingKnowledgeBases": "Loading knowledge bases...",
       "query": "Query",
       "queryDescription": "Enter the search query to retrieve relevant content from the knowledge base",
       "queryPlaceholder": "Enter query content...",
@@ -1326,8 +1305,7 @@
       "thresholdDescription": "Minimum similarity score (0-1)",
       "outputVariables": "Output Variables",
       "results": "Results",
-      "resultsDescription": "Array of retrieved document chunks",
-      "resultsPlaceholder": "results"
+      "resultsDescription": "Array of retrieved document chunks"
     },
     "nodesKnowledgeRetrieval": {
       "label": "Knowledge Retrieval",

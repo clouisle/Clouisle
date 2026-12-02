@@ -1,4 +1,4 @@
-// GENERATED — 2026-10-27T04:04:22.630Z
+// GENERATED — 2026-12-02T08:57:05.389Z
 // Source: i18n/en/embed.json
 export type EmbedMessages = {
   embed: {
@@ -50,11 +50,7 @@ export type EmbedMessages = {
     page: {
       close: string
       newChat: string
-      loadingAgent: string
-      errorLoading: string
       invalidToken: string
-      defaultGreeting: string
-      configureVariables: string
       fillRequired: string
       history: string
       noHistory: string

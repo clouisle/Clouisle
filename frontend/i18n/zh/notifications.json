@@ -56,9 +56,7 @@
       "readUpdated": "已更新已读状态",
       "created": "通知创建成功",
       "deleted": "通知删除成功",
-      "bulkDeleted": "已删除 {count} 条通知",
-      "approvalSubmitted": "审批已提交",
-      "approvalFailed": "审批提交失败，可能已被处理。"
+      "bulkDeleted": "已删除 {count} 条通知"
     },
     "inline": {
       "approve": "通过",
@@ -116,7 +114,6 @@
       "submit": "创建",
       "delete": "删除",
       "detail": "详情",
-      "confirmDeleteTitle": "确认删除通知？",
       "confirmDeleteDesc": "该操作无法撤销。",
       "viewDetail": "查看详情",
       "selectedCount": "已选择 {count} 项",
@@ -124,7 +121,6 @@
       "confirmBulkDeleteTitle": "确认删除选中的通知？",
       "confirmBulkDeleteDesc": "您即将删除 {count} 条通知，该操作无法撤销。",
       "selectTeam": "选择团队",
-      "selectScope": "选择范围",
       "notifyChannels": "外部通知渠道",
       "channelEmail": "邮件",
       "channelWebhook": "Webhook",

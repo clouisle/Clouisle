@@ -1,7 +1,15 @@
-// GENERATED — 2026-10-31T03:09:11.140Z
+// GENERATED — 2026-12-02T08:57:05.388Z
 // Source: i18n/en/common.json
 export type CommonMessages = {
   common: {
+    historyKeyFilter: {
+      label: string
+      search: string
+      all: string
+      loadFailed: string
+      inactive: string
+      expired: string
+    }
     appName: string
     loading: string
     loadingMore: string

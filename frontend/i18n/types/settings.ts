@@ -1,4 +1,4 @@
-// GENERATED — 2026-10-27T07:52:13.631Z
+// GENERATED — 2026-12-02T08:57:05.391Z
 // Source: i18n/en/settings.json
 export type SettingsMessages = {
   settings: {
@@ -92,7 +92,6 @@ export type SettingsMessages = {
         waiting: string
       }
       variablesRequired: string
-      variablesOptional: string
       variablePlaceholder: string
       variableNumberInvalid: string
       variableOptionInvalid: string

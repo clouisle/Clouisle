@@ -7,19 +7,16 @@
     "accessApi": "访问 API",
     "logs": "日志",
     "monitor": "监控",
-    "dragToAdd": "拖拽节点到画布",
     "loadFailed": "加载工作流失败",
     "saved": "工作流已保存",
     "saveFailed": "保存工作流失败",
     "noDescription": "无描述",
     "run": "运行",
-    "legacyDefinitionPleaseResave": "此工作流由旧版本创建，请重新保存以适配新类型系统",
     "runWorkflow": "运行工作流",
     "publish": "发布",
     "embed": "嵌入",
     "published": "已发布",
     "unpublished": "已取消发布",
-    "publishFailed": "发布失败",
     "publishSettings": {
       "title": "发布工作流",
       "description": "选择用户在已发布运行页中查看结果的方式。",
@@ -35,7 +32,6 @@
     },
     "showSidebar": "显示侧边栏",
     "hideSidebar": "隐藏侧边栏",
-    "canvasHint": "从左侧面板拖拽节点，连接它们以构建工作流",
     "startNodes": {
       "selectTitle": "选择开始节点",
       "selectDescription": "工作流需要一个开始节点来定义起点",
@@ -151,14 +147,12 @@
       "epPauseRequest": "查询暂停请求",
       "epPauseSubmit": "提交暂停请求"
     },
-    "apiDocumentation": "API 文档",
     "webhookUrl": "Webhook URL",
     "webhookUrlDescription": "使用此 URL 从外部系统触发工作流",
     "overview": "概览",
     "examples": "示例",
     "playground": "测试",
     "response": "响应",
-    "copyUrl": "复制 URL",
     "copy": "复制",
     "copied": "已复制",
     "invalidJSON": "无效的 JSON 格式",
@@ -190,9 +184,6 @@
     "webhookNote3": "工作流将异步执行 - 使用 stream_url 监控执行进度",
     "requestBody": "请求体",
     "requestBodyDescription": "包含输入参数的 JSON 对象",
-    "responseBody": "响应体",
-    "responseBodyDescription": "API 响应将显示在这里",
-    "noResponseYet": "暂无响应。发送请求以查看响应。",
     "playgroundDescription": "直接从此页面发送请求来测试您的 webhook 端点",
     "successResponse": "成功响应",
     "successResponseDescription": "当工作流成功触发时",
@@ -218,9 +209,6 @@
     "webhookNotConfigured": "此工作流未配置 webhook。请在工作流设置中生成 webhook 令牌。",
     "workflowNotFound": "工作流未找到",
     "backToWorkflows": "返回工作流列表",
-    "workflowTriggered": "工作流触发成功！运行 ID：",
-    "viewLogs": "查看日志",
-    "copyRunId": "复制运行 ID",
     "executionLog": "执行日志",
     "executionLogDescription": "实时显示工作流执行过程",
     "running": "运行中",
@@ -303,8 +291,7 @@
       "copiedToClipboard": "已复制到剪贴板",
       "copyFailed": "复制失败",
       "nodesCopied": "已复制 {count} 个节点",
-      "nodesPasted": "已粘贴 {count} 个节点",
-      "selectNodesToCopy": "请先选择要复制的节点"
+      "nodesPasted": "已粘贴 {count} 个节点"
     },
     "nodeLabels": {
       "llm": "LLM",
@@ -636,7 +623,6 @@
       "totalTokens": "总 TOKEN 数"
     },
     "nodesCommon": {
-      "debugRun": "调试运行",
       "required": "必填",
       "unnamed": "(未命名)",
       "unknown": "未知",
@@ -817,8 +803,6 @@
       "noMatchingVariables": "未找到匹配的变量",
       "typeMismatch": "类型不匹配：期望 {expected}，实际 {actual}",
       "inferredSchema": "调试运行推断字段",
-      "inferredSchemaEmpty": "尚未推断（首次调试运行后会自动填充）",
-      "clearInferred": "清空推断",
       "invalidVariableName": "变量名格式无效",
       "invalidVariableNameFormat": "变量名格式无效（只能包含字母、数字、下划线，不能以数字开头）",
       "duplicateVariableName": "存在重复的变量名",
@@ -850,7 +834,6 @@
       "cancel": "取消",
       "save": "保存",
       "description": "描述",
-      "descriptionOptional": "描述（可选）",
       "descriptionPlaceholder": "输入描述（可选）",
       "defaultValue": "默认值",
       "defaultValueJson": "默认值 (JSON)",
@@ -974,10 +957,7 @@
       "addElseIfBranch": "添加 ELSE IF 分支"
     },
     "configFileToUrl": {
-      "fileType": "文件",
       "imageType": "图片",
-      "multiFileType": "多文件",
-      "multiImageType": "多图片",
       "fileInput": "文件输入",
       "noFileInputs": "暂无输入，点击 + 添加文件变量",
       "addFileParamHint": "提示：请先在开始节点添加文件/图片类型的参数",
@@ -1310,7 +1290,6 @@
       "searchKnowledgeBase": "搜索知识库...",
       "noKnowledgeBase": "没有可用的知识库",
       "noMatchingKnowledgeBases": "没有匹配的知识库",
-      "loadingKnowledgeBases": "加载知识库中...",
       "query": "查询内容",
       "queryDescription": "输入搜索查询以从知识库中检索相关内容",
       "queryPlaceholder": "输入查询内容...",
@@ -1326,8 +1305,7 @@
       "thresholdDescription": "最小相似度分数 (0-1)",
       "outputVariables": "输出变量",
       "results": "检索结果",
-      "resultsDescription": "检索到的文档片段数组",
-      "resultsPlaceholder": "results"
+      "resultsDescription": "检索到的文档片段数组"
     },
     "nodesKnowledgeRetrieval": {
       "label": "知识库检索",

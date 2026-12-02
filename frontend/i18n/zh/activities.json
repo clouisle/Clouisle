@@ -52,7 +52,6 @@
       "outputs": "输出",
       "nodeExecutions": "节点执行",
       "errorInfo": "错误信息",
-      "noError": "无错误",
       "noOutputs": "暂无输出",
       "executedNodes": "已执行节点",
       "failedNodes": "失败节点",
@@ -67,7 +66,6 @@
       "deleteSuccess": "运行记录删除成功",
       "deleteSelected": "删除 {count} 条记录",
       "loadFailed": "加载运行详情失败",
-      "deleteFailed": "删除运行记录失败",
       "noNodeExecutions": "暂无节点执行记录"
     },
     "searchPlaceholder": "搜索对话...",

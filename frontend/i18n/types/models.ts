@@ -1,4 +1,4 @@
-// GENERATED — 2026-10-27T04:04:22.636Z
+// GENERATED — 2026-12-02T08:57:05.390Z
 // Source: i18n/en/models.json
 export type ModelsMessages = {
   models: {
@@ -45,14 +45,12 @@ export type ModelsMessages = {
     testConnection: string
     testSuccess: string
     testFailed: string
-    fillRequiredFieldsFirst: string
     providerDisplayName: string
     providerDisplayNamePlaceholder: string
     providerDisplayNameHint: string
     testing: string
     modelDiscoveryHint: string
     modelDiscoveryLoading: string
-    selectDiscoveredModel: string
     modelDiscoveryFailed: string
     videoTestCostWarning: string
     latency: string
@@ -72,7 +70,6 @@ export type ModelsMessages = {
     priceUnit: string
     frequencyPenalty: string
     presencePenalty: string
-    defaultMaxTokens: string
     maxTokens: string
     maxTokensPlaceholder: string
     capabilities: string
@@ -134,8 +131,6 @@ export type ModelsMessages = {
     defaultParamsExtensionHint: string
     configExtension: string
     configExtensionHint: string
-    extraConfig: string
-    extraConfigHint: string
     apiVersion: string
     deploymentName: string
     deploymentNamePlaceholder: string
@@ -235,6 +230,7 @@ export type ModelsMessages = {
       siliconflow: string
       volcengine: string
       typesafe: string
+      mistral: string
       custom: string
     }
     providerGroups: {
@@ -249,6 +245,7 @@ export type ModelsMessages = {
       embedding: string
       rerank: string
       decision: string
+      ocr: string
       tts: string
       stt: string
       audio_generation: string

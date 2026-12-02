@@ -1,4 +1,4 @@
-// GENERATED — 2026-10-27T04:04:22.653Z
+// GENERATED — 2026-12-02T08:57:05.391Z
 // Source: i18n/en/run.json
 export type RunMessages = {
   run: {
@@ -7,21 +7,14 @@ export type RunMessages = {
     loadError: string
     notFound: string
     backToHome: string
-    executionFlow: string
-    hideFlow: string
-    showFlow: string
     welcomeMessage: string
-    configureWorkflow: string
     configureAgent: string
-    fillParameters: string
     startRun: string
     running: string
     waiting: string
     starting: string
     typePlaceholder: string
-    workflowInputPlaceholder: string
     inputs: string
-    noInputs: string
     result: string
     noResult: string
     runFailed: string
@@ -69,7 +62,6 @@ export type RunMessages = {
     pause: {
       waiting: string
       variablesHint: string
-      approvalHint: string
       commentPlaceholder: string
       approve: string
       reject: string

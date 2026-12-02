@@ -1,4 +1,4 @@
-// GENERATED — 2026-10-27T04:04:22.626Z
+// GENERATED — 2026-12-02T08:57:05.388Z
 // Source: i18n/en/chat.json
 export type ChatMessages = {
   chat: {
@@ -33,11 +33,6 @@ export type ChatMessages = {
       thinkingDefault: string
       thoughtDefault: string
       thinkingActive: string
-      thinkingCompleted: string
-      toolCallExecuting: string
-      toolCallCompleted: string
-      toolCallFailed: string
-      taskAction: string
       actionReadingFile: string
       actionEditingFile: string
       actionBrowsingDir: string
@@ -75,7 +70,6 @@ export type ChatMessages = {
       sources: string
       usedSources: string
       document: string
-      documentDefault: string
       url: string
       opensInNewTab: string
       page: string
@@ -83,7 +77,6 @@ export type ChatMessages = {
       segmentCount: string
       showMoreSources: string
       showMoreSegments: string
-      loadingSources: string
       contentTruncated: string
       close: string
       relevance: string
@@ -104,7 +97,6 @@ export type ChatMessages = {
       startChat: string
       selectPlaceholder: string
       fillRequired: string
-      fileInputNotSupported: string
       arrayPlaceholder: string
       objectPlaceholder: string
       selectFile: string
@@ -129,7 +121,6 @@ export type ChatMessages = {
       maxFilesReached: string
       dropFiles: string
       steeringQueued: string
-      followUpQueued: string
       attachmentsDisabledDuringRun: string
     }
     message: {
@@ -183,17 +174,11 @@ export type ChatMessages = {
       speed: string
       cachedTokens: string
       cacheCreationTokens: string
-      mermaidDiagram: string
-      mermaidCode: string
       mermaidZoomIn: string
       mermaidZoomOut: string
       mermaidFitToView: string
-      mermaidEnterFullscreen: string
-      mermaidExitFullscreen: string
       mermaidDownload: string
       mermaidDownloadLabel: string
-      mermaidEnterFullscreenLabel: string
-      mermaidExitFullscreenLabel: string
       mermaidRendering: string
       mermaidError: string
       codePreview: string
@@ -226,16 +211,8 @@ export type ChatMessages = {
       runStatusQueued: string
       runStatusWaiting: string
       runStatusStopping: string
-      runStatusCompleting: string
-      runStatusCompleted: string
-      runStatusStopped: string
-      runStatusFailed: string
-      runStatusInterrupted: string
-      queuedInputLabel: string
       queuedSteering: string
       queuedFollowUp: string
-      committedSteering: string
-      committedFollowUp: string
       userGuidance: string
       userGuidancePending: string
       attachmentsDisabledDuringRun: string

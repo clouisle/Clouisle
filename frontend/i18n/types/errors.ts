@@ -1,4 +1,4 @@
-// GENERATED — 2026-10-27T08:31:34.094Z
+// GENERATED — 2026-12-02T08:57:05.389Z
 // Source: i18n/en/errors.json
 export type ErrorsMessages = {
   errors: {

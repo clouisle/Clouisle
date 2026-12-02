@@ -1,4 +1,4 @@
-// GENERATED — 2026-10-27T04:04:22.650Z
+// GENERATED — 2026-12-02T08:57:05.391Z
 // Source: i18n/en/publicChat.json
 export type PublicChatMessages = {
   publicChat: {
@@ -9,7 +9,6 @@ export type PublicChatMessages = {
     login: string
     loginRequired: string
     loginHint: string
-    loginToChat: string
     startConversation: string
     typePlaceholder: string
     cancelled: string
