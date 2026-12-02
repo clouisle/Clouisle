@@ -10,7 +10,7 @@ import hmac
 import mimetypes
 from pathlib import Path
 from datetime import datetime
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, UploadFile, File, Query, Header, Request
 from pydantic import BaseModel, Field
@@ -30,6 +30,7 @@ from app.services.file_parser import (
 from app.services.asset import asset_service
 from app.services.asset_access import (
     PROTECTED_FILE_CATEGORIES,
+    authorize_agent_log_asset,
     authorize_protected_asset,
 )
 from app.services.audit_log import AuditLogService
@@ -437,6 +438,19 @@ async def upload_file(
     - 支持格式：图片、PDF、文本文档
     - 最大大小：10MB
     """
+    return await _store_uploaded_file(request, file, category, current_user)
+
+
+async def _store_uploaded_file(
+    request: Request,
+    file: UploadFile,
+    category: str,
+    current_user: User,
+    *,
+    api_key: APIKey | None = None,
+    agent_id: uuid.UUID | None = None,
+    workflow_id: uuid.UUID | None = None,
+) -> Any:
     category = _validate_path_segment(category, "category")
 
     allowed_types = ALLOWED_IMAGE_TYPES | ALLOWED_DOCUMENT_TYPES
@@ -464,7 +478,21 @@ async def upload_file(
         source=AssetSource.UPLOAD,
         team_id=None,
         created_by_id=current_user.id,
-        provenance={"category": category},
+        provenance={
+            "category": category,
+            **(
+                {
+                    "upload_api_key_id": str(api_key.id),
+                    **(
+                        {"upload_workflow_id": str(workflow_id)}
+                        if workflow_id is not None
+                        else {"upload_agent_id": str(agent_id)}
+                    ),
+                }
+                if api_key is not None
+                else {}
+            ),
+        },
     )
 
     await AuditLogService.log(
@@ -476,6 +504,7 @@ async def upload_file(
         operation="create",
         status="success",
         request=request,
+        api_key=api_key,
         metadata={
             "category": category,
             "content_type": content_type,
@@ -586,6 +615,7 @@ async def get_file(
     authenticated: tuple[User, APIKey | None] | None = Depends(
         deps.get_current_user_or_api_key_optional
     ),
+    log_conversation_id: Annotated[uuid.UUID | None, Query()] = None,
 ) -> Any:
     """Return public uploads or an authorized scoped generated asset."""
     category = _validate_path_segment(category, "category")
@@ -600,7 +630,17 @@ async def get_file(
             asset and await AssetScopeRef.filter(asset_id=asset.id).exists()
         )
     if is_protected:
-        if verify_media_signature(storage_key, exp, sig):
+        if log_conversation_id is not None:
+            if authenticated is None or authenticated[1] is not None:
+                raise BusinessError(
+                    code=ResponseCode.UNAUTHORIZED,
+                    msg_key="not_authenticated",
+                    status_code=401,
+                )
+            await authorize_agent_log_asset(
+                storage_key, conversation_id=log_conversation_id, user=authenticated[0]
+            )
+        elif verify_media_signature(storage_key, exp, sig):
             asset = await Asset.filter(
                 storage_key=storage_key, status=AssetStatus.AVAILABLE
             ).first()

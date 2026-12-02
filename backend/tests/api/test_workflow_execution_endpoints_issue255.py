@@ -7,7 +7,9 @@ from uuid import UUID, uuid4
 import pytest
 
 from app.api import deps
-from app.api.v1.endpoints import workflows
+from app.api.v1.endpoints import upload, workflows
+from app.models.asset import Asset, AssetScopeType
+from app.services.asset import asset_service
 from app.models.workflow import (
     RunStatus,
     PauseRequestStatus,
@@ -169,6 +171,44 @@ async def test_webhook_enforces_api_key_workflow_restrictions(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_webhook_rejects_submission_when_stream_access_is_denied(monkeypatch):
+    """A queued run must come with a stream its key owner can actually open."""
+    workflow = SimpleNamespace(
+        id=uuid4(),
+        webhook_token="token",
+        status=WorkflowStatus.PUBLISHED,
+        trigger_type=TriggerType.WEBHOOK,
+    )
+    user = SimpleNamespace(id=uuid4())
+    api_key = SimpleNamespace(
+        id=uuid4(), workflows=SimpleNamespace(all=AsyncMock(return_value=[]))
+    )
+    monkeypatch.setattr(
+        deps, "_authenticate_api_key", AsyncMock(return_value=(user, api_key))
+    )
+    monkeypatch.setattr(
+        workflows.Workflow, "filter", lambda **_kwargs: Query(items=[workflow])
+    )
+    denied = AsyncMock(
+        side_effect=BusinessError(
+            code=ResponseCode.FORBIDDEN,
+            msg_key="workflow_access_denied",
+            status_code=403,
+        )
+    )
+    monkeypatch.setattr(workflows, "check_workflow_access", denied)
+    create = AsyncMock()
+    monkeypatch.setattr(workflows.WorkflowRun, "create", create)
+
+    with pytest.raises(BusinessError) as exc_info:
+        await workflows.trigger_workflow_webhook("token", {}, "Bearer clou_key")
+
+    assert exc_info.value.msg_key == "workflow_access_denied"
+    denied.assert_awaited_once_with(workflow.id, user)
+    create.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_webhook_creates_run_and_dispatches_normalized_inputs(monkeypatch):
     workflow_id, team_id, user_id, run_id = (uuid4() for _ in range(4))
     workflow = SimpleNamespace(
@@ -187,6 +227,9 @@ async def test_webhook_creates_run_and_dispatches_normalized_inputs(monkeypatch)
     monkeypatch.setattr(
         workflows.Workflow, "filter", lambda **_kwargs: Query(items=[workflow])
     )
+    monkeypatch.setattr(
+        workflows, "check_workflow_access", AsyncMock(return_value=workflow)
+    )
     create = AsyncMock(
         return_value=SimpleNamespace(
             id=run_id,
@@ -202,16 +245,65 @@ async def test_webhook_creates_run_and_dispatches_normalized_inputs(monkeypatch)
     delay = Mock()
     monkeypatch.setattr(run_workflow_task, "delay", delay)
 
+    file_url = "/api/v1/upload/files/workflow-attachments/2026/12/report.pdf"
+    api_key = SimpleNamespace(id=uuid4(), workflows=Query(items=[workflow]))
+    user = SimpleNamespace(id=user_id)
+    deps._authenticate_api_key.return_value = (user, api_key)
+    store = AsyncMock(return_value={"data": {"url": file_url}})
+    monkeypatch.setattr(upload, "_store_uploaded_file", store)
+    request, file = object(), object()
+    for token, authorization, status in [
+        ("token", None, 401),
+        ("wrong", "Bearer clou_key", 403),
+    ]:
+        with pytest.raises(BusinessError) as denied:
+            await workflows.upload_workflow_webhook_file(
+                token, request, file, authorization
+            )
+        assert denied.value.status_code == status
+    store.assert_not_awaited()
+    uploaded = await workflows.upload_workflow_webhook_file(
+        "token", request, file, "Bearer clou_key"
+    )
+    store.assert_awaited_once_with(
+        request,
+        file,
+        "workflow-attachments",
+        user,
+        api_key=api_key,
+        workflow_id=workflow_id,
+    )
+    asset = SimpleNamespace(
+        provenance={
+            "upload_workflow_id": str(workflow_id),
+            "upload_api_key_id": str(uuid4()),
+        }
+    )
+    monkeypatch.setattr(Asset, "filter", lambda **_: Query(first=asset))
+    bind = AsyncMock()
+    monkeypatch.setattr(asset_service, "get_or_create_ref", bind)
+    inputs = {"query": "hello", "reports": [uploaded["data"]["url"]]}
+    with pytest.raises(BusinessError) as denied:
+        await workflows.trigger_workflow_webhook("token", inputs, "Bearer clou_key")
+    assert denied.value.status_code == 403
+    create.assert_not_awaited()
+    delay.assert_not_called()
+    asset.provenance["upload_api_key_id"] = str(api_key.id)
+    bind.side_effect = lambda **_: delay.assert_not_called()
+
     response = await workflows.trigger_workflow_webhook(
-        "token", {"inputs": {"query": "hello"}}, "Bearer clou_key"
+        "token", {"inputs": inputs}, "Bearer clou_key"
     )
 
     assert response["data"]["run_id"] == str(run_id)
-    assert create.await_args.kwargs["inputs"] == {"query": "hello"}
+    assert create.await_args.kwargs["inputs"] == inputs
+    bind.assert_awaited_once_with(
+        scope_type=AssetScopeType.WORKFLOW_RUN, scope_id=run_id, asset=asset
+    )
     delay.assert_called_once_with(
         run_id=str(run_id),
         workflow_id=str(workflow_id),
-        inputs={"query": "hello"},
+        inputs=inputs,
         user_id=str(user_id),
         team_id=str(team_id),
     )
@@ -233,6 +325,9 @@ async def test_webhook_wraps_run_creation_failure(monkeypatch):
     )
     monkeypatch.setattr(
         workflows.Workflow, "filter", lambda **_kwargs: Query(items=[workflow])
+    )
+    monkeypatch.setattr(
+        workflows, "check_workflow_access", AsyncMock(return_value=workflow)
     )
     monkeypatch.setattr(
         workflows.WorkflowRun,
@@ -318,11 +413,12 @@ async def test_run_endpoints_create_dispatch_and_audit(
     assert delay.call_args.kwargs["team_id"] == str(team_id)
     assert delay.call_args.kwargs.get("is_debug", False) is is_debug
     assert audit.await_args.kwargs["metadata"]["is_debug"] is is_debug
-    access.assert_awaited_once_with(
-        workflow_id, SimpleNamespace(id=user_id), require_write=True
-    ) if is_debug else access.assert_awaited_once_with(
-        workflow_id, SimpleNamespace(id=user_id)
-    )
+    if is_debug:
+        access.assert_awaited_once_with(
+            workflow_id, SimpleNamespace(id=user_id), require_write=True
+        )
+    else:
+        access.assert_awaited_once_with(workflow_id, SimpleNamespace(id=user_id))
     assert message_key in {"workflow_run_started", "workflow_debug_started"}
 
 

@@ -42,9 +42,11 @@ async def workflow_read_visibility_filter(user: User) -> Q | None:
 
 
 async def check_workflow_access(
-    workflow_id: UUID, user: User, require_write: bool = False
+    workflow_id: UUID,
+    user: User,
+    require_write: bool = False,
 ) -> Workflow:
-    """Check whether a user can access a workflow."""
+    """Check whether a user can access a workflow under its team's rules."""
     workflow = (
         await Workflow.filter(id=workflow_id)
         .prefetch_related("team", "created_by")

@@ -43,6 +43,56 @@ export type ToolExecutionEntrypoint =
 /** Who may decide one gate. */
 export type ToolApprovalGateKind = 'caller' | 'user' | 'team_role'
 
+/**
+ * Outcome recorded on a delivered approval message once it is no longer
+ * actionable.
+ *
+ * A decided request keeps its message as the record of what was asked; the
+ * outcome rides along as data so every reader renders it in their own locale.
+ */
+export interface ToolApprovalResolution {
+  status: 'approved' | 'rejected' | 'expired' | 'cancelled'
+  decided_by_id: string | null
+  decided_by_name: string | null
+  decided_at: string | null
+  /** True while the gate still waits for other approvers. */
+  pending_others: boolean
+}
+
+const RESOLUTION_STATUSES = new Set<string>([
+  'approved',
+  'rejected',
+  'expired',
+  'cancelled',
+])
+
+function asText(value: unknown): string | null {
+  return typeof value === 'string' && value ? value : null
+}
+
+/**
+ * Read the outcome a decided request carries on its message.
+ *
+ * Message payloads arrive as untyped JSON, so the shape is checked rather than
+ * asserted: an unrecognised status must not render as a decision that never
+ * happened, and callers fall back to the pending card.
+ */
+export function parseToolApprovalResolution(
+  value: unknown,
+): ToolApprovalResolution | null {
+  if (!value || typeof value !== 'object') return null
+  const raw = value as Record<string, unknown>
+  const status = asText(raw.status)
+  if (!status || !RESOLUTION_STATUSES.has(status)) return null
+  return {
+    status: status as ToolApprovalResolution['status'],
+    decided_by_id: asText(raw.decided_by_id),
+    decided_by_name: asText(raw.decided_by_name),
+    decided_at: asText(raw.decided_at),
+    pending_others: raw.pending_others === true,
+  }
+}
+
 /** Secret-safe connection metadata attached to an execution preview. */
 export interface ToolApprovalDisplayConnection {
   connection_id: string

@@ -1,4 +1,4 @@
-// GENERATED — 2026-11-08T10:49:32.342Z
+// GENERATED — 2026-12-02T05:55:36.080Z
 // Source: i18n/en/models.json
 export type ModelsMessages = {
   models: {
@@ -235,6 +235,7 @@ export type ModelsMessages = {
       siliconflow: string
       volcengine: string
       typesafe: string
+      mistral: string
       custom: string
     }
     providerGroups: {
@@ -249,6 +250,7 @@ export type ModelsMessages = {
       embedding: string
       rerank: string
       decision: string
+      ocr: string
       tts: string
       stt: string
       audio_generation: string

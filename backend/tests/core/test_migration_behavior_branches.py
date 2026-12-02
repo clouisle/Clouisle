@@ -1097,6 +1097,11 @@ def _patch_init_db(monkeypatch, *, default_role_id: str, team_admin_migration):
         AsyncMock(return_value=(SimpleNamespace(code="*"), False)),
     )
     monkeypatch.setattr(
+        init_data.Permission,
+        "get",
+        AsyncMock(return_value=SimpleNamespace(code="*")),
+    )
+    monkeypatch.setattr(
         integration_migration, "migrate_integration_permissions", AsyncMock()
     )
     monkeypatch.setattr(init_data, "sync_role_permissions", AsyncMock())

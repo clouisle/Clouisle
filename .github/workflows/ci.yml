@@ -44,9 +44,11 @@ jobs:
     - name: Format check with Ruff
       run: uv run ruff format --check .
 
-    # TODO: Fix mypy type errors in a separate PR (218 errors)
+    # TODO: Fix mypy type errors in a separate PR. Note that ``uv run mypy .``
+    # aborts on tests/ before checking anything ("Duplicate module named
+    # conftest"), so that task should scope the check to ``app/``.
     # - name: Type check with Mypy
-    #   run: uv run mypy .
+    #   run: uv run mypy app/
 
     - name: Run tests with coverage
       run: uv run pytest
@@ -92,6 +94,12 @@ jobs:
 
     - name: Lint
       run: bun run lint
+
+    - name: Check translation catalogs
+      run: bun run i18n:lint
+
+    - name: Check translation key usage
+      run: bun run i18n:check
 
     - name: Run tests with coverage
       run: bun run test:coverage

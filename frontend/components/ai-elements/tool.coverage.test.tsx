@@ -41,6 +41,7 @@ mock.module('@/components/ui/trace', () => {
     TraceLine: ({ children, ...props }: React.ComponentProps<'span'>) => <span {...props}>{children}</span>,
     TraceIcon: ({ children, ...props }: React.ComponentProps<'span'>) => <span {...props}>{children}</span>,
     TraceTitle: ({ children, ...props }: React.ComponentProps<'span'>) => <span {...props}>{children}</span>,
+    TraceDescription: ({ children, ...props }: React.ComponentProps<'span'>) => <span {...props}>{children}</span>,
   }
 })
 mock.module('lucide-react', () => ({

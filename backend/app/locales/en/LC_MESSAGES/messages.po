@@ -24,6 +24,9 @@ msgstr "Too many failed login attempts. Account has been locked."
 msgid "agent_access_denied"
 msgstr "You don't have access to this agent"
 
+msgid "agent_attachments_disabled"
+msgstr "This agent does not accept attachments."
+
 msgid "agent_created"
 msgstr "Agent created successfully"
 
@@ -170,6 +173,27 @@ msgstr "Git repository URL is invalid"
 
 msgid "skill_import_installed"
 msgstr "Skills imported successfully"
+
+msgid "skill_package_sync_failed"
+msgstr "The Skill package could not be delivered to the sandbox workspace"
+
+msgid "skill_package_sync_too_large"
+msgstr "The Skill package is too large to deliver to the sandbox workspace"
+
+msgid "skill_execution_extension_deprecated"
+msgstr "x-clouisle.execution is ignored: bundled scripts run through the sandbox tools"
+
+msgid "skill_name_invalid"
+msgstr "Skill name must use lowercase letters, digits, and single hyphens"
+
+msgid "skill_name_too_long"
+msgstr "Skill name must be at most 64 characters"
+
+msgid "skill_name_directory_mismatch"
+msgstr "Skill name does not match its directory name"
+
+msgid "skill_description_too_long"
+msgstr "Skill description must be at most 1024 characters"
 
 msgid "clouisle_checksum_mismatch"
 msgstr "Package checksum verification failed"
@@ -1445,6 +1469,30 @@ msgstr "MCP server rejected the request"
 msgid "mcp_tool_invalid_type"
 msgstr "The tool is not an MCP server definition"
 
+msgid "memory_embedding_failed"
+msgstr "Memory embedding failed. Check the embedding model configuration and service availability."
+
+msgid "memory_embedding_model_disabled"
+msgstr "The embedding model used by memory is disabled. Enable it in model settings and for your team."
+
+msgid "memory_embedding_model_unavailable"
+msgstr "Memory requires an embedding model. Configure a default embedding model and authorize it for your team."
+
+msgid "memory_entity_ambiguous_name"
+msgstr "Multiple memory entities have this name. Search memory and use the entity ID."
+
+msgid "memory_entity_identifier_required"
+msgstr "Provide an entity ID or name to update memory."
+
+msgid "memory_entity_invalid_id"
+msgstr "The memory entity ID is invalid."
+
+msgid "memory_entity_invalid_name"
+msgstr "The new entity name must be non-empty and at most 255 characters."
+
+msgid "memory_entity_name_conflict"
+msgstr "A memory entity of the same type already has this name."
+
 msgid "memory_entity_deleted"
 msgstr "Memory entity deleted successfully"
 
@@ -1645,6 +1693,9 @@ msgstr "The rerank model returned an empty result"
 
 msgid "model_test_empty_decision_result"
 msgstr "The decision model returned no answers"
+
+msgid "model_test_empty_ocr_result"
+msgstr "The OCR model returned no pages"
 
 msgid "node_not_found_in_execution_plan"
 msgstr "Node not found in execution plan"
@@ -1975,6 +2026,12 @@ msgstr "Workflow waiting for review"
 msgid "notify_workflow_pause_pending_content"
 msgstr "Workflow **{workflow_name}** is waiting for input at node **{node_name}**."
 
+msgid "notify_tool_approval_pending_title"
+msgstr "Tool approval requested"
+
+msgid "notify_tool_approval_pending_content"
+msgstr "**{tool_name}** is waiting for your approval before it runs."
+
 msgid "notify_workflow_approval_pending_title"
 msgstr "Workflow approval requested"
 
@@ -2271,6 +2328,9 @@ msgstr "Role updated successfully"
 
 msgid "role_with_name_exists"
 msgstr "Role with this name already exists"
+
+msgid "wildcard_permission_superuser_only"
+msgstr "Only a superuser can grant the wildcard permission"
 
 msgid "pika_request_timeout"
 msgstr "Pika request timeout"
@@ -3262,6 +3322,9 @@ msgstr "Awaiting approval"
 
 msgid "workflow_approval_rejected"
 msgstr "Approval was rejected"
+
+msgid "workflow_approval_inside_container"
+msgstr "A tool approval cannot pause a run inside an iteration/loop body"
 
 msgid "workflow_pause_inside_container"
 msgstr "Pause nodes are not allowed inside iteration/loop bodies"

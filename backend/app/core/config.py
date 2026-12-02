@@ -2,19 +2,17 @@ import json
 from pathlib import Path
 from typing import Any
 
-from pydantic import Field, ValidationInfo, field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+API_V1_PREFIX = "/api/v1"
 
 
 class Settings(BaseSettings):
-    PROJECT_NAME: str = "Clouisle"
-    API_V1_STR: str = "/api/v1"
-
-    # Internal service URL; use PUBLIC_API_URL for browser-visible links.
+    # Internal service URL; public links use the site setting.
     API_BASE_URL: str = "http://localhost:8000"
-    PUBLIC_API_URL: str | None = None
 
-    # Frontend URL (used for SSO redirects)
+    # Seeds the public site_url setting; not used at runtime.
     FRONTEND_URL: str = "http://localhost:3000"
 
     # Timezone
@@ -23,7 +21,6 @@ class Settings(BaseSettings):
     # Security
     SECRET_KEY: str = "changethis-to-a-secure-random-secret-key"
     ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 8
 
     # Tool-domain envelope encryption keyring (connections, approvals, OAuth,
     # interactions). Comma-separated ``key_id:fernet_key`` entries; Fernet keys
@@ -32,7 +29,8 @@ class Settings(BaseSettings):
     TOOL_SECRET_KEYS: str = ""
     TOOL_SECRET_PRIMARY_KEY_ID: str = ""
 
-    # Database
+    # Database. ``DATABASE_URL`` takes precedence over the ``POSTGRES_*``
+    # parts; leave it unset to let ``resolve_database_url`` assemble it.
     POSTGRES_SERVER: str = "localhost"
     POSTGRES_USER: str = "postgres"
     POSTGRES_PASSWORD: str = "password"
@@ -102,8 +100,7 @@ class Settings(BaseSettings):
     WECHAT_POLL_CONCURRENCY: int = Field(default=16, ge=1, le=128)
     WECHAT_POLL_MAX_BATCHES: int = Field(default=8, ge=1, le=128)
 
-    # Vector DB (Qdrant)
-    VECTOR_BACKEND: str = "qdrant"
+    # Vector DB (Qdrant is the only supported backend)
     QDRANT_URL: str = "http://localhost:6333"
     QDRANT_API_KEY: str | None = None
     QDRANT_COLLECTION_PREFIX: str = "kb_dim"
@@ -116,8 +113,13 @@ class Settings(BaseSettings):
     RAG_QUERY_CONTEXTUALIZATION_TIMEOUT_SECONDS: float = 2.0
 
     # CORS
+    # Local-development convenience only: every deployment overrides this via
+    # BACKEND_CORS_ORIGINS (deploy/.env.example, k8s, helm). Both loopback
+    # spellings are listed because the dev server answers on either, and a
+    # browser opened on the other one gets every API call rejected.
     BACKEND_CORS_ORIGINS: list[str] = [
         "http://localhost:3000",  # Next.js dev server
+        "http://127.0.0.1:3000",
     ]
 
     # External API Keys
@@ -134,13 +136,22 @@ class Settings(BaseSettings):
             return v
         raise ValueError(v)
 
-    @field_validator("DATABASE_URL", mode="before")
-    @classmethod
-    def assemble_db_connection(cls, v: str, info: ValidationInfo) -> str:
-        if isinstance(v, str) and v:
-            return v
-        data = info.data
-        return f"postgres://{data.get('POSTGRES_USER')}:{data.get('POSTGRES_PASSWORD')}@{data.get('POSTGRES_SERVER')}:{data.get('POSTGRES_PORT')}/{data.get('POSTGRES_DB')}"
+    @model_validator(mode="after")
+    def resolve_database_url(self) -> "Settings":
+        """Resolve the one connection string the whole backend runs against.
+
+        An explicit ``DATABASE_URL`` wins so operators can point the app at a
+        managed database; otherwise the URL is assembled from the
+        ``POSTGRES_*`` parts. Runtime entry points (API lifespan, Celery
+        worker init, migrations, secret rotation) read this resolved value
+        instead of re-deriving it.
+        """
+        if not self.DATABASE_URL:
+            self.DATABASE_URL = (
+                f"postgres://{self.POSTGRES_USER}:{self.POSTGRES_PASSWORD}"
+                f"@{self.POSTGRES_SERVER}:{self.POSTGRES_PORT}/{self.POSTGRES_DB}"
+            )
+        return self
 
     # Streaming timeouts (seconds)
     STREAM_GLOBAL_TIMEOUT: int = 3600  # 60 minutes
@@ -168,9 +179,13 @@ class Settings(BaseSettings):
     # Live MCP resource subscriptions are request-scoped; this bounds how long
     # one SSE request may hold the session before sending ttl_expired.
     MCP_SUBSCRIPTION_TTL_SECONDS: int = Field(default=300, ge=10, le=3600)
+    # Client-side MCP tasks (`tasks/get|result|cancel`). Off by default:
+    # declaring the `tasks` capability changes what every configured server does
+    # with a call, so it is switched on per server (`enable_tasks`) after this
+    # platform-wide flag is on.
+    MCP_TASKS_ENABLED: bool = False
 
-    # Sandbox runtime flags
-    SANDBOX_RUNTIME_ENABLED: bool = True
+    # Sandbox runtime
     SANDBOX_WORKSPACE_ROOT: str = "/tmp/clouisle-sandbox/jobs"
     SANDBOX_WORKER_ID: str = ""
     SANDBOX_NODE_ID: str = ""
@@ -221,6 +236,17 @@ class Settings(BaseSettings):
     SANDBOX_ARTIFACT_UPLOAD_API_KEY: str | None = None
     SANDBOX_ARTIFACT_MAX_FILE_SIZE_MB: float = 10.0
     SANDBOX_ARTIFACT_MAX_TOTAL_SIZE_MB: float = 10.0
+    # Skill packages are pushed into a session workspace through the job API,
+    # never read from shared storage by the worker node. Sessions carry the
+    # payload bound so a single job cannot exceed the broker message size.
+    # The bound is measured on the encoded payload, while import caps the raw
+    # package (``_MAX_PACKAGE_PAYLOAD_BYTES`` = 50 MiB); base64 inflates by 4/3,
+    # so the default must stay above ~67 MiB or a package that imports fine can
+    # never be delivered.
+    SKILL_SYNC_MAX_TOTAL_BYTES: int = Field(
+        default=72 * 1024 * 1024, gt=0, le=256 * 1024 * 1024
+    )
+    SKILL_SYNC_TIMEOUT_SECONDS: float = Field(default=120.0, ge=1.0, le=600)
 
     # IM attachment reclamation: uploads that never became a message.
     IM_ORPHAN_ASSET_TTL_HOURS: int = Field(default=24, gt=0)

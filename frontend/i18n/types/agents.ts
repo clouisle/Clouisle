@@ -1,4 +1,4 @@
-// GENERATED — 2026-11-08T10:49:32.338Z
+// GENERATED — 2026-12-02T05:55:36.077Z
 // Source: i18n/en/agents.json
 export type AgentsMessages = {
   agents: {
@@ -456,6 +456,12 @@ export type AgentsMessages = {
       endpointDescription: string
       authentication: string
       authDescription: string
+      durableTitle: string
+      durableGuide: string
+      nonStreamingTitle: string
+      nonStreamingGuide: string
+      attachmentGuide: string
+      answerFlow: string
       requestBody: string
       parameter: string
       type: string
@@ -500,7 +506,6 @@ export type AgentsMessages = {
       runLifecycleDescription: string
       answerTitle: string
       answerDescription: string
-      answerEndpoint: string
       answerBody: string
       answerFields: {
         toolCallId: string
@@ -563,6 +568,30 @@ export type AgentsMessages = {
       variablesDescription: string
       variableName: string
       displayName: string
+      navChat: string
+      navAssets: string
+      navApprovals: string
+      descRunStatus: string
+      descRunEvents: string
+      descRunInputs: string
+      descRunStop: string
+      descUploadFile: string
+      epStreamChat: string
+      epChat: string
+      epCreateRun: string
+      epRunStatus: string
+      epRunEvents: string
+      epRunStream: string
+      resumeSequenceDescription: string
+      epRunInputs: string
+      epRunAnswers: string
+      epRunStop: string
+      epUpload: string
+      epApprovals: string
+      epExecutions: string
+      epExecution: string
+      epDecision: string
+      epInboxDecision: string
     }
     monitor: {
       title: string

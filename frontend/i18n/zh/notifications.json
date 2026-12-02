@@ -149,6 +149,8 @@
       "loadEarlierMessages": "加载更早的消息",
       "noMessagesInConversation": "会话中暂无消息",
       "approvalCardTitle": "待处理审批",
+      "approvalCardResolvedTitle": "审批已处理",
+      "approvalCardOpenRun": "打开运行",
       "documentMentionTitle": "文档提及",
       "documentMentionActorSuffix": "在《{document}》中提到了您",
       "documentMentionMentionedYou": "提到了您",

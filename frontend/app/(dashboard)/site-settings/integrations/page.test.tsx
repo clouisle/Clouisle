@@ -44,8 +44,13 @@ mock.module('@/components/ui/card', () => ({
   CardTitle: ({ children }: React.PropsWithChildren) => <h2>{children}</h2>,
 }))
 mock.module('@/components/ui/button', () => ({ Button: ({ children, ...props }: React.PropsWithChildren) => <button {...props}>{children}</button> }))
-mock.module('@/components/ui/badge', () => ({ Badge: ({ children }: React.PropsWithChildren) => <span>{children}</span> }))
 mock.module('@/components/ui/switch', () => ({ Switch: (props: { checked: boolean; onCheckedChange: (checked: boolean) => void; disabled?: boolean; 'aria-label': string }) => <button {...props} /> }))
+mock.module('@/components/ui/tooltip', () => ({
+  Tooltip: ({ children }: React.PropsWithChildren) => <div data-tooltip="true">{children}</div>,
+  TooltipContent: ({ children }: React.PropsWithChildren) => <div data-tooltip-content="true">{children}</div>,
+  TooltipTrigger: ({ render, children, ...props }: { render?: React.ReactElement } & Record<string, unknown>) =>
+    render ? React.cloneElement(render, { ...props, ...(children !== undefined ? { children } : {}) }) : <span {...props}>{children}</span>,
+}))
 mock.module('@/components/ui/dialog', () => ({ Dialog: ({ open, children }: React.PropsWithChildren<{ open: boolean }>) => open ? <div role="dialog">{children}</div> : null, DialogContent: ({ children }: React.PropsWithChildren) => <div>{children}</div>, DialogDescription: ({ children }: React.PropsWithChildren) => <p>{children}</p>, DialogHeader: ({ children }: React.PropsWithChildren) => <header>{children}</header>, DialogTitle: ({ children }: React.PropsWithChildren) => <h2>{children}</h2> }))
 mock.module('@/components/ui/alert-dialog', () => ({
   AlertDialog: ({ open, children }: React.PropsWithChildren<{ open: boolean }>) => open ? <div role="alertdialog">{children}</div> : null,
@@ -82,15 +87,38 @@ afterEach(() => {
 
 test('lists login integrations alongside builtins and navigates each to its own configuration page', async () => {
   const renderer = await render()
+  const findSvgByIcon = (container: ReturnType<typeof renderer.root.findByProps>, icon: string) =>
+    container.findAll((node) => node.type === 'svg' && node.props['data-icon'] === icon)
+
+  const emailCard = renderer.root.findByProps({ 'data-integration-id': 'email' })
+  const webhookCard = renderer.root.findByProps({ 'data-integration-id': 'webhook' })
   const feishuCard = renderer.root.findByProps({ 'data-integration-id': 'feishu' })
-  expect(feishuCard.findAllByType('span').map((badge) => badge.children.join(''))).toEqual([
+  const wechatCard = renderer.root.findByProps({ 'data-integration-id': 'wechat' })
+  const loginCard = renderer.root.findByProps({ 'data-integration-id': 'login-1' })
+
+  expect(findSvgByIcon(emailCard, 'email')).toHaveLength(1)
+  expect(findSvgByIcon(webhookCard, 'webhook')).toHaveLength(1)
+  expect(findSvgByIcon(feishuCard, 'feishu')).toHaveLength(1)
+  expect(findSvgByIcon(wechatCard, 'wechat')).toHaveLength(1)
+  expect(findSvgByIcon(loginCard, 'oidc')).toHaveLength(1)
+
+  expect(feishuCard.findAllByType('span')).toHaveLength(0)
+  const feishuTooltip = renderer.root
+    .findAllByProps({ 'data-tooltip': 'true' })
+    .find((node) => node.findAllByProps({ 'data-integration-id': 'feishu' }).length > 0)!
+  expect(
+    feishuTooltip
+      .findByProps({ 'data-tooltip-content': 'true' })
+      .findAllByType('div')
+      .filter((row) => row.children.length > 0 && row.props['data-tooltip-content'] !== 'true')
+      .map((row) => row.findAllByType('span').map((span) => span.children.filter((child) => typeof child === 'string').join('')).filter(Boolean).join(': ')),
+  ).toEqual([
     'integrations.capabilities.directory_sync: integrations.enabled',
     'integrations.capabilities.user_login: integrations.disabled',
     'integrations.capabilities.notification: integrations.disabled',
   ])
   act(() => feishuCard.findAllByProps({ 'aria-label': 'integrations.feishu', type: 'button' }).find((node) => node.props.onClick)?.props.onClick())
   expect(push).toHaveBeenCalledWith('/site-settings/integrations/feishu')
-  const wechatCard = renderer.root.findByProps({ 'data-integration-id': 'wechat' })
   expect(wechatCard.findAllByProps({ onCheckedChange: expect.any(Function) })).toHaveLength(0)
   expect(feishuCard.findAllByProps({ onCheckedChange: expect.any(Function) })).toHaveLength(0)
   act(() => wechatCard.findByProps({ 'aria-label': 'integrations.wechat', type: 'button' }).props.onClick())
@@ -146,4 +174,12 @@ test('builtin-only readers keep login instances and login edit privilege isolate
   expect(renderer.root.findAllByProps({ 'data-integration-id': 'login-1' })).toHaveLength(0)
   expect(renderer.root.findByProps({ 'aria-label': 'email.smtpEnabled' }).props.disabled).toBe(true)
   expect(dialogProps).toBeNull()
+})
+
+test('renders custom icon_url image when login integration overrides default brand logo', async () => {
+  list.mockResolvedValueOnce([{ ...login, icon_url: 'https://sso.example.com/custom.png' }])
+  const renderer = await render()
+  const loginCard = renderer.root.findByProps({ 'data-integration-id': 'login-1' })
+  const img = loginCard.findByType('img')
+  expect(img.props.src).toBe('https://sso.example.com/custom.png')
 })

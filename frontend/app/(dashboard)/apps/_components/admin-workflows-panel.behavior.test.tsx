@@ -52,7 +52,7 @@ mock.module('@/lib/api/admin', () => ({
   adminWorkflowsApi: { listPage, getFilterOptions, publish, unpublish, delete: deleteWorkflow },
   teamsApi: { getTeams }, adminAgentsApi: { create: mock() },
 }))
-mock.module('@/lib/api/packages', () => ({ adminPackagesApi: { export: mock() }, downloadBlob: mock() }))
+mock.module('@/lib/api/packages', () => ({ packagesApi: { export: mock() }, adminPackagesApi: { export: mock() }, downloadBlob: mock() }))
 mock.module('@/components/packages/import-package-dialog', () => ({ ImportPackageDialog: () => null }))
 mock.module('@/app/(platform)/app/apps/_components/app-create-dialog', () => ({ AppCreateDialog: () => null }))
 

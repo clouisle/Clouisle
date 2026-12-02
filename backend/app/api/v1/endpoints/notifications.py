@@ -9,10 +9,12 @@ from app.api import deps
 from app.core.i18n import has_translation, t
 from app.core.timezone import now_utc
 from app.models.notification import (
+    AutoNotificationType,
     Notification,
     NotificationRead,
     NotificationAuditAction,
     NotificationScope,
+    NotificationSource,
     NotificationDelivery,
     NotificationDeliveryStatus,
 )
@@ -27,6 +29,7 @@ from app.schemas.notification import (
 from app.schemas.response import Response, BusinessError, ResponseCode, success
 from app.schemas.team import TeamMemberRole
 from app.services.notification import create_notification_audit, create_notification
+from app.services.tool_approval_notifications import approval_data_for_page
 
 logger = logging.getLogger(__name__)
 
@@ -162,6 +165,21 @@ async def list_notifications(
         )
         read_map = {r.notification_id: r.read_at for r in reads}
 
+    approval_rows = [
+        n
+        for n in notifications
+        if n.type == AutoNotificationType.TOOL_APPROVAL_PENDING.value
+        and n.source == NotificationSource.SYSTEM
+        and n.scope == NotificationScope.USER
+        and n.user_id == current_user.id
+    ]
+    resolved_data = await approval_data_for_page(
+        [n.data or {} for n in approval_rows], current_user
+    )
+    approval_data = {
+        n.id: data for n, data in zip(approval_rows, resolved_data, strict=True)
+    }
+
     items = []
     for n in notifications:
         read_at = read_map.get(n.id)
@@ -176,7 +194,7 @@ async def list_notifications(
                 title=n.title,
                 content=n.content,
                 level=n.level,
-                data=n.data,
+                data=approval_data.get(n.id, n.data),
                 link_url=n.link_url,
                 status=n.status,
                 expires_at=n.expires_at,

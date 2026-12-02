@@ -19,6 +19,25 @@ versioning follows [Semantic Versioning](https://semver.org/).
 - Document mention notifications now name the actor, the document title and a quoted excerpt of the paragraph around the mention, so the message center is readable without opening the document.
 - Message-center navigation: document mentions now render as compact user chips; hovering one opens a profile card whose **Message** action creates or opens the direct conversation in the project's team.
 - Colsland documents now support project-scoped inline `@mentions` with permission-filtered member search, durable notification delivery to the recipient's project-team system conversation, message-center team switching, a workspace message-center entry, and navigation to the selected mention after document sync. Clients that do not advertise inline-mention schema support are refused when the document contains mentions; legacy live sockets are closed before mention-bearing updates are applied or relayed. Publish mentions with a full stop-and-restart (see `docs/plan/colsland-document-mentions.md`).
+- Agent chat history is isolated per calling surface. One conversation belongs to
+exactly one surface: the platform Agent Chat (JWT) or one API key. A key can no longer
+read, continue or edit another key's history — even when both keys belong to the same
+user — and the platform chat never shows API-key history. The Agent orchestration log
+view still lists every conversation for its owner. Existing records carry no credential,
+so they remain the owner's own platform-chat history.
+- Workflow run history is isolated the same way: `/workflows/{id}/runs/mine` lists only the
+runs the caller started from the app, while an API-key request lists exactly the runs that
+credential created. Orchestration logs stay the full debugging view.
+- Workflows gain an optional per-workflow access policy over view/run/edit/publish/delete,
+with audience gates by team role, user or API key. An empty policy keeps the existing
+rules, so the feature only ever narrows access; a policy that no longer validates denies.
+- Workflow runs now pause for tool approval. A tool node whose stored policy requires
+  confirmation parks the run as `waiting` instead of failing the node, and the decision
+  resumes it. The run's initiator decides; a team owner/admin of that team is accepted as
+  fallback, since a scheduled or webhook run may have no reachable initiator. Plain members
+  see nothing. Stopping a waiting run cancels its pending gate.
+- The pending-approval inbox page (removed in the entry above) originally listed tool
+  approvals with their originating run; approvals are now delivered as messages instead.
 
 ### Changed
 
@@ -26,10 +45,40 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 - Database initialization is automatic. API and Celery worker startup validate the schema and, only when required tables are missing, run the idempotent bootstrap under a PostgreSQL advisory lock; normal restarts execute no DDL. Compose, Helm and Kubernetes no longer define a separate bootstrap service, hook Job or init container, and operators never run a migration command.
 
+- Tool approvals are delivered as messages instead of a separate inbox page. Opening a
+gate notifies every approver — a high-priority notification-center entry bridged as an IM
+system card — where it can be approved or rejected in place, with a link to the paused run.
+Recipients come from the same predicate that authorizes the decision, so a notified user
+can always act; inactive users are skipped. A decided request keeps its message: the card
+reports the outcome, who decided and when, so the conversation stays the record of an
+approval that was acted on. A gate still waiting on other approvers shows the decider's
+vote plus "waiting for other approvers" while the remaining cards stay actionable, and
+cards display the current result from the approval record when their message page loads.
+The separate `/app/approvals` inbox page and its "Approvals" navigation entry are removed; `GET /api/v1/tool-approvals` stays available as the API and documented
+fallback.
+
+- Webhook trigger submissions now also require the API key owner to have platform access to the workflow, matching the check that guards the returned run stream. A key whose owner cannot open that stream gets `403` instead of queuing a run nobody can follow. Webhook file uploads and API-key scope are unchanged.
+- Workflow tool calls no longer bypass tool approval: the tool's stored policy applies to
+  them exactly as to Agent calls, and a legacy `user`/`team_role` audience now fails closed
+  (`6510`) for workflows instead of being silently ignored.
+- Saving a workflow now rejects a pause node, or a tool node whose tool can require approval,
+  inside an iteration/loop body (`workflow_pause_inside_container`,
+  `workflow_approval_inside_container`). A container round cannot resume mid-way, so such a
+  node could only fail at run time.
+- An API-key approval is authorized only when the owning Agent run proves the same key — from
+  its `api_key_id` column or, for pre-column rows, its worker payload. A run that names no key
+  is no longer decidable by an explicit execution id, matching the key-scoped list, which
+  already excluded it.
+
 ### Fixed
 
 - Reconnect the message-center event stream when the server closes it cleanly, and refresh unread counts, conversations and the current message window after reconnection. Fix TypeScript errors in the document-mention editor and locale types.
 - Resend an unacknowledged document mention while the socket stays connected, so a dropped ACK no longer leaves the mention pending forever; a late attempt can no longer overwrite a delivered or failed mention event status.
+
+### Removed
+
+- **Breaking: per-workflow access policies.** The workflow Permissions page (`/app/apps/workflow/{id}/permissions`) is gone. `GET` and `PUT /api/v1/workflows/{id}/access-policy` and `POST /api/v1/workflows/{id}/access-policy/evaluate` now return `404` and have no replacements. Remove these API calls rather than retrying them.
+- Stored policies no longer restrict access. A previously denied operation can succeed if the existing entrypoint rules allow it. Workflow visibility, team and endpoint permissions, API-key scope, and credential-isolated run history are unchanged. Review affected workflows before switching versions; see the [upgrade and rollback instructions](operations/upgrading.md#workflow-access-policy-removal).
 
 ## [0.3.0] - 2026-11-01
 

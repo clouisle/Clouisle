@@ -3,12 +3,22 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
+import httpx
 import pytest
+from fastapi import FastAPI
+from fastapi.responses import JSONResponse
+from fastapi.testclient import TestClient
+from tortoise import Tortoise
+from tortoise.context import TortoiseContext
 
+from app.api import deps
 from app.api.v1.endpoints import workflows
+from app.services.workflow import definition_rules
+from app.models.user import Permission, Role, Team, TeamMember, User
 from app.models.workflow import (
     RunStatus,
     TriggerType,
+    Workflow,
     WorkflowStatus,
     WorkflowVisibility,
 )
@@ -108,6 +118,117 @@ def _version(workflow_id, version=3, **overrides):
     }
     values.update(overrides)
     return SimpleNamespace(**values)
+
+
+def test_retired_workflow_policy_routes_return_not_found():
+    app = FastAPI()
+    app.include_router(workflows.router, prefix="/api/v1/workflows")
+    prefix = "/api/v1/workflows"
+    retired = f"{prefix}/{uuid4()}/access-policy"
+
+    with TestClient(app) as client:
+        assert client.get(retired).status_code == 404
+        assert client.put(retired, json={}).status_code == 404
+        assert client.post(f"{retired}/evaluate").status_code == 404
+        paths = client.get("/openapi.json").json()["paths"]
+
+    assert f"{prefix}/{{workflow_id}}" in paths
+    assert f"{prefix}/{{workflow_id}}/access-policy" not in paths
+    assert f"{prefix}/{{workflow_id}}/access-policy/evaluate" not in paths
+
+
+@pytest.mark.asyncio
+async def test_workflow_routes_use_visibility_team_role_and_rbac(monkeypatch):
+    async with TortoiseContext() as context:
+        await context.init(
+            db_url="sqlite://:memory:", modules={"models": ["app.models"]}
+        )
+        await Tortoise.generate_schemas()
+        owner = await User.create(
+            username="flow_owner", email="owner@example.test", hashed_password="unused"
+        )
+        member = await User.create(
+            username="flow_member",
+            email="member@example.test",
+            hashed_password="unused",
+        )
+        team = await Team.create(name="Workflow team")
+        membership = await TeamMember.create(team=team, user=member, role="member")
+        private = await Workflow.create(team=team, name="Private", created_by=owner)
+        shared = await Workflow.create(
+            team=team,
+            name="Shared",
+            created_by=owner,
+            visibility=WorkflowVisibility.TEAM,
+        )
+        public = await Workflow.create(
+            team=team,
+            name="Public",
+            created_by=owner,
+            visibility=WorkflowVisibility.PUBLIC,
+        )
+        # Simulate an upgraded database: the policy column remains, but the ORM
+        # and route authorization must not consult even a non-empty policy.
+        conn = context.connections.get("default")
+        await conn.execute_query(
+            "ALTER TABLE workflows ADD COLUMN access_policy TEXT NOT NULL DEFAULT '{}'"
+        )
+        await conn.execute_query(
+            "UPDATE workflows SET access_policy = ? WHERE name = 'Shared'",
+            [
+                '{"operations":{"view":{"decision":"deny"},"publish":{"decision":"deny"}}}'
+            ],
+        )
+
+        role = await Role.create(name="Workflow permissions")
+        for code in ("team:read", "workflow:read"):
+            await role.permissions.add(
+                await Permission.create(code=code, scope="global")
+            )
+        await member.roles.add(role)
+
+        async def current_user():
+            return await User.get(id=member.id).prefetch_related("roles__permissions")
+
+        app = FastAPI()
+        app.include_router(workflows.router, prefix="/workflows")
+        app.dependency_overrides[deps.get_current_active_user] = current_user
+        monkeypatch.setattr(workflows.AuditLogService, "log", AsyncMock())
+
+        @app.exception_handler(BusinessError)
+        async def handle_business_error(_, exc):
+            return JSONResponse(
+                status_code=exc.status_code, content={"key": exc.msg_key}
+            )
+
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://api/workflows/"
+        ) as client:
+            shared_read = await client.get(f"/{shared.id}")
+            assert shared_read.status_code == 200, shared_read.text
+            publish_path = f"/{shared.id}/publish"
+            missing_rbac = await client.post(publish_path)
+            assert missing_rbac.status_code == 403
+            assert missing_rbac.json()["key"] == "operation_not_permitted"
+
+            await role.permissions.add(
+                await Permission.create(code="workflow:publish", scope="global")
+            )
+            not_admin = await client.post(publish_path)
+            assert not_admin.status_code == 403
+            assert not_admin.json()["key"] == "team_admin_required"
+
+            membership.role = "admin"
+            await membership.save(update_fields=["role"])
+            hidden = await client.get(f"/{private.id}")
+            assert hidden.status_code == 403
+            assert hidden.json()["key"] == "workflow_access_denied"
+            assert (await client.post(publish_path)).status_code == 200
+
+            await membership.delete()
+            outside = await client.get(f"/{public.id}")
+            assert outside.status_code == 403
+            assert outside.json()["key"] == "not_team_member"
 
 
 @pytest.mark.anyio
@@ -348,7 +469,6 @@ async def test_run_workflow_dispatches_mocked_runtime_and_records_audit():
         inputs={"query": "hello"},
         user_id=str(user.id),
         team_id=str(workflow.team_id),
-        base_url="http://testserver",
     )
     audit.assert_awaited_once()
     assert response["data"]["run_id"] == str(run.id)
@@ -476,6 +596,86 @@ async def test_update_workflow_rejects_invalid_pause_approvers():
     assert exc_info.value.status_code == 400
     assert exc_info.value.msg_key == "workflow_pause_invalid_approvers"
     assert exc_info.value.kwargs["users"] == "not-a-member"
+
+
+@pytest.mark.anyio
+async def test_update_workflow_rejects_pause_node_inside_a_loop():
+    user = SimpleNamespace(id=uuid4())
+    workflow = _workflow()
+    access = AsyncMock(return_value=workflow)
+    definition = {
+        "nodes": [
+            {"id": "loop-1", "type": "loop", "data": {}},
+            {
+                "id": "pause-1",
+                "type": "pause",
+                "data": {"parentId": "loop-1", "pauseConfig": {"mode": "approval"}},
+            },
+        ]
+    }
+
+    with (
+        patch.object(workflows, "check_workflow_access", access),
+        patch.object(workflows, "check_team_permission", new=AsyncMock()),
+    ):
+        with pytest.raises(BusinessError) as exc_info:
+            await workflows.update_workflow(
+                workflow_id=workflow.id,
+                workflow_in=WorkflowUpdate(definition=definition),
+                request=MagicMock(),
+                current_user=user,
+            )
+
+    assert exc_info.value.code == ResponseCode.VALIDATION_ERROR
+    assert exc_info.value.status_code == 400
+    assert exc_info.value.msg_key == "workflow_pause_inside_container"
+    # The offending node is named so the editor can point at it.
+    assert exc_info.value.kwargs["node"] == "pause-1"
+
+
+@pytest.mark.anyio
+async def test_update_workflow_rejects_approval_tool_inside_a_loop():
+    user = SimpleNamespace(id=uuid4())
+    workflow = _workflow()
+    access = AsyncMock(return_value=workflow)
+    tool = SimpleNamespace(approval_policy={"default_decision": "require_approval"})
+    definition = {
+        "nodes": [
+            {"id": "iteration-1", "type": "iteration", "data": {}},
+            {
+                "id": "tool-1",
+                "type": "tool",
+                "data": {
+                    "parentId": "iteration-1",
+                    "toolConfig": {"toolId": str(uuid4())},
+                },
+            },
+        ]
+    }
+
+    class _Query:
+        async def first(self):
+            return tool
+
+    with (
+        patch.object(workflows, "check_workflow_access", access),
+        patch.object(workflows, "check_team_permission", new=AsyncMock()),
+        patch.object(
+            definition_rules,
+            "Tool",
+            SimpleNamespace(filter=lambda **_kwargs: _Query()),
+        ),
+    ):
+        with pytest.raises(BusinessError) as exc_info:
+            await workflows.update_workflow(
+                workflow_id=workflow.id,
+                workflow_in=WorkflowUpdate(definition=definition),
+                request=MagicMock(),
+                current_user=user,
+            )
+
+    assert exc_info.value.msg_key == "workflow_approval_inside_container"
+    assert exc_info.value.kwargs["node"] == "tool-1"
     workflow.save.assert_not_awaited()
 
 

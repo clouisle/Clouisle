@@ -2,8 +2,8 @@
 
 This guide is for team administrators and operators who configure saved MCP
 servers and review the identities and approvals used to call them. It covers
-connections, OAuth, approvals, resources, prompts and live resource
-subscriptions. For request/response fields, see the [Tools API](../../api-reference/endpoints/tools.md#saved-mcp-server-protocol).
+connections, OAuth, approvals, resources, prompts, live resource subscriptions,
+server logs and keepalive. For request/response fields, see the [Tools API](../../api-reference/endpoints/tools.md#saved-mcp-server-protocol).
 
 ## Saved servers, not client credentials
 
@@ -185,7 +185,7 @@ API. Tool discovery and direct testing do not prompt.
 | Signed-in Agent chat (web, Feishu, WeChat) | Pauses for the initiating user |
 | Agent API key (`clou_...`) | Pauses for the same key; only that key may decide |
 | Embed, legacy channel, scheduled run | Never waits; a required approval fails closed with `6510` |
-| Workflow (UI run, workflow API key, nested call) | No approval gate is created or waited on |
+| Workflow (UI run, workflow API key, nested call) | Pauses the run for its initiator; a team owner/admin may decide as fallback |
 
 Enable **Require Confirmation** on the Agent's MCP server binding to confirm
 every child call. To require approval for selected children, configure an exact
@@ -198,6 +198,36 @@ approval. Policies cannot name individual users or team roles as approvers.
 Chat pauses before invoking the external tool and shows the approval card above
 the composer to the user who initiated the call. That caller — and only that
 caller — can approve to resume the original call once or reject to cancel it.
+
+A workflow tool node parks the whole run instead: the run becomes **WAITING**,
+the task exits, and the decision resumes it. The initiator decides; because a
+scheduled or webhook-started run may have no reachable initiator, a team
+owner/admin of the run's team is accepted as fallback. Plain members never see
+the request. Stopping the run cancels any pending gate. This applies to every
+workflow origin (UI run, workflow API key, embed, schedule, nested Agent node
+and sub-workflow).
+
+Approvals are delivered as messages, not collected in a separate inbox. When a
+gate opens, every approver receives a notification (a high-priority entry in the
+notification center, bridged as an IM system card) that can approve or reject
+in place through `POST /api/v1/tool-approvals/{request_id}/decision`. The
+notification carries the run it belongs to so "open run" still works. Because a
+parked run has no open conversation, this is the only surface that reaches its
+approvers. The recipient set is the same predicate that authorizes the decision,
+so a notified user can always act and a user who cannot act is never notified;
+inactive users and non-caller gates (which this deployment cannot decide) are
+delivered nothing. The message stays after the decision as the record of what was
+asked: an approved or rejected gate shows the outcome together with who decided
+and when, while a gate that expired or was cancelled shows the outcome alone —
+no decision was recorded, so nobody is named. The conversation therefore does not
+lose an approval that was acted on. A gate that still needs other approvers
+records only the decider's own vote — that card shows the vote plus "waiting for
+other approvers" while the remaining cards stay actionable — and each card
+reads its current result from the approval record when its message page loads.
+The in-app card bypasses the `enabled_types` setting so a deadline cannot be
+lost to it, but delivery runs after the execution commits and stays best-effort:
+should it fail, the run waits with no card to act on. External channels respect
+`enabled_types` and are skipped while the type is disabled.
 Parameters, identity, connection version and tool definition are bound to the
 approval. Another team member, team administrator, superuser, or a different
 API key owned by the same user cannot decide, and rejection, expiry, revocation
@@ -331,6 +361,28 @@ least 60 s and grow with the server's configured
 `mcp_config.callback_timeout_seconds` (default 120 s, bounded by the interaction
 TTL). Content limits default to 1,000,000 bytes per block and 4,000,000 bytes
 total.
+
+## Server logs and keepalive
+
+MCP servers can send `notifications/message` records while a session is open.
+They are off by default, because a server's log bodies are untrusted and may
+carry user content. An administrator can opt a server in with
+`mcp_config.server_log_level` (an MCP level such as `debug` or `warning`):
+
+- the session asks the server for that level — via `logging/setLevel` on
+  protocol versions before 2026-07-28, and via the per-request
+  `io.modelcontextprotocol/logLevel` metadata on 2026-07-28 and later, where the
+  old request is deprecated;
+- each record is logged at the matching application level with `mcp_server`
+  (for example `tool:<uuid>`) and `mcp_server_log_level` fields, so a
+  server-side complaint can be correlated with the tool that saw it;
+- the message body is only written at debug level and is truncated, so normal
+  logs never contain server payload.
+
+Long-lived resource-subscription sessions also ping the server at half of their
+TTL budget. A failing ping marks the subscription `connection_lost` and ends the
+event stream instead of waiting for the deadline or a read timeout; nothing is
+reconnected or replayed.
 
 ## Troubleshooting
 

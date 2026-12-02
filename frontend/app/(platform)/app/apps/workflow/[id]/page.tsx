@@ -70,6 +70,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { workflowsApi, Workflow, WorkflowUpdateInput, VariableDefinition, type WorkflowRunPagePresentation } from '@/lib/api/workflows'
+import { ApiError } from '@/lib/api/client'
 import { authApi, User } from '@/lib/api/auth'
 import { useCanPerform } from '@/components/permission-guard'
 import { useTeam } from '@/contexts/team-context'
@@ -1068,8 +1069,15 @@ export function WorkflowEditorContent({
       setHasChanges(false)
       setLastSavedAt(new Date())
       toast.success(t('saved'))
-    } catch {
-      // toast handled by API interceptor
+    } catch (error) {
+      // Field-level validation errors are normally shown inline by the editor,
+      // but a structural refusal (a node that cannot live inside a container)
+      // has no field to attach to, so surface the server message instead of
+      // leaving the save apparently doing nothing.
+      if (error instanceof ApiError && error.isValidationError()) {
+        toast.error(error.message || t('saveFailed'))
+      }
+      // Other errors are toasted by the API interceptor.
     } finally {
       setIsSaving(false)
     }

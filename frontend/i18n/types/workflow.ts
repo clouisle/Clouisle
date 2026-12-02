@@ -1,4 +1,4 @@
-// GENERATED — 2026-11-08T10:49:32.355Z
+// GENERATED — 2026-12-02T05:55:36.084Z
 // Source: i18n/en/workflow.json
 export type WorkflowMessages = {
   workflow: {
@@ -140,6 +140,18 @@ export type WorkflowMessages = {
       pauseSubmitRequest: string
       pauseSubmitResponse: string
       pausePythonExample: string
+      navWorkflow: string
+      epTrigger: string
+      epUpload: string
+      uploadDescription: string
+      uploadResponseHint: string
+      uploadTriggerHint: string
+      uploadMultipleHint: string
+      triggerFileInputs: string
+      epStream: string
+      resumeSequenceDescription: string
+      epPauseRequest: string
+      epPauseSubmit: string
     }
     apiDocumentation: string
     webhookUrl: string
@@ -429,6 +441,7 @@ export type WorkflowMessages = {
       containerNodeNoInput: string
       nodeNoInput: string
       pauseInsideContainer: string
+      toolInContainer: string
       pauseVariablesRequired: string
       noOutputNode: string
     }

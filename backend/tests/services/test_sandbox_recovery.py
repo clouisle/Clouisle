@@ -287,7 +287,14 @@ def test_waiters_crossing_reset_all_reject_old_prepared_commands(sandbox_runtime
 
     with recovery.capture_workspace_resets() as notices:
         errors = r.run(scenario())
-    assert all(isinstance(error, recovery.WorkspaceReset) for error in errors)
+    # Report what actually came back: a bare ``all(...)`` turns any unexpected
+    # exception into an unattributable assertion failure in CI.
+    unexpected = [
+        f"{type(error).__name__}: {error}"
+        for error in errors
+        if not isinstance(error, recovery.WorkspaceReset)
+    ]
+    assert not unexpected, unexpected
     assert len(notices) == 1 and notices[0]["generation"] == before.generation + 1
     assert not r.messages
 

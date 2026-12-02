@@ -70,7 +70,6 @@ const messages: Record<string, string> = {
   'agents.apiAccess.runLifecycleDescription': 'Agent chat runs are durable.',
   'agents.apiAccess.answerTitle': 'Submit Answers',
   'agents.apiAccess.answerDescription': 'When a run is waiting for user answers.',
-  'agents.apiAccess.answerEndpoint': 'POST /api/v1/agents/{agent_id}/chat/runs/{run_id}/answers',
   'agents.apiAccess.answerBody': 'Request body:',
   'agents.apiAccess.answerFields.toolCallId': 'Pending tool-call ID',
   'agents.apiAccess.answerFields.answers': 'ID-keyed answer map',
@@ -120,7 +119,7 @@ let container: HTMLElement | null = null
 let cleanupWindow: Window | null = null
 
 async function renderApiContent(agent: Partial<Agent> = {}) {
-  cleanupWindow = new Window()
+  cleanupWindow = new Window({ url: 'https://app.example.test' })
   const { document, navigator } = cleanupWindow
   const writeText = mock(async () => {})
   Object.assign(globalThis, {
@@ -175,44 +174,70 @@ describe('ApiAccessContent', () => {
 
     expect(container.textContent).toContain('API Access')
     expect(container.textContent).toContain('POST')
-    expect(container.textContent).toContain('http://localhost:8000/api/v1/agents/agent-123/chat/stream')
+    expect(container.textContent).toContain('https://app.example.test/api/v1/agents/agent-123/chat/stream')
     expect(container.textContent).toContain('Authorization: Bearer YOUR_API_KEY')
     expect(container.textContent).toContain('message_end')
     expect(container.textContent).toContain('customer_id')
     expect(container.textContent).toContain('Customer ID')
     expect(container.textContent).toContain('user_message_id')
-    expect(container.textContent).toContain('version_number')
     expect(container.textContent).not.toContain('Draft agent')
   })
 
   test('documents run lifecycle events and the answer endpoint', async () => {
     const { container } = await renderApiContent()
+    const runEvents = Array.from(container.querySelectorAll('nav button')).find(node => node.textContent?.endsWith('epRunStream')) as HTMLButtonElement
+    await act(async () => { runEvents.click() })
 
-    expect(container.textContent).toContain('Run Lifecycle Events')
+    expect(container.textContent).toContain('run_start')
     expect(container.textContent).toContain('run_start')
     expect(container.textContent).toContain('run_status')
     expect(container.textContent).toContain('run_end')
-    expect(container.textContent).toContain('Submit Answers')
+    const answers = Array.from(container.querySelectorAll('nav button')).find(node => node.textContent?.endsWith('epRunAnswers')) as HTMLButtonElement
+    await act(async () => { answers.click() })
+    expect(answers.getAttribute('aria-current')).toBe('true')
     expect(container.textContent).toContain('/api/v1/agents/agent-123/chat/runs/{run_id}/answers')
     expect(container.textContent).toContain('tool_call_id')
     expect(container.textContent).toContain('skipped')
   })
 
-  test('keeps the answer endpoint in sync with the configured API base URL', async () => {
+  test('uses the current origin for the answer endpoint', async () => {
     process.env.NEXT_PUBLIC_API_URL = 'https://api.example.test'
     const { container } = await renderApiContent()
 
-    expect(container.textContent).toContain('https://api.example.test/api/v1/agents/agent-123/chat/runs/{run_id}/answers')
+    expect(container.textContent).toContain('https://app.example.test/api/v1/agents/agent-123/chat/runs/{run_id}/answers')
 
   })
-  test('uses configured API base URL in endpoint and examples', async () => {
+  test('uses the current origin in endpoint and examples', async () => {
     process.env.NEXT_PUBLIC_API_URL = 'https://api.example.test'
     const { container } = await renderApiContent()
 
-    expect(container.textContent).toContain('https://api.example.test/api/v1/agents/agent-123/chat/stream')
-    expect(container.textContent).toContain('curl -X POST "https://api.example.test/api/v1/agents/agent-123/chat/stream"')
+    expect(container.textContent).toContain('https://app.example.test/api/v1/agents/agent-123/chat/stream')
+    expect(container.textContent).toContain('-X POST "https://app.example.test/api/v1/agents/agent-123/chat/stream"')
 
     delete process.env.NEXT_PUBLIC_API_URL
+  })
+
+  test('shows only the selected document in the details pane', async () => {
+    const { container } = await renderApiContent()
+    const request = Array.from(container.querySelectorAll('nav button')).find(node => node.textContent?.endsWith('epApprovals'))!
+    expect(request.getAttribute('aria-current')).toBeNull()
+    await act(async () => { (request as HTMLButtonElement).click() })
+    expect(request.getAttribute('aria-current')).toBe('true')
+    const headings = Array.from(container.querySelectorAll('section > h3')).filter(node => !node.closest('[hidden]'))
+    expect(headings).toHaveLength(1)
+    expect(headings[0].textContent?.endsWith('epApprovals')).toBe(true)
+  })
+
+  test('lists each approval endpoint as its own sidebar entry', async () => {
+    const { container } = await renderApiContent()
+    const items = Array.from(container.querySelectorAll('nav button')).map(node => node.textContent ?? '')
+    for (const path of ['epApprovals', 'epExecutions', 'epExecution', 'epDecision', 'epInboxDecision']) {
+      expect(items.some(item => item.endsWith(path))).toBe(true)
+    }
+    const decision = Array.from(container.querySelectorAll('nav button')).find(node => node.textContent?.endsWith('epDecision')) as HTMLButtonElement
+    await act(async () => { decision.click() })
+    expect(container.querySelector('section:not([hidden])')?.textContent?.endsWith('epDecision')).toBe(false)
+    expect(container.textContent).toContain('/tool-executions/{execution_id}/decision')
   })
 
   test('explains draft access without claiming that publication gates the API', async () => {
@@ -229,7 +254,8 @@ describe('ApiAccessContent', () => {
     globalThis.setTimeout = ((callback: () => void) => { timeoutCallback = callback; return 1 }) as unknown as typeof globalThis.setTimeout
     try {
       const { document, writeText } = await renderApiContent()
-      const copyButton = document.querySelector('button') as HTMLButtonElement
+      const authSection = Array.from(document.querySelectorAll('section:not([hidden])')).find(node => node.textContent?.includes('Authorization: Bearer YOUR_API_KEY'))
+      const copyButton = authSection?.querySelector('button') as HTMLButtonElement
 
       await act(async () => {
         copyButton.click()

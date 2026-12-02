@@ -10,11 +10,15 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
 from tortoise import Tortoise
 
+from app.models.notification import Notification
+from app.services.tool_approval_notifications import approval_data_for_page
 from app.models.tool import CustomToolType, Tool, ToolType
 from app.models.user import Team, TeamMember, User
 from app.schemas.response import BusinessError, ResponseCode
@@ -432,6 +436,16 @@ async def test_decisions_reject_expiry_and_invalid_payloads():
                 now=now + timedelta(seconds=31),
             )
         assert expired.value.code == ResponseCode.TOOL_APPROVAL_EXPIRED
+        # An expired gate ends without this approver deciding anything, so the
+        # message must not name them as the decider.
+        notification = await Notification.get(
+            type="tool.approval_pending", user_id=actor.id
+        )
+        [data] = await approval_data_for_page([notification.data], actor)
+        resolution = data["resolution"]
+        assert resolution["status"] == "expired"
+        assert resolution["decided_by_id"] is None
+        assert resolution["decided_by_name"] is None
         refreshed = await service.get_execution(execution.id)
         assert refreshed.status == ToolExecutionStatus.CANCELLED
         assert refreshed.cancel_reason == ToolExecutionCancelReason.EXPIRED
@@ -909,3 +923,43 @@ async def test_create_execution_validation_and_binding_guards():
                 now=now,
             )
         assert far_expiry.value.code == ResponseCode.TOOL_APPROVAL_INPUT_INVALID
+
+
+@pytest.mark.asyncio
+async def test_resume_scheduling_failures_never_block_the_other_runtime(
+    monkeypatch,
+):
+    """A broken Agent resume must not stop the workflow resume, and vice versa."""
+    execution_id = uuid4()
+    monkeypatch.setattr(
+        "app.services.agent_run_store.schedule_agent_run_approval_resume",
+        AsyncMock(side_effect=RuntimeError("queue down")),
+    )
+    workflow_resume = AsyncMock(side_effect=ImportError("module missing"))
+    monkeypatch.setattr(
+        "app.services.workflow.tool_approval_resume.schedule_workflow_run_approval_resume",
+        workflow_resume,
+    )
+    monkeypatch.setattr(
+        service,
+        "ToolExecution",
+        SimpleNamespace(
+            filter=lambda **_kwargs: SimpleNamespace(
+                first=AsyncMock(return_value=SimpleNamespace(id=execution_id))
+            )
+        ),
+    )
+
+    # Neither runtime may raise out of the decision path.
+    await service._schedule_run_resume(execution_id)
+    workflow_resume.assert_awaited_once()
+
+    # A missing run is not an error for the scheduler either.
+    monkeypatch.setattr(
+        service,
+        "ToolExecution",
+        SimpleNamespace(
+            filter=lambda **_kwargs: SimpleNamespace(first=AsyncMock(return_value=None))
+        ),
+    )
+    await service._schedule_run_resume(execution_id)

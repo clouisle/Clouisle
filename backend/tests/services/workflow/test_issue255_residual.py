@@ -57,6 +57,9 @@ async def test_webhook_rejects_restricted_api_key_without_workflow_access():
             AsyncMock(return_value=(user, api_key)),
         ),
         patch.object(workflows.Workflow, "filter", return_value=query),
+        patch.object(
+            workflows, "check_workflow_access", AsyncMock(return_value=workflow)
+        ),
         patch.object(workflows.WorkflowRun, "create", AsyncMock(return_value=run)),
         patch.dict(
             "sys.modules",
@@ -151,7 +154,7 @@ async def test_stream_and_cancel_reject_runs_without_workflow_id():
 
     with patch.object(workflows.WorkflowRun, "filter", return_value=query):
         with pytest.raises(BusinessError) as exc_info:
-            await workflows.stream_workflow_run(run_id, current_user=user)
+            await workflows.stream_workflow_run(run_id, auth_result=(user, None))
 
     assert exc_info.value.code == ResponseCode.NOT_FOUND
     assert exc_info.value.msg_key == "workflow_not_found"

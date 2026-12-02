@@ -145,6 +145,7 @@ export interface WorkflowRunStats {
 }
 
 export interface AllWorkflowRunsQueryParams {
+  apiKeyId?: string
   page?: number
   pageSize?: number
   teamId?: string[]
@@ -289,10 +290,12 @@ export interface WorkflowQueryParams {
 }
 
 export interface WorkflowRunQueryParams {
+  apiKeyId?: string
   page?: number
   pageSize?: number
   status?: RunStatus
   isDebug?: boolean
+  ownOnly?: boolean
   search?: string
   createdAfter?: string
   createdBefore?: string
@@ -452,6 +455,7 @@ export const workflowsApi = {
       userId,
       isDebug,
       search,
+      apiKeyId,
     } = params
     const queryParams = new URLSearchParams()
     queryParams.append('page', String(page))
@@ -461,6 +465,7 @@ export const workflowsApi = {
     status?.forEach((value) => queryParams.append('status', value))
     triggerType?.forEach((value) => queryParams.append('trigger_type', value))
     userId?.forEach((value) => queryParams.append('user_id', value))
+    if (apiKeyId) queryParams.append('api_key_id', apiKeyId)
     if (isDebug !== undefined) queryParams.append('is_debug', String(isDebug))
     if (search) queryParams.append('search', search)
     return api.get<PageData<WorkflowRunListItemWithWorkflow>>(
@@ -490,7 +495,7 @@ export const workflowsApi = {
     workflowId: string,
     params: WorkflowRunQueryParams = {}
   ): Promise<PageData<WorkflowRunListItem>> => {
-    const { page = 1, pageSize = 20, status, isDebug, search, createdAfter, createdBefore } = params
+    const { page = 1, pageSize = 20, status, isDebug, ownOnly, search, createdAfter, createdBefore, apiKeyId } = params
     const queryParams = new URLSearchParams()
     queryParams.append('page', String(page))
     queryParams.append('page_size', String(pageSize))
@@ -499,6 +504,8 @@ export const workflowsApi = {
     if (search) queryParams.append('search', search)
     if (createdAfter) queryParams.append('created_after', createdAfter)
     if (createdBefore) queryParams.append('created_before', createdBefore)
+    if (ownOnly) queryParams.append('own_only', 'true')
+    if (apiKeyId) queryParams.append('api_key_id', apiKeyId)
     return api.get<PageData<WorkflowRunListItem>>(
       `/workflows/${workflowId}/runs?${queryParams.toString()}`
     )
@@ -509,7 +516,7 @@ export const workflowsApi = {
    */
   getMyWorkflowRuns: async (
     workflowId: string,
-    params: Omit<WorkflowRunQueryParams, 'isDebug'> = {}
+    params: Omit<WorkflowRunQueryParams, 'isDebug' | 'ownOnly'> = {}
   ): Promise<PageData<WorkflowRunListItem>> => {
     const { page = 1, pageSize = 20, status, search, createdAfter, createdBefore } = params
     const queryParams = new URLSearchParams()

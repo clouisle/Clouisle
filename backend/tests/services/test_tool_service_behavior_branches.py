@@ -437,7 +437,7 @@ def _capabilities(**overrides):
 def _install_open(monkeypatch, client, session):
     @asynccontextmanager
     async def fake_open(deadline):
-        yield session, _capabilities()
+        yield session, _capabilities(), None
 
     monkeypatch.setattr(client, "_open", fake_open)
 
@@ -486,7 +486,7 @@ async def test_content_requests_omit_allow_input_required_when_sdk_lacks_it(
 
 
 class _FakeMcpClient:
-    async def execute_tool(self, name, arguments, timeout):
+    async def execute_tool(self, name, arguments, timeout, **_kwargs):
         return f"executed:{name}"
 
     async def list_tools(self):
@@ -511,10 +511,12 @@ class _FakeMcpClient:
     async def enumerate_prompts(self, *, timeout=None, limits=None, start_cursor=None):
         return mcp.McpEnumeration(items=["prompt"])
 
-    async def read_resource(self, uri, *, timeout=None, limits=None):
+    async def read_resource(self, uri, *, timeout=None, limits=None, **_kwargs):
         return [mcp.McpResourceContents(uri=uri, text="read")]
 
-    async def get_prompt(self, name, arguments=None, *, timeout=None, limits=None):
+    async def get_prompt(
+        self, name, arguments=None, *, timeout=None, limits=None, **_kwargs
+    ):
         return mcp.McpPromptResult(messages=[], description=name)
 
     async def complete(
@@ -760,11 +762,15 @@ async def test_pending_inbox_skips_detached_and_unauthorized_rows(monkeypatch):
     viewer = SimpleNamespace(id=uuid4(), is_active=True)
     detached = SimpleNamespace(execution=None, gate_kind=ApprovalGateKind.CALLER)
     other = SimpleNamespace(
-        execution=SimpleNamespace(actor_user_id=uuid4(), team_id=uuid4()),
+        execution=SimpleNamespace(
+            actor_user_id=uuid4(), team_id=uuid4(), run_kind=None
+        ),
         gate_kind=ApprovalGateKind.CALLER,
     )
     mine = SimpleNamespace(
-        execution=SimpleNamespace(actor_user_id=viewer.id, team_id=uuid4()),
+        execution=SimpleNamespace(
+            actor_user_id=viewer.id, team_id=uuid4(), run_kind=None
+        ),
         gate_kind=ApprovalGateKind.CALLER,
     )
     monkeypatch.setattr(

@@ -1,4 +1,5 @@
 import type { NotificationItem, NotificationLevel } from '@/lib/api'
+import { parseToolApprovalResolution } from '@/lib/api/tool-approvals'
 
 export type NotificationDisplayKind = 'announcement' | 'security' | 'action' | 'delivery' | 'general'
 
@@ -74,4 +75,26 @@ export function getPauseActionMeta(item: Pick<NotificationItem, 'type' | 'data'>
   const runId = typeof data?.run_id === 'string' ? data.run_id : null
   const requestId = typeof data?.pause_request_id === 'string' ? data.pause_request_id : null
   return workflowId && runId && requestId ? { workflowId, runId, requestId } : null
+}
+
+/**
+ * Tool-approval notifications carry the execution that must be decided.
+ *
+ * The decision is execution-scoped, so the row only needs that id; the run link
+ * stays on the notification for "open run". A decided request keeps its row and
+ * carries the outcome instead, so the row renders that rather than stale
+ * buttons.
+ */
+export function getToolApprovalActionMeta(
+  item: Pick<NotificationItem, 'type' | 'data'>,
+) {
+  if (item.type !== 'tool.approval_pending') return null
+  const data = item.data as Record<string, unknown> | null | undefined
+  const executionId =
+    typeof data?.tool_execution_id === 'string' ? data.tool_execution_id : null
+  if (!executionId) return null
+  return {
+    executionId,
+    resolution: parseToolApprovalResolution(data?.resolution),
+  }
 }

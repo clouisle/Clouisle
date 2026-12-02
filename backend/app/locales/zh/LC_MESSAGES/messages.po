@@ -24,6 +24,9 @@ msgstr "登录失败次数过多，账户已被锁定。"
 msgid "agent_access_denied"
 msgstr "您无权访问此智能体"
 
+msgid "agent_attachments_disabled"
+msgstr "此智能体未启用附件。"
+
 msgid "agent_created"
 msgstr "智能体创建成功"
 
@@ -170,6 +173,27 @@ msgstr "Git 仓库地址无效"
 
 msgid "skill_import_installed"
 msgstr "Skills 导入成功"
+
+msgid "skill_package_sync_failed"
+msgstr "Skill 包未能同步到沙箱工作区"
+
+msgid "skill_package_sync_too_large"
+msgstr "Skill 包体积过大，无法同步到沙箱工作区"
+
+msgid "skill_execution_extension_deprecated"
+msgstr "已忽略 x-clouisle.execution：捆绑脚本由沙箱工具执行"
+
+msgid "skill_name_invalid"
+msgstr "Skill 名称只能使用小写字母、数字和单个连字符"
+
+msgid "skill_name_too_long"
+msgstr "Skill 名称不能超过 64 个字符"
+
+msgid "skill_name_directory_mismatch"
+msgstr "Skill 名称与所在目录名不一致"
+
+msgid "skill_description_too_long"
+msgstr "Skill 描述不能超过 1024 个字符"
 
 msgid "clouisle_checksum_mismatch"
 msgstr "包校验和验证失败"
@@ -1446,6 +1470,30 @@ msgstr "MCP 服务器拒绝了请求"
 msgid "mcp_tool_invalid_type"
 msgstr "该工具不是 MCP 服务器定义"
 
+msgid "memory_embedding_failed"
+msgstr "记忆向量生成失败，请检查嵌入模型配置及服务状态。"
+
+msgid "memory_embedding_model_disabled"
+msgstr "记忆功能使用的嵌入模型已禁用。请在模型设置及团队中启用该模型。"
+
+msgid "memory_embedding_model_unavailable"
+msgstr "记忆功能需要嵌入模型。请配置默认嵌入模型，并将其授权给当前团队。"
+
+msgid "memory_entity_ambiguous_name"
+msgstr "多个记忆实体使用此名称，请搜索记忆并使用实体 ID。"
+
+msgid "memory_entity_identifier_required"
+msgstr "更新记忆时请提供实体 ID 或名称。"
+
+msgid "memory_entity_invalid_id"
+msgstr "记忆实体 ID 无效。"
+
+msgid "memory_entity_invalid_name"
+msgstr "新的实体名称不能为空，且不能超过 255 个字符。"
+
+msgid "memory_entity_name_conflict"
+msgstr "同类型的记忆实体已使用此名称。"
+
 msgid "memory_entity_deleted"
 msgstr "记忆实体删除成功"
 
@@ -1645,6 +1693,9 @@ msgstr "Rerank 模型返回了空结果"
 
 msgid "model_test_empty_decision_result"
 msgstr "决策模型未返回任何答案"
+
+msgid "model_test_empty_ocr_result"
+msgstr "OCR 模型未返回任何页面"
 
 msgid "node_not_found_in_execution_plan"
 msgstr "执行计划中未找到该节点"
@@ -1975,6 +2026,12 @@ msgstr "工作流等待处理"
 msgid "notify_workflow_pause_pending_content"
 msgstr "工作流 **{workflow_name}** 在节点 **{node_name}** 等待处理。"
 
+msgid "notify_tool_approval_pending_title"
+msgstr "工具待审批"
+
+msgid "notify_tool_approval_pending_content"
+msgstr "**{tool_name}** 正在等待你批准后执行。"
+
 msgid "notify_workflow_approval_pending_title"
 msgstr "工作流待审批"
 
@@ -2223,6 +2280,9 @@ msgstr "角色更新成功"
 
 msgid "role_with_name_exists"
 msgstr "该角色名已存在"
+
+msgid "wildcard_permission_superuser_only"
+msgstr "只有超级管理员可以授予通配符权限"
 
 msgid "pika_request_timeout"
 msgstr "Pika 请求超时"
@@ -3298,6 +3358,9 @@ msgstr "等待审批"
 
 msgid "workflow_approval_rejected"
 msgstr "审批未通过"
+
+msgid "workflow_approval_inside_container"
+msgstr "迭代/循环节点内部无法通过工具审批暂停运行"
 
 msgid "workflow_pause_inside_container"
 msgstr "暂停节点不允许放在迭代/循环节点内部"

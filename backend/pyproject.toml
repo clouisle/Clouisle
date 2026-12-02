@@ -67,7 +67,7 @@ dependencies = [
     "asyncmy>=0.2.14",
     "motor>=3.7.1",
     "sqlglot>=26.0.0",
-    "lark-oapi==1.7.5",
+    "lark-oapi==1.9.0",
     "pypdf>=6.21.4",
     "pypdfium2>=5.12.1",
     "pycrdt-websocket>=0.16.8",
@@ -79,13 +79,14 @@ constraint-dependencies = [
     "langchain-text-splitters>=1.1.2",
     "langsmith>=0.7.31",
     # Transitive security floors (Dependabot advisories)
-    "dnspython>=2.9.0",
+    "dnspython>=2.9.2",
     "joserfc>=1.7.6",
     "langgraph-sdk>=0.4.6",
     "multidict>=6.9.1",
     "opentelemetry-api>=1.45.1",
     "pyasn1>=0.6.5",
     "pymongo>=4.18.3",
+    "soupsieve>=4.0.0",
 ]
 
 [dependency-groups]

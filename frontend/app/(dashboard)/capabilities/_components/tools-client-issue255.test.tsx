@@ -119,7 +119,8 @@ mock.module('./delete-tool-dialog', () => ({ DeleteToolDialog: dialogMock('delet
 mock.module('./tool-share-dialog', () => ({ ToolShareDialog: dialogMock('share') }))
 mock.module('@/components/packages/import-package-dialog', () => ({ ImportPackageDialog: dialogMock('import') }))
 mock.module('@/components/tools/tool-connection-dialog', () => ({
-  ToolConnectionDialog: ({ open, teamId }: { open: boolean; teamId?: string }) => <div data-dialog="connection" data-open={String(open)} data-team={teamId ?? ''} />,
+  ToolConnectionDialog: ({ open, teamId, tool }: { open: boolean; teamId?: string; tool?: { display_name?: string; category?: string } | null }) =>
+    <div data-dialog="connection" data-open={String(open)} data-team={teamId ?? ''} data-display-name={tool?.display_name ?? ''} data-category={tool?.category ?? ''} />,
 }))
 mock.module('@/components/tools/web-search-config-dialog', () => ({
   WebSearchConfigDialog: ({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) => <div data-dialog="web-search" data-open={String(open)}><button onClick={() => onOpenChange(false)}>web-search-close</button></div>,
@@ -315,6 +316,21 @@ describe('ToolsClient issue #255 coverage', () => {
 
     expect(api.getById).toHaveBeenCalledWith('builtin-1', { silent: true })
     expect(container.querySelector('[data-dialog="connection"]')?.getAttribute('data-open')).toBe('true')
+    expect(container.querySelector('[data-dialog="connection"]')?.getAttribute('data-display-name')).toBe('Clock')
+  })
+
+  it('preserves list display metadata when builtin detail returns raw name fallback', async () => {
+    const listedBuiltin = { ...tools[0], id: 'builtin-edit', name: 'edit', display_name: '编辑文件', category: 'sandbox', requires_config: false }
+    api.listPage.mockImplementation(async () => ({ ...page(), items: [listedBuiltin] }))
+    api.getById.mockImplementation(async () => ({ ...listedBuiltin, display_name: 'edit', category: 'other', icon: undefined }))
+    const container = await render()
+
+    await click(container, 'common.edit')
+
+    const dialog = container.querySelector('[data-dialog="connection"]')
+    expect(dialog?.getAttribute('data-open')).toBe('true')
+    expect(dialog?.getAttribute('data-display-name')).toBe('编辑文件')
+    expect(dialog?.getAttribute('data-category')).toBe('sandbox')
   })
 
   it('runs action callbacks, dialogs, toggles, duplicate, export and their API failure branches', async () => {

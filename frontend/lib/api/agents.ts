@@ -1,3 +1,4 @@
+import { API_BASE_URL } from '@/lib/constants'
 import { api, ApiError, getErrorMessage } from './client'
 
 function getPublicStatusErrorMessage(status: number): string {
@@ -326,6 +327,7 @@ export interface ConversationListItem {
 }
 
 export interface AgentConversationQueryParams {
+  apiKeyId?: string
   page?: number
   pageSize?: number
   search?: string
@@ -585,6 +587,7 @@ export type SSEEventType =
   | 'reasoning_end'
   | 'tool_call'
   | 'tool_result'
+  | 'tool_progress'
   | 'media_result'
   | 'rag_start'
   | 'rag_context'
@@ -657,6 +660,15 @@ export interface SSEToolResult {
   tool_display_name?: string
   result: string
   is_error?: boolean
+}
+
+/** Server-reported progress for a tool call that is still running. */
+export interface SSEToolProgress {
+  tool_call_id: string
+  tool_name: string
+  progress: number
+  total?: number | null
+  message?: string | null
 }
 
 export interface SSEMediaResult {
@@ -793,13 +805,13 @@ export const agentsApi = {
   // ============ Conversation API ============
 
   /**
-   * 获取 Agent 的对话列表
+   * 获取 Agent 的编排日志对话列表（当前用户在该 Agent 下的全部对话，含 API Key 来源）
    */
-  getAgentConversations: async (
+  getAgentLogConversations: async (
     agentId: string,
     params: AgentConversationQueryParams = {}
   ): Promise<PageData<ConversationListItem>> => {
-    const { page = 1, pageSize = 20, search, createdAfter, createdBefore, sortBy } = params
+    const { page = 1, pageSize = 20, search, createdAfter, createdBefore, sortBy, apiKeyId } = params
     const queryParams = new URLSearchParams()
     queryParams.append('page', String(page))
     queryParams.append('page_size', String(pageSize))
@@ -807,13 +819,33 @@ export const agentsApi = {
     if (createdAfter) queryParams.append('created_after', createdAfter)
     if (createdBefore) queryParams.append('created_before', createdBefore)
     if (sortBy) queryParams.append('sort_by', sortBy)
+    if (apiKeyId) queryParams.append('api_key_id', apiKeyId)
     return api.get<PageData<ConversationListItem>>(
-      `/agents/${agentId}/conversations?${queryParams.toString()}`
+      `/agents/${agentId}/logs/conversations?${queryParams.toString()}`
     )
   },
 
   /**
-   * 获取对话详情（含消息）
+   * 获取编排日志中的对话详情（含消息）
+   */
+  getAgentLogConversation: async (
+    agentId: string,
+    conversationId: string
+  ): Promise<ConversationWithMessages> => {
+    return api.get<ConversationWithMessages>(
+      `/agents/${agentId}/logs/conversations/${conversationId}`
+    )
+  },
+
+  /**
+   * 删除编排日志中的对话
+   */
+  deleteAgentLogConversation: async (agentId: string, conversationId: string): Promise<void> => {
+    return api.delete<void>(`/agents/${agentId}/logs/conversations/${conversationId}`)
+  },
+
+  /**
+   * 获取对话详情（含消息），仅限非 API Key 来源的平台对话
    */
   getConversation: async (conversationId: string): Promise<ConversationWithMessages> => {
     return api.get<ConversationWithMessages>(`/agents/conversations/${conversationId}`)
@@ -871,9 +903,8 @@ export const agentsApi = {
   ): { stream: Promise<Response>; abort: () => void } => {
     const controller = new AbortController()
     const token = typeof window !== 'undefined' ? localStorage.getItem('access_token') : null
-    const baseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'
 
-    const stream = fetch(`${baseUrl}/agents/${agentId}/messages/${messageId}/regenerate`, {
+    const stream = fetch(`${API_BASE_URL}/agents/${agentId}/messages/${messageId}/regenerate`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -899,9 +930,8 @@ export const agentsApi = {
   ): { stream: Promise<Response>; abort: () => void } => {
     const controller = new AbortController()
     const token = typeof window !== 'undefined' ? localStorage.getItem('access_token') : null
-    const baseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'
 
-    const stream = fetch(`${baseUrl}/agents/${agentId}/messages/${messageId}/edit/stream`, {
+    const stream = fetch(`${API_BASE_URL}/agents/${agentId}/messages/${messageId}/edit/stream`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -933,9 +963,8 @@ export const agentsApi = {
   chatStream: (agentId: string, data: ChatRequest): { stream: Promise<Response>; abort: () => void } => {
     const controller = new AbortController()
     const token = typeof window !== 'undefined' ? localStorage.getItem('access_token') : null
-    const baseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'
     
-    const stream = fetch(`${baseUrl}/agents/${agentId}/chat/stream`, {
+    const stream = fetch(`${API_BASE_URL}/agents/${agentId}/chat/stream`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -963,9 +992,8 @@ export const agentsApi = {
   ): { stream: Promise<Response>; abort: () => void } => {
     const controller = new AbortController()
     const token = typeof window !== 'undefined' ? localStorage.getItem('access_token') : null
-    const baseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'
     const stream = fetch(
-      `${baseUrl}/agents/${agentId}/chat/runs/${runId}/stream?after_sequence=${afterSequence}`,
+      `${API_BASE_URL}/agents/${agentId}/chat/runs/${runId}/stream?after_sequence=${afterSequence}`,
       {
         headers: {
           Accept: 'text/event-stream',
@@ -1271,6 +1299,7 @@ export interface ConversationTrends {
 }
 
 export interface AdminConversationQueryParams {
+  api_key_id?: string
   team_id?: string[]
   agent_id?: string[]
   user_id?: string[]
@@ -1289,7 +1318,7 @@ export const conversationsApi = {
   listAll: async (
     params: AdminConversationQueryParams = {}
   ): Promise<PageData<AdminConversationListItem>> => {
-    const { page = 1, pageSize = 20, team_id, agent_id, user_id, search, untitled_only } = params
+    const { page = 1, pageSize = 20, team_id, agent_id, user_id, search, untitled_only, api_key_id } = params
     const queryParams = new URLSearchParams()
     queryParams.append('page', String(page))
     queryParams.append('page_size', String(pageSize))
@@ -1297,6 +1326,7 @@ export const conversationsApi = {
     agent_id?.forEach((value) => queryParams.append('agent_id', value))
     user_id?.forEach((value) => queryParams.append('user_id', value))
     if (search) queryParams.append('search', search)
+    if (api_key_id) queryParams.append('api_key_id', api_key_id)
     if (untitled_only) queryParams.append('untitled_only', 'true')
     return api.get<PageData<AdminConversationListItem>>(
       `/conversations?${queryParams.toString()}`
@@ -1378,7 +1408,6 @@ export interface PublicAgent {
 
 // ============ Public Agent API (No Auth Required) ============
 
-import { API_BASE_URL } from '@/lib/constants'
 
 export const publicAgentsApi = {
   /**

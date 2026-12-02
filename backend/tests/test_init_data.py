@@ -8,6 +8,11 @@ from app.models.model import Model
 from app.models.site_setting import SiteSetting
 
 
+def test_permission_definitions_include_super_admin_wildcard() -> None:
+    definitions = init_data.SystemPermissions.get_all_definitions()
+    assert sum(permission["code"] == "*" for permission in definitions) == 1
+
+
 @pytest.mark.asyncio
 async def test_model_endpoint_allowlist_seeds_existing_origins_once(
     monkeypatch,
@@ -1801,7 +1806,8 @@ async def test_migrate_auto_notification_types_skips_when_already_enabled(monkey
 
     persisted = {
         "channels": [],
-        "enabled_types": ["workflow.pause_pending"],
+        # Already holds every new type, so there is nothing to merge.
+        "enabled_types": list(init_data.NEW_AUTO_NOTIFICATION_TYPES),
     }
     set_value = AsyncMock()
     monkeypatch.setattr(

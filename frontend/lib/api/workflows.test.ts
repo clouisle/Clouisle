@@ -23,6 +23,13 @@ afterEach(() => {
 })
 
 describe('workflowsApi request construction', () => {
+  it('serializes API key filters for both log views', async () => {
+    getSpy = spyOn(api, 'get').mockResolvedValue(undefined as never)
+    await workflowsApi.getAllWorkflowRuns({ apiKeyId: 'key-1' })
+    await workflowsApi.getWorkflowRuns('workflow-1', { ownOnly: true, apiKeyId: 'key-1' })
+    expect(getSpy).toHaveBeenNthCalledWith(1, '/workflows/runs?page=1&page_size=20&api_key_id=key-1')
+    expect(getSpy).toHaveBeenNthCalledWith(2, '/workflows/workflow-1/runs?page=1&page_size=20&own_only=true&api_key_id=key-1')
+  })
   it('uses workflow list defaults and omits unset filters', async () => {
     getSpy = spyOn(api, 'get').mockResolvedValue(undefined as never)
 
@@ -128,6 +135,7 @@ describe('workflowsApi request construction', () => {
       pageSize: 5,
       status: 'failed',
       isDebug: false,
+      ownOnly: true,
       search: 'timeout',
       createdAfter: '2026-01-01',
       createdBefore: '2026-02-01',
@@ -139,7 +147,7 @@ describe('workflowsApi request construction', () => {
     expect(getSpy).toHaveBeenNthCalledWith(4, '/workflows/workflow-1/runs?page=1&page_size=20')
     expect(getSpy).toHaveBeenNthCalledWith(
       5,
-      '/workflows/workflow-1/runs?page=2&page_size=5&status=failed&is_debug=false&search=timeout&created_after=2026-01-01&created_before=2026-02-01'
+      '/workflows/workflow-1/runs?page=2&page_size=5&status=failed&is_debug=false&search=timeout&created_after=2026-01-01&created_before=2026-02-01&own_only=true'
     )
   })
 

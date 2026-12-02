@@ -203,8 +203,9 @@ class WorkflowOrchestrator:
         user_id: UUID,
         team_id: UUID | None = None,
         stream: bool = True,
-        public_base_url: str | None = None,
         origin: WorkflowExecutionOrigin | None = None,
+        api_key_id: UUID | None = None,
+        api_key_origin_unknown: bool = False,
     ) -> str:
         """
         Run a workflow.
@@ -215,11 +216,14 @@ class WorkflowOrchestrator:
             user_id: User UUID triggering the run
             team_id: Optional team UUID
             stream: Whether to enable streaming
-            public_base_url: Public base URL of the triggering request, used as a
-                fallback for absolutizing upload URLs when PUBLIC_API_URL is unset
             origin: Trusted entrypoint that started this run. Background callers
                 (cron, nested workflow) must pass it; omitted means the workflow
                 surface.
+            api_key_id: Credential the run belongs to. A nested run forwards its
+                parent's, so the child is never briefly visible as an app-session
+                run.
+            api_key_origin_unknown: Parent carried an unattributable API-key
+                origin; the child inherits that.
 
         Returns:
             Run ID (UUID string)
@@ -242,13 +246,14 @@ class WorkflowOrchestrator:
             inputs=inputs,
             user_id=user_id,
             team_id=team_id,
+            api_key_id=api_key_id,
+            api_key_origin_unknown=api_key_origin_unknown,
         )
         run.context_snapshot = {
             "workflow_definition": workflow_def,
             ORIGIN_SNAPSHOT_KEY: origin_snapshot(
                 origin or workflow_origin(workflow_id)
             ),
-            **({"public_base_url": public_base_url} if public_base_url else {}),
         }
         await run.save(update_fields=["context_snapshot"])
 
@@ -273,7 +278,6 @@ class WorkflowOrchestrator:
             redis_client=redis_client,
             workflow_id=str(workflow_id),
             user_id=user_id,
-            public_base_url=public_base_url,
         )
         await context.set_inputs(inputs)
 
@@ -401,7 +405,6 @@ class WorkflowOrchestrator:
         team_id: UUID | None = None,
         stream: bool = True,
         is_debug: bool = False,
-        public_base_url: str | None = None,
         resume: bool = False,
     ) -> str:
         """
@@ -446,9 +449,6 @@ class WorkflowOrchestrator:
                     details={"reason": "workflow_pause_snapshot_missing"}
                 )
             workflow_def = saved_definition
-            saved_base_url = context_snapshot.get("public_base_url")
-            if not public_base_url and isinstance(saved_base_url, str):
-                public_base_url = saved_base_url
         else:
             # The persisted run mode is authoritative, so callers cannot make
             # a normal run execute the live draft inconsistently.
@@ -456,8 +456,6 @@ class WorkflowOrchestrator:
                 workflow, is_debug=run.is_debug
             )
             context_snapshot["workflow_definition"] = workflow_def
-            if public_base_url:
-                context_snapshot["public_base_url"] = public_base_url
             # Trusted creation routes stamp the real entrypoint. A row without
             # one (legacy or direct task creation) is executed as the workflow
             # surface, never as the workflow's configured trigger.
@@ -498,7 +496,6 @@ class WorkflowOrchestrator:
             redis_client=redis_client,
             workflow_id=str(workflow_id),
             user_id=user_id,
-            public_base_url=public_base_url,
         )
         await context.set_inputs(inputs)
 
@@ -719,12 +716,18 @@ class WorkflowOrchestrator:
         inputs: dict,
         user_id: UUID,
         team_id: UUID | None,
+        api_key_id: UUID | None = None,
+        api_key_origin_unknown: bool = False,
     ) -> WorkflowRun:
         """Create a new workflow run record."""
         run = await WorkflowRun.create(
             workflow_id=workflow.id,
             triggered_by_id=user_id,
             trigger_type=workflow.trigger_type,
+            # Credential provenance is written at creation: a row must never
+            # exist even briefly without the credential that produced it.
+            api_key_id=api_key_id,
+            api_key_origin_unknown=api_key_origin_unknown,
             inputs=inputs,
             status=RunStatus.RUNNING,
         )
@@ -1324,14 +1327,22 @@ class WorkflowOrchestrator:
                     stream_manager=stream_manager,
                 )
 
-                # Defensive: pause nodes are rejected inside iteration/loop
-                # bodies by validation; if one still pauses, surface it as an
-                # execution error instead of corrupting the loop state.
+                # Pause nodes are rejected inside iteration/loop bodies by
+                # validation. A tool node can also report waiting when its policy
+                # requires approval; the container cannot resume mid-round, so
+                # both are surfaced as an execution error instead of leaving the
+                # loop state half-advanced.
                 if getattr(result, "waiting", False):
+                    body_node = plan.get_node(node_id)
+                    is_pause = bool(body_node and body_node.node_type == "pause")
                     raise NodeExecutionError(
                         node_id=node_id,
-                        node_type="pause",
-                        message=t("workflow_pause_inside_container"),
+                        node_type="pause" if is_pause else "tool",
+                        message=t(
+                            "workflow_pause_inside_container"
+                            if is_pause
+                            else "workflow_approval_inside_container"
+                        ),
                     )
 
                 logger.info(f"Iteration body node {node_id} result: {result.outputs}")

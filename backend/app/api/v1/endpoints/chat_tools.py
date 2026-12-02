@@ -765,6 +765,8 @@ async def _execute_memory_tool(tool_name: str, arguments: dict, user: Any) -> st
                 entity_name=arguments.get("entity_name", ""),
                 description=arguments.get("description"),
                 properties=arguments.get("properties"),
+                entity_id=arguments.get("entity_id"),
+                new_name=arguments.get("new_name"),
             )
         elif tool_name == "search_memory":
             top_k_raw = arguments.get("top_k", 5)

@@ -829,7 +829,9 @@
         "openApprovals": "打开审批中心",
         "resumeFailed": "无法恢复工具调用。已完成或已拒绝的请求不会重新执行。",
         "loadFailed": "无法通过已保存的连接获取 MCP 工具列表。",
-        "selectConnectionBeforeLoad": "请先选择连接再获取 MCP 工具列表。"
+        "selectConnectionBeforeLoad": "请先选择连接再获取 MCP 工具列表。",
+        "inputRequiredTitle": "服务器需要补充输入后才能继续",
+        "inputRequiredHint": "这是 MCP 多轮往返（MRTR）：补全答案后携带 request_state 重试同一请求即可继续。"
       },
       "codeEditor": {
         "newTitle": "新建代码工具",
@@ -1040,7 +1042,12 @@
           "invalidPackage": "无效的 Skill 包",
           "packageNotInSession": "该包不属于当前导入会话",
           "packagePathInvalid": "包路径无效",
-          "nameExists": "已存在同名 Skill"
+          "nameExists": "已存在同名 Skill",
+          "nameInvalid": "Skill 名称只能使用小写字母、数字和单个连字符",
+          "nameTooLong": "Skill 名称不能超过 64 个字符",
+          "descriptionTooLong": "Skill 描述不能超过 1024 个字符",
+          "directoryNameMismatch": "Skill 名称与所在目录名不一致",
+          "executionExtensionDeprecated": "已忽略 x-clouisle.execution：捆绑脚本由沙箱工具执行"
         }
       }
     },

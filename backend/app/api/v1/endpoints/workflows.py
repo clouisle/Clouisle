@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Header, Request
+from fastapi import APIRouter, Depends, File, Query, Header, Request, UploadFile
 from fastapi.responses import StreamingResponse
 from tortoise.expressions import Q
 from tortoise.transactions import in_transaction
@@ -19,6 +19,13 @@ from app.api.team_access import check_team_access, check_team_permission
 from app.api.workflow_access import (
     check_workflow_access,
     workflow_read_visibility_filter,
+)
+from app.api.workflow_run_access import (
+    api_key_may_read_run,
+    get_run_history_principal,
+    run_history_filter,
+    run_not_found_error,
+    split_run_principal,
 )
 from app.core.config import settings
 from app.core.i18n import t
@@ -65,6 +72,7 @@ from app.services.workflow.errors import (
     get_public_workflow_error_key,
     translate_public_workflow_error,
 )
+from app.services.workflow import definition_rules
 from app.services.workflow.pause_approvers import (
     remove_pause_pending_notification_for,
     remove_pause_pending_notifications,
@@ -113,6 +121,30 @@ def get_pause_request_config(
         return None
     config = data.get("pauseConfig") or data.get("config")
     return config if isinstance(config, dict) else None
+
+
+async def reject_container_approval_nodes(team_id: UUID, definition: object) -> None:
+    """Refuse a definition that would need to pause inside a container.
+
+    An iteration/loop body runs one round at a time and cannot resume mid-round,
+    so a pause node — or a tool node whose tool can require approval — cannot
+    live there. Rejecting it at save time keeps the editor honest; the runtime
+    guard still fails such a run closed if the tool policy changes later.
+    """
+    problems = await definition_rules.validate_container_nodes(team_id, definition)
+    if not problems:
+        return
+    node_id, reason = problems[0]
+    raise BusinessError(
+        code=ResponseCode.VALIDATION_ERROR,
+        msg_key=(
+            "workflow_pause_inside_container"
+            if reason == definition_rules.PAUSE_REASON
+            else "workflow_approval_inside_container"
+        ),
+        status_code=400,
+        node=node_id,
+    )
 
 
 def pause_submission_is_valid(
@@ -207,6 +239,7 @@ async def list_all_workflow_runs(
     status: list[RunStatus] | None = Query(None),
     trigger_type: list[TriggerType] | None = Query(None),
     user_id: list[UUID] | None = Query(None),
+    api_key_id: UUID | None = None,
     is_debug: bool | None = Query(None),
     search: str | None = Query(None),
     page: int = Query(1, ge=1),
@@ -267,6 +300,8 @@ async def list_all_workflow_runs(
         query = query.filter(trigger_type__in=trigger_type)
     if user_id:
         query = query.filter(triggered_by_id__in=user_id)
+    if api_key_id is not None:
+        query = query.filter(api_key_id=api_key_id)
     if is_debug is not None:
         query = query.filter(is_debug=is_debug)
 
@@ -680,6 +715,7 @@ async def update_workflow(
     if workflow_in.icon is not None:
         workflow.icon = workflow_in.icon
     if workflow_in.definition is not None:
+        await reject_container_approval_nodes(workflow.team_id, workflow_in.definition)
         invalid_approvers = await validate_pause_approvers(
             workflow.team_id, workflow_in.definition
         )
@@ -959,29 +995,7 @@ async def regenerate_webhook_token(
 # ============ Webhook API (Public) ============
 
 
-@router.post("/webhook/{webhook_token}", response_model=Response[dict])
-async def trigger_workflow_webhook(
-    webhook_token: str,
-    inputs: dict[str, Any],
-    authorization: str | None = Header(None),
-) -> Any:
-    """
-    Webhook endpoint to trigger workflow execution.
-
-    Requires API key authentication via Authorization header.
-    Format: Authorization: Bearer clou_xxxxx
-
-    Args:
-        webhook_token: The workflow's webhook token
-        inputs: Input parameters for the workflow
-        authorization: API key in Authorization header
-
-    Returns:
-        run_id and stream_url for tracking execution
-    """
-    from app.tasks.workflow import run_workflow_task
-    from app.api.deps import _authenticate_api_key
-
+async def _authorize_workflow_webhook(webhook_token: str, authorization: str | None):
     # Verify API key is provided
     if not authorization:
         raise BusinessError(
@@ -1007,7 +1021,7 @@ async def trigger_workflow_webhook(
 
     # Authenticate API key and get user
     try:
-        user, api_key = await _authenticate_api_key(api_key_str)
+        user, api_key = await deps._authenticate_api_key(api_key_str)
     except BusinessError:
         raise
     except Exception as e:
@@ -1068,9 +1082,62 @@ async def trigger_workflow_webhook(
                 status_code=403,
             )
 
-    try:
-        normalized_inputs = normalize_webhook_inputs(inputs)
+    return matched_workflow, user, api_key
 
+
+@router.post("/webhook/{webhook_token}/upload/file", response_model=Response[dict])
+async def upload_workflow_webhook_file(
+    webhook_token: str,
+    request: Request,
+    file: UploadFile = File(...),
+    authorization: str | None = Header(None),
+) -> Any:
+    """Upload one file for a workflow webhook using its execution API key."""
+    from app.api.v1.endpoints.upload import _store_uploaded_file
+
+    workflow, user, api_key = await _authorize_workflow_webhook(
+        webhook_token, authorization
+    )
+    return await _store_uploaded_file(
+        request,
+        file,
+        "workflow-attachments",
+        user,
+        api_key=api_key,
+        workflow_id=workflow.id,
+    )
+
+
+@router.post("/webhook/{webhook_token}", response_model=Response[dict])
+async def trigger_workflow_webhook(
+    webhook_token: str,
+    inputs: dict[str, Any],
+    authorization: str | None = Header(None),
+) -> Any:
+    """Trigger a workflow with an API key and return its run ID and stream URL."""
+    from app.services.workflow.uploaded_files import resolve_workflow_uploads
+    from app.tasks.workflow import run_workflow_task
+
+    matched_workflow, user, api_key = await _authorize_workflow_webhook(
+        webhook_token, authorization
+    )
+    # The response advertises a stream URL that is later opened with the key
+    # owner's platform access. Reject a submission whose stream could never be
+    # opened instead of queuing a run nobody can follow.
+    await check_workflow_access(matched_workflow.id, user)
+    normalized_inputs = normalize_webhook_inputs(inputs)
+    assets = await resolve_workflow_uploads(
+        matched_workflow.id,
+        api_key.id if api_key is not None else None,
+        (
+            item
+            for value in normalized_inputs.values()
+            for item in (value if isinstance(value, list) else (value,))
+            if isinstance(item, str)
+        ),
+    )
+
+    try:
         # Provenance comes from the authenticated surface, never from the body:
         # an API-key call must bind grants to this key, not to the workflow.
         from app.services.workflow.execution_origin import (
@@ -1091,11 +1158,22 @@ async def trigger_workflow_webhook(
             workflow_id=matched_workflow.id,
             trigger_type=TriggerType.WEBHOOK,
             triggered_by_id=user.id,  # Record the API key owner as caller
+            # The exact credential travels with the run: run history for API
+            # keys is bound to it, never to the owner's app sessions.
+            api_key_id=api_key.id if api_key is not None else None,
             is_debug=False,
             status=RunStatus.PENDING,
             inputs=normalized_inputs,
             context_snapshot={ORIGIN_SNAPSHOT_KEY: origin_snapshot(origin)},
         )
+        if assets:
+            from app.models.asset import AssetScopeType
+            from app.services.asset import asset_service
+
+            for asset in assets:
+                await asset_service.get_or_create_ref(
+                    scope_type=AssetScopeType.WORKFLOW_RUN, scope_id=run.id, asset=asset
+                )
         from app.services.observability_v2 import record_workflow_submission
 
         await record_workflow_submission(run, matched_workflow)
@@ -1184,7 +1262,6 @@ async def run_workflow(
             inputs=run_request.inputs,
             user_id=str(current_user.id),
             team_id=str(workflow.team_id) if workflow.team_id else None,
-            base_url=str(request.base_url).rstrip("/"),
         )
 
         await AuditLogService.log(
@@ -1229,6 +1306,7 @@ async def debug_workflow(
     """
     from app.tasks.workflow import run_workflow_task
 
+    # Debugging runs the draft, so it still requires write access.
     workflow = await check_workflow_access(
         workflow_id, current_user, require_write=True
     )
@@ -1264,7 +1342,6 @@ async def debug_workflow(
             user_id=str(current_user.id),
             team_id=str(workflow.team_id) if workflow.team_id else None,
             is_debug=True,
-            base_url=str(request.base_url).rstrip("/"),
         )
 
         await AuditLogService.log(
@@ -1299,7 +1376,7 @@ async def debug_workflow(
 async def stream_workflow_run(
     run_id: UUID,
     from_sequence: int = 0,
-    current_user: User | None = Depends(deps.get_current_user_optional),
+    auth_result: Any = Depends(deps.get_current_user_or_api_key_optional),
 ) -> StreamingResponse:
     """
     Stream workflow execution events via SSE (Server-Sent Events).
@@ -1317,6 +1394,10 @@ async def stream_workflow_run(
     - node_skip: Node skipped (branch not taken)
     - token: LLM token stream
     - output: Final output
+
+    A request made with an API key is bound to that exact credential: another
+    key of the same owner, the owner's app session and unauthenticated callers
+    cannot replay the run.
     """
     from app.services.workflow.stream import stream_to_sse
 
@@ -1335,17 +1416,26 @@ async def stream_workflow_run(
             status_code=404,
         )
 
-    # Check access: allow if webhook trigger (no user) or user has access to workflow
-    if run.triggered_by_id is not None:
-        # User-triggered run, check access
+    current_user, api_key = split_run_principal(auth_result)
+    if api_key is not None:
+        if not api_key_may_read_run(run, api_key):
+            raise run_not_found_error()
+        await deps.check_api_key_workflow_access(api_key, run.workflow_id)
+    else:
+        if (
+            getattr(run, "api_key_origin_unknown", False)
+            or getattr(run, "api_key_id", None) is not None
+        ):
+            raise run_not_found_error()
         if not current_user:
             raise BusinessError(
                 code=ResponseCode.UNAUTHORIZED,
                 msg_key="unauthorized",
                 status_code=401,
             )
-        await check_workflow_access(run.workflow_id, current_user)
-    # Webhook-triggered runs (triggered_by_id is None) are publicly accessible
+        if run.triggered_by_id != current_user.id:
+            raise run_not_found_error()
+    await check_workflow_access(run.workflow_id, current_user)
 
     async def event_generator():
         async for event in stream_to_sse(str(run_id), from_sequence):
@@ -1846,16 +1936,25 @@ async def list_my_workflow_runs(
     created_before: datetime | None = Query(None),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
-    current_user: User = Depends(deps.PermissionChecker("workflow:run")),
+    auth_result: Any = Depends(get_run_history_principal),
 ) -> Any:
-    """List the current user's published workflow runs."""
-    await check_workflow_access(workflow_id, current_user)
+    """List the caller's own runs of a published workflow.
 
-    query = WorkflowRun.filter(
-        workflow_id=workflow_id,
-        triggered_by_id=current_user.id,
-        is_debug=False,
-    )
+    A JWT session sees the runs it started from the app; an API key sees exactly
+    the runs that key created. Orchestration logs are the endpoint that shows
+    every source (see ``app.api.workflow_run_access``).
+    """
+    current_user, api_key = split_run_principal(auth_result)
+    await check_workflow_access(workflow_id, current_user)
+    await deps.check_api_key_workflow_access(api_key, workflow_id)
+
+    scope = run_history_filter(current_user, api_key)
+    if scope is None:
+        return success(
+            data={"items": [], "total": 0, "page": page, "page_size": page_size}
+        )
+
+    query = WorkflowRun.filter(workflow_id=workflow_id, is_debug=False, **scope)
     if status:
         query = query.filter(status=status)
     if search_text := (search or "").strip():
@@ -1894,22 +1993,24 @@ async def list_my_workflow_runs(
 async def get_my_workflow_run(
     workflow_id: UUID,
     run_id: UUID,
-    current_user: User = Depends(deps.PermissionChecker("workflow:run")),
+    auth_result: Any = Depends(get_run_history_principal),
 ) -> Any:
-    """Get one of the current user's published workflow runs."""
+    """Get one run from the caller's own history."""
+    current_user, api_key = split_run_principal(auth_result)
     await check_workflow_access(workflow_id, current_user)
+    await deps.check_api_key_workflow_access(api_key, workflow_id)
+
+    scope = run_history_filter(current_user, api_key)
+    if scope is None:
+        raise run_not_found_error()
     run = await WorkflowRun.filter(
         id=run_id,
         workflow_id=workflow_id,
-        triggered_by_id=current_user.id,
         is_debug=False,
+        **scope,
     ).first()
     if not run:
-        raise BusinessError(
-            code=ResponseCode.NOT_FOUND,
-            msg_key="workflow_run_not_found",
-            status_code=404,
-        )
+        raise run_not_found_error()
 
     return success(
         data=sanitize_workflow_run_payload(
@@ -1925,22 +2026,24 @@ async def get_my_workflow_run(
 async def list_my_run_node_executions(
     workflow_id: UUID,
     run_id: UUID,
-    current_user: User = Depends(deps.PermissionChecker("workflow:run")),
+    auth_result: Any = Depends(get_run_history_principal),
 ) -> Any:
-    """Get node executions for one of the current user's published runs."""
+    """Get node executions for one run in the caller's own history."""
+    current_user, api_key = split_run_principal(auth_result)
     await check_workflow_access(workflow_id, current_user)
+    await deps.check_api_key_workflow_access(api_key, workflow_id)
+
+    scope = run_history_filter(current_user, api_key)
+    if scope is None:
+        raise run_not_found_error()
     run_exists = await WorkflowRun.filter(
         id=run_id,
         workflow_id=workflow_id,
-        triggered_by_id=current_user.id,
         is_debug=False,
+        **scope,
     ).exists()
     if not run_exists:
-        raise BusinessError(
-            code=ResponseCode.NOT_FOUND,
-            msg_key="workflow_run_not_found",
-            status_code=404,
-        )
+        raise run_not_found_error()
 
     executions = await NodeExecution.filter(run_id=run_id).order_by("execution_order")
     return success(
@@ -1960,6 +2063,8 @@ async def list_workflow_runs(
     workflow_id: UUID,
     status: RunStatus | None = None,
     is_debug: bool | None = None,
+    own_only: bool = False,
+    api_key_id: UUID | None = None,
     search: str | None = Query(None),
     created_after: datetime | None = Query(None),
     created_before: datetime | None = Query(None),
@@ -1967,10 +2072,20 @@ async def list_workflow_runs(
     page_size: int = Query(20, ge=1, le=100),
     current_user: User = Depends(deps.PermissionChecker("workflow:read")),
 ) -> Any:
-    """List runs for a workflow."""
+    """List runs for a workflow (the orchestration log).
+
+    This is the workflow-scoped debugging view: it keeps every source, including
+    API-key and embed traffic, for callers that pass the workflow log
+    permission. ``own_only`` limits callers to runs they triggered, without
+    dropping API-key runs. The credential-filtered history is ``/runs/mine``.
+    """
     await check_workflow_access(workflow_id, current_user)
 
     query = WorkflowRun.filter(workflow_id=workflow_id)
+    if own_only:
+        query = query.filter(triggered_by_id=current_user.id)
+    if api_key_id is not None:
+        query = query.filter(api_key_id=api_key_id)
 
     if status:
         query = query.filter(status=status)
@@ -2269,6 +2384,7 @@ async def restore_workflow_version(
     # Restore the workflow to the specified version
     from app.services.tool_connections import ToolConnectionService
 
+    await reject_container_approval_nodes(workflow.team_id, workflow_version.definition)
     await ToolConnectionService.assert_definition_bindings_allowed(
         actor=current_user,
         team_id=workflow.team_id,

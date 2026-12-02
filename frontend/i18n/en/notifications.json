@@ -149,6 +149,8 @@
       "loadEarlierMessages": "Load earlier messages",
       "noMessagesInConversation": "No messages in this conversation",
       "approvalCardTitle": "Pending Approval",
+      "approvalCardResolvedTitle": "Approval handled",
+      "approvalCardOpenRun": "Open run",
       "documentMentionTitle": "Document mention",
       "documentMentionActorSuffix": "mentioned you in “{document}”",
       "documentMentionMentionedYou": "mentioned you",

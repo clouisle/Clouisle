@@ -135,35 +135,41 @@ async def test_get_embed_agent_authorization_and_state_matrix(monkeypatch):
 @pytest.mark.anyio
 async def test_get_embed_workflow_authorization_and_state_matrix(monkeypatch):
     workflow_id = uuid4()
-    api_key = object()
-    access = AsyncMock()
+    api_key = SimpleNamespace(workflows=SimpleNamespace(all=AsyncMock()))
     published = SimpleNamespace(
+        id=workflow_id,
         status=WorkflowStatus.PUBLISHED,
         embed_config={"enabled": True, "allowed_domains": ["*.example.com"]},
+        access_policy={"operations": {"view": {"decision": "deny"}}},
     )
-    monkeypatch.setattr(embed.deps, "check_api_key_workflow_access", access)
-    monkeypatch.setattr(
-        embed.Workflow,
-        "filter",
-        MagicMock(
-            side_effect=[
-                Query(None),
-                Query(SimpleNamespace(status=WorkflowStatus.DRAFT)),
-                Query(
-                    SimpleNamespace(status=WorkflowStatus.PUBLISHED, embed_config=None)
-                ),
-                Query(published),
-            ]
-        ),
+    read_workflow = MagicMock(
+        side_effect=[
+            Query(None),
+            Query(SimpleNamespace(status=WorkflowStatus.DRAFT)),
+            Query(SimpleNamespace(status=WorkflowStatus.PUBLISHED, embed_config=None)),
+            Query(published),
+            Query(published),
+        ]
     )
+    monkeypatch.setattr(embed.Workflow, "filter", read_workflow)
+    api_key.workflows.all.return_value = [SimpleNamespace(id=uuid4())]
 
+    with pytest.raises(BusinessError) as denied:
+        await embed._get_embed_workflow(workflow_id, api_key, request())
+    assert denied.value.msg_key == "api_key_no_workflow_access"
+    read_workflow.assert_not_called()
+
+    api_key.workflows.all.return_value = [published]
     for expected_code in [
         ResponseCode.NOT_FOUND,
         ResponseCode.NOT_FOUND,
         ResponseCode.PERMISSION_DENIED,
+        ResponseCode.PERMISSION_DENIED,
     ]:
         with pytest.raises(BusinessError) as denied:
-            await embed._get_embed_workflow(workflow_id, api_key, request())
+            await embed._get_embed_workflow(
+                workflow_id, api_key, request(origin="https://outside.test")
+            )
         assert denied.value.code == expected_code
 
     assert (
@@ -172,13 +178,12 @@ async def test_get_embed_workflow_authorization_and_state_matrix(monkeypatch):
         )
         is published
     )
-    assert access.await_count == 4
 
 
 @pytest.mark.anyio
 async def test_embed_conversation_messages_missing_and_success(monkeypatch):
     agent = SimpleNamespace(id=uuid4())
-    user, api_key = SimpleNamespace(id=uuid4()), object()
+    user, api_key = SimpleNamespace(id=uuid4()), SimpleNamespace(id=uuid4())
     conversation = SimpleNamespace(id=uuid4())
     monkeypatch.setattr(embed, "_get_embed_agent", AsyncMock(return_value=agent))
     monkeypatch.setattr(
@@ -263,11 +268,22 @@ async def test_embed_workflow_run_stream_yields_events(monkeypatch):
 
     run_id = uuid4()
     user = SimpleNamespace(id=uuid4())
+    api_key = SimpleNamespace(id=uuid4(), user_id=user.id, is_active=True)
     monkeypatch.setattr(
         WorkflowRun,
         "filter",
-        MagicMock(return_value=Query(SimpleNamespace(triggered_by_id=user.id))),
+        MagicMock(
+            return_value=Query(
+                SimpleNamespace(
+                    triggered_by_id=user.id,
+                    workflow_id=uuid4(),
+                    api_key_id=api_key.id,
+                    api_key_origin_unknown=False,
+                )
+            )
+        ),
     )
+    monkeypatch.setattr(embed.deps, "check_api_key_workflow_access", AsyncMock())
 
     async def stream_to_sse(actual_run_id, sequence):
         assert actual_run_id == str(run_id)
@@ -276,7 +292,7 @@ async def test_embed_workflow_run_stream_yields_events(monkeypatch):
 
     monkeypatch.setattr(stream_module, "stream_to_sse", stream_to_sse)
     response = await embed.embed_stream_workflow_run(
-        run_id, from_sequence=7, auth_result=(user, object())
+        run_id, from_sequence=7, auth_result=(user, api_key)
     )
 
     assert response.media_type == "text/event-stream"

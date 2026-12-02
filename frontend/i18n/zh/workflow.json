@@ -137,7 +137,19 @@
       "pauseSubmitDescription": "提交所需参数（变量模式）或审批决定（审批模式：values.decision = approved | rejected，可附 comment）。仅授权的审批人可提交。运行恢复时返回 status: submitted；require-all 审批仍在等待其他审批人时返回 pending。",
       "pauseSubmitRequest": "请求体",
       "pauseSubmitResponse": "响应",
-      "pausePythonExample": "Python 示例（轮询与提交）"
+      "pausePythonExample": "Python 示例（轮询与提交）",
+      "navWorkflow": "工作流接口",
+      "epTrigger": "触发工作流",
+      "epUpload": "上传文件",
+      "uploadDescription": "1. 上传单个文件。工作流必须已发布并启用 Webhook 触发。将 API_KEY 设为有权运行该工作流的 API 密钥。表单字段名为 file；curl -F 会自动设置 multipart 请求头和边界。",
+      "uploadResponseHint": "2. 确认 code 为 0，原样保留 data.url，即使它是相对路径。不要把 asset_id 或本地文件名作为文件输入。",
+      "uploadTriggerHint": "3. 用同一个 API 密钥触发同一个工作流。在下方 JSON 中填入返回的 URL，将 report 改为实际的单文件或图片输入名称，并补齐其他必填输入。上传本身不会启动工作流。",
+      "uploadMultipleHint": "多文件或多图片需要逐个上传，再将返回的 URL 放进数组。将 reports 改为实际输入名称。其他工作流或其他 API 密钥上传的附件会被拒绝。",
+      "triggerFileInputs": "传入文件时，先使用相同的 Webhook 令牌和 API 密钥调用「上传文件」接口。触发请求使用 JSON，以配置的输入名称为键：file 或 image 类型传入返回的 data.url 字符串，files 或 images 类型传入 URL 数组。不要向触发接口发送 multipart 表单。",
+      "epStream": "订阅工作流事件",
+      "resumeSequenceDescription": "从此序号之后继续接收事件（默认值：0）",
+      "epPauseRequest": "查询暂停请求",
+      "epPauseSubmit": "提交暂停请求"
     },
     "apiDocumentation": "API 文档",
     "webhookUrl": "Webhook URL",
@@ -427,6 +439,7 @@
       "containerNodeNoInput": "容器内节点没有输入连接",
       "nodeNoInput": "节点没有输入连接",
       "pauseInsideContainer": "暂停节点不能放在迭代或循环容器内",
+      "toolInContainer": "容器内的工具调用无法暂停等待审批；若该工具要求确认，保存会被拒绝。请把工具节点移到循环外",
       "pauseVariablesRequired": "变量暂停至少需要添加一个请求变量",
       "noOutputNode": "工作流没有输出节点"
     },

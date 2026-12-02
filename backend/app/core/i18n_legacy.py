@@ -19,6 +19,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "You don't have access to this agent",
         "zh": "您无权访问此智能体",
     },
+    "agent_attachments_disabled": {
+        "en": "This agent does not accept attachments.",
+        "zh": "此智能体未启用附件。",
+    },
     "agent_context_required": {
         "en": "Agent context is required",
         "zh": "需要智能体上下文",
@@ -1853,6 +1857,22 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Provider '{provider}' is not allowed for this agent",
         "zh": "当前智能体不允许使用提供商“{provider}”",
     },
+    "memory_embedding_failed": {
+        "en": "Memory embedding failed. Check the embedding model configuration and service availability.",
+        "zh": "记忆向量生成失败，请检查嵌入模型配置及服务状态。",
+    },
+    "memory_embedding_model_disabled": {
+        "en": "The embedding model used by memory is disabled. Enable it in model settings and for your team.",
+        "zh": "记忆功能使用的嵌入模型已禁用。请在模型设置及团队中启用该模型。",
+    },
+    "memory_embedding_model_unavailable": {
+        "en": "Memory requires an embedding model. Configure a default embedding model and authorize it for your team.",
+        "zh": "记忆功能需要嵌入模型。请配置默认嵌入模型，并将其授权给当前团队。",
+    },
+    "memory_entity_ambiguous_name": {
+        "en": "Multiple memory entities have this name. Search memory and use the entity ID.",
+        "zh": "多个记忆实体使用此名称，请搜索记忆并使用实体 ID。",
+    },
     "memory_entity_create_failed": {
         "en": "Failed to create memory entity",
         "zh": "创建记忆实体失败",
@@ -1868,6 +1888,22 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "memory_entity_deleted": {
         "en": "Memory entity deleted successfully",
         "zh": "记忆实体删除成功",
+    },
+    "memory_entity_identifier_required": {
+        "en": "Provide an entity ID or name to update memory.",
+        "zh": "更新记忆时请提供实体 ID 或名称。",
+    },
+    "memory_entity_invalid_id": {
+        "en": "The memory entity ID is invalid.",
+        "zh": "记忆实体 ID 无效。",
+    },
+    "memory_entity_invalid_name": {
+        "en": "The new entity name must be non-empty and at most 255 characters.",
+        "zh": "新的实体名称不能为空，且不能超过 255 个字符。",
+    },
+    "memory_entity_name_conflict": {
+        "en": "A memory entity of the same type already has this name.",
+        "zh": "同类型的记忆实体已使用此名称。",
     },
     "memory_entity_named_not_found": {
         "en": "Entity '{entity_name}' not found",
@@ -2110,6 +2146,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "model_test_empty_embedding_result": {
         "en": "The embedding model returned an empty result",
         "zh": "Embedding 模型返回了空结果",
+    },
+    "model_test_empty_ocr_result": {
+        "en": "The OCR model returned no pages",
+        "zh": "OCR 模型未返回任何页面",
     },
     "model_test_empty_rerank_result": {
         "en": "The rerank model returned an empty result",
@@ -2402,6 +2442,14 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "zh": "您在团队 **{team_name}** 中的角色已从 **{old_role}** 变更为 **{new_role}**。",
     },
     "notify_team_role_changed_title": {"en": "Team role changed", "zh": "团队角色变更"},
+    "notify_tool_approval_pending_content": {
+        "en": "**{tool_name}** is waiting for your approval before it runs.",
+        "zh": "**{tool_name}** 正在等待你批准后执行。",
+    },
+    "notify_tool_approval_pending_title": {
+        "en": "Tool approval requested",
+        "zh": "工具待审批",
+    },
     "notify_user_activated_content": {
         "en": "Your account has been activated by the administrator. You can now use the system.",
         "zh": "您的账户已被管理员激活，现在可以正常使用系统了。",
@@ -3046,6 +3094,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Skill description is required",
         "zh": "Skill 描述不能为空",
     },
+    "skill_description_too_long": {
+        "en": "Skill description must be at most 1024 characters",
+        "zh": "Skill 描述不能超过 1024 个字符",
+    },
     "skill_disabled": {"en": "Skill is disabled", "zh": "技能已禁用"},
     "skill_duplicate_name_in_source": {
         "en": "Duplicate Skill name found in the same source",
@@ -3062,6 +3114,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "skill_execution_config_invalid": {
         "en": "Skill execution config is invalid",
         "zh": "Skill 执行配置无效",
+    },
+    "skill_execution_extension_deprecated": {
+        "en": "x-clouisle.execution is ignored: bundled scripts run through the sandbox tools",
+        "zh": "已忽略 x-clouisle.execution：捆绑脚本由沙箱工具执行",
     },
     "skill_execution_failed": {"en": "Skill execution failed", "zh": "技能执行失败"},
     "skill_execution_invalid": {
@@ -3139,11 +3195,23 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "A Skill with this name already exists",
         "zh": "已存在同名 Skill",
     },
+    "skill_name_directory_mismatch": {
+        "en": "Skill name does not match its directory name",
+        "zh": "Skill 名称与所在目录名不一致",
+    },
     "skill_name_exists": {
         "en": "Skill with this name already exists",
         "zh": "该技能名称已存在",
     },
+    "skill_name_invalid": {
+        "en": "Skill name must use lowercase letters, digits, and single hyphens",
+        "zh": "Skill 名称只能使用小写字母、数字和单个连字符",
+    },
     "skill_name_required": {"en": "Skill name is required", "zh": "Skill 名称不能为空"},
+    "skill_name_too_long": {
+        "en": "Skill name must be at most 64 characters",
+        "zh": "Skill 名称不能超过 64 个字符",
+    },
     "skill_not_configured_for_agent": {
         "en": "Skill is not configured for this agent",
         "zh": "该技能未配置到此智能体",
@@ -3173,6 +3241,14 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "skill_package_symlink_not_allowed": {
         "en": "Symlinks are not allowed in Skill packages",
         "zh": "Skill 包内不允许符号链接",
+    },
+    "skill_package_sync_failed": {
+        "en": "The Skill package could not be delivered to the sandbox workspace",
+        "zh": "Skill 包未能同步到沙箱工作区",
+    },
+    "skill_package_sync_too_large": {
+        "en": "The Skill package is too large to deliver to the sandbox workspace",
+        "zh": "Skill 包体积过大，无法同步到沙箱工作区",
     },
     "skill_referenced_by_agent": {
         "en": "This skill is still used by an agent",
@@ -4257,9 +4333,17 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "zh": "采集图片或视频需要为该连接配置团队已授权的视觉模型。",
     },
     "welcome_message": {"en": "Welcome to Clouisle API", "zh": "欢迎使用 Clouisle API"},
+    "wildcard_permission_superuser_only": {
+        "en": "Only a superuser can grant the wildcard permission",
+        "zh": "只有超级管理员可以授予通配符权限",
+    },
     "workflow_access_denied": {
         "en": "You do not have access to this workflow",
         "zh": "您无权访问此工作流",
+    },
+    "workflow_approval_inside_container": {
+        "en": "A tool approval cannot pause a run inside an iteration/loop body",
+        "zh": "迭代/循环节点内部无法通过工具审批暂停运行",
     },
     "workflow_approval_pending": {"en": "Awaiting approval", "zh": "等待审批"},
     "workflow_approval_rejected": {"en": "Approval was rejected", "zh": "审批未通过"},

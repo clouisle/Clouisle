@@ -20,7 +20,9 @@ Chat endpoints live under the agents router, which also registers the user-scope
 
 ## Authentication
 
-`POST /api/v1/agents/{agent_id}/chat` and `/chat/stream` support either a JWT bearer token or an API key. Conversation management and message-version routes require the authenticated JWT user who owns the conversation.
+Chat and durable run routes accept a JWT or API key. `GET /api/v1/agents/{agent_id}/conversations` and `GET /api/v1/agents/conversations/{conversation_id}` also accept API keys and return only that exact key's history. Direct conversation writes and message-version routes require JWT; embed conversation writes use separate routes.
+
+For a reconnectable API-key integration, create the run with `POST /api/v1/agents/{agent_id}/chat/runs`. Keep `data.run_id` and `data.conversation_id`, and prepend `/api/v1` to `data.stream_url`. Save the last processed SSE payload's `sequence` and use it as `after_sequence` when reconnecting. Use the same API key to resume the run or continue its conversation. The key must allow the Agent and its owner must have chat access. These are direct Agent routes, not `/embed` routes.
 
 **Required scopes:**
 - `agent:read` - View agents
@@ -78,6 +80,8 @@ POST /api/v1/agents/{agent_id}/chat
 | `history_override` | array | No | Override conversation history (used for version switching/regeneration) |
 
 The upload response names the MIME field `content_type`, while `ChatRequest.file_urls` requires `mime_type`; map `content_type` to `mime_type` before reusing the metadata. Preserve the returned `asset_id`, `url`, `filename`, and `size`; the URL already includes the category, date path, and generated storage filename. Do not build `/upload/files/{asset_id}` URLs. For generated media, an `asset_ref` is scoped to a conversation or workflow run and is only valid in that scope.
+
+For direct Agent API-key uploads, send a multipart `file` to `POST /api/v1/agents/{agent_id}/upload/file` with `Authorization: Bearer clou_…`. The key and its owner must have access to the Agent, and attachments must be enabled. The endpoint accepts supported image and document formats up to 10 MiB. Use the returned metadata in `file_urls` with the same key and Agent. The generic `POST /api/v1/upload/file` remains JWT-only.
 
 ### Request Example
 
@@ -239,7 +243,7 @@ POST /api/v1/agents/{agent_id}/chat/runs/{run_id}/answers
 
 The run must be in `waiting` status and the `tool_call_id` must match the pending interaction. On success the run resumes from its paused state.
 
-`waiting` is also used for tool approval. For an approval pause, `pending_tool_name` remains the original tool name and `pending_tool_input` carries `interaction_kind: "tool_approval"` plus `execution_id`; the `tool_call` event's `arguments` still contain the original model-supplied arguments. Do not submit an approval pause to the answers endpoint — it returns `409 pending_interaction_mismatch`. Decide it with `POST /api/v1/tool-executions/{execution_id}/decision` or the approvals inbox (`POST /api/v1/tool-approvals/{request_id}/decision`). These decision endpoints accept a signed-in user session or the same API key that submitted the run; a different key, including one owned by the same user, cannot decide. API-key Agent runs now park in `waiting` until that key approves or rejects, then resume; the non-streaming `/chat` endpoint cannot complete an approval-required call, so start it with `/chat/runs`. Embed, legacy-channel and scheduled runs remain non-interactive and fail closed with `6510 tool_approval_policy_configuration_required` instead of waiting. Workflow tool calls never create an approval gate, including workflow API-key runs and nested calls.
+`waiting` is also used for tool approval. For an approval pause, `pending_tool_name` remains the original tool name and `pending_tool_input` carries `interaction_kind: "tool_approval"` plus `execution_id`; the `tool_call` event's `arguments` still contain the original model-supplied arguments. Do not submit an approval pause to the answers endpoint — it returns `409 pending_interaction_mismatch`. Decide it with `POST /api/v1/tool-executions/{execution_id}/decision` or the approvals inbox (`POST /api/v1/tool-approvals/{request_id}/decision`). These decision endpoints accept a signed-in user session or the same API key that submitted the run; a different key, including one owned by the same user, cannot decide. API-key Agent runs now park in `waiting` until that key approves or rejects, then resume; the non-streaming `/chat` endpoint cannot complete an approval-required call, so start it with `/chat/runs`. Embed, legacy-channel and scheduled runs remain non-interactive and fail closed with `6510 tool_approval_policy_configuration_required` instead of waiting. A workflow tool node does create one: when the tool's policy requires approval the run parks as `waiting`, and the run's initiator — or a team owner/admin of that team as fallback — decides it before the node continues.
 
 **Start a run:**
 

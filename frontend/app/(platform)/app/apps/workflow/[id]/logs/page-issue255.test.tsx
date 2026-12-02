@@ -26,6 +26,7 @@ mock.module('react', () => ({
     return refs[index]
   },
 }))
+mock.module('@/components/api-key-history-filter', () => ({ ApiKeyHistoryFilter: component('ApiKeyHistoryFilter') }))
 mock.module('@/hooks/use-infinite-scroll', () => ({
   useInfiniteScroll: (options: { hasMore: boolean; loading: boolean; onLoadMore: () => Promise<void> | undefined }) => {
     infiniteOptions = options

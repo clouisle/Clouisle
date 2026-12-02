@@ -396,3 +396,60 @@ async def test_custom_execution_checks_team_and_routes_http(monkeypatch):
         execute.await_args.kwargs["context"].entrypoint
         is tools.ExecutionEntrypoint.TOOL_TEST
     )
+
+
+@pytest.mark.asyncio
+async def test_get_tool_detail_and_name_resolve_builtin_metadata(monkeypatch):
+    current = user(locale="zh")
+    team_id = uuid4()
+    edit_builtin = db_tool(
+        team_id=team_id,
+        name="edit",
+        display_name="edit",
+        description="Edit file",
+        category="other",
+        icon=None,
+        type=tools.DBToolType.BUILTIN,
+        custom_type=None,
+        credentials={},
+        visibility=DBToolVisibility.TEAM,
+    )
+    pg_builtin = db_tool(
+        team_id=team_id,
+        name="postgresql_query",
+        display_name="postgresql_query",
+        description="Query PostgreSQL",
+        category="other",
+        icon=None,
+        type=tools.DBToolType.BUILTIN,
+        custom_type=None,
+        credentials={},
+        visibility=DBToolVisibility.TEAM,
+    )
+    monkeypatch.setattr(tools, "check_tool_access", AsyncMock())
+    monkeypatch.setattr(tools.tool_registry, "get_tool", lambda _name: None)
+    monkeypatch.setattr(
+        tools.tool_registry, "get_sandbox_tool_infos", lambda _names: []
+    )
+
+    monkeypatch.setattr(
+        tools.Tool, "filter", lambda **_kwargs: Query(first=edit_builtin)
+    )
+    detail = data(await tools.get_tool_by_id(edit_builtin.id, current))
+    assert detail.display_name == "编辑文件"
+    assert detail.category == "sandbox"
+    assert detail.requires_config is False
+
+    monkeypatch.setattr(tools.Tool, "filter", lambda **_kwargs: Query(first=pg_builtin))
+    by_name = data(await tools.get_tool_by_name("postgresql_query", team_id, current))
+    assert by_name.display_name == "PostgreSQL 查询"
+    assert by_name.category == "data"
+    assert by_name.icon == "postgresql"
+    assert by_name.requires_config is True
+
+    pg_builtin.icon = "custom-pg"
+    monkeypatch.setattr(tools.Tool, "filter", lambda **_kwargs: Query(first=pg_builtin))
+    by_name_custom_icon = data(
+        await tools.get_tool_by_name("postgresql_query", team_id, current)
+    )
+    assert by_name_custom_icon.icon == "custom-pg"

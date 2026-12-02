@@ -9,13 +9,17 @@ import {
   Loader2,
   Paperclip,
   ShieldAlert,
+  ArrowUpRight,
+  ShieldCheck,
   Sparkles,
   X,
 } from 'lucide-react'
 import { imApi, type ImAttachment, type ImConversation, type ImMessage, type ImMessageType } from '@/lib/api'
+import { parseToolApprovalResolution } from '@/lib/api/tool-approvals'
 import { Streamdown } from 'streamdown'
 import { toast } from 'sonner'
 import { PauseRequestActions } from '@/components/chat/pause-request-actions'
+import { ToolApprovalActions } from '@/components/tool-interactions/tool-approval-actions'
 import { FileTypeIcon } from '@/components/file-type-icon'
 import {
   downloadAuthenticatedAsset,
@@ -26,6 +30,14 @@ import { Textarea } from '@/components/ui/textarea'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { MentionMemberChip } from '@/components/im/mention-member-chip'
 import { cn } from '@/lib/utils'
+
+function needsApprovalRefresh(message: ImMessage) {
+  if (message.sender_id || message.msg_type !== 'card' ||
+      message.payload?.type !== 'tool.approval_pending') return false
+  const data = message.payload.data as Record<string, unknown> | undefined
+  const resolution = parseToolApprovalResolution(data?.resolution)
+  return typeof data?.tool_execution_id === 'string' && (!resolution || resolution.pending_others)
+}
 
 function isSameMessage(a: ImMessage, b: ImMessage): boolean {
   if (a.id === b.id) return true
@@ -212,6 +224,7 @@ interface MessageRowProps {
   senderAvatar?: string | null
   onPauseResolved: () => void
   onOpenDocumentMention?: (target: DocumentMentionTarget) => void
+  onToolApprovalResolved: (message: ImMessage) => Promise<void>
 }
 
 /**
@@ -231,6 +244,7 @@ const MessageRow = React.memo(function MessageRow({
   senderAvatar,
   onPauseResolved,
   onOpenDocumentMention,
+  onToolApprovalResolved,
 }: MessageRowProps) {
   const t = useTranslations('notifications.im')
   const currentDate = new Date(msg.created_at)
@@ -256,6 +270,38 @@ const MessageRow = React.memo(function MessageRow({
     (msg.payload?.workflow_id as string)
   const runId =
     pauseData?.run_id || pauseData?.runId || (msg.payload?.run_id as string)
+  // A tool approval is execution-scoped: the card decides that execution in
+  // place and keeps the run link for context.
+  const isToolApproval =
+    isSystem && !msg.sender_id && msg.payload?.type === 'tool.approval_pending'
+  const toolExecutionId = isToolApproval ? pauseData?.tool_execution_id : undefined
+  // A decided request keeps its message; the card then reports the outcome
+  // instead of offering buttons that can no longer work.
+  const approvalResolution = isToolApproval
+    ? parseToolApprovalResolution(pauseData?.resolution)
+    : null
+  const approvalRequestId = pauseData?.tool_approval_request_id
+  const rawPreview = pauseData?.approval_preview
+  const approvalPreview = rawPreview && typeof rawPreview === 'object'
+    ? rawPreview as Record<string, unknown>
+    : null
+  // The run link is the only way to reach the parked run from the card.
+  const approvalRunLink =
+    isToolApproval &&
+    typeof msg.payload?.link_url === 'string' &&
+    msg.payload.link_url.startsWith('/run/')
+      ? msg.payload.link_url
+      : null
+  const openRun = approvalRunLink ? (
+    <a
+      href={approvalRunLink}
+      className="inline-flex items-center gap-1 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+      onClick={(event) => event.stopPropagation()}
+    >
+      {t('approvalCardOpenRun')}
+      <ArrowUpRight className="size-3" />
+    </a>
+  ) : null
 
   return (
     <React.Fragment>
@@ -384,6 +430,63 @@ const MessageRow = React.memo(function MessageRow({
                   {t('openMentionedDocument')}
                 </Button>
               </div>
+            )}
+          </div>
+        ) : msg.msg_type === 'card' &&
+        !pauseReqId &&
+        toolExecutionId ? (
+          <div className="w-full max-w-2xl space-y-3 rounded-xl border bg-card p-4 shadow-xs">
+            <div
+              className={cn(
+                'flex items-center gap-2 text-xs font-semibold',
+                // A resolved card is a record, not a call to action.
+                approvalResolution ? 'text-muted-foreground' : 'text-primary'
+              )}
+            >
+              {approvalResolution ? (
+                <ShieldCheck className="size-4" />
+              ) : (
+                <ShieldAlert className="size-4" />
+              )}
+              {approvalResolution
+                ? t('approvalCardResolvedTitle')
+                : t('approvalCardTitle')}
+            </div>
+            {approvalResolution ? (
+              <>
+                <ToolApprovalActions
+                  executionId={String(toolExecutionId)}
+                  resolution={approvalResolution}
+                  subject={pauseData?.tool_name as string | undefined}
+                />
+                {openRun}
+              </>
+            ) : (
+              <>
+                <div className="prose prose-xs max-w-none text-xs dark:prose-invert [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
+                  <Streamdown>{msg.content}</Streamdown>
+                </div>
+                <div
+                  className={cn(
+                    'border-t pt-2',
+                    // A preview needs the full card width; without one the link
+                    // and the buttons share a row.
+                    approvalPreview
+                      ? 'space-y-3'
+                      : 'flex flex-wrap items-center justify-between gap-3'
+                  )}
+                >
+                  {openRun}
+                  {approvalPreview && typeof approvalRequestId === 'string' && (
+                    <ToolApprovalActions
+                      executionId={String(toolExecutionId)}
+                      requestId={approvalRequestId}
+                      preview={approvalPreview}
+                      onResolved={() => onToolApprovalResolved(msg)}
+                    />
+                  )}
+                </div>
+              </>
             )}
           </div>
         ) : msg.msg_type === 'card' && pauseReqId && workflowId && runId ? (
@@ -586,10 +689,55 @@ export function ChatWindow({
   )
 
   const handlePauseResolved = React.useCallback(() => {
-    if (convId) {
-      void loadInitialMessages(convId, null, null, conversation?.unread_count)
-    }
+    if (!convId) return
+    // Return the refresh so the caller keeps the decision buttons disabled until
+    // the new state (the recorded outcome) has actually arrived.
+    return loadInitialMessages(convId, null, null, conversation?.unread_count)
   }, [convId, conversation?.unread_count, loadInitialMessages])
+
+  const handleToolApprovalResolved = React.useCallback(async (message: ImMessage) => {
+    // Refresh this card even if it was loaded from an earlier page. Do not reset
+    // the conversation to the latest page or discard the user's scroll position.
+    const id = message.conversation_id
+    const { messages: refreshed } = await imApi.getMessages(id, {
+      around_seq: message.seq,
+      limit: 1,
+    })
+    const updated = refreshed.find((item) => item.id === message.id)
+    if (updated && currentConvIdRef.current === id) {
+      setMessages((current) => current.map((item) => {
+        if (item.id !== updated.id) return item
+        const previous = item.payload?.data as Record<string, unknown> | undefined
+        const next = updated.payload?.data as Record<string, unknown> | undefined
+        // An older response must not put the buttons back after a decision.
+        return previous?.resolution && next?.approval_preview ? item : updated
+      }))
+    }
+  }, [])
+
+  const hasPendingApprovals = isSystem && messages.some((message) =>
+    message.conversation_id === convId && needsApprovalRefresh(message)
+  )
+
+  React.useEffect(() => {
+    if (!hasPendingApprovals) return
+    let cancelled = false
+    let timer: ReturnType<typeof setTimeout>
+    const refreshPending = async () => {
+      for (const message of messagesRef.current) {
+        if (cancelled) return
+        if (message.conversation_id !== convId || !needsApprovalRefresh(message)) continue
+        // Sequential requests keep work bounded while preserving earlier pages.
+        await handleToolApprovalResolved(message).catch(() => undefined)
+      }
+      if (!cancelled) timer = setTimeout(refreshPending, 10000)
+    }
+    timer = setTimeout(refreshPending, 10000)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [convId, hasPendingApprovals, handleToolApprovalResolved])
 
   React.useEffect(() => {
     if (!convId || !conversation) {
@@ -688,7 +836,14 @@ export function ChatWindow({
       const next = [...current, incomingMessage]
       return next.sort((a, b) => a.seq - b.seq)
     })
-  }, [incomingMessage, convId, conversation?.unread_count, loadInitialMessages])
+
+    // A card pushed over SSE carries only the delivery payload, which has no
+    // projected preview or outcome. Without this the decision buttons would stay
+    // hidden until the next background poll.
+    if (needsApprovalRefresh(incomingMessage)) {
+      void handleToolApprovalResolved(incomingMessage).catch(() => undefined)
+    }
+  }, [incomingMessage, convId, conversation?.unread_count, loadInitialMessages, handleToolApprovalResolved])
 
   // 精准视口位置锚定与滚底调度（优先处理未读分割线定位）
   React.useEffect(() => {
@@ -1002,6 +1157,7 @@ export function ChatWindow({
                   senderAvatar={msg.sender_id === currentUserId ? currentUserAvatar : conversation.peer?.avatar_url}
                   onPauseResolved={handlePauseResolved}
                   onOpenDocumentMention={onOpenDocumentMention}
+                  onToolApprovalResolved={handleToolApprovalResolved}
                 />
               )
             })

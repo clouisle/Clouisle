@@ -27,6 +27,7 @@ mock.module("next-themes", () => ({ useTheme: () => ({ resolvedTheme: "dark" }) 
 mock.module("next/dynamic", () => ({ default: () => (props: Record<string, unknown>) => <div data-markdown-source={props.source} /> }));
 mock.module("lucide-react", () => ({
   Check: () => null,
+  Clock: () => null,
   Loader2: () => null,
   Megaphone: () => null,
   Search: () => null,
@@ -61,6 +62,11 @@ mock.module("@/lib/notifications/display", () => ({
     typeof item.data?.run_id === "string" &&
     typeof item.data?.pause_request_id === "string"
       ? { workflowId: item.data.workflow_id, runId: item.data.run_id, requestId: item.data.pause_request_id }
+      : null,
+  getToolApprovalActionMeta: (item: { type: string; data?: Record<string, unknown> | null }) =>
+    item.type === "tool.approval_pending" &&
+    typeof item.data?.tool_execution_id === "string"
+      ? { executionId: item.data.tool_execution_id }
       : null,
 }));
 mock.module("@/lib/utils", () => ({ formatDateTime: (value: unknown) => String(value), cn: (...values: string[]) => values.filter(Boolean).join(" ") }));

@@ -386,6 +386,25 @@ test('protects the start node from removal and saves its input variables', async
   expect(toastSuccess).toHaveBeenCalledWith('saved')
 })
 
+test('surfaces a structural validation refusal when saving', async () => {
+  const { ApiError } = await import('@/lib/api/client')
+  const refused = new ApiError(1001, '暂停节点不允许放在迭代/循环节点内部')
+  const editorApi = api({
+    updateWorkflow: mock(async () => {
+      throw refused
+    }),
+  })
+  const tree = await settle(editorApi)
+
+  const save = findAction(tree, 'save')
+  await (save.props.onClick as () => Promise<void>)()
+
+  // The API interceptor intentionally stays quiet for field-level validation
+  // errors, but a container rule has no field, so the page must show it.
+  expect(toastError).toHaveBeenCalledWith('暂停节点不允许放在迭代/循环节点内部')
+  expect(toastSuccess).not.toHaveBeenCalledWith('saved')
+})
+
 test('saves pending edits before publishing and supports unpublishing', async () => {
   const editorApi = api()
   let tree = await settle(editorApi)
@@ -552,6 +571,7 @@ test('supports run refetch, settings, save failure recovery, and custom navigati
   const apiItem = descendants(tree).find((node) => node.props.onClick && text(node.props.children).includes('accessApi'))!
   ;(apiItem.props.onClick as () => void)()
   expect(push).toHaveBeenCalledWith('/custom/workflows/workflow-1/api')
+  expect(text(tree)).not.toContain('permissions')
 })
 
 test('enforces read-only permissions while preserving run and canvas navigation', async () => {

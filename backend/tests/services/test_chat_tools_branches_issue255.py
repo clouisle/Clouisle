@@ -77,6 +77,8 @@ def _tool_agent(tool_id, tool_type):
             {
                 "user_id": "user-1",
                 "entity_name": "Ada",
+                "entity_id": None,
+                "new_name": None,
                 "description": "Pioneer",
                 "properties": None,
             },

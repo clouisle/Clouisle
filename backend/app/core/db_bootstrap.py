@@ -126,6 +126,7 @@ async def run_bootstrap_steps() -> None:
         init_user_locale_field,
         fix_cascade_delete_policies,
         init_workflow_visibility_field,
+        init_retired_workflow_policy_defaults,
         init_agent_visibility_values,
         init_agent_streaming_config,
         init_agent_context_compression_config,
@@ -387,6 +388,17 @@ async def run_bootstrap_steps() -> None:
     from app.core.sso_link_migration import migrate_sso_link_sessions
 
     await migrate_sso_link_sessions()
+
+    # Existing policy columns are retained for rollback, but the ORM no longer
+    # supplies their values on insert. Refuse to serve if compatibility fails.
+    await init_retired_workflow_policy_defaults()
+
+    # Existing history tables need the credential columns before Tortoise
+    # creates the indexes that reference them. Fresh tables can be skipped.
+    from app.core.execution_history_migration import migrate_execution_history_schema
+
+    await migrate_execution_history_schema()
+
     # Generate schemas
     await Tortoise.generate_schemas()
 
@@ -419,6 +431,7 @@ async def run_bootstrap_steps() -> None:
     await init_colsland_history_fields()
     await init_colsland_todo_personal_scope()
     await init_colsland_todo_optional_assignee()
+    await init_workflow_pause_requests_table()
     await init_im_rich_media_columns()
 
     # Retired designated-user/team-role approval gates can never become caller
@@ -500,7 +513,6 @@ async def run_bootstrap_steps() -> None:
     # Both helpers return explicitly when their table or dialect does not
     # apply; once they decide to act, a DDL failure is a migration failure.
     await init_observability_run_error_index()
-    await init_workflow_pause_requests_table()
 
     # pg_search depends on the authoritative knowledge tables above. Detect and
     # initialize it on the first startup; validate it on every later startup.

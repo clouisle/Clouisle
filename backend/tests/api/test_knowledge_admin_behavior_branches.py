@@ -1617,7 +1617,9 @@ def test_retrieval_exception_tokens_skips_empty_detail():
 @pytest.mark.asyncio
 async def test_validate_image_capable_chat_model_rejects_invalid_uuid():
     with pytest.raises(BusinessError) as exc:
-        await site_settings._validate_image_capable_chat_model("not-a-uuid")
+        await site_settings._validate_setting_value(
+            "kb_image_ocr_model_id", "not-a-uuid"
+        )
     assert exc.value.code == ResponseCode.VALIDATION_ERROR
 
 

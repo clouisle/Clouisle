@@ -77,6 +77,9 @@ class AutoNotificationService:
         data: Optional[dict] = None,
         link_url: Optional[str] = None,
         level: NotificationLevel = NotificationLevel.MEDIUM,
+        required_in_app: bool = False,
+        in_app_only: bool = False,
+        notification_id: UUID | None = None,
     ) -> Optional[Notification]:
         """
         发送自动通知
@@ -91,19 +94,21 @@ class AutoNotificationService:
             data: 附加数据
             link_url: 相关链接
             level: 通知级别
+            required_in_app: 即使类型被禁用，仍投递必须处理的站内消息
 
         Returns:
             创建的通知对象，如果通知类型未启用则返回 None
         """
         # 检查通知类型是否启用
-        if not await cls.is_enabled(notification_type):
+        enabled = await cls.is_enabled(notification_type)
+        if not enabled and not required_in_app:
             logger.debug(
                 f"Auto notification type {notification_type.value} is disabled, skipping"
             )
             return None
 
         # 创建站内通知
-        notification = await Notification.create(
+        fields = dict(
             scope=scope,
             team_id=team_id,
             user_id=user_id,
@@ -117,9 +122,16 @@ class AutoNotificationService:
             created_at=now_utc(),
             updated_at=now_utc(),
         )
+        if notification_id is None:
+            notification = await Notification.create(**fields)
+            created = True
+        else:
+            notification, created = await Notification.get_or_create(
+                id=notification_id, defaults=fields
+            )
 
-        # 创建审计记录
-        await create_notification(notification)
+        if created:
+            await create_notification(notification)
 
         logger.info(
             f"Created auto notification: type={notification_type.value}, "
@@ -136,9 +148,10 @@ class AutoNotificationService:
             )
 
         # 获取配置的外部渠道并触发发送
-        channels = await cls.get_channels()
-        if channels:
-            await cls._trigger_external_channels(notification, channels)
+        if created and enabled and not in_app_only:
+            channels = await cls.get_channels()
+            if channels:
+                await cls._trigger_external_channels(notification, channels)
 
         return notification
 
@@ -189,17 +202,25 @@ class AutoNotificationService:
         data: Optional[dict] = None,
         link_url: Optional[str] = None,
         level: NotificationLevel = NotificationLevel.MEDIUM,
+        required_in_app: bool = False,
+        in_app_only: bool = False,
+        notification_id: UUID | None = None,
+        team_id: UUID | None = None,
     ) -> Optional[Notification]:
         """发送用户级别的自动通知（便捷方法）"""
         return await cls.send(
             notification_type=notification_type,
             scope=NotificationScope.USER,
             user_id=user_id,
+            team_id=team_id,
             title=title,
             content=content,
             data=data,
             link_url=link_url,
             level=level,
+            required_in_app=required_in_app,
+            in_app_only=in_app_only,
+            notification_id=notification_id,
         )
 
     @classmethod

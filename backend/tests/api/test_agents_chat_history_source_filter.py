@@ -121,7 +121,7 @@ async def test_chat_list_excludes_external_ids_before_pagination(monkeypatch):
         exclude_external=True,
         page=1,
         page_size=20,
-        current_user=user(),
+        auth_result=user(),
     )
 
     helper.assert_awaited_once_with([conv.id, hidden_id])
@@ -152,7 +152,7 @@ async def test_orchestration_list_keeps_every_source_by_default(monkeypatch):
         sort_by="updated_at",
         page=1,
         page_size=20,
-        current_user=user(),
+        auth_result=user(),
     )
 
     helper.assert_not_awaited()
@@ -172,7 +172,7 @@ async def test_chat_detail_rejects_a_hidden_conversation(monkeypatch):
 
     with pytest.raises(BusinessError) as error:
         await agents.get_conversation(
-            conv.id, current_user=user(), exclude_external=True
+            conv.id, auth_result=user(), exclude_external=True
         )
 
     assert error.value.code == ResponseCode.CONVERSATION_NOT_FOUND
@@ -211,7 +211,7 @@ async def test_orchestration_detail_never_applies_the_chat_gate(monkeypatch):
     monkeypatch.setattr(AgentRun, "filter", lambda **_kwargs: Query(None))
     _stub_document_source(monkeypatch)
 
-    result = await agents.get_conversation(conv.id, current_user=user())
+    result = await agents.get_conversation(conv.id, auth_result=user())
 
     gate.assert_not_awaited()
     assert result["data"]["messages"][0]["id"] == message.id
@@ -241,7 +241,7 @@ async def test_chat_list_without_hidden_ids_skips_exclusion(monkeypatch):
         sort_by="updated_at",
         page=1,
         page_size=20,
-        current_user=user(),
+        auth_result=user(),
     )
 
     assert query.exclude_calls == []

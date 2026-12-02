@@ -15,6 +15,7 @@ from tortoise import Tortoise
 from app.core import api_key_approval_migration
 from app.core import database_tool_migration
 from app.core import db_bootstrap
+from app.core import execution_history_migration
 from app.core import feishu_agent_migration
 from app.core import init_data
 from app.core import integration_delivery_migration
@@ -36,6 +37,7 @@ _INIT_DATA_STEPS = (
     "init_user_locale_field",
     "fix_cascade_delete_policies",
     "init_workflow_visibility_field",
+    "init_retired_workflow_policy_defaults",
     "init_agent_visibility_values",
     "init_agent_streaming_config",
     "init_agent_context_compression_config",
@@ -97,6 +99,7 @@ _EXTERNAL_STEPS = (
     (tool_policy_migration, "apply_tool_connection_constraints", None),
     (api_key_approval_migration, "migrate_api_key_approval_schema", None),
     (sso_link_migration, "migrate_sso_link_sessions", None),
+    (execution_history_migration, "migrate_execution_history_schema", None),
     (
         tool_approval_caller_migration,
         "migrate_caller_only_tool_confirmation",

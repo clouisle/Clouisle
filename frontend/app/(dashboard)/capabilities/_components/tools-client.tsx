@@ -378,7 +378,18 @@ export function ToolsClient() {
                 if (detail.name === 'web_search') {
                     setWebSearchDialogOpen(true)
                 } else {
-                    handleConfigureTool(detail)
+                    handleConfigureTool({
+                        ...detail,
+                        display_name:
+                            detail.display_name && detail.display_name !== detail.name
+                                ? detail.display_name
+                                : tool.display_name || detail.display_name,
+                        icon: detail.icon ?? tool.icon,
+                        category:
+                            detail.category && detail.category !== 'other'
+                                ? detail.category
+                                : tool.category || detail.category,
+                    })
                 }
             } else if (detail.type === 'custom') {
                 if (detail.custom_type === 'http') {
