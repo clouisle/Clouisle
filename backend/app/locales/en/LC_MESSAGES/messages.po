@@ -4020,3 +4020,24 @@ msgstr "A tool confirmation is pending. Reply with the full /approve or /reject 
 
 msgid "channel_approval_unsupported"
 msgstr "This waiting interaction is not supported in this channel. Use /stop to stop the run."
+
+msgid "cannot_chat_with_self"
+msgstr "You cannot start a chat with yourself."
+
+msgid "invalid_input"
+msgstr "Provide a user ID, username, or email address."
+
+msgid "private_kb_cannot_be_shared"
+msgstr "Private knowledge bases cannot be shared."
+
+msgid "private_tool_cannot_be_shared"
+msgstr "Private tools cannot be shared."
+
+msgid "team_access_denied"
+msgstr "Both users must be members of the team to start a chat."
+
+msgid "tool_entrypoint_invalid"
+msgstr "The tool entry point is invalid or incomplete."
+
+msgid "tool_execution_timeout"
+msgstr "Tool execution timed out."

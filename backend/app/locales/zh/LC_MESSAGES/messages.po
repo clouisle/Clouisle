@@ -4056,3 +4056,24 @@ msgstr "工具正在等待确认，请回复上方包含完整执行 UUID 的 /a
 
 msgid "channel_approval_unsupported"
 msgstr "此渠道暂不支持当前等待交互，可使用 /stop 停止运行。"
+
+msgid "cannot_chat_with_self"
+msgstr "无法与自己发起聊天。"
+
+msgid "invalid_input"
+msgstr "请提供用户 ID、用户名或邮箱地址。"
+
+msgid "private_kb_cannot_be_shared"
+msgstr "私有知识库无法共享。"
+
+msgid "private_tool_cannot_be_shared"
+msgstr "私有工具无法共享。"
+
+msgid "team_access_denied"
+msgstr "聊天双方都必须是该团队的成员。"
+
+msgid "tool_entrypoint_invalid"
+msgstr "工具入口无效或不完整。"
+
+msgid "tool_execution_timeout"
+msgstr "工具执行超时。"

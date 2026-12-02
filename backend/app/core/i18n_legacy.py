@@ -743,6 +743,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Cannot change the owner's role",
         "zh": "不能更改所有者角色",
     },
+    "cannot_chat_with_self": {
+        "en": "You cannot start a chat with yourself.",
+        "zh": "无法与自己发起聊天。",
+    },
     "cannot_deactivate_superuser": {
         "en": "Cannot deactivate superuser",
         "zh": "不能禁用超级管理员",
@@ -1648,6 +1652,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "zh": "不支持的文档类型。支持：PDF、DOCX、TXT、MD、HTML、CSV、XLSX、JSON",
     },
     "invalid_file_type": {"en": "Invalid file type", "zh": "不支持的文件类型"},
+    "invalid_input": {
+        "en": "Provide a user ID, username, or email address.",
+        "zh": "请提供用户 ID、用户名或邮箱地址。",
+    },
     "invalid_kling_api_key": {
         "en": "Invalid Kling API key",
         "zh": "无效的 Kling API Key",
@@ -2686,6 +2694,14 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "zh": "Pika 触发速率限制",
     },
     "pika_request_timeout": {"en": "Pika request timeout", "zh": "Pika 请求超时"},
+    "private_kb_cannot_be_shared": {
+        "en": "Private knowledge bases cannot be shared.",
+        "zh": "私有知识库无法共享。",
+    },
+    "private_tool_cannot_be_shared": {
+        "en": "Private tools cannot be shared.",
+        "zh": "私有工具无法共享。",
+    },
     "profile_updated": {"en": "Profile updated successfully", "zh": "个人资料更新成功"},
     "query_parameter_required": {
         "en": "Query parameter is required",
@@ -3298,6 +3314,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Tavily API key not configured. Please configure it in tool settings.",
         "zh": "未配置 Tavily API Key，请在工具设置中完成配置。",
     },
+    "team_access_denied": {
+        "en": "Both users must be members of the team to start a chat.",
+        "zh": "聊天双方都必须是该团队的成员。",
+    },
     "team_admin_required": {
         "en": "Team owner or admin permission required",
         "zh": "需要团队所有者或管理员权限",
@@ -3526,6 +3546,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "tool_created": {"en": "Tool created successfully", "zh": "工具创建成功"},
     "tool_deleted": {"en": "Tool deleted successfully", "zh": "工具删除成功"},
     "tool_duplicated": {"en": "Tool duplicated successfully", "zh": "工具复制成功"},
+    "tool_entrypoint_invalid": {
+        "en": "The tool entry point is invalid or incomplete.",
+        "zh": "工具入口无效或不完整。",
+    },
     "tool_execute_error": {
         "en": "Tool execution failed: {error}",
         "zh": "工具执行失败：{error}",
@@ -3559,6 +3583,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "tool_execution_parameters_unreadable": {
         "en": "The approved tool parameters could not be read",
         "zh": "无法读取已批准的工具参数",
+    },
+    "tool_execution_timeout": {
+        "en": "Tool execution timed out.",
+        "zh": "工具执行超时。",
     },
     "tool_get_memory_subgraph": {"en": "Get Memory Subgraph", "zh": "获取记忆关系图"},
     "tool_knowledge_search": {"en": "Knowledge Search", "zh": "知识库搜索"},
