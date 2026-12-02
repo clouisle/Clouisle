@@ -224,7 +224,16 @@
         "skipAll": "Skip all questions",
         "submit": "Submit answers",
         "submitting": "Submitting…"
-      }
+      },
+      "noMessages": "No messages yet",
+      "startConversation": "Start a conversation to see messages here",
+      "thoughtForSeconds": "Thought for a few seconds",
+      "removeAttachment": "Remove attachment",
+      "previousBranch": "Previous branch",
+      "nextBranch": "Next branch",
+      "mermaidRenderFailed": "Failed to render Mermaid chart",
+      "uploadedImage": "Uploaded image",
+      "thoughtForSecondsWithDuration": "Thought for {duration} seconds"
     },
     "lightbox": {
       "zoomOut": "Zoom out (-)",
@@ -235,6 +244,7 @@
       "close": "Close (Esc)",
       "showPrompt": "Show prompt",
       "hidePrompt": "Hide prompt"
-    }
+    },
+    "attachmentsDisabled": "Document attachments are disabled"
   }
 }

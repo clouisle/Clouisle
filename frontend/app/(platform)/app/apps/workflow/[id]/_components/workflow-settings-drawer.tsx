@@ -343,7 +343,7 @@ export function WorkflowSettingsDrawer({
               <div className="w-6 h-6 rounded overflow-hidden">
                 <Image
                   src={icon}
-                  alt="Workflow icon"
+                  alt={t('iconLabel')}
                   width={24}
                   height={24}
                   className="w-full h-full object-cover"

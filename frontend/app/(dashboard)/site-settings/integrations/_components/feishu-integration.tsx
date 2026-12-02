@@ -52,6 +52,7 @@ function DepartmentRow({
   onToggle: (department: FeishuDepartment, checked: boolean) => void
   canUpdate: boolean
 }) {
+  const t = useTranslations('siteSettings')
   const [expanded, setExpanded] = React.useState(true)
   const childIds = department.children.flatMap(collectDepartmentIds)
   const allIds = [department.department_id, ...childIds]
@@ -67,7 +68,7 @@ function DepartmentRow({
             variant="ghost"
             size="icon"
             className="h-7 w-7 shrink-0"
-            aria-label={expanded ? 'Collapse department' : 'Expand department'}
+            aria-label={expanded ? t('integrations.collapseDepartment') : t('integrations.expandDepartment')}
             aria-expanded={expanded}
             onClick={() => setExpanded((value) => !value)}
           >

@@ -27,6 +27,7 @@ import {
   MessageFooter,
 } from "@/components/ui/message";
 import { cn } from "@/lib/utils";
+import { useTranslations } from "@/lib/i18n";
 import type { FileUIPart, UIMessage } from "ai";
 import { FileTypeIcon } from "@/components/file-type-icon";
 import { AuthenticatedImage } from "@/components/chat/authenticated-media";
@@ -297,11 +298,12 @@ export const MessageBranchPrevious = ({
   children,
   ...props
 }: MessageBranchPreviousProps) => {
+  const t = useTranslations("chat.message");
   const { goToPrevious, totalBranches } = useMessageBranch();
 
   return (
     <Button
-      aria-label="Previous branch"
+      aria-label={t("previousBranch")}
       disabled={totalBranches <= 1}
       onClick={goToPrevious}
       size="icon-sm"
@@ -319,11 +321,12 @@ export const MessageBranchNext = ({
   children,
   ...props
 }: MessageBranchNextProps) => {
+  const t = useTranslations("chat.message");
   const { goToNext, totalBranches } = useMessageBranch();
 
   return (
     <Button
-      aria-label="Next branch"
+      aria-label={t("nextBranch")}
       disabled={totalBranches <= 1}
       onClick={goToNext}
       size="icon-sm"
@@ -407,6 +410,7 @@ export function MessageAttachment({
   onRemove,
   ...props
 }: MessageAttachmentProps) {
+  const t = useTranslations("chat.message");
   const filename = data.filename || "";
   const anchorProps = props as React.AnchorHTMLAttributes<HTMLAnchorElement>;
   const isImage = data.mediaType?.startsWith("image/") && Boolean(data.url);
@@ -446,7 +450,7 @@ export function MessageAttachment({
         {onRemove && (
           <AttachmentActions className="absolute top-2 right-2 z-20">
             <AttachmentAction
-              aria-label="Remove attachment"
+              aria-label={t("removeAttachment")}
               className="size-6 rounded-full bg-background/80 p-0 opacity-0 backdrop-blur-sm transition-opacity hover:bg-background group-hover:opacity-100 [&>svg]:size-3"
               onClick={(event) => {
                 event.stopPropagation();
@@ -456,7 +460,7 @@ export function MessageAttachment({
               variant="ghost"
             >
               <XIcon />
-              <span className="sr-only">Remove</span>
+              <span className="sr-only">{t("removeAttachment")}</span>
             </AttachmentAction>
           </AttachmentActions>
         )}
@@ -488,7 +492,7 @@ export function MessageAttachment({
         {onRemove && (
           <AttachmentActions className="relative z-20">
             <AttachmentAction
-              aria-label="Remove attachment"
+              aria-label={t("removeAttachment")}
               className="size-5 shrink-0 rounded p-0 opacity-0 transition-opacity hover:bg-muted group-hover:opacity-100 [&>svg]:size-3"
               onClick={(event) => {
                 event.preventDefault();
@@ -499,7 +503,7 @@ export function MessageAttachment({
               variant="ghost"
             >
               <XIcon />
-              <span className="sr-only">Remove</span>
+              <span className="sr-only">{t("removeAttachment")}</span>
             </AttachmentAction>
           </AttachmentActions>
         )}

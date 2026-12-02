@@ -23,7 +23,7 @@ interface SkillDetailClientProps {
 function getErrorMessage(error: unknown) {
   if (error instanceof ApiError) return error.message
   if (error instanceof Error) return error.message
-  return 'Unknown error'
+  return ''
 }
 
 function getInputParameterNames(skill: SkillDetail) {
@@ -48,7 +48,7 @@ export function SkillDetailClient({ skillId, mode, backHref, teamId }: SkillDeta
         : await skillsApi.get(skillId, teamId)
       setSkill(data)
     } catch (error) {
-      toast.error(getErrorMessage(error))
+      toast.error(getErrorMessage(error) || t('unknownError'))
       router.push(backHref)
     } finally {
       setLoading(false)

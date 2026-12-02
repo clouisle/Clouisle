@@ -589,12 +589,12 @@ export default function AppsPage() {
                           {app.type === 'agent' ? (
                             <>
                               <Sparkles className="mr-0.5 h-2.5 w-2.5" />
-                              Agent
+                              {t('types.agent.title')}
                             </>
                           ) : (
                             <>
                               <GitBranch className="mr-0.5 h-2.5 w-2.5" />
-                              Workflow
+                              {t('types.workflow.title')}
                             </>
                           )}
                         </Badge>

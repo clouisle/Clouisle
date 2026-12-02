@@ -316,6 +316,7 @@
     "chars": "chars",
     "overlapChars": "overlap {count}",
     "applyPresetSuccess": "Retrieval preset applied",
-    "hybridWeightsRequired": "Configuration {side}: Dense or lexical weight must be greater than zero for hybrid search"
+    "hybridWeightsRequired": "Configuration {side}: Dense or lexical weight must be greater than zero for hybrid search",
+    "documentNotSelected": "Document is not selected"
   }
 }

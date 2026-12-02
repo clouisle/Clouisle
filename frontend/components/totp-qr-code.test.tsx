@@ -34,7 +34,7 @@ describe('TOTPQRCode', () => {
 
     expect(renderer.root.findByType('img').props).toMatchObject({
       src: 'data:image/png;base64,qr',
-      alt: 'TOTP QR Code',
+      alt: 'totpQrCode',
     })
     expect(renderer.root.findAllByProps({ id: 'secret' })).toHaveLength(0)
 

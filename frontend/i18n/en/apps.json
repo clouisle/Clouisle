@@ -135,7 +135,8 @@
       "bulk": {
         "selected": "{count} selected"
       },
-      "empty": "No results found"
+      "empty": "No results found",
+      "unknownError": "Unknown error"
     }
   }
 }

@@ -57,7 +57,7 @@ function getPreviewGroupKey(item: SkillPreviewItem) {
 function getErrorMessage(error: unknown) {
   if (error instanceof ApiError) return error.message
   if (error instanceof Error) return error.message
-  return 'Unknown error'
+  return ''
 }
 
 function PreviewSkillSummary({ item }: { item: SkillPreviewItem }) {
@@ -159,7 +159,7 @@ export function AdminSkillsPanel() {
       const response = await adminTeamsApi.getTeams(1, 100)
       setTeams(response.items)
     } catch (error) {
-      toast.error(getErrorMessage(error))
+      toast.error(getErrorMessage(error) || t('unknownError'))
     }
   }, [])
 
@@ -190,7 +190,7 @@ export function AdminSkillsPanel() {
       setTeamOptions(filterOptions.teams)
       setCreatorOptions(filterOptions.creators)
     } catch (error) {
-      toast.error(getErrorMessage(error))
+      toast.error(getErrorMessage(error) || t('unknownError'))
     } finally {
       setLoading(false)
     }
@@ -308,7 +308,7 @@ export function AdminSkillsPanel() {
     try {
       applyPreview(await adminSkillsApi.previewZip(selectedTargetTeamId, zipFile))
     } catch (error) {
-      toast.error(getErrorMessage(error))
+      toast.error(getErrorMessage(error) || t('unknownError'))
     } finally {
       setPreviewLoading(false)
     }
@@ -324,7 +324,7 @@ export function AdminSkillsPanel() {
         ref: gitRef.trim() || null,
       }))
     } catch (error) {
-      toast.error(getErrorMessage(error))
+      toast.error(getErrorMessage(error) || t('unknownError'))
     } finally {
       setPreviewLoading(false)
     }
@@ -367,7 +367,7 @@ export function AdminSkillsPanel() {
         await loadSkills()
       }
     } catch (error) {
-      toast.error(getErrorMessage(error))
+      toast.error(getErrorMessage(error) || t('unknownError'))
     } finally {
       setInstallLoading(false)
     }

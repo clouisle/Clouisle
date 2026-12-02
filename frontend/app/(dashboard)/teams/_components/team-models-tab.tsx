@@ -440,7 +440,7 @@ export function TeamModelsTab({ teamId }: TeamModelsTabProps) {
                       />
                     ) : (
                       <Badge variant={tm.is_enabled ? 'default' : 'outline'} className="text-[10px]">
-                        {tm.is_enabled ? '已启用' : '已停用'}
+                        {tm.is_enabled ? t('enabled') : t('disabled')}
                       </Badge>
                     )}
                   </TableCell>

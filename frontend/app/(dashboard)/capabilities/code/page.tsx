@@ -249,7 +249,7 @@ function CodeToolPageContent() {
 
   // 参数定义
   const [parameters, setParameters] = useState<ToolParameter[]>([
-    { name: 'input', type: 'string', description: '输入内容', required: true },
+    { name: 'input', type: 'string', description: t('codeEditor.defaultInputDescription'), required: true },
   ])
 
   // 代码配置

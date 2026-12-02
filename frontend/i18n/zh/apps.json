@@ -135,7 +135,8 @@
       "bulk": {
         "selected": "已选择 {count} 项"
       },
-      "empty": "暂无结果"
+      "empty": "暂无结果",
+      "unknownError": "未知错误"
     }
   }
 }

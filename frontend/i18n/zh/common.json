@@ -201,6 +201,7 @@
       "columnName": "列 {index}",
       "extraColumnName": "额外列 {index}",
       "openCsvActions": "打开 CSV 操作"
-    }
+    },
+    "uploaded": "已上传"
   }
 }

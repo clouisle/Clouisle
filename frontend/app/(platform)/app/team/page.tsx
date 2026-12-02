@@ -564,15 +564,15 @@ export default function PlatformTeamPage() {
                               </div>
                             </div>
                             <Badge variant={tm.is_enabled ? 'default' : 'outline'} className="text-[10px]">
-                              {tm.is_enabled ? '已启用' : '已停用'}
+                              {tm.is_enabled ? t('enabled') : t('disabled')}
                             </Badge>
                           </div>
 
                           <div className="space-y-1.5 pt-1 text-xs border-t">
                             <div className="flex justify-between text-muted-foreground">
-                              <span>今日用量 / 限额</span>
+                              <span>{t('dailyUsageLimit')}</span>
                               <span className="font-mono">
-                                {dailyUsed.toLocaleString()} / {hasLimit ? dailyLimit.toLocaleString() : '无限制'}
+                                {dailyUsed.toLocaleString()} / {hasLimit ? dailyLimit.toLocaleString() : t('unlimited')}
                               </span>
                             </div>
                             {hasLimit && percent !== null && (

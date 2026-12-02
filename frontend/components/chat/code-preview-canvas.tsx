@@ -211,8 +211,8 @@ async function getMermaidRenderer(theme: MermaidTheme) {
   return mermaid
 }
 
-function getMermaidRenderErrorMessage(error: unknown) {
-  return error instanceof Error ? error.message : 'Failed to render Mermaid chart'
+function getMermaidRenderErrorMessage(error: unknown, fallback: string) {
+  return error instanceof Error ? error.message : fallback
 }
 
 function clampMermaidZoom(zoom: number) {
@@ -270,7 +270,7 @@ function MermaidPreview({ code }: { code: string }) {
         }
       } catch (renderError) {
         if (!cancelled) {
-          setError(getMermaidRenderErrorMessage(renderError))
+          setError(getMermaidRenderErrorMessage(renderError, t('mermaidRenderFailed')))
           setIsRendering(false)
         }
       }

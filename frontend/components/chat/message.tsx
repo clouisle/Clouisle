@@ -1064,7 +1064,7 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
           >
             <AuthenticatedImage
               src={imagePart.url}
-              alt={imagePart.alt || 'Uploaded image'}
+              alt={imagePart.alt || t('uploadedImage')}
               className="h-auto w-full object-cover"
             />
             <span aria-hidden="true" className="absolute right-2 top-2 inline-flex h-8 w-8 items-center justify-center rounded-md bg-background/90 text-foreground shadow-sm">

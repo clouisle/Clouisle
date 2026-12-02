@@ -143,7 +143,7 @@ describe('ApiPlayground', () => {
       body: JSON.stringify(generated),
     })
     expect(eventSources[0].url).toBe('/api/v1/workflows/runs/run-1/stream')
-    expect(text()).toContain('Run ID:  run-1')
+    expect(text()).toContain('apiPlayground.runIdLabel: run-1')
     expect(output()).toContain('running')
     expect(output()).toContain('apiPlayground.workflowStarted')
   })

@@ -46,7 +46,7 @@ import { formatDateTime } from '@/lib/utils'
 function getErrorMessage(error: unknown) {
   if (error instanceof ApiError) return error.message
   if (error instanceof Error) return error.message
-  return 'Unknown error'
+  return ''
 }
 
 function AppIcon({ icon, name }: { icon?: string | null; name: string }) {
@@ -99,7 +99,7 @@ export function AdminAgentsPanel() {
         const data = await adminTeamsApi.getTeams(1, 100)
         setTeams(data.items)
       } catch (error) {
-        toast.error(getErrorMessage(error))
+        toast.error(getErrorMessage(error) || t('unknownError'))
       }
     }
     void loadTeams()
@@ -128,7 +128,7 @@ export function AdminAgentsPanel() {
       setTeamOptions(filterOptions.teams)
       setCreatorOptions(filterOptions.creators)
     } catch (error) {
-      toast.error(getErrorMessage(error))
+      toast.error(getErrorMessage(error) || t('unknownError'))
     } finally {
       setLoading(false)
     }
@@ -182,7 +182,7 @@ export function AdminAgentsPanel() {
       toast.success(t(successKey))
       await loadAgents()
     } catch (error) {
-      toast.error(getErrorMessage(error))
+      toast.error(getErrorMessage(error) || t('unknownError'))
     }
   }
 
@@ -191,7 +191,7 @@ export function AdminAgentsPanel() {
       const { blob, filename } = await adminPackagesApi.export('agent', agent.id)
       downloadBlob(blob, filename)
     } catch (error) {
-      toast.error(getErrorMessage(error))
+      toast.error(getErrorMessage(error) || t('unknownError'))
     }
   }
 

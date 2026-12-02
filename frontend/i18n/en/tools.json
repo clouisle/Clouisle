@@ -259,6 +259,7 @@
       "outputResult": "Output Result",
       "noOutput": "Run code to see output",
       "defaultDescription": "Custom code tool",
+      "defaultInputDescription": "Input content",
       "runtime": "Runtime",
       "pythonPackages": "Python Packages",
       "pythonPackagesPlaceholder": "Pygments==2.18.0",
@@ -585,6 +586,8 @@
         "retry": "Retry after approval",
         "failed": "Subscription failed."
       }
-    }
+    },
+    "parameterKey": "Key",
+    "parameterValue": "Value"
   }
 }

@@ -115,6 +115,7 @@ function AgentChat({
   const t = useTranslations('publicChat')
   const tCommon = useTranslations('common')
   const tChatMessage = useTranslations('chat.message')
+  const tChat = useTranslations('chat')
 
   const [agent, setAgent] = React.useState<PublicAgent | null>(null)
   const [isLoading, setIsLoading] = React.useState(true)
@@ -749,7 +750,7 @@ function AgentChat({
           }))
         }
         if (documentFiles.length > 0) {
-          if (!agent.enable_attachments) throw new Error('Document attachments are disabled')
+          if (!agent.enable_attachments) throw new Error(tChat('attachmentsDisabled'))
           const uploaded = await uploadFiles(documentFiles, 'documents')
           fileUrls = [...(fileUrls || []), ...uploaded.map(({ file, result }) => ({
             asset_id: result.asset_id,

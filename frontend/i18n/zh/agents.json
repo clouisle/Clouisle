@@ -112,7 +112,8 @@
         "orchestration": "编排",
         "api": "访问 API",
         "logs": "日志",
-        "monitor": "监控"
+        "monitor": "监控",
+        "agentLabel": "智能体"
       },
       "toolbar": {
         "chat": "对话",

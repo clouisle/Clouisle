@@ -113,7 +113,7 @@ export function AgentSidebar({
             <div className="min-w-0">
               <h2 className="font-semibold truncate">{agent.name}</h2>
               <span className="text-xs text-muted-foreground uppercase tracking-wider">
-                Agent
+                {t('agentLabel')}
               </span>
             </div>
           </Link>

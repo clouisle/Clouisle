@@ -201,6 +201,7 @@
       "columnName": "Column {index}",
       "extraColumnName": "Extra {index}",
       "openCsvActions": "Open CSV actions"
-    }
+    },
+    "uploaded": "Uploaded"
   }
 }

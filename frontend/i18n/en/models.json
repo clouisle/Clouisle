@@ -260,6 +260,8 @@
       "audio_generation": "Audio",
       "text_to_image": "T2I",
       "text_to_video": "T2V"
-    }
+    },
+    "temperature": "Temperature",
+    "topP": "Top P"
   }
 }

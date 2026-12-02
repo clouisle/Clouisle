@@ -264,7 +264,9 @@
       "workflowCompleted": "Workflow completed",
       "workflowFailed": "Workflow failed",
       "nodeSkipped": "Node skipped: {reason}",
-      "nodeOutput": "Node output"
+      "nodeOutput": "Node output",
+      "runIdLabel": "Run ID",
+      "noRunId": "No run ID returned from server"
     },
     "editor": {
       "zoomIn": "Zoom in",
@@ -578,7 +580,8 @@
       "pauseLoading": "Loading the pause request...",
       "pauseLoadError": "Failed to load the pause request.",
       "pauseSubmitError": "Failed to submit. Please try again.",
-      "pauseWaiting": "This run is waiting for the requested values or an approval."
+      "pauseWaiting": "This run is waiting for the requested values or an approval.",
+      "nodeLabel": "Node"
     },
     "varTypes": {
       "text": "Text",
@@ -1311,6 +1314,8 @@
       "label": "Knowledge Retrieval",
       "clickToConfigure": "Click to configure knowledge retrieval"
     },
-    "webhookNote4": "Workflows with a pause node stop and wait for external input; poll the pause-request endpoint and submit the requested values (or the approval decision) to resume."
+    "webhookNote4": "Workflows with a pause node stop and wait for external input; poll the pause-request endpoint and submit the requested values (or the approval decision) to resume.",
+    "iconLabel": "Workflow icon",
+    "openVideoLabel": "Open generated video"
   }
 }

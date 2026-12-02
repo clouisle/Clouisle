@@ -46,7 +46,7 @@ import { formatDateTime } from '@/lib/utils'
 function getErrorMessage(error: unknown) {
   if (error instanceof ApiError) return error.message
   if (error instanceof Error) return error.message
-  return 'Unknown error'
+  return ''
 }
 
 function AppIcon({ icon, name }: { icon?: string | null; name: string }) {
@@ -102,7 +102,7 @@ export function AdminWorkflowsPanel() {
         const data = await adminTeamsApi.getTeams(1, 100)
         setTeams(data.items)
       } catch (error) {
-        toast.error(getErrorMessage(error))
+        toast.error(getErrorMessage(error) || t('unknownError'))
       }
     }
     void loadTeams()
@@ -133,7 +133,7 @@ export function AdminWorkflowsPanel() {
       setTeamOptions(filterOptions.teams)
       setCreatorOptions(filterOptions.creators)
     } catch (error) {
-      toast.error(getErrorMessage(error))
+      toast.error(getErrorMessage(error) || t('unknownError'))
     } finally {
       setLoading(false)
     }
@@ -188,7 +188,7 @@ export function AdminWorkflowsPanel() {
       toast.success(t(successKey))
       await loadWorkflows()
     } catch (error) {
-      toast.error(getErrorMessage(error))
+      toast.error(getErrorMessage(error) || t('unknownError'))
     }
   }
 
@@ -197,7 +197,7 @@ export function AdminWorkflowsPanel() {
       const { blob, filename } = await adminPackagesApi.export('workflow', workflow.id)
       downloadBlob(blob, filename)
     } catch (error) {
-      toast.error(getErrorMessage(error))
+      toast.error(getErrorMessage(error) || t('unknownError'))
     }
   }
 

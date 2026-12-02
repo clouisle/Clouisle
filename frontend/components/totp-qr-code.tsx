@@ -28,7 +28,7 @@ export function TOTPQRCode({ secret, qrCode }: TOTPQRCodeProps) {
       {/* QR Code */}
       <div className="flex justify-center">
         <div className="rounded-lg border bg-white p-4">
-          <img src={qrCode} alt="TOTP QR Code" className="h-48 w-48" />
+          <img src={qrCode} alt={t('totpQrCode')} className="h-48 w-48" />
         </div>
       </div>
 

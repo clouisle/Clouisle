@@ -132,5 +132,5 @@ test('uses standard and fallback messages for failed loads', async () => {
   await Promise.resolve()
 
   expect(toastError).toHaveBeenCalledWith('Network unavailable')
-  expect(toastError).toHaveBeenCalledWith('Unknown error')
+  expect(toastError).toHaveBeenCalledWith('unknownError')
 })

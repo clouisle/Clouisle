@@ -155,7 +155,7 @@ export function ImageUpload({
         ) : value ? (
           <Image
             src={value}
-            alt="Uploaded"
+            alt={t('uploaded')}
             fill
             className="object-cover"
             unoptimized

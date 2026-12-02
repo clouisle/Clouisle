@@ -259,6 +259,7 @@
       "outputResult": "输出结果",
       "noOutput": "运行代码查看输出",
       "defaultDescription": "自定义代码工具",
+      "defaultInputDescription": "输入内容",
       "runtime": "运行时",
       "pythonPackages": "Python 包",
       "pythonPackagesPlaceholder": "Pygments==2.18.0",
@@ -585,6 +586,8 @@
         "retry": "审批后重试",
         "failed": "订阅失败。"
       }
-    }
+    },
+    "parameterKey": "键",
+    "parameterValue": "值"
   }
 }

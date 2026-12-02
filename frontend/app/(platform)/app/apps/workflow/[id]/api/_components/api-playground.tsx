@@ -228,7 +228,7 @@ export function ApiPlayground({ webhookUrl, variables }: ApiPlaygroundProps) {
       // Extract run_id and start SSE connection
       const workflowRunId = result.data?.run_id
       if (!workflowRunId) {
-        throw new Error('No run_id returned from server')
+        throw new Error(t('apiPlayground.noRunId'))
       }
 
       setRunId(workflowRunId)
@@ -605,7 +605,7 @@ export function ApiPlayground({ webhookUrl, variables }: ApiPlaygroundProps) {
                 <AlertCircle className="h-4 w-4" />
                 <AlertDescription>
                   <div className="space-y-1">
-                    <p className="text-xs font-medium">Run ID: {runId}</p>
+                    <p className="text-xs font-medium">{`${t('apiPlayground.runIdLabel')}: ${runId}`}</p>
                   </div>
                 </AlertDescription>
               </Alert>

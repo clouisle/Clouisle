@@ -471,8 +471,8 @@ describe('ai elements', () => {
 
     const buttons = renderer.root.findAllByType('button')
     expect(buttons.map(button => button.props['aria-label'])).toEqual([
-      'Previous branch',
-      'Next branch',
+      'previousBranch',
+      'nextBranch',
     ])
     expect(renderer.root.findByProps({ 'data-slot': 'button-group-text' }).children).toEqual(['1', ' of ', '2'])
 

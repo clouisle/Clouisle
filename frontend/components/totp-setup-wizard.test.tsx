@@ -113,11 +113,11 @@ describe('TOTPSetupWizard', () => {
     const { TOTPSetupWizard } = await import('./totp-setup-wizard')
 
     await render(<TOTPSetupWizard open onOpenChange={onOpenChange} />)
-    expect(container.textContent).toContain('Step 1 of 5')
+    expect(container.textContent).toContain('setupTwoFactorStep')
 
     await click('setupStepNext')
     expect(setup).toHaveBeenCalledTimes(1)
-    expect(container.textContent).toContain('Step 2 of 5')
+    expect(container.textContent).toContain('setupTwoFactorStep')
     expect(container.textContent).not.toContain(setupData.secret)
 
     await click('setupStepNext')

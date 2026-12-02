@@ -260,6 +260,8 @@
       "embedding": "嵌入向量",
       "decision": "决策",
       "ranking": "排序"
-    }
+    },
+    "temperature": "温度",
+    "topP": "Top P"
   }
 }

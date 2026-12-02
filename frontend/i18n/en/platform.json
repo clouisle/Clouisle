@@ -597,7 +597,8 @@
           "directoryNameMismatch": "Skill name does not match its directory name",
           "executionExtensionDeprecated": "x-clouisle.execution is ignored: bundled scripts run through the sandbox tools"
         }
-      }
+      },
+      "unknownError": "Unknown error"
     },
     "models": {
       "title": "Model Management",

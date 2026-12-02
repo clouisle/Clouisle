@@ -368,7 +368,7 @@ export function WorkflowRunDrawer({ runId, open, onOpenChange, onDelete }: Workf
                     </AlertDescription>
                     {run.error_node_id && (
                       <AlertDescription className="mt-2 text-xs text-muted-foreground">
-                        Node: <code>{run.error_node_id}</code>
+                        {tWorkflow('runDrawer.nodeLabel')}: <code>{run.error_node_id}</code>
                       </AlertDescription>
                     )}
                   </Alert>

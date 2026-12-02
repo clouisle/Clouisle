@@ -2017,7 +2017,7 @@ export function ModelDialog({
           <SectionTitle>{t('inferenceParams')}</SectionTitle>
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label htmlFor="temperature">Temperature</Label>
+              <Label htmlFor="temperature">{t('temperature')}</Label>
               <Input
                 id="temperature"
                 step="0.1"
@@ -2029,7 +2029,7 @@ export function ModelDialog({
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="topP">Top P</Label>
+              <Label htmlFor="topP">{t('topP')}</Label>
               <Input
                 id="topP"
                 step="0.1"

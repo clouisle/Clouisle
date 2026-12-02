@@ -112,7 +112,8 @@
         "orchestration": "Orchestration",
         "api": "API Access",
         "logs": "Logs",
-        "monitor": "Monitor"
+        "monitor": "Monitor",
+        "agentLabel": "Agent"
       },
       "toolbar": {
         "chat": "Chat",

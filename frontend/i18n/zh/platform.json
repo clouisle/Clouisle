@@ -597,7 +597,8 @@
           "directoryNameMismatch": "Skill 名称与所在目录名不一致",
           "executionExtensionDeprecated": "已忽略 x-clouisle.execution：捆绑脚本由沙箱工具执行"
         }
-      }
+      },
+      "unknownError": "未知错误"
     },
     "models": {
       "title": "模型管理",

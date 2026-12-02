@@ -151,7 +151,7 @@ test('handles zip boundaries and preview API failures', async () => {
 
   act(() => renderer.root.findByProps({ placeholder: 'https://github.com/org/repo.git' }).props.onChange({ target: { value: 'repo' } }))
   await act(async () => renderer.root.findAllByType('button').filter((item) => text(item.props.children).includes('platform.skills.import.scan')).at(-1)!.props.onClick())
-  expect(toastError).toHaveBeenCalledWith('Unknown error')
+  expect(toastError).toHaveBeenCalledWith('platform.skills.unknownError')
 })
 
 test('switches duplicate selection/action and reports rejected installation', async () => {

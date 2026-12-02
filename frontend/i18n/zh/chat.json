@@ -224,7 +224,16 @@
         "skipAll": "跳过全部问题",
         "submit": "提交回答",
         "submitting": "提交中…"
-      }
+      },
+      "noMessages": "暂无消息",
+      "startConversation": "开始对话后，消息会显示在这里",
+      "thoughtForSeconds": "思考了几秒钟",
+      "removeAttachment": "移除附件",
+      "previousBranch": "上一个分支",
+      "nextBranch": "下一个分支",
+      "mermaidRenderFailed": "Mermaid 图表渲染失败",
+      "uploadedImage": "已上传图片",
+      "thoughtForSecondsWithDuration": "思考了 {duration} 秒"
     },
     "lightbox": {
       "zoomOut": "缩小 (-)",
@@ -235,6 +244,7 @@
       "close": "关闭 (Esc)",
       "showPrompt": "查看提示词",
       "hidePrompt": "收起提示词"
-    }
+    },
+    "attachmentsDisabled": "已禁用文档附件"
   }
 }

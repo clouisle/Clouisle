@@ -264,7 +264,9 @@
       "workflowCompleted": "工作流执行完成",
       "workflowFailed": "工作流执行失败",
       "nodeSkipped": "节点已跳过：{reason}",
-      "nodeOutput": "节点输出"
+      "nodeOutput": "节点输出",
+      "runIdLabel": "运行 ID",
+      "noRunId": "服务器未返回运行 ID"
     },
     "editor": {
       "zoomIn": "放大",
@@ -578,7 +580,8 @@
       "pauseLoading": "正在加载暂停请求...",
       "pauseLoadError": "加载暂停请求失败",
       "pauseSubmitError": "提交失败，请重试",
-      "pauseWaiting": "此运行正在等待请求参数或审批"
+      "pauseWaiting": "此运行正在等待请求参数或审批",
+      "nodeLabel": "节点"
     },
     "varTypes": {
       "text": "文本",
@@ -1311,6 +1314,8 @@
       "label": "知识库检索",
       "clickToConfigure": "点击配置知识库检索"
     },
-    "webhookNote4": "包含暂停节点的工作流会在暂停点等待外部输入；轮询 pause-request 端点并提交所需参数（或审批决定）即可恢复运行。"
+    "webhookNote4": "包含暂停节点的工作流会在暂停点等待外部输入；轮询 pause-request 端点并提交所需参数（或审批决定）即可恢复运行。",
+    "iconLabel": "工作流图标",
+    "openVideoLabel": "打开生成的视频"
   }
 }

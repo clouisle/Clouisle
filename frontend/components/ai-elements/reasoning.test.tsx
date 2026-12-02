@@ -2,6 +2,10 @@ import { afterEach, beforeAll, describe, expect, mock, test } from 'bun:test'
 import * as React from 'react'
 import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
 
+mock.module('@/lib/i18n', () => ({
+  useTranslations: () => (key: string) => key,
+}))
+
 mock.module('@/components/ui/trace', () => ({
   Trace: ({ children, ...props }: React.ComponentProps<'div'>) => <div data-slot="trace" {...props}>{children}</div>,
   TraceCollapsible: ({ children, open, onOpenChange, ...props }: React.ComponentProps<'div'> & { open?: boolean; onOpenChange?: (open: boolean) => void }) => (
@@ -54,13 +58,13 @@ describe('Reasoning', () => {
       renderer = create(<Reasoning isStreaming><ReasoningTrigger /></Reasoning>)
     })
     expect(renderer!.root.findByProps({ 'data-slot': 'trace-collapsible' }).props['data-open']).toBe(true)
-    expect(renderer!.root.findByProps({ 'data-slot': 'trace-title' }).children).toContain('Thinking...')
+    expect(renderer!.root.findByProps({ 'data-slot': 'trace-title' }).children).toContain('thinking')
 
     now = 3_400
     act(() => {
       renderer!.update(<Reasoning isStreaming={false}><ReasoningTrigger /></Reasoning>)
     })
-    expect(renderer!.root.findByProps({ 'data-slot': 'trace-title' }).children).toContain('Thought for 3 seconds')
+    expect(renderer!.root.findByProps({ 'data-slot': 'trace-title' }).children).toContain('thoughtForSecondsWithDuration')
     expect(autoClose).toBeDefined()
 
     act(() => autoClose!())

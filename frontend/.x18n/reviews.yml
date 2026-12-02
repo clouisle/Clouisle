@@ -5,19 +5,79 @@ sources:
     zh: 146b5ad02f8593
   agents.apiAccess.multiTurn.step2Description:
     zh: 2d7319d0432
+  agents.orchestration.sidebar.agentLabel:
+    zh: 1cfdcdd55eb4b2
   apiKeys.allowedWorkflowsHint:
     zh: b643d42e34b3d
   apiKeys.noWorkflowsAvailable:
     zh: 1ad3ce75cedfc6
+  apps.admin.unknownError:
+    zh: d62b049007d5f
   auditLogs.actionadd_team_member:
     zh: 34055fe6a4059
   auditLogs.actionremove_team_member:
     zh: fc079cb1aada2
   auditLogs.export:
     zh: 1da66a675c8f72
+  auth.setupTwoFactorStep:
+    zh: 1780500116a9a5
+  auth.totpQrCode:
+    zh: 57d1e911e20e
+  chat.attachmentsDisabled:
+    zh: 1fa54f9d9dd947
+  chat.message.mermaidRenderFailed:
+    zh: 17a17f98eb8115
+  chat.message.nextBranch:
+    zh: 7bd9b9b3cb690
+  chat.message.noMessages:
+    zh: b426ecc1ac1c7
+  chat.message.previousBranch:
+    zh: 1a0aaf69e9921d
+  chat.message.removeAttachment:
+    zh: 8883ca988be8c
+  chat.message.startConversation:
+    zh: 7e732b22c1c81
+  chat.message.thinking:
+    zh: 2a98af9bc6b56
+  chat.message.thoughtForSeconds:
+    zh: 1c3e4a207b1072
+  chat.message.thoughtForSecondsWithDuration:
+    zh: f90f4fcd108bb
+  chat.message.uploadedImage:
+    zh: d5f3c1756207
+  common.uploaded:
+    zh: 139e0105124abb
+  knowledgeBases.documentNotSelected:
+    zh: fe5d3b745837b
+  models.temperature:
+    zh: 4ea113bb7fefc
+  models.topP:
+    zh: 1be5909da8e658
+  platform.skills.unknownError:
+    zh: d62b049007d5f
+  siteSettings.integrations.collapseDepartment:
+    zh: 135e1786c7c66b
+  siteSettings.integrations.expandDepartment:
+    zh: 736e3fcba667a
+  siteSettings.siteIcon:
+    zh: 5dda18505c115
   tools.createMenu.codeDesc:
     zh: a0df9e72d792d
   tools.createMenu.httpDesc:
     zh: 5859d1b1c06c3
   tools.createMenu.mcpDesc:
     zh: 870946ecb829d
+  tools.parameterKey:
+    zh: 1f80e380a112e8
+  tools.parameterValue:
+    zh: ec6b7e626d440
+  workflow.apiPlayground.noRunId:
+    zh: 2d7a61c95cfc5
+  workflow.apiPlayground.runIdLabel:
+    zh: 1eec4639c0d38e
+  workflow.iconLabel:
+    zh: 15cf53e4e24c9f
+  workflow.openVideoLabel:
+    zh: 1d94bd4ddbdad
+  workflow.runDrawer.nodeLabel:
+    zh: 52457f4c0a99c

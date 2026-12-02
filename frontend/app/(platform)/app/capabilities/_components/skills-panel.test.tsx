@@ -189,7 +189,7 @@ describe('SkillsPanel', () => {
       .filter((item) => text(item.props.children).includes('platform.skills.import.scan')).at(-1)!.props.onClick())
 
     expect(previewGit).toHaveBeenCalledWith({ team_id: 'team-1', repo_url: 'https://github.com/acme/skills.git', ref: null })
-    expect(toastError).toHaveBeenCalledWith('Unknown error')
+    expect(toastError).toHaveBeenCalledWith('platform.skills.unknownError')
     expect(JSON.stringify(renderer.toJSON())).not.toContain('platform.skills.import.previewTitle')
   })
 

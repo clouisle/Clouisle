@@ -285,7 +285,7 @@ export function TOTPSetupWizard({ open, onOpenChange, onSuccess }: TOTPSetupWiza
         <DialogHeader>
           <DialogTitle>{t('setupTwoFactorTitle')}</DialogTitle>
           <DialogDescription>
-            Step {step} of 5
+            {t('setupTwoFactorStep', { step })}
           </DialogDescription>
         </DialogHeader>
         {renderStep()}

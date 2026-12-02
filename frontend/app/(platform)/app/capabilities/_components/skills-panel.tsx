@@ -61,7 +61,7 @@ function getPreviewGroupKey(item: SkillPreviewItem) {
 function getErrorMessage(error: unknown) {
   if (error instanceof ApiError) return error.message
   if (error instanceof Error) return error.message
-  return 'Unknown error'
+  return ''
 }
 
 function PreviewSkillSummary({ item }: { item: SkillPreviewItem }) {
@@ -151,7 +151,7 @@ export function SkillsPanel() {
       const response = await skillsApi.list({ team_id: currentTeam.id, include_system: true })
       setSkills([...response.system, ...response.team])
     } catch (error) {
-      toast.error(getErrorMessage(error))
+      toast.error(getErrorMessage(error) || t('unknownError'))
     } finally {
       setLoading(false)
     }
@@ -211,7 +211,7 @@ export function SkillsPanel() {
     try {
       applyPreview(await skillsApi.previewZip(currentTeam.id, zipFile))
     } catch (error) {
-      toast.error(getErrorMessage(error))
+      toast.error(getErrorMessage(error) || t('unknownError'))
     } finally {
       setPreviewLoading(false)
     }
@@ -228,7 +228,7 @@ export function SkillsPanel() {
         ref: gitRef.trim() || null,
       }))
     } catch (error) {
-      toast.error(getErrorMessage(error))
+      toast.error(getErrorMessage(error) || t('unknownError'))
     } finally {
       setPreviewLoading(false)
     }
@@ -273,7 +273,7 @@ export function SkillsPanel() {
         await loadSkills()
       }
     } catch (error) {
-      toast.error(getErrorMessage(error))
+      toast.error(getErrorMessage(error) || t('unknownError'))
     } finally {
       setInstallLoading(false)
     }
