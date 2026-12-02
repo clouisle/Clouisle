@@ -815,3 +815,8 @@ async def test_get_tool_by_id_resolves_localized_metadata_for_materialized_built
         platform_tools._resolve_builtin_display_fields(pg_builtin, "en")["display_name"]
         == "PostgreSQL Query"
     )
+
+    pg_builtin.icon = "custom-pg"
+    monkeypatch.setattr(tools.Tool, "filter", lambda **_kwargs: Query(first=pg_builtin))
+    updated_pg_detail = response_data(await tools.get_tool_by_id(pg_builtin.id, user))
+    assert updated_pg_detail.icon == "custom-pg"

@@ -489,7 +489,7 @@ def _resolve_builtin_display_fields(
         if "category" in metadata
         else _category_value(tool.category)
     )
-    icon = metadata.get("icon") if metadata else tool.icon
+    icon = tool.icon if tool.icon is not None else metadata.get("icon")
     requires_config = bool(metadata.get("requires_config", False)) or bool(
         tool.credentials
     )

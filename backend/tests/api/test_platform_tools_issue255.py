@@ -446,3 +446,10 @@ async def test_get_tool_detail_and_name_resolve_builtin_metadata(monkeypatch):
     assert by_name.category == "data"
     assert by_name.icon == "postgresql"
     assert by_name.requires_config is True
+
+    pg_builtin.icon = "custom-pg"
+    monkeypatch.setattr(tools.Tool, "filter", lambda **_kwargs: Query(first=pg_builtin))
+    by_name_custom_icon = data(
+        await tools.get_tool_by_name("postgresql_query", team_id, current)
+    )
+    assert by_name_custom_icon.icon == "custom-pg"
