@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test'
 import React from 'react'
+import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom'
 import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
 
 const push = mock()
@@ -73,6 +74,7 @@ class ApiError extends Error {
 }
 
 mock.module('@/lib/navigation', () => ({
+  useParams,
   useRouter: () => router,
   useSearchParams: () => searchParams,
 }))
@@ -202,8 +204,16 @@ const conversations = [
 ]
 let renderer: ReactTestRenderer | undefined
 
-function render(params: Promise<{ id: string }> = Promise.resolve({ id: 'agent-1' })) {
-  act(() => { renderer = create(<PublicChatPage params={params} />, { createNodeMock: () => ({}) }) })
+function chatRoute(agentId: string) {
+  return (
+    <MemoryRouter initialEntries={[`/chat/${agentId}`]}>
+      <Routes><Route path="/chat/:id" element={<PublicChatPage />} /></Routes>
+    </MemoryRouter>
+  )
+}
+
+function render(agentId = 'agent-1') {
+  act(() => { renderer = create(chatRoute(agentId), { createNodeMock: () => ({}) }) })
   return renderer!
 }
 async function flush() {
@@ -298,12 +308,14 @@ afterEach(() => {
 
 describe('PublicChatPage', () => {
   test('shows loading, login, and safe missing-agent states', async () => {
-    let resolveParams: ((value: { id: string }) => void) | undefined
-    render(new Promise((resolve) => { resolveParams = resolve }))
+    const { promise, resolve } = Promise.withResolvers<typeof agent>()
+    getPublicAgent.mockReturnValueOnce(promise)
+    render('new-agent-id')
     expect(output()).toContain('animate-spin')
-    await act(async () => { resolveParams!({ id: 'agent-1' }) })
+    expect(getPublicAgent).toHaveBeenCalledWith('new-agent-id')
+    await act(async () => { resolve(agent) })
     await flush()
-    expect(getPublicAgent).toHaveBeenCalledWith('agent-1')
+    expect(output()).toContain('Safe Agent')
 
     act(() => renderer!.unmount())
     token = null
@@ -815,7 +827,7 @@ describe('PublicChatPage', () => {
     })
     act(() => {
       renderer = create(
-        <PublicChatPage params={Promise.resolve({ id: 'agent-1' })} embedMode agentId="agent-1" mode="bubble" onClose={onClose} />,
+        <PublicChatPage embedMode agentId="agent-1" mode="bubble" onClose={onClose} />,
         { createNodeMock: () => ({}) },
       )
     })
@@ -926,7 +938,7 @@ describe('PublicChatPage', () => {
     })
     act(() => {
       renderer = create(
-        <PublicChatPage params={Promise.resolve({ id: 'agent-1' })} embedMode agentId="agent-1" />,
+        <PublicChatPage embedMode agentId="agent-1" />,
         { createNodeMock: () => ({}) },
       )
     })
@@ -1214,9 +1226,8 @@ describe('PublicChatPage', () => {
 
 
   test('clears the active preview when navigating back/forward to a different conversation', async () => {
-    const params = Promise.resolve({ id: 'agent-1' })
     query = new URLSearchParams('conversation=conv-1')
-    render(params)
+    render()
     await flush()
 
     // A code preview is open for the current conversation
@@ -1227,7 +1238,7 @@ describe('PublicChatPage', () => {
     // URL changes to conv-2, re-triggering the URL-driven loadConversationFromUrl.
     chatState.conversationId = 'conv-1'
     query = new URLSearchParams('conversation=conv-2')
-    act(() => renderer!.update(<PublicChatPage params={params} />))
+    act(() => renderer!.update(chatRoute('agent-1')))
     await flush()
 
     expect(getConversation).toHaveBeenCalledWith('conv-2')

@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { useRouter, useSearchParams } from '@/lib/navigation'
+import { useParams, useRouter, useSearchParams } from '@/lib/navigation'
 import Link from '@/lib/link'
 import Image from '@/lib/image'
 import { useTranslations } from '@/lib/i18n'
@@ -74,7 +74,6 @@ import {
 import { toast } from 'sonner'
 
 export interface PublicChatPageProps {
-  params?: Promise<{ id: string }>
   agentId?: string
   adapter?: ChatPageAdapter
   embedMode?: boolean
@@ -97,9 +96,14 @@ function showUploadValidationError(error: unknown, tCommon: ReturnType<typeof us
   }
 }
 
-export default function PublicChatPage({
-  params,
-  agentId: embedAgentId,
+export default function PublicChatPage(props: PublicChatPageProps) {
+  const { id } = useParams<{ id: string }>()
+  const agentId = props.embedMode ? props.agentId : id
+  return <AgentChat key={agentId} {...props} agentId={agentId} />
+}
+
+function AgentChat({
+  agentId,
   adapter = defaultChatAdapter,
   embedMode = false,
   mode = 'fullscreen',
@@ -167,7 +171,6 @@ export default function PublicChatPage({
   const [deleteDialogOpen, setDeleteDialogOpen] = React.useState(false)
   const [newTitle, setNewTitle] = React.useState('')
 
-  const [resolvedParams, setResolvedParams] = React.useState<{ id: string } | null>(null)
   const [input, setInput] = React.useState('')
   const mcpDraftConsumed = React.useRef(false)
   const [activePreview, setActivePreview] = React.useState<ChatPreviewPayload | null>(null)
@@ -207,22 +210,14 @@ export default function PublicChatPage({
     validate: validateVariables,
   } = useVariableForm(variables)
 
-  React.useEffect(() => {
-    if (embedMode && embedAgentId) {
-      setResolvedParams({ id: embedAgentId })
-    } else if (params) {
-      params.then(setResolvedParams)
-    }
-  }, [params, embedMode, embedAgentId])
-
   // One-use MCP resource/prompt handoff from the capabilities browser. The
   // draft key is actor/team/agent scoped and expires in the storage helper.
   React.useEffect(() => {
-    if (mcpDraftConsumed.current || !resolvedParams || searchParams.get('draft') !== '1') return
+    if (mcpDraftConsumed.current || !agentId || searchParams.get('draft') !== '1') return
     mcpDraftConsumed.current = true
-    const draft = consumeMcpDraft(resolvedParams.id, searchParams.get('team') || '')
+    const draft = consumeMcpDraft(agentId, searchParams.get('team') || '')
     if (draft) setInput((current) => (current.trim() ? current : draft))
-  }, [resolvedParams, searchParams])
+  }, [agentId, searchParams])
 
   // Check login status first (skipped in embed mode)
   React.useEffect(() => {
@@ -236,15 +231,15 @@ export default function PublicChatPage({
 
   // Refresh conversations list
   const refreshConversations = React.useCallback(async () => {
-    if (!resolvedParams) return
+    if (!agentId) return
     try {
-      const convData = await adapter.getConversations(resolvedParams.id, { page: 1, pageSize: 5 })
+      const convData = await adapter.getConversations(agentId, { page: 1, pageSize: 5 })
       const merged = updateConversations((previous) => mergeConversationItems(convData.items, previous, convData.total))
       setHasMoreConversations(merged.length < convData.total)
     } catch {
       // Ignore errors
     }
-  }, [resolvedParams, adapter, updateConversations])
+  }, [agentId, adapter, updateConversations])
 
   // Greeting messages for embed bubble mode
   const greetingMessages = React.useMemo(() => {
@@ -256,7 +251,7 @@ export default function PublicChatPage({
 
   const syncConversationUrl = React.useCallback(
     (nextConversationId: string | null, mode: 'push' | 'replace' = 'push') => {
-      if (embedMode || !resolvedParams) return
+      if (embedMode || !agentId) return
 
       const nextParams = new URLSearchParams(searchParams.toString())
       if (nextConversationId) {
@@ -266,11 +261,11 @@ export default function PublicChatPage({
       }
 
       const query = nextParams.toString()
-      const newUrl = query ? `/chat/${resolvedParams.id}?${query}` : `/chat/${resolvedParams.id}`
+      const newUrl = query ? `/chat/${agentId}?${query}` : `/chat/${agentId}`
       const historyMethod = mode === 'push' ? window.history.pushState : window.history.replaceState
       historyMethod.call(window.history, {}, '', newUrl)
     },
-    [resolvedParams, searchParams, embedMode]
+    [agentId, searchParams, embedMode]
   )
 
   // Use chat hook
@@ -369,9 +364,9 @@ export default function PublicChatPage({
   // Fetch agent and conversations when logged in
   React.useEffect(() => {
     const fetchData = async () => {
-      if (!resolvedParams || isLoggedIn === null) return
+      if (isLoggedIn === null) return
 
-      if (!isLoggedIn) {
+      if (!isLoggedIn || !agentId) {
         setIsLoading(false)
         return
       }
@@ -381,7 +376,7 @@ export default function PublicChatPage({
         setError(null)
 
         // Fetch agent info
-        const agentData = await adapter.getAgent(resolvedParams.id)
+        const agentData = await adapter.getAgent(agentId)
         setAgent(agentData)
         // Default-collapse the variable panel unless required inputs must be filled
         setVariablesOpen((agentData.variables || []).some(v => !v.hidden && v.required))
@@ -389,7 +384,7 @@ export default function PublicChatPage({
         // Fetch conversations (first page)
         setLoadingConversations(true)
         try {
-          const convData = await adapter.getConversations(resolvedParams.id, { page: 1, pageSize: 5 })
+          const convData = await adapter.getConversations(agentId, { page: 1, pageSize: 5 })
           const initialConversations = updateConversations(() => mergeConversationItems(convData.items))
           setConversationPage(1)
           setHasMoreConversations(initialConversations.length < convData.total)
@@ -407,12 +402,12 @@ export default function PublicChatPage({
     }
 
     fetchData()
-  }, [resolvedParams, isLoggedIn, t, adapter, updateConversations])
+  }, [agentId, isLoggedIn, t, adapter, updateConversations])
 
   // Refresh active durable run statuses so background conversations stay identifiable.
   React.useEffect(() => {
     const getRunStatus = adapter.getRunStatus
-    if (embedMode || !resolvedParams || !getRunStatus || conversations.length === 0) {
+    if (embedMode || !agentId || !getRunStatus || conversations.length === 0) {
       setRunningConversationIds(new Set())
       return
     }
@@ -421,10 +416,10 @@ export default function PublicChatPage({
     const refreshRunStatuses = async () => {
       const pollGeneration = ++runStatusPollGenerationRef.current
       const runningIds = await Promise.all(conversations.map(async (conversation) => {
-        const snapshot = getStoredRunSnapshot(resolvedParams.id, conversation.id)
+        const snapshot = getStoredRunSnapshot(agentId, conversation.id)
         if (!snapshot) return null
         try {
-          const status = await getRunStatus(resolvedParams.id, snapshot.runId)
+          const status = await getRunStatus(agentId, snapshot.runId)
           if (cancelled || pollGeneration !== runStatusPollGenerationRef.current) return null
 
           const isActive = status.status === 'queued'
@@ -433,9 +428,9 @@ export default function PublicChatPage({
             || status.status === 'completing'
           const isWaiting = status.status === 'waiting'
           if (!isActive && !isWaiting && conversation.id !== conversationId) {
-            const currentSnapshot = getStoredRunSnapshot(resolvedParams.id, conversation.id)
+            const currentSnapshot = getStoredRunSnapshot(agentId, conversation.id)
             if (currentSnapshot?.runId === snapshot.runId) {
-              removeRunSnapshot(resolvedParams.id, conversation.id)
+              removeRunSnapshot(agentId, conversation.id)
             }
           }
           return isActive ? conversation.id : null
@@ -470,12 +465,12 @@ export default function PublicChatPage({
       globalThis.clearInterval(interval)
     }
 
-  }, [adapter, conversationId, conversations, embedMode, resolvedParams])
+  }, [adapter, conversationId, conversations, embedMode, agentId])
 
   // Load conversation from URL parameter
   React.useEffect(() => {
     const loadConversationFromUrl = async () => {
-      if (embedMode || !resolvedParams || !agent) return
+      if (embedMode || !agentId || !agent) return
 
       const conversationParam = searchParams.get('conversation')
       if (!conversationParam) {
@@ -499,7 +494,7 @@ export default function PublicChatPage({
       try {
         setLoadingConversation(true)
         const { messages: chatMessages } = await adapter.getConversation(conversationParam)
-        const snapshot = getStoredRunSnapshot(resolvedParams.id, conversationParam)
+        const snapshot = getStoredRunSnapshot(agentId, conversationParam)
         const lastMsg = chatMessages[chatMessages.length - 1]
         const hasCompletedAssistantContent = Boolean(
           lastMsg
@@ -534,16 +529,16 @@ export default function PublicChatPage({
     }
 
     loadConversationFromUrl()
-  }, [resolvedParams, agent, searchParams, conversationId, setConversationId, setMessages, syncConversationUrl, adapter, embedMode, dismissPreview, t])
+  }, [agentId, agent, searchParams, conversationId, setConversationId, setMessages, syncConversationUrl, adapter, embedMode, dismissPreview, t])
 
   // Load more conversations
   const loadMoreConversations = React.useCallback(async () => {
-    if (!resolvedParams || loadingMore || !hasMoreConversations) return
+    if (!agentId || loadingMore || !hasMoreConversations) return
 
     setLoadingMore(true)
     try {
       const nextPage = conversationPage + 1
-      const convData = await adapter.getConversations(resolvedParams.id, { page: nextPage, pageSize: 5 })
+      const convData = await adapter.getConversations(agentId, { page: nextPage, pageSize: 5 })
       const merged = updateConversations((previous) => mergeConversationItems(previous, convData.items, convData.total))
       setConversationPage(nextPage)
       setHasMoreConversations(merged.length < convData.total)
@@ -552,7 +547,7 @@ export default function PublicChatPage({
     } finally {
       setLoadingMore(false)
     }
-  }, [resolvedParams, conversationPage, loadingMore, hasMoreConversations, adapter, updateConversations])
+  }, [agentId, conversationPage, loadingMore, hasMoreConversations, adapter, updateConversations])
 
   // Use IntersectionObserver to detect when sentinel element is visible
   React.useEffect(() => {
@@ -600,7 +595,7 @@ export default function PublicChatPage({
       // If this conversation has a live background run, append a loading
       // placeholder so the spinner appears immediately while reconnectToRun
       // awaits getRunStatus — preventing a blank-message flash.
-      const snapshot = resolvedParams ? getStoredRunSnapshot(resolvedParams.id, conv.id) : null
+      const snapshot = agentId ? getStoredRunSnapshot(agentId, conv.id) : null
       const lastMsg = chatMessages[chatMessages.length - 1]
       const hasCompletedAssistantContent = Boolean(
         lastMsg
@@ -802,7 +797,7 @@ export default function PublicChatPage({
           </div>
           <h1 className="text-2xl font-medium text-foreground mb-3">{t('loginRequired')}</h1>
           <p className="text-muted-foreground mb-8">{t('loginHint')}</p>
-          <Link href={resolvedParams ? `/login?redirect=/chat/${resolvedParams.id}` : '/login'}>
+          <Link href={agentId ? `/login?redirect=/chat/${agentId}` : '/login'}>
             <Button className="rounded-full px-8 py-2">
               {t('login')}
             </Button>
