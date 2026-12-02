@@ -58,7 +58,7 @@ kubectl logs -f deployment/worker
 ### 访问日志
 
 - Gunicorn 访问日志（api）
-- 前端容器直接运行 `node server.js`；nginx 不属于部署的一部分。如需反向代理访问日志，请在前端之外自行部署 nginx。
+- 前端容器运行 Nginx，可通过 `docker compose logs frontend` 或 `kubectl logs deployment/frontend` 查看访问和错误日志。
 
 ## 与监控工具的集成
 

@@ -143,7 +143,7 @@ docker compose up -d
 
 **Symptoms**:
 ```
-Error: Cannot find module 'next'
+Error: Cannot find package 'vite'
 ```
 
 **Solutions**:
@@ -151,20 +151,13 @@ Error: Cannot find module 'next'
 1. **Rebuild frontend:**
 ```bash
 cd frontend
-rm -rf node_modules .next
-bun install
+bun install --frozen-lockfile
 bun run build
 ```
 
-2. **Check Node version:**
+2. **Check the build tool version:**
 ```bash
-node --version  # Should be 18+
-```
-
-3. **Clear cache:**
-```bash
-rm -rf .next
-bun run build
+bun --version
 ```
 
 ## Connection Errors
@@ -197,7 +190,7 @@ BACKEND_CORS_ORIGINS=["http://localhost:3000","https://your-domain.com"]
 
 3. **Check the frontend reverse-proxy path:**
 ```bash
-# The frontend container reaches the backend through BACKEND_INTERNAL_URL
+# The frontend gateway forwards API and chat share requests to FastAPI.
 docker compose logs frontend
 docker compose logs api
 ```

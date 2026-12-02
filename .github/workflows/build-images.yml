@@ -125,8 +125,8 @@ jobs:
           provenance: false
           sbom: false
           build-args: |
-            NEXT_PUBLIC_APP_VERSION=${{ steps.version.outputs.VERSION }}
-            NEXT_PUBLIC_BUILD_DATE=${{ github.event.head_commit.timestamp }}
+            VITE_APP_VERSION=${{ steps.version.outputs.VERSION }}
+            VITE_BUILD_DATE=${{ github.event.head_commit.timestamp }}
           tags: |
             ${{ secrets.ACR_REGISTRY }}/${{ secrets.ACR_NAMESPACE }}/clouisle-frontend:${{ steps.version.outputs.VERSION }}
             ${{ secrets.ACR_REGISTRY }}/${{ secrets.ACR_NAMESPACE }}/clouisle-frontend:latest

@@ -13,7 +13,7 @@ Build and orchestrate production-ready AI agent teams with sandboxed execution, 
 <p align="center">
 <img src="https://img.shields.io/badge/Python-3.13-blue?logo=python&logoColor=white" />
 <img src="https://img.shields.io/badge/FastAPI-0.135-009688?logo=fastapi&logoColor=white" />
-<img src="https://img.shields.io/badge/Next.js-16-black?logo=next.js&logoColor=white" />
+<img src="https://img.shields.io/badge/Frontend-Vite-646CFF?logo=vite&logoColor=white" />
 <img src="https://img.shields.io/badge/Bun-1.0-orange?logo=bun&logoColor=white" />
 <img src="https://img.shields.io/badge/License-GPLv3-blue.svg" />
 <a href="https://github.com/clouisle/Clouisle/actions/workflows/ci.yml">
@@ -195,7 +195,7 @@ The community-maintained template provisions PostgreSQL, Redis, Qdrant, and pers
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│                         Frontend (Next.js 16)                    │
+│                      Frontend (React SPA)                       │
 │  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────────────┐ │
 │  │ Dashboard│  │ Platform │  │   Chat   │  │  Auth (SSO/Login)│ │
 │  └──────────┘  └──────────┘  └──────────┘  └──────────────────┘ │
@@ -232,8 +232,8 @@ The community-maintained template provisions PostgreSQL, Redis, Qdrant, and pers
 - LLM Framework: LangChain (LangGraph is a declared dependency but is not used at runtime)
 
 **Frontend**
-- Framework: Next.js 16 (App Router)
-- Production runtime: Node.js 22 (Next.js standalone); Bun is used for dependency management and builds
+- Framework: React and React Router, built with Vite and Bun
+- Production: Nginx serves static files; no JavaScript runtime is needed on the web server
 - UI: shadcn/ui + Tailwind CSS
 - Language: TypeScript
 
@@ -331,7 +331,7 @@ Clouisle is open-sourced under the [GPL v3](LICENSE) license.
 
 ## Acknowledgments
 
-Clouisle is built on the shoulders of many outstanding open-source projects — from FastAPI and LangChain on the backend to Next.js and shadcn/ui on the frontend, plus infrastructure pillars like PostgreSQL, Redis, and Qdrant.
+Clouisle is built on the shoulders of many outstanding open-source projects — from FastAPI and LangChain on the backend to React, Vite and shadcn/ui on the frontend, plus infrastructure pillars like PostgreSQL, Redis, and Qdrant.
 
 See [ACKNOWLEDGMENTS.md](ACKNOWLEDGMENTS.md) for the full list.
 

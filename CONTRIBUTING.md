@@ -44,4 +44,4 @@ This section guides you through submitting an enhancement suggestion for Clouisl
 
 ## Development Setup
 
-Please refer to the [Development Guide](docs/guide/getting-started/development.md) for instructions on setting up the backend (FastAPI/uv) and frontend (Next.js/Bun).
+Please refer to the [Development Guide](docs/guide/getting-started/development.md) for instructions on setting up the backend (FastAPI/uv) and frontend (Vite/Bun).

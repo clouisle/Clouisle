@@ -1,6 +1,6 @@
 # Frontend Conventions
 
-This document collects implementation rules for the Next.js frontend.
+This document collects implementation rules for the React frontend.
 
 ## API client usage
 

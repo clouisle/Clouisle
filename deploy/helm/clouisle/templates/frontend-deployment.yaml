@@ -27,8 +27,17 @@ spec:
           ports:
             - name: http
               containerPort: {{ .Values.frontend.containerPort }}
-          {{- with .Values.frontend.env }}
           env:
+            # Rendered into the Nginx config at container start; no rebuild is
+            # needed when the API Service has a different name.
+            - name: BACKEND_INTERNAL_URL
+              {{- /*
+                nginx's resolver does not apply search domains, so the chart
+                defaults to the fully qualified Service name. Override with
+                frontend.backendInternalUrl for external APIs.
+              */}}
+              value: {{ .Values.frontend.backendInternalUrl | default (printf "http://api.%s.svc.cluster.local:8000" .Release.Namespace) | quote }}
+          {{- with .Values.frontend.env }}
             {{- range $key, $value := . }}
             - name: {{ $key }}
               value: {{ $value | quote }}

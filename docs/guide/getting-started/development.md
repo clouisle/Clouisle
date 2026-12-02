@@ -137,8 +137,8 @@ clouisle/
 │   ├── tests/        # Test suite
 │   ├── scripts/      # Utility scripts
 │   └── pyproject.toml
-├── frontend/         # Next.js frontend
-│   ├── app/          # App Router pages
+├── frontend/         # React frontend built with Vite
+│   ├── app/          # React pages and layouts
 │   ├── components/   # React components
 │   ├── lib/          # Utilities and API client
 │   ├── hooks/        # Custom React hooks

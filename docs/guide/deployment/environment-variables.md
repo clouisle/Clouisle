@@ -25,7 +25,7 @@ Environment variables configure:
 
 Clouisle's configuration is not env-only. Values are resolved from three layers:
 
-1. **Backend environment variables** — the variables in the Backend Settings section are read by `backend/app/core/config.py` (Pydantic `Settings`, loaded from `.env` at the project root or the deployment directory). The frontend build/runtime variables documented later are handled by Next.js instead and are not backend `Settings` fields.
+1. **Backend environment variables** — the variables in the Backend Settings section are read by `backend/app/core/config.py` (Pydantic `Settings`, loaded from `.env` at the project root or the deployment directory). Frontend build and gateway settings are listed separately.
 2. **Database `SiteSetting` model** — runtime settings that admins manage through the admin UI and are stored in PostgreSQL (`backend/app/models/site_setting.py`). These include SMTP/email, registration, SSO, upload size limits, session timeout, default language, and more. They are **not** environment variables.
 3. **LLM provider models** — LLM API keys, base URLs, and model configurations are stored in database models (admin-managed per provider), **not** in environment variables.
 
@@ -82,7 +82,7 @@ UPLOAD_STORAGE_MODE=remote
 
 ## Backend Settings Variables
 
-The variables in this section are read by the backend Pydantic `Settings` class (`backend/app/core/config.py`). They are distinct from the frontend build-time and runtime variables documented near the end of this page; `NEXT_PUBLIC_*`, `BACKEND_INTERNAL_URL`, and `DEV_ALLOWED_ORIGINS` are not backend `Settings` fields.
+The variables in this section are read by the backend Pydantic `Settings` class (`backend/app/core/config.py`). They are distinct from the frontend build-time and gateway variables documented near the end of this page.
 
 ### API_BASE_URL
 
@@ -660,21 +660,22 @@ When enabled, Bubblewrap must be installed and usable. The supplied sandbox work
 | `SANDBOX_SESSION_CLEANUP_BATCH_SIZE` | `100` | Sandbox session cleanup batch size |
 | `SANDBOX_DEFAULT_PYTHON_BINARIES` | `/usr/local/bin/python3`, `/usr/bin/python3`, `/bin/python3` | Candidate Python interpreters for sandbox execution (JSON list) |
 
-## Frontend Build & Runtime Variables (Not Backend Settings)
+## Frontend Build and Gateway Configuration
 
-These variables configure the separate Next.js frontend image, not the backend Pydantic `Settings` class. The frontend image is built with `bun run build`. The following metadata is supplied as build arguments, not deployment `.env` settings (see `deploy/dockerfiles/frontend.Dockerfile`):
-
-| Variable | Default | Description |
-|---|---|---|
-| `NEXT_PUBLIC_APP_VERSION` | `0.0.0-dev` | Version string shown in the UI |
-| `NEXT_PUBLIC_BUILD_DATE` | `unknown` | Build date string shown in the UI |
-
-Frontend server settings:
+The frontend image is built with `bun run build`. The following metadata is supplied as build arguments, not deployment `.env` settings (see `deploy/dockerfiles/frontend.Dockerfile`):
 
 | Variable | Default | Description |
 |---|---|---|
-| `BACKEND_INTERNAL_URL` | `http://localhost:8000` | For local development: internal backend address. For containers: Docker build argument (default `http://api:8000`) that supplies both SSR and `/api/*` rewrites. Do not override it at container startup. |
-| `DEV_ALLOWED_ORIGINS` | *(empty)* | Comma-separated extra origins allowed for dev-server LAN access (`allowedDevOrigins`); production builds ignore it |
+| `VITE_APP_VERSION` | `0.0.0-dev` | Version string shown in the UI |
+| `VITE_BUILD_DATE` | `unknown` | Build date string shown in the UI |
+
+Connection settings:
+
+| Variable | Default | Description |
+|---|---|---|
+| `BACKEND_INTERNAL_URL` | Vite: `http://localhost:8000`; Compose: `http://api:8000` | Backend origin for the same-origin proxy, without a path. Set it on the frontend container; no rebuild is needed. With Helm, use `frontend.backendInternalUrl` to override the computed Kubernetes Service address, for example when the cluster DNS suffix is not `cluster.local`. |
+| `FRONTEND_INTERNAL_URL` | `http://frontend:3000` in deployment | Backend setting: address the API uses to read `/index.html` for Agent share previews. The root example uses `http://localhost:3000` for local development. |
+| `DEV_ALLOWED_ORIGINS` | *(empty)* | Comma-separated additional hostnames for the Vite development server. Does not affect production. |
 
 ## API Instance Observability
 
