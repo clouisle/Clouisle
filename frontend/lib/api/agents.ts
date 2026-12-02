@@ -475,8 +475,14 @@ export interface Message {
   is_round_canonical?: boolean
   iteration_index?: number | null
   round_status?: MessageRoundStatus | null
+  /** Associated AgentRun ID when recorded for this canonical assistant message. */
+  run_id?: string | null
+  /** Terminal failure error code/type persisted with the failed run. */
+  error_code?: string | null
   /** Terminal failure reason persisted with the failed run. */
   error_message?: string | null
+  /** Full operator diagnostic detail (present only on admin / agent log surfaces). */
+  error_detail?: string | null
   steps?: MessageRoundStep[] | null
   compression_events?: Array<{ timestamp: string; payload: Record<string, unknown> }> | null
   // Version fields

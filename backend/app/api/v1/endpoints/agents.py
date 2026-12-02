@@ -1196,7 +1196,11 @@ async def _conversation_page(
 
 
 async def _conversation_detail_payload(
-    conversation: Conversation, current_user: User, *, api_key: Any = None
+    conversation: Conversation,
+    current_user: User,
+    *,
+    api_key: Any = None,
+    include_error_detail: bool = False,
 ) -> dict[str, Any]:
     """Conversation detail with visible messages, round steps and versions."""
     messages = await get_visible_conversation_messages(conversation.id)
@@ -1229,7 +1233,9 @@ async def _conversation_detail_payload(
                 version_counts[str(root_id)] = 1
 
     # Build message outputs with pre-fetched version counts
-    messages_out = await build_message_round_payloads(messages)
+    messages_out = await build_message_round_payloads(
+        messages, include_error_detail=include_error_detail
+    )
     canonical_messages = [m for m in messages if not m.round_id or m.is_round_canonical]
     for msg_data, m in zip(messages_out, canonical_messages, strict=False):
         root_id = m.parent_id if m.parent_id else m.id
@@ -1561,7 +1567,11 @@ async def get_agent_log_conversation(
             status_code=404,
         )
 
-    return success(data=await _conversation_detail_payload(conversation, current_user))
+    return success(
+        data=await _conversation_detail_payload(
+            conversation, current_user, include_error_detail=True
+        )
+    )
 
 
 @router.delete(

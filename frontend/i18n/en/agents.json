@@ -381,7 +381,8 @@
         "thinking": "Thinking...",
         "mockResponse": "This is a preview message. Actual functionality requires configuring a model.",
         "featureEnabled": "Feature enabled",
-        "manage": "Manage"
+        "manage": "Manage",
+        "viewLogs": "View logs"
       }
     },
     "logs": {

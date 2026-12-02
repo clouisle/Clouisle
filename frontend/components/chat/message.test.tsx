@@ -41,6 +41,7 @@ mock.module('next-intl', () => ({
   },
 }))
 mock.module('lucide-react', () => ({
+  AlertCircle: Icon,
   AlertTriangle: Icon,
   ArrowDown: Icon,
   ArrowUp: Icon,
@@ -83,6 +84,7 @@ mock.module('lucide-react', () => ({
 }))
 mock.module('@/lib/utils', () => ({ cn: (...classes: unknown[]) => classes.filter(Boolean).join(' ') }))
 mock.module('@/components/ui/popover', () => ({ Popover: ({ children }: { children: React.ReactNode }) => <>{children}</>, PopoverContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>, PopoverTrigger: ({ render }: { render: React.ReactNode }) => <>{render}</> }))
+mock.module('@/components/ui/tooltip', () => ({ Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>, TooltipContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>, TooltipTrigger: ({ render }: { render: React.ReactNode }) => <>{render}</> }))
 mock.module('@/components/ui/dialog', () => ({ Dialog: (props: { children: React.ReactNode }) => { lastDialogProps = props as unknown as Record<string, unknown>; return <>{props.children}</> }, DialogContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>, DialogHeader: ({ children }: { children: React.ReactNode }) => <div>{children}</div>, DialogTitle: ({ children }: { children: React.ReactNode }) => <h2>{children}</h2> }))
 mock.module('@/components/ui/button', () => ({ Button: ({ children, ...props }: React.ComponentProps<'button'>) => <button {...props}>{children}</button> }))
 const Textarea = React.forwardRef<HTMLTextAreaElement, React.ComponentProps<'textarea'>>(function Textarea({ onChange, ...props }, ref) {
@@ -646,7 +648,7 @@ describe('message behavior', () => {
 
   test('renders the error code badge with the conversation id for diagnosability', () => {
     const markup = renderToStaticMarkup(<Message
-      message={{ id: 'error', role: 'assistant', metadata: { isError: true, errorMessage: 'Unknown error', errorCode: 1000 }, parts: [] }}
+      message={{ id: 'error', role: 'assistant', metadata: { isError: true, errorMessage: 'Unknown error', errorCode: 1000, runId: 'run-123', errorDetail: 'ProviderError: Connection error.' }, parts: [] }}
       conversationId="conv-123"
     />)
 
@@ -655,6 +657,33 @@ describe('message behavior', () => {
     expect(markup).toContain('1000')
     expect(markup).toContain('chat.message.conversationId')
     expect(markup).toContain('conv-123')
+    expect(markup).toContain('chat.message.runId')
+    expect(markup).toContain('run-123')
+    expect(markup).not.toContain('ProviderError: Connection error.')
+
+    const adminMarkup = renderToStaticMarkup(<Message
+      message={{ id: 'error', role: 'assistant', metadata: { isError: true, errorMessage: 'Friendly message', errorCode: 'ProviderError', runId: 'run-123', errorDetail: 'ProviderError: Connection error.' }, parts: [] }}
+      conversationId="conv-123"
+      showErrorDetail
+    />)
+
+    expect(adminMarkup).toContain('Friendly message')
+    expect(adminMarkup).toContain('ProviderError')
+    expect(adminMarkup).toContain('chat.message.errorDetail')
+    expect(adminMarkup).toContain('ProviderError: Connection error.')
+    expect(adminMarkup).toContain('chat.message.copyErrorDetail')
+
+    const legacyConnectionError = renderToStaticMarkup(<Message
+      message={{ id: 'error', role: 'assistant', metadata: { isError: true, errorMessage: 'Connection error.' }, parts: [{ type: 'text', text: 'Connection error.' }] }}
+      onRegenerate={() => {}}
+      showFeedback
+    />)
+    expect(legacyConnectionError).toContain('chat.message.connectionErrorFallback')
+    expect(legacyConnectionError).not.toContain('Connection error.')
+    expect(legacyConnectionError).toContain('chat.message.regenerate')
+    expect(legacyConnectionError).not.toContain('chat.message.listen')
+    expect(legacyConnectionError).not.toContain('chat.message.copy')
+    expect(legacyConnectionError).not.toContain('chat.message.helpful')
   })
 
   test('renders thought process nodes and maps task and tool states', () => {

@@ -898,6 +898,7 @@ async def _transition_active_run(
     allowed_statuses: tuple[AgentRunStatus, ...],
     error_code: str | None = None,
     error_message: str | None = None,
+    error_detail: str | None = None,
 ) -> tuple[AgentRun | None, bool]:
     """Apply a terminal/intermediate transition without overwriting a winner."""
     current = run
@@ -910,6 +911,7 @@ async def _transition_active_run(
             status,
             error_code=error_code,
             error_message=error_message,
+            error_detail=error_detail,
         )
         if transitioned is not None:
             return transitioned, True
@@ -1217,12 +1219,15 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
     agent = await Agent.get_or_none(id=UUID(payload["agent_id"]))
     conversation = await Conversation.get_or_none(id=UUID(payload["conversation_id"]))
     if not agent or not conversation:
+        from app.services.agent_run_errors import friendly_context_lost_error
+
         failed, _ = await _transition_active_run(
             run,
             AgentRunStatus.FAILED,
             allowed_statuses=(AgentRunStatus.RUNNING, AgentRunStatus.STOPPING),
             error_code="context_lost",
-            error_message="Agent or conversation missing",
+            error_message=friendly_context_lost_error(locale=payload.get("locale")),
+            error_detail="Agent or conversation missing",
         )
         if failed is None:
             raise LookupError("run not found")
@@ -1253,12 +1258,16 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
             if transitioned:
                 await stream.publish("run_end", {"status": "stopped"})
             return {"status": AgentRunStatus.STOPPED.value}
+        from app.services.agent_run_errors import friendly_lock_busy_error
+
+        lock_busy_msg = friendly_lock_busy_error(locale=payload.get("locale"))
         failed, transitioned = await _transition_active_run(
             current,
             AgentRunStatus.FAILED,
             allowed_statuses=(AgentRunStatus.RUNNING,),
             error_code="lock_busy",
-            error_message="Another run is active for this conversation",
+            error_message=lock_busy_msg,
+            error_detail="Another run is active for this conversation",
         )
         if failed is None:
             raise LookupError("run not found")
@@ -1266,7 +1275,7 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
             return {"status": failed.status.value}
         await stream.publish(
             "error",
-            {"code": "lock_busy", "msg": "Another run is active for this conversation"},
+            {"code": "lock_busy", "msg": lock_busy_msg},
         )
         await stream.publish("run_end", {"status": "failed"})
         return {"status": AgentRunStatus.FAILED.value}
@@ -1832,18 +1841,10 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
             logger.exception("Failed to checkpoint sandbox for agent run %s", run.id)
         await flush_queued_events()
         logger.exception("Agent run %s failed", run.id)
-        from app.core.i18n import t
-        from app.schemas.response import BusinessError
-        from app.llm.errors import AuthenticationError, ContextLengthError
+        from app.services.agent_run_errors import classify_and_format_agent_error
 
-        error_message = (
-            t("context_budget_exceeded", lang=payload.get("locale"))
-            if isinstance(exc, ContextLengthError)
-            else t("model_test_invalid_api_key", lang=payload.get("locale"))
-            if isinstance(exc, AuthenticationError)
-            else t(exc.msg_key, lang=payload.get("locale"), **exc.kwargs)
-            if isinstance(exc, BusinessError) and exc.msg_key
-            else str(exc)
+        error_code, error_message, error_detail = classify_and_format_agent_error(
+            exc, locale=payload.get("locale")
         )
         failed, transitioned = await _transition_active_run(
             run,
@@ -1853,8 +1854,9 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
                 AgentRunStatus.STOPPING,
                 AgentRunStatus.COMPLETING,
             ),
-            error_code=type(exc).__name__,
+            error_code=error_code,
             error_message=error_message,
+            error_detail=error_detail,
         )
         if failed is None:
             raise LookupError("run not found") from exc
@@ -1911,16 +1913,25 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
 
                         await dispatch_run(payload, deferred_resume_run)
                     except Exception as exc:
+                        from app.services.agent_run_errors import (
+                            build_error_detail,
+                            friendly_enqueue_error,
+                        )
+
                         logger.exception(
                             "Failed to dispatch post-park approval resume for run %s",
                             run.id,
+                        )
+                        resume_locale = (
+                            payload.get("locale") if isinstance(payload, dict) else None
                         )
                         await agent_run_store.transition_run_if_status(
                             deferred_resume_run,
                             AgentRunStatus.QUEUED,
                             AgentRunStatus.FAILED,
                             error_code="enqueue_failed",
-                            error_message=str(exc),
+                            error_message=friendly_enqueue_error(locale=resume_locale),
+                            error_detail=build_error_detail(exc),
                         )
 
 

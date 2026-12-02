@@ -381,7 +381,8 @@
         "thinking": "思考中...",
         "mockResponse": "这是一个预览消息。实际功能需要配置模型后才能使用。",
         "featureEnabled": "功能已开启",
-        "manage": "管理"
+        "manage": "管理",
+        "viewLogs": "查看日志"
       }
     },
     "logs": {

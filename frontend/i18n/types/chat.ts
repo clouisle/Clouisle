@@ -155,8 +155,14 @@ export type ChatMessages = {
       speechUnavailable: string
       thinking: string
       conversationId: string
+      runId: string
+      diagnosticInfo: string
       error: string
       errorCode: string
+      errorDetail: string
+      copyErrorDetail: string
+      connectionErrorFallback: string
+      timeoutErrorFallback: string
       generatedImageAlt: string
       useAsReference: string
       toolExecutionFailed: string

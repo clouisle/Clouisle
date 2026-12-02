@@ -57,6 +57,58 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "You cannot access the Agent's tool ‘{tool_name}’. Ask its owner or team administrator for access.",
         "zh": "你无权使用 Agent 的工具“{tool_name}”。请联系工具所有者或团队管理员开通权限。",
     },
+    "agent_run_auth_error": {
+        "en": "The AI model service could not be authenticated right now. Please contact your administrator to check the model configuration.",
+        "zh": "当前 AI 模型服务鉴权失败，暂时无法回复。请联系管理员检查模型配置。",
+    },
+    "agent_run_connection_error": {
+        "en": "Sorry, I couldn't reach the AI service right now. Please try again in a moment.",
+        "zh": "抱歉，当前连接 AI 服务出现异常，暂时无法完成回复。请稍后重试。",
+    },
+    "agent_run_content_filter": {
+        "en": "Sorry, this request or response triggered safety filters. Please adjust your prompt and try again.",
+        "zh": "抱歉，本次请求或生成内容触发了安全策略限制，请调整内容后重试。",
+    },
+    "agent_run_context_lost": {
+        "en": "Sorry, this conversation or agent is no longer available. Please start a new conversation.",
+        "zh": "抱歉，当前对话或智能体已不可用，请开启新的对话重试。",
+    },
+    "agent_run_enqueue_failed": {
+        "en": "Sorry, the request could not be queued right now. Please try again in a moment.",
+        "zh": "抱歉，当前任务暂时无法排队执行，请稍后重试。",
+    },
+    "agent_run_lock_busy": {
+        "en": "Another reply is already in progress for this conversation. Please wait a moment and try again.",
+        "zh": "当前对话已有正在处理的回复，请稍候再试。",
+    },
+    "agent_run_model_unavailable": {
+        "en": "Sorry, the configured AI model is currently unavailable. Please contact your administrator.",
+        "zh": "抱歉，当前智能体关联的模型暂不可用，请联系管理员检查模型配置。",
+    },
+    "agent_run_quota_error": {
+        "en": "Sorry, the available model quota has been exceeded. Please contact your administrator.",
+        "zh": "抱歉，当前可用模型配额不足，暂时无法继续回复，请联系管理员处理。",
+    },
+    "agent_run_rate_limit_error": {
+        "en": "The AI service is currently busy due to rate limits. Please wait a moment and try again.",
+        "zh": "当前请求较为集中，AI 服务暂时限流，请稍等片刻后重试。",
+    },
+    "agent_run_service_unavailable": {
+        "en": "Sorry, the agent encountered a temporary issue and couldn't complete this response. Please try again later.",
+        "zh": "抱歉，智能体服务暂时遇到异常，无法完成本次回复，请稍后重试。",
+    },
+    "agent_run_task_crashed": {
+        "en": "Sorry, the agent run ended unexpectedly. Please try again in a moment.",
+        "zh": "抱歉，智能体运行意外中断，请稍后重试。",
+    },
+    "agent_run_timeout_error": {
+        "en": "Sorry, the response timed out while the service was busy. Please try again or simplify your request.",
+        "zh": "抱歉，本次回复生成超时，服务当前较忙，请稍后重试或简化请求。",
+    },
+    "agent_run_worker_lost": {
+        "en": "Sorry, the execution worker was interrupted before finishing. Please try regenerating.",
+        "zh": "抱歉，后台执行节点在完成前意外中断，请尝试重新生成。",
+    },
     "agent_tool_connection_access_denied": {
         "en": "You cannot use the connection configured for tool ‘{tool_name}’. Ask the Agent owner to review its connection settings.",
         "zh": "你无权使用工具“{tool_name}”配置的连接。请联系 Agent 所有者检查连接设置。",

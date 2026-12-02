@@ -49,7 +49,15 @@ def run_agent_task(self, payload: dict) -> dict:
         return _run_async(_execute())
     except Exception as exc:  # pragma: no cover - final safety net
         logger.exception("Agent run task %s crashed", run_id)
-        error_text = str(exc)
+        from app.services.agent_run_errors import (
+            build_error_detail,
+            friendly_task_crash_error,
+        )
+
+        error_text = friendly_task_crash_error(
+            locale=payload.get("locale") if isinstance(payload, dict) else None
+        )
+        error_detail = build_error_detail(exc)
 
         async def _mark_failed():
             run = await get_run(run_id)
@@ -69,6 +77,7 @@ def run_agent_task(self, payload: dict) -> dict:
                 AgentRunStatus.FAILED,
                 error_code="task_crash",
                 error_message=error_text,
+                error_detail=error_detail,
             )
             if failed is None:
                 current = await get_run(run_id)

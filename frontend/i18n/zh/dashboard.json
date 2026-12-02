@@ -404,7 +404,12 @@
           "incomplete": "不完整",
           "expired": "追踪跨度已过期；缺失的载荷无法再恢复。",
           "truncated": "追踪数据已达到保留上限并被截断。",
-          "error": "运行错误"
+          "error": "运行错误",
+          "errorMessage": "用户提示",
+          "errorDetail": "错误详情",
+          "conversationId": "对话 ID",
+          "copyDetail": "复制详情",
+          "copiedDetail": "已复制"
         },
         "timeline": {
           "title": "执行时间线",

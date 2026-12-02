@@ -384,6 +384,7 @@ export type AgentsMessages = {
         mockResponse: string
         featureEnabled: string
         manage: string
+        viewLogs: string
       }
     }
     logs: {

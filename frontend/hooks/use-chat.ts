@@ -480,7 +480,7 @@ export function useChat(options: UseChatOptions): UseChatReturn {
     const { messages: convertedMessages } = prefetched ?? await api.getConversation(targetConversationId)
     if (isCurrent && !isCurrent()) return
     const currentById = new Map(messagesRef.current.map((message) => [message.id, message]))
-    const transientKeys = ['errorCode', 'errorMessage', 'preservedPartialProgress', 'isManuallyStopped', 'runInputState', 'runInputKind', 'runInputSequence']
+    const transientKeys = ['runId', 'errorCode', 'errorMessage', 'errorDetail', 'preservedPartialProgress', 'isManuallyStopped', 'runInputState', 'runInputKind', 'runInputSequence']
     const nextMessages = convertedMessages.map((message) => {
       const previous = currentById.get(message.id)
       if (!preserveTransientState) {
@@ -640,6 +640,7 @@ export function useChat(options: UseChatOptions): UseChatReturn {
                 isError: true,
                 errorMessage: errorText,
                 errorCode: chatError.code,
+                ...(session.runId ? { runId: session.runId } : {}),
                 preservedPartialProgress: preservedProgress,
                 ...failedRunContext,
               },
@@ -2737,7 +2738,13 @@ function getErrorMessage(
 ): string {
   const { code, message, quotaType } = error
 
-  if (message?.includes('fetch') || message?.includes('network') || message?.includes('Failed to fetch')) {
+  if (
+    message?.includes('fetch')
+    || message?.includes('network')
+    || message?.includes('Failed to fetch')
+    || /connection error/i.test(message)
+    || /econnrefused|econnreset|enotfound|socket hang up/i.test(message)
+  ) {
     return tError('networkError')
   }
 

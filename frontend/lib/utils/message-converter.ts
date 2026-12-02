@@ -97,8 +97,14 @@ export interface BackendMessage {
   first_token_ms?: number | null
   is_manually_stopped?: boolean | null
   round_status?: 'completed' | 'max_iterations_reached' | 'manually_stopped' | 'error' | null
+  /** Associated AgentRun ID when recorded for this canonical assistant message. */
+  run_id?: string | null
+  /** Terminal failure error code/type persisted with the failed run. */
+  error_code?: string | null
   /** Terminal failure reason persisted with the failed run. */
   error_message?: string | null
+  /** Full operator diagnostic detail (present only on admin / agent log surfaces). */
+  error_detail?: string | null
   steps?: BackendMessageStep[] | null
   compression_events?: Array<{ timestamp: string; payload: Record<string, unknown> }> | null
   created_at: string
@@ -440,6 +446,9 @@ export function convertBackendMessage(message: BackendMessage): ChatMessage | nu
       errorMessage: message.round_status === 'error'
         ? (message.error_message || message.content || undefined)
         : undefined,
+      ...(message.run_id ? { runId: message.run_id } : {}),
+      ...(message.round_status === 'error' && message.error_code ? { errorCode: message.error_code } : {}),
+      ...(message.round_status === 'error' && message.error_detail ? { errorDetail: message.error_detail } : {}),
     }
     const usage = message.token_usage
       ? {

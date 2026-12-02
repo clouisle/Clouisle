@@ -475,9 +475,9 @@ async def get_conversation_detail(
         )
 
     # Check access permissions
-    if not current_user.is_superuser:
+    has_dashboard_access = current_user.is_superuser
+    if not has_dashboard_access:
         # Check if user has admin:dashboard:access permission (Admin level)
-        has_dashboard_access = False
         for role in current_user.roles:
             for perm in role.permissions:
                 if perm.code == "admin:dashboard:access" or perm.code == "*":
@@ -530,7 +530,9 @@ async def get_conversation_detail(
                 version_counts[str(root_id)] = 1
 
     # Build message outputs
-    messages_out = await build_message_round_payloads(messages)
+    messages_out = await build_message_round_payloads(
+        messages, include_error_detail=has_dashboard_access
+    )
     canonical_messages = [m for m in messages if not m.round_id or m.is_round_canonical]
     for msg_data, m in zip(messages_out, canonical_messages, strict=False):
         root_id = m.parent_id if m.parent_id else m.id

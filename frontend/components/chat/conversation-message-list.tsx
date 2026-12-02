@@ -14,6 +14,7 @@ export interface ConversationMessageListProps extends React.HTMLAttributes<HTMLD
   hideReasoning?: boolean
   hideCitations?: boolean
   conversationId?: string | null
+  showErrorDetail?: boolean
 }
 
 /**
@@ -28,6 +29,7 @@ export function ConversationMessageList({
   hideReasoning,
   hideCitations,
   conversationId,
+  showErrorDetail = false,
   ...props
 }: ConversationMessageListProps) {
   return (
@@ -42,6 +44,7 @@ export function ConversationMessageList({
             hideReasoning={hideReasoning}
             hideCitations={hideCitations}
             conversationId={conversationId}
+            showErrorDetail={showErrorDetail}
           />
         ))}
       </div>

@@ -60,6 +60,9 @@ export interface RunSummary {
   total_tokens: number | null
   error_category: string | null
   error_code: string | null
+  error_message?: string | null
+  error_detail?: string | null
+  conversation_id?: string | null
   trace_available: boolean
   trace_complete: boolean
 }

@@ -1561,6 +1561,7 @@ async def test_run_agent_round_checkpoint_failure_prevents_success_or_pause(
         run.status = status
         run.error_code = values.get("error_code")
         run.error_message = values.get("error_message")
+        run.error_detail = values.get("error_detail")
         return run
 
     run, stream, _ = _prepare_full_round(
@@ -1572,13 +1573,17 @@ async def test_run_agent_round_checkpoint_failure_prevents_success_or_pause(
 
     output = await run_agent_round(_round_payload(run))
 
+    from app.core.i18n import t
+
+    expected_error = t("agent_run_service_unavailable")
     assert output == {
         "status": AgentRunStatus.FAILED.value,
-        "error": "checkpoint failed",
+        "error": expected_error,
     }
     assert transitions == [AgentRunStatus.FAILED]
     assert run.error_code == "OSError"
-    assert run.error_message == "checkpoint failed"
+    assert run.error_message == expected_error
+    assert "checkpoint failed" in (run.error_detail or "")
     assert run.pending_tool_call_id is None
     worker.sandbox_gateway.finish_round.assert_awaited_once()
     worker._finalize_completed.assert_not_awaited()
@@ -1612,6 +1617,7 @@ async def test_run_agent_round_execution_failure_checkpoints_before_failed_outco
         run.status = status
         run.error_code = values.get("error_code")
         run.error_message = values.get("error_message")
+        run.error_detail = values.get("error_detail")
         return run
 
     async def _checkpoint(_session_id, _round_id):
@@ -1640,9 +1646,13 @@ async def test_run_agent_round_execution_failure_checkpoints_before_failed_outco
         checkpoint_saved.set()
         output = await execution
 
-    assert output == {"status": AgentRunStatus.FAILED.value, "error": "model failed"}
+    from app.core.i18n import t
+
+    expected_error = t("agent_run_service_unavailable")
+    assert output == {"status": AgentRunStatus.FAILED.value, "error": expected_error}
     assert run.error_code == "ValueError"
-    assert run.error_message == "model failed"
+    assert run.error_message == expected_error
+    assert "model failed" in (run.error_detail or "")
     worker.sandbox_gateway.finish_round.assert_awaited_once()
     worker._finalize_completed.assert_not_awaited()
     worker._finalize_stopped.assert_not_awaited()
@@ -1679,7 +1689,12 @@ async def test_run_agent_round_failure_persists_partial_progress(monkeypatch):
 
     output = await run_agent_round(_round_payload(run))
 
-    assert output == {"status": AgentRunStatus.FAILED.value, "error": "boom"}
+    from app.core.i18n import t
+
+    assert output == {
+        "status": AgentRunStatus.FAILED.value,
+        "error": t("agent_run_service_unavailable"),
+    }
     assert canonical.content == "partial answer"
     assert canonical.reasoning_content == "partial reasoning"
     assert canonical.round_status == MessageRoundStatus.ERROR
@@ -1709,7 +1724,9 @@ async def test_run_agent_round_failure_uses_error_text_for_empty_round(monkeypat
 
     await run_agent_round(_round_payload(run))
 
-    assert canonical.content == "model failed"
+    from app.core.i18n import t
+
+    assert canonical.content == t("agent_run_service_unavailable")
     assert canonical.reasoning_content is None
     assert canonical.round_status == MessageRoundStatus.ERROR
     canonical.save.assert_awaited_once()
@@ -1742,12 +1759,15 @@ async def test_run_agent_round_failure_creates_canonical_before_publishing(monke
 
     output = await run_agent_round(payload)
 
+    from app.core.i18n import t
+
+    expected_error = t("agent_run_service_unavailable")
     assert output == {
         "status": AgentRunStatus.FAILED.value,
-        "error": "model not configured",
+        "error": expected_error,
     }
     assert run.canonical_message_id == canonical.id
-    assert canonical.content == "model not configured"
+    assert canonical.content == expected_error
     assert canonical.round_status == MessageRoundStatus.ERROR
     assert (
         "run_end",
@@ -1830,7 +1850,12 @@ async def test_run_agent_round_reports_failure_when_error_persistence_fails(
 
     output = await run_agent_round(_round_payload(run))
 
-    assert output == {"status": AgentRunStatus.FAILED.value, "error": "boom"}
+    from app.core.i18n import t
+
+    assert output == {
+        "status": AgentRunStatus.FAILED.value,
+        "error": t("agent_run_service_unavailable"),
+    }
     assert (
         "run_end",
         {"status": "failed", "message_id": str(run.canonical_message_id)},
@@ -2035,8 +2060,10 @@ async def test_run_agent_round_completion_lost_row_fails_without_overwrite(monke
 
     output = await run_agent_round(_round_payload(run))
 
+    from app.core.i18n import t
+
     assert output["status"] == AgentRunStatus.FAILED.value
-    assert output["error"] == "run not found"
+    assert output["error"] == t("agent_run_service_unavailable")
     assert any(call.args[0] == "error" for call in stream.publish.await_args_list)
 
 
@@ -2057,7 +2084,12 @@ async def test_run_agent_round_failure_returns_when_failed_transition_is_lost(
 
     output = await run_agent_round(_round_payload(run))
 
-    assert output == {"status": AgentRunStatus.RUNNING.value, "error": "boom"}
+    from app.core.i18n import t
+
+    assert output == {
+        "status": AgentRunStatus.RUNNING.value,
+        "error": t("agent_run_service_unavailable"),
+    }
 
 
 @pytest.mark.asyncio
@@ -2080,7 +2112,12 @@ async def test_run_agent_round_failure_publishes_when_failed_transition_wins(
 
     output = await run_agent_round(_round_payload(run))
 
-    assert output == {"status": AgentRunStatus.FAILED.value, "error": "boom"}
+    from app.core.i18n import t
+
+    assert output == {
+        "status": AgentRunStatus.FAILED.value,
+        "error": t("agent_run_service_unavailable"),
+    }
     assert ("run_end", {"status": "failed", "message_id": ""}) in [
         (call.args[0], call.args[1])
         for call in stream.publish.await_args_list
@@ -2384,7 +2421,12 @@ async def test_run_agent_round_stop_result_fails_when_run_row_disappears(
 
     output = await run_agent_round(_round_payload(run))
 
-    assert output == {"status": AgentRunStatus.FAILED.value, "error": "run not found"}
+    from app.core.i18n import t
+
+    assert output == {
+        "status": AgentRunStatus.FAILED.value,
+        "error": t("agent_run_service_unavailable"),
+    }
 
 
 @pytest.mark.asyncio
@@ -2408,7 +2450,12 @@ async def test_run_agent_round_completion_claim_raises_when_row_disappears(
 
     output = await run_agent_round(_round_payload(run))
 
-    assert output == {"status": AgentRunStatus.FAILED.value, "error": "run not found"}
+    from app.core.i18n import t
+
+    assert output == {
+        "status": AgentRunStatus.FAILED.value,
+        "error": t("agent_run_service_unavailable"),
+    }
 
 
 @pytest.mark.asyncio
@@ -2434,7 +2481,12 @@ async def test_run_agent_round_stopping_race_raises_when_stop_claim_disappears(
 
     output = await run_agent_round(_round_payload(run))
 
-    assert output == {"status": AgentRunStatus.FAILED.value, "error": "run not found"}
+    from app.core.i18n import t
+
+    assert output == {
+        "status": AgentRunStatus.FAILED.value,
+        "error": t("agent_run_service_unavailable"),
+    }
 
 
 @pytest.mark.asyncio

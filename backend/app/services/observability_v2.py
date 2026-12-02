@@ -1013,12 +1013,33 @@ async def run_detail(source: str, run_id: UUID) -> dict[str, Any] | None:
             "metadata": {},
         }
     ]
+    run_summary = _summary(row)
     trace_complete = False
     trace_expired = False
     trace_truncated = bool(row.dependency_metrics_truncated)
     trajectory: list[dict[str, Any]] = []
     if source == "agent":
         from app.services.observability_payload import payload_metadata
+
+        try:
+            agent_run = (
+                await AgentRun.filter(id=run_id)
+                .first()
+                .values(
+                    "error_code", "error_message", "error_detail", "conversation_id"
+                )
+            )
+        except Exception:
+            agent_run = None
+        if isinstance(agent_run, dict):
+            if not run_summary.get("error_code") and agent_run.get("error_code"):
+                run_summary["error_code"] = agent_run["error_code"]
+            if agent_run.get("error_message"):
+                run_summary["error_message"] = agent_run["error_message"]
+            if agent_run.get("error_detail"):
+                run_summary["error_detail"] = agent_run["error_detail"]
+            if agent_run.get("conversation_id"):
+                run_summary["conversation_id"] = str(agent_run["conversation_id"])
 
         try:
             payloads = await payload_metadata(run_id)
@@ -1067,10 +1088,17 @@ async def run_detail(source: str, run_id: UUID) -> dict[str, Any] | None:
     if source == "workflow":
         from app.models.workflow import NodeExecution, WorkflowRun
 
-        workflow_run = await WorkflowRun.filter(id=run_id).first().values("total_nodes")
+        workflow_run = (
+            await WorkflowRun.filter(id=run_id)
+            .first()
+            .values("total_nodes", "error_message")
+        )
         if workflow_run is None:
             trace_expired = True
         else:
+            if workflow_run.get("error_message"):
+                run_summary["error_message"] = workflow_run["error_message"]
+                run_summary["error_detail"] = workflow_run["error_message"]
             node_rows = await run_bounded(
                 NodeExecution.filter(run_id=run_id)
                 .order_by("execution_order", "id")
@@ -1139,7 +1167,7 @@ async def run_detail(source: str, run_id: UUID) -> dict[str, Any] | None:
                     }
                 )
     return {
-        "run": _summary(row),
+        "run": run_summary,
         "spans": spans,
         "trajectory": trajectory,
         "trace": {

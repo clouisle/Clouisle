@@ -134,6 +134,7 @@ class AgentRun(models.Model):
     # Terminal error details
     error_code = fields.CharField(max_length=100, null=True)
     error_message = fields.TextField(null=True)
+    error_detail = fields.TextField(null=True)
 
     class Meta:
         table = "agent_runs"

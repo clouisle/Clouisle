@@ -190,6 +190,12 @@ export function AgentPreviewPanel({ agent, onClose }: AgentPreviewPanelProps) {
         <div className="mx-4 mt-3 flex items-center gap-2 rounded-lg border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm text-destructive shrink-0">
           <AlertCircle className="h-4 w-4 shrink-0" />
           <span className="flex-1">{getErrorMessage(error)}</span>
+          <a
+            href={`/app/apps/${agent.id}/logs`}
+            className="shrink-0 text-xs underline underline-offset-2 hover:opacity-80"
+          >
+            {t('viewLogs')}
+          </a>
           <button
             onClick={() => setShowError(false)}
             className="shrink-0 rounded p-0.5 hover:bg-destructive/20"

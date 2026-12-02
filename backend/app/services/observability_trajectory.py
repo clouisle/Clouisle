@@ -272,7 +272,7 @@ async def finish_model_call(
         "finish_reason": finish_reason,
     }
     if error:
-        output["error"] = error[:300]
+        output["error"] = error[:2000]
     output_text, output_bytes, output_truncated = _encode(output)
     partial = handle.input_partial or output_truncated or output_text is None
     if handle.input_recorded and output_text is not None and not partial:

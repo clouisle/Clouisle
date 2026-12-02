@@ -554,13 +554,19 @@ describe('message converter', () => {
       content: 'Partial answer',
       reasoning_content: 'Partial reasoning',
       round_status: 'error',
+      run_id: 'run-42',
+      error_code: 'ProviderError',
       error_message: 'Provider unavailable',
+      error_detail: 'ProviderError: Connection error.',
     }))
 
     expect(converted?.metadata).toMatchObject({
       isError: true,
       preservedPartialProgress: true,
+      runId: 'run-42',
+      errorCode: 'ProviderError',
       errorMessage: 'Provider unavailable',
+      errorDetail: 'ProviderError: Connection error.',
     })
   })
 

@@ -70,7 +70,11 @@ export function ConversationDrawer({
               conversationId={conversation.id}
             />
 
-            <ConversationMessageList messages={chatMessages} />
+            <ConversationMessageList
+              messages={chatMessages}
+              conversationId={conversation.id}
+              showErrorDetail
+            />
           </>
         ) : null}
       </SheetContent>

@@ -779,8 +779,11 @@ class MessageOut(BaseModel):
     is_round_canonical: bool = False
     iteration_index: int | None = None
     round_status: str | None = None
-    # Terminal failure reason for errored canonical messages.
+    # Associated AgentRun and terminal failure metadata for errored canonical messages.
+    run_id: UUID | None = None
+    error_code: str | None = None
     error_message: str | None = None
+    error_detail: str | None = None
     steps: list[MessageRoundStep] | None = None
     compression_events: list[dict[str, Any]] | None = None
     # Version info

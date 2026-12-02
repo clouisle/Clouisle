@@ -375,13 +375,18 @@ async def submit_chat_run(
             await submission.dispatch()
         except Exception as exc:
             from app.models.agent_run import AgentRunStatus
+            from app.services.agent_run_errors import (
+                build_error_detail,
+                friendly_enqueue_error,
+            )
 
             await transition_run_if_status(
                 run,
                 AgentRunStatus.QUEUED,
                 AgentRunStatus.FAILED,
                 error_code="enqueue_failed",
-                error_message=str(exc),
+                error_message=friendly_enqueue_error(locale=effective_locale),
+                error_detail=build_error_detail(exc),
             )
             raise
 

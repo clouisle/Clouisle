@@ -434,6 +434,10 @@ async def run_bootstrap_steps() -> None:
     await init_workflow_pause_requests_table()
     await init_im_rich_media_columns()
 
+    from app.core.agent_run_error_detail_migration import init_agent_run_error_detail
+
+    await init_agent_run_error_detail()
+
     # Retired designated-user/team-role approval gates can never become caller
     # confirmation or an implicit allow. Preserve every policy and historical
     # row, but cancel unstarted executions atomically so an old gate cannot

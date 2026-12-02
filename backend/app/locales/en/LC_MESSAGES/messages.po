@@ -4161,3 +4161,42 @@ msgstr "A tool confirmation is pending. Reply with the full /approve or /reject 
 
 msgid "channel_approval_unsupported"
 msgstr "This waiting interaction is not supported in this channel. Use /stop to stop the run."
+
+msgid "agent_run_auth_error"
+msgstr "The AI model service could not be authenticated right now. Please contact your administrator to check the model configuration."
+
+msgid "agent_run_connection_error"
+msgstr "Sorry, I couldn't reach the AI service right now. Please try again in a moment."
+
+msgid "agent_run_content_filter"
+msgstr "Sorry, this request or response triggered safety filters. Please adjust your prompt and try again."
+
+msgid "agent_run_context_lost"
+msgstr "Sorry, this conversation or agent is no longer available. Please start a new conversation."
+
+msgid "agent_run_enqueue_failed"
+msgstr "Sorry, the request could not be queued right now. Please try again in a moment."
+
+msgid "agent_run_lock_busy"
+msgstr "Another reply is already in progress for this conversation. Please wait a moment and try again."
+
+msgid "agent_run_model_unavailable"
+msgstr "Sorry, the configured AI model is currently unavailable. Please contact your administrator."
+
+msgid "agent_run_quota_error"
+msgstr "Sorry, the available model quota has been exceeded. Please contact your administrator."
+
+msgid "agent_run_rate_limit_error"
+msgstr "The AI service is currently busy due to rate limits. Please wait a moment and try again."
+
+msgid "agent_run_service_unavailable"
+msgstr "Sorry, the agent encountered a temporary issue and couldn't complete this response. Please try again later."
+
+msgid "agent_run_task_crashed"
+msgstr "Sorry, the agent run ended unexpectedly. Please try again in a moment."
+
+msgid "agent_run_timeout_error"
+msgstr "Sorry, the response timed out while the service was busy. Please try again or simplify your request."
+
+msgid "agent_run_worker_lost"
+msgstr "Sorry, the execution worker was interrupted before finishing. Please try regenerating."

@@ -1555,7 +1555,9 @@ class AgentLoop:
             await self._finalize_active_model("cancelled", "closed")
             raise
         except Exception as exc:
-            await self._finalize_active_model("failed", f"{type(exc).__name__}: {exc}")
+            from app.services.agent_run_errors import build_error_detail
+
+            await self._finalize_active_model("failed", build_error_detail(exc))
             # Capture partial state so the caller's error handlers can persist
             # reasoning/content produced before the failure.
             if self.result.duration_ms == 0:

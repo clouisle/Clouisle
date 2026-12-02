@@ -407,6 +407,11 @@ export type DashboardMessages = {
           expired: string
           truncated: string
           error: string
+          errorMessage: string
+          errorDetail: string
+          conversationId: string
+          copyDetail: string
+          copiedDetail: string
         }
         timeline: {
           title: string
