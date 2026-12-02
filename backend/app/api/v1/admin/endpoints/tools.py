@@ -17,6 +17,7 @@ from app.api.v1.endpoints.tools import (
     get_builtin_tools_for_team,
     _category_value,
     _enforce_tool_write_contract,
+    _locale_kwargs,
     _matches_filter,
     _option,
     _run_saved_tool_test,
@@ -24,6 +25,7 @@ from app.api.v1.endpoints.tools import (
     _serialize_runtime_artifacts,
     _tool_test_context,
     _tool_test_response,
+    _user_locale,
 )
 from app.core.i18n import t
 from app.llm.tools import tool_registry
@@ -80,10 +82,11 @@ async def _build_admin_tools(user: User, team_id: UUID | None = None) -> list[To
     if team_id is None:
         first_team = await Team.all().order_by("name").first()
         team_id = first_team.id if first_team else None
+    user_locale = _user_locale(user)
     tools: list[ToolOut] = (
-        await get_builtin_tools_for_team(team_id, user.locale)
+        await get_builtin_tools_for_team(team_id, user_locale)
         if team_id is not None
-        else get_builtin_tools(user.locale)
+        else get_builtin_tools(user_locale)
     )
     # Builtin rows are already represented by the registry list above; skip
     # them (and any duplicate id) instead of listing each builtin twice.
@@ -310,7 +313,7 @@ async def get_tool_by_id(
 ) -> Any:
     tool = await _get_db_tool(tool_id, detail=True)
     creator_name = tool.created_by.username if tool.created_by else None
-    detail = db_tool_to_detail(tool, creator_name)
+    detail = db_tool_to_detail(tool, creator_name, **_locale_kwargs(current_user))
     detail.owner_team_id = tool.team_id
     detail.owner_team_name = tool.team.name if tool.team else None
     detail.shared_with_count = await ToolShare.filter(tool_id=tool.id).count()
@@ -395,7 +398,10 @@ async def update_tool(
     )
 
     creator_name = tool.created_by.username if tool.created_by else None
-    return success(data=db_tool_to_detail(tool, creator_name), msg_key="tool_updated")
+    return success(
+        data=db_tool_to_detail(tool, creator_name, **_locale_kwargs(current_user)),
+        msg_key="tool_updated",
+    )
 
 
 @router.delete("/{tool_id}", response_model=Response[None])
@@ -417,7 +423,10 @@ async def toggle_tool(
     tool.is_enabled = not tool.is_enabled
     await tool.save()
     creator_name = tool.created_by.username if tool.created_by else None
-    return success(data=db_tool_to_detail(tool, creator_name), msg_key="tool_updated")
+    return success(
+        data=db_tool_to_detail(tool, creator_name, **_locale_kwargs(current_user)),
+        msg_key="tool_updated",
+    )
 
 
 @router.post("/{tool_id}/duplicate", response_model=Response[ToolDetailOut])

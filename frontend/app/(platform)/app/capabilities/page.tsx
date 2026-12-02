@@ -232,7 +232,18 @@ export default function CapabilitiesPage() {
         setMcpDialogOpen(true)
       } else if (detail.type === 'builtin') {
         if (detail.requires_config || (detail.identity_policy && detail.identity_policy !== 'none')) {
-          handleConfigureTool(detail)
+          handleConfigureTool({
+            ...detail,
+            display_name:
+              detail.display_name && detail.display_name !== detail.name
+                ? detail.display_name
+                : tool.display_name || detail.display_name,
+            icon: detail.icon ?? tool.icon,
+            category:
+              detail.category && detail.category !== 'other'
+                ? detail.category
+                : tool.category || detail.category,
+          })
         }
       } else if (detail.type === 'custom') {
         if (detail.custom_type === 'http') {
