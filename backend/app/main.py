@@ -13,6 +13,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.api.v1.api import api_router
 from app.core.config import API_V1_PREFIX, settings
+from app.api.v1.endpoints.chat_share import router as chat_share_router
 from app.api.v1.endpoints.internal_uploads import router as internal_uploads_router
 from app.core.init_data import init_db
 from app.core.i18n import (
@@ -835,6 +836,8 @@ app.add_middleware(LoggingMiddleware)
 app.add_middleware(EmbedHeadersMiddleware)
 
 app.include_router(api_router, prefix=API_V1_PREFIX)
+# Public chat links render the static SPA shell with per-Agent share metadata.
+app.include_router(chat_share_router, prefix="/chat", tags=["chat-share"])
 # Internal upload gateway for worker -> api file access. Mounted outside
 # /api so the Ingress does not expose it publicly; authentication is
 # enforced by the dependency on every request.
