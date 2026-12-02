@@ -933,6 +933,8 @@ GET /api/v1/agents/conversations/{conversation_id}/state
 
 Uses the same owner and credential checks as Get Conversation. Returns `updated_at` and `active_run_id` (`null` when there is no active run), without reading or returning messages. Use it to check whether to reload history or reconnect to a run.
 
+Switching to a different message version updates `updated_at` when the active branch changes, even if no run starts.
+
 ### Agent Orchestration Logs
 
 Use `GET /api/v1/agents/{agent_id}/logs/conversations` for the signed-in user's own conversations from all sources. Append `/{conversation_id}` to read the conversation, or use `DELETE` on that detail route to delete it. These routes do not accept API keys and retain the Agent access and conversation permissions required by each operation.

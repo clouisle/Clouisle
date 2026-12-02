@@ -10,6 +10,7 @@ the responses the running server produces.
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -29,6 +30,7 @@ from app.models.agent import Agent, Conversation, Message, MessageRole
 from app.models.agent_run import AgentRun, AgentRunMode, AgentRunStatus
 from app.models.api_key import APIKey
 from app.models.user import Permission, Role, Team, TeamMember, User
+from app.schemas.agent import SwitchVersionRequest
 from app.schemas.response import BusinessError, ResponseCode
 
 
@@ -340,6 +342,43 @@ async def test_conversation_state_uses_credential_scope_without_loading_messages
                 await agents.get_conversation_state(conversation_id, auth)
             assert denied.value.status_code == 404
         history_read.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_switching_message_versions_invalidates_idle_conversation_history():
+    async with _database():
+        owner = await _user("switch-owner", permissions=["conversation:read"])
+        team = await _team("switch-team", owner)
+        agent = await _agent(team, owner, "switch-agent")
+        conversation = await _conversation(agent, owner)
+        root = await _message(conversation, "original question")
+        edited = await Message.create(
+            conversation_id=conversation.id,
+            role=MessageRole.USER,
+            content="edited question",
+            parent_id=root.id,
+            version_number=2,
+            is_active=False,
+        )
+        await Conversation.filter(id=conversation.id).update(
+            updated_at=datetime(2025, 1, 1, tzinfo=UTC)
+        )
+        auth = (owner, None)
+        before = await agents.get_conversation_state(conversation.id, auth)
+
+        request = SwitchVersionRequest(version_id=edited.id)
+        await chat_endpoints.switch_message_version(agent.id, root.id, request, owner)
+
+        after = await agents.get_conversation_state(conversation.id, auth)
+        assert after["data"]["updated_at"] > before["data"]["updated_at"]
+        assert after["data"]["active_run_id"] is None
+        detail = await agents.get_conversation(conversation.id, auth)
+        assert [message["content"] for message in detail["data"]["messages"]] == [
+            "edited question"
+        ]
+
+        await chat_endpoints.switch_message_version(agent.id, root.id, request, owner)
+        assert await agents.get_conversation_state(conversation.id, auth) == after
 
 
 @pytest.mark.asyncio
