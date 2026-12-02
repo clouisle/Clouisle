@@ -20,7 +20,8 @@
     "i18n:gen-types": "node ./scripts/gen-i18n-types.ts",
     "i18n:lint": "node ./scripts/lint-translations.ts",
     "i18n:check": "node ./scripts/check-i18n-usage.mjs",
-    "i18n:unused": "node ./scripts/find-unused-i18n.mjs"
+    "i18n:unused": "node ./scripts/find-unused-i18n.mjs",
+    "i18n:x18n": "x18n check --root .."
   },
   "dependencies": {
     "@base-ui/react": "^1.6.0",
@@ -108,6 +109,7 @@
     "@types/react-dom": "^19.2.3",
     "@types/react-test-renderer": "^19.3.1",
     "@vitejs/plugin-react": "^5.2.0",
+    "@x18n/cli": "^0.1.14",
     "eslint": "^10.8.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.8",
