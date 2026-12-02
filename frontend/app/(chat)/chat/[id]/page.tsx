@@ -112,6 +112,7 @@ function AgentChat({
 }: PublicChatPageProps) {
   const router = useRouter()
   const searchParams = useSearchParams()
+  const conversationParam = searchParams.get('conversation')
   const t = useTranslations('publicChat')
   const tCommon = useTranslations('common')
   const tChatMessage = useTranslations('chat.message')
@@ -155,15 +156,8 @@ function AgentChat({
   const [conversationPage, setConversationPage] = React.useState(1)
   const [hasMoreConversations, setHasMoreConversations] = React.useState(true)
   const [loadingMore, setLoadingMore] = React.useState(false)
-  const [loadingConversation, setLoadingConversation] = React.useState(() => {
-    if (embedMode) return false
-    if (typeof window !== 'undefined') {
-      return Boolean(new URLSearchParams(window.location.search).get('conversation'))
-    }
-    return false
-  })
+  const [loadingConversation, setLoadingConversation] = React.useState(() => !embedMode && Boolean(conversationParam))
   const loadMoreRef = React.useRef<HTMLDivElement>(null)
-  const suppressUrlConversationReloadRef = React.useRef(false)
 
   // Rename dialog state
   const [renamingConversation, setRenamingConversation] = React.useState<ConversationListItem | null>(null)
@@ -252,7 +246,7 @@ function AgentChat({
 
   const syncConversationUrl = React.useCallback(
     (nextConversationId: string | null, mode: 'push' | 'replace' = 'push') => {
-      if (embedMode || !agentId) return
+      if (embedMode || !agentId || nextConversationId === conversationParam) return
 
       const nextParams = new URLSearchParams(searchParams.toString())
       if (nextConversationId) {
@@ -263,10 +257,9 @@ function AgentChat({
 
       const query = nextParams.toString()
       const newUrl = query ? `/chat/${agentId}?${query}` : `/chat/${agentId}`
-      const historyMethod = mode === 'push' ? window.history.pushState : window.history.replaceState
-      historyMethod.call(window.history, {}, '', newUrl)
+      router[mode](newUrl, { scroll: false })
     },
-    [agentId, searchParams, embedMode]
+    [agentId, conversationParam, searchParams, embedMode, router]
   )
 
   // Use chat hook
@@ -300,7 +293,6 @@ function AgentChat({
         void refreshConversations()
       }
       // Keep the active conversation addressable after a browser refresh.
-      suppressUrlConversationReloadRef.current = true
       syncConversationUrl(id)
       onExternalConversationChange?.(id)
     },
@@ -468,33 +460,37 @@ function AgentChat({
 
   }, [adapter, conversationId, conversations, embedMode, agentId])
 
-  // Load conversation from URL parameter
+  // Compare to local state only when the URL changes, not when a sidebar
+  // selection updates local state ahead of React Router's navigation.
+  const syncChatWithUrl = React.useEffectEvent((id: string | null) => {
+    if (id === conversationId) {
+      setLoadingConversation(false)
+      return false
+    }
+    setSelectedImageRefs([])
+    dismissPreview()
+    if (id) return true
+    resetChat()
+    setLoadingConversation(false)
+    return false
+  })
+  const handleUrlLoadError = React.useEffectEvent((err: unknown) => {
+    console.error('Failed to load conversation from URL:', err)
+    syncConversationUrl(null, 'replace')
+    const errorMessage = err instanceof Error && err.message ? err.message : t('loadConversationFailed')
+    toast.error(errorMessage)
+  })
+
   React.useEffect(() => {
+    if (embedMode || !agentId || !agent) return
+    if (!syncChatWithUrl(conversationParam) || !conversationParam) return
+    let cancelled = false
+
     const loadConversationFromUrl = async () => {
-      if (embedMode || !agentId || !agent) return
-
-      const conversationParam = searchParams.get('conversation')
-      if (!conversationParam) {
-        setLoadingConversation(false)
-        return
-      }
-
-      if (suppressUrlConversationReloadRef.current) {
-        suppressUrlConversationReloadRef.current = false
-        return
-      }
-
-      // Don't reload if already loaded
-      if (conversationParam === conversationId) {
-        setLoadingConversation(false)
-        return
-      }
-      setSelectedImageRefs([])
-      dismissPreview()
-
       try {
         setLoadingConversation(true)
         const { messages: chatMessages } = await adapter.getConversation(conversationParam)
+        if (cancelled) return
         const snapshot = getStoredRunSnapshot(agentId, conversationParam)
         const lastMsg = chatMessages[chatMessages.length - 1]
         const hasCompletedAssistantContent = Boolean(
@@ -519,18 +515,15 @@ function AgentChat({
         setMessages(loadingMessages)
         setConversationId(conversationParam)
       } catch (err) {
-        console.error('Failed to load conversation from URL:', err)
-        // If conversation not found, clear the URL parameter
-        syncConversationUrl(null, 'replace')
-        const errorMessage = err instanceof Error && err.message ? err.message : t('loadConversationFailed')
-        toast.error(errorMessage)
+        if (!cancelled) handleUrlLoadError(err)
       } finally {
-        setLoadingConversation(false)
+        if (!cancelled) setLoadingConversation(false)
       }
     }
 
-    loadConversationFromUrl()
-  }, [agentId, agent, searchParams, conversationId, setConversationId, setMessages, syncConversationUrl, adapter, embedMode, dismissPreview, t])
+    void loadConversationFromUrl()
+    return () => { cancelled = true }
+  }, [agentId, agent, conversationParam, setConversationId, setMessages, adapter, embedMode])
 
   // Load more conversations
   const loadMoreConversations = React.useCallback(async () => {
@@ -570,7 +563,6 @@ function AgentChat({
 
   const handleNewChat = () => {
     adapter.saveConversation?.(messages, conversationId)
-    suppressUrlConversationReloadRef.current = true
     resetChat()
     setInput('')
     setFiles([])
@@ -620,7 +612,6 @@ function AgentChat({
       setMessages(loadingMessages)
       setConversationId(conv.id)
 
-      suppressUrlConversationReloadRef.current = true
       syncConversationUrl(conv.id)
     } catch (err) {
       console.error('Failed to load conversation:', err)
