@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=https://x18n.dev/schema/reviews.json
+x18n: 1
+sources:
+  agents.apiAccess.answerTitle:
+    zh: 146b5ad02f8593
+  agents.apiAccess.multiTurn.step2Description:
+    zh: 2d7319d0432
+  apiKeys.allowedWorkflowsHint:
+    zh: b643d42e34b3d
+  apiKeys.noWorkflowsAvailable:
+    zh: 1ad3ce75cedfc6
+  auditLogs.actionadd_team_member:
+    zh: 34055fe6a4059
+  auditLogs.actionremove_team_member:
+    zh: fc079cb1aada2
+  auditLogs.export:
+    zh: 1da66a675c8f72
+  tools.createMenu.codeDesc:
+    zh: a0df9e72d792d
+  tools.createMenu.httpDesc:
+    zh: 5859d1b1c06c3
+  tools.createMenu.mcpDesc:
+    zh: 870946ecb829d
