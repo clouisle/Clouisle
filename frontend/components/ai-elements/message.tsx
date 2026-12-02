@@ -440,7 +440,7 @@ export function MessageAttachment({
           variant="image"
         >
           <AuthenticatedImage
-            alt={filename || "attachment"}
+            alt={filename || t("attachment")}
             className="size-full object-cover"
             height={100}
             src={data.url}
@@ -486,7 +486,7 @@ export function MessageAttachment({
         </AttachmentMedia>
         <AttachmentContent className="min-w-0 flex-none leading-normal">
           <AttachmentTitle className="max-w-32 font-normal">
-            {filename || "Attachment"}
+            {filename || t("attachment")}
           </AttachmentTitle>
         </AttachmentContent>
         {onRemove && (
@@ -512,7 +512,7 @@ export function MessageAttachment({
             <AttachmentTrigger
               render={
                 <a
-                  aria-label={filename || "Attachment"}
+                  aria-label={filename || t("attachment")}
                   href={data.url}
                   download={filename}
                   {...anchorProps}
@@ -524,7 +524,7 @@ export function MessageAttachment({
         />
       </Attachment>
       <TooltipContent>
-        <p>{filename || "Attachment"}</p>
+        <p>{filename || t("attachment")}</p>
       </TooltipContent>
     </Tooltip>
   );

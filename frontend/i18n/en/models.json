@@ -262,6 +262,33 @@
       "text_to_video": "T2V"
     },
     "temperature": "Temperature",
-    "topP": "Top P"
+    "topP": "Top P",
+    "stylePresets": {
+      "3dModel": "3D Model",
+      "analogFilm": "Analog Film",
+      "anime": "Anime",
+      "cinematic": "Cinematic",
+      "comicBook": "Comic Book",
+      "digitalArt": "Digital Art",
+      "enhance": "Enhance",
+      "fantasyArt": "Fantasy Art",
+      "isometric": "Isometric",
+      "lineArt": "Line Art",
+      "lowPoly": "Low Poly",
+      "modelingCompound": "Modeling Compound",
+      "neonPunk": "Neon Punk",
+      "origami": "Origami",
+      "photographic": "Photographic",
+      "pixelArt": "Pixel Art",
+      "tileTexture": "Tile Texture"
+    },
+    "voices": {
+      "alloy": "Alloy",
+      "echo": "Echo",
+      "fable": "Fable",
+      "onyx": "Onyx",
+      "nova": "Nova",
+      "shimmer": "Shimmer"
+    }
   }
 }

@@ -81,6 +81,7 @@
       "has_goal": "Has Goal",
       "related_to": "Related To",
       "part_of": "Part Of"
-    }
+    },
+    "jsonFormat": "JSON format"
   }
 }

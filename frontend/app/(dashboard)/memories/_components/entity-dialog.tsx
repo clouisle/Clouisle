@@ -243,7 +243,7 @@ export function EntityDialog({ entity, open, onOpenChange, onSuccess }: EntityDi
               />
               <FieldError>{fieldErrors.properties}</FieldError>
               <p className="text-xs text-muted-foreground">
-                JSON format
+                {t('jsonFormat')}
               </p>
             </div>
 

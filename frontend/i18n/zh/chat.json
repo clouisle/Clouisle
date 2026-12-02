@@ -233,7 +233,8 @@
       "nextBranch": "下一个分支",
       "mermaidRenderFailed": "Mermaid 图表渲染失败",
       "uploadedImage": "已上传图片",
-      "thoughtForSecondsWithDuration": "思考了 {duration} 秒"
+      "thoughtForSecondsWithDuration": "思考了 {duration} 秒",
+      "attachment": "附件"
     },
     "lightbox": {
       "zoomOut": "缩小 (-)",

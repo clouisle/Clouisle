@@ -81,6 +81,7 @@
       "has_goal": "有目标",
       "related_to": "相关于",
       "part_of": "属于"
-    }
+    },
+    "jsonFormat": "JSON 格式"
   }
 }

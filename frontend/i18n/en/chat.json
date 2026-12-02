@@ -233,7 +233,8 @@
       "nextBranch": "Next branch",
       "mermaidRenderFailed": "Failed to render Mermaid chart",
       "uploadedImage": "Uploaded image",
-      "thoughtForSecondsWithDuration": "Thought for {duration} seconds"
+      "thoughtForSecondsWithDuration": "Thought for {duration} seconds",
+      "attachment": "Attachment"
     },
     "lightbox": {
       "zoomOut": "Zoom out (-)",

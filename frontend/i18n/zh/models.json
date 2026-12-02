@@ -262,6 +262,33 @@
       "ranking": "排序"
     },
     "temperature": "温度",
-    "topP": "Top P"
+    "topP": "Top P",
+    "stylePresets": {
+      "3dModel": "3D 模型",
+      "analogFilm": "胶片",
+      "anime": "动漫",
+      "cinematic": "电影感",
+      "comicBook": "漫画",
+      "digitalArt": "数字艺术",
+      "enhance": "增强",
+      "fantasyArt": "奇幻艺术",
+      "isometric": "等距",
+      "lineArt": "线稿",
+      "lowPoly": "低多边形",
+      "modelingCompound": "建模黏土",
+      "neonPunk": "霓虹朋克",
+      "origami": "折纸",
+      "photographic": "摄影",
+      "pixelArt": "像素艺术",
+      "tileTexture": "瓷砖纹理"
+    },
+    "voices": {
+      "alloy": "Alloy",
+      "echo": "Echo",
+      "fable": "Fable",
+      "onyx": "Onyx",
+      "nova": "Nova",
+      "shimmer": "Shimmer"
+    }
   }
 }

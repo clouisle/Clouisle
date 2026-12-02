@@ -23,7 +23,6 @@
     "back": "Back",
     "next": "Next",
     "submit": "Submit",
-    "close": "Close",
     "menu": "Menu",
     "yes": "Yes",
     "no": "No",
@@ -202,6 +201,7 @@
       "extraColumnName": "Extra {index}",
       "openCsvActions": "Open CSV actions"
     },
-    "uploaded": "Uploaded"
+    "uploaded": "Uploaded",
+    "close": "Close"
   }
 }

@@ -25,6 +25,8 @@ sources:
     zh: 57d1e911e20e
   chat.attachmentsDisabled:
     zh: 1fa54f9d9dd947
+  chat.message.attachment:
+    zh: b0b2858f4d914
   chat.message.mermaidRenderFailed:
     zh: 17a17f98eb8115
   chat.message.nextBranch:
@@ -45,14 +47,64 @@ sources:
     zh: f90f4fcd108bb
   chat.message.uploadedImage:
     zh: d5f3c1756207
+  common.close:
+    zh: 15e916371129dc
   common.uploaded:
     zh: 139e0105124abb
   knowledgeBases.documentNotSelected:
     zh: fe5d3b745837b
+  memories.jsonFormat:
+    zh: e4a7c6df228a2
+  models.stylePresets.3dModel:
+    zh: 1c26c909fa2ff2
+  models.stylePresets.analogFilm:
+    zh: 114f4a506b091e
+  models.stylePresets.anime:
+    zh: 1cb264ac96d674
+  models.stylePresets.cinematic:
+    zh: c5ffd9d08805
+  models.stylePresets.comicBook:
+    zh: 17bf5f89520e5d
+  models.stylePresets.digitalArt:
+    zh: 9e760ce209804
+  models.stylePresets.enhance:
+    zh: 51758d10e16f9
+  models.stylePresets.fantasyArt:
+    zh: 119a4d7cab3b5f
+  models.stylePresets.isometric:
+    zh: 1dd92601dbe212
+  models.stylePresets.lineArt:
+    zh: 1b4b693754d80e
+  models.stylePresets.lowPoly:
+    zh: 1a26c669ad965
+  models.stylePresets.modelingCompound:
+    zh: f90cef2fbbfe3
+  models.stylePresets.neonPunk:
+    zh: 137f9f15c01578
+  models.stylePresets.origami:
+    zh: a3bea2b8bbe96
+  models.stylePresets.photographic:
+    zh: 176126e651fd44
+  models.stylePresets.pixelArt:
+    zh: 1c90447af0c7cf
+  models.stylePresets.tileTexture:
+    zh: 10abd58ba740d
   models.temperature:
     zh: 4ea113bb7fefc
   models.topP:
     zh: 1be5909da8e658
+  models.voices.alloy:
+    zh: f3850958b6013
+  models.voices.echo:
+    zh: c69b0a89102a9
+  models.voices.fable:
+    zh: 178fb0864dcc7c
+  models.voices.nova:
+    zh: 1ddfa86bdfe878
+  models.voices.onyx:
+    zh: e573f2cc1ec3a
+  models.voices.shimmer:
+    zh: fc69875ec32e
   platform.skills.unknownError:
     zh: d62b049007d5f
   siteSettings.integrations.collapseDepartment:
