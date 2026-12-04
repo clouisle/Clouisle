@@ -16,7 +16,10 @@ _UNSAFE_ERROR_PATTERNS = (
     re.compile(r"\bFile \".+\", line \d+"),
     re.compile(r"\bException:\b"),
     re.compile(r"\bat .+:\d+:\d+\b"),
-    re.compile(r"(?i)(/private/|/tmp/|[a-z]:\\)"),
+    re.compile(
+        r"(?i)(/private/|/tmp/|/(?:srv|opt|app|home|var|usr|etc|root|data|workspace)/"
+        r"|[a-z]:\\)"
+    ),
 )
 _SECRET_PATTERNS = (
     (re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+"), "Bearer [redacted]"),
@@ -27,9 +30,10 @@ _SECRET_PATTERNS = (
     (
         re.compile(
             r"(?i)\b(api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|"
-            r"token|secret|password)\b[\"']?\s*[=:]\s*[\"']?[^\"'\s,;}]+"
+            r"token|secret|password|key)\b(\s*[=:]\s*)"
+            r"(?:\"[^\"]*\"|'[^']*'|\S+)"
         ),
-        r"\1=[redacted]",
+        r"\1\2[redacted]",
     ),
 )
 _MAX_USER_ERROR_CHARS = 400
@@ -151,7 +155,7 @@ def _llm_error_to_user_message(error: "LLMError", *, fallback_key: str) -> str:
     raw_message = error.message or ""
     message = (
         t(fallback_key)
-        if "\n" in raw_message or "\r" in raw_message
+        if len(raw_message.splitlines()) > 1
         else _redact_secrets(raw_message.strip())
     )
 

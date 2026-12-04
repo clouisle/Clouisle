@@ -221,6 +221,32 @@ def test_llm_error_context_is_sanitized_and_bounded(monkeypatch):
     assert "..." in message
 
 
+def test_llm_error_assembled_message_is_bounded(monkeypatch):
+    monkeypatch.setattr(error_messages, "has_translation", lambda _: False)
+    error = ProviderError(
+        message="x" * 300,
+        provider="openai",
+        model="m" * 80,
+        status_code=500,
+    )
+
+    message = error_messages.exception_to_user_message(error)
+
+    assert len(message) <= error_messages._MAX_USER_ERROR_CHARS
+    assert "provider=openai" in message
+    assert "model=" in message
+
+
+def test_llm_error_context_redacts_credentials(monkeypatch):
+    monkeypatch.setattr(error_messages, "has_translation", lambda _: False)
+    error = ProviderError(message="provider failed", model="sk-abcdef123456789")
+
+    message = error_messages.exception_to_user_message(error)
+
+    assert "sk-abcdef123456789" not in message
+    assert "model=[redacted]" in message
+
+
 def test_llm_error_multiline_message_falls_back(monkeypatch):
     monkeypatch.setattr(error_messages, "t", lambda key: f"translated:{key}")
     monkeypatch.setattr(error_messages, "has_translation", lambda _: False)
@@ -232,11 +258,30 @@ def test_llm_error_multiline_message_falls_back(monkeypatch):
     assert "provider=openai" in message
 
 
+def test_llm_error_unicode_line_separator_falls_back(monkeypatch):
+    monkeypatch.setattr(error_messages, "t", lambda key: f"translated:{key}")
+    monkeypatch.setattr(error_messages, "has_translation", lambda _: False)
+    error = ProviderError(message="first\u2028second", provider="openai")
+
+    message = error_messages.exception_to_user_message(error)
+
+    assert message.startswith("translated:tool_execution_failed")
+
+
 def test_sanitize_error_detail_redacts_bounds_and_rejects_tracebacks():
     assert error_messages.sanitize_error_detail("  bearer token=abc  ") is not None
     assert "abc" not in (error_messages.sanitize_error_detail("token=abc") or "")
     assert error_messages.sanitize_error_detail("Traceback: boom") is None
+    assert error_messages.sanitize_error_detail("/srv/app/config.toml") is None
     bounded = error_messages.sanitize_error_detail("x" * 3000, max_chars=100)
     assert bounded is not None
     assert len(bounded) == 100
     assert bounded.endswith("...")
+
+
+def test_unquoted_credential_value_is_fully_redacted(monkeypatch):
+    monkeypatch.setattr(error_messages, "has_translation", lambda _: False)
+
+    message = error_messages.resolve_user_visible_error("password=demo,tail")
+
+    assert message == "password=[redacted]"
