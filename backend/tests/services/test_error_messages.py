@@ -2,6 +2,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from app.llm.errors import ProviderError
 from app.schemas.response import BusinessError
 from app.services import error_messages
 
@@ -115,3 +116,57 @@ def test_exception_to_user_message_never_exposes_exception_text(monkeypatch, err
         error, fallback_key="tool_execution_failed"
     ) == ("translated:tool_execution_failed")
     translate.assert_called_once_with("tool_execution_failed")
+
+
+def test_exception_to_user_message_surfaces_llm_error_cause_and_context(monkeypatch):
+    monkeypatch.setattr(error_messages, "has_translation", lambda _: False)
+
+    error = ProviderError(
+        message="All connection attempts failed",
+        status_code=503,
+        provider="openai",
+        model="gpt-image-1",
+    )
+
+    message = error_messages.exception_to_user_message(error)
+
+    assert message.startswith("All connection attempts failed")
+    assert "provider=openai" in message
+    assert "model=gpt-image-1" in message
+    assert "status=503" in message
+    assert "code=provider_error" in message
+
+
+def test_exception_to_user_message_redacts_llm_error_secrets(monkeypatch):
+    monkeypatch.setattr(error_messages, "has_translation", lambda _: False)
+
+    error = ProviderError(
+        message=(
+            "rejected sk-abcdef123456 "
+            "Authorization: Bearer header-token api_key=secret-value"
+        ),
+        provider="openai",
+    )
+
+    message = error_messages.exception_to_user_message(error)
+
+    assert "sk-abcdef123456" not in message
+    assert "header-token" not in message
+    assert "secret-value" not in message
+    assert "[redacted]" in message
+
+
+def test_exception_to_user_message_keeps_llm_context_when_message_is_unsafe(
+    monkeypatch,
+):
+    monkeypatch.setattr(error_messages, "t", lambda key: f"translated:{key}")
+    monkeypatch.setattr(error_messages, "has_translation", lambda _: False)
+
+    error = ProviderError(message="Traceback: boom", provider="siliconflow")
+
+    message = error_messages.exception_to_user_message(
+        error, fallback_key="tool_execution_failed"
+    )
+
+    assert message.startswith("translated:tool_execution_failed")
+    assert "provider=siliconflow" in message

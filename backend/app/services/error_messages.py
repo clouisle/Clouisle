@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 import re
+from typing import TYPE_CHECKING
 
 from app.core.i18n import has_translation, t
 from app.schemas.response import BusinessError
+
+if TYPE_CHECKING:
+    from app.llm.errors import LLMError
 
 
 _TRANSLATION_KEY_PATTERN = re.compile(r"^[a-z0-9]+(?:[._-][a-z0-9]+)+$", re.IGNORECASE)
@@ -13,6 +17,16 @@ _UNSAFE_ERROR_PATTERNS = (
     re.compile(r"\bException:\b"),
     re.compile(r"\bat .+:\d+:\d+\b"),
     re.compile(r"(/private/|/tmp/|[A-Z]:\\\\)"),
+)
+_LLM_SECRET_PATTERNS = (
+    (re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+"), "Bearer [redacted]"),
+    (re.compile(r"\bsk-[A-Za-z0-9_-]{8,}\b"), "[redacted]"),
+    (
+        re.compile(
+            r"(?i)\b(api[_-]?key|access[_-]?token|secret|password)\s*[=:]\s*\S+"
+        ),
+        r"\1=[redacted]",
+    ),
 )
 
 
@@ -64,11 +78,38 @@ def exception_to_user_message(
 ) -> str:
     """Map an exception to a user-safe message.
 
-    Never returns raw exception text. Only exceptions carrying an explicit
-    translation key (``BusinessError``) are surfaced to the user; anything
-    else is replaced with the localized fallback. Full details belong in
-    server logs.
+    ``BusinessError`` messages and typed ``LLMError`` failures are surfaced so
+    the operator can act on the real cause. LLM messages are sanitized and
+    annotated with provider/model/status context; any other raw exception text
+    is replaced with the localized fallback. Full details belong in server logs.
     """
     if isinstance(e, BusinessError) and e.msg_key:
         return t(e.msg_key, **e.kwargs)
+    from app.llm.errors import LLMError
+
+    if isinstance(e, LLMError):
+        return _llm_error_to_user_message(e, fallback_key=fallback_key)
     return t(fallback_key)
+
+
+def _llm_error_to_user_message(error: "LLMError", *, fallback_key: str) -> str:
+    message = " ".join((error.message or "").split())
+    for pattern, replacement in _LLM_SECRET_PATTERNS:
+        message = pattern.sub(replacement, message)
+
+    if has_translation(message):
+        message = t(message)
+    if not is_safe_user_visible_error(message):
+        message = t(fallback_key)
+
+    context = [
+        f"{name}={value}"
+        for name, value in (
+            ("provider", error.provider),
+            ("model", error.model),
+            ("status", getattr(error, "status_code", None)),
+            ("code", error.code or None),
+        )
+        if value
+    ]
+    return f"{message} ({', '.join(context)})" if context else message

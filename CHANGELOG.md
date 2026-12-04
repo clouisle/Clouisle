@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Agent image and video generation failures now surface the sanitized provider cause with `provider`, `model`, `status` and error `code` instead of a bare "Unknown error", so a wrong base URL or an unavailable model can be diagnosed from the chat surface without server logs.
 - Idle Agent Chat checks lightweight conversation state instead of downloading the message history every three seconds. History still refreshes when the conversation changes or a new run is discovered.
 - Agent Chat restores the selected conversation when navigating Back or Forward and refreshes idle tabs when another tab switches message versions.
 - The production web UI is served as static files without a Next.js or Node.js server. Existing URLs and the same-origin API remain in place. Upgrade the frontend and backend images together to retain chat link previews.
