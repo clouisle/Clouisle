@@ -26,6 +26,7 @@ const run: RunSummary = {
   total_tokens: 22,
   error_category: 'provider',
   error_code: 'UPSTREAM',
+  error_message: 'Upstream provider rejected the API key',
   trace_available: true,
   trace_complete: true,
 }
@@ -253,6 +254,7 @@ test('renders the run summary, timeline lanes, numbered steps, and selection-lin
   expect(getTrajectoryEntry).toHaveBeenCalledWith('agent', 'run-1', 'model-1')
   const rendered = renderedText(renderer)
   expect(rendered).toContain('Support agent')
+  expect(rendered).toContain('Upstream provider rejected the API key')
   expect(rendered).toContain('runInspector.timeline.title')
   expect(rendered).toContain('runInspector.timeline.input')
   expect(renderer.root.findAllByProps({ 'aria-label': 'runInspector.timeline.inputBoundary: Model call 1' }).length).toBeGreaterThan(0)

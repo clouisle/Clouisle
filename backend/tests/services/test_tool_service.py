@@ -274,7 +274,7 @@ class TestToolExecutor:
                 new=AsyncMock(side_effect=RuntimeError("provider failed")),
             ),
             patch(
-                "app.services.tool.resolve_user_visible_error",
+                "app.services.tool.tool_error_message",
                 return_value="Tool unavailable",
             ),
         ):

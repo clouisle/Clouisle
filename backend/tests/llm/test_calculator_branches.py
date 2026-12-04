@@ -81,12 +81,10 @@ async def test_calculate_formats_integer_and_fractional_results(expression, expe
 
 
 @pytest.mark.asyncio
-async def test_calculate_normalizes_evaluation_errors(monkeypatch):
-    monkeypatch.setattr(calculator, "t", lambda key: f"translated:{key}")
-
+async def test_calculate_normalizes_evaluation_errors():
     assert await calculator.calculate("1 / 0") == {
         "expression": "1 / 0",
-        "error": "translated:tool_execution_failed",
+        "error": "division by zero",
         "success": False,
     }
 

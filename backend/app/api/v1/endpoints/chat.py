@@ -1450,8 +1450,10 @@ async def _build_non_stream_run_response(run: _AgentRunModel) -> dict:
                 msg_key="model_quota_exceeded",
                 status_code=429,
             )
+        error_message = getattr(run, "error_message", None)
         raise BusinessError(
             code=ResponseCode.UNKNOWN_ERROR,
+            msg=error_message or None,
             msg_key="llm_processing_failed",
             status_code=500,
         )
@@ -2035,13 +2037,14 @@ async def _enqueue_existing_message_run(
     except Exception as exc:
         from app.models.agent_run import AgentRunStatus
         from app.services.agent_run_store import transition_run_if_status
+        from app.services.error_messages import tool_error_message
 
         await transition_run_if_status(
             run,
             AgentRunStatus.QUEUED,
             AgentRunStatus.FAILED,
             error_code="enqueue_failed",
-            error_message=str(exc),
+            error_message=tool_error_message(exc, fallback_key="llm_processing_failed"),
         )
         raise
     return success(
@@ -2294,13 +2297,14 @@ async def post_run_answer(
             await resumed.save(update_fields=["celery_task_id"])
     except Exception as exc:
         from app.services.agent_run_store import transition_run_if_status
+        from app.services.error_messages import tool_error_message
 
         transitioned = await transition_run_if_status(
             resumed,
             AgentRunStatus.QUEUED,
             AgentRunStatus.FAILED,
             error_code="enqueue_failed",
-            error_message=str(exc),
+            error_message=tool_error_message(exc, fallback_key="llm_processing_failed"),
         )
         if transitioned is not None:
             from app.services.agent_run_stream import AgentRunStream

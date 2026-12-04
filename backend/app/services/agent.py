@@ -14,7 +14,7 @@ from typing import Any, TYPE_CHECKING, cast
 from app.core.i18n import t
 from app.llm import model_manager
 from app.llm.capabilities import get_effective_input_capabilities
-from app.services.error_messages import resolve_user_visible_error
+from app.services.error_messages import tool_error_message
 from app.llm.types import (
     ContentPart,
     ContentType,
@@ -1080,7 +1080,7 @@ class AgentService:
         except Exception as e:
             logger.exception(f"Tool execution error: {e}")
             return {
-                "error": resolve_user_visible_error(str(e)),
+                "error": tool_error_message(e),
                 "success": False,
             }
 

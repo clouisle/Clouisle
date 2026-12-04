@@ -7,6 +7,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from app.services.citations import stable_citation_id, with_rag_citation_ids
+from app.services.error_messages import tool_error_message
 
 if TYPE_CHECKING:
     from app.models.agent import Agent
@@ -341,7 +342,7 @@ async def _execute_asset_tool(
         return json.dumps({"error": t("file_not_found")}, ensure_ascii=False)
     except Exception as exc:
         logger.exception("Asset tool failed: %s", exc)
-        return json.dumps({"error": t("tool_execution_failed")}, ensure_ascii=False)
+        return json.dumps({"error": tool_error_message(exc)}, ensure_ascii=False)
 
 
 _CHAT_MEMORY_TOOL_NAMES = frozenset(

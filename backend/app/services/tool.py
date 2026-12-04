@@ -15,7 +15,7 @@ from app.llm.tools import tool_registry
 from app.llm.tools.executors import execute_http_tool
 from app.llm.tools.mcp_client import execute_mcp_tool
 from app.services.builtin_tools import get_builtin_definition
-from app.services.error_messages import resolve_user_visible_error
+from app.services.error_messages import tool_error_message
 from app.services.sandbox.compiler import compile_code_config_job
 from app.services.sandbox.credentials import (
     CREDENTIALS_METADATA_KEY,
@@ -293,7 +293,7 @@ class ToolExecutor:
             except Exception as e:
                 logger.exception(f"Builtin tool execution error: {e}")
                 return {
-                    "error": resolve_user_visible_error(str(e)),
+                    "error": tool_error_message(e),
                     "success": False,
                 }
 

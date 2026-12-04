@@ -14,6 +14,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 from app.core.i18n import t
+from app.services.error_messages import tool_error_message
 from app.llm.tools.registry import ToolConcurrency
 
 from ..registry import tool_registry, ToolParameter
@@ -333,7 +334,12 @@ async def parse_files(
             files.append(_business_error_entry(url, exc))
         except Exception as exc:
             logger.exception("Failed to parse file %s: %s", url, exc)
-            files.append(_error_entry(url, t("file_parse_error")))
+            files.append(
+                _error_entry(
+                    url,
+                    tool_error_message(exc, fallback_key="file_parse_error"),
+                )
+            )
 
     return {
         "kind": "document.files",

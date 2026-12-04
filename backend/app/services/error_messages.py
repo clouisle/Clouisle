@@ -18,7 +18,7 @@ _UNSAFE_ERROR_PATTERNS = (
     re.compile(r"\bat .+:\d+:\d+\b"),
     re.compile(r"(/private/|/tmp/|[A-Z]:\\\\)"),
 )
-_LLM_SECRET_PATTERNS = (
+_SECRET_PATTERNS = (
     (re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+"), "Bearer [redacted]"),
     (re.compile(r"\bsk-[A-Za-z0-9_-]{8,}\b"), "[redacted]"),
     (
@@ -30,11 +30,17 @@ _LLM_SECRET_PATTERNS = (
 )
 
 
+def _redact_secrets(message: str) -> str:
+    for pattern, replacement in _SECRET_PATTERNS:
+        message = pattern.sub(replacement, message)
+    return message
+
+
 def is_safe_user_visible_error(message: str | None) -> bool:
     if not message:
         return False
 
-    normalized = message.strip()
+    normalized = _redact_secrets(message.strip())
     if not normalized:
         return False
 
@@ -92,10 +98,28 @@ def exception_to_user_message(
     return t(fallback_key)
 
 
+def tool_error_message(
+    e: BaseException,
+    *,
+    fallback_key: str = "tool_execution_failed",
+) -> str:
+    """Map a tool execution exception to a user-visible message.
+
+    Typed failures keep their sanitized cause and context. Untyped exceptions
+    are surfaced only when :func:`resolve_user_visible_error` deems their text
+    safe; otherwise the localized fallback is used.
+    """
+    if isinstance(e, BusinessError):
+        return exception_to_user_message(e, fallback_key=fallback_key)
+    from app.llm.errors import LLMError
+
+    if isinstance(e, LLMError):
+        return _llm_error_to_user_message(e, fallback_key=fallback_key)
+    return resolve_user_visible_error(str(e), fallback_key=fallback_key)
+
+
 def _llm_error_to_user_message(error: "LLMError", *, fallback_key: str) -> str:
-    message = " ".join((error.message or "").split())
-    for pattern, replacement in _LLM_SECRET_PATTERNS:
-        message = pattern.sub(replacement, message)
+    message = _redact_secrets(" ".join((error.message or "").split()))
 
     if has_translation(message):
         message = t(message)

@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 
 from celery import shared_task
 
-from app.services.error_messages import resolve_user_visible_error
+from app.services.error_messages import tool_error_message
 from app.services.sandbox.audit import log_sandbox_task_event
 from app.services.sandbox.affinity import (
     sandbox_instance_id,
@@ -93,7 +93,7 @@ async def _failure(
     error = (
         str(exc)
         if error_code
-        else resolve_user_visible_error(str(exc), fallback_key="tool_execution_failed")
+        else tool_error_message(exc, fallback_key="tool_execution_failed")
     )
     if error_code == "EXECUTION_UNCERTAIN":
         error += " Execution may have occurred; do not blindly replay the command."

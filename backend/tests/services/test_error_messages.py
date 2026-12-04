@@ -170,3 +170,24 @@ def test_exception_to_user_message_keeps_llm_context_when_message_is_unsafe(
 
     assert message.startswith("translated:tool_execution_failed")
     assert "provider=siliconflow" in message
+
+
+def test_tool_error_message_surfaces_safe_untyped_cause(monkeypatch):
+    monkeypatch.setattr(error_messages, "has_translation", lambda _: False)
+
+    message = error_messages.tool_error_message(
+        RuntimeError("Connection refused by the tool endpoint")
+    )
+
+    assert message == "Connection refused by the tool endpoint"
+
+
+def test_tool_error_message_hides_unsafe_untyped_cause(monkeypatch):
+    monkeypatch.setattr(error_messages, "t", lambda key: f"translated:{key}")
+    monkeypatch.setattr(error_messages, "has_translation", lambda _: False)
+
+    message = error_messages.tool_error_message(
+        RuntimeError('Traceback (most recent call last): File "/tmp/x.py", line 4')
+    )
+
+    assert message == "translated:tool_execution_failed"

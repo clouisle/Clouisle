@@ -1784,6 +1784,7 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
         from app.core.i18n import t
         from app.schemas.response import BusinessError
         from app.llm.errors import AuthenticationError, ContextLengthError
+        from app.services.error_messages import tool_error_message
 
         error_message = (
             t("context_budget_exceeded", lang=payload.get("locale"))
@@ -1792,7 +1793,7 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
             if isinstance(exc, AuthenticationError)
             else t(exc.msg_key, lang=payload.get("locale"), **exc.kwargs)
             if isinstance(exc, BusinessError) and exc.msg_key
-            else str(exc)
+            else tool_error_message(exc, fallback_key="llm_processing_failed")
         )
         failed, transitioned = await _transition_active_run(
             run,
