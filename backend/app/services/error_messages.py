@@ -16,18 +16,24 @@ _UNSAFE_ERROR_PATTERNS = (
     re.compile(r"\bFile \".+\", line \d+"),
     re.compile(r"\bException:\b"),
     re.compile(r"\bat .+:\d+:\d+\b"),
-    re.compile(r"(/private/|/tmp/|[A-Z]:\\\\)"),
+    re.compile(r"(?i)(/private/|/tmp/|[a-z]:\\)"),
 )
 _SECRET_PATTERNS = (
     (re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+"), "Bearer [redacted]"),
-    (re.compile(r"\bsk-[A-Za-z0-9_-]{8,}\b"), "[redacted]"),
+    (re.compile(r"\b(?:sk|ak|pk|rk)-[A-Za-z0-9_-]{8,}\b"), "[redacted]"),
+    (re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b"), "[redacted]"),
+    (re.compile(r"\bAIza[0-9A-Za-z_-]{20,}\b"), "[redacted]"),
+    (re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b"), "[redacted]"),
     (
         re.compile(
-            r"(?i)\b(api[_-]?key|access[_-]?token|secret|password)\s*[=:]\s*\S+"
+            r"(?i)\b(api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|"
+            r"token|secret|password)\b[\"']?\s*[=:]\s*[\"']?[^\"'\s,;}]+"
         ),
         r"\1=[redacted]",
     ),
 )
+_MAX_USER_ERROR_CHARS = 400
+_MAX_CONTEXT_VALUE_CHARS = 64
 
 
 def _redact_secrets(message: str) -> str:
@@ -56,6 +62,29 @@ def is_safe_user_visible_error(message: str | None) -> bool:
     return not any(pattern.search(normalized) for pattern in _UNSAFE_ERROR_PATTERNS)
 
 
+def sanitize_error_detail(
+    message: str | None,
+    *,
+    max_chars: int = 2000,
+) -> str | None:
+    """Redact and bound an operator-facing persisted error string.
+
+    Unlike the chat-facing resolver this keeps longer messages, but still
+    removes credentials and refuses stack traces or internal paths.
+    """
+    if not message:
+        return None
+
+    normalized = " ".join(_redact_secrets(message).split())
+    if not normalized:
+        return None
+    if any(pattern.search(normalized) for pattern in _UNSAFE_ERROR_PATTERNS):
+        return None
+    if len(normalized) > max_chars:
+        normalized = normalized[: max_chars - 3].rstrip() + "..."
+    return normalized
+
+
 def resolve_user_visible_error(
     message: str | None,
     *,
@@ -64,7 +93,7 @@ def resolve_user_visible_error(
     if not message:
         return t(fallback_key)
 
-    normalized = message.strip()
+    normalized = _redact_secrets(message.strip())
     if not normalized:
         return t(fallback_key)
 
@@ -119,21 +148,35 @@ def tool_error_message(
 
 
 def _llm_error_to_user_message(error: "LLMError", *, fallback_key: str) -> str:
-    message = _redact_secrets(" ".join((error.message or "").split()))
+    raw_message = error.message or ""
+    message = (
+        t(fallback_key)
+        if "\n" in raw_message or "\r" in raw_message
+        else _redact_secrets(raw_message.strip())
+    )
 
     if has_translation(message):
         message = t(message)
     if not is_safe_user_visible_error(message):
         message = t(fallback_key)
 
-    context = [
-        f"{name}={value}"
-        for name, value in (
-            ("provider", error.provider),
-            ("model", error.model),
-            ("status", getattr(error, "status_code", None)),
-            ("code", error.code or None),
-        )
-        if value
-    ]
-    return f"{message} ({', '.join(context)})" if context else message
+    context: list[str] = []
+    for name, value in (
+        ("provider", error.provider),
+        ("model", error.model),
+        ("status", getattr(error, "status_code", None)),
+        ("code", error.code or None),
+    ):
+        if value in (None, ""):
+            continue
+        text = _redact_secrets(" ".join(str(value).split()))
+        if not text or any(pattern.search(text) for pattern in _UNSAFE_ERROR_PATTERNS):
+            continue
+        if len(text) > _MAX_CONTEXT_VALUE_CHARS:
+            text = text[: _MAX_CONTEXT_VALUE_CHARS - 3] + "..."
+        context.append(f"{name}={text}")
+
+    result = f"{message} ({', '.join(context)})" if context else message
+    if len(result) > _MAX_USER_ERROR_CHARS:
+        result = result[: _MAX_USER_ERROR_CHARS - 3].rstrip() + "..."
+    return result

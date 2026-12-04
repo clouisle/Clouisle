@@ -191,3 +191,52 @@ def test_tool_error_message_hides_unsafe_untyped_cause(monkeypatch):
     )
 
     assert message == "translated:tool_execution_failed"
+
+
+def test_resolve_user_visible_error_returns_redacted_text(monkeypatch):
+    monkeypatch.setattr(error_messages, "has_translation", lambda _: False)
+
+    message = error_messages.resolve_user_visible_error(
+        "upstream rejected api_key=secret-value for sk-abcdef123456"
+    )
+
+    assert "secret-value" not in message
+    assert "sk-abcdef123456" not in message
+    assert "[redacted]" in message
+
+
+def test_llm_error_context_is_sanitized_and_bounded(monkeypatch):
+    monkeypatch.setattr(error_messages, "has_translation", lambda _: False)
+    error = ProviderError(
+        message="provider failed",
+        provider="openai",
+        model="m" * 500,
+    )
+
+    message = error_messages.exception_to_user_message(error)
+
+    assert len(message) <= error_messages._MAX_USER_ERROR_CHARS
+    assert "provider=openai" in message
+    assert "model=" in message
+    assert "..." in message
+
+
+def test_llm_error_multiline_message_falls_back(monkeypatch):
+    monkeypatch.setattr(error_messages, "t", lambda key: f"translated:{key}")
+    monkeypatch.setattr(error_messages, "has_translation", lambda _: False)
+    error = ProviderError(message="first line\nsecond line", provider="openai")
+
+    message = error_messages.exception_to_user_message(error)
+
+    assert message.startswith("translated:tool_execution_failed")
+    assert "provider=openai" in message
+
+
+def test_sanitize_error_detail_redacts_bounds_and_rejects_tracebacks():
+    assert error_messages.sanitize_error_detail("  bearer token=abc  ") is not None
+    assert "abc" not in (error_messages.sanitize_error_detail("token=abc") or "")
+    assert error_messages.sanitize_error_detail("Traceback: boom") is None
+    bounded = error_messages.sanitize_error_detail("x" * 3000, max_chars=100)
+    assert bounded is not None
+    assert len(bounded) == 100
+    assert bounded.endswith("...")

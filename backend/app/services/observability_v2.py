@@ -1155,21 +1155,25 @@ async def run_detail(source: str, run_id: UUID) -> dict[str, Any] | None:
 
 async def _run_error_message(source: str, run_id: UUID) -> str | None:
     """Best-effort terminal error text for the run detail header."""
+    from app.services.error_messages import sanitize_error_detail
+
     try:
         if source == "agent":
-            return await (
+            message = await (
                 AgentRun.filter(id=run_id)
                 .first()
                 .values_list("error_message", flat=True)
             )
+            return sanitize_error_detail(message)
         if source == "workflow":
             from app.models.workflow import WorkflowRun
 
-            return await (
+            message = await (
                 WorkflowRun.filter(id=run_id)
                 .first()
                 .values_list("error_message", flat=True)
             )
+            return sanitize_error_detail(message)
     except Exception:
         logger.warning(
             "Failed to load error message for %s run %s", source, run_id, exc_info=True

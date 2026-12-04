@@ -1841,6 +1841,8 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
 
                         await dispatch_run(payload, deferred_resume_run)
                     except Exception as exc:
+                        from app.services.error_messages import tool_error_message
+
                         logger.exception(
                             "Failed to dispatch post-park approval resume for run %s",
                             run.id,
@@ -1850,7 +1852,9 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
                             AgentRunStatus.QUEUED,
                             AgentRunStatus.FAILED,
                             error_code="enqueue_failed",
-                            error_message=str(exc),
+                            error_message=tool_error_message(
+                                exc, fallback_key="llm_processing_failed"
+                            ),
                         )
 
 
