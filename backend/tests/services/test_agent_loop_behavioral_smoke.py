@@ -223,6 +223,58 @@ def _prepared_messages(kwargs):
 
 
 @pytest.mark.asyncio
+async def test_duplicate_readback_page_yields_a_turn_without_readback(monkeypatch):
+    from app.services import agent_round
+    from app.services.tool_result_readback import build_read_tool_result_schema
+
+    monkeypatch.setattr(agent_round, "persist_assistant_step", AsyncMock())
+    monkeypatch.setattr(agent_round, "persist_tool_result", AsyncMock())
+    offers = []
+
+    async def reply(*, tools, **_kwargs):
+        offers.append([tool["function"]["name"] for tool in tools or []])
+        if len(offers) <= 3:
+            return _resp(tool_calls=[_tool("read_tool_result", f"call-{len(offers)}")])
+        return _resp(content="Finished using recovered evidence.")
+
+    readback = AsyncMock(
+        side_effect=[
+            json.dumps({"ref": "result", "offset": offset, "content": "page"})
+            for offset in (0, 4, 4)
+        ]
+    )
+
+    async def build_turn(**kwargs):
+        return ContextTurn(prepared=_prepared_messages(kwargs))
+
+    loop = AgentLoop(
+        AgentLoopContext(
+            agent=SimpleNamespace(id=uuid4(), team_id=uuid4()),
+            conversation=SimpleNamespace(id=uuid4()),
+            user=SimpleNamespace(id=uuid4()),
+            model_id="m",
+            tokenizer_model_id=None,
+            model_provider="test",
+            model_context_limit=10000,
+            model_max_output_tokens=1000,
+            model_used="m",
+            round_id=uuid4(),
+            max_iterations=8,
+            streaming=False,
+            team_chat=reply,
+            execute_tool_call=readback,
+            build_turn=build_turn,
+            tools=[build_read_tool_result_schema()],
+        )
+    )
+    async for _ in loop.run():
+        pass
+
+    assert offers == [["read_tool_result"]] * 3 + [[]]
+    assert loop.result.full_content == "Finished using recovered evidence."
+
+
+@pytest.mark.asyncio
 async def test_behavioral_smoke_compaction_events_at_loop_position(monkeypatch):
     """Compression events emitted mid-pipeline keep the recent tail."""
     from app.services import agent_round

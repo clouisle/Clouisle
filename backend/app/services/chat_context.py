@@ -2637,6 +2637,7 @@ class ContextPlan:
             1,
         )
 
+        summary_to_persist = None
         if self.will_summarize:
             try:
                 summary_text = await _summarize_context(
@@ -2713,17 +2714,61 @@ class ContextPlan:
                     dict.fromkeys([*(compression.actions or []), "context_summary"])
                 )
                 if self.history_override_is_none:
-                    await _persist_context_summary(
-                        conversation=self.conversation,
-                        summary_text=summary_text,
-                        current_user_message_id=self.current_user_message_id,
-                        exclude_message_ids=self.exclude_message_ids,
-                        history_before_message_created_at=(
-                            self.history_before_message_created_at
-                        ),
-                        watermark_message_id=self._new_watermark_id,
-                    )
+                    summary_to_persist = summary_text
 
+        if (
+            self.compression_enabled
+            and len(messages) > 1
+            and _is_context_summary_message(messages[1])
+        ):
+            payload_tokens = _estimate_message_tokens(
+                messages, model_id=self.tokenizer_model_id, provider=self.provider
+            ) + max(self.tool_definition_tokens, 0)
+            if payload_tokens > token_budget.input_budget:
+                _, _, body = messages[1].content.partition("\n\n")
+                prose, separator, evidence = body.partition(_TOOL_EVIDENCE_TRAILER)
+                if prose:
+                    messages = list(messages)
+                    while prose and payload_tokens > token_budget.input_budget:
+                        limit = count_tokens(
+                            prose,
+                            model_id=self.tokenizer_model_id,
+                            provider=self.provider,
+                        ) - (payload_tokens - token_budget.input_budget)
+                        fitted, _ = truncate_text_to_tokens(
+                            prose,
+                            max_tokens=max(limit, 1),
+                            model_id=self.tokenizer_model_id,
+                            provider=self.provider,
+                        )
+                        prose = fitted if len(fitted) < len(prose) else ""
+                        messages[1] = messages[1].model_copy(
+                            update={
+                                "content": f"{_HISTORICAL_SUMMARY_CONTEXT}\n\n{prose}{separator}{evidence}"
+                            }
+                        )
+                        payload_tokens = _estimate_message_tokens(
+                            messages,
+                            model_id=self.tokenizer_model_id,
+                            provider=self.provider,
+                        ) + max(self.tool_definition_tokens, 0)
+                    compression.actions = [
+                        *(compression.actions or []),
+                        "historical_summary_prose_trimmed",
+                    ]
+                    if summary_to_persist is not None:
+                        summary_to_persist = prose + separator + evidence
+                    if compression.stage == "macro":
+                        compression.summary_result_tokens = _estimate_message_tokens(
+                            messages[1:2],
+                            model_id=self.tokenizer_model_id,
+                            provider=self.provider,
+                        )
+                        compression.summary_saved_tokens = max(
+                            compression.summary_source_tokens
+                            - compression.summary_result_tokens,
+                            0,
+                        )
         compression.after_tokens = _estimate_message_tokens(
             messages,
             model_id=self.tokenizer_model_id,
@@ -2754,6 +2799,15 @@ class ContextPlan:
                 },
             )
 
+        if summary_to_persist:
+            await _persist_context_summary(
+                conversation=self.conversation,
+                summary_text=summary_to_persist,
+                current_user_message_id=self.current_user_message_id,
+                exclude_message_ids=self.exclude_message_ids,
+                history_before_message_created_at=self.history_before_message_created_at,
+                watermark_message_id=self._new_watermark_id,
+            )
         if checkpoint_persistence is not None:
             await _persist_active_round_checkpoint(
                 checkpoint_persistence,

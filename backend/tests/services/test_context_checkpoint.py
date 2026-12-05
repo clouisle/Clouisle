@@ -914,6 +914,35 @@ async def test_no_semantic_host_is_rechecked_each_iteration_without_cache(monkey
 
 
 @pytest.mark.anyio
+async def test_reused_summary_tail_fit_keeps_exact_evidence():
+    evidence = '{"archive_key":"archive-731"}'
+    current = Message(role=MessageRole.USER, content="Continue the archive.")
+    summary = Message(
+        role=MessageRole.USER,
+        content=(
+            f"{chat_context._HISTORICAL_SUMMARY_CONTEXT}\n\n"
+            + "Historical prose. " * 50
+            + chat_context._TOOL_EVIDENCE_TRAILER
+            + evidence
+        ),
+    )
+    initial = [
+        Message(role=MessageRole.SYSTEM, content="Archive agent"),
+        summary,
+        current,
+    ]
+    budget = chat_context._estimate_message_tokens(initial, None, None) - 12
+    plan = _plan(initial, [], current_user_index=2, input_budget=budget)
+
+    prepared = await plan.finalize()
+
+    assert prepared.compression.after_tokens <= budget
+    assert evidence in prepared.messages[1].content
+    assert prepared.messages[1].content != summary.content
+    assert prepared.messages[2] == current
+
+
+@pytest.mark.anyio
 async def test_completed_reasoning_reclaims_budget_without_changing_tool_protocol(
     monkeypatch,
 ):

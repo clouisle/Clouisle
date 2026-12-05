@@ -517,6 +517,8 @@ class AgentLoop:
         self.result = AgentLoopResult()
         self._round_index = context.first_round_index
         self._consecutive_pause_turns = 0
+        self._readback_pages: set[tuple[str, int, str]] = set()
+        self._readback_stalled = False
         self._deadline_at: float | None = None
         # Current model trajectory entry id; tool entries link to it.
         self._current_model_entry_id: UUID | None = None
@@ -771,6 +773,28 @@ class AgentLoop:
                     current_images=image_pool,
                     conversation_id=ctx.conversation.id,
                 )
+            if tool_name == "read_tool_result" and isinstance(tool_result, str):
+                page = _safe_arguments(tool_result)
+                ref, offset, content = (
+                    page.get(key) for key in ("ref", "offset", "content")
+                )
+                if (
+                    isinstance(ref, str)
+                    and isinstance(offset, int)
+                    and isinstance(content, str)
+                ):
+                    key = (ref, offset, content)
+                    if not content or key in self._readback_pages:
+                        self._readback_stalled = True
+                        tool_result = json.dumps(
+                            {
+                                "ref": ref,
+                                "status": "no_new_content",
+                                "message": "Use evidence already returned; report any missing fields rather than rereading this page.",
+                            }
+                        )
+                    else:
+                        self._readback_pages.add(key)
             if isinstance(tool_result, ToolInteractionRequest):
                 if tool_result.tool_name != tool_name:
                     raise ValueError("tool interaction name mismatch")
@@ -1660,6 +1684,20 @@ class AgentLoop:
                 else ctx.tools
             )
             if not ctx.resume_tool_calls:
+                if turn_tools and (
+                    self._readback_stalled
+                    or (
+                        ctx.max_iterations is not None
+                        and iteration >= ctx.max_iterations
+                        and self._readback_pages
+                    )
+                ):
+                    turn_tools = [
+                        tool
+                        for tool in turn_tools
+                        if "read_tool_result" not in _tool_schema_names([tool])
+                    ]
+                    self._readback_stalled = False
                 ctx.active_resume_tool_visible_names = _tool_schema_names(turn_tools)
             messages_for_llm: list[dict[str, Any]] = []
             prepared: Any = None
