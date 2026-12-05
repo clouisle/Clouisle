@@ -57,11 +57,14 @@ INVALID_PAGINATION_ERROR = "invalid_pagination"
 _REF_HINT = "tr1:<round_id>:<tool_call_id>"
 
 _DESCRIPTION = (
-    "Recover the full persisted output of one earlier tool call when the "
-    "conversation shows a compacted tool-result reference. This never re-runs "
+    "Recover missing details from a persisted tool result. Do not call this "
+    "tool if retained fields or an earlier read already contain the evidence "
+    "you need. This never re-runs "
     "the tool. Pass `ref` exactly as shown (`tr1:<round_id>:<tool_call_id>`), "
-    "or `tool_call_id` for a call in the current round. Read in pages with "
-    "offset/limit and continue while has_more is true."
+    "or `tool_call_id` for a call in the current round. `has_more` only means "
+    "more text exists, not that it must be read. Only if required evidence is "
+    "still missing, continue at the returned next_offset. Never guess an offset "
+    "or reread a page you already received."
 )
 
 
@@ -413,24 +416,32 @@ async def read_tool_result(
         )
 
     content = model_visible_tool_result(message.content, message.tool_name)
+    from app.services.context_checkpoint import compact_tool_result_preview
+
     total = len(content)
     end = min(offset + limit, total)
     page = content[offset:end] if offset < total else ""
     has_more = end < total
-    return json.dumps(
-        {
-            "ref": tool_result_ref(message.round_id, message.tool_call_id),
-            "tool_name": message.tool_name,
-            "tool_call_id": message.tool_call_id,
-            "total_chars": total,
-            "offset": offset,
-            "limit": limit,
-            "content": page,
-            "has_more": has_more,
-            "next_offset": end if has_more else None,
-        },
-        ensure_ascii=False,
-    )
+    result = {
+        "ref": tool_result_ref(message.round_id, message.tool_call_id),
+        "tool_name": message.tool_name,
+        "tool_call_id": message.tool_call_id,
+        "total_chars": total,
+        "offset": offset,
+        "limit": limit,
+        "content": page,
+        "has_more": has_more,
+        "next_offset": end if has_more else None,
+    }
+    preview = compact_tool_result_preview(content)
+    if preview:
+        result["retained_fields"] = json.loads(preview)
+    if has_more:
+        result["pagination_hint"] = (
+            "Use the returned content now. Only read next_offset if required "
+            "evidence is still missing."
+        )
+    return json.dumps(result, ensure_ascii=False)
 
 
 async def execute_read_tool_result(

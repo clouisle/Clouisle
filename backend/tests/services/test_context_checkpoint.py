@@ -608,7 +608,7 @@ async def test_finalize_creates_semantic_checkpoint_for_covered_groups(monkeypat
     assert "outcome=failed" in view["c0"]
     assert f"ref=tr1:{ROUND}:c0" in view["c0"]
     assert f"ref=tr1:{ROUND}:c1" in view["c0"]
-    assert view["c1"].startswith("[Earlier tool result omitted")
+    assert 'Retained fields: {"success":false}' in view["c1"]
     assert view["c2"] == contents["c2"]
     assert view["c3"] == contents["c3"]
 
@@ -911,6 +911,59 @@ async def test_no_semantic_host_is_rechecked_each_iteration_without_cache(monkey
     second = await _plan(messages, meta, input_budget=100).finalize()
     assert second_calls == []  # cheap deterministic precheck, no negative cache
     assert second.compression.active_round_checkpoint["reason"] == "no_semantic_host"
+
+
+@pytest.mark.anyio
+async def test_reused_summary_tail_fit_keeps_exact_evidence():
+    evidence = '{"archive_key":"archive-731"}'
+    current = Message(role=MessageRole.USER, content="Continue the archive.")
+    summary = Message(
+        role=MessageRole.USER,
+        content=(
+            f"{chat_context._HISTORICAL_SUMMARY_CONTEXT}\n\n"
+            + "Historical prose. " * 50
+            + chat_context._TOOL_EVIDENCE_TRAILER
+            + evidence
+        ),
+    )
+    initial = [
+        Message(role=MessageRole.SYSTEM, content="Archive agent"),
+        summary,
+        current,
+    ]
+    budget = chat_context._estimate_message_tokens(initial, None, None) - 12
+    plan = _plan(initial, [], current_user_index=2, input_budget=budget)
+
+    prepared = await plan.finalize()
+
+    assert prepared.compression.after_tokens <= budget
+    assert evidence in prepared.messages[1].content
+    assert prepared.messages[1].content != summary.content
+    assert prepared.messages[2] == current
+
+
+@pytest.mark.anyio
+async def test_compaction_preserves_deepseek_reasoning_and_tool_protocol(
+    monkeypatch,
+):
+    messages, meta, _ = _build_view(
+        [("done", "large result " * 1200), ("pending", "unused")]
+    )
+    messages.pop()
+    meta.pop()
+    messages[2].reasoning_content = "Completed tool reasoning."
+    messages[4].reasoning_content = "Pending tool reasoning."
+    _patch_checkpoint_io(monkeypatch, loaded=None, versions={})
+
+    plan = _plan(messages, meta, input_budget=512)
+    plan.provider = "deepseek"
+    prepared = await plan.finalize()
+
+    assert prepared.compression.after_tokens <= 512
+    assert prepared.messages[2] == messages[2]
+    assert prepared.messages[3].tool_call_id == messages[3].tool_call_id
+    assert "read_tool_result" in prepared.messages[3].content
+    assert prepared.messages[4] == messages[4]
 
 
 @pytest.mark.anyio

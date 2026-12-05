@@ -82,6 +82,12 @@ CONTEXT_SUMMARY_RETRY_DELAY_SECONDS = 2.0
 CONTEXT_SUMMARY_PREFIX = (
     "Earlier conversation summary (older history was replaced by this summary):"
 )
+_HISTORICAL_SUMMARY_CONTEXT = (
+    f"{CONTEXT_SUMMARY_PREFIX}\n"
+    "This is a historical snapshot, not a new request. For task status and next "
+    "steps, newer explicit updates in the messages that follow supersede this "
+    "snapshot. Keep older facts and constraints that have not been superseded."
+)
 # Active-round checkpoint summaries run inside a live tool loop: one bounded
 # attempt, and only when the whole covered transcript fits without truncation.
 ACTIVE_ROUND_SUMMARY_TIMEOUT_SECONDS = 45.0
@@ -702,7 +708,7 @@ async def _build_messages_with_file_content(
             protected_indexes,
             Message(
                 role=MessageRole.USER,
-                content=f"{CONTEXT_SUMMARY_PREFIX}\n\n{context_summary_text}",
+                content=f"{_HISTORICAL_SUMMARY_CONTEXT}\n\n{context_summary_text}",
             ),
             meta=meta,
             source_role="summary",
@@ -1295,7 +1301,54 @@ def _assess_pressure(
     return "normal"
 
 
-def _render_summary_transcript(messages: Sequence[Message]) -> str:
+_TOOL_EVIDENCE_TRAILER = (
+    "\n\nExact historical tool result fields (older observations):\n"
+)
+
+
+def _historical_tool_evidence(
+    messages: Sequence[Message],
+    previous: str,
+    *,
+    max_tokens: int,
+    model_id: str,
+    provider: str | None,
+) -> tuple[str, int]:
+    from app.services.context_checkpoint import compact_tool_result_preview
+
+    # Keep a bounded head and tail: the first observations can include stable
+    # identifiers, while the latest observations give them chronological context.
+    rows = previous.splitlines()
+    for message in messages:
+        if message.role == MessageRole.TOOL and isinstance(message.content, str):
+            preview = compact_tool_result_preview(message.content)
+            if preview and (not rows or rows[-1] != preview):
+                rows.append(preview)
+    ordered = rows
+    if not ordered:
+        return "", 0
+    # Give the oldest observation first claim, then prefer recent observations.
+    # Emit in chronological order, and never splice or truncate a JSON row.
+    selected = []
+    evidence = ""
+    used = 0
+    for index in dict.fromkeys((0, len(ordered) - 1, len(ordered) - 2, 1)):
+        if not 0 <= index < len(ordered):
+            continue
+        indexes = sorted([*selected, index])
+        candidate = _TOOL_EVIDENCE_TRAILER + "\n".join(ordered[i] for i in indexes)
+        tokens = count_tokens(candidate, model_id=model_id, provider=provider)
+        if tokens < max_tokens:
+            selected = indexes
+            evidence, used = candidate, tokens
+    return evidence, used
+
+
+def _render_summary_transcript(
+    messages: Sequence[Message], *, compact_tool_results: bool = False
+) -> str:
+    from app.services.context_checkpoint import compact_tool_result_preview
+
     lines: list[str] = []
     for message in messages:
         role = (
@@ -1303,6 +1356,15 @@ def _render_summary_transcript(messages: Sequence[Message]) -> str:
         )
         text = _stringify_content(message.content)
         if role == "tool":
+            if compact_tool_results:
+                preview = compact_tool_result_preview(text)
+                payload = _safe_json_loads(text) if preview else None
+                if preview and (
+                    not payload
+                    or "result" not in payload
+                    or "result" in json.loads(preview)
+                ):
+                    text = f"Retained fields (other fields omitted): {preview}"
             header = "TOOL result"
             tool_name = getattr(message, "tool_name", None) or getattr(
                 message, "name", None
@@ -1338,13 +1400,21 @@ SUMMARY_SYSTEM_INSTRUCTION = (
     "history. Always write the summary in concise English, regardless of the "
     "transcript language or the user's locale. Return ONLY the summary text. "
     "Include, in this order:\n"
-    "1. Task: the user's overall goal and the latest request.\n"
+    "1. Task: the user's overall goal and the latest substantive request in the "
+    "covered transcript.\n"
     "2. Completed actions and results: what was already done, key outcomes, and "
-    "exact identifiers, file paths, names, and numbers.\n"
-    "3. Pending work: what remains, including the immediate next step.\n"
+    "exact identifiers, file paths, names, and numbers. Keep stable task-level "
+    "identifiers from tool results verbatim, even if newer results only contain "
+    "per-step receipts or continuation cursors.\n"
+    "3. Pending work: confirmed outstanding work, including the immediate next "
+    "step when known. Do not infer a new pending task merely because a background "
+    "request had no explicit completion.\n"
     "4. Constraints and decisions: rules, preferences, and choices that bind "
     "later work.\n"
-    "Be concise and factual. Never invent information. Omit small talk and filler."
+    "When merging an earlier summary with a new transcript, replace stale task "
+    "status with newer explicit updates, and keep facts and constraints that were "
+    "not superseded. Be concise and factual. Never invent information. Omit small "
+    "talk and filler."
 )
 
 
@@ -1449,8 +1519,26 @@ async def _summarize_context(
     timeout_seconds: float = CONTEXT_SUMMARY_TIMEOUT_SECONDS,
     max_attempts: int = CONTEXT_SUMMARY_MAX_ATTEMPTS,
     retry_delay_seconds: float = CONTEXT_SUMMARY_RETRY_DELAY_SECONDS,
+    compact_tool_results: bool = True,
 ) -> str | None:
-    transcript = _render_summary_transcript(messages_to_summarize)
+    evidence = ""
+    total_summary_budget = max_tokens
+    if compact_tool_results:
+        previous_summary, _, previous_evidence = (previous_summary or "").partition(
+            _TOOL_EVIDENCE_TRAILER
+        )
+        evidence, evidence_tokens = _historical_tool_evidence(
+            messages_to_summarize,
+            previous_evidence,
+            max_tokens=max_tokens,
+            model_id=tokenizer_model_id or model_id,
+            provider=provider,
+        )
+        max_tokens -= evidence_tokens
+    transcript = _render_summary_transcript(
+        messages_to_summarize,
+        compact_tool_results=compact_tool_results,
+    )
     transcript, _ = truncate_text_to_tokens(
         transcript,
         max_tokens=max(max_transcript_tokens, 1),
@@ -1459,10 +1547,10 @@ async def _summarize_context(
     )
     if not transcript.strip() and not previous_summary:
         return None
-    if previous_summary:
+    if previous_summary or evidence:
         transcript = (
             "Previous summary:\n"
-            f"{previous_summary}\n\n"
+            f"{previous_summary or ''}{evidence}\n\n"
             "New conversation transcript:\n"
             f"{transcript}"
         )
@@ -1541,6 +1629,15 @@ async def _summarize_context(
         model_id=tokenizer_model_id or "",
         provider=provider,
     )
+    if evidence:
+        count_model = tokenizer_model_id or model_id
+        while (
+            fitted
+            and count_tokens(fitted + evidence, model_id=count_model, provider=provider)
+            > total_summary_budget
+        ):
+            fitted = fitted[: len(fitted) // 2].rstrip()
+        return fitted + evidence
     return fitted or None
 
 
@@ -1723,7 +1820,11 @@ def _compact_tool_groups(
                     tool_name=message.name,
                     content=message.content,
                 )
-                replacement = omission_marker(ref) if ref is not None else None
+                replacement = (
+                    omission_marker(ref, content=message.content)
+                    if ref is not None
+                    else None
+                )
             if not replacement or len(message.content) <= len(replacement):
                 continue
             result[index] = message.model_copy(update={"content": replacement})
@@ -1858,7 +1959,9 @@ async def _restore_round_checkpoint(
                 round_id=str(round_id),
             )
         markers = {
-            call_id: checkpoint.omission_marker(entry["ref"])
+            call_id: checkpoint.omission_marker(
+                entry["ref"], content=sources[call_id].content
+            )
             for call_id, entry in entries.items()
         }
         if (
@@ -1993,7 +2096,9 @@ async def _compact_active_round(
         if fresh is not None:
             entries[call_id] = fresh
     readback_markers = {
-        call_id: checkpoint.omission_marker(entry["ref"])
+        call_id: checkpoint.omission_marker(
+            entry["ref"], content=sources[call_id].content
+        )
         for call_id, entry in entries.items()
     }
     result, changed, covered_indexes = _compact_tool_groups(
@@ -2122,6 +2227,7 @@ async def _compact_active_round(
                         max_transcript_tokens=transcript_budget,
                         timeout_seconds=ACTIVE_ROUND_SUMMARY_TIMEOUT_SECONDS,
                         max_attempts=1,
+                        compact_tool_results=False,
                     )
                 except Exception:
                     # Any summarizer failure must degrade to explicit readback
@@ -2231,7 +2337,7 @@ def _markers_present(
     mode: str,
 ) -> tuple[list[dict[str, Any]], bool]:
     """Entries whose markers are in the final view, plus semantic presence."""
-    from app.services.context_checkpoint import omission_marker, semantic_marker
+    from app.services.context_checkpoint import is_omission_marker, semantic_marker
 
     view = {
         message.tool_call_id: message.content
@@ -2245,11 +2351,11 @@ def _markers_present(
     )
     if semantic is not None and semantic in view.values():
         return list(entries), True
-    applied = [
-        entry
-        for entry in entries
-        if view.get(entry["tool_call_id"]) == omission_marker(entry["ref"])
-    ]
+    applied = []
+    for entry in entries:
+        content = view.get(entry["tool_call_id"])
+        if is_omission_marker(content, entry["ref"]):
+            applied.append(entry)
     return applied, False
 
 
@@ -2488,7 +2594,7 @@ class ContextPlan:
             [
                 Message(
                     role=MessageRole.USER,
-                    content=f"{CONTEXT_SUMMARY_PREFIX}\n\n",
+                    content=f"{_HISTORICAL_SUMMARY_CONTEXT}\n\n",
                 )
             ],
             model_id=self.tokenizer_model_id,
@@ -2524,6 +2630,7 @@ class ContextPlan:
             1,
         )
 
+        summary_to_persist = None
         if self.will_summarize:
             try:
                 summary_text = await _summarize_context(
@@ -2572,7 +2679,7 @@ class ContextPlan:
             if summary_text:
                 summary_message = Message(
                     role=MessageRole.USER,
-                    content=f"{CONTEXT_SUMMARY_PREFIX}\n\n{summary_text}",
+                    content=f"{_HISTORICAL_SUMMARY_CONTEXT}\n\n{summary_text}",
                 )
                 source_tokens = _estimate_message_tokens(
                     self.summarized,
@@ -2600,17 +2707,61 @@ class ContextPlan:
                     dict.fromkeys([*(compression.actions or []), "context_summary"])
                 )
                 if self.history_override_is_none:
-                    await _persist_context_summary(
-                        conversation=self.conversation,
-                        summary_text=summary_text,
-                        current_user_message_id=self.current_user_message_id,
-                        exclude_message_ids=self.exclude_message_ids,
-                        history_before_message_created_at=(
-                            self.history_before_message_created_at
-                        ),
-                        watermark_message_id=self._new_watermark_id,
-                    )
+                    summary_to_persist = summary_text
 
+        if (
+            self.compression_enabled
+            and len(messages) > 1
+            and _is_context_summary_message(messages[1])
+        ):
+            payload_tokens = _estimate_message_tokens(
+                messages, model_id=self.tokenizer_model_id, provider=self.provider
+            ) + max(self.tool_definition_tokens, 0)
+            if payload_tokens > token_budget.input_budget:
+                _, _, body = messages[1].content.partition("\n\n")
+                prose, separator, evidence = body.partition(_TOOL_EVIDENCE_TRAILER)
+                if prose:
+                    messages = list(messages)
+                    while prose and payload_tokens > token_budget.input_budget:
+                        limit = count_tokens(
+                            prose,
+                            model_id=self.tokenizer_model_id,
+                            provider=self.provider,
+                        ) - (payload_tokens - token_budget.input_budget)
+                        fitted, _ = truncate_text_to_tokens(
+                            prose,
+                            max_tokens=max(limit, 1),
+                            model_id=self.tokenizer_model_id,
+                            provider=self.provider,
+                        )
+                        prose = fitted if len(fitted) < len(prose) else ""
+                        messages[1] = messages[1].model_copy(
+                            update={
+                                "content": f"{_HISTORICAL_SUMMARY_CONTEXT}\n\n{prose}{separator}{evidence}"
+                            }
+                        )
+                        payload_tokens = _estimate_message_tokens(
+                            messages,
+                            model_id=self.tokenizer_model_id,
+                            provider=self.provider,
+                        ) + max(self.tool_definition_tokens, 0)
+                    compression.actions = [
+                        *(compression.actions or []),
+                        "historical_summary_prose_trimmed",
+                    ]
+                    if summary_to_persist is not None:
+                        summary_to_persist = prose + separator + evidence
+                    if compression.stage == "macro":
+                        compression.summary_result_tokens = _estimate_message_tokens(
+                            messages[1:2],
+                            model_id=self.tokenizer_model_id,
+                            provider=self.provider,
+                        )
+                        compression.summary_saved_tokens = max(
+                            compression.summary_source_tokens
+                            - compression.summary_result_tokens,
+                            0,
+                        )
         compression.after_tokens = _estimate_message_tokens(
             messages,
             model_id=self.tokenizer_model_id,
@@ -2641,6 +2792,15 @@ class ContextPlan:
                 },
             )
 
+        if summary_to_persist:
+            await _persist_context_summary(
+                conversation=self.conversation,
+                summary_text=summary_to_persist,
+                current_user_message_id=self.current_user_message_id,
+                exclude_message_ids=self.exclude_message_ids,
+                history_before_message_created_at=self.history_before_message_created_at,
+                watermark_message_id=self._new_watermark_id,
+            )
         if checkpoint_persistence is not None:
             await _persist_active_round_checkpoint(
                 checkpoint_persistence,
@@ -2828,7 +2988,7 @@ async def build_context_plan(
         [
             Message(
                 role=MessageRole.USER,
-                content=f"{CONTEXT_SUMMARY_PREFIX}\n\n",
+                content=f"{_HISTORICAL_SUMMARY_CONTEXT}\n\n",
             )
         ],
         model_id=tokenizer_model_id,
