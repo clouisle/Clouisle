@@ -68,6 +68,12 @@ per-trial tool connection. Each trial gets a fresh nonce and token, revoked
 before the next trial starts. Runs that wait for a human are stopped through
 `POST .../runs/{run_id}/inputs` with `delivery: stop`.
 
+The standalone agent budgets 128k input tokens by default (override with
+`--ak context_limit=<n>` or `TB2_CONTEXT_LIMIT`). The default context strategy
+drops the oldest complete tool exchanges of a long turn and truncates
+oversized tool text in place, always keeping the system prompt, the current
+instruction and the latest exchange's tool-call pairing.
+
 The default `openai` adapter supports text and function tools only; media
 requests fail before the provider call. It reads `OPENAI_API_KEY` and honours
 `OPENAI_BASE_URL` for OpenAI-compatible gateways; set `OPENAI_BASE_URL` only

@@ -35,6 +35,8 @@ from harbor.agents.base import BaseAgent
 from .common import AGENT_LIMIT_MARGIN_SECONDS, MAX_STANDALONE_ITERATIONS
 from .workspace import TrialWorkspaceProvider
 
+DEFAULT_CONTEXT_LIMIT = 128_000
+
 logger = logging.getLogger(__name__)
 
 AGENT_NAME = "clouisle-harness-standalone"
@@ -72,6 +74,7 @@ class StandaloneAgent(BaseAgent):
         *args: Any,
         agent_timeout_seconds: float | str | None = None,
         max_iterations: int = MAX_STANDALONE_ITERATIONS,
+        context_limit: int | str | None = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(*args, **kwargs)
@@ -100,7 +103,7 @@ class StandaloneAgent(BaseAgent):
         harness = Harness(
             OpenAIModelAdapter(model=self.model),
             [provider],
-            BudgetedContextStrategy(),
+            BudgetedContextStrategy(context_limit=self.context_limit),
         )
         budget = max(self.timeout_seconds - AGENT_LIMIT_MARGIN_SECONDS, 1.0)
         request = RunRequest(
@@ -112,6 +115,7 @@ class StandaloneAgent(BaseAgent):
             limits=RunLimits(
                 max_iterations=self.max_iterations,
                 deadline_seconds=budget,
+                context_limit=self.context_limit,
             ),
         )
         started = time.monotonic()

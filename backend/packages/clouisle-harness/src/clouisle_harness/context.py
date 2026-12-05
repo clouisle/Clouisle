@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .errors import ContextBudgetExceeded
 from .ports import ContextPreparation
@@ -163,7 +163,16 @@ def _turn_starts(
 
 
 class BudgetedContextStrategy:
-    """Trim complete old turns until the budget fits, never the protected turn."""
+    """Trim complete old turns until the budget fits, never the protected turn.
+
+    A tool loop keeps appending assistant calls and tool results to the current
+    turn. Older complete tool exchanges are omitted first (with an explicit
+    notice), then oversized tool text is truncated in place while the tool
+    call/result pairing and ids stay intact. The system prompt, the current
+    user instruction and any latest exchange are never dropped; if they alone
+    cannot fit, the strategy raises instead of silently discarding a protocol
+    message.
+    """
 
     def __init__(
         self,
@@ -187,32 +196,31 @@ class BudgetedContextStrategy:
         messages = list(request.messages)
         prefix_end = _system_prefix_end(messages)
         anchor = _current_turn_start(messages, prefix_end)
-        protected = messages[:prefix_end] + messages[anchor:]
-        if self._estimate(request, protected) > budget:
+        tail = self._compact_tail(request, messages[anchor:], budget)
+        if self._estimate(request, messages[:prefix_end] + tail) > budget:
             raise ContextBudgetExceeded(
                 "protected context (system, current turn and tool schemas) "
                 "exceeds the input budget"
             )
 
         starts = _turn_starts(messages, prefix_end, anchor)
-        candidate = messages
-        omitted = 0
-        # Keep a suffix of the whole turns: drop the oldest complete turn until
-        # the view fits. Turn boundaries are user messages, so an assistant
-        # call is never separated from its tool results.
-        for keep_from in [*starts, anchor]:
-            attempt = [*messages[:prefix_end], *messages[keep_from:]]
+        candidate = [*messages[:prefix_end], *tail]
+        keep_from = anchor
+        for keep in [*starts, anchor]:
+            attempt = [*messages[:prefix_end], *messages[keep:anchor], *tail]
             if self._estimate(request, attempt) <= budget:
                 candidate = attempt
-                omitted = keep_from - prefix_end
+                keep_from = keep
                 break
-            candidate = attempt
-            omitted = keep_from - prefix_end
+        omitted = keep_from - prefix_end
         notice_index: int | None = None
         if omitted:
             notice_index = prefix_end
-            notice = Message(role="user", content=CONTEXT_OVERFLOW_OMISSION_NOTICE)
-            candidate = [*candidate[:prefix_end], notice, *candidate[prefix_end:]]
+            candidate = [
+                *candidate[:prefix_end],
+                Message(role="user", content=CONTEXT_OVERFLOW_OMISSION_NOTICE),
+                *candidate[prefix_end:],
+            ]
             if self._estimate(request, candidate) > budget:
                 raise ContextBudgetExceeded(
                     "context cannot fit even after omitting older turns"
@@ -221,7 +229,7 @@ class BudgetedContextStrategy:
         async def _finalize() -> PreparedContext:
             history_start = prefix_end + (1 if notice_index is not None else 0)
             protected = set(range(prefix_end)) | set(
-                range(_current_turn_start(candidate, history_start), len(candidate))
+                range(history_start, len(candidate))
             )
             if notice_index is not None:
                 protected.discard(notice_index)
@@ -233,6 +241,19 @@ class BudgetedContextStrategy:
 
         return ContextPreparation(False, _finalize)
 
+    # -- current-turn compaction -------------------------------------
+    def _compact_tail(
+        self, request, tail: Sequence[Message], budget: int
+    ) -> list[Message]:
+        """Fit the current turn while keeping every assistant/tool exchange."""
+        if not tail:
+            return []
+        instruction = tail[0]
+        units = _exchange_units(tail)
+        if not units:
+            return list(tail)
+        if self._estimate(request, [instruction, *tail[1:]]) <= budget:
+            return list(tail)
 
 __all__ = [
     "BudgetedContextStrategy",

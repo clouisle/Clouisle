@@ -17,6 +17,7 @@ does not use this adapter and keeps its multimodal behaviour.
 
 from __future__ import annotations
 
+import inspect
 import logging
 from collections.abc import AsyncIterator, Sequence
 from typing import Any
@@ -339,17 +340,7 @@ class OpenAIModelAdapter(ModelAdapter):
                     usage=usage,
                 )
         finally:
-            close = getattr(stream, "close", None)
-            if callable(close):
-                try:
-                    close()
-                except Exception:
-                    logger.debug("OpenAI stream close failed", exc_info=True)
-            elif hasattr(stream, "aclose"):
-                try:
-                    await stream.aclose()
-                except Exception:
-                    logger.debug("OpenAI stream close failed", exc_info=True)
+            await _close_async_stream(stream)
 
     async def complete(self, request: ModelRequest) -> ModelReply:
         try:
@@ -398,6 +389,25 @@ class OpenAIModelAdapter(ModelAdapter):
 
     def _overflow_errors(self):
         return (self._openai.BadRequestError, self._openai.APIStatusError)
+
+
+async def _close_async_stream(stream: object) -> None:
+    """Close an SDK stream whose ``close`` may itself be a coroutine."""
+    close = getattr(stream, "close", None)
+    if callable(close):
+        try:
+            result = close()
+            if inspect.isawaitable(result):
+                await result
+        except Exception:
+            logger.debug("OpenAI stream close failed", exc_info=True)
+        return
+    aclose = getattr(stream, "aclose", None)
+    if callable(aclose):
+        try:
+            await aclose()
+        except Exception:
+            logger.debug("OpenAI stream close failed", exc_info=True)
 
 
 __all__ = ["OpenAIModelAdapter"]
