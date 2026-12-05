@@ -1,0 +1,9 @@
+# Pinned Terminal-Bench 2.0 subset. This is a resource-fixed compliance subset
+# run, not an official full-registry leaderboard result.
+source = "https://huggingface.co/datasets/harborframework/terminal-bench-2.0"
+revision = "f2e8c75e23add71613117eecc9498f53bcd7e04e"
+tasks = [
+    "log-summary-date-ranges",
+    "large-scale-text-editing",
+    "largest-eigenval",
+]

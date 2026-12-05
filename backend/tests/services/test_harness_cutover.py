@@ -221,7 +221,9 @@ def _prepared(history: list[dict], user_text: str):
                                 "type": "function",
                                 "function": {
                                     "name": call["function"]["name"],
-                                    "arguments": json.dumps(call["function"]["arguments"]),
+                                    "arguments": json.dumps(
+                                        call["function"]["arguments"]
+                                    ),
                                 },
                             }
                         )
@@ -274,9 +276,7 @@ def _install_loop(monkeypatch, seed, *, answers, tool_calls, calls, model_calls)
         history = list(payload.get("history_override") or [])
         resume_calls = None
         if payload.get("pending_tool_calls_cipher"):
-            raw = tool_secrets.decrypt_tool_secret(
-                payload["pending_tool_calls_cipher"]
-            )
+            raw = tool_secrets.decrypt_tool_secret(payload["pending_tool_calls_cipher"])
             resume_calls = [ToolCall.model_validate(item) for item in json.loads(raw)]
 
         context = AgentLoopContext(

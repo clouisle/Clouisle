@@ -477,5 +477,6 @@ class StreamStopDetailTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(result.content, "final")
 
+
 if __name__ == "__main__":
     unittest.main()

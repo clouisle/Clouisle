@@ -45,9 +45,15 @@ def check_coverage(
     product = summarize(files, lambda path: path.startswith("app/"))
     harness = summarize(files, lambda path: path.startswith(HARNESS_PREFIX))
     failed = False
-    for name, percent in metrics.items():
-        print(f"Backend {name} coverage: {percent:.2f}% (required: {minimum:.2f}%)")
-        failed |= percent < minimum
+    for label, metrics, required in (
+        ("Backend product", product, minimum),
+        ("Harness package", harness, harness_minimum),
+    ):
+        for name, percent in metrics.items():
+            print(
+                f"{label} {name} coverage: {percent:.2f}% (required: {required:.2f}%)"
+            )
+            failed |= percent < required
     if failed:
         raise SystemExit(1)
 

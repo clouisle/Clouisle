@@ -44,9 +44,9 @@ def test_check_coverage_accepts_independent_metrics_at_threshold(tmp_path):
     check_coverage(write_report(tmp_path))
 
 
-@pytest.mark.parametrize(("covered_lines", "covered_branches"), [(94, 95), (95, 94)])
-def test_check_coverage_rejects_either_metric_below_threshold(
-    tmp_path, covered_lines, covered_branches
+@pytest.mark.parametrize(("product_lines", "product_branches"), [(94, 95), (95, 94)])
+def test_check_coverage_rejects_product_metric_below_threshold(
+    tmp_path, product_lines, product_branches
 ):
     with pytest.raises(SystemExit):
         check_coverage(
@@ -54,6 +54,20 @@ def test_check_coverage_rejects_either_metric_below_threshold(
                 tmp_path,
                 product_lines=product_lines,
                 product_branches=product_branches,
+            )
+        )
+
+
+@pytest.mark.parametrize(("harness_lines", "harness_branches"), [(89, 95), (95, 89)])
+def test_check_coverage_rejects_harness_metric_below_threshold(
+    tmp_path, harness_lines, harness_branches
+):
+    with pytest.raises(SystemExit):
+        check_coverage(
+            write_report(
+                tmp_path,
+                harness_lines=harness_lines,
+                harness_branches=harness_branches,
             )
         )
 

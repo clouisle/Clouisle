@@ -1,0 +1,349 @@
+"""Trial workspace tools shared by the standalone and product paths.
+
+The directory is fixed to ``/app`` inside the current trial environment. Every
+path is relative, restricted to ``[A-Za-z0-9._-]`` components, and checked
+component-by-component for symlinks by a fixed shell guard before any read or
+write. Writes go through an adapter-generated upload file and ``install -m
+600``, so model text never becomes part of a command. The per-call cap is
+256 KiB and the write cap is checked before the file is touched.
+
+``RemoteOps`` is the seam for offline tests; production uses ``ShellRemoteOps``
+over ``BaseEnvironment.exec`` / ``upload_file``. The three tools are serialized
+by the bridge so a late write cannot cross into the next trial.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import os
+import re
+import shlex
+import tempfile
+import time
+import uuid
+from collections.abc import Sequence
+from typing import Protocol
+
+from clouisle_harness.types import (
+    ToolCall,
+    ToolContext,
+    ToolResult,
+    ToolSpec,
+)
+
+MAX_FILE_BYTES = 256 * 1024
+DEFAULT_ROOT = "/app"
+_MAX_COMPONENTS = 16
+_MAX_PATH_CHARS = 1024
+_COMPONENT = re.compile(r"^[A-Za-z0-9._-]+$")
+
+_GUARD_HEAD = """set -eu
+root=$1
+rel=$2
+cur=$root
+IFS=/
+set -f
+for part in $rel; do
+  if [ -z "$part" ] || [ "$part" = "." ] || [ "$part" = ".." ]; then
+    echo "invalid path component" >&2
+    exit 6
+  fi
+  cur=$cur/$part
+  if [ -L "$cur" ]; then
+    echo "symlink traversal is not allowed" >&2
+    exit 7
+  fi
+done
+set +f
+unset IFS
+"""
+
+LIST_SCRIPT = (
+    _GUARD_HEAD
+    + """
+if [ ! -d "$cur" ]; then echo "not a directory" >&2; exit 8; fi
+find -- "$cur" -mindepth 1 -maxdepth 1 -printf '%y\\t%s\\t%f\\n' | sort
+"""
+)
+
+READ_SCRIPT = (
+    _GUARD_HEAD
+    + """
+if [ ! -f "$cur" ]; then echo "not a regular file" >&2; exit 8; fi
+if [ -L "$cur" ]; then echo "symlink traversal is not allowed" >&2; exit 7; fi
+size=$(wc -c < "$cur")
+if [ "$size" -gt "$3" ]; then echo "file is $size bytes, above the $3-byte limit" >&2; exit 9; fi
+head -c "$3" -- "$cur"
+"""
+)
+
+WRITE_SCRIPT = (
+    _GUARD_HEAD
+    + """
+parent=$(dirname -- "$cur")
+mkdir -p -- "$parent"
+if [ -L "$cur" ]; then echo "symlink traversal is not allowed" >&2; exit 7; fi
+if [ -e "$cur" ] && [ ! -f "$cur" ]; then echo "not a regular file" >&2; exit 8; fi
+install -m 600 -- "$3" "$cur"
+"""
+)
+
+
+class ToolError(Exception):
+    """Diagnosable tool failure returned to the model."""
+
+
+class RemoteOps(Protocol):
+    async def list(self, relative: str, *, timeout: int) -> str: ...
+
+    async def read(self, relative: str, *, max_bytes: int, timeout: int) -> bytes: ...
+
+    async def write(self, relative: str, data: bytes, *, timeout: int) -> None: ...
+
+
+def validate_relative(path: object, *, allow_root: bool = False) -> list[str]:
+    if not isinstance(path, str) or not path.strip():
+        raise ToolError("path must be a non-empty relative path")
+    if len(path) > _MAX_PATH_CHARS:
+        raise ToolError("path is too long")
+    if path.startswith(("/", "\\", "-")):
+        raise ToolError("absolute paths and option-like paths are not allowed")
+    parts: list[str] = []
+    for part in path.split("/"):
+        if part in ("", "."):
+            continue
+        if part == "..":
+            raise ToolError("path traversal outside /app is not allowed")
+        if not _COMPONENT.fullmatch(part):
+            raise ToolError(
+                "path components may only contain letters, digits, '.', '_' and '-'"
+            )
+        parts.append(part)
+    if not parts and not allow_root:
+        raise ToolError("path must name a file under /app")
+    if len(parts) > _MAX_COMPONENTS:
+        raise ToolError("path has too many components")
+    return parts
+
+
+class ShellRemoteOps:
+    """Production implementation over one trial environment."""
+
+    def __init__(self, environment, *, root: str = DEFAULT_ROOT) -> None:
+        self.environment = environment
+        self.root = root
+        self.upload_dir = f"/tmp/tb2-{uuid.uuid4().hex}"
+        self._prepared = False
+
+    async def _prepare(self, timeout: int) -> None:
+        if self._prepared:
+            return
+        result = await self.environment.exec(
+            f"mkdir -p -m 700 -- {shlex.quote(self.upload_dir)}",
+            timeout_sec=timeout,
+        )
+        if result.return_code != 0:
+            raise ToolError("cannot prepare the trial upload directory")
+        self._prepared = True
+
+    async def _exec(self, script: str, args: Sequence[str], timeout: int) -> object:
+        command = " ".join(
+            ["sh", "-c", shlex.quote(script), "tb2", *map(shlex.quote, args)]
+        )
+        return await self.environment.exec(command, timeout_sec=timeout)
+
+    async def list(self, relative: str, *, timeout: int) -> str:
+        result = await self._exec(LIST_SCRIPT, [self.root, relative], timeout)
+        if result.return_code != 0:
+            raise ToolError(_stderr(result) or "cannot list directory")
+        return result.stdout or ""
+
+    async def read(self, relative: str, *, max_bytes: int, timeout: int) -> bytes:
+        result = await self._exec(
+            READ_SCRIPT, [self.root, relative, str(max_bytes)], timeout
+        )
+        if result.return_code != 0:
+            raise ToolError(_stderr(result) or "cannot read file")
+        data = (result.stdout or "").encode("utf-8")
+        if len(data) > max_bytes:
+            raise ToolError(f"file is above the {max_bytes}-byte limit")
+        return data
+
+    async def write(self, relative: str, data: bytes, *, timeout: int) -> None:
+        await self._prepare(timeout)
+        remote_temp = f"{self.upload_dir}/{uuid.uuid4().hex}.data"
+        with tempfile.NamedTemporaryFile(delete=False) as handle:
+            handle.write(data)
+            local_path = handle.name
+        try:
+            await self.environment.upload_file(local_path, remote_temp)
+            result = await self._exec(
+                WRITE_SCRIPT, [self.root, relative, remote_temp], timeout
+            )
+            if result.return_code != 0:
+                raise ToolError(_stderr(result) or "cannot write file")
+        finally:
+            try:
+                os.unlink(local_path)
+            except OSError:
+                pass
+            await self.environment.exec(
+                f"rm -f -- {shlex.quote(remote_temp)}", timeout_sec=timeout
+            )
+
+
+def _stderr(result: object) -> str:
+    return str(getattr(result, "stderr", "") or "").strip()
+
+
+class TrialWorkspaceProvider:
+    """The three workspace tools bound to one trial environment."""
+
+    def __init__(
+        self,
+        environment,
+        *,
+        root: str = DEFAULT_ROOT,
+        max_bytes: int = MAX_FILE_BYTES,
+        call_timeout: int = 30,
+        ops: RemoteOps | None = None,
+    ) -> None:
+        self.environment = environment
+        self.root = root
+        self.max_bytes = int(max_bytes)
+        self.call_timeout = int(call_timeout)
+        self.ops = ops or ShellRemoteOps(environment, root=root)
+        self.serial = asyncio.Lock()
+
+    async def tools(self) -> Sequence[ToolSpec]:
+        return [
+            ToolSpec(
+                name="list_files",
+                description="List entries directly inside /app.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "path": {"type": "string", "description": "Relative directory"}
+                    },
+                    "additionalProperties": False,
+                },
+            ),
+            ToolSpec(
+                name="read_file",
+                description="Read a UTF-8 file under /app (at most 256 KiB).",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "path": {"type": "string", "description": "Relative file path"}
+                    },
+                    "required": ["path"],
+                    "additionalProperties": False,
+                },
+            ),
+            ToolSpec(
+                name="write_file",
+                description=(
+                    "Write UTF-8 text to a file under /app (at most 256 KiB). "
+                    "The content is rejected before an existing file is changed."
+                ),
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "path": {"type": "string", "description": "Relative file path"},
+                        "text": {"type": "string", "description": "Full file content"},
+                    },
+                    "required": ["path", "text"],
+                    "additionalProperties": False,
+                },
+            ),
+        ]
+
+    def _timeout(self, context: ToolContext) -> int:
+        if context.deadline_at is None:
+            return self.call_timeout
+        remaining = context.deadline_at - time.time()
+        if remaining <= 0:
+            raise ToolError("the agent deadline has passed")
+        return max(1, min(self.call_timeout, int(remaining)))
+
+    async def execute(self, call: ToolCall, context: ToolContext) -> ToolResult:
+        arguments = call.parsed_arguments()
+        try:
+            async with self.serial:
+                timeout = self._timeout(context)
+                text = await self._run(call.name, arguments, timeout)
+        except ToolError as exc:
+            content = json.dumps({"error": str(exc)}, ensure_ascii=False)
+            return ToolResult(
+                model_content=content, display_content=content, is_error=True
+            )
+        except TimeoutError:
+            content = json.dumps({"error": "tool execution timed out"})
+            return ToolResult(
+                model_content=content, display_content=content, is_error=True
+            )
+        return ToolResult(model_content=text, display_content=text)
+
+    async def _run(self, name: str, arguments: dict, timeout: int) -> str:
+        if name == "list_files":
+            parts = validate_relative(arguments.get("path", "."), allow_root=True)
+            listing = await self.ops.list("/".join(parts), timeout=timeout)
+            entries = []
+            for line in listing.splitlines():
+                kind, _, rest = line.partition("\t")
+                size, _, entry = rest.partition("\t")
+                if kind == "d":
+                    entries.append({"name": entry, "kind": "dir", "size": None})
+                elif kind == "f":
+                    entries.append(
+                        {
+                            "name": entry,
+                            "kind": "file",
+                            "size": int(size) if size.isdigit() else None,
+                        }
+                    )
+                else:
+                    entries.append({"name": entry, "kind": "other", "size": None})
+            return json.dumps(
+                {"path": "/".join(parts) or ".", "entries": entries},
+                ensure_ascii=False,
+            )
+        if name == "read_file":
+            parts = validate_relative(arguments.get("path"))
+            data = await self.ops.read(
+                "/".join(parts), max_bytes=self.max_bytes, timeout=timeout
+            )
+            try:
+                return data.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                raise ToolError("file is not valid UTF-8 text") from exc
+        if name == "write_file":
+            parts = validate_relative(arguments.get("path"))
+            text = arguments.get("text")
+            if not isinstance(text, str):
+                raise ToolError("text must be a string")
+            payload = text.encode("utf-8")
+            if len(payload) > self.max_bytes:
+                raise ToolError(
+                    f"content is {len(payload)} bytes, above the "
+                    f"{self.max_bytes}-byte limit"
+                )
+            relative = "/".join(parts)
+            await self.ops.write(relative, payload, timeout=timeout)
+            digest = hashlib.sha256(payload).hexdigest()
+            return json.dumps(
+                {"path": relative, "bytes": len(payload), "sha256": digest}
+            )
+        raise ToolError(f"unknown tool {name!r}")
+
+
+__all__ = [
+    "MAX_FILE_BYTES",
+    "RemoteOps",
+    "ShellRemoteOps",
+    "ToolError",
+    "TrialWorkspaceProvider",
+    "validate_relative",
+]
