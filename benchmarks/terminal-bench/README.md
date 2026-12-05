@@ -34,7 +34,10 @@ Standalone needs a model id and the official agent time limit (seconds):
 
 ```bash
 TB2_AGENT_TIMEOUT_SECONDS=$(python -c 'import json;print(...)')  # from task.toml
-uv run --locked harbor run -p "$OUT/standalone/log-summary-date-ranges" \
+# `uv run harbor` executes the installed console script, so the project
+# directory must be on PYTHONPATH for the custom -a import paths.
+PYTHONPATH=. uv run --locked harbor run \
+  -p "$OUT/standalone/log-summary-date-ranges" \
   -a tb2.standalone:StandaloneAgent -m "openai/$TB2_OPENAI_MODEL" \
   --ak agent_timeout_seconds="$TB2_AGENT_TIMEOUT_SECONDS" \
   -o "$OUT/jobs" -n 1 -k 1 -r 0
@@ -52,7 +55,8 @@ export CLOUISLE_BENCH_BRIDGE_NONCE=...   # fresh per trial
 export CLOUISLE_BENCH_BRIDGE_TOKEN=...   # fresh per trial
 export CLOUISLE_BENCH_BRIDGE_HOST=127.0.0.1
 export CLOUISLE_BENCH_BRIDGE_PORT=8765
-uv run --locked harbor run -p "$OUT/product/log-summary-date-ranges" \
+PYTHONPATH=. uv run --locked harbor run \
+  -p "$OUT/product/log-summary-date-ranges" \
   -a tb2.product:ClouisleAgent -m "openai/$TB2_OPENAI_MODEL" \
   --ak agent_timeout_seconds="$TB2_AGENT_TIMEOUT_SECONDS" \
   -o "$OUT/jobs" -n 1 -k 1 -r 0
@@ -65,7 +69,24 @@ before the next trial starts. Runs that wait for a human are stopped through
 `POST .../runs/{run_id}/inputs` with `delivery: stop`.
 
 The default `openai` adapter supports text and function tools only; media
-requests fail before the provider call.
+requests fail before the provider call. It reads `OPENAI_API_KEY` and honours
+`OPENAI_BASE_URL` for OpenAI-compatible gateways; set `OPENAI_BASE_URL` only
+when the selected model id belongs to that gateway.
+
+### Wiring check (no model credentials)
+
+The scripted fixture proves Harbor -> `Harness` -> `TrialWorkspaceProvider` ->
+official verifier without calling a model or using any official task:
+
+```bash
+PYTHONPATH=. uv run --locked harbor run \
+  -p tests/fixtures/tb2_wiring_task \
+  -a tests.scripted_agent:ScriptedAgent \
+  -o "$OUT/jobs-wiring" -n 1 -k 1 -r 0 --yes
+```
+
+Expected reward: `1.0`. This agent is test-only and must never run an official
+task.
 
 ## Report
 
