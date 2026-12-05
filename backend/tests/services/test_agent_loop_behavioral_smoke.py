@@ -223,7 +223,10 @@ def _prepared_messages(kwargs):
 
 
 @pytest.mark.asyncio
-async def test_duplicate_readback_page_yields_a_turn_without_readback(monkeypatch):
+@pytest.mark.parametrize("evicted", [False, True])
+async def test_duplicate_readback_page_yields_a_turn_without_readback(
+    monkeypatch, evicted
+):
     from app.services import agent_round
     from app.services.tool_result_readback import build_read_tool_result_schema
 
@@ -245,7 +248,17 @@ async def test_duplicate_readback_page_yields_a_turn_without_readback(monkeypatc
     )
 
     async def build_turn(**kwargs):
-        return ContextTurn(prepared=_prepared_messages(kwargs))
+        prepared = _prepared_messages(kwargs)
+        for entry in kwargs.get("history_override") or []:
+            if entry.get("role") == "tool" and not (evicted and len(offers) == 2):
+                prepared.messages.append(
+                    LLMMessage(
+                        role=MessageRole.TOOL,
+                        name="read_tool_result",
+                        content=entry["content"],
+                    )
+                )
+        return ContextTurn(prepared=prepared)
 
     loop = AgentLoop(
         AgentLoopContext(
@@ -270,7 +283,9 @@ async def test_duplicate_readback_page_yields_a_turn_without_readback(monkeypatc
     async for _ in loop.run():
         pass
 
-    assert offers == [["read_tool_result"]] * 3 + [[]]
+    assert offers == [["read_tool_result"]] * 3 + (
+        [["read_tool_result"]] if evicted else [[]]
+    )
     assert loop.result.full_content == "Finished using recovered evidence."
 
 

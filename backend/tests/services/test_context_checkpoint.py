@@ -955,7 +955,9 @@ async def test_completed_reasoning_reclaims_budget_without_changing_tool_protoco
     messages[4].reasoning_content = "Pending tool reasoning."
     _patch_checkpoint_io(monkeypatch, loaded=None, versions={})
 
-    prepared = await _plan(messages, meta, input_budget=512).finalize()
+    plan = _plan(messages, meta, input_budget=512)
+    plan.provider = "deepseek"
+    prepared = await plan.finalize()
 
     assert prepared.compression.after_tokens <= 512
     assert prepared.messages[2].reasoning_content == ""

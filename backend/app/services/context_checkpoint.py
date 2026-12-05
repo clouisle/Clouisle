@@ -162,7 +162,7 @@ def compact_tool_result_preview(content: str) -> str | None:
     fields = {
         key: value
         for key, value in payload.items()
-        if not isinstance(value, (dict, list)) and len(str(value)) <= 160
+        if len(json.dumps(value, ensure_ascii=False, separators=(",", ":"))) <= 160
     }
     if not fields or len(fields) == len(payload):
         return None

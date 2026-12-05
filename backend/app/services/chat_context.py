@@ -1318,13 +1318,13 @@ def _historical_tool_evidence(
 
     # Keep a bounded head and tail: the first observations can include stable
     # identifiers, while the latest observations give them chronological context.
-    rows = dict.fromkeys(previous.splitlines())
+    rows = previous.splitlines()
     for message in messages:
         if message.role == MessageRole.TOOL and isinstance(message.content, str):
             preview = compact_tool_result_preview(message.content)
-            if preview:
-                rows[preview] = None
-    ordered = list(rows)
+            if preview and (not rows or rows[-1] != preview):
+                rows.append(preview)
+    ordered = rows
     if not ordered:
         return "", 0
     # Give the oldest observation first claim, then prefer recent observations.
@@ -1358,7 +1358,12 @@ def _render_summary_transcript(
         if role == "tool":
             if compact_tool_results:
                 preview = compact_tool_result_preview(text)
-                if preview:
+                payload = _safe_json_loads(text) if preview else None
+                if preview and (
+                    not payload
+                    or "result" not in payload
+                    or "result" in json.loads(preview)
+                ):
                     text = f"Retained fields (other fields omitted): {preview}"
             header = "TOOL result"
             tool_name = getattr(message, "tool_name", None) or getattr(
@@ -2546,7 +2551,7 @@ class ContextPlan:
         # execute the tool. Keep the assistant call and paired results intact
         # (adapters that require the reasoning field still send an empty one).
         # Pending exchanges must keep the original reasoning for continuation.
-        if self.compression_enabled and self.meta:
+        if self.compression_enabled and self.meta and self.provider == "deepseek":
             payload_tokens = _estimate_message_tokens(
                 messages, model_id=self.tokenizer_model_id, provider=self.provider
             ) + max(self.tool_definition_tokens, 0)

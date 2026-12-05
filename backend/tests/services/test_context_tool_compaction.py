@@ -57,6 +57,7 @@ def test_large_structured_tool_results_keep_exact_fields_and_original_reference(
         "receipt": "r-001",
         "allowed": False,
         "cursor": None,
+        "result": {"archive_key": "archive-731"},
         "rows": ["data"] * 1000,
     }
     raw = json.dumps(payload)
@@ -88,7 +89,12 @@ def test_large_structured_tool_results_keep_exact_fields_and_original_reference(
     )
     assert changed and covered == [2]
     assert f"tr1:{round_id}:call-1" in reduced[2].content
-    expected = {"receipt": "r-001", "allowed": False, "cursor": None}
+    expected = {
+        "receipt": "r-001",
+        "allowed": False,
+        "cursor": None,
+        "result": {"archive_key": "archive-731"},
+    }
     assert json.loads(reduced[2].content.split("\nRetained fields: ", 1)[1]) == expected
     transcript = _render_summary_transcript(messages, compact_tool_results=True)
     assert (

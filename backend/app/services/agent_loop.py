@@ -518,6 +518,7 @@ class AgentLoop:
         self._round_index = context.first_round_index
         self._consecutive_pause_turns = 0
         self._readback_pages: set[tuple[str, int, str]] = set()
+        self._visible_readback_pages: set[tuple[str, int, str]] = set()
         self._readback_stalled = False
         self._deadline_at: float | None = None
         # Current model trajectory entry id; tool entries link to it.
@@ -784,7 +785,7 @@ class AgentLoop:
                     and isinstance(content, str)
                 ):
                     key = (ref, offset, content)
-                    if not content or key in self._readback_pages:
+                    if not content or key in self._visible_readback_pages:
                         self._readback_stalled = True
                         tool_result = json.dumps(
                             {
@@ -1731,6 +1732,22 @@ class AgentLoop:
                 messages_for_llm = [
                     m.model_dump(exclude_none=True) for m in prepared.messages
                 ]
+                self._visible_readback_pages.clear()
+                for message in prepared.messages:
+                    if message.name != "read_tool_result" or not isinstance(
+                        message.content, str
+                    ):
+                        continue
+                    page = _safe_arguments(message.content)
+                    ref, offset, content = (
+                        page.get(key) for key in ("ref", "offset", "content")
+                    )
+                    if (
+                        isinstance(ref, str)
+                        and isinstance(offset, int)
+                        and isinstance(content, str)
+                    ):
+                        self._visible_readback_pages.add((ref, offset, content))
 
             # Per-iteration accumulators reset exactly like the original
             # per-path loops (content from a tool turn is not carried into the

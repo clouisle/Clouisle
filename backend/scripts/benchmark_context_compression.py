@@ -17,6 +17,7 @@ import argparse
 import asyncio
 import hashlib
 import json
+import sys
 import time
 from unittest.mock import patch
 from uuid import uuid4
@@ -135,14 +136,23 @@ async def run_arm(args, cfg, adapter, user, team, repeat, compressed):
         async def call(kind, messages, tools=None):
             totals = usage[kind]
             totals[2] += 1
-            response = await asyncio.wait_for(
-                adapter.chat(
-                    [ModelMessage.model_validate(message) for message in messages],
-                    tools=tools,
-                ),
-                timeout=args.request_timeout,
+            try:
+                response = await asyncio.wait_for(
+                    adapter.chat(
+                        [ModelMessage.model_validate(message) for message in messages],
+                        tools=tools,
+                    ),
+                    timeout=args.request_timeout,
+                )
+            except TimeoutError:
+                raise
+            except Exception as exc:
+                raise model_manager._handle_error(
+                    exc, cfg.provider, cfg.model_id
+                ) from exc
+            totals[0] += (
+                response.usage.total_input_tokens or response.usage.prompt_tokens
             )
-            totals[0] += response.usage.prompt_tokens
             totals[1] += response.usage.completion_tokens
             evidence[kind].append(
                 {
@@ -179,7 +189,8 @@ async def run_arm(args, cfg, adapter, user, team, repeat, compressed):
             prepared = await prepare_model_context(**kwargs, provider=cfg.provider)
             meta = prepared.compression
             if meta.actions and meta.after_tokens < meta.before_tokens:
-                compression_turns += 1
+                if "summary_fallback" not in meta.actions:
+                    compression_turns += 1
                 actions.append(
                     dict(
                         turn=reply_turns + 1,
@@ -234,7 +245,7 @@ async def run_arm(args, cfg, adapter, user, team, repeat, compressed):
                 model_provider=cfg.provider,
                 streaming=False,
                 model_context_limit=args.budget if compressed else cfg.context_length,
-                model_max_output_tokens=512,
+                model_max_output_tokens=adapter.max_tokens,
                 max_iterations=args.pages + 6,
                 tools=[TOOL, READBACK],
                 count_tool_definition_tokens=count_tool_definition_tokens,
@@ -286,6 +297,10 @@ async def run_arm(args, cfg, adapter, user, team, repeat, compressed):
         elif not all(checks.values()):
             failures.append("incorrect_fields")
         passed &= ok
+        # Keep benchmark evidence attributable to the tool, not assistant echoes.
+        await Message.filter(
+            conversation=loaded, round_id=round_id, round_role="assistant_step"
+        ).update(content="", reasoning_content=None)
         # Do not leak previous quiz answers into later phases: only the first
         # tool result should be authoritative for the key and publication rule.
         final = await Message.create(
@@ -351,6 +366,7 @@ async def run_arm(args, cfg, adapter, user, team, repeat, compressed):
                     required=args.min_compressions,
                 )
             ),
+            file=sys.stderr,
             flush=True,
         )
         return False
@@ -366,6 +382,9 @@ async def main(args):
             raise SystemExit(
                 "The model needs a configured context length above --budget"
             )
+        cfg.max_output_tokens = min(
+            cfg.max_output_tokens or 512, max(args.budget // 3, 1), 512
+        )
         adapter = model_manager._get_chat_adapter(cfg)
     finally:
         await Tortoise.close_connections()
