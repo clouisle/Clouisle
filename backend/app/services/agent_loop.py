@@ -1733,12 +1733,13 @@ class AgentLoop:
                     m.model_dump(exclude_none=True) for m in prepared.messages
                 ]
                 self._visible_readback_pages.clear()
-                for message in prepared.messages:
-                    if message.name != "read_tool_result" or not isinstance(
-                        message.content, str
+                for message in messages_for_llm:
+                    text = message.get("content")
+                    if message.get("name") != "read_tool_result" or not isinstance(
+                        text, str
                     ):
                         continue
-                    page = _safe_arguments(message.content)
+                    page = _safe_arguments(text)
                     ref, offset, content = (
                         page.get(key) for key in ("ref", "offset", "content")
                     )
