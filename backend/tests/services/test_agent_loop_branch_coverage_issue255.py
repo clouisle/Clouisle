@@ -21,8 +21,8 @@ from app.llm.types import (
     ToolCall,
     Usage,
 )
-from app.services import agent_loop, agent_round
-from app.services.agent_loop import AgentLoop, AgentLoopContext, ContextTurn
+from app.services import agent_round, harness_runtime as agent_loop
+from app.services.harness_runtime import AgentLoop, AgentLoopContext, ContextTurn
 
 
 def _tool(name: str, call_id: str, arguments: str = "{}") -> ToolCall:
@@ -297,10 +297,10 @@ async def test_agent_loop_error_capture_and_empty_iteration(monkeypatch):
         await _consume_loop(loop)
 
     provider = AsyncMock(return_value=_response())
-    empty_loop = AgentLoop(_context(max_iterations=0, team_chat=provider))
-    await _consume_loop(empty_loop)
+    # Explicit limits must be positive and fail before any I/O.
+    with pytest.raises(ValueError, match="max_iterations must be a positive integer"):
+        await _consume_loop(AgentLoop(_context(max_iterations=0, team_chat=provider)))
     provider.assert_not_awaited()
-    assert empty_loop.result.max_iterations_reached is False
 
 
 @pytest.mark.asyncio
@@ -757,7 +757,7 @@ async def test_agent_loop_shared_scheduler_converts_unexpected_exception(monkeyp
 @pytest.mark.asyncio
 async def test_agent_loop_pre_turn_deadline_and_missing_model_are_terminal():
     provider = AsyncMock(return_value=_response())
-    deadline = AgentLoop(_context(team_chat=provider, deadline_seconds=-1))
+    deadline = AgentLoop(_context(team_chat=provider, deadline_seconds=1e-9))
     await _consume_loop(deadline)
     provider.assert_not_awaited()
     assert deadline.result.deadline_exceeded is True
@@ -900,17 +900,6 @@ async def test_agent_loop_stop_skip_emits_media_with_filtered_events(monkeypatch
     async def build_turn(**_kwargs):
         return ContextTurn(prepared=_prepared())
 
-    def skipped_tool(tc, *, reason):
-        record = {
-            "id": tc.id,
-            "name": tc.function.name,
-            "arguments": {},
-            "display_result": reason,
-            "llm_result": reason,
-            "display_name": tc.function.name,
-        }
-        return "call", "result", "media", record
-
     def make_loop(formatter):
         checks = 0
 
@@ -928,7 +917,6 @@ async def test_agent_loop_stop_skip_emits_media_with_filtered_events(monkeypatch
                 persist_step_per_tool=True,
             )
         )
-        loop._skipped_tool = skipped_tool
         return loop
 
     filtered = make_loop(lambda _name, _payload: None)
@@ -944,7 +932,17 @@ async def test_agent_loop_stop_skip_emits_media_with_filtered_events(monkeypatch
     visible_media = make_loop(media_formatter)
     await _consume_loop(visible_media)
     assert visible_media.result.manually_stopped is True
-    assert "media_result" in media_events
+    # A skipped call's protocol result is a plain error payload, so no media
+    # event is produced even when the formatter would surface one.
+    assert "media_result" not in media_events
+
+
+async def _media_tool(name, _arguments, **_kwargs):
+    return {
+        "kind": "media.image",
+        "success": True,
+        "images": [{"image": {"url": f"https://example.test/{name}.png"}}],
+    }
 
 
 @pytest.mark.asyncio
@@ -985,39 +983,25 @@ async def test_agent_loop_shared_and_sequential_media_paths(monkeypatch):
             usage=Usage(prompt_tokens=1, completion_tokens=1, total_tokens=2),
         )
 
-    async def fake_shared_execute(*, tc, **_kwargs):
-        return (
-            "",
-            "result",
-            "media",
-            {
-                "id": tc.id,
-                "name": tc.function.name,
-                "arguments": {},
-                "display_result": "display",
-                "llm_result": "llm",
-                "display_name": tc.function.name,
-            },
-        )
-
     def formatter(name, _payload):
         return None if name == agent_loop.MEDIA_RESULT else name
+
+    from app.models.agent import Message as StoredMessage  # noqa: F401
 
     shared = AgentLoop(
         _context(
             streaming=True,
             team_chat_stream=shared_stream,
+            execute_tool_call=_media_tool,
             formatter=formatter,
             tool_concurrency=lambda _name: "shared",
             persist_step_per_tool=True,
         )
     )
-    shared._build_tool_call_sse = lambda _tc: ""
-    shared._execute_one_tool = fake_shared_execute
     await _consume_loop(shared)
     assert shared.result.full_content == "done"
 
-    async def cancelled_execute(*, tc, **_kwargs):
+    async def cancelled_execute(_name, _arguments, **_kwargs):
         raise asyncio.CancelledError()
 
     async def shared_response(**_kwargs):
@@ -1029,11 +1013,11 @@ async def test_agent_loop_shared_and_sequential_media_paths(monkeypatch):
     cancelled = AgentLoop(
         _context(
             team_chat=shared_response,
+            execute_tool_call=cancelled_execute,
             tool_concurrency=lambda _name: "shared",
             persist_step_per_tool=True,
         )
     )
-    cancelled._execute_one_tool = cancelled_execute
     with pytest.raises(asyncio.CancelledError):
         await _consume_loop(cancelled)
 
@@ -1050,21 +1034,6 @@ async def test_agent_loop_shared_and_sequential_media_paths(monkeypatch):
             )
         return _response(content="finished")
 
-    async def fake_sequential_execute(*, tc, **_kwargs):
-        return (
-            "",
-            "result",
-            "media",
-            {
-                "id": tc.id,
-                "name": tc.function.name,
-                "arguments": {},
-                "display_result": "display",
-                "llm_result": "llm",
-                "display_name": tc.function.name,
-            },
-        )
-
     def sequential_formatter(name, _payload):
         nonlocal media_count
         if name == agent_loop.MEDIA_RESULT:
@@ -1075,14 +1044,17 @@ async def test_agent_loop_shared_and_sequential_media_paths(monkeypatch):
     sequential = AgentLoop(
         _context(
             team_chat=sequential_response,
+            execute_tool_call=_media_tool,
             formatter=sequential_formatter,
             tool_concurrency=lambda _name: "exclusive",
             persist_step_per_tool=True,
         )
     )
-    sequential._execute_one_tool = fake_sequential_execute
     await _consume_loop(sequential)
     assert sequential.result.full_content == "finished"
+    # One media event per media-producing result; the formatter's filter keeps
+    # the first and drops the second.
+    assert media_count == 2
     assert media_count == 2
 
 

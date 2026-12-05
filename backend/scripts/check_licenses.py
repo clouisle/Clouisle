@@ -285,6 +285,17 @@ def evaluate_license(policy: Policy, license_value: str) -> tuple[bool, str]:
     return False, f"unknown license: {token}"
 
 
+def read_license_expression(name: str) -> str:
+    """Read the PEP 639 ``License-Expression`` field when the collector misses it."""
+    from importlib.metadata import PackageNotFoundError, distribution
+
+    try:
+        metadata = distribution(name).metadata
+    except (PackageNotFoundError, ValueError, TypeError):
+        return ""
+    return str(metadata.get("License-Expression") or "").strip()
+
+
 def run_pip_licenses() -> list[dict[str, Any]]:
     result = subprocess.run(
         ["pip-licenses", "--format=json", "--with-urls"],
@@ -305,6 +316,8 @@ def main() -> int:
         version = package.get("Version", "")
         license_value = str(package.get("License", "")).strip()
         license_value = license_value.split("\n", 1)[0].strip()
+        if not license_value or license_value.upper() == "UNKNOWN":
+            license_value = read_license_expression(name)
 
         exception = find_exception(policy, name, version, license_value)
         if exception is not None:

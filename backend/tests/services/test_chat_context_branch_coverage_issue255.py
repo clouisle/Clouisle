@@ -16,6 +16,7 @@ from app.llm.types import (
 )
 from app.models.agent import MessageRole as ConversationMessageRole
 from app.services import chat_context
+from clouisle_harness.context import build_token_budget
 
 
 def _agent(**values):
@@ -150,7 +151,7 @@ def test_context_content_and_configuration_boundaries(monkeypatch):
         is True
     )
     assert (
-        chat_context._build_token_budget(
+        build_token_budget(
             context_limit=10_000,
             model_max_output_tokens=512,
         ).input_budget

@@ -32,7 +32,7 @@ from app.llm.types import (
     ToolCall,
     Usage,
 )
-from app.services.agent_loop import (
+from app.services.harness_runtime import (
     AgentLoop,
     AgentLoopContext,
     ContextTurn,

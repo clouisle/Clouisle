@@ -32,6 +32,25 @@ jobs:
     - name: Check dependency licenses
       run: uv run python scripts/check_licenses.py
 
+    - name: Build and verify the standalone harness wheel
+      run: |
+        ROOT="$PWD"
+        TMP="$(mktemp -d)"
+        uv build --project packages/clouisle-harness --wheel --out-dir "$TMP/wheels"
+        WHEEL="$TMP/wheels/clouisle_harness-0.1.0-py3-none-any.whl"
+        uv venv --python 3.13 "$TMP/core-env"
+        uv pip install --python "$TMP/core-env/bin/python" --no-deps "$WHEEL"
+        cd "$TMP"
+        "$TMP/core-env/bin/python" -m unittest discover \
+          -s "$ROOT/packages/clouisle-harness/tests" -p 'test_core_*.py'
+
+        uv venv --python 3.13 "$TMP/cli-env"
+        uv pip install --python "$TMP/cli-env/bin/python" \
+          "clouisle-harness[openai] @ file://$WHEEL" \
+          "$ROOT/packages/clouisle-harness/tests/fixtures/example_plugins"
+        "$TMP/cli-env/bin/python" -m unittest discover \
+          -s "$ROOT/packages/clouisle-harness/tests" -p 'test_cli_*.py'
+
     - name: Check i18n catalogs
       run: uv run python scripts/check_i18n_catalogs.py
 

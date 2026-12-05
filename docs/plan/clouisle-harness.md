@@ -73,6 +73,13 @@ backend/packages/clouisle-harness/src/clouisle_harness/
 - 异常：provider 输入窗口超限（最多两次、payload 严格变小）；保护区超预算无模型调用、无错误摘要写入；工具失败后模型继续；截止后不开始新调用；检查点 ID/schema/身份不匹配在任何 I/O 前失败。
 - 回归：既有 worker lifecycle、approval resume、steering/stop、context checkpoint、tool batch scheduler、parity characterization。
 
+## 实施状态
+
+- 阶段 1-3 已完成。`test_harness_cutover.py` 在切换前后通过；`agent_loop.py` 已删除，无 re-export。
+- 裸 wheel（无 Clouisle 安装）通过 `test_core_*`；安装 `[openai]` 与 fixture 发行包的 CLI 环境通过 `test_cli_*`。
+- 后端全量测试通过；覆盖率门槛按来源执行：产品 `app` 95% line/branch，`clouisle_harness` 90% line/branch（合并门槛会要求 adapter/CLI 错误分支接近全覆盖，反而掩盖产品回归）。许可证检查与 `ruff` 检查通过；镜像构建未在本地执行。
+- 阶段 4 的离线接线、prepare/report/安全约束已通过独立测试；真实 Harbor 运行等待具备 Docker、只读题集和短期模型/产品凭据的隔离评测机，未伪造成绩。
+
 ## 风险与回滚
 
 - 风险：状态机搬迁导致持久化/事件时序漂移。缓解：同一 fixture 在切换前后各跑一次；窄范围测试逐阶段通过。

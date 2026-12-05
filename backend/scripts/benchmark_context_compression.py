@@ -34,7 +34,7 @@ from app.models.agent import Agent, Conversation, Message
 from app.models.agent_run import AgentRun
 from app.models.model import Model
 from app.models.user import Team, User
-from app.services.agent_loop import AgentLoop, AgentLoopContext, ContextTurn
+from app.services.harness_runtime import AgentLoop, AgentLoopContext, ContextTurn
 from app.services.chat_context import (
     DEFAULT_OUTPUT_TOKEN_RESERVE,
     prepare_model_context,

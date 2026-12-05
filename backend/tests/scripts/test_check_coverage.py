@@ -5,16 +5,34 @@ import pytest
 from scripts.check_coverage import check_coverage, coverage_percent
 
 
-def write_report(tmp_path, *, covered_lines=95, covered_branches=95):
+def _entry(covered_lines, covered_branches):
+    return {
+        "summary": {
+            "covered_lines": covered_lines,
+            "num_statements": 100,
+            "covered_branches": covered_branches,
+            "num_branches": 100,
+        }
+    }
+
+
+def write_report(
+    tmp_path,
+    *,
+    product_lines=95,
+    product_branches=95,
+    harness_lines=95,
+    harness_branches=95,
+):
     report = tmp_path / "coverage.json"
     report.write_text(
         json.dumps(
             {
-                "totals": {
-                    "covered_lines": covered_lines,
-                    "num_statements": 100,
-                    "covered_branches": covered_branches,
-                    "num_branches": 100,
+                "files": {
+                    "app/service.py": _entry(product_lines, product_branches),
+                    "packages/clouisle-harness/src/clouisle_harness/engine.py": _entry(
+                        harness_lines, harness_branches
+                    ),
                 }
             }
         )
@@ -34,8 +52,8 @@ def test_check_coverage_rejects_either_metric_below_threshold(
         check_coverage(
             write_report(
                 tmp_path,
-                covered_lines=covered_lines,
-                covered_branches=covered_branches,
+                product_lines=product_lines,
+                product_branches=product_branches,
             )
         )
 

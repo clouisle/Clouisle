@@ -66,7 +66,7 @@ def _input(run_id, kind=AgentRunInputKind.STEER, content="x", sequence=1):
 async def test_loop_injects_steering_into_working_history(monkeypatch):
     """Steering consumed at a safe boundary appears in the next provider
     context's working history."""
-    from app.services.agent_loop import (
+    from app.services.harness_runtime import (
         AgentLoop,
         AgentLoopContext,
         ContextTurn,
@@ -155,7 +155,7 @@ async def test_loop_injects_steering_into_working_history(monkeypatch):
 @pytest.mark.asyncio
 async def test_stop_requested_between_turns_marks_stopped(monkeypatch):
     """A stop checked at a safe boundary persists partial content and stops."""
-    from app.services.agent_loop import (
+    from app.services.harness_runtime import (
         AgentLoop,
         AgentLoopContext,
         ContextTurn,

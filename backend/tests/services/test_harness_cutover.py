@@ -17,7 +17,6 @@ from __future__ import annotations
 import json
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
@@ -47,7 +46,7 @@ from app.models.agent import (
 from app.models.agent_run import AgentRun, AgentRunMode, AgentRunStatus
 from app.models.user import Team, TeamMember, User
 from app.services import agent_run_store, agent_run_stream
-from app.services.agent_loop import AgentLoop, AgentLoopContext, ContextTurn
+from app.services.harness_runtime import AgentLoop, AgentLoopContext, ContextTurn
 from app.services.agent_run_worker import run_agent_round
 
 

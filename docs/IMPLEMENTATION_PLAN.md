@@ -4,9 +4,10 @@
 
 - **clouisle-harness** — In progress. Extract the agent harness into an independently installable `clouisle-harness` package used by the production worker, with native model/tool/context/checkpoint plugin contracts and a standalone CLI. See `docs/plan/clouisle-harness.md`.
   - [x] 1. Lock production wait/resume behavior with a cutover fixture
-  - [ ] 2. Extract the state machine, product adapter, packaging and coverage
-  - [ ] 3. Deliver the CLI, default components and installable plugins
-  - [ ] 4. Wire Terminal-Bench 2.0 subset and split standalone/product scores
+  - [x] 2. Extract the state machine, product adapter, packaging and coverage
+  - [x] 3. Deliver the CLI, default components and installable plugins
+  - [x] 4. Wire the Terminal-Bench 2.0 subset and the offline report pipeline
+  - [ ] Before release: run the staged subset with Harbor on an isolated VM and real credentials
 
 - **chat-idle-state** — [Plan](plan/chat-idle-state.md)
   - [x] Add a credential-scoped conversation state read without loading messages
