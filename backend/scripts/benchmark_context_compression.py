@@ -35,7 +35,10 @@ from app.models.agent_run import AgentRun
 from app.models.model import Model
 from app.models.user import Team, User
 from app.services.agent_loop import AgentLoop, AgentLoopContext, ContextTurn
-from app.services.chat_context import prepare_model_context
+from app.services.chat_context import (
+    DEFAULT_OUTPUT_TOKEN_RESERVE,
+    prepare_model_context,
+)
 from app.services.tool_result_readback import (
     build_read_tool_result_schema,
     execute_read_tool_result,
@@ -382,10 +385,20 @@ async def main(args):
             raise SystemExit(
                 "The model needs a configured context length above --budget"
             )
-        cfg.max_output_tokens = min(
-            cfg.max_output_tokens or 512, max(args.budget // 3, 1), 512
-        )
         adapter = model_manager._get_chat_adapter(cfg)
+        reserve_limit = min(args.budget // 3, DEFAULT_OUTPUT_TOKEN_RESERVE)
+        output_cap = min(adapter.max_tokens or 512, reserve_limit, 512)
+        if (
+            cfg.provider == "anthropic"
+            and adapter.thinking_enabled
+            and adapter.thinking_budget
+        ):
+            output_cap = max(output_cap, adapter.thinking_budget + 1)
+            if output_cap > min(reserve_limit, adapter.max_tokens or reserve_limit):
+                raise SystemExit(
+                    "Configured Anthropic thinking budget does not fit the model output limit or --budget"
+                )
+        cfg.max_output_tokens = output_cap
     finally:
         await Tortoise.close_connections()
     await Tortoise.init(db_url="sqlite://:memory:", modules=modules)

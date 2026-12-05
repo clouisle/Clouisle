@@ -248,7 +248,7 @@ async def test_duplicate_readback_page_yields_a_turn_without_readback(
     )
 
     async def build_turn(**kwargs):
-        prepared = _prepared_messages(kwargs)
+        prepared = _prepared_messages({})
         for entry in kwargs.get("history_override") or []:
             if entry.get("role") == "tool" and not (evicted and len(offers) == 2):
                 prepared.messages.append(

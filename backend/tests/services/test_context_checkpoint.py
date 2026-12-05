@@ -943,15 +943,15 @@ async def test_reused_summary_tail_fit_keeps_exact_evidence():
 
 
 @pytest.mark.anyio
-async def test_completed_reasoning_reclaims_budget_without_changing_tool_protocol(
+async def test_compaction_preserves_deepseek_reasoning_and_tool_protocol(
     monkeypatch,
 ):
     messages, meta, _ = _build_view(
-        [("done", "small readback page"), ("pending", "unused")]
+        [("done", "large result " * 1200), ("pending", "unused")]
     )
     messages.pop()
     meta.pop()
-    messages[2].reasoning_content = "reasoning " * 1200
+    messages[2].reasoning_content = "Completed tool reasoning."
     messages[4].reasoning_content = "Pending tool reasoning."
     _patch_checkpoint_io(monkeypatch, loaded=None, versions={})
 
@@ -960,11 +960,10 @@ async def test_completed_reasoning_reclaims_budget_without_changing_tool_protoco
     prepared = await plan.finalize()
 
     assert prepared.compression.after_tokens <= 512
-    assert prepared.messages[2].reasoning_content == ""
-    assert prepared.messages[2].tool_calls == messages[2].tool_calls
-    assert prepared.messages[3] == messages[3]
+    assert prepared.messages[2] == messages[2]
+    assert prepared.messages[3].tool_call_id == messages[3].tool_call_id
+    assert "read_tool_result" in prepared.messages[3].content
     assert prepared.messages[4] == messages[4]
-    assert messages[2].reasoning_content == "reasoning " * 1200
 
 
 @pytest.mark.anyio
