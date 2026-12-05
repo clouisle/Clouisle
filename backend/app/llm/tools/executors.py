@@ -9,6 +9,7 @@ import logging
 import mimetypes
 import re
 from base64 import b64decode
+from traceback import walk_tb
 from typing import Any
 import socket
 
@@ -401,7 +402,12 @@ async def execute_http_tool(
     except httpx.TimeoutException:
         return {"success": False, "error": t("request_timeout")}
     except Exception as e:
-        logger.warning("HTTP tool execution failed (%s)", type(e).__name__)
+        # Log frame locations only: HTTP exceptions can contain credential headers.
+        frames = "\n".join(
+            f"  {frame.f_code.co_filename}:{line} in {frame.f_code.co_name}"
+            for frame, line in walk_tb(e.__traceback__)
+        )
+        logger.warning("HTTP tool execution failed (%s)\n%s", type(e).__name__, frames)
         return {"success": False, "error": t("tool_execution_failed")}
 
 

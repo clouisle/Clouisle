@@ -271,17 +271,12 @@ async def test_custom_mcp_execution_covers_configuration_success_and_failure(
     assert execute.await_args.kwargs["operation"] == "remote_name"
     assert request.arguments == {"__tool_name__": "remote_name", "value": 1}
 
-    execute.side_effect = RuntimeError("secret detail")
-    monkeypatch.setattr(
-        tools,
-        "resolve_user_visible_error",
-        lambda _error, **_kwargs: "safe MCP error",
-    )
+    execute.side_effect = RuntimeError("Remote endpoint unavailable")
     failed = data(
         await tools.test_tool(ToolExecuteRequest(name=mcp_tool.name), team_id, current)
     )
     assert failed.success is False
-    assert failed.error == "safe MCP error"
+    assert failed.error == "Remote endpoint unavailable"
 
 
 @pytest.mark.asyncio
