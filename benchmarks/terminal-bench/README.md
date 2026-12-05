@@ -74,6 +74,12 @@ drops the oldest complete tool exchanges of a long turn and truncates
 oversized tool text in place, always keeping the system prompt, the current
 instruction and the latest exchange's tool-call pairing.
 
+The standalone agent also enables `run_command` because all three pinned
+tasks require executing Python or shell (`/app/eval.py`, log aggregation, a
+49 MB CSV transform). It runs with `/app` as the working directory, a 120 s
+per-call cap, and 256 KiB combined output clipping; Harbor's task network
+policy still applies. The product bridge keeps only the three file tools.
+
 The default `openai` adapter supports text and function tools only; media
 requests fail before the provider call. It reads `OPENAI_API_KEY` and honours
 `OPENAI_BASE_URL` for OpenAI-compatible gateways; set `OPENAI_BASE_URL` only

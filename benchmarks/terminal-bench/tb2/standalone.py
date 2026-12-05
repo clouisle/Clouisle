@@ -102,7 +102,7 @@ class StandaloneAgent(BaseAgent):
             raise ConfigurationError("a model id is required (pass -m openai/<model>)")
 
     async def run(self, instruction, environment, context) -> None:
-        provider = TrialWorkspaceProvider(environment)
+        provider = TrialWorkspaceProvider(environment, enable_command=True)
         harness = Harness(
             OpenAIModelAdapter(model=self.model),
             [provider],

@@ -34,6 +34,8 @@ from clouisle_harness.types import (
 )
 
 MAX_FILE_BYTES = 256 * 1024
+MAX_COMMAND_OUTPUT = 256 * 1024
+COMMAND_TIMEOUT_SECONDS = 120
 DEFAULT_ROOT = "/app"
 _MAX_COMPONENTS = 16
 _MAX_PATH_CHARS = 1024
@@ -101,6 +103,8 @@ class RemoteOps(Protocol):
     async def read(self, relative: str, *, max_bytes: int, timeout: int) -> bytes: ...
 
     async def write(self, relative: str, data: bytes, *, timeout: int) -> None: ...
+
+    async def run(self, command: str, *, timeout: int) -> object: ...
 
 
 def validate_relative(path: object, *, allow_root: bool = False) -> list[str]:
@@ -193,13 +197,29 @@ class ShellRemoteOps:
                 f"rm -f -- {shlex.quote(remote_temp)}", timeout_sec=timeout
             )
 
+    async def run(self, command: str, *, timeout: int) -> object:
+        return await self.environment.exec(command, cwd=self.root, timeout_sec=timeout)
+
 
 def _stderr(result: object) -> str:
     return str(getattr(result, "stderr", "") or "").strip()
 
 
+def _clip(text: str, *, half: bool = False) -> str:
+    limit = MAX_COMMAND_OUTPUT // 2 if half else MAX_COMMAND_OUTPUT
+    if len(text) <= limit:
+        return text
+    marker = "\n[output truncated by harness]"
+    return text[: limit - len(marker)] + marker
+
+
 class TrialWorkspaceProvider:
-    """The three workspace tools bound to one trial environment."""
+    """The workspace tools bound to one trial environment.
+
+    ``list_files``/``read_file``/``write_file`` are the product bridge contract.
+    The standalone benchmark may additionally enable ``run_command`` for tasks
+    that require executing Python or shell; the product bridge leaves it off.
+    """
 
     def __init__(
         self,
@@ -208,17 +228,19 @@ class TrialWorkspaceProvider:
         root: str = DEFAULT_ROOT,
         max_bytes: int = MAX_FILE_BYTES,
         call_timeout: int = 30,
+        enable_command: bool = False,
         ops: RemoteOps | None = None,
     ) -> None:
         self.environment = environment
         self.root = root
         self.max_bytes = int(max_bytes)
         self.call_timeout = int(call_timeout)
+        self.enable_command = bool(enable_command)
         self.ops = ops or ShellRemoteOps(environment, root=root)
         self.serial = asyncio.Lock()
 
     async def tools(self) -> Sequence[ToolSpec]:
-        return [
+        specs = [
             ToolSpec(
                 name="list_files",
                 description="List entries directly inside /app.",
@@ -259,6 +281,29 @@ class TrialWorkspaceProvider:
                 },
             ),
         ]
+        if self.enable_command:
+            specs.append(
+                ToolSpec(
+                    name="run_command",
+                    description=(
+                        "Run a shell command inside /app. The command may create "
+                        "or modify files and run Python; network access is not "
+                        "guaranteed. Output is limited to 256 KiB."
+                    ),
+                    parameters={
+                        "type": "object",
+                        "properties": {
+                            "command": {
+                                "type": "string",
+                                "description": "Shell command line to execute in /app",
+                            }
+                        },
+                        "required": ["command"],
+                        "additionalProperties": False,
+                    },
+                )
+            )
+        return specs
 
     def _timeout(self, context: ToolContext) -> int:
         if context.deadline_at is None:
@@ -319,6 +364,28 @@ class TrialWorkspaceProvider:
                 return data.decode("utf-8")
             except UnicodeDecodeError as exc:
                 raise ToolError("file is not valid UTF-8 text") from exc
+        if name == "run_command":
+            if not self.enable_command:
+                raise ToolError("run_command is not enabled for this agent")
+            command = arguments.get("command")
+            if not isinstance(command, str) or not command.strip():
+                raise ToolError("command must be a non-empty string")
+            if len(command) > 64 * 1024:
+                raise ToolError("command is too long")
+            result = await self.ops.run(
+                command,
+                timeout=min(timeout, COMMAND_TIMEOUT_SECONDS),
+            )
+            stdout = _clip(str(getattr(result, "stdout", "") or ""), half=True)
+            stderr = _clip(str(getattr(result, "stderr", "") or ""), half=True)
+            return json.dumps(
+                {
+                    "exit_code": int(getattr(result, "return_code", -1)),
+                    "stdout": stdout,
+                    "stderr": stderr,
+                },
+                ensure_ascii=False,
+            )
         if name == "write_file":
             parts = validate_relative(arguments.get("path"))
             text = arguments.get("text")

@@ -66,6 +66,10 @@ class InMemoryOps:
         self.calls.append(("write", relative))
         self.files[relative] = data
 
+    async def run(self, command: str, *, timeout: int) -> object:
+        self.calls.append(("run", command))
+        return SimpleNamespace(stdout="ran", stderr="", return_code=0)
+
 
 class RecordedEnvironment:
     """Fake BaseEnvironment capturing exec/upload calls."""
@@ -87,6 +91,32 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
         ops = InMemoryOps()
         provider = TrialWorkspaceProvider(object(), ops=ops)
         return provider, ops
+
+    async def test_run_command_is_opt_in_and_reports_output(self) -> None:
+        provider, ops = self._provider()
+        tools = await provider.tools()
+        self.assertEqual(
+            [tool.name for tool in tools],
+            ["list_files", "read_file", "write_file"],
+        )
+        enabled = TrialWorkspaceProvider(object(), ops=ops, enable_command=True)
+        self.assertIn("run_command", [tool.name for tool in await enabled.tools()])
+        from clouisle_harness.types import ToolCall, ToolContext
+
+        result = await enabled.execute(
+            ToolCall(
+                id="c",
+                name="run_command",
+                arguments=json.dumps({"command": "python x.py"}),
+            ),
+            ToolContext(run_id="r", call_index=1),
+        )
+        self.assertFalse(result.is_error)
+        self.assertEqual(
+            json.loads(result.model_content),
+            {"exit_code": 0, "stdout": "ran", "stderr": ""},
+        )
+        self.assertEqual(ops.calls[-1], ("run", "python x.py"))
 
     async def test_roundtrip_and_path_validation(self) -> None:
         provider, ops = self._provider()
