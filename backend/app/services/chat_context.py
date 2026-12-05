@@ -2519,7 +2519,7 @@ class ContextPlan:
             payload_tokens = _estimate_message_tokens(
                 messages, model_id=self.tokenizer_model_id, provider=self.provider
             ) + max(self.tool_definition_tokens, 0)
-            if payload_tokens > token_budget.input_budget:
+            if payload_tokens > self.trigger_budget:
                 trimmed = False
                 for group in _complete_tool_groups(
                     messages,
@@ -2544,7 +2544,7 @@ class ContextPlan:
                             provider=self.provider,
                         )
                         + max(self.tool_definition_tokens, 0)
-                        <= token_budget.input_budget
+                        <= self.trigger_budget
                     ):
                         break
                 if trimmed:
