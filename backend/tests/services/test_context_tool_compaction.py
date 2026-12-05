@@ -1,7 +1,55 @@
+import json
 from uuid import uuid4
 
 from app.llm.types import FunctionCall, Message, MessageRole, ToolCall
-from app.services.chat_context import _compact_tool_groups
+from app.services.chat_context import _compact_tool_groups, _render_summary_transcript
+
+
+def test_large_structured_tool_results_keep_exact_fields_and_original_reference():
+    round_id = uuid4()
+    payload = {
+        "receipt": "r-001",
+        "allowed": False,
+        "cursor": None,
+        "rows": ["data"] * 1000,
+    }
+    raw = json.dumps(payload)
+    result = Message(
+        role=MessageRole.TOOL, name="fetch_rows", tool_call_id="call-1", content=raw
+    )
+    messages = [
+        Message(role=MessageRole.USER, content="Fetch the report"),
+        Message(
+            role=MessageRole.ASSISTANT,
+            tool_calls=[
+                ToolCall(
+                    id="call-1",
+                    function=FunctionCall(name="fetch_rows", arguments="{}"),
+                )
+            ],
+        ),
+        result,
+    ]
+    reduced, changed, covered = _compact_tool_groups(
+        messages,
+        [{}, {"round_id": round_id}, {"round_id": round_id}],
+        budget=512,
+        hard_budget=512,
+        tool_definition_tokens=0,
+        current_user_index=0,
+        model_id=None,
+        provider=None,
+    )
+    assert changed and covered == [2]
+    assert f"tr1:{round_id}:call-1" in reduced[2].content
+    expected = {"receipt": "r-001", "allowed": False, "cursor": None}
+    assert json.loads(reduced[2].content.split("\nRetained fields: ", 1)[1]) == expected
+    transcript = _render_summary_transcript(messages, compact_tool_results=True)
+    assert (
+        json.loads(transcript.split("Retained fields (other fields omitted): ", 1)[1])
+        == expected
+    )
+    assert result.content == raw
 
 
 def test_compaction_keeps_tool_protocol_and_raw_results():

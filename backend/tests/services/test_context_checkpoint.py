@@ -608,7 +608,7 @@ async def test_finalize_creates_semantic_checkpoint_for_covered_groups(monkeypat
     assert "outcome=failed" in view["c0"]
     assert f"ref=tr1:{ROUND}:c0" in view["c0"]
     assert f"ref=tr1:{ROUND}:c1" in view["c0"]
-    assert view["c1"].startswith("[Earlier tool result omitted")
+    assert 'Retained fields: {"success":false}' in view["c1"]
     assert view["c2"] == contents["c2"]
     assert view["c3"] == contents["c3"]
 

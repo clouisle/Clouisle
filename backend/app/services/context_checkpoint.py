@@ -152,10 +152,45 @@ def result_reference(
         return None
 
 
-def omission_marker(ref: str) -> str:
-    return (
+def compact_tool_result_preview(content: str) -> str | None:
+    """Keep exact small top-level scalars when a JSON result is mostly bulk data."""
+    if len(content) <= 512:
+        return None
+    payload = _json_object(content)
+    if not payload:
+        return None
+    fields = {
+        key: value
+        for key, value in payload.items()
+        if not isinstance(value, (dict, list)) and len(str(value)) <= 160
+    }
+    if not fields or len(fields) == len(payload):
+        return None
+    preview = json.dumps(fields, ensure_ascii=False, separators=(",", ":"))
+    return preview if len(preview) <= 384 else None
+
+
+def omission_marker(ref: str, *, content: str = "") -> str:
+    preview = compact_tool_result_preview(content)
+    if preview:
+        return (
+            f"[Partial tool result. Use retained fields directly. Use read_tool_result "
+            f"with ref={ref} only for missing details.]\nRetained fields: {preview}"
+        )
+    marker = (
         "[Earlier tool result omitted from context. Use read_tool_result "
         f"with ref={ref} to read it. Do not assume its contents.]"
+    )
+    return marker
+
+
+def is_omission_marker(content: Any, ref: str) -> bool:
+    return isinstance(content, str) and (
+        content == omission_marker(ref)
+        or content.startswith(
+            "[Partial tool result. Use retained fields directly. Use read_tool_result "
+            f"with ref={ref} only for missing details.]\nRetained fields: "
+        )
     )
 
 

@@ -1301,7 +1301,11 @@ def _assess_pressure(
     return "normal"
 
 
-def _render_summary_transcript(messages: Sequence[Message]) -> str:
+def _render_summary_transcript(
+    messages: Sequence[Message], *, compact_tool_results: bool = False
+) -> str:
+    from app.services.context_checkpoint import compact_tool_result_preview
+
     lines: list[str] = []
     for message in messages:
         role = (
@@ -1309,6 +1313,10 @@ def _render_summary_transcript(messages: Sequence[Message]) -> str:
         )
         text = _stringify_content(message.content)
         if role == "tool":
+            if compact_tool_results:
+                preview = compact_tool_result_preview(text)
+                if preview:
+                    text = f"Retained fields (other fields omitted): {preview}"
             header = "TOOL result"
             tool_name = getattr(message, "tool_name", None) or getattr(
                 message, "name", None
@@ -1347,7 +1355,9 @@ SUMMARY_SYSTEM_INSTRUCTION = (
     "1. Task: the user's overall goal and the latest substantive request in the "
     "covered transcript.\n"
     "2. Completed actions and results: what was already done, key outcomes, and "
-    "exact identifiers, file paths, names, and numbers.\n"
+    "exact identifiers, file paths, names, and numbers. Keep stable task-level "
+    "identifiers from tool results verbatim, even if newer results only contain "
+    "per-step receipts or continuation cursors.\n"
     "3. Pending work: confirmed outstanding work, including the immediate next "
     "step when known. Do not infer a new pending task merely because a background "
     "request had no explicit completion.\n"
@@ -1461,8 +1471,12 @@ async def _summarize_context(
     timeout_seconds: float = CONTEXT_SUMMARY_TIMEOUT_SECONDS,
     max_attempts: int = CONTEXT_SUMMARY_MAX_ATTEMPTS,
     retry_delay_seconds: float = CONTEXT_SUMMARY_RETRY_DELAY_SECONDS,
+    compact_tool_results: bool = True,
 ) -> str | None:
-    transcript = _render_summary_transcript(messages_to_summarize)
+    transcript = _render_summary_transcript(
+        messages_to_summarize,
+        compact_tool_results=compact_tool_results,
+    )
     transcript, _ = truncate_text_to_tokens(
         transcript,
         max_tokens=max(max_transcript_tokens, 1),
@@ -1735,7 +1749,11 @@ def _compact_tool_groups(
                     tool_name=message.name,
                     content=message.content,
                 )
-                replacement = omission_marker(ref) if ref is not None else None
+                replacement = (
+                    omission_marker(ref, content=message.content)
+                    if ref is not None
+                    else None
+                )
             if not replacement or len(message.content) <= len(replacement):
                 continue
             result[index] = message.model_copy(update={"content": replacement})
@@ -1870,7 +1888,9 @@ async def _restore_round_checkpoint(
                 round_id=str(round_id),
             )
         markers = {
-            call_id: checkpoint.omission_marker(entry["ref"])
+            call_id: checkpoint.omission_marker(
+                entry["ref"], content=sources[call_id].content
+            )
             for call_id, entry in entries.items()
         }
         if (
@@ -2005,7 +2025,9 @@ async def _compact_active_round(
         if fresh is not None:
             entries[call_id] = fresh
     readback_markers = {
-        call_id: checkpoint.omission_marker(entry["ref"])
+        call_id: checkpoint.omission_marker(
+            entry["ref"], content=sources[call_id].content
+        )
         for call_id, entry in entries.items()
     }
     result, changed, covered_indexes = _compact_tool_groups(
@@ -2134,6 +2156,7 @@ async def _compact_active_round(
                         max_transcript_tokens=transcript_budget,
                         timeout_seconds=ACTIVE_ROUND_SUMMARY_TIMEOUT_SECONDS,
                         max_attempts=1,
+                        compact_tool_results=False,
                     )
                 except Exception:
                     # Any summarizer failure must degrade to explicit readback
@@ -2243,7 +2266,7 @@ def _markers_present(
     mode: str,
 ) -> tuple[list[dict[str, Any]], bool]:
     """Entries whose markers are in the final view, plus semantic presence."""
-    from app.services.context_checkpoint import omission_marker, semantic_marker
+    from app.services.context_checkpoint import is_omission_marker, semantic_marker
 
     view = {
         message.tool_call_id: message.content
@@ -2257,11 +2280,11 @@ def _markers_present(
     )
     if semantic is not None and semantic in view.values():
         return list(entries), True
-    applied = [
-        entry
-        for entry in entries
-        if view.get(entry["tool_call_id"]) == omission_marker(entry["ref"])
-    ]
+    applied = []
+    for entry in entries:
+        content = view.get(entry["tool_call_id"])
+        if is_omission_marker(content, entry["ref"]):
+            applied.append(entry)
     return applied, False
 
 
