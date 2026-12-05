@@ -661,6 +661,10 @@ class TestHTTPRequestNodeExecutorBehavior:
                 "app.services.workflow.executors.tool.resolve_user_visible_error",
                 side_effect=lambda message, **kwargs: f"public: {message}",
             ),
+            patch(
+                "app.services.workflow.executors.tool.tool_error_message",
+                side_effect=lambda exc, **kwargs: f"public: {exc}",
+            ),
         ):
             timeout = await executor.execute(
                 {"data": {"config": {"url": "https://example.test", "timeout": 2}}},

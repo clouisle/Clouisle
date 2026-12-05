@@ -17,6 +17,7 @@ import trafilatura
 from app.core.i18n import t
 from app.schemas.response import BusinessError
 from app.services.citations import stable_citation_id, with_web_citation_ids
+from app.services.error_messages import tool_error_message
 from app.services.web_search_config import (
     build_searxng_search_url,
     get_web_search_runtime,
@@ -142,7 +143,7 @@ async def _tavily_search(
         logger.error("Tavily search error: %s", e)
         return {
             "query": query,
-            "error": t("tool_execution_failed"),
+            "error": tool_error_message(e),
             "success": False,
             "results": [],
         }
@@ -212,7 +213,7 @@ async def _bocha_search(
         logger.error("Bocha search error: %s", e)
         return {
             "query": query,
-            "error": t("tool_execution_failed"),
+            "error": tool_error_message(e),
             "success": False,
             "results": [],
         }
@@ -291,7 +292,7 @@ async def _deepseek_search(
         logger.error("DeepSeek search error: %s", e)
         return {
             "query": query,
-            "error": t("tool_execution_failed"),
+            "error": tool_error_message(e),
             "success": False,
             "results": [],
         }

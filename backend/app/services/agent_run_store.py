@@ -983,13 +983,15 @@ async def schedule_agent_run_approval_resume(
 
         await dispatch_run(payload, run)
     except Exception as exc:
+        from app.services.error_messages import tool_error_message
+
         logger.exception("Failed to dispatch approval resume for run %s", run.id)
         await transition_run_if_status(
             run,
             AgentRunStatus.QUEUED,
             AgentRunStatus.FAILED,
             error_code="enqueue_failed",
-            error_message=str(exc),
+            error_message=tool_error_message(exc, fallback_key="llm_processing_failed"),
         )
         current = await AgentRun.get_or_none(id=run.id)
         return current

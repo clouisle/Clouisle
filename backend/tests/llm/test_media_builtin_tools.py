@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 from app.core.i18n import t
+from app.llm.errors import ProviderError
 from app.models.model import ModelType
 
 import pytest
@@ -25,6 +26,27 @@ from app.llm.types import (
     VideoContent,
     VideoGenerationResponse,
 )
+
+
+@pytest.mark.anyio
+async def test_generate_image_surfaces_provider_failure_details():
+    agent = SimpleNamespace(enable_image_generation=True, image_generation_config={})
+    error = ProviderError(
+        message="All connection attempts failed",
+        provider="openai",
+        model="gpt-image-1",
+    )
+
+    with patch(
+        "app.llm.tools.builtin.media.model_manager.generate_image",
+        AsyncMock(side_effect=error),
+    ):
+        result = await generate_image(prompt="A cat", agent=agent)
+
+    assert result.display_result["success"] is False
+    assert "All connection attempts failed" in result.display_result["error"]
+    assert "provider=openai" in result.display_result["error"]
+    assert "model=gpt-image-1" in result.display_result["error"]
 
 
 @pytest.mark.anyio

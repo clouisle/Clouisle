@@ -357,13 +357,16 @@ async def submit_chat_run(
             await submission.dispatch()
         except Exception as exc:
             from app.models.agent_run import AgentRunStatus
+            from app.services.error_messages import tool_error_message
 
             await transition_run_if_status(
                 run,
                 AgentRunStatus.QUEUED,
                 AgentRunStatus.FAILED,
                 error_code="enqueue_failed",
-                error_message=str(exc),
+                error_message=tool_error_message(
+                    exc, fallback_key="llm_processing_failed"
+                ),
             )
             raise
 

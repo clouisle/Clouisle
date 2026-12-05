@@ -311,9 +311,10 @@ function RunOverview({
         {trace.expired && <p className="mt-1">{t('runInspector.trace.expired')}</p>}
         {trace.truncated && <p className="mt-1">{t('runInspector.trace.truncated')}</p>}
       </div>
-      {(run.error_category || run.error_code) && (
+      {(run.error_category || run.error_code || run.error_message) && (
         <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">
           <strong>{t('runInspector.trace.error')}:</strong> {[run.error_category, run.error_code].filter(Boolean).join(' · ')}
+          {run.error_message && <p className="mt-1 break-words">{run.error_message}</p>}
         </div>
       )}
     </div>

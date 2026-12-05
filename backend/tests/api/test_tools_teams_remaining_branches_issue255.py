@@ -236,7 +236,7 @@ async def test_test_tool_mcp_branches_do_not_hit_real_mcp():
             return_value=SimpleNamespace(execute=execute),
         ),
         patch(
-            "app.api.v1.endpoints.tools.resolve_user_visible_error",
+            "app.api.v1.endpoints.tools.tool_error_message",
             return_value="safe error",
         ),
     ):

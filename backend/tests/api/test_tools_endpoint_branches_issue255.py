@@ -91,17 +91,12 @@ async def test_saved_mcp_execution_copies_arguments_and_shapes_results(monkeypat
     assert execute.await_args.kwargs["operation"] == "lookup"
     assert arguments == {"__tool_name__": "lookup", "id": 7}
 
-    execute.side_effect = RuntimeError("token leaked")
-    monkeypatch.setattr(
-        tools,
-        "resolve_user_visible_error",
-        lambda error, fallback_key=None: f"safe:{fallback_key}",
-    )
+    execute.side_effect = RuntimeError("Remote endpoint failed\nprivate diagnostic")
     failed = await tools.test_tool(
         ToolExecuteRequest(name="remote", arguments={}), team_id, current_user
     )
     assert failed["data"].success is False
-    assert failed["data"].error == "safe:mcp_tool_execution_failed"
+    assert failed["data"].error == tools.t("mcp_tool_execution_failed")
 
 
 @pytest.mark.asyncio

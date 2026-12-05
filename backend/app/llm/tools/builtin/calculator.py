@@ -11,6 +11,7 @@ import operator
 from typing import Any, Callable
 
 from app.core.i18n import t
+from app.services.error_messages import tool_error_message
 from ..registry import tool_registry, ToolParameter
 
 
@@ -166,10 +167,10 @@ async def calculate(expression: str) -> dict:
             "result": result,
             "success": True,
         }
-    except Exception:
+    except Exception as e:
         return {
             "expression": expression,
-            "error": t("tool_execution_failed"),
+            "error": tool_error_message(e),
             "success": False,
         }
 

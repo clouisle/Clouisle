@@ -17,7 +17,7 @@ from app.core.network_security import (
     validate_external_http_url,
 )
 from app.schemas.response import BusinessError
-from app.services.error_messages import resolve_user_visible_error
+from app.services.error_messages import resolve_user_visible_error, tool_error_message
 
 from ..executor import NodeExecutor, NodeExecutorRegistry, ExecutionResult
 from ..stream import StreamManager
@@ -708,9 +708,9 @@ class HTTPRequestNodeExecutor(NodeExecutor):
 
             validated_url = await asyncio.to_thread(_validate)
         except BusinessError as exc:
-            return ExecutionResult(error=resolve_user_visible_error(str(exc)))
+            return ExecutionResult(error=tool_error_message(exc))
         except ValueError as exc:
-            return ExecutionResult(error=resolve_user_visible_error(str(exc)))
+            return ExecutionResult(error=tool_error_message(exc))
         headers: dict[str, str] = {}
         for key, value in headers_template.items():
             headers[key] = await self._resolve_template(str(value), context)
@@ -756,7 +756,7 @@ class HTTPRequestNodeExecutor(NodeExecutor):
             )
         except Exception as e:
             logger.exception(f"HTTP request error: {e}")
-            return ExecutionResult(error=resolve_user_visible_error(str(e)))
+            return ExecutionResult(error=tool_error_message(e))
 
     async def _resolve_template(
         self,

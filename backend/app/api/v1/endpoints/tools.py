@@ -28,7 +28,7 @@ from app.models.tool import (
 from app.models.tool_approval import ExecutionEntrypoint
 from app.llm.tools import tool_registry, NON_SELECTABLE_BUILTIN_TOOLS
 from app.llm.tools.mcp_client import list_mcp_tools
-from app.services.error_messages import resolve_user_visible_error
+from app.services.error_messages import tool_error_message
 from app.services.mcp_errors import map_mcp_error
 from app.services.audit_log import AuditLogService
 from app.services.tool import ToolExecutor
@@ -247,7 +247,7 @@ async def _run_saved_tool_test(
         return ToolExecuteResponse(
             name=request.name,
             success=False,
-            error=resolve_user_visible_error(str(exc), fallback_key=fallback_key),
+            error=tool_error_message(exc, fallback_key=fallback_key),
             duration_ms=_elapsed_ms(started_at),
         )
     return _tool_test_response(

@@ -55,6 +55,7 @@ class RunSummary(BaseModel):
     total_tokens: int
     error_category: str | None = None
     error_code: str | None = None
+    error_message: str | None = None
     trace_available: bool
     trace_complete: bool
 
