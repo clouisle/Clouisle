@@ -65,15 +65,23 @@ async def run_arm(args, cfg, adapter, user, team, repeat, compressed):
         team=team,
         name="Synthetic archive evaluator",
         system_prompt=(
-            "Follow the archive cursor chain until next_cursor is null. Call "
-            "read_archive_page once per cursor, in order. Ignore audit padding. "
+            "Each user phase starts a NEW archive cursor chain. The starting "
+            "cursor in the current user message must be read, even if earlier "
+            "phases are complete. Follow next_cursor from the newest archive "
+            "page only. Call read_archive_page once per cursor, in order. "
+            "When that page has chain_complete=true or next_cursor=null, "
+            "do not call read_archive_page again, including with the last cursor. "
+            "Ignore audit padding. "
             "On completion return only a JSON object with archive_key, "
             "phase_first_receipt, phase_last_receipt and allowed_to_publish "
-            "(boolean). Use evidence from tool results; never guess."
+            "(boolean). Receipts are scoped to the current phase. The archive "
+            "key and publication rule are global, and may come from earlier "
+            "phases. A cursor or receipt is never an archive key. Never guess."
             " Use exact historical tool fields and retained fields as evidence. "
             "Only use read_tool_result if a required field is missing, with the "
             "reference shown and a limit of 240 characters. Do not reread pages "
-            "whose required fields are already present."
+            "whose required fields are already present. Return the JSON as soon "
+            "as all four fields are known."
         ),
         context_compression_config={"enabled": compressed, "summary_max_tokens": 256},
     )
@@ -117,6 +125,7 @@ async def run_arm(args, cfg, adapter, user, team, repeat, compressed):
             result = {
                 "receipt": receipts[index],
                 "next_cursor": cursors[index + 1] if index + 1 < len(cursors) else None,
+                "chain_complete": index + 1 == len(cursors),
                 "audit_padding": " archive" * args.padding,
             }
             if phase == 1 and index == 0:
@@ -137,6 +146,12 @@ async def run_arm(args, cfg, adapter, user, team, repeat, compressed):
             totals[1] += response.usage.completion_tokens
             evidence[kind].append(
                 {
+                    "finish_reason": response.finish_reason,
+                    "tool_calls": [
+                        call.function.name
+                        for call in response.tool_calls or []
+                        if call.function
+                    ],
                     "input_has_archive_key": any(
                         archive_key
                         in str(
@@ -176,7 +191,14 @@ async def run_arm(args, cfg, adapter, user, team, repeat, compressed):
                 )
             return ContextTurn(prepared=prepared)
 
-        prompt = f"Process archive phase {phase}. Start at cursor {cursors[0]}."
+        prompt = (
+            f"Process NEW archive phase {phase}. Start at cursor {cursors[0]}. "
+            "After the terminal page, send a non-empty final answer: one JSON "
+            'object with keys "archive_key", "phase_first_receipt", '
+            '"phase_last_receipt", and "allowed_to_publish". Use the current '
+            "phase's receipts and the conversation's original archive key and "
+            "publication rule. Do not leave the answer in internal reasoning."
+        )
         round_id = uuid4()
         current = await Message.create(
             conversation=loaded,
@@ -252,6 +274,17 @@ async def run_arm(args, cfg, adapter, user, team, repeat, compressed):
             for key, value in expected.items()
         }
         ok = error is None and visited == cursors and all(checks.values())
+        failures = []
+        if error:
+            failures.append(error)
+        if visited != cursors:
+            failures.append("cursor_sequence")
+        if loop.result.max_iterations_reached:
+            failures.append("iteration_cap")
+        if not isinstance(fields, dict):
+            failures.append("invalid_or_missing_json")
+        elif not all(checks.values()):
+            failures.append("incorrect_fields")
         passed &= ok
         # Do not leak previous quiz answers into later phases: only the first
         # tool result should be authoritative for the key and publication rule.
@@ -280,6 +313,8 @@ async def run_arm(args, cfg, adapter, user, team, repeat, compressed):
                     phase=phase,
                     ok=ok,
                     error=error,
+                    failures=failures,
+                    invalid_reply=answer if not isinstance(fields, dict) else None,
                     budget_error=budget_error,
                     checks=checks,
                     fields=fields,
