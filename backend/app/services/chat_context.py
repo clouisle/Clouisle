@@ -2511,6 +2511,49 @@ class ContextPlan:
                         [*(compression.actions or []), "tool_result_compacted"]
                     )
                 )
+        # Completed exchanges no longer need their private reasoning to
+        # execute the tool. Keep the assistant call and paired results intact
+        # (adapters that require the reasoning field still send an empty one).
+        # Pending exchanges must keep the original reasoning for continuation.
+        if self.compression_enabled and self.meta:
+            payload_tokens = _estimate_message_tokens(
+                messages, model_id=self.tokenizer_model_id, provider=self.provider
+            ) + max(self.tool_definition_tokens, 0)
+            if payload_tokens > token_budget.input_budget:
+                trimmed = False
+                for group in _complete_tool_groups(
+                    messages,
+                    self.meta,
+                    current_user_index=self.current_user_index,
+                    active_round_id=self.protected_round_id,
+                ):
+                    index = group["assistant_index"]
+                    message = messages[index]
+                    if not message.reasoning_content:
+                        continue
+                    if not trimmed:
+                        messages = list(messages)
+                        trimmed = True
+                    messages[index] = message.model_copy(
+                        update={"reasoning_content": ""}
+                    )
+                    if (
+                        _estimate_message_tokens(
+                            messages,
+                            model_id=self.tokenizer_model_id,
+                            provider=self.provider,
+                        )
+                        + max(self.tool_definition_tokens, 0)
+                        <= token_budget.input_budget
+                    ):
+                        break
+                if trimmed:
+                    compression.actions = [
+                        *(compression.actions or []),
+                        "completed_tool_reasoning_trimmed",
+                    ]
+                    if compression.stage == "none":
+                        compression.stage = "micro"
         preserved_suffix = (
             messages[self.tail_start_index :]
             if self.tail_start_index > 0

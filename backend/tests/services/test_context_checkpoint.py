@@ -914,6 +914,29 @@ async def test_no_semantic_host_is_rechecked_each_iteration_without_cache(monkey
 
 
 @pytest.mark.anyio
+async def test_completed_reasoning_reclaims_budget_without_changing_tool_protocol(
+    monkeypatch,
+):
+    messages, meta, _ = _build_view(
+        [("done", "small readback page"), ("pending", "unused")]
+    )
+    messages.pop()
+    meta.pop()
+    messages[2].reasoning_content = "reasoning " * 1200
+    messages[4].reasoning_content = "Pending tool reasoning."
+    _patch_checkpoint_io(monkeypatch, loaded=None, versions={})
+
+    prepared = await _plan(messages, meta, input_budget=512).finalize()
+
+    assert prepared.compression.after_tokens <= 512
+    assert prepared.messages[2].reasoning_content == ""
+    assert prepared.messages[2].tool_calls == messages[2].tool_calls
+    assert prepared.messages[3] == messages[3]
+    assert prepared.messages[4] == messages[4]
+    assert messages[2].reasoning_content == "reasoning " * 1200
+
+
+@pytest.mark.anyio
 async def test_budget_improvement_allows_summary_after_precheck_skip(monkeypatch):
     exchanges = [(f"c{i}", _large_result(f"r{i}")) for i in range(4)]
     messages, meta, contents = _build_view(exchanges)

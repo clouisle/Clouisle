@@ -25,6 +25,7 @@ from tortoise import Tortoise
 
 from app.core.config import settings
 from app.llm import model_manager
+from app.llm.errors import ContextLengthError
 from app.llm.token_counter import count_tool_definition_tokens
 from app.llm.types import FunctionDefinition, ToolDefinition
 from app.llm.types import Message as ModelMessage
@@ -221,12 +222,15 @@ async def run_arm(args, cfg, adapter, user, team, repeat, compressed):
             )
         )
         error = None
+        budget_error = None
         try:
             with patch.object(model_manager, "team_chat", summarize):
                 async for _ in loop.run():
                     pass
         except Exception as exc:
             error = type(exc).__name__
+            if isinstance(exc, ContextLengthError):
+                budget_error = exc.details
         answer = loop.result.full_content
         try:
             fields = json.loads(
@@ -276,6 +280,7 @@ async def run_arm(args, cfg, adapter, user, team, repeat, compressed):
                     phase=phase,
                     ok=ok,
                     error=error,
+                    budget_error=budget_error,
                     checks=checks,
                     fields=fields,
                     expected=expected,
