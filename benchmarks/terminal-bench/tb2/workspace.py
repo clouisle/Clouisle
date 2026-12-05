@@ -15,6 +15,7 @@ by the bridge so a late write cannot cross into the next trial.
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import json
 import os
@@ -77,9 +78,52 @@ if [ ! -f "$cur" ]; then echo "not a regular file" >&2; exit 8; fi
 if [ -L "$cur" ]; then echo "symlink traversal is not allowed" >&2; exit 7; fi
 size=$(wc -c < "$cur")
 if [ "$size" -gt "$3" ]; then echo "file is $size bytes, above the $3-byte limit" >&2; exit 9; fi
-head -c "$3" -- "$cur"
+base64 < "$cur"
 """
 )
+
+RUN_SCRIPT = """set -u
+timeout_sec=$1
+half_limit=$2
+cmd=$3
+cap=$((half_limit + 1))
+tmp=$(mktemp -d /tmp/tb2-run.XXXXXX)
+cleanup() {
+  rm -rf "$tmp"
+}
+trap cleanup EXIT INT TERM
+mkfifo "$tmp/out" "$tmp/err"
+head -c "$cap" < "$tmp/out" > "$tmp/out.cap" &
+pid_out=$!
+head -c "$cap" < "$tmp/err" > "$tmp/err.cap" &
+pid_err=$!
+if command -v timeout >/dev/null 2>&1; then
+  timeout -k 2 "$timeout_sec" sh -c "$cmd" > "$tmp/out" 2> "$tmp/err"
+  rc=$?
+else
+  sh -c "$cmd" > "$tmp/out" 2> "$tmp/err" &
+  cmd_pid=$!
+  (
+    sleep "$timeout_sec"
+    kill -TERM "$cmd_pid" 2>/dev/null || true
+    sleep 2
+    kill -KILL "$cmd_pid" 2>/dev/null || true
+  ) &
+  watcher=$!
+  wait "$cmd_pid"
+  rc=$?
+  kill "$watcher" 2>/dev/null || true
+  wait "$watcher" 2>/dev/null || true
+  if [ "$rc" -eq 143 ] || [ "$rc" -eq 137 ]; then
+    rc=124
+  fi
+fi
+wait "$pid_out" 2>/dev/null || true
+wait "$pid_err" 2>/dev/null || true
+cat "$tmp/out.cap"
+cat "$tmp/err.cap" >&2
+exit "$rc"
+"""
 
 WRITE_SCRIPT = (
     _GUARD_HEAD
@@ -170,7 +214,10 @@ class ShellRemoteOps:
         )
         if result.return_code != 0:
             raise ToolError(_stderr(result) or "cannot read file")
-        data = (result.stdout or "").encode("utf-8")
+        try:
+            data = base64.b64decode(result.stdout or "", validate=False)
+        except Exception as exc:
+            raise ToolError("cannot decode file bytes") from exc
         if len(data) > max_bytes:
             raise ToolError(f"file is above the {max_bytes}-byte limit")
         return data
@@ -198,7 +245,24 @@ class ShellRemoteOps:
             )
 
     async def run(self, command: str, *, timeout: int) -> object:
-        return await self.environment.exec(command, cwd=self.root, timeout_sec=timeout)
+        half_limit = MAX_COMMAND_OUTPUT // 2
+        wrapped = " ".join(
+            [
+                "sh",
+                "-c",
+                shlex.quote(RUN_SCRIPT),
+                "tb2",
+                shlex.quote(str(int(timeout))),
+                shlex.quote(str(half_limit)),
+                shlex.quote(command),
+            ]
+        )
+        result = await self.environment.exec(
+            wrapped, cwd=self.root, timeout_sec=int(timeout) + 5
+        )
+        if int(getattr(result, "return_code", -1)) in (124, 137):
+            raise TimeoutError("command timed out")
+        return result
 
 
 def _stderr(result: object) -> str:
@@ -207,10 +271,16 @@ def _stderr(result: object) -> str:
 
 def _clip(text: str, *, half: bool = False) -> str:
     limit = MAX_COMMAND_OUTPUT // 2 if half else MAX_COMMAND_OUTPUT
-    if len(text) <= limit:
+    encoded = text.encode("utf-8")
+    if len(encoded) <= limit:
         return text
     marker = "\n[output truncated by harness]"
-    return text[: limit - len(marker)] + marker
+    marker_bytes = marker.encode("utf-8")
+    if limit <= len(marker_bytes):
+        return marker_bytes[:limit].decode("utf-8", errors="ignore")
+    budget = limit - len(marker_bytes)
+    prefix = encoded[:budget].decode("utf-8", errors="ignore")
+    return prefix + marker
 
 
 class TrialWorkspaceProvider:

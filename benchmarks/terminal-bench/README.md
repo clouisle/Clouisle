@@ -33,7 +33,7 @@ checksums.
 Standalone needs a model id and the official agent time limit (seconds):
 
 ```bash
-TB2_AGENT_TIMEOUT_SECONDS=$(python -c 'import json;print(...)')  # from task.toml
+TB2_AGENT_TIMEOUT_SECONDS=$(python -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["agent"]["timeout_sec"])' "$OUT/standalone/log-summary-date-ranges/task.toml")
 # `uv run harbor` executes the installed console script, so the project
 # directory must be on PYTHONPATH for the custom -a import paths.
 PYTHONPATH=. uv run --locked harbor run \
@@ -55,6 +55,8 @@ export CLOUISLE_BENCH_BRIDGE_NONCE=...   # fresh per trial
 export CLOUISLE_BENCH_BRIDGE_TOKEN=...   # fresh per trial
 export CLOUISLE_BENCH_BRIDGE_HOST=127.0.0.1
 export CLOUISLE_BENCH_BRIDGE_PORT=8765
+# Optional if the deployment connects via a private hostname (e.g. runner.internal:8765):
+# export CLOUISLE_BENCH_BRIDGE_ALLOWED_HOSTS=runner.internal:8765
 PYTHONPATH=. uv run --locked harbor run \
   -p "$OUT/product/log-summary-date-ranges" \
   -a tb2.product:ClouisleAgent -m "openai/$TB2_OPENAI_MODEL" \
@@ -102,9 +104,14 @@ task.
 
 ## Report
 
+Use one manifest and the matching profile's `selection.json` per report (staged
+`task.toml` network settings differ between profiles, so task checksums differ):
+
 ```bash
-python -m tb2.report --manifest manifest.csv --output "$OUT/report" \
+python -m tb2.report --manifest standalone-manifest.csv --output "$OUT/report-standalone" \
   --selection "$OUT/standalone/selection.json"
+python -m tb2.report --manifest codex-manifest.csv --output "$OUT/report-codex" \
+  --selection "$OUT/codex/selection.json"
 ```
 
 `manifest.csv` has `profile,task,repeat,trial_dir` and must cover every

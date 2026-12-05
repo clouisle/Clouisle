@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import warnings
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -64,17 +65,12 @@ def sha256_file(path: Path) -> str:
 
 
 def task_checksum(directory: Path) -> str:
-    """Stable tree checksum: sorted relative paths plus their bytes."""
-    digest = hashlib.sha256()
-    for path in sorted(directory.rglob("*")):
-        if not path.is_file():
-            continue
-        relative = path.relative_to(directory).as_posix()
-        digest.update(relative.encode("utf-8"))
-        digest.update(b"\0")
-        digest.update(path.read_bytes())
-        digest.update(b"\0")
-    return digest.hexdigest()
+    """Harbor-compatible task directory checksum."""
+    from harbor.models.task.task import Task
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        return Task(directory).checksum
 
 
 def read_task_toml(path: Path) -> dict[str, Any]:
@@ -90,15 +86,15 @@ def profile_network(profile: str) -> tuple[str, list[str]]:
     raise ValueError(f"unknown profile: {profile}")
 
 
-def non_secret_config(config: Mapping[str, Any]) -> dict[str, Any]:
+def redact_report_config(config: Mapping[str, Any]) -> dict[str, Any]:
     """Drop credential-looking keys before writing a report."""
-    secret = ("key", "token", "secret", "password", "authorization")
+    markers = ("key", "token", "secret", "password", "authorization")
     cleaned: dict[str, Any] = {}
     for name, value in config.items():
-        if any(marker in str(name).lower() for marker in secret):
+        if any(marker in str(name).lower() for marker in markers):
             continue
         if isinstance(value, Mapping):
-            cleaned[str(name)] = non_secret_config(value)
+            cleaned[str(name)] = redact_report_config(value)
         else:
             cleaned[str(name)] = value
     return cleaned

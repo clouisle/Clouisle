@@ -19,6 +19,7 @@ import hashlib
 import json
 import os
 import stat
+import uuid
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -27,14 +28,23 @@ from ..types import JsonValue, ToolCall, ToolContext, ToolResult, ToolSpec
 
 MAX_FILE_BYTES = 256 * 1024
 DIRECTORY_FLAGS = (
-    os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    os.O_RDONLY
+    | getattr(os, "O_DIRECTORY", 0)
+    | getattr(os, "O_NOFOLLOW", 0)
+    | getattr(os, "O_CLOEXEC", 0)
 )
-FILE_READ_FLAGS = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+FILE_READ_FLAGS = (
+    os.O_RDONLY
+    | getattr(os, "O_NOFOLLOW", 0)
+    | getattr(os, "O_NONBLOCK", 0)
+    | getattr(os, "O_CLOEXEC", 0)
+)
 FILE_WRITE_FLAGS = (
     os.O_WRONLY
     | os.O_CREAT
-    | os.O_TRUNC
+    | os.O_EXCL
     | getattr(os, "O_NOFOLLOW", 0)
+    | getattr(os, "O_NONBLOCK", 0)
     | getattr(os, "O_CLOEXEC", 0)
 )
 
@@ -45,6 +55,8 @@ def _platform_is_safe() -> bool:
     if os.open not in os.supports_dir_fd:
         return False
     if os.stat not in os.supports_dir_fd:
+        return False
+    if os.rename not in os.supports_dir_fd or os.unlink not in os.supports_dir_fd:
         return False
     if os.listdir not in os.supports_fd:
         return False
@@ -101,8 +113,22 @@ class LocalWorkspaceProvider:
             raise ConfigurationError(f"cannot open workspace {root}: {exc}") from exc
         self._root_stat = os.fstat(self._root_fd)
 
+    def close(self) -> None:
+        fd = self._root_fd
+        if fd >= 0:
+            self._root_fd = -1
+            os.close(fd)
+
+    def __enter__(self) -> LocalWorkspaceProvider:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.close()
+
     # ------------------------------------------------------------------ dirs
     def _open_dir(self, parts: Sequence[str]) -> int:
+        if self._root_fd < 0:
+            raise _ToolError("workspace provider is closed")
         fd = os.dup(self._root_fd)
         try:
             for part in parts:
@@ -119,6 +145,8 @@ class LocalWorkspaceProvider:
         return fd
 
     def _open_or_create_dir(self, parts: Sequence[str]) -> int:
+        if self._root_fd < 0:
+            raise _ToolError("workspace provider is closed")
         fd = os.dup(self._root_fd)
         for part in parts:
             next_fd: int | None = None
@@ -279,6 +307,8 @@ class LocalWorkspaceProvider:
             fd = os.open(name, FILE_READ_FLAGS, dir_fd=parent_fd)
             try:
                 info = os.fstat(fd)
+                if stat.S_ISLNK(info.st_mode):
+                    raise _ToolError("refusing to follow a symlink")
                 self._check_regular(info, repr(name))
                 chunks: list[bytes] = []
                 remaining = self.max_file_bytes + 1
@@ -322,14 +352,46 @@ class LocalWorkspaceProvider:
                 if stat.S_ISLNK(existing.st_mode):
                     raise _ToolError("refusing to follow a symlink")
                 self._check_regular(existing, repr(name))
-            fd = os.open(name, FILE_WRITE_FLAGS, 0o600, dir_fd=parent_fd)
+            # Publish via a new temporary file + renameat so hard-linked
+            # inodes outside the workspace are never truncated in place and
+            # an interrupted write leaves any existing file intact.
+            temp_name = f".harness-{uuid.uuid4().hex}.tmp"
+            fd = os.open(temp_name, FILE_WRITE_FLAGS, 0o600, dir_fd=parent_fd)
             try:
-                os.write(fd, payload)
+                view = memoryview(payload)
+                written_total = 0
+                while written_total < len(payload):
+                    written = os.write(fd, view[written_total:])
+                    if written <= 0:
+                        raise _ToolError("incomplete write to temporary workspace file")
+                    written_total += written
                 os.fsync(fd)
                 info = os.fstat(fd)
                 self._check_regular(info, repr(name))
-            finally:
+            except BaseException:
                 os.close(fd)
+                try:
+                    os.unlink(temp_name, dir_fd=parent_fd)
+                except OSError:
+                    pass
+                raise
+            os.close(fd)
+            try:
+                try:
+                    latest = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+                except FileNotFoundError:
+                    latest = None
+                if latest is not None:
+                    if stat.S_ISLNK(latest.st_mode):
+                        raise _ToolError("refusing to follow a symlink")
+                    self._check_regular(latest, repr(name))
+                os.rename(temp_name, name, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
+            except BaseException:
+                try:
+                    os.unlink(temp_name, dir_fd=parent_fd)
+                except OSError:
+                    pass
+                raise
         finally:
             os.close(parent_fd)
         digest = hashlib.sha256(payload).hexdigest()

@@ -339,6 +339,194 @@ class CheckpointTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await self.store.consume("codec", "t"))
         self.assertFalse(await self.store.consume("codec", "t"))
 
+    async def test_concurrent_waits_by_run_id_and_stale_consume_protection(
+        self,
+    ) -> None:
+        def usage():
+            return Usage(prompt_tokens=1, completion_tokens=1, total_tokens=2)
+
+        pause = ToolPause(kind=PauseKind.QUESTION, input={"q": "1"})
+        tools = RecordingTools(["ask", "removed"], _pause_tool("ask", pause))
+        model = ScriptedModel(
+            [
+                ModelReply(
+                    tool_calls=[call("q1", "ask"), call("r1", "removed")],
+                    finish_reason=FinishReason.TOOL_CALLS,
+                    usage=usage(),
+                ),
+                ModelReply(
+                    tool_calls=[call("q2", "ask")],
+                    finish_reason=FinishReason.TOOL_CALLS,
+                    usage=usage(),
+                ),
+                ModelReply(content="done-a", usage=usage()),
+                ModelReply(content="done-b", usage=usage()),
+            ]
+        )
+
+        harness = Harness(model, [tools], BudgetedContextStrategy())
+        wait_a = await harness.run(
+            RunRequest(
+                run_id="run-a",
+                messages=[user("a")],
+                limits=RunLimits(max_iterations=4),
+            )
+        )
+        wait_b = await harness.run(
+            RunRequest(
+                run_id="run-b",
+                messages=[user("b")],
+                limits=RunLimits(max_iterations=4),
+            )
+        )
+        self.assertEqual(wait_a.status, RunStatus.WAITING)
+        self.assertEqual(wait_b.status, RunStatus.WAITING)
+
+        # Even if `removed` is dropped from fresh discovery, run-a's suffix
+        # retains its original dispatch route; next turn uses fresh discovery.
+        tools.names = ["ask"]
+        res_a = await harness.run(
+            RunRequest(
+                run_id="run-a",
+                messages=[],
+                limits=RunLimits(max_iterations=4),
+            ),
+            resume=ResumeInput(
+                tool_call_id="q1",
+                result=ToolResult(model_content="ok"),
+                checkpoint=wait_a.checkpoint,
+            ),
+        )
+        self.assertEqual(res_a.status, RunStatus.COMPLETED)
+        self.assertIn("r1", [c.id for c in tools.calls])
+
+        res_b = await harness.run(
+            RunRequest(
+                run_id="run-b",
+                messages=[],
+                limits=RunLimits(max_iterations=4),
+            ),
+            resume=ResumeInput(
+                tool_call_id="q2",
+                result=ToolResult(model_content="ok"),
+                checkpoint=wait_b.checkpoint,
+            ),
+        )
+        self.assertEqual(res_b.status, RunStatus.COMPLETED)
+
+    async def test_mismatched_local_wait_and_stale_reuse_of_call_id_rejected(
+        self,
+    ) -> None:
+        pause = ToolPause(kind=PauseKind.QUESTION, input={})
+        tools = RecordingTools(["ask"], _pause_tool("ask", pause))
+        # Another harness wrote run-foreign without plugin_ids; a second
+        # harness that only has run-local pending must reject loading run-foreign.
+        foreign = Harness(
+            ScriptedModel(
+                [
+                    ModelReply(
+                        tool_calls=[call("q1", "ask")],
+                        finish_reason=FinishReason.TOOL_CALLS,
+                        usage=Usage(prompt_tokens=1, completion_tokens=1),
+                    )
+                ]
+            ),
+            [tools],
+            BudgetedContextStrategy(),
+            checkpoint_store=self.store,
+        )
+        await foreign.run(
+            RunRequest(
+                run_id="run-foreign",
+                messages=[user("f")],
+                limits=RunLimits(max_iterations=2),
+            )
+        )
+        local = Harness(
+            ScriptedModel(
+                [
+                    ModelReply(
+                        tool_calls=[call("q2", "ask")],
+                        finish_reason=FinishReason.TOOL_CALLS,
+                        usage=Usage(prompt_tokens=1, completion_tokens=1),
+                    )
+                ]
+            ),
+            [tools],
+            BudgetedContextStrategy(),
+            checkpoint_store=self.store,
+        )
+        await local.run(
+            RunRequest(
+                run_id="run-local",
+                messages=[user("l")],
+                limits=RunLimits(max_iterations=2),
+            )
+        )
+        with self.assertRaises(CheckpointError):
+            await local.run(
+                RunRequest(
+                    run_id="run-foreign",
+                    messages=[],
+                    limits=RunLimits(max_iterations=2),
+                ),
+                resume=ResumeInput(tool_call_id="q1", result=ToolResult("x")),
+            )
+
+        # Stale checkpoint cannot consume a newer wait reusing the same call_id.
+        older = await self.store.load("run-foreign")
+        assert older is not None
+        newer = Checkpoint(
+            schema_version=1,
+            run_id="run-foreign",
+            iteration=2,
+            messages=[user("newer")],
+            pending_tool_call=older.pending_tool_call,
+            pending_pause=older.pending_pause,
+            visible_tool_names=older.visible_tool_names,
+            plugin_ids=older.plugin_ids,
+        )
+        await self.store.save(newer)
+        self.assertFalse(
+            await self.store.consume("run-foreign", "q1", expected_checkpoint=older)
+        )
+        self.assertTrue(
+            await self.store.consume("run-foreign", "q1", expected_checkpoint=newer)
+        )
+
+    async def test_empty_resumed_suffix_reports_iteration_limit(self) -> None:
+        pause = ToolPause(kind=PauseKind.QUESTION, input={})
+        tools = RecordingTools(["ask"], _pause_tool("ask", pause))
+        model = ScriptedModel(
+            [
+                ModelReply(
+                    tool_calls=[call("q1", "ask")],
+                    finish_reason=FinishReason.TOOL_CALLS,
+                    usage=Usage(prompt_tokens=1, completion_tokens=1),
+                )
+            ]
+        )
+        harness = self._harness(model, tools)
+        wait = await harness.run(
+            RunRequest(
+                run_id="cap-resume",
+                messages=[user("go")],
+                limits=RunLimits(max_iterations=1),
+                plugin_ids=("p:1",),
+            )
+        )
+        self.assertEqual(wait.status, RunStatus.WAITING)
+        resumed = await harness.run(
+            RunRequest(
+                run_id="cap-resume",
+                messages=[],
+                limits=RunLimits(max_iterations=1),
+                plugin_ids=("p:1",),
+            ),
+            resume=ResumeInput(tool_call_id="q1", result=ToolResult("ok")),
+        )
+        self.assertEqual(resumed.status, RunStatus.ITERATION_LIMIT)
+
 
 if __name__ == "__main__":
     unittest.main()

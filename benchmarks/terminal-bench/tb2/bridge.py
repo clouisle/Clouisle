@@ -15,8 +15,10 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import json
 import logging
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -85,38 +87,76 @@ class TrialBridge:
             raise PermissionError("invalid or revoked bridge token")
         return await self.invoke(name, arguments)
 
+    def _on_operation_done(self, _task: asyncio.Task[Any]) -> None:
+        self.inflight -= 1
+        if self.inflight == 0:
+            self.empty.set()
+
     async def invoke(self, name: str, arguments: dict[str, Any]) -> str:
         """Execute behind the authenticated ASGI boundary."""
         if self.closed:
             raise BridgeClosed("the bridge is closed")
+        call = ToolCall(
+            id=f"bridge-{uuid.uuid4().hex}",
+            name=name,
+            arguments=json.dumps(arguments, ensure_ascii=False),
+        )
+        context = ToolContext(run_id="trial", call_index=self.calls_completed + 1)
         self.inflight += 1
         self.empty.clear()
+        op_task = asyncio.create_task(self.provider.execute(call, context))
+        op_task.add_done_callback(self._on_operation_done)
         try:
-            call = ToolCall(
-                id=f"bridge-{uuid.uuid4().hex}",
-                name=name,
-                arguments=__import__("json").dumps(arguments, ensure_ascii=False),
-            )
-            context = ToolContext(run_id="trial", call_index=self.calls_completed + 1)
             result = await asyncio.wait_for(
-                self.provider.execute(call, context), timeout=self.max_call_seconds
+                asyncio.shield(op_task), timeout=self.max_call_seconds
             )
-            if result.is_error:
-                self.last_error = result.model_content
-            self.calls_completed += 1
-            return result.model_content
         except TimeoutError:
+            op_task.cancel()
             self.last_error = f"{name} timed out"
             raise
-        finally:
-            self.inflight -= 1
-            if self.inflight == 0:
-                self.empty.set()
+        except asyncio.CancelledError:
+            op_task.cancel()
+            raise
+        if result.is_error:
+            self.last_error = result.model_content
+        self.calls_completed += 1
+        return result.model_content
 
 
-def build_app(bridge: TrialBridge):
+def _allowed_hosts(
+    *,
+    host: str | None = None,
+    port: int | None = None,
+    extra: Sequence[str] | None = None,
+) -> list[str]:
+    hosts = ["127.0.0.1:*", "localhost:*", "[::1]:*"]
+    candidates: list[str] = []
+    if host and host not in ("127.0.0.1", "localhost", "::1", "0.0.0.0", "::"):
+        formatted = f"[{host}]" if ":" in host and not host.startswith("[") else host
+        candidates.append(
+            f"{formatted}:{port}" if port is not None else f"{formatted}:*"
+        )
+    for entry in extra or ():
+        item = entry.strip()
+        if not item:
+            continue
+        if ":" not in item or (item.startswith("[") and item.endswith("]")):
+            item = f"{item}:{port}" if port is not None else f"{item}:*"
+        candidates.append(item)
+    for item in candidates:
+        if item not in hosts:
+            hosts.append(item)
+    return hosts
+
+
+def build_app(
+    bridge: TrialBridge,
+    *,
+    allowed_hosts: Sequence[str] | None = None,
+):
     """Build the Streamable HTTP ASGI app with bearer-token enforcement."""
     from mcp.server.mcpserver import MCPServer
+    from mcp.server.transport_security import TransportSecuritySettings
 
     server = MCPServer(
         name="clouisle-benchmark-bridge",
@@ -138,7 +178,14 @@ def build_app(bridge: TrialBridge):
     server.add_tool(list_files, name="list_files")
     server.add_tool(read_file, name="read_file")
     server.add_tool(write_file, name="write_file")
-    app = server.streamable_http_app(streamable_http_path=bridge.path)
+    security = TransportSecuritySettings(
+        enable_dns_rebinding_protection=True,
+        allowed_hosts=_allowed_hosts(extra=allowed_hosts),
+    )
+    app = server.streamable_http_app(
+        streamable_http_path=bridge.path,
+        transport_security=security,
+    )
     return _BearerAuth(app, bridge)
 
 
@@ -193,12 +240,16 @@ async def serve_bridge(
     *,
     host: str,
     port: int,
+    allowed_hosts: Sequence[str] | None = None,
     ready_timeout: float = 10.0,
 ) -> BridgeServer:
     """Start the bridge on the runner's private endpoint."""
     import uvicorn
 
-    app = build_app(bridge)
+    app = build_app(
+        bridge,
+        allowed_hosts=_allowed_hosts(host=host, port=port, extra=allowed_hosts),
+    )
     config = uvicorn.Config(
         app,
         host=host,

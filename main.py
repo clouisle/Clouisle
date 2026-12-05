@@ -13,6 +13,8 @@ Usage:
     python main.py flower    - Start the Flower monitoring (if installed)
 """
 
+from __future__ import annotations
+
 import os
 import sys
 import argparse
@@ -66,6 +68,9 @@ SANDBOX_WORKER_ENV_KEYS = (
 sys.path.insert(0, BACKEND_DIR)
 
 
+_REEXEC_ENV = "_CLOUISLE_LAUNCHER_REEXEC"
+
+
 def _ensure_backend_dependencies() -> None:
     """Re-exec into backend/.venv when the launcher runs without its deps.
 
@@ -83,16 +88,21 @@ def _ensure_backend_dependencies() -> None:
     if available:
         return
 
-    candidates = (
-        Path(BACKEND_DIR) / ".venv" / "bin" / "python",
-        Path(BACKEND_DIR) / ".venv" / "Scripts" / "python.exe",
-    )
-    for candidate in candidates:
-        if candidate.exists():
-            os.execv(
-                str(candidate),
-                [str(candidate), os.path.abspath(__file__), *sys.argv[1:]],
-            )
+    if not os.environ.get(_REEXEC_ENV):
+        current = Path(sys.executable).resolve()
+        candidates = (
+            Path(BACKEND_DIR) / ".venv" / "bin" / "python",
+            Path(BACKEND_DIR) / ".venv" / "Scripts" / "python.exe",
+        )
+        for candidate in candidates:
+            if candidate.exists() and candidate.resolve() != current:
+                env = dict(os.environ)
+                env[_REEXEC_ENV] = "1"
+                os.execve(
+                    str(candidate),
+                    [str(candidate), os.path.abspath(__file__), *sys.argv[1:]],
+                    env,
+                )
     raise SystemExit(
         "Backend dependencies are missing for this interpreter. Run "
         "`cd backend && uv sync`, then retry with "
@@ -411,7 +421,6 @@ def start_flower(port: int = 5555):
 
 
 def main():
-    _ensure_backend_dependencies()
     parser = argparse.ArgumentParser(
         description="Clouisle - Start backend services",
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -512,6 +521,8 @@ Examples:
     if args.command is None:
         parser.print_help()
         sys.exit(1)
+
+    _ensure_backend_dependencies()
 
     if args.command == "server":
         start_server(

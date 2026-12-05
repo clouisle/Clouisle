@@ -141,6 +141,26 @@ def _current_turn_start(messages: Sequence[Message], prefix_end: int) -> int:
     for index in range(len(messages) - 1, prefix_end - 1, -1):
         if messages[index].role == "user":
             return index
+    # Without any user message after the system prefix, keep a trailing
+    # assistant tool-call exchange intact rather than letting history trimming
+    # drop a live tool result silently.
+    tail = len(messages) - 1
+    if tail >= prefix_end and messages[tail].role == "tool":
+        index = tail
+        while index > prefix_end and messages[index - 1].role == "tool":
+            index -= 1
+        if (
+            index > prefix_end
+            and messages[index - 1].role == "assistant"
+            and messages[index - 1].tool_calls
+        ):
+            return index - 1
+    if (
+        tail >= prefix_end
+        and messages[tail].role == "assistant"
+        and messages[tail].tool_calls
+    ):
+        return tail
     return len(messages)
 
 
@@ -151,14 +171,9 @@ def _turn_starts(
     index = prefix_end
     while index < anchor:
         starts.append(index)
-        if messages[index].role == "user":
+        index += 1
+        while index < anchor and messages[index].role != "user":
             index += 1
-        else:
-            # A leading assistant/tool exchange without its user message is
-            # still one unit; advance past the whole exchange.
-            index += 1
-            while index < anchor and messages[index].role != "user":
-                index += 1
     return starts
 
 
@@ -195,44 +210,49 @@ class BudgetedContextStrategy:
         budget = request.input_budget or self.budget.input_budget
         messages = list(request.messages)
         prefix_end = _system_prefix_end(messages)
+        prefix = messages[:prefix_end]
         anchor = _current_turn_start(messages, prefix_end)
-        tail = self._compact_tail(request, messages[anchor:], budget)
-        if self._estimate(request, messages[:prefix_end] + tail) > budget:
+        tail = self._compact_tail(request, messages[anchor:], budget, prefix=prefix)
+        if self._estimate(request, [*prefix, *tail]) > budget:
             raise ContextBudgetExceeded(
                 "protected context (system, current turn and tool schemas) "
                 "exceeds the input budget"
             )
 
         starts = _turn_starts(messages, prefix_end, anchor)
-        candidate = [*messages[:prefix_end], *tail]
-        keep_from = anchor
+        candidate: list[Message] | None = None
+        notice_index: int | None = None
         for keep in [*starts, anchor]:
-            attempt = [*messages[:prefix_end], *messages[keep:anchor], *tail]
+            omitted = keep - prefix_end
+            if omitted:
+                attempt = [
+                    *prefix,
+                    Message(role="user", content=CONTEXT_OVERFLOW_OMISSION_NOTICE),
+                    *messages[keep:anchor],
+                    *tail,
+                ]
+                attempt_notice: int | None = prefix_end
+            else:
+                attempt = [*prefix, *messages[keep:anchor], *tail]
+                attempt_notice = None
             if self._estimate(request, attempt) <= budget:
                 candidate = attempt
-                keep_from = keep
+                notice_index = attempt_notice
                 break
-        omitted = keep_from - prefix_end
-        notice_index: int | None = None
-        if omitted:
-            notice_index = prefix_end
-            candidate = [
-                *candidate[:prefix_end],
-                Message(role="user", content=CONTEXT_OVERFLOW_OMISSION_NOTICE),
-                *candidate[prefix_end:],
-            ]
-            if self._estimate(request, candidate) > budget:
-                raise ContextBudgetExceeded(
-                    "context cannot fit even after omitting older turns"
-                )
+        if candidate is None:
+            raise ContextBudgetExceeded(
+                "context cannot fit even after omitting older turns"
+            )
 
         async def _finalize() -> PreparedContext:
             history_start = prefix_end + (1 if notice_index is not None else 0)
-            protected = set(range(prefix_end)) | set(
-                range(history_start, len(candidate))
-            )
-            if notice_index is not None:
-                protected.discard(notice_index)
+            tail_start = len(candidate) - len(tail)
+            protected = set(range(prefix_end)) | set(range(tail_start, len(candidate)))
+            for index in range(history_start, tail_start):
+                message = candidate[index]
+                if message.role == "assistant" and not message.tool_calls:
+                    continue
+                protected.add(index)
             return PreparedContext(
                 messages=tuple(candidate),
                 protected_indexes=frozenset(protected),
@@ -243,16 +263,23 @@ class BudgetedContextStrategy:
 
     # -- current-turn compaction -------------------------------------
     def _compact_tail(
-        self, request, tail: Sequence[Message], budget: int
+        self,
+        request,
+        tail: Sequence[Message],
+        budget: int,
+        *,
+        prefix: Sequence[Message] = (),
     ) -> list[Message]:
         """Fit the current turn while keeping every assistant/tool exchange."""
         if not tail:
             return []
+        if self._estimate(request, [*prefix, *tail]) <= budget:
+            return list(tail)
+        if tail[0].role != "user":
+            return self._truncate_tail(request, list(tail), budget, prefix=prefix)
         instruction = tail[0]
         units = _exchange_units(tail)
         if not units:
-            return list(tail)
-        if self._estimate(request, [instruction, *tail[1:]]) <= budget:
             return list(tail)
 
         kept = list(units)
@@ -267,7 +294,7 @@ class BudgetedContextStrategy:
                     Message(role="user", content=CONTEXT_OVERFLOW_OMISSION_NOTICE),
                     *candidate[1:],
                 ]
-            if self._estimate(request, candidate) <= budget:
+            if self._estimate(request, [*prefix, *candidate]) <= budget:
                 return candidate
         candidate = _tail_from_units(tail, kept)
         if omitted:
@@ -276,19 +303,25 @@ class BudgetedContextStrategy:
                 Message(role="user", content=CONTEXT_OVERFLOW_OMISSION_NOTICE),
                 *candidate[1:],
             ]
-        if self._estimate(request, candidate) <= budget:
+        if self._estimate(request, [*prefix, *candidate]) <= budget:
             return candidate
-        return self._truncate_tail(request, candidate, budget)
+        return self._truncate_tail(request, candidate, budget, prefix=prefix)
 
     def _truncate_tail(
-        self, request, tail: list[Message], budget: int
+        self,
+        request,
+        tail: list[Message],
+        budget: int,
+        *,
+        prefix: Sequence[Message] = (),
     ) -> list[Message]:
         """Shorten oversized strings in place, preserving ids and pairing."""
         current = list(tail)
+        arg_marker = TAIL_TRUNCATION_MARKER.strip()
         for _ in range(64):
-            if self._estimate(request, current) <= budget:
+            if self._estimate(request, [*prefix, *current]) <= budget:
                 return current
-            index, field = _largest_text(current)
+            index, field, call_position = _largest_text(current)
             if index is None:
                 break
             message = current[index]
@@ -297,21 +330,22 @@ class BudgetedContextStrategy:
                 if not clean:
                     break
                 cut = max(1, len(clean) // 2)
-                current[index] = replace(
-                    message,
-                    content=clean[:cut] + TAIL_TRUNCATION_MARKER,
+                updated = clean[:cut] + TAIL_TRUNCATION_MARKER
+                if len(updated) >= len(message.content):
+                    break
+                current[index] = replace(message, content=updated)
+            elif (
+                field == "arguments"
+                and message.tool_calls
+                and call_position is not None
+            ):
+                calls = list(message.tool_calls)
+                calls[call_position] = replace(
+                    calls[call_position],
+                    arguments=arg_marker,
                 )
-            elif field == "arguments" and message.tool_calls:
-                for position, call in enumerate(message.tool_calls):
-                    if call.arguments:
-                        calls = list(message.tool_calls)
-                        calls[position] = replace(
-                            call,
-                            arguments=TAIL_TRUNCATION_MARKER.strip(),
-                        )
-                        current[index] = replace(message, tool_calls=tuple(calls))
-                        break
-        if self._estimate(request, current) > budget:
+                current[index] = replace(message, tool_calls=tuple(calls))
+        if self._estimate(request, [*prefix, *current]) > budget:
             raise ContextBudgetExceeded(
                 "the current turn cannot fit the input budget even after "
                 "truncating tool output"
@@ -348,27 +382,43 @@ def _tail_from_units(
     return [tail[0], *tail[units[0][0] : units[-1][1]]]
 
 
-def _largest_text(messages: Sequence[Message]) -> tuple[int | None, str | None]:
+def _shrinkable_content_size(value: str) -> int:
+    clean = _strip_truncation_marker(value)
+    if not clean:
+        return 0
+    cut = max(1, len(clean) // 2)
+    if cut + len(TAIL_TRUNCATION_MARKER) >= len(value):
+        return 0
+    return len(clean)
+
+
+def _largest_text(
+    messages: Sequence[Message],
+) -> tuple[int | None, str | None, int | None]:
     best_index: int | None = None
     best_field: str | None = None
+    best_position: int | None = None
     best_size = 0
+    arg_marker_len = len(TAIL_TRUNCATION_MARKER.strip())
     for index, message in enumerate(messages):
-        if message.role == "tool" and isinstance(message.content, str):
-            size = len(_strip_truncation_marker(message.content))
+        if message.role in ("tool", "assistant") and isinstance(message.content, str):
+            size = _shrinkable_content_size(message.content)
             if size > best_size:
-                best_index, best_field, best_size = index, "content", size
-        if message.role == "assistant" and isinstance(message.content, str):
-            size = len(_strip_truncation_marker(message.content))
-            if size > best_size:
-                best_index, best_field, best_size = index, "content", size
-        for call in message.tool_calls or ():
-            if len(call.arguments) > best_size:
-                best_index, best_field, best_size = (
+                best_index, best_field, best_position, best_size = (
+                    index,
+                    "content",
+                    None,
+                    size,
+                )
+        for position, call in enumerate(message.tool_calls or ()):
+            if len(call.arguments) > arg_marker_len and len(call.arguments) > best_size:
+                best_index, best_field, best_position, best_size = (
                     index,
                     "arguments",
+                    position,
                     len(call.arguments),
                 )
-    return best_index, best_field
+    return best_index, best_field, best_position
 
 
 __all__ = [

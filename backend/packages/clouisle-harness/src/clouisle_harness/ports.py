@@ -56,13 +56,13 @@ class ContextPreparation:
         will_summarize: bool,
         finalize: ContextFinalizer,
         *,
-        staged: bool = False,
+        staged: bool | None = None,
     ) -> None:
         self.will_summarize = bool(will_summarize)
         #: True when ``finalize`` performs the summary step itself, so the
         #: core emits ``compression_end`` after it. Already-finalized views
         #: (``prepared``) need no compression event.
-        self.staged = bool(staged)
+        self.staged = self.will_summarize if staged is None else bool(staged)
         self._finalize = finalize
 
     async def finalize(self) -> PreparedContext:
@@ -98,7 +98,9 @@ class ToolProvider(Protocol):
 
     ``tools()`` returns the currently visible directory; the core rejects a
     call whose name is not in the last returned directory. ``execute`` must
-    authorize the call itself; a schema never grants permission.
+    authorize the call itself; a schema never grants permission. Pause-capable
+    tools should declare :attr:`ConcurrencyPolicy.EXCLUSIVE` so sibling calls are
+    not dispatched alongside a durable pause.
 
     An optional ``async def reduce_for_retry(self) -> Sequence[str]`` lets a
     provider shed optional schemas during an input-overflow retry; it returns

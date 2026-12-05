@@ -20,6 +20,8 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import math
+import os
 import sys
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -28,7 +30,7 @@ from typing import Any
 
 from harbor.models.trial.result import TrialResult
 
-from .common import PROFILES, non_secret_config, write_json
+from .common import PROFILES, redact_report_config, write_json
 
 INFRA_EXCEPTION_MARKERS = (
     "environment",
@@ -101,6 +103,7 @@ def read_manifest(path: Path) -> list[ExpectedTrial]:
         if reader.fieldnames is None or not required.issubset(reader.fieldnames):
             raise ValueError("manifest header must be profile,task,repeat,trial_dir")
         seen: set[tuple[str, str, int]] = set()
+        seen_dirs: set[Path] = set()
         for line, raw in enumerate(reader, start=2):
             profile = str(raw.get("profile") or "").strip()
             task = str(raw.get("task") or "").strip()
@@ -116,12 +119,17 @@ def read_manifest(path: Path) -> list[ExpectedTrial]:
             if key in seen:
                 raise ValueError(f"line {line}: duplicate expected trial {key}")
             seen.add(key)
+            trial_dir = Path(str(raw.get("trial_dir") or "")).expanduser()
+            canonical_dir = Path(os.path.abspath(trial_dir))
+            if canonical_dir in seen_dirs:
+                raise ValueError(f"line {line}: duplicate trial_dir {trial_dir}")
+            seen_dirs.add(canonical_dir)
             rows.append(
                 ExpectedTrial(
                     profile=profile,
                     task=task,
                     repeat=repeat,
-                    trial_dir=Path(str(raw.get("trial_dir") or "")).expanduser(),
+                    trial_dir=trial_dir,
                 )
             )
     if not rows:
@@ -134,7 +142,10 @@ def _exception_names(result: TrialResult) -> list[str]:
 
 
 def _is_agent_timeout(result: TrialResult) -> bool:
-    return any(name == "AgentTimeoutError" for name in _exception_names(result))
+    if any(name == "AgentTimeoutError" for name in _exception_names(result)):
+        return True
+    metadata = (result.agent_result.metadata if result.agent_result else None) or {}
+    return bool(metadata.get("harness_deadline_exceeded"))
 
 
 def _is_infrastructure(result: TrialResult) -> bool:
@@ -191,6 +202,8 @@ def classify(
     model_info = result.agent_info.model_info
     row.model = model_info.name if model_info is not None else None
     n_input, n_cache, n_output, cost = result.compute_token_cost_totals()
+    if isinstance(cost, float) and not math.isfinite(cost):
+        cost = None
     row.usage = {
         "n_input_tokens": n_input,
         "n_cache_tokens": n_cache,
@@ -347,7 +360,7 @@ def build_report(
             "aggregates": aggregates,
             "source_revision": selection_document.get("revision"),
             "network": selection_document.get("network"),
-            "config": non_secret_config(
+            "config": redact_report_config(
                 {"manifest": str(manifest), "selection": str(selection_path or "")}
             ),
         },

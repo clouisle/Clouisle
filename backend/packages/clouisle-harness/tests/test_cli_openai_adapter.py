@@ -144,9 +144,6 @@ class OpenAIStreamTests(unittest.IsolatedAsyncioTestCase):
             ),
             _chunk(
                 choices=[_choice(delta=_delta(), finish_reason="tool_calls")],
-                usage=SimpleNamespace(
-                    prompt_tokens=11, completion_tokens=4, total_tokens=15
-                ),
             ),
             _chunk(
                 usage=SimpleNamespace(
@@ -177,6 +174,55 @@ class OpenAIStreamTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             completions.requests[0]["stream_options"], {"include_usage": True}
         )
+
+    async def test_length_finish_does_not_dispatch_incomplete_tool_calls(self) -> None:
+        chunks = [
+            _chunk(
+                choices=[
+                    _choice(
+                        delta=_delta(
+                            tool_calls=[
+                                _tool_delta(0, call_id="c1", name="read_file"),
+                            ]
+                        )
+                    )
+                ]
+            ),
+            _chunk(
+                choices=[
+                    _choice(
+                        delta=_delta(tool_calls=[_tool_delta(0, arguments='{"pa')]),
+                        finish_reason="length",
+                    )
+                ]
+            ),
+        ]
+        adapter = _adapter(_FakeCompletions(stream_chunks=chunks))
+        seen = [chunk async for chunk in adapter.stream(self._request())]
+        self.assertEqual(seen[-1].finish_reason, FinishReason.LENGTH)
+        self.assertIsNone(seen[-1].tool_calls)
+
+    async def test_stream_ending_without_finish_reason_after_tool_start_fails(
+        self,
+    ) -> None:
+        from clouisle_harness.errors import HarnessError
+
+        chunks = [
+            _chunk(
+                choices=[
+                    _choice(
+                        delta=_delta(
+                            content="partial ",
+                            tool_calls=[_tool_delta(0, call_id="c1", name="read_file")],
+                        )
+                    )
+                ]
+            )
+        ]
+        adapter = _adapter(_FakeCompletions(stream_chunks=chunks))
+        with self.assertRaises(HarnessError):
+            async for _item in adapter.stream(self._request()):
+                pass
 
     async def test_usage_absence_stays_unknown_and_length_is_mapped(self) -> None:
         chunks = [
@@ -354,15 +400,101 @@ class OpenAIGapTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ServerError):
             await adapter.complete(self._request())
 
+    async def test_bad_request_without_overflow_marker_propagates(self) -> None:
+        import httpx
+
+        request = httpx.Request("POST", "https://api.openai.com/v1/chat/completions")
+        response = httpx.Response(400, request=request)
+        bad_request = openai.BadRequestError(
+            "invalid parameter: temperature",
+            response=response,
+            body={"error": {"message": "invalid parameter: temperature"}},
+        )
+        adapter = _adapter(_FakeCompletions(error=bad_request))
+        with self.assertRaises(openai.BadRequestError):
+            async for _chunk in adapter.stream(self._request()):
+                pass
+        with self.assertRaises(openai.BadRequestError):
+            await adapter.complete(self._request())
+
+        overflow = openai.BadRequestError(
+            "This model's maximum context length is 4096 tokens",
+            response=response,
+            body={"error": {"message": "maximum context length"}},
+        )
+        overflow_adapter = _adapter(_FakeCompletions(error=overflow))
+        with self.assertRaises(ContextOverflowError):
+            await overflow_adapter.complete(self._request())
+
+    async def test_default_timeout_is_finite_and_explicit_override_preserved(
+        self,
+    ) -> None:
+        from clouisle_harness.adapters.openai import (
+            DEFAULT_TIMEOUT_SECONDS,
+            OpenAIModelAdapter,
+        )
+
+        default_adapter = OpenAIModelAdapter(model="m", api_key="test")
+        self.assertEqual(default_adapter.client.timeout, DEFAULT_TIMEOUT_SECONDS)
+        custom_adapter = OpenAIModelAdapter(model="m", api_key="test", timeout=15.0)
+        self.assertEqual(custom_adapter.client.timeout, 15.0)
+
+    async def test_stop_details_normalizes_function_call_and_unknown_reasons(
+        self,
+    ) -> None:
+        from clouisle_harness.types import StopReason
+
+        chunks = [
+            _chunk(
+                choices=[
+                    _choice(
+                        delta=_delta(
+                            tool_calls=[_tool_delta(0, call_id="c1", name="echo")]
+                        ),
+                        finish_reason="function_call",
+                    )
+                ]
+            )
+        ]
+        stream_seen = [
+            chunk
+            async for chunk in _adapter(_FakeCompletions(stream_chunks=chunks)).stream(
+                self._request()
+            )
+        ]
+        self.assertEqual(stream_seen[0].finish_reason, FinishReason.TOOL_CALLS)
+        self.assertEqual(stream_seen[0].stop_details.reason, StopReason.TOOL_CALLS)
+        self.assertEqual(stream_seen[0].stop_details.raw, "function_call")
+
+        response = SimpleNamespace(
+            choices=[
+                SimpleNamespace(
+                    message=SimpleNamespace(content="ok", tool_calls=None),
+                    finish_reason="vendor_custom",
+                )
+            ],
+            usage=None,
+        )
+        reply = await _adapter(_FakeCompletions(response=response)).complete(
+            self._request()
+        )
+        self.assertEqual(reply.stop_details.reason, StopReason.OTHER)
+        self.assertEqual(reply.stop_details.raw, "vendor_custom")
+
     async def test_message_payload_variants(self) -> None:
         from clouisle_harness.adapters.openai import _to_openai_messages
 
         messages = [
             Message(role="tool", content=[], tool_call_id="c"),
+            Message(
+                role="tool",
+                content=[ContentPart(type="text", text="ok")],
+                tool_call_id="c2",
+            ),
             Message(role="user", content=None, name="named"),
             Message(
                 role="assistant",
-                content="answer",
+                content=[ContentPart(type="text", text="answer")],
                 name="ignored",
                 tool_calls=[ToolCall(id="t", name="f", arguments="{}")],
             ),
@@ -373,10 +505,22 @@ class OpenAIGapTests(unittest.IsolatedAsyncioTestCase):
         ]
         payload = _to_openai_messages(messages)
         self.assertEqual(payload[0]["content"], "")
-        self.assertEqual(payload[1]["name"], "named")
-        self.assertNotIn("name", payload[2])
-        self.assertEqual(payload[2]["tool_calls"][0]["id"], "t")
-        self.assertEqual(payload[3]["content"], [])
+        self.assertEqual(payload[1]["content"], "ok")
+        self.assertEqual(payload[2]["name"], "named")
+        self.assertNotIn("name", payload[3])
+        self.assertEqual(payload[3]["content"], "answer")
+        self.assertEqual(payload[3]["tool_calls"][0]["id"], "t")
+        self.assertEqual(payload[4]["content"], [])
+        with self.assertRaises(ConfigurationError):
+            _to_openai_messages(
+                [
+                    Message(
+                        role="tool",
+                        content=[ContentPart(type="image", image={"url": "https://x"})],
+                        tool_call_id="c3",
+                    )
+                ]
+            )
 
     async def test_usage_details_and_zero_counts(self) -> None:
         from clouisle_harness.adapters.openai import _usage_from
@@ -402,6 +546,7 @@ class OpenAIGapTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(reply.content)
 
 
+@unittest.skipIf(openai is None, "openai extra is not installed")
 class OpenAICompleteTests(unittest.IsolatedAsyncioTestCase):
     async def test_complete_maps_tool_calls_and_content_filter(self) -> None:
         message = SimpleNamespace(

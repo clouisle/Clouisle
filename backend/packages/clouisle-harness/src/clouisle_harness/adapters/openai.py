@@ -22,7 +22,7 @@ import logging
 from collections.abc import AsyncIterator, Sequence
 from typing import Any
 
-from ..errors import ConfigurationError, ContextOverflowError
+from ..errors import ConfigurationError, ContextOverflowError, HarnessError
 from ..ports import ModelAdapter
 from ..types import (
     ContentPart,
@@ -40,6 +40,7 @@ from ..types import (
 logger = logging.getLogger(__name__)
 
 MISSING_EXTRA = "Install clouisle-harness[openai] to use the openai model adapter"
+DEFAULT_TIMEOUT_SECONDS = 120.0
 
 _OVERFLOW_MARKERS = (
     "context_length_exceeded",
@@ -126,6 +127,18 @@ def _synthetic_id(index: int) -> str:
     return f"call_local_{index}"
 
 
+def _stop_details(raw_reason: object) -> StopDetails | None:
+    if not raw_reason:
+        return None
+    raw = str(raw_reason)
+    if raw == "function_call":
+        return StopDetails(reason=StopReason.TOOL_CALLS, raw=raw)
+    try:
+        return StopDetails(reason=StopReason(raw), raw=raw)
+    except ValueError:
+        return StopDetails(reason=StopReason.OTHER, raw=raw)
+
+
 def _content_payload(message: Message) -> list[dict[str, Any]]:
     if message.content is None:
         return []
@@ -137,6 +150,12 @@ def _content_payload(message: Message) -> list[dict[str, Any]]:
         if part.text:
             parts.append({"type": "text", "text": part.text})
     return parts
+
+
+def _text_content(message: Message, parts: Sequence[dict[str, Any]]) -> str:
+    if isinstance(message.content, str):
+        return message.content
+    return "".join(str(part.get("text") or "") for part in parts)
 
 
 def _reject_media(part: ContentPart) -> None:
@@ -153,14 +172,13 @@ def _reject_media(part: ContentPart) -> None:
 def _to_openai_messages(messages: Sequence[Message]) -> list[dict[str, Any]]:
     payload: list[dict[str, Any]] = []
     for message in messages:
+        parts = _content_payload(message)
         if message.role == "tool":
             payload.append(
                 {
                     "role": "tool",
                     "tool_call_id": message.tool_call_id or "",
-                    "content": message.content
-                    if isinstance(message.content, str)
-                    else "",
+                    "content": _text_content(message, parts),
                 }
             )
             continue
@@ -174,9 +192,9 @@ def _to_openai_messages(messages: Sequence[Message]) -> list[dict[str, Any]]:
                 }
                 for call in message.tool_calls
             ]
-            entry["content"] = message.content or None
+            entry["content"] = _text_content(message, parts) or None
         else:
-            entry["content"] = _content_payload(message)
+            entry["content"] = parts
         if message.name and message.role in ("system", "user"):
             entry["name"] = message.name
         payload.append(entry)
@@ -239,13 +257,14 @@ class OpenAIModelAdapter(ModelAdapter):
             raise ConfigurationError(MISSING_EXTRA) from exc
         self._openai = openai
         self.model = model
+        resolved_timeout = DEFAULT_TIMEOUT_SECONDS if timeout is None else timeout
         # ``max_retries=0`` keeps a timeout or a failure visible to the caller
         # instead of being retried behind its back.
         try:
             self.client = openai.AsyncOpenAI(
                 api_key=api_key,
                 base_url=base_url,
-                timeout=timeout,
+                timeout=resolved_timeout,
                 max_retries=0,
             )
         except Exception as exc:
@@ -283,14 +302,14 @@ class OpenAIModelAdapter(ModelAdapter):
             stream = await self.client.chat.completions.create(
                 **self._request_kwargs(request, stream=True)
             )
-        except self._overflow_errors() as exc:
-            raise ContextOverflowError(str(exc), retryable=True) from exc
         except Exception as exc:
             if _is_overflow(exc):
                 raise ContextOverflowError(str(exc), retryable=True) from exc
             raise
         try:
+            saw_chunk = False
             async for chunk in stream:
+                saw_chunk = True
                 choices = getattr(chunk, "choices", None) or []
                 if getattr(chunk, "usage", None) is not None:
                     usage = _usage_from(chunk.usage)
@@ -320,11 +339,17 @@ class OpenAIModelAdapter(ModelAdapter):
                         if accumulator.has_calls()
                         else FinishReason.STOP,
                     )
-                completed = (
-                    accumulator.finalize()
-                    if raw_reason and accumulator.has_calls()
-                    else []
+                should_finalize = (
+                    bool(raw_reason)
+                    and accumulator.has_calls()
+                    and finish
+                    not in (
+                        FinishReason.LENGTH,
+                        FinishReason.CONTENT_FILTER,
+                        FinishReason.ERROR,
+                    )
                 )
+                completed = accumulator.finalize() if should_finalize else []
                 yield ModelChunk(
                     content=content,
                     reasoning_content=reasoning,
@@ -332,12 +357,13 @@ class OpenAIModelAdapter(ModelAdapter):
                     tool_calls=completed or None,
                     stream_activity=bool(content or reasoning or started),
                     finish_reason=finish if raw_reason else None,
-                    stop_details=(
-                        StopDetails(reason=StopReason(raw_finish), raw=raw_finish)
-                        if raw_reason
-                        else None
-                    ),
+                    stop_details=_stop_details(raw_finish if raw_reason else None),
                     usage=usage,
+                )
+            if saw_chunk and raw_finish is None and accumulator.has_calls():
+                raise HarnessError(
+                    "model stream ended without finish_reason while a tool call "
+                    "was incomplete"
                 )
         finally:
             await _close_async_stream(stream)
@@ -347,8 +373,6 @@ class OpenAIModelAdapter(ModelAdapter):
             response = await self.client.chat.completions.create(
                 **self._request_kwargs(request, stream=False)
             )
-        except self._overflow_errors() as exc:
-            raise ContextOverflowError(str(exc), retryable=True) from exc
         except Exception as exc:
             if _is_overflow(exc):
                 raise ContextOverflowError(str(exc), retryable=True) from exc
@@ -379,16 +403,9 @@ class OpenAIModelAdapter(ModelAdapter):
             reasoning_content=getattr(message, "reasoning_content", None),
             tool_calls=tool_calls or None,
             finish_reason=finish,
-            stop_details=(
-                StopDetails(reason=StopReason(str(raw_reason)), raw=str(raw_reason))
-                if raw_reason
-                else None
-            ),
+            stop_details=_stop_details(raw_reason),
             usage=_usage_from(getattr(response, "usage", None)),
         )
-
-    def _overflow_errors(self):
-        return (self._openai.BadRequestError, self._openai.APIStatusError)
 
 
 async def _close_async_stream(stream: object) -> None:

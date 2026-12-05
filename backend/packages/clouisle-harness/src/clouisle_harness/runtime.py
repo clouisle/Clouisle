@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
 import tempfile
 from collections.abc import Mapping
 from enum import Enum
@@ -82,7 +83,7 @@ def _message_dict(message: Message) -> dict[str, JsonValue]:
 
 
 def checkpoint_to_dict(checkpoint: Checkpoint) -> dict[str, JsonValue]:
-    return {
+    payload: dict[str, JsonValue] = {
         "schema_version": checkpoint.schema_version,
         "run_id": checkpoint.run_id,
         "iteration": checkpoint.iteration,
@@ -98,6 +99,11 @@ def checkpoint_to_dict(checkpoint: Checkpoint) -> dict[str, JsonValue]:
         "visible_tool_names": list(checkpoint.visible_tool_names),
         "plugin_ids": list(checkpoint.plugin_ids),
     }
+    if checkpoint.tool_routes:
+        payload["tool_routes"] = {
+            str(name): int(index) for name, index in checkpoint.tool_routes.items()
+        }
+    return payload
 
 
 def _parse_tool_call(value: object) -> ToolCall:
@@ -181,11 +187,43 @@ def checkpoint_from_dict(data: Mapping[str, Any]) -> Checkpoint:
     pause_input = pause.get("input", {})
     if not isinstance(pause_input, Mapping):
         raise CheckpointError("checkpoint pause input is invalid")
-    remaining = data.get("remaining_tool_calls") or []
-    names = data.get("visible_tool_names") or []
-    plugin_ids = data.get("plugin_ids") or []
+    raw_remaining = data.get("remaining_tool_calls")
+    if raw_remaining is None:
+        remaining: list[object] = []
+    elif isinstance(raw_remaining, list):
+        remaining = raw_remaining
+    else:
+        raise CheckpointError("checkpoint remaining_tool_calls is invalid")
+    raw_names = data.get("visible_tool_names")
+    if raw_names is None:
+        names: list[object] = []
+    elif isinstance(raw_names, list):
+        names = raw_names
+    else:
+        raise CheckpointError("checkpoint visible_tool_names is invalid")
+    raw_plugins = data.get("plugin_ids")
+    if raw_plugins is None:
+        plugin_ids: list[object] = []
+    elif isinstance(raw_plugins, list):
+        plugin_ids = raw_plugins
+    else:
+        raise CheckpointError("checkpoint plugin_ids is invalid")
     if not all(isinstance(item, str) for item in [*names, *plugin_ids]):
         raise CheckpointError("checkpoint identities are invalid")
+    raw_routes = data.get("tool_routes")
+    tool_routes: dict[str, int] = {}
+    if raw_routes is not None:
+        if not isinstance(raw_routes, Mapping):
+            raise CheckpointError("checkpoint tool_routes is invalid")
+        for key, value in raw_routes.items():
+            if (
+                not isinstance(key, str)
+                or isinstance(value, bool)
+                or not isinstance(value, int)
+                or value < 0
+            ):
+                raise CheckpointError("checkpoint tool_routes is invalid")
+            tool_routes[key] = value
     return Checkpoint(
         schema_version=schema_version,
         run_id=run_id,
@@ -193,11 +231,10 @@ def checkpoint_from_dict(data: Mapping[str, Any]) -> Checkpoint:
         messages=[_parse_message(item) for item in raw_messages],
         pending_tool_call=_parse_tool_call(data.get("pending_tool_call")),
         pending_pause=ToolPause(kind=kind, input=dict(pause_input)),
-        remaining_tool_calls=[
-            _parse_tool_call(item) for item in remaining if isinstance(item, Mapping)
-        ],
+        remaining_tool_calls=[_parse_tool_call(item) for item in remaining],
         visible_tool_names=tuple(names),
         plugin_ids=tuple(plugin_ids),
+        tool_routes=tool_routes,
     )
 
 
@@ -231,11 +268,32 @@ class FileCheckpointStore:
 
     def __init__(self, directory: str | os.PathLike[str]) -> None:
         self.directory = Path(directory).expanduser()
-        self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        try:
+            self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+            info = os.lstat(self.directory)
+        except OSError as exc:
+            raise CheckpointError(
+                f"checkpoint directory {self.directory} cannot be inspected"
+            ) from exc
+        if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+            raise CheckpointError(
+                f"checkpoint path {self.directory} must be a real directory"
+            )
+        if hasattr(os, "geteuid") and info.st_uid != os.geteuid():
+            raise CheckpointError(
+                f"checkpoint directory {self.directory} is not owned by the current user"
+            )
         try:
             os.chmod(self.directory, 0o700)
-        except OSError:
-            pass
+            after = os.lstat(self.directory)
+        except OSError as exc:
+            raise CheckpointError(
+                f"checkpoint directory {self.directory} cannot be made owner-only"
+            ) from exc
+        if stat.S_IMODE(after.st_mode) & 0o077:
+            raise CheckpointError(
+                f"checkpoint directory {self.directory} allows group/other access"
+            )
 
     def _state_path(self, run_id: str) -> Path:
         return self.directory / f"{_require_run_id(run_id)}.json"
@@ -286,7 +344,13 @@ class FileCheckpointStore:
             raise CheckpointError("checkpoint belongs to a different run")
         return checkpoint
 
-    async def consume(self, run_id: str, pending_tool_call_id: str) -> bool:
+    async def consume(
+        self,
+        run_id: str,
+        pending_tool_call_id: str,
+        *,
+        expected_checkpoint: Checkpoint | None = None,
+    ) -> bool:
         path = self._state_path(run_id)
         with _FileLock(self._lock_path(run_id)):
             if not path.exists():
@@ -303,8 +367,11 @@ class FileCheckpointStore:
                 or checkpoint.pending_tool_call.id != pending_tool_call_id
             ):
                 return False
+            if expected_checkpoint is not None and checkpoint_to_dict(
+                checkpoint
+            ) != checkpoint_to_dict(expected_checkpoint):
+                return False
             os.replace(path, self._consumed_path(run_id))
-            os.chmod(self._consumed_path(run_id), 0o600)
             return True
 
 

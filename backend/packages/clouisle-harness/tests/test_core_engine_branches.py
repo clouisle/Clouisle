@@ -17,6 +17,7 @@ from clouisle_harness import (
     ContextOverflowError,
     FinishReason,
     Harness,
+    Message,
     ModelChunk,
     ModelReply,
     ModelRequest,
@@ -65,8 +66,12 @@ class ValueTypeTests(unittest.TestCase):
             {"max_iterations": True},
             {"max_iterations": 0},
             {"context_limit": 0},
+            {"context_limit": 100},
+            {"max_output_tokens": 10},
             {"deadline_seconds": "soon"},
             {"deadline_seconds": 0},
+            {"deadline_seconds": float("nan")},
+            {"deadline_seconds": float("inf")},
             {},
         )
         for kwargs in cases:
@@ -366,7 +371,11 @@ class HarnessValidationTests(unittest.TestCase):
         with self.assertRaises(ConfigurationError):
             Harness(ScriptedModel([]), [NoProvider()], StaticContextStrategy())
         with self.assertRaises(ConfigurationError):
-            Harness(ScriptedModel([]), [NoProvider()], NoStrategy())
+            Harness(
+                ScriptedModel([]),
+                [RecordingTools([], lambda *_: ToolResult("unused"))],
+                NoStrategy(),
+            )
 
 
 class CheckpointValidationTests(unittest.IsolatedAsyncioTestCase):
@@ -476,6 +485,446 @@ class StreamStopDetailTests(unittest.IsolatedAsyncioTestCase):
             )
         )
         self.assertEqual(result.content, "final")
+
+    async def test_incomplete_tool_announcement_emits_event_without_orphan_history(
+        self,
+    ) -> None:
+        class TruncatedModel:
+            def __init__(self) -> None:
+                self.requests: list[ModelRequest] = []
+
+            def stream(self, request: ModelRequest):
+                self.requests.append(request)
+                return self._stream()
+
+            async def _stream(self):
+                yield ModelChunk(
+                    tool_call_starts=[call("t_incomplete", "noop")],
+                )
+                yield ModelChunk(finish_reason=FinishReason.LENGTH)
+
+            async def complete(self, request: ModelRequest) -> ModelReply:
+                raise AssertionError
+
+        events = []
+
+        class Sink:
+            def on_event(self, event) -> None:
+                events.append(event)
+
+        tools = RecordingTools(["noop"], lambda *_: ToolResult("ok"))
+        model = TruncatedModel()
+        harness = Harness(model, [tools], BudgetedContextStrategy(), observers=[Sink()])
+        result = await harness.run(
+            RunRequest(
+                run_id="truncated-start",
+                messages=[user("hi")],
+                limits=RunLimits(max_iterations=1),
+            )
+        )
+        self.assertEqual(result.status, RunStatus.COMPLETED)
+        self.assertEqual(tools.calls, [])
+        result_events = [e for e in events if e.type == "tool_result"]
+        self.assertEqual(len(result_events), 1)
+        self.assertEqual(result_events[0].tool_call_id, "t_incomplete")
+        self.assertIn("tool_call_truncated", result_events[0].payload["model_result"])
+
+    async def test_stream_closes_on_early_break_and_sync_creation_overflow(
+        self,
+    ) -> None:
+        closed: list[str] = []
+
+        class EarlyCloseStream:
+            def __init__(self):
+                self.items = [
+                    ModelChunk(
+                        content="ok",
+                        finish_reason=FinishReason.STOP,
+                        usage=Usage(prompt_tokens=1, completion_tokens=1),
+                    ),
+                    ModelChunk(content="ignored"),
+                ]
+
+            def __aiter__(self):
+                return self
+
+            async def __anext__(self):
+                if not self.items:
+                    raise StopAsyncIteration
+                return self.items.pop(0)
+
+            async def aclose(self):
+                closed.append("closed")
+
+        class SyncOverflowThenOkModel:
+            def __init__(self):
+                self.calls = 0
+
+            def stream(self, request: ModelRequest):
+                self.calls += 1
+                if self.calls == 1:
+                    raise ContextOverflowError("sync overflow", retryable=True)
+                return EarlyCloseStream()
+
+            async def complete(self, request: ModelRequest) -> ModelReply:
+                raise AssertionError
+
+        tools = RecordingTools([], lambda *_: ToolResult("ok"))
+        harness = Harness(SyncOverflowThenOkModel(), [tools], BudgetedContextStrategy())
+        result = await harness.run(
+            RunRequest(
+                run_id="early-close",
+                messages=[
+                    user("hi"),
+                    Message(role="assistant", content="old reply " * 40),
+                    user("go"),
+                ],
+                limits=RunLimits(max_iterations=2),
+            )
+        )
+        self.assertEqual(result.content, "ok")
+        self.assertEqual(closed, ["closed"])
+
+    async def test_shared_tool_pause_does_not_replay_completed_siblings(
+        self,
+    ) -> None:
+        from clouisle_harness.types import ToolSpec
+
+        executed: list[str] = []
+
+        class SharedMixedTools:
+            async def tools(self):
+                return [
+                    ToolSpec(
+                        name="s1", description=None, parameters={}, concurrency="shared"
+                    ),
+                    ToolSpec(
+                        name="s_pause",
+                        description=None,
+                        parameters={},
+                        concurrency="shared",
+                    ),
+                    ToolSpec(
+                        name="s2", description=None, parameters={}, concurrency="shared"
+                    ),
+                    ToolSpec(
+                        name="after",
+                        description=None,
+                        parameters={},
+                        concurrency="exclusive",
+                    ),
+                ]
+
+            async def execute(self, tc, _context):
+                executed.append(tc.name)
+                if tc.name == "s_pause":
+                    return ToolPause(kind=PauseKind.APPROVAL, input={})
+                return ToolResult(model_content=f"ok:{tc.name}")
+
+        model = ScriptedModel(
+            [
+                ModelReply(
+                    tool_calls=[
+                        call("c1", "s1"),
+                        call("c2", "s_pause"),
+                        call("c3", "s2"),
+                        call("c4", "after"),
+                    ],
+                    finish_reason=FinishReason.TOOL_CALLS,
+                    usage=Usage(prompt_tokens=1, completion_tokens=1),
+                ),
+                ModelReply(content="done", usage=Usage()),
+            ]
+        )
+        harness = Harness(model, [SharedMixedTools()], BudgetedContextStrategy())
+        waiting = await harness.run(
+            RunRequest(
+                run_id="shared-pause",
+                messages=[user("go")],
+                limits=RunLimits(max_iterations=3),
+            )
+        )
+        self.assertEqual(waiting.status, RunStatus.WAITING)
+        assert waiting.checkpoint is not None
+        self.assertEqual(waiting.checkpoint.pending_tool_call.id, "c2")
+        self.assertEqual(
+            [c.id for c in waiting.checkpoint.remaining_tool_calls], ["c4"]
+        )
+        executed.clear()
+        resumed = await harness.run(
+            RunRequest(
+                run_id="shared-pause",
+                messages=[],
+                limits=RunLimits(max_iterations=3),
+            ),
+            resume=ResumeInput(
+                tool_call_id="c2",
+                result=ToolResult(model_content="approved"),
+                checkpoint=waiting.checkpoint,
+            ),
+        )
+        self.assertEqual(resumed.status, RunStatus.COMPLETED)
+        self.assertEqual(executed, ["after"])
+
+    async def test_deadline_cancels_hanging_model_and_blocks_second_exclusive_tool(
+        self,
+    ) -> None:
+        class HangingModel:
+            def stream(self, request):
+                raise AssertionError
+
+            async def complete(self, request):
+                await asyncio.sleep(5.0)
+                return ModelReply(content="never")
+
+        tools = RecordingTools(["noop"], lambda *_: ToolResult("ok"))
+        harness = Harness(HangingModel(), [tools], BudgetedContextStrategy())
+        result = await harness.run(
+            RunRequest(
+                run_id="hang-deadline",
+                messages=[user("hi")],
+                limits=RunLimits(deadline_seconds=0.02),
+                streaming=False,
+            )
+        )
+        self.assertEqual(result.status, RunStatus.DEADLINE_EXCEEDED)
+
+        ran: list[str] = []
+
+        async def slow_tool(tc, _ctx):
+            ran.append(tc.name)
+            await asyncio.sleep(0.04)
+            return ToolResult("ok")
+
+        model2 = ScriptedModel(
+            [
+                ModelReply(
+                    tool_calls=[call("a", "first"), call("b", "second")],
+                    finish_reason=FinishReason.TOOL_CALLS,
+                    usage=Usage(prompt_tokens=1, completion_tokens=1),
+                )
+            ]
+        )
+        harness2 = Harness(
+            model2,
+            [RecordingTools(["first", "second"], slow_tool)],
+            BudgetedContextStrategy(),
+        )
+        result2 = await harness2.run(
+            RunRequest(
+                run_id="batch-deadline",
+                messages=[user("hi")],
+                limits=RunLimits(deadline_seconds=0.03),
+            )
+        )
+        self.assertEqual(result2.status, RunStatus.DEADLINE_EXCEEDED)
+        self.assertEqual(ran, ["first"])
+
+    async def test_shared_double_pause_and_multi_provider_resume_routing(self) -> None:
+        from clouisle_harness.types import ToolSpec
+
+        class SharedPauseBoth:
+            async def tools(self):
+                return [
+                    ToolSpec(
+                        name="p1", description=None, parameters={}, concurrency="shared"
+                    ),
+                    ToolSpec(
+                        name="p2", description=None, parameters={}, concurrency="shared"
+                    ),
+                ]
+
+            async def execute(self, tc, _ctx):
+                return ToolPause(kind=PauseKind.APPROVAL, input={})
+
+        harness_p = Harness(
+            ScriptedModel(
+                [
+                    ModelReply(
+                        tool_calls=[call("id1", "p1"), call("id2", "p2")],
+                        finish_reason=FinishReason.TOOL_CALLS,
+                        usage=Usage(prompt_tokens=1, completion_tokens=1),
+                    )
+                ]
+            ),
+            [SharedPauseBoth()],
+            BudgetedContextStrategy(),
+        )
+        wait_p = await harness_p.run(
+            RunRequest(
+                run_id="double-pause",
+                messages=[user("go")],
+                limits=RunLimits(max_iterations=2),
+            )
+        )
+        self.assertEqual(wait_p.status, RunStatus.WAITING)
+
+        # Multi-provider routing when a tool disappears from fresh discovery.
+        first_provider = RecordingTools(["ask"], _pause_tool_fn("ask"))
+        second_provider = RecordingTools(["hidden"], lambda c, _: ToolResult("from-2"))
+        harness_m = Harness(
+            ScriptedModel(
+                [
+                    ModelReply(
+                        tool_calls=[call("a1", "ask"), call("h1", "hidden")],
+                        finish_reason=FinishReason.TOOL_CALLS,
+                        usage=Usage(prompt_tokens=1, completion_tokens=1),
+                    ),
+                    ModelReply(content="done", usage=Usage()),
+                ]
+            ),
+            [first_provider, second_provider],
+            BudgetedContextStrategy(),
+        )
+        wait_m = await harness_m.run(
+            RunRequest(
+                run_id="multi-route",
+                messages=[user("go")],
+                limits=RunLimits(max_iterations=3),
+            )
+        )
+        second_provider.names = []
+        res_m = await harness_m.run(
+            RunRequest(
+                run_id="multi-route",
+                messages=[],
+                limits=RunLimits(max_iterations=3),
+            ),
+            resume=ResumeInput(
+                tool_call_id="a1",
+                result=ToolResult("ok"),
+                checkpoint=wait_m.checkpoint,
+            ),
+        )
+        self.assertEqual(res_m.status, RunStatus.COMPLETED)
+        self.assertEqual([c.id for c in second_provider.calls], ["h1"])
+
+    async def test_pause_turn_hits_max_iterations_and_timeout_error_propagates(
+        self,
+    ) -> None:
+        from clouisle_harness.types import StopDetails
+
+        class AlwaysPauseTurn:
+            def stream(self, request):
+                raise AssertionError
+
+            async def complete(self, request):
+                return ModelReply(
+                    content="partial",
+                    finish_reason=FinishReason.STOP,
+                    stop_details=StopDetails(reason=StopReason.PAUSE_TURN),
+                )
+
+        harness_pt = Harness(
+            AlwaysPauseTurn(),
+            [RecordingTools([], lambda *_: ToolResult("ok"))],
+            BudgetedContextStrategy(),
+        )
+        res_pt = await harness_pt.run(
+            RunRequest(
+                run_id="pt-cap",
+                messages=[user("hi")],
+                limits=RunLimits(max_iterations=1),
+                streaming=False,
+            )
+        )
+        self.assertEqual(res_pt.status, RunStatus.ITERATION_LIMIT)
+
+        # Also exercise _prepare_resumed_directory fallback via handles()/single provider.
+        class HandlesProvider:
+            def __init__(self) -> None:
+                self.visible = True
+                self.calls: list[str] = []
+
+            async def tools(self):
+                from clouisle_harness.types import ToolSpec
+
+                if not self.visible:
+                    return []
+                return [
+                    ToolSpec(name="ask", description=None, parameters={}),
+                    ToolSpec(name="dyn", description=None, parameters={}),
+                ]
+
+            def handles(self, name: str) -> bool:
+                return name == "dyn"
+
+            async def execute(self, tc, _ctx):
+                self.calls.append(tc.name)
+                if tc.name == "ask":
+                    return ToolPause(kind=PauseKind.QUESTION, input={})
+                return ToolResult("ok")
+
+        hp = HandlesProvider()
+        cp = Checkpoint(
+            schema_version=1,
+            run_id="handles-resume",
+            iteration=1,
+            messages=[
+                user("go"),
+                Message(
+                    role="assistant",
+                    content="",
+                    tool_calls=[call("q1", "ask"), call("d1", "dyn")],
+                ),
+            ],
+            pending_tool_call=call("q1", "ask"),
+            pending_pause=ToolPause(kind=PauseKind.QUESTION, input={}),
+            remaining_tool_calls=[call("d1", "dyn")],
+            visible_tool_names=("ask", "dyn"),
+        )
+        hp.visible = False
+        harness_hp = Harness(
+            ScriptedModel([ModelReply(content="done", usage=Usage())]),
+            [RecordingTools([], lambda *_: ToolResult("unused")), hp],
+            BudgetedContextStrategy(),
+        )
+        harness_hp._pending_checkpoints["handles-resume"] = cp
+        res_hp = await harness_hp.run(
+            RunRequest(
+                run_id="handles-resume",
+                messages=[],
+                limits=RunLimits(max_iterations=3),
+            ),
+            resume=ResumeInput(
+                tool_call_id="q1",
+                result=ToolResult("ok"),
+                checkpoint=cp,
+            ),
+        )
+        self.assertEqual(res_hp.status, RunStatus.COMPLETED)
+        self.assertEqual(hp.calls, ["dyn"])
+
+        class TimeoutModel:
+            def stream(self, request):
+                raise AssertionError
+
+            async def complete(self, request):
+                raise TimeoutError("provider timeout")
+
+        harness_to = Harness(
+            TimeoutModel(),
+            [RecordingTools([], lambda *_: ToolResult("ok"))],
+            BudgetedContextStrategy(),
+        )
+        with self.assertRaises(TimeoutError):
+            await harness_to.run(
+                RunRequest(
+                    run_id="to-prop",
+                    messages=[user("hi")],
+                    limits=RunLimits(max_iterations=1, deadline_seconds=5.0),
+                    streaming=False,
+                )
+            )
+
+
+def _pause_tool_fn(name: str):
+    def handler(tc, _ctx):
+        if tc.name == name:
+            return ToolPause(kind=PauseKind.QUESTION, input={})
+        return ToolResult("ok")
+
+    return handler
 
 
 if __name__ == "__main__":

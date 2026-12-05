@@ -236,6 +236,41 @@ def find_exception(
     return None
 
 
+def _tokenize_expression(value: str) -> list[str]:
+    prepared = value.replace(";", " OR ").replace(",", " OR ")
+    if "/" in prepared and "http" not in prepared:
+        prepared = re.sub(r"\s*/\s*", " OR ", prepared)
+    tokens: list[str] = []
+    index = 0
+    length = len(prepared)
+    while index < length:
+        if prepared[index].isspace():
+            index += 1
+            continue
+        if prepared[index] in "()":
+            tokens.append(prepared[index])
+            index += 1
+            continue
+        match = re.match(r"(?:AND|OR)(?=\s|\(|$)", prepared[index:])
+        if match and (
+            index == 0 or prepared[index - 1].isspace() or prepared[index - 1] == "("
+        ):
+            tokens.append(match.group(0))
+            index += len(match.group(0))
+            continue
+        start = index
+        while index < length and prepared[index] not in "()":
+            if prepared[index].isspace() and re.match(
+                r"\s+(?:AND|OR)(?=\s|\(|$)", prepared[index:]
+            ):
+                break
+            index += 1
+        chunk = prepared[start:index].strip()
+        if chunk:
+            tokens.append(chunk)
+    return tokens
+
+
 def evaluate_license(policy: Policy, license_value: str) -> tuple[bool, str]:
     normalized = normalize_token(license_value)
     if not normalized or normalized.upper() == "UNKNOWN":
@@ -243,46 +278,85 @@ def evaluate_license(policy: Policy, license_value: str) -> tuple[bool, str]:
             return False, "unknown license"
         return True, "unknown license allowed by policy"
 
-    mode, parts = split_expression(normalized)
-    if not parts:
+    tokens = _tokenize_expression(normalized)
+    if not tokens:
         return False, "missing license"
 
-    def classify(token: str) -> str:
-        if token in policy.denied_licenses:
-            return "denied"
+    def classify(token: str) -> tuple[str, str]:
+        cleaned = normalize_token(token)
+        if cleaned in policy.denied_licenses:
+            return "denied", cleaned
         if (
-            token in policy.allowed_licenses
-            or token in policy.conditionally_allowed_licenses
+            cleaned in policy.allowed_licenses
+            or cleaned in policy.conditionally_allowed_licenses
         ):
-            return "allowed"
-        return "unknown"
+            return "allowed", cleaned
+        return "unknown", cleaned
 
-    statuses = [classify(part) for part in parts]
+    pos = 0
 
-    if mode == "or":
+    def parse_or() -> tuple[str, str]:
+        nonlocal pos
+        status, label = parse_and()
+        parts = [(status, label)]
+        while pos < len(tokens) and tokens[pos] == "OR":
+            pos += 1
+            parts.append(parse_and())
+        if len(parts) == 1:
+            return status, label
+        joined = ", ".join(item[1] for item in parts)
+        statuses = [item[0] for item in parts]
         if "allowed" in statuses:
-            return True, f"allowed via OR expression: {', '.join(parts)}"
+            return "allowed", f"OR({joined})"
         if "denied" in statuses:
-            return False, f"denied OR expression: {', '.join(parts)}"
-        return False, f"unknown OR expression: {', '.join(parts)}"
+            return "denied", f"OR({joined})"
+        return "unknown", f"OR({joined})"
 
-    if mode == "and":
-        if all(status == "allowed" for status in statuses):
-            return True, f"allowed AND expression: {', '.join(parts)}"
-        denied = [part for part, status in zip(parts, statuses) if status == "denied"]
+    def parse_and() -> tuple[str, str]:
+        nonlocal pos
+        status, label = parse_atom()
+        parts = [(status, label)]
+        while pos < len(tokens) and tokens[pos] == "AND":
+            pos += 1
+            parts.append(parse_atom())
+        if len(parts) == 1:
+            return status, label
+        statuses = [item[0] for item in parts]
+        if all(item == "allowed" for item in statuses):
+            return "allowed", ", ".join(item[1] for item in parts)
+        denied = [item[1] for item in parts if item[0] == "denied"]
         if denied:
-            return False, f"denied AND expression component: {', '.join(denied)}"
-        unknown = [part for part, status in zip(parts, statuses) if status == "unknown"]
-        return False, f"unknown AND expression component: {', '.join(unknown)}"
+            return "denied", ", ".join(denied)
+        unknown = [item[1] for item in parts if item[0] == "unknown"]
+        return "unknown", ", ".join(unknown)
 
-    token = parts[0]
-    if token in policy.denied_licenses:
-        return False, f"denied license: {token}"
-    if token in policy.allowed_licenses:
-        return True, f"allowed license: {token}"
-    if token in policy.conditionally_allowed_licenses:
-        return True, f"conditionally allowed license: {token}"
-    return False, f"unknown license: {token}"
+    def parse_atom() -> tuple[str, str]:
+        nonlocal pos
+        if pos >= len(tokens):
+            return "unknown", ""
+        tok = tokens[pos]
+        if tok == "(":
+            pos += 1
+            inner = parse_or()
+            if pos < len(tokens) and tokens[pos] == ")":
+                pos += 1
+            else:
+                return "unknown", normalized
+            return inner
+        if tok in ("AND", "OR", ")"):
+            pos += 1
+            return "unknown", tok
+        pos += 1
+        return classify(tok)
+
+    status, detail = parse_or()
+    if pos != len(tokens):
+        return False, f"invalid license expression: {normalized}"
+    if status == "allowed":
+        return True, f"allowed license: {detail}"
+    if status == "denied":
+        return False, f"denied license: {detail}"
+    return False, f"unknown license: {detail}"
 
 
 def read_license_expression(name: str) -> str:

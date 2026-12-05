@@ -547,7 +547,8 @@ async def test_agent_loop_stream_reasoning_shared_tools_and_results(monkeypatch)
     assert "usage_recorded" in events
     assert generated
     assert any(item[0] == "result" and item[1] == "a" for item in persisted)
-    assert any(item[0] == "result" and item[1] == "truncated" for item in persisted)
+    assert not any(item[0] == "result" and item[1] == "truncated" for item in persisted)
+    assert "tool_result" in events
     assert loop.result.full_content == "final"
 
 

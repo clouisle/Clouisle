@@ -646,6 +646,7 @@ class _ProductState:
         self.active_visible_names: set[str] | None = None
         self.result_owner: Any = None
         self.round_index = context.first_round_index
+        self.current_model_entry_id: Any = None
 
     @property
     def created_message_count(self) -> int:
@@ -800,8 +801,10 @@ class ClouisleToolProvider:
         visible = {spec.name for spec in specs}
         self.state.active_visible_names = visible
         if self._resuming:
-            ctx.active_resume_tool_visible_names = set(
-                ctx.resume_tool_visible_names or ()
+            ctx.active_resume_tool_visible_names = (
+                set(ctx.resume_tool_visible_names)
+                if ctx.resume_tool_visible_names is not None
+                else None
             )
         else:
             ctx.active_resume_tool_visible_names = set(visible)
@@ -1325,6 +1328,7 @@ class ClouisleContextStrategy:
             tool_definition_tokens=tool_definition_tokens,
             model_id=ctx.model_id,
             tokenizer_model_id=ctx.tokenizer_model_id,
+            provider=ctx.model_provider,
             model_context_limit=ctx.model_context_limit,
             model_max_output_tokens=ctx.model_max_output_tokens,
             current_images=ctx.current_images,

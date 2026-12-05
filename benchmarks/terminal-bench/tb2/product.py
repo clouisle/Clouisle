@@ -83,6 +83,10 @@ class ClouisleAgent(BaseAgent):
         self.bridge_port = int(
             bridge_port or os.environ.get("CLOUISLE_BENCH_BRIDGE_PORT", "8765")
         )
+        raw_allowed = os.environ.get("CLOUISLE_BENCH_BRIDGE_ALLOWED_HOSTS", "")
+        self.bridge_allowed_hosts = [
+            item.strip() for item in raw_allowed.split(",") if item.strip()
+        ]
         self.base_url = ""
         self.agent_id = ""
         self.api_key = ""
@@ -133,7 +137,12 @@ class ClouisleAgent(BaseAgent):
             return None
         provider = TrialWorkspaceProvider(environment)
         bridge = TrialBridge(provider, token=token, nonce=nonce)
-        return await serve_bridge(bridge, host=self.bridge_host, port=self.bridge_port)
+        return await serve_bridge(
+            bridge,
+            host=self.bridge_host,
+            port=self.bridge_port,
+            allowed_hosts=self.bridge_allowed_hosts,
+        )
 
     async def _drive(
         self,
@@ -216,6 +225,8 @@ class ClouisleAgent(BaseAgent):
                 )
             await asyncio.sleep(self.poll_interval)
         metadata["poll_deadline_exceeded"] = True
+        if not stop_sent and last_status not in TERMINAL_STATUSES:
+            await self._stop_waiting(client, headers, run_id, trial_id, metadata)
         return last_status
 
     async def _stop_waiting(
@@ -239,6 +250,7 @@ class ClouisleAgent(BaseAgent):
         if response.status_code >= 400:
             metadata["waiting_stop_unconfirmed"] = True
             return False
+        metadata.pop("waiting_stop_unconfirmed", None)
         return True
 
     def _write_summary(self, metadata: dict[str, Any]) -> None:

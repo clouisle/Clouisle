@@ -149,14 +149,52 @@ class PluginTests(unittest.TestCase):
         self.assertEqual(first, second)
         self.assertNotEqual(first, different)
         self.assertNotIn("secret", first)
+        self.assertNotEqual(
+            config_fingerprint({"max_tokens": 512, "token_budget": 1000}),
+            config_fingerprint({"max_tokens": 1024, "token_budget": 1000}),
+        )
+        self.assertNotEqual(
+            config_fingerprint({"max_tokens": 512, "token_budget": 1000}),
+            config_fingerprint({"max_tokens": 512, "token_budget": 2000}),
+        )
 
-    def test_local_workspace_builtin_conflicts_with_a_shadowing_plugin(self) -> None:
+    def test_load_plugin_fingerprints_before_factory_mutation(self) -> None:
+        (self.root / "mutating.py").write_text(
+            "from clouisle_harness.plugins import Plugin\n"
+            "class Tool:\n"
+            "    async def tools(self): return []\n"
+            "    async def execute(self, call, ctx): raise NotImplementedError\n"
+            "def factory(config):\n"
+            "    config.pop('batch_size', None)\n"
+            "    config['nested']['x'] = 99\n"
+            "    return Tool()\n"
+            "plugin = Plugin(api_version=1, factory=factory)\n"
+        )
         _write_dist(
             self.root,
-            "shadow-dist",
+            "mut-dist",
             "1.0.0",
-            {GROUP_TOOLS: {"local_workspace": "example_plugins.tools:plugin_entry"}},
+            {GROUP_TOOLS: {"mut": "mutating:plugin"}},
         )
+        with _TempPath(self.root):
+            cfg_a = {"batch_size": 4, "nested": {"x": 1}}
+            cfg_b = {"batch_size": 8, "nested": {"x": 1}}
+            _, id_a = load_plugin(GROUP_TOOLS, "mut", cfg_a)
+            _, id_b = load_plugin(GROUP_TOOLS, "mut", cfg_b)
+            self.assertNotEqual(id_a.config_fingerprint, id_b.config_fingerprint)
+            self.assertEqual(cfg_a, {"batch_size": 4, "nested": {"x": 1}})
+
+    def test_local_workspace_builtin_conflicts_with_a_shadowing_plugin(self) -> None:
+        groups: dict[str, dict[str, str]] = {
+            GROUP_TOOLS: {"local_workspace": "example_plugins.tools:plugin_entry"}
+        }
+        try:
+            importlib.metadata.distribution("clouisle-harness-example-plugins")
+        except importlib.metadata.PackageNotFoundError:
+            groups[GROUP_MODELS] = {
+                "example_scripted": "example_plugins.models:plugin_entry"
+            }
+        _write_dist(self.root, "shadow-dist", "1.0.0", groups)
         with _TempPath(self.root, FIXTURE_SRC):
             self.assertTrue(
                 [
@@ -173,8 +211,12 @@ class PluginTests(unittest.TestCase):
             config_path.write_text(
                 "[model]\nname='example_scripted'\n[[tools]]\nname='local_workspace'\n"
             )
-            with self.assertRaises(PluginError):
+            with self.assertRaises(PluginError) as caught:
                 _build_components(load_config(config_path), workspace, None)
+            self.assertIn(
+                "declared by both a built-in and an installed plugin",
+                str(caught.exception),
+            )
 
 
 class CliTests(unittest.TestCase):
@@ -504,6 +546,146 @@ deadline_seconds = 30
             ]
         )
         self.assertEqual(code, EXIT_USAGE)
+
+    def test_resume_rejects_different_workspace_for_local_workspace(self) -> None:
+        config = self._config(
+            """
+[model]
+name = "example_scripted"
+[model.config]
+tool = "confirm"
+
+[[tools]]
+name = "example_pause"
+
+[[tools]]
+name = "local_workspace"
+
+[limits]
+max_iterations = 4
+deadline_seconds = 30
+"""
+        )
+        checkpoints = self.root / "ws-checkpoints"
+        code, _stdout, stderr = self._run_cli(
+            [
+                "run",
+                "--config",
+                str(config),
+                "--workspace",
+                str(self.workspace),
+                "--prompt",
+                "go",
+                "--checkpoint-dir",
+                str(checkpoints),
+            ]
+        )
+        self.assertEqual(code, EXIT_WAITING, stderr)
+        details = dict(
+            item.split("=", 1)
+            for item in stderr.strip().removeprefix("waiting: ").split()
+        )
+        other_ws = self.root / "other-work"
+        other_ws.mkdir()
+        result_file = self.root / "ws-result.json"
+        result_file.write_text('{"model_content": "ok"}')
+        code, _stdout, stderr = self._run_cli(
+            [
+                "resume",
+                "--config",
+                str(config),
+                "--workspace",
+                str(other_ws),
+                "--checkpoint-dir",
+                str(checkpoints),
+                "--run-id",
+                details["run_id"],
+                "--tool-call-id",
+                details["tool_call_id"],
+                "--result-json",
+                str(result_file),
+            ]
+        )
+        self.assertEqual(code, 1, stderr)
+        self.assertIn("different plugins", stderr)
+
+    def test_pause_without_checkpoint_store_fails_instead_of_waiting(self) -> None:
+        config = self._config(
+            """
+[model]
+name = "example_scripted"
+[model.config]
+tool = "confirm"
+
+[[tools]]
+name = "example_pause"
+"""
+        )
+        code, _stdout, stderr = self._run_cli(
+            [
+                "run",
+                "--config",
+                str(config),
+                "--workspace",
+                str(self.workspace),
+                "--prompt",
+                "go",
+            ]
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("checkpoint store", stderr)
+
+    def test_resume_allows_configured_checkpoint_plugin_without_checkpoint_dir(
+        self,
+    ) -> None:
+        (self.plugins / "mem_ckpt.py").write_text(
+            "from clouisle_harness.plugins import Plugin\n"
+            "class MemStore:\n"
+            "    async def save(self, cp): pass\n"
+            "    async def load(self, run_id): return None\n"
+            "    async def consume(self, run_id, call_id): return False\n"
+            "plugin = Plugin(api_version=1, factory=lambda cfg: MemStore())\n"
+        )
+        _write_dist(
+            self.plugins,
+            "mem-ckpt-dist",
+            "1.0.0",
+            {"clouisle_harness.checkpoints": {"mem": "mem_ckpt:plugin"}},
+        )
+        config = self._config(
+            """
+[model]
+name = "example_scripted"
+[model.config]
+tool = "echo"
+
+[[tools]]
+name = "example_echo"
+
+[checkpoint]
+name = "mem"
+"""
+        )
+        result_file = self.root / "mem-result.json"
+        result_file.write_text('{"model_content": "ok"}')
+        code, _stdout, stderr = self._run_cli(
+            [
+                "resume",
+                "--config",
+                str(config),
+                "--workspace",
+                str(self.workspace),
+                "--run-id",
+                "missing",
+                "--tool-call-id",
+                "call",
+                "--result-json",
+                str(result_file),
+            ]
+        )
+        # Reached checkpoint store (harness error: no checkpoint), NOT usage error.
+        self.assertEqual(code, 1, stderr)
+        self.assertIn("no checkpoint exists", stderr)
 
 
 class DistributionMetadataTests(unittest.TestCase):

@@ -23,10 +23,12 @@ only.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import logging
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from enum import Enum
 from types import MappingProxyType
@@ -42,6 +44,7 @@ from .ports import (
     RunObserver,
     ToolProvider,
 )
+from .runtime import checkpoint_to_dict
 from .types import (
     Checkpoint,
     ConcurrencyPolicy,
@@ -98,6 +101,7 @@ class _Finish(Enum):
     CONTINUE = "continue"
     WAITING = "waiting"
     STOPPED = "stopped"
+    DEADLINE = "deadline"
 
 
 @dataclass(slots=True)
@@ -323,6 +327,7 @@ class _Engine:
         history: Sequence[Message],
         resume_calls: Sequence[ToolCall] | None,
         resume_visible_names: Sequence[str] | None,
+        resume_tool_routes: Mapping[str, int] | None = None,
         iteration: int,
         model: ModelAdapter,
         tool_providers: Sequence[ToolProvider],
@@ -343,6 +348,9 @@ class _Engine:
         self._resume_visible_names = (
             tuple(resume_visible_names) if resume_visible_names is not None else None
         )
+        self._resume_tool_routes = (
+            dict(resume_tool_routes) if resume_tool_routes is not None else None
+        )
         self._iteration = iteration
         self.model = model
         self.providers = tuple(tool_providers)
@@ -356,6 +364,11 @@ class _Engine:
         self.sequence = 0
         self._started_monotonic = time.monotonic()
         self._started_wall = time.time()
+        self._deadline_monotonic = (
+            self._started_monotonic + limits.deadline_seconds
+            if limits.deadline_seconds is not None
+            else None
+        )
         self.usage = Usage()
         self.duration_ms = 0
         self.first_token_ms: int | None = None
@@ -415,14 +428,20 @@ class _Engine:
 
     @property
     def _deadline_at(self) -> float | None:
-        if self.limits.deadline_seconds is None:
+        if self._deadline_monotonic is None:
             return None
-        return self._started_wall + self.limits.deadline_seconds
+        remaining = max(0.0, self._deadline_monotonic - time.monotonic())
+        return time.time() + remaining
+
+    def _remaining_deadline_seconds(self) -> float | None:
+        if self._deadline_monotonic is None:
+            return None
+        return max(0.0, self._deadline_monotonic - time.monotonic())
 
     def _deadline_passed(self) -> bool:
-        if self.limits.deadline_seconds is None:
+        if self._deadline_monotonic is None:
             return False
-        return time.time() - self._started_wall > self.limits.deadline_seconds
+        return time.monotonic() >= self._deadline_monotonic
 
     # ---------------------------------------------------------------- tools
     async def _collect_tools(self, iteration: int | None = None) -> list[ToolSpec]:
@@ -776,17 +795,20 @@ class _Engine:
                 tools=tuple(tools),
                 max_output_tokens=self.limits.max_output_tokens,
             )
-            stream = self.model.stream(request)
+            stream: object | None = None
             try:
+                stream = self.model.stream(request)
                 return await stream.__anext__(), stream, attempt, notice_index
             except StopAsyncIteration:
                 return None, stream, attempt, notice_index
             except asyncio.CancelledError:
-                await _close_stream(stream)
+                if stream is not None:
+                    await _close_stream(stream)
                 await finalize("cancelled", "cancelled")
                 raise
             except ContextOverflowError as exc:
-                await _close_stream(stream)
+                if stream is not None:
+                    await _close_stream(stream)
                 await finalize("failed", f"{type(exc).__name__}: {exc}")
                 retry = await self._retry_view(
                     exc=exc,
@@ -803,6 +825,10 @@ class _Engine:
                 messages, tools, protected, notice_index = retry
                 attempt += 1
                 await on_retry(messages, tools, protected)
+            except Exception:
+                if stream is not None:
+                    await _close_stream(stream)
+                raise
 
     async def _finalize_active_model(self, status: str, error: str | None) -> None:
         finalizer = self._active_model_finalizer
@@ -1022,9 +1048,15 @@ class _Engine:
             per_tool = bool(probe()) if callable(probe) else False
 
         records: list[_Record] = []
+        batch_records: list[_Record] = []
         pause_record: _Record | None = None
         processed = 0
         for group in self._partition_tool_batch(calls):
+            if self._deadline_passed():
+                if not per_tool:
+                    await self._flush_records(records, iteration=iteration)
+                self.deadline_exceeded = True
+                return _Finish.DEADLINE
             if await self._disconnected():
                 await self._flush_records(records, iteration=iteration)
                 self.manually_stopped = True
@@ -1049,34 +1081,64 @@ class _Engine:
             if shared:
                 for call in group:
                     self._emit_call(call, iteration=iteration, dedupe=True)
-                results = await asyncio.gather(
-                    *[self._execute_one(call, iteration=iteration) for call in group],
-                    return_exceptions=True,
-                )
+                try:
+                    results = await asyncio.gather(
+                        *[
+                            self._execute_one(call, iteration=iteration)
+                            for call in group
+                        ],
+                        return_exceptions=True,
+                    )
+                except asyncio.CancelledError:
+                    if not per_tool and records and self._deadline_passed():
+                        await self._flush_records(records, iteration=iteration)
+                    raise
                 for call, result in zip(group, results):
+                    processed += 1
                     if isinstance(result, BaseException):
                         if isinstance(result, asyncio.CancelledError):
                             raise result
                         result = self._skipped(
                             call, f"tool_execution_failed: {type(result).__name__}"
                         )
+                    if result.pause is not None:
+                        self._started_calls.discard(result.call.id)
+                        if pause_record is None:
+                            pause_record = result
+                            batch_records.append(result)
+                            continue
+                        result = self._skipped(call, "concurrent_tool_pause_superseded")
                     await self._emit_result(result, iteration=iteration)
                     records.append(result)
-                    processed += 1
+                    batch_records.append(result)
                     self._started_calls.discard(result.call.id)
                     if per_tool:
                         await self._persist_step_and_result(result, iteration=iteration)
+                if pause_record is not None:
+                    break
             else:
                 for call in group:
+                    if self._deadline_passed():
+                        if not per_tool:
+                            await self._flush_records(records, iteration=iteration)
+                        self.deadline_exceeded = True
+                        return _Finish.DEADLINE
                     self._emit_call(call, iteration=iteration, dedupe=True)
-                    record = await self._execute_one(call, iteration=iteration)
+                    try:
+                        record = await self._execute_one(call, iteration=iteration)
+                    except asyncio.CancelledError:
+                        if not per_tool and records and self._deadline_passed():
+                            await self._flush_records(records, iteration=iteration)
+                        raise
                     processed += 1
                     if record.pause is not None:
                         pause_record = record
+                        batch_records.append(record)
                         break
                     self._started_calls.discard(call.id)
                     await self._emit_result(record, iteration=iteration)
                     records.append(record)
+                    batch_records.append(record)
                     if per_tool:
                         await self._persist_step_and_result(record, iteration=iteration)
                 if pause_record is not None:
@@ -1097,8 +1159,13 @@ class _Engine:
                 reasoning=self._turn.reasoning,
             )
         else:
-            await self._flush_records([*records, pause_record], iteration=iteration)
+            await self._flush_records(batch_records, iteration=iteration)
         remaining = list(calls[processed:])
+        tool_routes: dict[str, int] = {}
+        for name in self._resume_visible_names or self._visible_names:
+            owner = self._owners.get(name) or self._owner_of(name)
+            if owner is not None and owner in self.providers:
+                tool_routes[name] = self.providers.index(owner)
         checkpoint = Checkpoint(
             schema_version=1,
             run_id=self.run_id,
@@ -1109,6 +1176,7 @@ class _Engine:
             remaining_tool_calls=tuple(remaining),
             visible_tool_names=tuple(self._resume_visible_names or self._visible_names),
             plugin_ids=self.plugin_ids,
+            tool_routes=tool_routes,
         )
         self.checkpoint = checkpoint
         if self.host is not None:
@@ -1333,13 +1401,13 @@ class _Engine:
                             continue
                         break
             except asyncio.CancelledError:
-                await _close_stream(stream)  # type: ignore[arg-type]
                 await finalize_model("cancelled", "cancelled")
                 raise
             except Exception as exc:
-                await _close_stream(stream)  # type: ignore[arg-type]
                 await finalize_model("failed", f"{type(exc).__name__}: {exc}")
                 raise
+            finally:
+                await _close_stream(stream)  # type: ignore[arg-type]
 
             if (
                 not emitted_any
@@ -1455,9 +1523,67 @@ class _Engine:
                 await record(input_tokens, output_tokens)
 
     # ------------------------------------------------------------------ run
+    def _mark_iteration_cap(self, iteration: int) -> None:
+        self.max_iterations_reached = True
+        cap = (
+            self.host.iteration_cap_content()
+            if self.host is not None and hasattr(self.host, "iteration_cap_content")
+            else ""
+        )
+        self._emit(
+            EVENT_ITERATION_CAP_REACHED,
+            {"content": cap},
+            iteration=iteration,
+        )
+        self.terminal_content = ""
+        self.terminal_reasoning = ""
+
+    async def _prepare_resumed_directory(self, iteration: int) -> list[ToolSpec]:
+        if self.host is not None:
+            await self._collect_tools(iteration)
+            return list(self._specs)
+        # Preserve original checkpoint routing for the resumed suffix even
+        # when fresh discovery omits a previously visible tool.
+        specs = await self._collect_tools(iteration)
+        routes = self._resume_tool_routes or {}
+        for name, index in routes.items():
+            if 0 <= index < len(self.providers) and name not in self._owners:
+                self._owners[name] = self.providers[index]
+        for name in self._resume_visible_names or ():
+            if name in self._owners:
+                continue
+            for provider in self.providers:
+                declared = getattr(provider, "declared_names", None)
+                handles = getattr(provider, "handles", None)
+                if callable(declared) and name in set(declared() or ()):
+                    self._owners[name] = provider
+                    break
+                if callable(handles) and handles(name):
+                    self._owners[name] = provider
+                    break
+            else:
+                if len(self.providers) == 1:
+                    self._owners[name] = self.providers[0]
+        return list(specs)
+
     async def execute(self) -> RunResult:
+        timeout_cm = (
+            asyncio.timeout(self._remaining_deadline_seconds())
+            if self._deadline_monotonic is not None
+            else nullcontext()
+        )
         try:
-            await self._run()
+            async with timeout_cm:
+                await self._run()
+        except TimeoutError:
+            if getattr(timeout_cm, "expired", lambda: False)():
+                await self._finalize_active_model("cancelled", "deadline_exceeded")
+                self.deadline_exceeded = True
+                self._stamp_turn()
+            else:
+                await self._finalize_active_model("failed", "TimeoutError")
+                self.duration_ms = self._elapsed_ms()
+                raise
         except asyncio.CancelledError:
             await self._finalize_active_model("cancelled", "cancelled")
             self.duration_ms = self._elapsed_ms()
@@ -1515,6 +1641,8 @@ class _Engine:
                 and iteration >= self.limits.max_iterations
                 and not resume_calls
             ):
+                if resume_calls is not None or self._consecutive_pause_turns > 0:
+                    self._mark_iteration_cap(iteration)
                 break
             iteration += 1
             self._iteration = iteration
@@ -1555,9 +1683,9 @@ class _Engine:
                 )
                 turn_protected = set(prepared.protected_indexes)
             else:
-                # A resumed batch keeps the schemas the original response saw.
-                await self._collect_tools(iteration)
-                turn_tools = list(self._specs)
+                # A resumed batch keeps the schemas and routing of the original
+                # response while leaving fresh discovery for the next model turn.
+                turn_tools = await self._prepare_resumed_directory(iteration)
 
             self._turn = _ModelTurn()
             self._streamed_calls = {}
@@ -1598,8 +1726,19 @@ class _Engine:
                 started = set(self._started_calls)
                 known = {call.id for call in self._turn.tool_calls if call.id}
                 for call_id in sorted(started - known):
-                    self._turn.tool_calls.append(
-                        ToolCall(id=call_id, name="", arguments="{}")
+                    self._started_calls.discard(call_id)
+                    truncated = self._error_result("tool_call_truncated")
+                    self._emit(
+                        EVENT_TOOL_RESULT,
+                        {
+                            "id": call_id,
+                            "name": "",
+                            "display_result": truncated.model_content,
+                            "model_result": truncated.model_content,
+                            "is_error": True,
+                        },
+                        iteration=iteration,
+                        tool_call_id=call_id,
                     )
                 if client_disconnected:
                     self.manually_stopped = True
@@ -1612,9 +1751,14 @@ class _Engine:
                     self._turn.tool_calls, iteration=iteration
                 )
                 if was_resume:
+                    self._resume_visible_names = None
+                    self._resume_tool_routes = None
                     reset = getattr(self.host, "finish_resume_batch", None)
                     if callable(reset):
                         reset()
+                if finish == _Finish.DEADLINE:
+                    self._stamp_turn()
+                    return
                 if finish == _Finish.STOPPED:
                     self._stamp_turn()
                     return
@@ -1626,26 +1770,18 @@ class _Engine:
                     self.limits.max_iterations is not None
                     and iteration >= self.limits.max_iterations
                 ):
-                    self.max_iterations_reached = True
-                    cap = (
-                        self.host.iteration_cap_content()
-                        if self.host is not None
-                        and hasattr(self.host, "iteration_cap_content")
-                        else ""
-                    )
-                    self._emit(
-                        EVENT_ITERATION_CAP_REACHED,
-                        {"content": cap},
-                        iteration=iteration,
-                    )
-                    self.terminal_content = ""
-                    self.terminal_reasoning = ""
+                    self._mark_iteration_cap(iteration)
                     break
                 continue
 
             if was_resume:
                 # The saved suffix is done (or empty); the next model turn
-                # consumes the imported result.
+                # consumes the imported result with a fresh tool directory.
+                self._resume_visible_names = None
+                self._resume_tool_routes = None
+                reset = getattr(self.host, "finish_resume_batch", None)
+                if callable(reset):
+                    reset()
                 continue
 
             if pause_turn_pending and not self._turn.tool_calls:
@@ -1741,7 +1877,7 @@ class Harness:
         self.observers = tuple(observers)
         self.checkpoint_store = checkpoint_store
         self.estimate_tokens = estimate_tokens or _default_estimate
-        self._pending_checkpoint: Checkpoint | None = None
+        self._pending_checkpoints: dict[str, Checkpoint] = {}
 
     async def run(
         self, request: RunRequest, *, resume: ResumeInput | None = None
@@ -1749,6 +1885,7 @@ class Harness:
         history = list(request.messages)
         resume_calls: list[ToolCall] | None = None
         visible_names: Sequence[str] | None = None
+        tool_routes: Mapping[str, int] | None = None
         iteration = 0
         if resume is not None:
             checkpoint = await self._resume_checkpoint(request, resume)
@@ -1763,8 +1900,9 @@ class Harness:
             )
             resume_calls = list(checkpoint.remaining_tool_calls)
             visible_names = tuple(checkpoint.visible_tool_names)
+            tool_routes = dict(checkpoint.tool_routes)
             iteration = checkpoint.iteration
-            self._pending_checkpoint = None
+            self._pending_checkpoints.pop(request.run_id, None)
 
         engine = _Engine(
             run_id=request.run_id,
@@ -1774,6 +1912,7 @@ class Harness:
             history=history,
             resume_calls=resume_calls,
             resume_visible_names=visible_names,
+            resume_tool_routes=tool_routes,
             iteration=iteration,
             model=self.model,
             tool_providers=self.tool_providers,
@@ -1786,37 +1925,57 @@ class Harness:
         )
         result = await engine.execute()
         if result.status == RunStatus.WAITING and result.checkpoint is not None:
-            self._pending_checkpoint = result.checkpoint
+            self._pending_checkpoints[request.run_id] = result.checkpoint
         return result
 
     async def _resume_checkpoint(
         self, request: RunRequest, resume: ResumeInput
     ) -> Checkpoint:
         checkpoint = resume.checkpoint
+        pending = self._pending_checkpoints.get(request.run_id)
         if (
             checkpoint is None
             and self.checkpoint_store is not None
             and not request.plugin_ids
-            and self._pending_checkpoint is None
+            and pending is None
         ):
             # Without a stable component identity a stored wait state is only
             # valid for the same instances; cross-process resume must opt in.
             raise CheckpointError("cross-process resume requires explicit plugin_ids")
         if checkpoint is None and self.checkpoint_store is not None:
             checkpoint = await self.checkpoint_store.load(request.run_id)
+            if (
+                checkpoint is not None
+                and not request.plugin_ids
+                and (
+                    pending is None
+                    or checkpoint_to_dict(checkpoint) != checkpoint_to_dict(pending)
+                )
+            ):
+                raise CheckpointError(
+                    "loaded checkpoint is not this harness's pending wait state"
+                )
         if checkpoint is None:
             raise CheckpointError("no checkpoint exists for this run")
         _validate_checkpoint(checkpoint, request, resume)
         if resume.checkpoint is not None:
-            pending = self._pending_checkpoint
             if pending is None or (checkpoint is not pending and checkpoint != pending):
                 raise CheckpointError(
                     "explicit checkpoint is not this harness's pending wait state"
                 )
         if self.checkpoint_store is not None:
-            consumed = await self.checkpoint_store.consume(
-                request.run_id, resume.tool_call_id
-            )
+            consume = self.checkpoint_store.consume
+            params = inspect.signature(consume).parameters
+            if "expected_checkpoint" in params or any(
+                p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
+            ):
+                consumed = await consume(  # type: ignore[call-arg]
+                    request.run_id,
+                    resume.tool_call_id,
+                    expected_checkpoint=checkpoint,
+                )
+            else:
+                consumed = await consume(request.run_id, resume.tool_call_id)
             if not consumed:
                 raise CheckpointError(
                     "checkpoint was already consumed or no longer matches"

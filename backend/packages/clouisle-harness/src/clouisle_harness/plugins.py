@@ -13,6 +13,7 @@ Third-party entry points are trusted Python code. They are not a sandbox.
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 from collections.abc import Callable, Mapping
@@ -72,12 +73,40 @@ class ComponentIdentity:
         )
 
 
-_SECRET_KEY_MARKERS = ("api_key", "apikey", "secret", "password", "token")
+_SECRET_EXACT_KEYS = frozenset(
+    {
+        "api_key",
+        "apikey",
+        "authorization",
+        "auth_header",
+        "bearer",
+        "passwd",
+        "password",
+        "secret",
+        "token",
+    }
+)
+_SECRET_KEY_SUFFIXES = (
+    "_api_key",
+    "-api-key",
+    "_apikey",
+    "_auth_token",
+    "_bearer_token",
+    "_passwd",
+    "_password",
+    "_private_key",
+    "_secret",
+    "-secret",
+    "_secret_key",
+    "_signing_key",
+    "_token",
+    "-token",
+)
 
 
 def _is_secret_key(key: str) -> bool:
     lowered = key.lower()
-    return any(marker in lowered for marker in _SECRET_KEY_MARKERS)
+    return lowered in _SECRET_EXACT_KEYS or lowered.endswith(_SECRET_KEY_SUFFIXES)
 
 
 def _non_secret_config(value: Any) -> Any:
@@ -174,8 +203,10 @@ def load_plugin(
         )
     if not callable(loaded.factory):
         raise PluginError(f"{group} plugin {name!r} has no callable factory")
+    fingerprint = config_fingerprint(config)
+    factory_config = copy.deepcopy(dict(config or {}))
     try:
-        component = loaded.factory(dict(config or {}))
+        component = loaded.factory(factory_config)
     except Exception as exc:  # pragma: no cover - factory is caller code
         raise PluginError(f"{group} plugin {name!r} factory failed: {exc}") from exc
     _validate_component(group, component)
@@ -184,7 +215,7 @@ def load_plugin(
         name=name,
         distribution=distribution,
         version=version,
-        config_fingerprint=config_fingerprint(config),
+        config_fingerprint=fingerprint,
     )
     return component, identity
 

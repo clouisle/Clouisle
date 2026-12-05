@@ -106,7 +106,6 @@ class RuntimeCodecGapTests(unittest.IsolatedAsyncioTestCase):
 
         for message in (
             {"role": "user", "content": ["not-a-part"]},
-            {"role": "user", "content": [{"type": "video", "video": {"url": "u"}}]},
             {"role": "user", "content": [{"type": "robot", "text": "x"}]},
         ):
             payload = {
@@ -118,12 +117,22 @@ class RuntimeCodecGapTests(unittest.IsolatedAsyncioTestCase):
                 "pending_pause": {"kind": "question", "input": {}},
             }
             with self.subTest(message=message):
-                try:
+                with self.assertRaises(CheckpointError):
                     checkpoint_from_dict(payload)
-                except CheckpointError:
-                    continue
-                # The video part is valid media and must round-trip.
-                self.assertEqual(message["content"][0]["type"], "video")
+
+        video_payload = {
+            "schema_version": 1,
+            "run_id": "r",
+            "iteration": 1,
+            "messages": [
+                {"role": "user", "content": [{"type": "video", "video": {"url": "u"}}]}
+            ],
+            "pending_tool_call": {"id": "x", "name": "n"},
+            "pending_pause": {"kind": "question", "input": {}},
+        }
+        restored = checkpoint_from_dict(video_payload)
+        self.assertEqual(restored.messages[0].content[0].type, "video")
+        self.assertEqual(restored.messages[0].content[0].video, {"url": "u"})
 
     async def test_consume_mismatch_and_absent(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -333,6 +342,11 @@ class PreparationGapTests(unittest.IsolatedAsyncioTestCase):
         preparation = ContextPreparation(False, lambda: _not_prepared())
         with self.assertRaises(TypeError):
             await preparation.finalize()
+        self.assertFalse(preparation.staged)
+        summarizing = ContextPreparation(True, lambda: _not_prepared())
+        self.assertTrue(summarizing.staged)
+        opted_out = ContextPreparation(True, lambda: _not_prepared(), staged=False)
+        self.assertFalse(opted_out.staged)
 
     async def test_static_strategy_returns_the_request_view(self) -> None:
         strategy = StaticContextStrategy()

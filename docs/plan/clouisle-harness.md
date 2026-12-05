@@ -48,7 +48,7 @@ backend/packages/clouisle-harness/src/clouisle_harness/
 - 许可证策略为 first-party `clouisle-harness==0.1.0` 增加精确例外；检查读取 `License-Expression`。
 - CI 增加独立 wheel 检查；pytest 覆盖率同时纳入 `clouisle_harness`。
 
-验证：切换前后同一组窄范围测试；裸 wheel 安装后 `unittest` 跑 core 用例，断言无 `Requires-Dist`、未加载 `app` / `langchain` / `pydantic` / `harbor`。
+验证：切换前后同一组窄范围测试；裸 wheel 安装后 `unittest` 跑 core 用例，断言无不带 `extra` 标记的 `Requires-Dist`、未加载 `app` / `langchain` / `pydantic` / `harbor`。
 
 ### 阶段 3：CLI、默认组件与插件
 

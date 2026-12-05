@@ -17,9 +17,21 @@ LangChain, Pydantic, Harbor or Clouisle.
 
 ## Install
 
+Install from a local checkout or built wheel while the package is internal, or
+from the package index once published:
+
 ```bash
-pip install clouisle-harness            # core only
-pip install "clouisle-harness[openai]"  # official OpenAI adapter
+# From this repository checkout (core only / with the official OpenAI adapter)
+pip install ./backend/packages/clouisle-harness
+pip install "./backend/packages/clouisle-harness[openai]"
+
+# Or from a built wheel
+pip install dist/clouisle_harness-0.1.0-py3-none-any.whl
+pip install "clouisle-harness[openai] @ file://$PWD/dist/clouisle_harness-0.1.0-py3-none-any.whl"
+
+# Once published to your package index
+pip install clouisle-harness
+pip install "clouisle-harness[openai]"
 ```
 
 ## Run
@@ -47,7 +59,11 @@ max_iterations = 16
 deadline_seconds = 120
 TOML
 
+mkdir -p ./work
+printf 'hello harness\n' > ./work/source.txt
+
 clouisle-harness run --config harness.toml --workspace ./work \
+  --checkpoint-dir .harness \
   --prompt "Read source.txt, write it uppercase to result.txt."
 ```
 
@@ -56,6 +72,9 @@ go to stderr. Exit codes: `0` completed, `2` usage/configuration, `3` waiting
 for a user result, `1` failed/stopped/limited, `130` interrupted.
 
 ## Resume a pause
+
+Pass the same `--checkpoint-dir` on both `run` and `resume` so the waiting
+state is persisted and can be claimed in a new process:
 
 ```bash
 clouisle-harness resume --config harness.toml --workspace ./work \

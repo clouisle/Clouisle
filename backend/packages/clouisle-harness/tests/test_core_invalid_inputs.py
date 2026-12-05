@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -51,10 +52,14 @@ class FileStoreInvalidTests(unittest.IsolatedAsyncioTestCase):
         cases = {
             "not-object": [],
             "missing-header": {"messages": []},
-            "bad-version": {"schema_version": "x", "run_id": "r", "iteration": 1},
+            "bad-version": {
+                "schema_version": "x",
+                "run_id": "bad-version",
+                "iteration": 1,
+            },
             "bad-messages": {
                 "schema_version": 1,
-                "run_id": "r",
+                "run_id": "bad-messages",
                 "iteration": 1,
                 "messages": "none",
                 "pending_tool_call": {"id": "x", "name": "n"},
@@ -62,7 +67,7 @@ class FileStoreInvalidTests(unittest.IsolatedAsyncioTestCase):
             },
             "bad-pause": {
                 "schema_version": 1,
-                "run_id": "r",
+                "run_id": "bad-pause",
                 "iteration": 1,
                 "messages": [],
                 "pending_tool_call": {"id": "x", "name": "n"},
@@ -70,7 +75,7 @@ class FileStoreInvalidTests(unittest.IsolatedAsyncioTestCase):
             },
             "bad-kind": {
                 "schema_version": 1,
-                "run_id": "r",
+                "run_id": "bad-kind",
                 "iteration": 1,
                 "messages": [],
                 "pending_tool_call": {"id": "x", "name": "n"},
@@ -78,7 +83,7 @@ class FileStoreInvalidTests(unittest.IsolatedAsyncioTestCase):
             },
             "bad-pause-input": {
                 "schema_version": 1,
-                "run_id": "r",
+                "run_id": "bad-pause-input",
                 "iteration": 1,
                 "messages": [],
                 "pending_tool_call": {"id": "x", "name": "n"},
@@ -86,7 +91,7 @@ class FileStoreInvalidTests(unittest.IsolatedAsyncioTestCase):
             },
             "bad-tool-call": {
                 "schema_version": 1,
-                "run_id": "r",
+                "run_id": "bad-tool-call",
                 "iteration": 1,
                 "messages": [],
                 "pending_tool_call": {"name": "n"},
@@ -94,7 +99,7 @@ class FileStoreInvalidTests(unittest.IsolatedAsyncioTestCase):
             },
             "bad-message": {
                 "schema_version": 1,
-                "run_id": "r",
+                "run_id": "bad-message",
                 "iteration": 1,
                 "messages": ["no"],
                 "pending_tool_call": {"id": "x", "name": "n"},
@@ -102,7 +107,7 @@ class FileStoreInvalidTests(unittest.IsolatedAsyncioTestCase):
             },
             "bad-role": {
                 "schema_version": 1,
-                "run_id": "r",
+                "run_id": "bad-role",
                 "iteration": 1,
                 "messages": [{"role": "robot", "content": "x"}],
                 "pending_tool_call": {"id": "x", "name": "n"},
@@ -110,7 +115,7 @@ class FileStoreInvalidTests(unittest.IsolatedAsyncioTestCase):
             },
             "bad-content": {
                 "schema_version": 1,
-                "run_id": "r",
+                "run_id": "bad-content",
                 "iteration": 1,
                 "messages": [{"role": "user", "content": 4}],
                 "pending_tool_call": {"id": "x", "name": "n"},
@@ -118,22 +123,76 @@ class FileStoreInvalidTests(unittest.IsolatedAsyncioTestCase):
             },
             "bad-part": {
                 "schema_version": 1,
-                "run_id": "r",
+                "run_id": "bad-part",
                 "iteration": 1,
                 "messages": [
-                    {"role": "user", "content": [{"type": "text", "text": "x"}]}
+                    {"role": "user", "content": [{"type": "robot", "text": "x"}]}
                 ],
                 "pending_tool_call": {"id": "x", "name": "n"},
                 "pending_pause": {"kind": "question", "input": {}},
             },
             "bad-identities": {
                 "schema_version": 1,
-                "run_id": "r",
+                "run_id": "bad-identities",
                 "iteration": 1,
                 "messages": [],
                 "pending_tool_call": {"id": "x", "name": "n"},
                 "pending_pause": {"kind": "question", "input": {}},
                 "visible_tool_names": [1],
+            },
+            "bad-remaining-entry": {
+                "schema_version": 1,
+                "run_id": "bad-remaining-entry",
+                "iteration": 1,
+                "messages": [],
+                "pending_tool_call": {"id": "x", "name": "n"},
+                "pending_pause": {"kind": "question", "input": {}},
+                "remaining_tool_calls": [None],
+            },
+            "bad-remaining-type": {
+                "schema_version": 1,
+                "run_id": "bad-remaining-type",
+                "iteration": 1,
+                "messages": [],
+                "pending_tool_call": {"id": "x", "name": "n"},
+                "pending_pause": {"kind": "question", "input": {}},
+                "remaining_tool_calls": "bad",
+            },
+            "bad-visible-type": {
+                "schema_version": 1,
+                "run_id": "bad-visible-type",
+                "iteration": 1,
+                "messages": [],
+                "pending_tool_call": {"id": "x", "name": "n"},
+                "pending_pause": {"kind": "question", "input": {}},
+                "visible_tool_names": "bad",
+            },
+            "bad-plugin-type": {
+                "schema_version": 1,
+                "run_id": "bad-plugin-type",
+                "iteration": 1,
+                "messages": [],
+                "pending_tool_call": {"id": "x", "name": "n"},
+                "pending_pause": {"kind": "question", "input": {}},
+                "plugin_ids": "bad",
+            },
+            "bad-routes-type": {
+                "schema_version": 1,
+                "run_id": "bad-routes-type",
+                "iteration": 1,
+                "messages": [],
+                "pending_tool_call": {"id": "x", "name": "n"},
+                "pending_pause": {"kind": "question", "input": {}},
+                "tool_routes": "bad",
+            },
+            "bad-routes-val": {
+                "schema_version": 1,
+                "run_id": "bad-routes-val",
+                "iteration": 1,
+                "messages": [],
+                "pending_tool_call": {"id": "x", "name": "n"},
+                "pending_pause": {"kind": "question", "input": {}},
+                "tool_routes": {"t": -1},
             },
         }
         for name, payload in cases.items():
@@ -154,6 +213,33 @@ class FileStoreInvalidTests(unittest.IsolatedAsyncioTestCase):
         (Path(self.tmp.name) / "asked.json").write_text(json.dumps(payload))
         with self.assertRaises(CheckpointError):
             await self.store.load("asked")
+
+    async def test_checkpoint_dir_validation_rejects_non_private_dirs(self) -> None:
+        base = Path(self.tmp.name)
+        file_path = base / "not-a-dir"
+        file_path.write_text("x")
+        with self.assertRaises(CheckpointError):
+            FileCheckpointStore(file_path)
+
+        real_dir = base / "real"
+        real_dir.mkdir()
+        link_dir = base / "link"
+        link_dir.symlink_to(real_dir)
+        with self.assertRaises(CheckpointError):
+            FileCheckpointStore(link_dir)
+
+        with mock.patch("os.geteuid", return_value=999999):
+            with self.assertRaises(CheckpointError):
+                FileCheckpointStore(real_dir)
+
+        with mock.patch("os.chmod", side_effect=OSError("nope")):
+            with self.assertRaises(CheckpointError):
+                FileCheckpointStore(real_dir)
+
+        fake_stat = mock.MagicMock(st_mode=0o040777, st_uid=os.geteuid())
+        with mock.patch("os.lstat", return_value=fake_stat):
+            with self.assertRaises(CheckpointError):
+                FileCheckpointStore(real_dir)
 
 
 class PluginInvalidTests(unittest.TestCase):
@@ -248,6 +334,100 @@ class LocalToolInvalidTests(unittest.IsolatedAsyncioTestCase):
 
             with self.assertRaises(ConfigurationError):
                 local_tools.LocalWorkspaceProvider(self.root)
+
+        # Exercise individual _platform_is_safe branches.
+        with mock.patch.object(local_tools.os, "supports_dir_fd", set()):
+            self.assertFalse(local_tools._platform_is_safe())
+        with mock.patch.object(local_tools.os, "supports_fd", set()):
+            self.assertFalse(local_tools._platform_is_safe())
+        with mock.patch.object(local_tools.os, "supports_follow_symlinks", set()):
+            self.assertFalse(local_tools._platform_is_safe())
+
+    async def test_directory_symlink_and_write_directory_errors(self) -> None:
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        (self.root / "sublink").symlink_to(Path(outside.name))
+        res_list = await self._execute("list_files", '{"path": "sublink"}')
+        self.assertTrue(res_list.is_error)
+        res_write = await self._execute(
+            "write_file", '{"path": "sublink/file.txt", "text": "x"}'
+        )
+        self.assertTrue(res_write.is_error)
+        (self.root / "regular").write_text("hi")
+        res_not_dir = await self._execute(
+            "write_file", '{"path": "regular/child.txt", "text": "x"}'
+        )
+        self.assertTrue(res_not_dir.is_error)
+
+    async def test_hard_linked_file_and_close_lifecycle(self) -> None:
+        target = self.root / "linked.txt"
+        outside_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(outside_dir.cleanup)
+        outside = Path(outside_dir.name) / "outside.txt"
+        outside.write_text("original")
+        os.link(outside, target)
+
+        with local_tools.LocalWorkspaceProvider(self.root) as provider:
+            res = await provider.execute(
+                ToolCall(
+                    id="w",
+                    name="write_file",
+                    arguments='{"path": "linked.txt", "text": "updated"}',
+                ),
+                self.context,
+            )
+            self.assertFalse(res.is_error)
+            self.assertEqual(target.read_text(), "updated")
+            self.assertEqual(outside.read_text(), "original")
+        # Idempotent close; calls after close return a diagnosable error.
+        provider.close()
+        closed_res = await provider.execute(
+            ToolCall(id="r", name="read_file", arguments='{"path": "linked.txt"}'),
+            self.context,
+        )
+        self.assertTrue(closed_res.is_error)
+
+    async def test_short_write_and_racing_symlink_clean_up_temp_file(self) -> None:
+        provider = local_tools.LocalWorkspaceProvider(self.root)
+        self.addCleanup(provider.close)
+        with mock.patch("os.write", return_value=0):
+            res = await provider.execute(
+                ToolCall(
+                    id="w",
+                    name="write_file",
+                    arguments='{"path": "short.txt", "text": "abc"}',
+                ),
+                self.context,
+            )
+            self.assertTrue(res.is_error)
+            self.assertIn("incomplete write", res.model_content)
+        self.assertEqual([p.name for p in self.root.iterdir()], [])
+
+        # Replace target with symlink right before final rename check.
+        outside = self.root / "outside_target.txt"
+        outside.write_text("x")
+        real_stat = os.stat
+        calls = {"n": 0}
+
+        def fake_stat(path, *args, **kwargs):
+            if path == "race.txt":
+                calls["n"] += 1
+                if calls["n"] >= 2:
+                    return mock.MagicMock(st_mode=0o120777)
+            return real_stat(path, *args, **kwargs)
+
+        with mock.patch("os.stat", side_effect=fake_stat):
+            res2 = await provider.execute(
+                ToolCall(
+                    id="w2",
+                    name="write_file",
+                    arguments='{"path": "race.txt", "text": "abc"}',
+                ),
+                self.context,
+            )
+            self.assertTrue(res2.is_error)
+            self.assertIn("symlink", res2.model_content)
+        self.assertFalse((self.root / "race.txt").exists())
 
 
 class CliConfigInvalidTests(unittest.TestCase):

@@ -15,6 +15,7 @@ value mapping, not a semantic translation:
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
@@ -309,19 +310,12 @@ class RunLimits:
         if deadline is not None and (
             not isinstance(deadline, (int, float))
             or isinstance(deadline, bool)
+            or not math.isfinite(deadline)
             or deadline <= 0
         ):
             raise ValueError("deadline_seconds must be a positive number")
-        if all(
-            getattr(self, name) is None
-            for name in (
-                "max_iterations",
-                "deadline_seconds",
-                "context_limit",
-                "max_output_tokens",
-            )
-        ):
-            raise ValueError("at least one run limit must be positive")
+        if self.max_iterations is None and self.deadline_seconds is None:
+            raise ValueError("max_iterations or deadline_seconds must be positive")
 
 
 @dataclass(slots=True, frozen=True)
@@ -353,6 +347,7 @@ class Checkpoint:
     remaining_tool_calls: Sequence[ToolCall] = ()
     visible_tool_names: Sequence[str] = ()
     plugin_ids: Sequence[str] = ()
+    tool_routes: Mapping[str, int] = field(default_factory=dict)
 
     @property
     def pending_tool_call_id(self) -> str:

@@ -240,6 +240,115 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("nested/file.txt", joined)
         self.assertIn("-L", joined)
 
+    async def test_clip_enforces_utf8_byte_limit_and_valid_boundaries(self) -> None:
+        from tb2.workspace import MAX_COMMAND_OUTPUT, _clip
+
+        text = "界" * 100_000  # 300,000 UTF-8 bytes
+        clipped = _clip(text, half=True)
+        self.assertLessEqual(len(clipped.encode("utf-8")), MAX_COMMAND_OUTPUT // 2)
+        self.assertIn("[output truncated by harness]", clipped)
+        # Valid UTF-8 round-trip.
+        clipped.encode("utf-8").decode("utf-8")
+
+    async def test_shell_read_preserves_invalid_utf8_bytes(self) -> None:
+        import base64
+
+        class BinaryEnv:
+            async def exec(
+                self, command, cwd=None, env=None, timeout_sec=None, user=None
+            ):
+                return SimpleNamespace(
+                    stdout=base64.b64encode(b"\xff\xfe\x00").decode("ascii"),
+                    stderr="",
+                    return_code=0,
+                )
+
+        provider = TrialWorkspaceProvider(BinaryEnv())
+        from clouisle_harness.types import ToolCall, ToolContext
+
+        res = await provider.execute(
+            ToolCall(id="r", name="read_file", arguments='{"path": "bin.dat"}'),
+            ToolContext(run_id="r", call_index=1),
+        )
+        self.assertTrue(res.is_error)
+        self.assertIn("not valid UTF-8", res.model_content)
+
+    async def test_shell_run_bounds_output_and_kills_timed_out_commands(self) -> None:
+        class LocalSubprocessEnv:
+            def __init__(self, root: Path) -> None:
+                self.root = root
+
+            async def exec(
+                self, command, cwd=None, env=None, timeout_sec=None, user=None
+            ):
+                proc = await asyncio.create_subprocess_shell(
+                    command,
+                    cwd=str(self.root),
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                )
+                stdout, stderr = await asyncio.wait_for(
+                    proc.communicate(), timeout=timeout_sec
+                )
+                return SimpleNamespace(
+                    stdout=stdout.decode("utf-8", errors="replace"),
+                    stderr=stderr.decode("utf-8", errors="replace"),
+                    return_code=proc.returncode,
+                )
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            ops = ShellRemoteOps(LocalSubprocessEnv(root), root=str(root))
+            provider = TrialWorkspaceProvider(object(), ops=ops, enable_command=True)
+            from clouisle_harness.types import ToolCall, ToolContext
+
+            # Preserves non-zero exit code and stderr under the limit.
+            err_res = await provider.execute(
+                ToolCall(
+                    id="c1",
+                    name="run_command",
+                    arguments=json.dumps({"command": "echo oops >&2; exit 7"}),
+                ),
+                ToolContext(run_id="r", call_index=1),
+            )
+            parsed = json.loads(err_res.model_content)
+            self.assertEqual(parsed["exit_code"], 7)
+            self.assertEqual(parsed["stderr"].strip(), "oops")
+
+            # Noisy command is stopped inside the container/shell before OOM.
+            noisy = await provider.execute(
+                ToolCall(
+                    id="c2",
+                    name="run_command",
+                    arguments=json.dumps({"command": "yes x"}),
+                ),
+                ToolContext(run_id="r", call_index=2),
+            )
+            noisy_parsed = json.loads(noisy.model_content)
+            self.assertIn("[output truncated by harness]", noisy_parsed["stdout"])
+
+            # Timed-out command cannot write late files after return.
+            late_file = root / "late.txt"
+            timed = await provider.execute(
+                ToolCall(
+                    id="c3",
+                    name="run_command",
+                    arguments=json.dumps(
+                        {"command": f"sleep 2; printf late > {late_file}"}
+                    ),
+                ),
+                ToolContext(
+                    run_id="r",
+                    call_index=3,
+                    deadline_at=asyncio.get_event_loop().time()
+                    if False
+                    else __import__("time").time() + 0.5,
+                ),
+            )
+            self.assertTrue(timed.is_error)
+            await asyncio.sleep(2.2)
+            self.assertFalse(late_file.exists())
+
 
 class _GitRepo:
     def __init__(self) -> None:
@@ -334,6 +443,18 @@ class PrepareTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             prepare(self.repo.repo, self.out, profile="standalone")
         (self.repo.repo / "alpha" / "extra.txt").unlink()
+        (self.repo.repo / ".gitignore").write_text("*.ignored\n")
+        self.repo._git("add", ".gitignore")
+        self.repo._git("commit", "-m", "gitignore")
+        self.selection = Selection(
+            source="x",
+            revision=self.repo._git("rev-parse", "HEAD").strip(),
+            tasks=self.selection.tasks,
+        )
+        (self.repo.repo / "alpha" / "secret.ignored").write_text("hidden")
+        with self.assertRaises(ValueError):
+            prepare(self.repo.repo, self.out, profile="standalone")
+        (self.repo.repo / "alpha" / "secret.ignored").unlink()
         self.out.mkdir()
         with self.assertRaises(FileExistsError):
             prepare(self.repo.repo, self.out, profile="standalone")
@@ -418,6 +539,75 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         release.set()
         await task
         self.assertTrue(await bridge.quiesce(timeout=1.0))
+
+    async def test_quiesce_stays_false_while_timed_out_write_is_still_running(
+        self,
+    ) -> None:
+        finish = asyncio.Event()
+        ops = InMemoryOps()
+
+        async def uncancellable_write(relative, data, *, timeout):
+            try:
+                await finish.wait()
+            except asyncio.CancelledError:
+                await finish.wait()
+            ops.files[relative] = data
+
+        ops.write = uncancellable_write  # type: ignore[method-assign]
+        bridge = self._bridge(ops, token="t")
+        bridge.max_call_seconds = 0.02
+        with self.assertRaises(TimeoutError):
+            await bridge.call_tool(
+                "write_file",
+                {"path": "a.txt", "text": "x"},
+                authorization="Bearer t",
+            )
+        self.assertFalse(await bridge.quiesce(timeout=0.02))
+        finish.set()
+        self.assertTrue(await bridge.quiesce(timeout=1.0))
+
+    async def test_build_app_allows_private_host_and_rejects_untrusted_host(
+        self,
+    ) -> None:
+        bridge = self._bridge(InMemoryOps(), token="secret")
+        app = build_app(bridge, allowed_hosts=["runner.internal:8765"])
+        transport = httpx.ASGITransport(app=app)
+        async with (
+            app.app.router.lifespan_context(app.app),
+            httpx.AsyncClient(
+                transport=transport, base_url="http://runner.internal:8765"
+            ) as client,
+        ):
+            rejected = await client.post(
+                bridge.path,
+                headers={
+                    "host": "evil.example",
+                    "authorization": "Bearer secret",
+                    "accept": "application/json, text/event-stream",
+                },
+                json={"jsonrpc": "2.0", "id": 1, "method": "initialize"},
+            )
+            self.assertEqual(rejected.status_code, 421)
+            allowed = await client.post(
+                bridge.path,
+                headers={
+                    "host": "runner.internal:8765",
+                    "authorization": "Bearer secret",
+                    "accept": "application/json, text/event-stream",
+                },
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "initialize",
+                    "params": {
+                        "protocolVersion": "2025-03-26",
+                        "capabilities": {},
+                        "clientInfo": {"name": "test", "version": "1"},
+                    },
+                },
+            )
+            self.assertNotEqual(allowed.status_code, 421)
+            self.assertNotEqual(allowed.status_code, 401)
 
     async def test_asgi_boundary_rejects_requests_without_the_token(self) -> None:
         bridge = self._bridge(InMemoryOps(), token="secret")
@@ -566,6 +756,51 @@ class ProductTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(calls), 1)
         self.assertTrue(context.metadata["workspace_quiescence_unknown"])
 
+    async def test_poll_deadline_sends_stop_and_clears_prior_stop_failure_on_retry(
+        self,
+    ) -> None:
+        stop_attempts = {"n": 0}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.method == "POST" and request.url.path.endswith("/chat/runs"):
+                return httpx.Response(200, json={"data": {"run_id": "run-retry"}})
+            if request.url.path.endswith("/inputs"):
+                stop_attempts["n"] += 1
+                if stop_attempts["n"] == 1:
+                    return httpx.Response(503, json={})
+                return httpx.Response(200, json={"data": {"status": "stopped"}})
+            return httpx.Response(200, json={"data": {"status": "running"}})
+
+        agent = await self._agent()
+        agent.timeout_seconds = 15.05  # ~0.05s polling budget
+        context = SimpleNamespace(metadata=None, trial_id="trial-3")
+        original_client = httpx.AsyncClient
+
+        def client_factory(*args, **kwargs):
+            kwargs["transport"] = httpx.MockTransport(handler)
+            return original_client(*args, **kwargs)
+
+        import tb2.product as product_module
+
+        product_module.httpx.AsyncClient = client_factory  # type: ignore[assignment]
+        self.addCleanup(setattr, product_module.httpx, "AsyncClient", original_client)
+
+        async def _bridge(environment):
+            return _NoopBridge(True)
+
+        agent._start_bridge = _bridge
+        await agent.run("instruction", object(), context)
+        self.assertTrue(context.metadata["poll_deadline_exceeded"])
+        self.assertTrue(context.metadata["waiting_stop_requested"])
+        self.assertEqual(stop_attempts["n"], 1)
+
+        # Successful stop retry clears waiting_stop_unconfirmed.
+        metadata: dict = {"waiting_stop_unconfirmed": True}
+        async with httpx.AsyncClient(base_url="http://product.test") as client:
+            ok = await agent._stop_waiting(client, {}, "run-retry", "trial-3", metadata)
+        self.assertTrue(ok)
+        self.assertNotIn("waiting_stop_unconfirmed", metadata)
+
 
 class _NoopBridge:
     def __init__(self, quiescent: bool) -> None:
@@ -705,6 +940,70 @@ class ReportTests(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             build_report(self.manifest, self.output)
+        # Reused trial_dir across distinct repeats must also be rejected.
+        self.manifest.write_text(
+            "profile,task,repeat,trial_dir\n"
+            "standalone,alpha,0,/tmp/same\nstandalone,alpha,1,/tmp/same\n"
+        )
+        with self.assertRaises(ValueError):
+            build_report(self.manifest, self.output)
+
+    def test_selection_checksum_non_finite_cost_and_harness_deadline(self) -> None:
+        from harbor.models.task.task import Task
+
+        task_dir = self.root / "staged_alpha"
+        (task_dir / "tests").mkdir(parents=True)
+        (task_dir / "instruction.md").write_text("do alpha\n")
+        (task_dir / "task.toml").write_text('[environment]\ndocker_image = "x"\n')
+        (task_dir / "tests" / "test.sh").write_text("#!/bin/sh\nexit 0\n")
+        harbor_checksum = task_checksum(task_dir)
+        with __import__("warnings").catch_warnings():
+            __import__("warnings").simplefilter("ignore", DeprecationWarning)
+            self.assertEqual(harbor_checksum, Task(task_dir).checksum)
+
+        sel_path = self.root / "selection.json"
+        sel_path.write_text(
+            json.dumps(
+                {"tasks": [{"task": "alpha", "staged_checksum": harbor_checksum}]}
+            )
+        )
+        ok_payload = _trial_result("alpha", reward=1)
+        ok_payload["task_checksum"] = harbor_checksum
+        ok_payload["agent_result"] = {
+            "metadata": {},
+            "n_input_tokens": 10,
+            "cost_usd": float("nan"),
+        }
+        ok_dir = self._write_trial("ok", ok_payload)
+
+        dl_payload = _trial_result(
+            "alpha",
+            reward=1,
+            metadata={"harness_deadline_exceeded": True},
+        )
+        dl_payload["task_checksum"] = harbor_checksum
+        dl_dir = self._write_trial("dl", dl_payload)
+
+        self.manifest.write_text(
+            "profile,task,repeat,trial_dir\n"
+            f"standalone,alpha,0,{ok_dir}\n"
+            f"standalone,alpha,1,{dl_dir}\n"
+        )
+        build_report(self.manifest, self.output, selection_path=sel_path)
+        raw_lines = (self.output / "results.jsonl").read_text().splitlines()
+        rows_out = [
+            json.loads(line, parse_constant=self._reject_non_finite)
+            for line in raw_lines
+        ]
+        self.assertTrue(rows_out[0]["passed"])
+        self.assertIsNone(rows_out[0]["cost_usd"])
+        self.assertTrue(rows_out[1]["task_timeout"])
+        self.assertTrue(rows_out[1]["valid"])
+        self.assertFalse(rows_out[1]["passed"])
+
+    @staticmethod
+    def _reject_non_finite(token: str):
+        raise ValueError(f"non-finite JSON constant: {token}")
 
 
 if __name__ == "__main__":

@@ -26,6 +26,7 @@ from clouisle_harness import (
     RunLimits,
     RunRequest,
     RunResult,
+    RunStatus,
 )
 from clouisle_harness.adapters.openai import OpenAIModelAdapter
 from clouisle_harness.errors import ConfigurationError
@@ -147,6 +148,11 @@ class StandaloneAgent(BaseAgent):
             context.n_cache_tokens = usage.cache_read_tokens
         if usage.completion_tokens is not None:
             context.n_output_tokens = usage.completion_tokens
+        metadata = dict(getattr(context, "metadata", None) or {})
+        metadata["harness_status"] = result.status.value
+        if result.status == RunStatus.DEADLINE_EXCEEDED:
+            metadata["harness_deadline_exceeded"] = True
+        context.metadata = metadata
 
     def _write_summary(
         self, instruction: str, result: RunResult | None, elapsed: float

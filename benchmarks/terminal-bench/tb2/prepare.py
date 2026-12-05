@@ -56,11 +56,11 @@ def verify_source(source: Path, selection: Selection) -> None:
 
 def verify_clean_tasks(source: Path, selection: Selection) -> None:
     for task in selection.tasks:
-        changes = _git(source, "status", "--porcelain", "--", task)
+        changes = _git(source, "status", "--porcelain", "--ignored", "--", task)
         if changes:
             raise ValueError(
-                f"task {task!r} has uncommitted changes; refusing to stage a "
-                "modified benchmark"
+                f"task {task!r} has uncommitted or ignored changes; refusing to "
+                "stage a modified benchmark"
             )
 
 

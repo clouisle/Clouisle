@@ -109,7 +109,8 @@ async def test_one_conversation_can_continue_after_three_compressions(
 
         async def build_turn(**kwargs):
             nonlocal prepared
-            prepared = await prepare_model_context(**kwargs, provider="openai")
+            assert kwargs.get("provider") == "openai"
+            prepared = await prepare_model_context(**kwargs)
             return ContextTurn(prepared=prepared)
 
         async def reply(*, messages, **_kwargs):

@@ -345,8 +345,10 @@ async def test_waiting_payload_keeps_pending_suffix_and_resumes_it_once(monkeypa
                     id="r1",
                     model="scripted",
                     tool_calls=[
+                        _tool("before_tool", "before-0"),
                         _tool("ask_user", "approve-1"),
-                        _tool("follow_tool", "follow-2"),
+                        _tool("follow_a", "follow-2"),
+                        _tool("follow_b", "follow-3"),
                     ],
                     finish_reason=FinishReason.TOOL_CALLS,
                     usage=Usage(prompt_tokens=10, completion_tokens=5, total_tokens=15),
@@ -359,7 +361,7 @@ async def test_waiting_payload_keeps_pending_suffix_and_resumes_it_once(monkeypa
                     usage=Usage(prompt_tokens=8, completion_tokens=3, total_tokens=11),
                 ),
             ],
-            tool_calls=("ask_user", "follow_tool"),
+            tool_calls=("before_tool", "ask_user", "follow_a", "follow_b"),
             calls=calls,
             model_calls=model_calls,
         )
@@ -367,9 +369,9 @@ async def test_waiting_payload_keeps_pending_suffix_and_resumes_it_once(monkeypa
         outcome = await run_agent_round(dict(seed.payload))
         assert outcome["status"] == AgentRunStatus.WAITING.value
         assert outcome["tool_call_id"] == "approve-1"
-        # Approval is a pause: the task was never executed and the sibling
-        # call after it did not run before the decision.
-        assert calls == ["ask_user"]
+        # Approval is a pause: the completed prefix ran once, ask_user paused,
+        # and the suffix calls after it did not run before the decision.
+        assert calls == ["before_tool", "ask_user"]
 
         run = await AgentRun.get(id=seed.run.id)
         assert run.status == AgentRunStatus.WAITING
@@ -379,15 +381,31 @@ async def test_waiting_payload_keeps_pending_suffix_and_resumes_it_once(monkeypa
         pending = json.loads(
             tool_secrets.decrypt_tool_secret(payload["pending_tool_calls_cipher"])
         )
-        assert [item["id"] for item in pending] == ["follow-2"]
-        assert pending[0]["function"]["name"] == "follow_tool"
-        assert payload["pending_tool_visible_names"] == ["ask_user", "follow_tool"]
+        assert [item["id"] for item in pending] == ["follow-2", "follow-3"]
+        assert [item["function"]["name"] for item in pending] == [
+            "follow_a",
+            "follow_b",
+        ]
+        assert payload["pending_tool_visible_names"] == sorted(
+            ["before_tool", "ask_user", "follow_a", "follow_b"]
+        )
         assert payload["iteration_offset"] == 1
-        assert payload["first_round_index"] == 3
-        assert payload["created_message_count"] == 3
-        assert payload["history_override"][-1]["role"] == "assistant"
-        assert payload["history_override"][-1]["tool_calls"][0]["id"] == "approve-1"
-        # No tool result exists for the paused call before approval.
+        assert payload["first_round_index"] == 4
+        assert payload["created_message_count"] == 4
+        assert payload["history_override"][-2]["role"] == "assistant"
+        assert [tc["id"] for tc in payload["history_override"][-2]["tool_calls"]] == [
+            "before-0",
+            "approve-1",
+        ]
+        assert payload["history_override"][-1]["role"] == "tool"
+        assert payload["history_override"][-1]["tool_call_id"] == "before-0"
+        assert (
+            await Message.filter(
+                conversation_id=seed.conversation.id, tool_call_id="before-0"
+            ).count()
+            == 1
+        )
+        # No tool result exists for the paused call or pending suffix before approval.
         assert (
             await Message.filter(
                 conversation_id=seed.conversation.id, tool_call_id="approve-1"
@@ -397,6 +415,12 @@ async def test_waiting_payload_keeps_pending_suffix_and_resumes_it_once(monkeypa
         assert (
             await Message.filter(
                 conversation_id=seed.conversation.id, tool_call_id="follow-2"
+            ).count()
+            == 0
+        )
+        assert (
+            await Message.filter(
+                conversation_id=seed.conversation.id, tool_call_id="follow-3"
             ).count()
             == 0
         )
@@ -428,9 +452,9 @@ async def test_waiting_payload_keeps_pending_suffix_and_resumes_it_once(monkeypa
 
         outcome = await run_agent_round(dict(updated))
         assert outcome["status"] == AgentRunStatus.COMPLETED.value
-        # Only the pending suffix executed, exactly once, and only the final
-        # model turn ran (the pending batch was not re-consumed).
-        assert calls == ["follow_tool"]
+        # Only the pending suffix executed, in order, without replaying the
+        # completed prefix, and only the final model turn ran.
+        assert calls == ["follow_a", "follow_b"]
         assert model_calls == [1]
 
         results = await Message.filter(
@@ -438,15 +462,18 @@ async def test_waiting_payload_keeps_pending_suffix_and_resumes_it_once(monkeypa
             role=MessageRoleModel.TOOL,
         ).order_by("round_index")
         assert [message.tool_call_id for message in results] == [
+            "before-0",
             "approve-1",
             "follow-2",
+            "follow-3",
         ]
-        assert (
-            await Message.filter(
-                conversation_id=seed.conversation.id, tool_call_id="follow-2"
-            ).count()
-            == 1
-        )
+        for call_id in ("before-0", "approve-1", "follow-2", "follow-3"):
+            assert (
+                await Message.filter(
+                    conversation_id=seed.conversation.id, tool_call_id=call_id
+                ).count()
+                == 1
+            )
         completed = await AgentRun.get(id=seed.run.id)
         assert completed.status == AgentRunStatus.COMPLETED
         canonical = await Message.get(id=completed.canonical_message_id)

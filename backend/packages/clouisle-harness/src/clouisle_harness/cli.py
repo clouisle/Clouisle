@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import math
 import os
 import sys
 import tomllib
@@ -112,7 +113,12 @@ def _positive_int(value: object, label: str) -> int:
 
 
 def _positive_number(value: object, label: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(float(value))
+        or value <= 0
+    ):
         raise _fail(f"{label} must be a positive number")
     return float(value)
 
@@ -266,9 +272,14 @@ def _build_components(
                 raise _fail(
                     "[[tools]] local_workspace takes its directory from --workspace"
                 )
-            tools.append(LocalWorkspaceProvider(workspace))
+            provider = LocalWorkspaceProvider(workspace)
+            tools.append(provider)
             identities.append(
-                _builtin_identity(GROUP_TOOLS, "local_workspace", component.config)
+                _builtin_identity(
+                    GROUP_TOOLS,
+                    "local_workspace",
+                    {"workspace": str(provider.root.resolve())},
+                )
             )
         else:
             tool, identity = load_plugin(GROUP_TOOLS, component.name, component.config)
@@ -398,46 +409,72 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _close_providers(providers: Sequence[Any]) -> None:
+    for provider in providers:
+        close = getattr(provider, "close", None)
+        if callable(close):
+            try:
+                close()
+            except Exception:
+                pass
+
+
 async def _run_command(args: argparse.Namespace) -> int:
     config = load_config(args.config)
     workspace = Path(args.workspace).expanduser().resolve()
     harness, plugin_ids = _build_harness(
         config, workspace=workspace, checkpoint_dir=args.checkpoint_dir
     )
-    request = RunRequest(
-        run_id=str(uuid4()),
-        messages=[Message(role="user", content=args.prompt)],
-        limits=config.limits,
-        streaming=True,
-        plugin_ids=plugin_ids,
-    )
-    result = await harness.run(request)
+    try:
+        request = RunRequest(
+            run_id=str(uuid4()),
+            messages=[Message(role="user", content=args.prompt)],
+            limits=config.limits,
+            streaming=True,
+            plugin_ids=plugin_ids,
+        )
+        result = await harness.run(request)
+    finally:
+        _close_providers(harness.tool_providers)
+    if result.status == RunStatus.WAITING and harness.checkpoint_store is None:
+        print(
+            "run paused without a checkpoint store; pass --checkpoint-dir to "
+            "make waits resumable",
+            file=sys.stderr,
+        )
+        return EXIT_FAILED
     return _print_result(result)
 
 
 async def _resume_command(args: argparse.Namespace) -> int:
     config = load_config(args.config)
     workspace = Path(args.workspace).expanduser().resolve()
-    if not args.checkpoint_dir:
-        raise _fail("--checkpoint-dir is required to resume across processes")
     harness, plugin_ids = _build_harness(
         config, workspace=workspace, checkpoint_dir=args.checkpoint_dir
     )
-    result_input = _parse_result_file(args.result_json)
-    request = RunRequest(
-        run_id=args.run_id,
-        messages=[],
-        limits=config.limits,
-        streaming=True,
-        plugin_ids=plugin_ids,
-    )
-    result = await harness.run(
-        request,
-        resume=ResumeInput(
-            tool_call_id=args.tool_call_id,
-            result=result_input,
-        ),
-    )
+    try:
+        if harness.checkpoint_store is None:
+            raise _fail(
+                "--checkpoint-dir or a [checkpoint] plugin is required to resume "
+                "across processes"
+            )
+        result_input = _parse_result_file(args.result_json)
+        request = RunRequest(
+            run_id=args.run_id,
+            messages=[],
+            limits=config.limits,
+            streaming=True,
+            plugin_ids=plugin_ids,
+        )
+        result = await harness.run(
+            request,
+            resume=ResumeInput(
+                tool_call_id=args.tool_call_id,
+                result=result_input,
+            ),
+        )
+    finally:
+        _close_providers(harness.tool_providers)
     return _print_result(result)
 
 
