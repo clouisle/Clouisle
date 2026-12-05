@@ -1306,7 +1306,14 @@ _TOOL_EVIDENCE_TRAILER = (
 )
 
 
-def _historical_tool_evidence(messages: Sequence[Message], previous: str) -> str:
+def _historical_tool_evidence(
+    messages: Sequence[Message],
+    previous: str,
+    *,
+    max_tokens: int,
+    model_id: str,
+    provider: str | None,
+) -> tuple[str, int]:
     from app.services.context_checkpoint import compact_tool_result_preview
 
     # Keep a bounded head and tail: the first observations can include stable
@@ -1318,7 +1325,23 @@ def _historical_tool_evidence(messages: Sequence[Message], previous: str) -> str
             if preview:
                 rows[preview] = None
     ordered = list(rows)
-    return "\n".join(ordered[:2] + ordered[max(2, len(ordered) - 2) :])
+    if not ordered:
+        return "", 0
+    # Give the oldest observation first claim, then prefer recent observations.
+    # Emit in chronological order, and never splice or truncate a JSON row.
+    selected = []
+    evidence = ""
+    used = 0
+    for index in dict.fromkeys((0, len(ordered) - 1, len(ordered) - 2, 1)):
+        if not 0 <= index < len(ordered):
+            continue
+        indexes = sorted([*selected, index])
+        candidate = _TOOL_EVIDENCE_TRAILER + "\n".join(ordered[i] for i in indexes)
+        tokens = count_tokens(candidate, model_id=model_id, provider=provider)
+        if tokens < max_tokens:
+            selected = indexes
+            evidence, used = candidate, tokens
+    return evidence, used
 
 
 def _render_summary_transcript(
@@ -1494,20 +1517,19 @@ async def _summarize_context(
     compact_tool_results: bool = True,
 ) -> str | None:
     evidence = ""
+    total_summary_budget = max_tokens
     if compact_tool_results:
         previous_summary, _, previous_evidence = (previous_summary or "").partition(
             _TOOL_EVIDENCE_TRAILER
         )
-        evidence = _historical_tool_evidence(messages_to_summarize, previous_evidence)
-        if evidence:
-            evidence = f"{_TOOL_EVIDENCE_TRAILER}{evidence}"
-            evidence_tokens = count_tokens(
-                evidence, model_id=tokenizer_model_id or model_id, provider=provider
-            )
-            if evidence_tokens >= max_tokens:
-                evidence = ""
-            else:
-                max_tokens -= evidence_tokens
+        evidence, evidence_tokens = _historical_tool_evidence(
+            messages_to_summarize,
+            previous_evidence,
+            max_tokens=max_tokens,
+            model_id=tokenizer_model_id or model_id,
+            provider=provider,
+        )
+        max_tokens -= evidence_tokens
     transcript = _render_summary_transcript(
         messages_to_summarize,
         compact_tool_results=compact_tool_results,
@@ -1602,7 +1624,16 @@ async def _summarize_context(
         model_id=tokenizer_model_id or "",
         provider=provider,
     )
-    return f"{fitted}{evidence}" if fitted else None
+    if evidence:
+        count_model = tokenizer_model_id or model_id
+        while (
+            fitted
+            and count_tokens(fitted + evidence, model_id=count_model, provider=provider)
+            > total_summary_budget
+        ):
+            fitted = fitted[: len(fitted) // 2].rstrip()
+        return fitted + evidence
+    return fitted or None
 
 
 async def _persist_context_summary(

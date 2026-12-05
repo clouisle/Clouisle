@@ -5,6 +5,7 @@ from uuid import uuid4
 import pytest
 
 from app.llm import model_manager
+from app.llm.token_counter import count_tokens
 from app.llm.types import FunctionCall, Message, MessageRole, ToolCall
 from app.services.chat_context import (
     _compact_tool_groups,
@@ -38,7 +39,7 @@ async def test_rolling_summary_preserves_exact_tool_evidence_without_model_echo(
             model_id="gpt-4o",
             tokenizer_model_id="gpt-4o",
             provider="openai",
-            max_tokens=256,
+            max_tokens=37,
             max_transcript_tokens=1024,
             previous_summary=previous,
         )
@@ -46,6 +47,8 @@ async def test_rolling_summary_preserves_exact_tool_evidence_without_model_echo(
         assert f'"receipt":"r-{index}"' in previous
         assert '"archive_key":"archive-731"' in responses[-1]
         assert "noise" not in previous
+        assert count_tokens(previous, model_id="gpt-4o", provider="openai") <= 37
+    assert '"receipt":"r-1"' not in previous
 
 
 def test_large_structured_tool_results_keep_exact_fields_and_original_reference():
