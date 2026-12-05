@@ -285,3 +285,35 @@ def test_unquoted_credential_value_is_fully_redacted(monkeypatch):
     message = error_messages.resolve_user_visible_error("password=demo,tail")
 
     assert message == "password=[redacted]"
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        '{"api_key": "example-value"}',
+        '{"authToken": "example-value"}',
+        "Authorization: Basic example-value",
+    ],
+)
+def test_provider_error_masks_structured_credentials(message):
+    public = error_messages.exception_to_user_message(ProviderError(message))
+    assert "example-value" not in public
+    assert "[redacted]" in public
+
+
+@pytest.mark.parametrize("separator", ["\r", "\u2028", "\u2029"])
+def test_untyped_tool_errors_reject_multiline_text(separator):
+    assert error_messages.tool_error_message(
+        RuntimeError(f"Connection failed{separator}private diagnostic")
+    ) == error_messages.t("tool_execution_failed")
+
+
+def test_error_detail_distinguishes_filesystem_paths_from_urls():
+    message = "Permission denied: '/mnt/example/config.json'"
+    assert error_messages.sanitize_error_detail(message) is None
+    assert error_messages.tool_error_message(
+        PermissionError(message)
+    ) == error_messages.t("tool_execution_failed")
+    message = "Connection failed for https://example.test/mnt/example/config.json"
+    assert error_messages.sanitize_error_detail(message) == message
+    assert error_messages.tool_error_message(RuntimeError(message)) == message

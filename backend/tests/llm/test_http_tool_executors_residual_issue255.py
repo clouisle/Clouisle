@@ -250,6 +250,10 @@ async def test_execute_http_tool_covers_credentials_text_and_response_paths():
     ("error", "message"),
     [
         (httpx.TimeoutException("late"), "request_timeout"),
+        (
+            httpx.LocalProtocolError("Illegal header value b'opaque-example\\n'"),
+            "tool_execution_failed",
+        ),
         (RuntimeError("boom"), "tool_execution_failed"),
     ],
 )

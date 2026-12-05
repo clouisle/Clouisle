@@ -16,13 +16,14 @@ _UNSAFE_ERROR_PATTERNS = (
     re.compile(r"\bFile \".+\", line \d+"),
     re.compile(r"\bException:\b"),
     re.compile(r"\bat .+:\d+:\d+\b"),
-    re.compile(
-        r"(?i)(/private/|/tmp/|/(?:srv|opt|app|home|var|usr|etc|root|data|workspace)/"
-        r"|[a-z]:\\)"
-    ),
+    re.compile(r"\billegal header (?:name|value)\b", re.IGNORECASE),
+    re.compile(r"(?i)\b[a-z]:\\"),
+)
+_URL_OR_PATH = re.compile(
+    r"https?://[^\s\"'<>]+|(?<![\w/])/(?=[^\s/\"'<>])", re.IGNORECASE
 )
 _SECRET_PATTERNS = (
-    (re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+"), "Bearer [redacted]"),
+    (re.compile(r"(?i)\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+"), r"\1 [redacted]"),
     (re.compile(r"\b(?:sk|ak|pk|rk)-[A-Za-z0-9_-]{8,}\b"), "[redacted]"),
     (re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}\b"), "[redacted]"),
     (re.compile(r"\bAIza[0-9A-Za-z_-]{20,}\b"), "[redacted]"),
@@ -30,8 +31,8 @@ _SECRET_PATTERNS = (
     (
         re.compile(
             r"(?i)\b(api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|"
-            r"token|secret|password|key)\b(\s*[=:]\s*)"
-            r"(?:\"[^\"]*\"|'[^']*'|\S+)"
+            r"token|secret|password|key)\b([\"']?[^\S\r\n]*[=:][^\S\r\n]*)"
+            r"(?:\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|\S+)"
         ),
         r"\1\2[redacted]",
     ),
@@ -46,6 +47,12 @@ def _redact_secrets(message: str) -> str:
     return message
 
 
+def _has_unsafe_text(message: str) -> bool:
+    return any(pattern.search(message) for pattern in _UNSAFE_ERROR_PATTERNS) or any(
+        match.group() == "/" for match in _URL_OR_PATH.finditer(message)
+    )
+
+
 def is_safe_user_visible_error(message: str | None) -> bool:
     if not message:
         return False
@@ -57,13 +64,13 @@ def is_safe_user_visible_error(message: str | None) -> bool:
     if len(normalized) > 400:
         return False
 
-    if "\n" in normalized:
+    if len(normalized.splitlines()) > 1:
         return False
 
     if _TRANSLATION_KEY_PATTERN.fullmatch(normalized):
         return False
 
-    return not any(pattern.search(normalized) for pattern in _UNSAFE_ERROR_PATTERNS)
+    return not _has_unsafe_text(normalized)
 
 
 def sanitize_error_detail(
@@ -82,7 +89,7 @@ def sanitize_error_detail(
     normalized = " ".join(_redact_secrets(message).split())
     if not normalized:
         return None
-    if any(pattern.search(normalized) for pattern in _UNSAFE_ERROR_PATTERNS):
+    if _has_unsafe_text(normalized):
         return None
     if len(normalized) > max_chars:
         normalized = normalized[: max_chars - 3].rstrip() + "..."
@@ -97,6 +104,8 @@ def resolve_user_visible_error(
     if not message:
         return t(fallback_key)
 
+    if len(message.strip().splitlines()) > 1:
+        return t(fallback_key)
     normalized = _redact_secrets(message.strip())
     if not normalized:
         return t(fallback_key)
@@ -174,7 +183,7 @@ def _llm_error_to_user_message(error: "LLMError", *, fallback_key: str) -> str:
         if value in (None, ""):
             continue
         text = _redact_secrets(" ".join(str(value).split()))
-        if not text or any(pattern.search(text) for pattern in _UNSAFE_ERROR_PATTERNS):
+        if not text or _has_unsafe_text(text):
             continue
         if len(text) > _MAX_CONTEXT_VALUE_CHARS:
             text = text[: _MAX_CONTEXT_VALUE_CHARS - 3] + "..."

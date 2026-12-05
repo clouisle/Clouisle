@@ -21,7 +21,6 @@ from app.core.network_security import (
     validate_external_http_url,
 )
 from app.schemas.response import BusinessError
-from app.services.error_messages import tool_error_message
 
 logger = logging.getLogger(__name__)
 
@@ -402,8 +401,8 @@ async def execute_http_tool(
     except httpx.TimeoutException:
         return {"success": False, "error": t("request_timeout")}
     except Exception as e:
-        logger.exception(f"HTTP tool execution error: {e}")
-        return {"success": False, "error": tool_error_message(e)}
+        logger.warning("HTTP tool execution failed (%s)", type(e).__name__)
+        return {"success": False, "error": t("tool_execution_failed")}
 
 
 def format_http_result_for_llm(result: dict) -> str:
