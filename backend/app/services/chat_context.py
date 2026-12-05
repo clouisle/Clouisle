@@ -1301,6 +1301,26 @@ def _assess_pressure(
     return "normal"
 
 
+_TOOL_EVIDENCE_TRAILER = (
+    "\n\nExact historical tool result fields (older observations):\n"
+)
+
+
+def _historical_tool_evidence(messages: Sequence[Message], previous: str) -> str:
+    from app.services.context_checkpoint import compact_tool_result_preview
+
+    # Keep a bounded head and tail: the first observations can include stable
+    # identifiers, while the latest observations give them chronological context.
+    rows = dict.fromkeys(previous.splitlines())
+    for message in messages:
+        if message.role == MessageRole.TOOL and isinstance(message.content, str):
+            preview = compact_tool_result_preview(message.content)
+            if preview:
+                rows[preview] = None
+    ordered = list(rows)
+    return "\n".join(ordered[:2] + ordered[max(2, len(ordered) - 2) :])
+
+
 def _render_summary_transcript(
     messages: Sequence[Message], *, compact_tool_results: bool = False
 ) -> str:
@@ -1473,6 +1493,21 @@ async def _summarize_context(
     retry_delay_seconds: float = CONTEXT_SUMMARY_RETRY_DELAY_SECONDS,
     compact_tool_results: bool = True,
 ) -> str | None:
+    evidence = ""
+    if compact_tool_results:
+        previous_summary, _, previous_evidence = (previous_summary or "").partition(
+            _TOOL_EVIDENCE_TRAILER
+        )
+        evidence = _historical_tool_evidence(messages_to_summarize, previous_evidence)
+        if evidence:
+            evidence = f"{_TOOL_EVIDENCE_TRAILER}{evidence}"
+            evidence_tokens = count_tokens(
+                evidence, model_id=tokenizer_model_id or model_id, provider=provider
+            )
+            if evidence_tokens >= max_tokens:
+                evidence = ""
+            else:
+                max_tokens -= evidence_tokens
     transcript = _render_summary_transcript(
         messages_to_summarize,
         compact_tool_results=compact_tool_results,
@@ -1485,10 +1520,10 @@ async def _summarize_context(
     )
     if not transcript.strip() and not previous_summary:
         return None
-    if previous_summary:
+    if previous_summary or evidence:
         transcript = (
             "Previous summary:\n"
-            f"{previous_summary}\n\n"
+            f"{previous_summary or ''}{evidence}\n\n"
             "New conversation transcript:\n"
             f"{transcript}"
         )
@@ -1567,7 +1602,7 @@ async def _summarize_context(
         model_id=tokenizer_model_id or "",
         provider=provider,
     )
-    return fitted or None
+    return f"{fitted}{evidence}" if fitted else None
 
 
 async def _persist_context_summary(

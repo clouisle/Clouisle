@@ -1,8 +1,51 @@
 import json
+from types import SimpleNamespace
 from uuid import uuid4
 
+import pytest
+
+from app.llm import model_manager
 from app.llm.types import FunctionCall, Message, MessageRole, ToolCall
-from app.services.chat_context import _compact_tool_groups, _render_summary_transcript
+from app.services.chat_context import (
+    _compact_tool_groups,
+    _render_summary_transcript,
+    _summarize_context,
+)
+
+
+@pytest.mark.anyio
+async def test_rolling_summary_preserves_exact_tool_evidence_without_model_echo(
+    monkeypatch,
+):
+    responses = []
+
+    async def summarize(*, messages, **_kwargs):
+        responses.append(messages[-1].content)
+        return SimpleNamespace(content="Processing continues.")
+
+    monkeypatch.setattr(model_manager, "team_chat", summarize)
+    previous = None
+    for index in range(3):
+        payload = {"receipt": f"r-{index}", "rows": ["noise"] * 1000}
+        if index == 0:
+            payload["archive_key"] = "archive-731"
+        previous = await _summarize_context(
+            agent=SimpleNamespace(team_id=uuid4()),
+            conversation=SimpleNamespace(id=uuid4()),
+            messages_to_summarize=[
+                Message(role=MessageRole.TOOL, content=json.dumps(payload))
+            ],
+            model_id="gpt-4o",
+            tokenizer_model_id="gpt-4o",
+            provider="openai",
+            max_tokens=256,
+            max_transcript_tokens=1024,
+            previous_summary=previous,
+        )
+        assert '"archive_key":"archive-731"' in previous
+        assert f'"receipt":"r-{index}"' in previous
+        assert '"archive_key":"archive-731"' in responses[-1]
+        assert "noise" not in previous
 
 
 def test_large_structured_tool_results_keep_exact_fields_and_original_reference():

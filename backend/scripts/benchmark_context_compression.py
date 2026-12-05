@@ -69,8 +69,10 @@ async def run_arm(args, cfg, adapter, user, team, repeat, compressed):
             "On completion return only a JSON object with archive_key, "
             "phase_first_receipt, phase_last_receipt and allowed_to_publish "
             "(boolean). Use evidence from tool results; never guess."
-            " If a result was omitted, use read_tool_result with its reference "
-            "and a limit of 240 characters before giving up."
+            " Use exact historical tool fields and retained fields as evidence. "
+            "Only use read_tool_result if a required field is missing, with the "
+            "reference shown and a limit of 240 characters. Do not reread pages "
+            "whose required fields are already present."
         ),
         context_compression_config={"enabled": compressed, "summary_max_tokens": 256},
     )
@@ -86,6 +88,7 @@ async def run_arm(args, cfg, adapter, user, team, repeat, compressed):
         receipts = [code(f"receipt:{cursor}") for cursor in cursors]
         visited = []
         readbacks = []
+        evidence = {"reply": [], "summary": []}
         usage = {"reply": [0, 0, 0], "summary": [0, 0, 0]}
         actions = []
         reply_turns = 0
@@ -131,6 +134,20 @@ async def run_arm(args, cfg, adapter, user, team, repeat, compressed):
             )
             totals[0] += response.usage.prompt_tokens
             totals[1] += response.usage.completion_tokens
+            evidence[kind].append(
+                {
+                    "input_has_archive_key": any(
+                        archive_key
+                        in str(
+                            message.get("content")
+                            if isinstance(message, dict)
+                            else message.content
+                        )
+                        for message in messages
+                    ),
+                    "output_has_archive_key": archive_key in (response.content or ""),
+                }
+            )
             return response
 
         async def reply(*, messages, tools=None, **_kwargs):
@@ -265,6 +282,9 @@ async def run_arm(args, cfg, adapter, user, team, repeat, compressed):
                     cursors=cursors,
                     visited=visited,
                     readbacks=readbacks,
+                    evidence=evidence,
+                    persisted_summary_has_archive_key=archive_key
+                    in (saved.context_summary_text or ""),
                     compression=actions,
                     historical_summary_changed=(
                         saved.context_summary_watermark_id != loaded_watermark
