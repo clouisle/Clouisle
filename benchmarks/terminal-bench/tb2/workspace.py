@@ -305,19 +305,25 @@ class TrialWorkspaceProvider:
             )
         return specs
 
-    def _timeout(self, context: ToolContext) -> int:
+    def _timeout(self, context: ToolContext, limit: int | None = None) -> int:
+        cap = self.call_timeout if limit is None else int(limit)
         if context.deadline_at is None:
-            return self.call_timeout
+            return cap
         remaining = context.deadline_at - time.time()
         if remaining <= 0:
             raise ToolError("the agent deadline has passed")
-        return max(1, min(self.call_timeout, int(remaining)))
+        return max(1, min(cap, int(remaining)))
 
     async def execute(self, call: ToolCall, context: ToolContext) -> ToolResult:
         arguments = call.parsed_arguments()
         try:
             async with self.serial:
-                timeout = self._timeout(context)
+                limit = (
+                    COMMAND_TIMEOUT_SECONDS
+                    if call.name == "run_command"
+                    else self.call_timeout
+                )
+                timeout = self._timeout(context, limit)
                 text = await self._run(call.name, arguments, timeout)
         except ToolError as exc:
             content = json.dumps({"error": str(exc)}, ensure_ascii=False)
@@ -372,10 +378,7 @@ class TrialWorkspaceProvider:
                 raise ToolError("command must be a non-empty string")
             if len(command) > 64 * 1024:
                 raise ToolError("command is too long")
-            result = await self.ops.run(
-                command,
-                timeout=min(timeout, COMMAND_TIMEOUT_SECONDS),
-            )
+            result = await self.ops.run(command, timeout=timeout)
             stdout = _clip(str(getattr(result, "stdout", "") or ""), half=True)
             stderr = _clip(str(getattr(result, "stderr", "") or ""), half=True)
             return json.dumps(
