@@ -48,10 +48,11 @@ async def test_one_conversation_can_continue_after_three_compressions(
     output_limit = 200
     archive_key = "archive-key: ZQ-731"
     updates = ("destination: Oslo", "destination: Lima", "status: verified")
+    latest_task = "Checksum is complete. The next task is handoff."
     details = (
         f"{archive_key}\n{updates[0]}",
         f"Correction: {updates[1]}",
-        updates[2],
+        f"{updates[2]}\n{latest_task}",
         "Unrelated background material",
     )
     # One report fits verbatim, two force a cut; the short probes must fit
@@ -62,18 +63,32 @@ async def test_one_conversation_can_continue_after_three_compressions(
     ]
     summaries = (
         f"{archive_key}\n{updates[0]}",
-        f"{archive_key}\n{updates[1]}",
+        f"{archive_key}\n{updates[1]}\nPending work: record supplemental report.",
         f"{archive_key}\n{updates[1]}\n{updates[2]}",
     )
     summary_requests = []
 
     async def summarize(*, messages, **_kwargs):
         index = len(summary_requests)
-        summary_requests.append(messages[-1].content)
+        summary_requests.append(messages)
         return SimpleNamespace(content=summaries[min(index, len(summaries) - 1)])
 
     monkeypatch.setattr(model_manager, "team_chat", summarize)
     previous_message_id = None
+
+    def assert_conflict_context(sent):
+        # A stored summary can predate this fix or still misclassify work.
+        # The provider must see the correction as newer than that snapshot.
+        historical, recent_report, *_ = [
+            message["content"]
+            for message in sent
+            if summaries[1] in message["content"] or latest_task in message["content"]
+        ]
+        assert summaries[1] in historical
+        assert "newer explicit updates" in historical
+        assert "supersede this snapshot" in historical
+        assert latest_task in recent_report
+        assert latest_task not in sent[-1]["content"]
 
     async def run_turn(prompt, answer, *, covered=()):
         nonlocal previous_message_id
@@ -163,15 +178,22 @@ async def test_one_conversation_can_continue_after_three_compressions(
             covered=covered,
         )
         assert len(summary_requests) == index + 1
-        transcript = summary_requests[-1]
+        instruction, request = summary_requests[-1]
+        transcript = request.content
         assert f"RAW-REPORT-{index}" in transcript
         assert updates[index] in transcript
         assert archive_key in transcript
         if index:
             assert summaries[index - 1] in transcript
             assert all(f"RAW-REPORT-{old}" not in transcript for old in range(index))
+            assert "replace stale task status with newer explicit updates" in (
+                instruction.content
+            )
+            assert "Do not infer a new pending task" in instruction.content
         assert compression.after_tokens < compression.before_tokens
         assert retained.content in [message["content"] for message in sent]
+        if index == 1:
+            assert_conflict_context(sent)
         saved = await Conversation.get(id=conversation.id)
         assert saved.context_summary_watermark_id == first.id
         assert saved.context_summary_text == summaries[index]
@@ -186,6 +208,8 @@ async def test_one_conversation_can_continue_after_three_compressions(
         )
         assert len(summary_requests) == index + 1
         assert retained.content in [message["content"] for message in sent]
+        if index == 1:
+            assert_conflict_context(sent)
         saved = await Conversation.get(id=conversation.id)
         assert saved.context_summary_watermark_id == first.id
         first, retained = retained, next_report

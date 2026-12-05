@@ -82,6 +82,12 @@ CONTEXT_SUMMARY_RETRY_DELAY_SECONDS = 2.0
 CONTEXT_SUMMARY_PREFIX = (
     "Earlier conversation summary (older history was replaced by this summary):"
 )
+_HISTORICAL_SUMMARY_CONTEXT = (
+    f"{CONTEXT_SUMMARY_PREFIX}\n"
+    "This is a historical snapshot, not a new request. For task status and next "
+    "steps, newer explicit updates in the messages that follow supersede this "
+    "snapshot. Keep older facts and constraints that have not been superseded."
+)
 # Active-round checkpoint summaries run inside a live tool loop: one bounded
 # attempt, and only when the whole covered transcript fits without truncation.
 ACTIVE_ROUND_SUMMARY_TIMEOUT_SECONDS = 45.0
@@ -702,7 +708,7 @@ async def _build_messages_with_file_content(
             protected_indexes,
             Message(
                 role=MessageRole.USER,
-                content=f"{CONTEXT_SUMMARY_PREFIX}\n\n{context_summary_text}",
+                content=f"{_HISTORICAL_SUMMARY_CONTEXT}\n\n{context_summary_text}",
             ),
             meta=meta,
             source_role="summary",
@@ -1338,13 +1344,19 @@ SUMMARY_SYSTEM_INSTRUCTION = (
     "history. Always write the summary in concise English, regardless of the "
     "transcript language or the user's locale. Return ONLY the summary text. "
     "Include, in this order:\n"
-    "1. Task: the user's overall goal and the latest request.\n"
+    "1. Task: the user's overall goal and the latest substantive request in the "
+    "covered transcript.\n"
     "2. Completed actions and results: what was already done, key outcomes, and "
     "exact identifiers, file paths, names, and numbers.\n"
-    "3. Pending work: what remains, including the immediate next step.\n"
+    "3. Pending work: confirmed outstanding work, including the immediate next "
+    "step when known. Do not infer a new pending task merely because a background "
+    "request had no explicit completion.\n"
     "4. Constraints and decisions: rules, preferences, and choices that bind "
     "later work.\n"
-    "Be concise and factual. Never invent information. Omit small talk and filler."
+    "When merging an earlier summary with a new transcript, replace stale task "
+    "status with newer explicit updates, and keep facts and constraints that were "
+    "not superseded. Be concise and factual. Never invent information. Omit small "
+    "talk and filler."
 )
 
 
@@ -2488,7 +2500,7 @@ class ContextPlan:
             [
                 Message(
                     role=MessageRole.USER,
-                    content=f"{CONTEXT_SUMMARY_PREFIX}\n\n",
+                    content=f"{_HISTORICAL_SUMMARY_CONTEXT}\n\n",
                 )
             ],
             model_id=self.tokenizer_model_id,
@@ -2572,7 +2584,7 @@ class ContextPlan:
             if summary_text:
                 summary_message = Message(
                     role=MessageRole.USER,
-                    content=f"{CONTEXT_SUMMARY_PREFIX}\n\n{summary_text}",
+                    content=f"{_HISTORICAL_SUMMARY_CONTEXT}\n\n{summary_text}",
                 )
                 source_tokens = _estimate_message_tokens(
                     self.summarized,
@@ -2828,7 +2840,7 @@ async def build_context_plan(
         [
             Message(
                 role=MessageRole.USER,
-                content=f"{CONTEXT_SUMMARY_PREFIX}\n\n",
+                content=f"{_HISTORICAL_SUMMARY_CONTEXT}\n\n",
             )
         ],
         model_id=tokenizer_model_id,
