@@ -80,6 +80,9 @@ class StandaloneAgent(BaseAgent):
         super().__init__(*args, **kwargs)
         self.agent_timeout_seconds = agent_timeout_seconds
         self.max_iterations = int(max_iterations)
+        self.context_limit = int(
+            context_limit or os.environ.get("TB2_CONTEXT_LIMIT", DEFAULT_CONTEXT_LIMIT)
+        )
         self.timeout_seconds: float | None = None
         self.model: str | None = None
 

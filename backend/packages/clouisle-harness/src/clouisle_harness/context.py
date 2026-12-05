@@ -255,6 +255,122 @@ class BudgetedContextStrategy:
         if self._estimate(request, [instruction, *tail[1:]]) <= budget:
             return list(tail)
 
+        kept = list(units)
+        omitted = 0
+        while len(kept) > 1:
+            kept = kept[1:]
+            omitted += 1
+            candidate = _tail_from_units(tail, kept)
+            if omitted:
+                candidate = [
+                    instruction,
+                    Message(role="user", content=CONTEXT_OVERFLOW_OMISSION_NOTICE),
+                    *candidate[1:],
+                ]
+            if self._estimate(request, candidate) <= budget:
+                return candidate
+        candidate = _tail_from_units(tail, kept)
+        if omitted:
+            candidate = [
+                instruction,
+                Message(role="user", content=CONTEXT_OVERFLOW_OMISSION_NOTICE),
+                *candidate[1:],
+            ]
+        if self._estimate(request, candidate) <= budget:
+            return candidate
+        return self._truncate_tail(request, candidate, budget)
+
+    def _truncate_tail(
+        self, request, tail: list[Message], budget: int
+    ) -> list[Message]:
+        """Shorten oversized strings in place, preserving ids and pairing."""
+        current = list(tail)
+        for _ in range(64):
+            if self._estimate(request, current) <= budget:
+                return current
+            index, field = _largest_text(current)
+            if index is None:
+                break
+            message = current[index]
+            if field == "content" and isinstance(message.content, str):
+                clean = _strip_truncation_marker(message.content)
+                if not clean:
+                    break
+                cut = max(1, len(clean) // 2)
+                current[index] = replace(
+                    message,
+                    content=clean[:cut] + TAIL_TRUNCATION_MARKER,
+                )
+            elif field == "arguments" and message.tool_calls:
+                for position, call in enumerate(message.tool_calls):
+                    if call.arguments:
+                        calls = list(message.tool_calls)
+                        calls[position] = replace(
+                            call,
+                            arguments=TAIL_TRUNCATION_MARKER.strip(),
+                        )
+                        current[index] = replace(message, tool_calls=tuple(calls))
+                        break
+        if self._estimate(request, current) > budget:
+            raise ContextBudgetExceeded(
+                "the current turn cannot fit the input budget even after "
+                "truncating tool output"
+            )
+        return current
+
+
+TAIL_TRUNCATION_MARKER = "\n[harness: context truncated]"
+
+
+def _strip_truncation_marker(value: str) -> str:
+    return value.split(TAIL_TRUNCATION_MARKER, 1)[0]
+
+
+def _exchange_units(tail: Sequence[Message]) -> list[tuple[int, int]]:
+    """Group the current turn after its instruction into whole exchanges."""
+    units: list[tuple[int, int]] = []
+    index = 1
+    while index < len(tail):
+        end = index + 1
+        if tail[index].role == "assistant" and tail[index].tool_calls:
+            while end < len(tail) and tail[end].role == "tool":
+                end += 1
+        units.append((index, end))
+        index = end
+    return units
+
+
+def _tail_from_units(
+    tail: Sequence[Message], units: Sequence[tuple[int, int]]
+) -> list[Message]:
+    if not units:
+        return [tail[0]]
+    return [tail[0], *tail[units[0][0] : units[-1][1]]]
+
+
+def _largest_text(messages: Sequence[Message]) -> tuple[int | None, str | None]:
+    best_index: int | None = None
+    best_field: str | None = None
+    best_size = 0
+    for index, message in enumerate(messages):
+        if message.role == "tool" and isinstance(message.content, str):
+            size = len(_strip_truncation_marker(message.content))
+            if size > best_size:
+                best_index, best_field, best_size = index, "content", size
+        if message.role == "assistant" and isinstance(message.content, str):
+            size = len(_strip_truncation_marker(message.content))
+            if size > best_size:
+                best_index, best_field, best_size = index, "content", size
+        for call in message.tool_calls or ():
+            if len(call.arguments) > best_size:
+                best_index, best_field, best_size = (
+                    index,
+                    "arguments",
+                    len(call.arguments),
+                )
+    return best_index, best_field
+
+
 __all__ = [
     "BudgetedContextStrategy",
     "CONTEXT_OVERFLOW_OMISSION_NOTICE",

@@ -98,6 +98,62 @@ class BudgetedStrategyTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ContextBudgetExceeded):
             await strategy.prepare(_request(messages, budget=1, estimator=lambda *_: 5))
 
+    async def test_tool_exchanges_compact_without_dropping_the_latest(self) -> None:
+        messages = [Message(role="system", content="rules"), user("do it")]
+        for index in range(10):
+            messages.append(
+                Message(
+                    role="assistant",
+                    content="",
+                    tool_calls=[call(f"c{index}", "read_file", '{"path": "x"}')],
+                )
+            )
+            messages.append(
+                Message(
+                    role="tool",
+                    content="x" * 20_000,
+                    tool_call_id=f"c{index}",
+                    name="read_file",
+                )
+            )
+        prepared = await (
+            await BudgetedContextStrategy().prepare(_request(messages, budget=8_000))
+        ).finalize()
+        contents = [m.content for m in prepared.messages]
+        self.assertEqual(contents[0], "rules")
+        self.assertEqual(contents[1], "do it")
+        self.assertEqual(contents[2], CONTEXT_OVERFLOW_OMISSION_NOTICE)
+        self.assertEqual(len(prepared.messages), 5)
+        self.assertEqual(prepared.messages[-2].tool_calls[0].id, "c9")
+        self.assertEqual(prepared.messages[-1].tool_call_id, "c9")
+        self.assertLessEqual(estimate_tokens(prepared.messages, []), 8_000)
+
+    async def test_oversized_latest_tool_text_is_truncated_with_pairing(
+        self,
+    ) -> None:
+        messages = [
+            Message(role="system", content="rules"),
+            user("do it"),
+            Message(
+                role="assistant",
+                content="",
+                tool_calls=[call("c1", "read_file", '{"path": "x"}')],
+            ),
+            Message(
+                role="tool",
+                content="y" * 200_000,
+                tool_call_id="c1",
+                name="read_file",
+            ),
+        ]
+        prepared = await (
+            await BudgetedContextStrategy().prepare(_request(messages, budget=1_000))
+        ).finalize()
+        self.assertEqual(prepared.messages[-2].tool_calls[0].id, "c1")
+        self.assertEqual(prepared.messages[-1].tool_call_id, "c1")
+        self.assertIn("context truncated", prepared.messages[-1].content)
+        self.assertLessEqual(estimate_tokens(prepared.messages, []), 1_000)
+
     async def test_tool_schemas_count_against_the_budget(self) -> None:
         tools = [
             ToolSpec(
