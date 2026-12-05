@@ -1,7 +1,107 @@
+import json
+from types import SimpleNamespace
 from uuid import uuid4
 
+import pytest
+
+from app.llm import model_manager
+from app.llm.token_counter import count_tokens
 from app.llm.types import FunctionCall, Message, MessageRole, ToolCall
-from app.services.chat_context import _compact_tool_groups
+from app.services.chat_context import (
+    _compact_tool_groups,
+    _render_summary_transcript,
+    _summarize_context,
+)
+
+
+@pytest.mark.anyio
+async def test_rolling_summary_preserves_exact_tool_evidence_without_model_echo(
+    monkeypatch,
+):
+    responses = []
+
+    async def summarize(*, messages, **_kwargs):
+        responses.append(messages[-1].content)
+        return SimpleNamespace(content="Processing continues.")
+
+    monkeypatch.setattr(model_manager, "team_chat", summarize)
+    previous = None
+    for index in range(3):
+        payload = {"receipt": f"r-{index}", "rows": ["noise"] * 1000}
+        if index == 0:
+            payload["archive_key"] = "archive-731"
+        previous = await _summarize_context(
+            agent=SimpleNamespace(team_id=uuid4()),
+            conversation=SimpleNamespace(id=uuid4()),
+            messages_to_summarize=[
+                Message(role=MessageRole.TOOL, content=json.dumps(payload))
+            ],
+            model_id="gpt-4o",
+            tokenizer_model_id="gpt-4o",
+            provider="openai",
+            max_tokens=37,
+            max_transcript_tokens=1024,
+            previous_summary=previous,
+        )
+        assert '"archive_key":"archive-731"' in previous
+        assert f'"receipt":"r-{index}"' in previous
+        assert '"archive_key":"archive-731"' in responses[-1]
+        assert "noise" not in previous
+        assert count_tokens(previous, model_id="gpt-4o", provider="openai") <= 37
+    assert '"receipt":"r-1"' not in previous
+
+
+def test_large_structured_tool_results_keep_exact_fields_and_original_reference():
+    round_id = uuid4()
+    payload = {
+        "receipt": "r-001",
+        "allowed": False,
+        "cursor": None,
+        "result": {"archive_key": "archive-731"},
+        "rows": ["data"] * 1000,
+    }
+    raw = json.dumps(payload)
+    result = Message(
+        role=MessageRole.TOOL, name="fetch_rows", tool_call_id="call-1", content=raw
+    )
+    messages = [
+        Message(role=MessageRole.USER, content="Fetch the report"),
+        Message(
+            role=MessageRole.ASSISTANT,
+            tool_calls=[
+                ToolCall(
+                    id="call-1",
+                    function=FunctionCall(name="fetch_rows", arguments="{}"),
+                )
+            ],
+        ),
+        result,
+    ]
+    reduced, changed, covered = _compact_tool_groups(
+        messages,
+        [{}, {"round_id": round_id}, {"round_id": round_id}],
+        budget=512,
+        hard_budget=512,
+        tool_definition_tokens=0,
+        current_user_index=0,
+        model_id=None,
+        provider=None,
+    )
+    assert changed and covered == [2]
+    assert f"tr1:{round_id}:call-1" in reduced[2].content
+    expected = {
+        "receipt": "r-001",
+        "allowed": False,
+        "cursor": None,
+        "result": {"archive_key": "archive-731"},
+    }
+    assert json.loads(reduced[2].content.split("\nRetained fields: ", 1)[1]) == expected
+    transcript = _render_summary_transcript(messages, compact_tool_results=True)
+    assert (
+        json.loads(transcript.split("Retained fields (other fields omitted): ", 1)[1])
+        == expected
+    )
+    assert result.content == raw
 
 
 def test_compaction_keeps_tool_protocol_and_raw_results():
