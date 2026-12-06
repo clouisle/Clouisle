@@ -29,7 +29,7 @@ let settings = {
   mounted: true,
 }
 
-mock.module('next-themes', () => ({
+mock.module('@/lib/theme', () => ({
   useTheme: () => ({ theme: 'dark', setTheme }),
 }))
 

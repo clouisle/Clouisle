@@ -23,7 +23,7 @@ const toastSuccess = mock();
 const toastError = mock();
 
 mock.module("@/lib/i18n", () => ({ useLocale: () => 'en', useTranslations: () => (key: string) => key }));
-mock.module("next-themes", () => ({ useTheme: () => ({ resolvedTheme: "dark" }) }));
+mock.module("@/lib/theme", () => ({ useTheme: () => ({ resolvedTheme: "dark" }) }));
 mock.module("@/lib/dynamic", () => ({ default: () => (props: Record<string, unknown>) => <div data-markdown-source={props.source} /> }));
 mock.module("lucide-react", () => ({
   Check: () => null,

@@ -23,7 +23,7 @@ class TestIntersectionObserver {
 globalThis.IntersectionObserver = TestIntersectionObserver as unknown as typeof IntersectionObserver
 
 mock.module('@/lib/i18n', () => ({ useLocale: () => 'en', useTranslations: () => (key: string) => key }))
-mock.module('next-themes', () => ({ useTheme: () => ({ resolvedTheme: 'light' }) }))
+mock.module('@/lib/theme', () => ({ useTheme: () => ({ resolvedTheme: 'light' }) }))
 mock.module('@/lib/dynamic', () => ({ default: () => () => null }))
 mock.module('lucide-react', () => Object.fromEntries(['Check', 'Clock', 'Loader2', 'Megaphone', 'Search', 'ShieldAlert', 'Sparkles', 'X'].map(name => [name, () => null])))
 mock.module('@/lib/api', () => ({ notificationsApi: { list, markRead } }))

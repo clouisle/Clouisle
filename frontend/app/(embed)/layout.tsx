@@ -1,6 +1,6 @@
 'use client'
 
-import { ThemeProvider } from 'next-themes'
+import { ThemeProvider } from '@/lib/theme'
 import { useSearchParams } from '@/lib/navigation'
 import { Suspense } from 'react'
 import { Outlet } from 'react-router-dom'

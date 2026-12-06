@@ -20,7 +20,7 @@ mock.module('react', () => ({
   useEffect: (effect: () => void) => effect(),
 }))
 mock.module('@/lib/image', () => ({ default: function Image() {} }))
-mock.module('next-themes', () => ({
+mock.module('@/lib/theme', () => ({
   useTheme: () => ({ resolvedTheme }),
 }))
 mock.module('@/lib/utils', () => ({

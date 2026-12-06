@@ -14,7 +14,7 @@ mock.module('react/jsx-dev-runtime', () => ({
   jsxDEV: jsx,
   Fragment: Symbol.for('react.fragment'),
 }))
-mock.module('next-themes', () => ({
+mock.module('@/lib/theme', () => ({
   useTheme: () => ({ theme, resolvedTheme }),
 }))
 mock.module('sonner', () => ({

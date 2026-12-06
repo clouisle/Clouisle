@@ -62,7 +62,7 @@ const toastError = mock(() => {})
 let canUpdate = true
 
 mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
-mock.module('next-themes', () => ({ useTheme: () => ({ resolvedTheme: 'light' }) }))
+mock.module('@/lib/theme', () => ({ useTheme: () => ({ resolvedTheme: 'light' }) }))
 mock.module('sonner', () => ({ toast: { success: toastSuccess, error: toastError } }))
 mock.module('lucide-react', () => ({ Loader2: () => null }))
 mock.module('@/components/ui/card', () => ({

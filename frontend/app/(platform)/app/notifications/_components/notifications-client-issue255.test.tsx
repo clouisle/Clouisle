@@ -20,7 +20,7 @@ const markRead = mock(async () => ({ updated: 1 }))
 const toastSuccess = mock(() => undefined)
 
 mock.module('@/lib/i18n', () => ({ useLocale: () => 'en', useTranslations: () => (key: string) => key }))
-mock.module('next-themes', () => ({ useTheme: () => ({ resolvedTheme: 'dark' }) }))
+mock.module('@/lib/theme', () => ({ useTheme: () => ({ resolvedTheme: 'dark' }) }))
 mock.module('@/lib/dynamic', () => ({ default: () => ({ source }: { source: string }) => <article>{source}</article> }))
 mock.module('lucide-react', () => ({
   Check: () => null,

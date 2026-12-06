@@ -7,7 +7,7 @@ let theme = "auto";
 mock.module("@/lib/navigation", () => ({
   useSearchParams: () => ({ get: () => theme }),
 }));
-mock.module("next-themes", () => ({
+mock.module("@/lib/theme", () => ({
   ThemeProvider: ({
     children,
     ...props

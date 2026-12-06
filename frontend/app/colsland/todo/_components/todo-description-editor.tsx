@@ -6,7 +6,7 @@ import { en, zh } from '@blocknote/core/locales'
 import { BlockNoteView } from '@blocknote/mantine'
 import { useCreateBlockNote } from '@blocknote/react'
 import { useLocale, useTranslations } from '@/lib/i18n'
-import { useTheme } from 'next-themes'
+import { useTheme } from '@/lib/theme'
 import '@blocknote/mantine/style.css'
 
 export function TodoDescriptionEditor({ initialMarkdown, editable, onChange }: {

@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock,
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
 import { cleanup, render, waitFor, within } from '@testing-library/react'
 import { NextIntlClientProvider } from '@/lib/i18n'
-import { ThemeProvider as NextThemesProvider } from 'next-themes'
+import { ThemeProvider as NextThemesProvider } from '@/lib/theme'
 import * as React from 'react'
 
 import { siteSettingsApi, type PublicSiteSettings } from '@/lib/api'

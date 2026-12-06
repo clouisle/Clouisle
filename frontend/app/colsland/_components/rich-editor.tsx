@@ -3,7 +3,7 @@
 import * as React from 'react'
 import { createPortal } from 'react-dom'
 import { useLocale, useTranslations } from '@/lib/i18n'
-import { useTheme } from 'next-themes'
+import { useTheme } from '@/lib/theme'
 import type { Block, BlockNoteEditor, PartialBlock } from '@blocknote/core'
 import type { VersionStorage, VersioningController } from '@blocknote/core/extensions'
 import { en, zh } from '@blocknote/core/locales'

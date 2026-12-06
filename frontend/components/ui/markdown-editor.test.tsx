@@ -24,7 +24,7 @@ mock.module('@/lib/dynamic', () => ({
     return function Editor() {}
   },
 }))
-mock.module('next-themes', () => ({
+mock.module('@/lib/theme', () => ({
   useTheme: () => ({ resolvedTheme }),
 }))
 mock.module('@/lib/utils', () => ({

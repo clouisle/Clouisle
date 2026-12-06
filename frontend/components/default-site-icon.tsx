@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import Image from '@/lib/image'
-import { useTheme } from 'next-themes'
+import { useTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 import { useTranslations } from '@/lib/i18n'
 

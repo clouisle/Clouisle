@@ -7,6 +7,26 @@
     <!--chat-share-metadata--><meta name="description" content="Clouisle - Admin" /><!--/chat-share-metadata-->
     <link rel="icon" href="/clouisle-light.svg" type="image/svg+xml" media="(prefers-color-scheme: light)" />
     <link rel="icon" href="/clouisle-dark.svg" type="image/svg+xml" media="(prefers-color-scheme: dark)" />
+    <script>
+      // Apply the stored theme before first paint. React cannot execute an
+      // inline <script> rendered by a client component, so this replaces the
+      // script next-themes used to inject.
+      (function () {
+        try {
+          var stored = localStorage.getItem('theme')
+          var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches
+          var resolved =
+            stored === 'dark' || ((!stored || stored === 'system') && prefersDark)
+              ? 'dark'
+              : 'light'
+          var root = document.documentElement
+          root.classList.add(resolved)
+          root.style.colorScheme = resolved
+        } catch (error) {
+          document.documentElement.classList.add('light')
+        }
+      })()
+    </script>
   </head>
   <body class="antialiased">
     <div id="root"></div>

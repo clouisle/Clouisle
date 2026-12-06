@@ -149,7 +149,7 @@ mock.module('@/lib/i18n', () => ({
   useLocale: () => 'en',
   useTranslations: () => (key: string, values?: Record<string, unknown>) => values ? `${key}:${values.error}` : key,
 }))
-mock.module('next-themes', () => ({ useTheme: () => ({ resolvedTheme: 'dark' }) }))
+mock.module('@/lib/theme', () => ({ useTheme: () => ({ resolvedTheme: 'dark' }) }))
 mock.module('lucide-react', () => ({
   AlertTriangle: icon('AlertTriangle'),
   Check: icon('Check'),

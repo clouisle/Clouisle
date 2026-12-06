@@ -3,7 +3,7 @@
 import * as React from 'react'
 import { Check, Copy, Download, Expand, FileText, Loader2, ZoomIn, ZoomOut, X } from 'lucide-react'
 import { useLocale, useTranslations } from '@/lib/i18n'
-import { useTheme } from 'next-themes'
+import { useTheme } from '@/lib/theme'
 import { Streamdown } from 'streamdown'
 import { bundledLanguages } from 'shiki'
 import { Button } from '@/components/ui/button'

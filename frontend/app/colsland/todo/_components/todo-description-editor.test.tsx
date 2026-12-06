@@ -25,7 +25,7 @@ mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string) => `todo.${key}`,
   useLocale: () => locale,
 }))
-mock.module('next-themes', () => ({
+mock.module('@/lib/theme', () => ({
   useTheme: () => ({ resolvedTheme }),
 }))
 mock.module('@blocknote/core/locales', () => ({

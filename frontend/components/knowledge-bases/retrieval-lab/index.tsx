@@ -3,7 +3,7 @@
 import * as React from 'react'
 import dynamic from '@/lib/dynamic'
 import { useTranslations } from '@/lib/i18n'
-import { useTheme } from 'next-themes'
+import { useTheme } from '@/lib/theme'
 import { toast } from 'sonner'
 import { ArrowLeft, ChevronDown, ChevronUp, FileText, HelpCircle, Loader2, Search, Send, Settings2, X } from 'lucide-react'
 import { ApiError } from '@/lib/api/client'

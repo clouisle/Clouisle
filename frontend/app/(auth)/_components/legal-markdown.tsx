@@ -3,7 +3,7 @@
 import * as React from 'react'
 import dynamic from '@/lib/dynamic'
 import { DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { useTheme } from 'next-themes'
+import { useTheme } from '@/lib/theme'
 
 const MarkdownPreview = dynamic(
   () => import('@uiw/react-md-editor').then(mod => mod.default.Markdown),

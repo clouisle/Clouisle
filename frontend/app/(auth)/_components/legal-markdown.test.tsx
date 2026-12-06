@@ -22,7 +22,7 @@ mock.module('@/lib/dynamic', () => ({
   },
 }))
 
-mock.module('next-themes', () => ({
+mock.module('@/lib/theme', () => ({
   useTheme: () => ({ resolvedTheme: theme }),
 }))
 
