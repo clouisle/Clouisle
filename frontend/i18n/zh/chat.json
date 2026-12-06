@@ -47,7 +47,7 @@
       "actionSendingTool": "正在发送：{tool}...",
       "actionCreatingTool": "正在创建：{tool}...",
       "actionRequestingTool": "正在请求接口：{tool}...",
-      "workedFor": "工作了 {duration}",
+      "workedFor": "用时 {duration}",
       "durationSeconds": "{seconds} 秒",
       "durationMinutes": "{minutes} 分钟",
       "durationMinutesSeconds": "{minutes} 分 {seconds} 秒"
