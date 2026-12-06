@@ -146,6 +146,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - MCP resource subscriptions follow the negotiated protocol version: a session before `2026-07-28` that advertises `resources.subscribe` keeps the subscribe/unsubscribe path, a `2026-07-28` session opens a `subscriptions/listen` stream even when it also advertises `resources.subscribe`, and a session offering neither fails closed with the capability error. Capabilities are read from the subscribed session itself instead of a separate probe connection, so a subscription can no longer be granted on one server instance and opened on another.
 
+### Security
+
+- External URL imports now connect to the address the SSRF guard validated instead of resolving the host again, closing the DNS-rebinding window. The original host stays in the `Host` header and the TLS server name, so virtual hosting and certificate verification are unchanged.
+
 ## [0.3.0] - 2026-11-01
 
 ### Changed
