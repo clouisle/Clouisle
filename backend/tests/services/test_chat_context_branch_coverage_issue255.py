@@ -451,11 +451,8 @@ def test_context_rendering_and_token_boundaries(monkeypatch):
     assert messages[0].content == "no metadata"
     assert protected == set()
 
-    assert (
-        "enabled"
-        not in chat_context.get_context_compression_config(
-            _agent(context_compression_config="invalid")
-        )
+    assert "enabled" not in chat_context.get_context_compression_config(
+        _agent(context_compression_config="invalid")
     )
     legacy = chat_context.get_context_compression_config(
         _agent(context_compression_config={"enabled": False, "summary_max_tokens": 512})

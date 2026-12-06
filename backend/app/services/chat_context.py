@@ -2981,8 +2981,7 @@ async def build_context_plan(
                 if summarize_from <= index < current_user_index
                 and not _is_context_summary_message(message)
             ]
-            if before_tokens > trigger_budget
-            and current_user_index > summarize_from
+            if before_tokens > trigger_budget and current_user_index > summarize_from
             else []
         )
     else:
@@ -3022,8 +3021,7 @@ async def build_context_plan(
                 if summarize_from <= index < tail_start_index
                 and not _is_context_summary_message(message)
             ]
-            if before_tokens > trigger_budget
-            and tail_start_index > summarize_from
+            if before_tokens > trigger_budget and tail_start_index > summarize_from
             else []
         )
 
