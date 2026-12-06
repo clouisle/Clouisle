@@ -162,9 +162,6 @@ export function ChatInput({
     return false;
   }, [documentMaxFileSize, t]);
 
-  // Check if input is multiline (has newlines or is long enough to wrap)
-  const isMultiline = value.includes('\n') || value.length > 60;
-
   const handleSubmit = useCallback(() => {
     const trimmedValue = value.trim();
     if (!trimmedValue && files.length === 0) return;
@@ -429,8 +426,7 @@ export function ChatInput({
 
       {/* Input Area - OpenAI Style */}
       <div className={cn(
-        'flex flex-col border bg-background dark:bg-muted shadow-sm',
-        isMultiline || files.length > 0 ? 'rounded-2xl' : 'rounded-full',
+        'flex flex-col rounded-2xl border bg-background dark:bg-muted shadow-sm',
         isDragging && 'opacity-50'
       )}>
         {/* File Attachments Preview */}
@@ -458,65 +454,69 @@ export function ChatInput({
           <p className="px-2.5 pt-1.5 text-xs text-destructive">{fileError}</p>
         )}
 
-        <div className="flex items-end gap-1 pl-1 pr-1.5 py-1.5">
-          {/* Attachment Button */}
-          {showAttachments && (
-            <>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept={effectiveAcceptedTypes}
-                multiple
-                className="hidden"
-                onChange={handleFileSelect}
-                disabled={disabled || attachmentsDisabledDuringRun || files.length >= maxFiles}
-              />
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <button
-                      type="button"
-                      className={cn(
-                        'flex h-9 w-9 items-center justify-center rounded-full hover:bg-accent transition-colors',
-                        (disabled || attachmentsDisabledDuringRun || files.length >= maxFiles) && 'opacity-50 cursor-not-allowed'
-                      )}
-                      onClick={() => fileInputRef.current?.click()}
-                      disabled={disabled || attachmentsDisabledDuringRun || files.length >= maxFiles}
-                    >
-                      <Plus className="h-5 w-5" />
-                    </button>
-                  }
-                />
-                <TooltipContent>
-                  {attachmentsDisabledDuringRun
-                    ? t('attachmentsDisabledDuringRun')
-                    : files.length >= maxFiles
-                      ? t('maxFilesReached', { max: maxFiles })
-                      : t('attachFile')}
-                </TooltipContent>
-              </Tooltip>
-            </>
-          )}
+        {/* Text Input */}
+        <div className="px-2.5 pt-2">
+          <Textarea
+            ref={textareaRef}
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            onKeyDown={handleKeyDown}
+            onPaste={handlePaste}
+            onCompositionStart={handleCompositionStart}
+            onCompositionEnd={handleCompositionEnd}
+            placeholder={placeholder ?? t('placeholder')}
+            disabled={disabled}
+            data-testid="chat-input"
+            className={cn(
+              'min-h-9 max-h-32 w-full resize-none border-0 bg-transparent dark:bg-transparent shadow-none focus-visible:ring-0 py-1.5 px-0 text-base md:text-base',
+              'placeholder:text-muted-foreground/60 placeholder:truncate'
+            )}
+          />
+        </div>
 
-          {/* Text Input */}
-          <div className="flex-1 min-w-0">
-            <Textarea
-              ref={textareaRef}
-              value={value}
-              onChange={(e) => onChange(e.target.value)}
-              onKeyDown={handleKeyDown}
-              onPaste={handlePaste}
-              onCompositionStart={handleCompositionStart}
-              onCompositionEnd={handleCompositionEnd}
-              placeholder={placeholder ?? t('placeholder')}
-              disabled={disabled}
-              data-testid="chat-input"
-              className={cn(
-                'min-h-9 max-h-32 resize-none border-0 bg-transparent dark:bg-transparent shadow-none focus-visible:ring-0 py-1.5 px-2 text-base md:text-base',
-                'placeholder:text-muted-foreground/60 placeholder:truncate'
-              )}
-            />
+        {/* Bottom Actions */}
+        <div className="flex items-center justify-between gap-1 px-1.5 pb-1.5 pt-1">
+          {/* Attachment Button */}
+          <div>
+            {showAttachments && (
+              <>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept={effectiveAcceptedTypes}
+                  multiple
+                  className="hidden"
+                  onChange={handleFileSelect}
+                  disabled={disabled || attachmentsDisabledDuringRun || files.length >= maxFiles}
+                />
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <button
+                        type="button"
+                        className={cn(
+                          'flex h-9 w-9 items-center justify-center rounded-full hover:bg-accent transition-colors',
+                          (disabled || attachmentsDisabledDuringRun || files.length >= maxFiles) && 'opacity-50 cursor-not-allowed'
+                        )}
+                        onClick={() => fileInputRef.current?.click()}
+                        disabled={disabled || attachmentsDisabledDuringRun || files.length >= maxFiles}
+                      >
+                        <Plus className="h-5 w-5" />
+                      </button>
+                    }
+                  />
+                  <TooltipContent>
+                    {attachmentsDisabledDuringRun
+                      ? t('attachmentsDisabledDuringRun')
+                      : files.length >= maxFiles
+                        ? t('maxFilesReached', { max: maxFiles })
+                        : t('attachFile')}
+                  </TooltipContent>
+                </Tooltip>
+              </>
+            )}
           </div>
+
           {/* Submit and Stop Controls — mutually exclusive: stop while a run
               is active, otherwise send */}
           <div className="flex items-center gap-1">
