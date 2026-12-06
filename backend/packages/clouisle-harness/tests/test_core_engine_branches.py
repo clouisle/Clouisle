@@ -1032,11 +1032,18 @@ class StreamStopDetailTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(res_sl.status, RunStatus.COMPLETED)
         self.assertFalse(fallback_called)
 
-        # 4. Error-only stream fails with HarnessError without calling complete().
+        # 4. Error-only stream fails with HarnessError without calling complete(),
+        # and emits tool_call_truncated for any announced tool calls before raising.
         error_fallback = False
+        error_events: list[RunEvent] = []
+
+        class _ErrObs:
+            def on_event(self, ev: RunEvent) -> None:
+                error_events.append(ev)
 
         class _ErrorOnlyStreamModel:
             async def stream(self, _request):
+                yield ModelChunk(tool_call_starts=[call("err-t1", "lookup")])
                 yield ModelChunk(finish_reason=FinishReason.ERROR)
 
             async def complete(self, _request):
@@ -1049,6 +1056,7 @@ class StreamStopDetailTests(unittest.IsolatedAsyncioTestCase):
                 _ErrorOnlyStreamModel(),
                 [tools],
                 BudgetedContextStrategy(),
+                observers=[_ErrObs()],
             ).run(
                 RunRequest(
                     run_id="stream-error-only",
@@ -1058,6 +1066,14 @@ class StreamStopDetailTests(unittest.IsolatedAsyncioTestCase):
                 )
             )
         self.assertFalse(error_fallback)
+        self.assertTrue(
+            any(
+                e.type == EVENT_TOOL_RESULT
+                and e.tool_call_id == "err-t1"
+                and e.payload.get("is_error") is True
+                for e in error_events
+            )
+        )
 
     async def test_deadline_preserves_partial_stream_and_shared_sibling_results(
         self,
@@ -1189,8 +1205,9 @@ class StreamStopDetailTests(unittest.IsolatedAsyncioTestCase):
         from clouisle_harness.types import ToolSpec
 
         # 1. Both shared tools finish, then deadline fires while persisting A:
-        # B is still emitted & persisted, and A is not emitted twice.
+        # B is still emitted & persisted, and neither A's event nor A's assistant step is duplicated.
         emitted_ids: list[str] = []
+        assistant_steps: list[list[str]] = []
         persisted_ids: list[str] = []
 
         class _Obs:
@@ -1228,8 +1245,8 @@ class StreamStopDetailTests(unittest.IsolatedAsyncioTestCase):
             def persist_step_per_tool(self):
                 return True
 
-            async def persist_assistant_step(self, *_a, **_kw):
-                pass
+            async def persist_assistant_step(self, call_ids, **_kw):
+                assistant_steps.append(list(call_ids))
 
             async def persist_tool_result(self, call_id, **_kw):
                 if self.stall_forever:
@@ -1284,6 +1301,7 @@ class StreamStopDetailTests(unittest.IsolatedAsyncioTestCase):
         res = await eng.execute()
         self.assertEqual(res.status, RunStatus.DEADLINE_EXCEEDED)
         self.assertEqual(emitted_ids, ["a1", "b1"])
+        self.assertEqual(assistant_steps, [["a1"], ["b1"]])
         self.assertEqual(persisted_ids, ["a1", "b1"])
 
         # 2. If recovery persistence stalls indefinitely, grace timeout still returns DEADLINE_EXCEEDED.
@@ -1599,6 +1617,86 @@ class StreamStopDetailTests(unittest.IsolatedAsyncioTestCase):
         res_pt_shared = await eng.execute()
         self.assertEqual(res_pt_shared.status, RunStatus.DEADLINE_EXCEEDED)
         self.assertEqual(persisted_per_tool, ["f1"])
+
+    async def test_overflow_retry_accounts_usage_against_reduced_request(self) -> None:
+        from clouisle_harness.context import estimate_tokens
+        from clouisle_harness.engine import _Engine, _ObserverSink
+        from clouisle_harness.errors import ContextOverflowError
+        from clouisle_harness.types import ToolSpec
+
+        accounted_messages: list[list[Message]] = []
+        accounted_tools: list[list[ToolSpec]] = []
+
+        class _UsageHost:
+            async def consume_inputs(self):
+                return []
+
+            async def stop_requested(self):
+                return False
+
+            async def is_disconnected(self):
+                return False
+
+            async def tools_for_turn(self, _iteration=None):
+                return [
+                    ToolSpec(name="optional_a", description="a" * 500, parameters={}),
+                    ToolSpec(name="optional_b", description="b" * 500, parameters={}),
+                ]
+
+            def calculate_usage(self, *, tools, messages, **_kw):
+                accounted_messages.append(list(messages))
+                accounted_tools.append(list(tools))
+                return (10, 5, 0, 0, 10)
+
+        class _OverflowOnceModel:
+            def __init__(self) -> None:
+                self.requests: list[tuple[int, int]] = []
+
+            async def stream(self, _request):
+                raise AssertionError
+
+            async def complete(self, request):
+                self.requests.append((len(request.messages), len(request.tools)))
+                if len(self.requests) == 1:
+                    raise ContextOverflowError("too large", retryable=True)
+                return ModelReply(
+                    content="ok", finish_reason=FinishReason.STOP, usage=None
+                )
+
+        model = _OverflowOnceModel()
+        eng = _Engine(
+            run_id="overflow-usage",
+            limits=RunLimits(max_iterations=2),
+            streaming=False,
+            plugin_ids=(),
+            history=[
+                Message(role="system", content="sys"),
+                Message(role="assistant", content="old " * 2000),
+                user("hi"),
+            ],
+            resume_calls=None,
+            resume_visible_names=None,
+            iteration=0,
+            model=model,
+            tool_providers=[
+                RecordingTools(
+                    ["optional_a", "optional_b"], lambda tc, _ctx: ToolResult("ok")
+                )
+            ],
+            context_strategy=BudgetedContextStrategy(),
+            host=_UsageHost(),
+            sink=_ObserverSink(()),
+            checkpoint_store=None,
+            estimate_tokens=estimate_tokens,
+            save_checkpoint=False,
+        )
+        res = await eng.execute()
+        self.assertEqual(res.status, RunStatus.COMPLETED)
+        self.assertEqual(len(model.requests), 2)
+        self.assertEqual(len(accounted_messages), 1)
+        # Usage accounting must see the reduced retry request, not the original 8k-char history.
+        total_chars = sum(len(m.content or "") for m in accounted_messages[0])
+        self.assertLess(total_chars, 500)
 
 
 def _pause_tool_fn(name: str):

@@ -900,6 +900,29 @@ name = "mem"
         self.assertIn("preserve existing file group", res_grp.model_content)
         self.assertEqual(target.read_text(), "v2-from-other")
 
+        # 4. Concurrent permission/mode change during staging aborts without restoring old mode.
+        target.chmod(0o640)
+
+        def _chmod_mid_write(fd: int) -> None:
+            real_fsync(fd)
+            target.chmod(0o600)
+
+        with mock.patch("os.fsync", side_effect=_chmod_mid_write):
+            res_mode = asyncio.run(
+                provider.execute(
+                    ToolCall(
+                        id="w4",
+                        name="write_file",
+                        arguments=json.dumps({"path": "existing.txt", "text": "stale"}),
+                    ),
+                    ctx,
+                )
+            )
+        self.assertTrue(res_mode.is_error)
+        self.assertIn("changed concurrently", res_mode.model_content)
+        self.assertEqual(os.stat(target).st_mode & 0o777, 0o600)
+        self.assertEqual(target.read_text(), "v2-from-other")
+
 
 class DistributionMetadataTests(unittest.TestCase):
     def test_entry_point_groups_are_the_documented_prefixes(self) -> None:

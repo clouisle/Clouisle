@@ -1390,25 +1390,36 @@ class _ProductHost:
         iteration: int,
         content: str,
         reasoning: str,
+        calls: Sequence[CoreToolCall] | None = None,
     ) -> None:
         ctx = self.context
-        records = [
-            self.state.records[call_id]
-            for call_id in call_ids
-            if call_id in self.state.records
-        ]
-        if not records:
-            return
-        tool_calls = [
-            {
-                "id": record["id"],
-                "name": record["name"],
-                "display_name": record["display_name"],
-                "arguments": record["arguments"],
-            }
-            for record in records
-            if record["name"]
-        ]
+        calls_by_id = {call.id: call for call in (calls or ()) if call.id}
+        tool_calls: list[dict[str, Any]] = []
+        for call_id in call_ids:
+            record = self.state.records.get(call_id)
+            if record is not None:
+                if record["name"]:
+                    tool_calls.append(
+                        {
+                            "id": record["id"],
+                            "name": record["name"],
+                            "display_name": record["display_name"],
+                            "arguments": record["arguments"],
+                        }
+                    )
+                continue
+            call = calls_by_id.get(call_id)
+            if call is not None and call.name:
+                tool_calls.append(
+                    {
+                        "id": call.id,
+                        "name": call.name,
+                        "display_name": ctx.tool_display_names.get(
+                            call.name, call.name
+                        ),
+                        "arguments": _safe_arguments(call.arguments),
+                    }
+                )
         if not tool_calls:
             return
         assert ctx.round_id is not None

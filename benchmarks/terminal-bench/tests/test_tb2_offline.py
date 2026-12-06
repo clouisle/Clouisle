@@ -413,6 +413,33 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
                     await asyncio.sleep(0.05)
                 self.fail(f"descendant pid {pid} still alive after timeout return")
 
+            # Normal path (with system PATH / `timeout` if present) also kills
+            # SIGTERM-ignoring redirected descendants before returning.
+            normal_late = root / "normal_late.txt"
+            normal_pid = root / "normal_child.pid"
+            normal_timed = await provider.execute(
+                ToolCall(
+                    id="c3-normal",
+                    name="run_command",
+                    arguments=json.dumps(
+                        {
+                            "command": (
+                                f"(trap '' TERM; /bin/sleep 4; printf late > {normal_late}) "
+                                f">/dev/null 2>&1 & echo $! > {normal_pid}; wait"
+                            )
+                        }
+                    ),
+                ),
+                ToolContext(
+                    run_id="r",
+                    call_index=4,
+                    deadline_at=__import__("time").time() + 1.0,
+                ),
+            )
+            self.assertTrue(normal_timed.is_error)
+            await _assert_pid_exited(normal_pid)
+            self.assertFalse(normal_late.exists())
+
             fb_ops = ShellRemoteOps(_FallbackEnv(root), root=str(root))
             fb_provider = TrialWorkspaceProvider(
                 object(), ops=fb_ops, enable_command=True
@@ -849,6 +876,36 @@ class ProductTests(unittest.IsolatedAsyncioTestCase):
         )
         with self.assertRaises(ConfigurationError):
             await too_small.setup(object())
+
+    async def test_late_waiting_stop_failure_respects_cleanup_budget(self) -> None:
+        from tb2.product import ClouisleAgent
+
+        stop_timeouts: list[float] = []
+
+        class _FakeClient:
+            async def get(self, _url, *, headers, timeout):
+                del headers, timeout
+                return httpx.Response(200, json={"data": {"status": "waiting"}})
+
+            async def post(self, _url, *, headers, timeout):
+                del headers
+                stop_timeouts.append(float(timeout))
+                await asyncio.sleep(0.06)
+                return httpx.Response(503, json={})
+
+        agent = ClouisleAgent(
+            logs_dir=Path(self.tmp.name),
+            agent_timeout_seconds=120,
+            poll_interval=0.01,
+            request_timeout=0.05,
+        )
+        agent.agent_id = "agent-1"
+        metadata: dict[str, object] = {}
+        deadline = __import__("time").monotonic() + 0.01
+        await agent._poll(_FakeClient(), {}, "run-budget", deadline, metadata, "t-1")
+        # Once the first stop consumes the cleanup budget, no second stop runs.
+        self.assertEqual(len(stop_timeouts), 1)
+        self.assertLessEqual(stop_timeouts[0], 0.1)
 
     async def test_waiting_run_is_stopped_once_and_completes(self) -> None:
         calls: list[tuple[str, str]] = []

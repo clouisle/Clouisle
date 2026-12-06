@@ -548,12 +548,25 @@ class _Engine:
                 )
             )
         if self.host is not None and named:
-            await self.host.persist_assistant_step(
-                [call.id for call in named],
-                iteration=iteration,
-                content=content,
-                reasoning=reasoning,
-            )
+            persist = self.host.persist_assistant_step
+            params = inspect.signature(persist).parameters
+            if "calls" in params or any(
+                p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
+            ):
+                await persist(  # type: ignore[call-arg]
+                    [call.id for call in named],
+                    iteration=iteration,
+                    content=content,
+                    reasoning=reasoning,
+                    calls=tuple(named),
+                )
+            else:
+                await persist(
+                    [call.id for call in named],
+                    iteration=iteration,
+                    content=content,
+                    reasoning=reasoning,
+                )
 
     async def _persist_tool_result(self, record: _Record, *, iteration: int) -> None:
         if record.result is None:
@@ -1054,7 +1067,8 @@ class _Engine:
         completed_records: Sequence[_Record],
         *,
         emitted_ids: set[int],
-        persisted_ids: set[int],
+        step_persisted_ids: set[int],
+        result_persisted_ids: set[int],
         per_tool: bool,
         records: list[_Record],
         batch_records: list[_Record],
@@ -1071,16 +1085,26 @@ class _Engine:
                 records.append(completed)
                 batch_records.append(completed)
                 self._started_calls.discard(completed.call.id)
-            if rec_key not in persisted_ids:
+            if rec_key not in step_persisted_ids or rec_key not in result_persisted_ids:
                 to_persist.append(completed)
         try:
             async with asyncio.timeout(DEADLINE_RECOVERY_GRACE_SECONDS):
                 if per_tool:
                     for completed in to_persist:
-                        await self._persist_step_and_result(
-                            completed, iteration=iteration
-                        )
-                        persisted_ids.add(id(completed))
+                        rec_key = id(completed)
+                        if rec_key not in step_persisted_ids:
+                            await self._persist_assistant_step(
+                                [completed.call],
+                                iteration=iteration,
+                                content=self._turn.content,
+                                reasoning=self._turn.reasoning,
+                            )
+                            step_persisted_ids.add(rec_key)
+                        if rec_key not in result_persisted_ids:
+                            await self._persist_tool_result(
+                                completed, iteration=iteration
+                            )
+                            result_persisted_ids.add(rec_key)
                 elif records:
                     await self._flush_records(records, iteration=iteration)
         except TimeoutError:
@@ -1166,7 +1190,8 @@ class _Engine:
                         await self._recover_deadline_records(
                             completed_records,
                             emitted_ids=set(),
-                            persisted_ids=set(),
+                            step_persisted_ids=set(),
+                            result_persisted_ids=set(),
                             per_tool=per_tool,
                             records=records,
                             batch_records=batch_records,
@@ -1191,7 +1216,8 @@ class _Engine:
                         result = self._skipped(call, "concurrent_tool_pause_superseded")
                     resolved_records.append(result)
                 emitted_ids: set[int] = set()
-                persisted_ids: set[int] = set()
+                step_persisted_ids: set[int] = set()
+                result_persisted_ids: set[int] = set()
                 try:
                     for result in resolved_records:
                         await self._emit_result(result, iteration=iteration)
@@ -1200,16 +1226,22 @@ class _Engine:
                         batch_records.append(result)
                         self._started_calls.discard(result.call.id)
                         if per_tool:
-                            await self._persist_step_and_result(
-                                result, iteration=iteration
+                            await self._persist_assistant_step(
+                                [result.call],
+                                iteration=iteration,
+                                content=self._turn.content,
+                                reasoning=self._turn.reasoning,
                             )
-                            persisted_ids.add(id(result))
+                            step_persisted_ids.add(id(result))
+                            await self._persist_tool_result(result, iteration=iteration)
+                            result_persisted_ids.add(id(result))
                 except asyncio.CancelledError:
                     if self._deadline_passed():
                         await self._recover_deadline_records(
                             resolved_records,
                             emitted_ids=emitted_ids,
-                            persisted_ids=persisted_ids,
+                            step_persisted_ids=step_persisted_ids,
+                            result_persisted_ids=result_persisted_ids,
                             per_tool=per_tool,
                             records=records,
                             batch_records=batch_records,
@@ -1225,7 +1257,8 @@ class _Engine:
                             await self._recover_deadline_records(
                                 (),
                                 emitted_ids=set(),
-                                persisted_ids=set(),
+                                step_persisted_ids=set(),
+                                result_persisted_ids=set(),
                                 per_tool=False,
                                 records=records,
                                 batch_records=batch_records,
@@ -1241,7 +1274,8 @@ class _Engine:
                             await self._recover_deadline_records(
                                 (),
                                 emitted_ids=set(),
-                                persisted_ids=set(),
+                                step_persisted_ids=set(),
+                                result_persisted_ids=set(),
                                 per_tool=False,
                                 records=records,
                                 batch_records=batch_records,
@@ -1394,6 +1428,26 @@ class _Engine:
         )
         return True
 
+    def _emit_truncated_started_calls(
+        self, known_ids: set[str], *, iteration: int
+    ) -> None:
+        started = set(self._started_calls)
+        for call_id in sorted(started - known_ids):
+            self._started_calls.discard(call_id)
+            truncated = self._error_result("tool_call_truncated")
+            self._emit(
+                EVENT_TOOL_RESULT,
+                {
+                    "id": call_id,
+                    "name": "",
+                    "display_result": truncated.model_content,
+                    "model_result": truncated.model_content,
+                    "is_error": True,
+                },
+                iteration=iteration,
+                tool_call_id=call_id,
+            )
+
     # ---------------------------------------------------------------- model
     async def _model_turn(
         self,
@@ -1404,7 +1458,15 @@ class _Engine:
         turn_protected: set[int],
         input_budget: int,
         first_token_time: float | None,
-    ) -> tuple[_ModelTurn, bool, bool, float | None, bool]:
+    ) -> tuple[
+        _ModelTurn,
+        bool,
+        bool,
+        float | None,
+        bool,
+        list[Message],
+        list[ToolSpec],
+    ]:
         turn = _ModelTurn()
         self._turn = turn
         messages = list(prepared.messages)
@@ -1624,6 +1686,7 @@ class _Engine:
                 pause_turn_pending = True
 
         if turn.finish_reason == FinishReason.ERROR.value and not client_disconnected:
+            self._emit_truncated_started_calls(set(), iteration=iteration)
             await finalize_model("failed", "model_finish_reason_error")
             raise HarnessError("model finished with error")
 
@@ -1641,6 +1704,8 @@ class _Engine:
             pause_turn_pending,
             first_token_time,
             used_fallback,
+            messages,
+            tool_list,
         )
 
     async def _account_usage(
@@ -1865,6 +1930,8 @@ class _Engine:
                     pause_turn_pending,
                     first_token_time,
                     used_fallback,
+                    effective_messages,
+                    effective_tools,
                 ) = await self._model_turn(
                     prepared,
                     turn_tools,
@@ -1875,30 +1942,15 @@ class _Engine:
                 )
                 await self._account_usage(
                     self._turn,
-                    tools=turn_tools,
-                    messages=prepared.messages,
+                    tools=effective_tools,
+                    messages=effective_messages,
                     used_fallback=used_fallback,
                 )
                 if self._deadline_passed():
                     self.deadline_exceeded = True
                     return
-                started = set(self._started_calls)
                 known = {call.id for call in self._turn.tool_calls if call.id}
-                for call_id in sorted(started - known):
-                    self._started_calls.discard(call_id)
-                    truncated = self._error_result("tool_call_truncated")
-                    self._emit(
-                        EVENT_TOOL_RESULT,
-                        {
-                            "id": call_id,
-                            "name": "",
-                            "display_result": truncated.model_content,
-                            "model_result": truncated.model_content,
-                            "is_error": True,
-                        },
-                        iteration=iteration,
-                        tool_call_id=call_id,
-                    )
+                self._emit_truncated_started_calls(known, iteration=iteration)
                 if client_disconnected:
                     self.manually_stopped = True
                     self._stamp_turn()

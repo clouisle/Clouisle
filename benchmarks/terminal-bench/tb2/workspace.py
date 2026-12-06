@@ -100,51 +100,41 @@ pid_out=$!
 { head -c "$cap" > "$tmp/err.cap"; cat >/dev/null; } < "$tmp/err" &
 pid_err=$!
 timed_out=0
-if command -v timeout >/dev/null 2>&1; then
-  timeout -k 2 "$timeout_sec" sh -c 'sh -c "$1" tb2_inner; rc=$?; printf "%s\n" "$rc" > "$2"; exit "$rc"' tb2_timeout "$cmd" "$tmp/rc" > "$tmp/out" 2> "$tmp/err"
-  rc=$?
-  wait "$pid_out" 2>/dev/null || true
-  wait "$pid_err" 2>/dev/null || true
-  if [ ! -s "$tmp/rc" ] && { [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ] || [ "$rc" -eq 143 ]; }; then
-    timed_out=1
-  fi
+set -m
+sh -c "$cmd" > "$tmp/out" 2> "$tmp/err" &
+cmd_pid=$!
+set +m
+(
+  sleep "$timeout_sec" &
+  spid=$!
+  trap 'kill "$spid" 2>/dev/null || true; exit 0' TERM INT
+  wait "$spid" 2>/dev/null || true
+  printf '1\n' > "$tmp/timed_out"
+  kill -TERM -"$cmd_pid" 2>/dev/null || kill -TERM "$cmd_pid" 2>/dev/null || true
+  grace=2
+  while [ "$grace" -gt 0 ]; do
+    if ! kill -0 -"$cmd_pid" 2>/dev/null && ! kill -0 "$cmd_pid" 2>/dev/null; then
+      exit 0
+    fi
+    sleep 1 &
+    kpid=$!
+    trap 'kill "$kpid" 2>/dev/null || true; exit 0' TERM INT
+    wait "$kpid" 2>/dev/null || true
+    grace=$((grace - 1))
+  done
+  kill -KILL -"$cmd_pid" 2>/dev/null || kill -KILL "$cmd_pid" 2>/dev/null || true
+) &
+watcher=$!
+wait "$cmd_pid"
+rc=$?
+wait "$pid_out" 2>/dev/null || true
+wait "$pid_err" 2>/dev/null || true
+if [ -f "$tmp/timed_out" ]; then
+  timed_out=1
+  wait "$watcher" 2>/dev/null || true
 else
-  set -m
-  sh -c "$cmd" > "$tmp/out" 2> "$tmp/err" &
-  cmd_pid=$!
-  set +m
-  (
-    sleep "$timeout_sec" &
-    spid=$!
-    trap 'kill "$spid" 2>/dev/null || true; exit 0' TERM INT
-    wait "$spid" 2>/dev/null || true
-    printf '1\n' > "$tmp/timed_out"
-    kill -TERM -"$cmd_pid" 2>/dev/null || kill -TERM "$cmd_pid" 2>/dev/null || true
-    grace=2
-    while [ "$grace" -gt 0 ]; do
-      if ! kill -0 -"$cmd_pid" 2>/dev/null && ! kill -0 "$cmd_pid" 2>/dev/null; then
-        exit 0
-      fi
-      sleep 1 &
-      kpid=$!
-      trap 'kill "$kpid" 2>/dev/null || true; exit 0' TERM INT
-      wait "$kpid" 2>/dev/null || true
-      grace=$((grace - 1))
-    done
-    kill -KILL -"$cmd_pid" 2>/dev/null || kill -KILL "$cmd_pid" 2>/dev/null || true
-  ) &
-  watcher=$!
-  wait "$cmd_pid"
-  rc=$?
-  wait "$pid_out" 2>/dev/null || true
-  wait "$pid_err" 2>/dev/null || true
-  if [ -f "$tmp/timed_out" ]; then
-    timed_out=1
-    wait "$watcher" 2>/dev/null || true
-  else
-    kill "$watcher" 2>/dev/null || true
-    wait "$watcher" 2>/dev/null || true
-  fi
+  kill "$watcher" 2>/dev/null || true
+  wait "$watcher" 2>/dev/null || true
 fi
 cat "$tmp/out.cap"
 cat "$tmp/err.cap" >&2

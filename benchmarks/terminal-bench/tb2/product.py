@@ -215,14 +215,26 @@ class ClouisleAgent(BaseAgent):
     ) -> str:
         stop_sent = False
         last_status = "unknown"
-        while time.monotonic() < deadline:
+        # All stop attempts (during polling or on deadline) share a single
+        # bounded cleanup window after `deadline` so bridge drain always fits.
+        cleanup_deadline = deadline + self.request_timeout
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            poll_timeout = min(self.request_timeout, max(remaining, 0.1))
             try:
                 response = await client.get(
                     f"/api/v1/agents/{self.agent_id}/chat/runs/{run_id}",
                     headers=headers,
+                    timeout=poll_timeout,
                 )
             except httpx.HTTPError:
-                await asyncio.sleep(self.poll_interval)
+                sleep_for = min(
+                    self.poll_interval, max(0.0, deadline - time.monotonic())
+                )
+                if sleep_for > 0:
+                    await asyncio.sleep(sleep_for)
                 continue
             if response.status_code >= 400:
                 last_status = f"http_{response.status_code}"
@@ -232,13 +244,32 @@ class ClouisleAgent(BaseAgent):
             if last_status in TERMINAL_STATUSES:
                 return last_status
             if last_status == "waiting" and not stop_sent:
+                stop_remaining = cleanup_deadline - time.monotonic()
+                if stop_remaining <= 0:
+                    break
                 stop_sent = await self._stop_waiting(
-                    client, headers, run_id, trial_id, metadata
+                    client,
+                    headers,
+                    run_id,
+                    trial_id,
+                    metadata,
+                    timeout=min(self.request_timeout, max(stop_remaining, 0.1)),
                 )
-            await asyncio.sleep(self.poll_interval)
+            sleep_for = min(self.poll_interval, max(0.0, deadline - time.monotonic()))
+            if sleep_for > 0:
+                await asyncio.sleep(sleep_for)
         metadata["poll_deadline_exceeded"] = True
         if not stop_sent and last_status not in TERMINAL_STATUSES:
-            await self._stop_waiting(client, headers, run_id, trial_id, metadata)
+            stop_remaining = cleanup_deadline - time.monotonic()
+            if stop_remaining > 0:
+                await self._stop_waiting(
+                    client,
+                    headers,
+                    run_id,
+                    trial_id,
+                    metadata,
+                    timeout=min(self.request_timeout, max(stop_remaining, 0.1)),
+                )
         return last_status
 
     async def _stop_waiting(
@@ -248,13 +279,17 @@ class ClouisleAgent(BaseAgent):
         run_id: str,
         trial_id: str,
         metadata: dict[str, Any],
+        *,
+        timeout: float | None = None,
     ) -> bool:
         del trial_id
         metadata["waiting_stop_requested"] = True
+        request_timeout = self.request_timeout if timeout is None else timeout
         try:
             response = await client.post(
                 f"/api/v1/agents/{self.agent_id}/chat/runs/{run_id}/stop",
                 headers=headers,
+                timeout=request_timeout,
             )
         except httpx.HTTPError:
             metadata["waiting_stop_unconfirmed"] = True

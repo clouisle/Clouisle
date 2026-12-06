@@ -10,6 +10,12 @@ a rejected write never truncates existing content.
 
 Platforms without safe directory-descriptor primitives refuse to expose the
 tools instead of falling back to a racy ``resolve()``-then-open sequence.
+Absent targets are published atomically via ``linkat`` (no-replace); existing
+targets are serialized among ``LocalWorkspaceProvider`` writers with an
+advisory ``flock`` and revalidated for inode, mode, ownership, mtime, ctime and
+size before ``renameat``. Concurrent writes by external processes that do not
+participate in advisory locking are outside standard POSIX atomic-replace
+guarantees.
 """
 
 from __future__ import annotations
@@ -458,12 +464,20 @@ class LocalWorkspaceProvider:
                         ) or (
                             latest.st_dev,
                             latest.st_ino,
+                            latest.st_uid,
+                            latest.st_gid,
+                            latest.st_mode,
                             latest.st_mtime_ns,
+                            latest.st_ctime_ns,
                             latest.st_size,
                         ) != (
                             existing.st_dev,
                             existing.st_ino,
+                            existing.st_uid,
+                            existing.st_gid,
+                            existing.st_mode,
                             existing.st_mtime_ns,
+                            existing.st_ctime_ns,
                             existing.st_size,
                         ):
                             raise _ToolError("destination file changed concurrently")

@@ -486,3 +486,45 @@ def test_context_strategy_rejects_bad_turn_shapes():
     )
     with pytest.raises(TypeError):
         asyncio.run(strategy.prepare(request))
+
+
+@pytest.mark.asyncio
+async def test_persist_assistant_step_includes_core_synthesized_calls(monkeypatch):
+    from clouisle_harness.types import ToolCall as CoreToolCall
+
+    context = _context()
+    context.round_id = "round-1"
+    context.tool_display_names = {"search": "Web Search"}
+    state = runtime._ProductState(context)
+    provider = runtime.ClouisleToolProvider(context, state)
+    adapter = runtime.ClouisleModelAdapter(context)
+    host = runtime._ProductHost(context, state, provider, adapter)
+
+    persisted_calls: list[list[dict]] = []
+
+    async def fake_persist_assistant_step(**kwargs):
+        persisted_calls.append(list(kwargs["tool_calls"]))
+
+    monkeypatch.setattr(
+        runtime.agent_round, "persist_assistant_step", fake_persist_assistant_step
+    )
+    # Call ID is not in state.records (e.g. skipped on cooperative stop before execute()).
+    await host.persist_assistant_step(
+        ["skip-1"],
+        iteration=1,
+        content="checking",
+        reasoning="",
+        calls=[CoreToolCall(id="skip-1", name="search", arguments='{"q": "test"}')],
+    )
+    assert persisted_calls == [
+        [
+            {
+                "id": "skip-1",
+                "name": "search",
+                "display_name": "Web Search",
+                "arguments": {"q": "test"},
+            }
+        ]
+    ]
+    assert len(context.working_history_override) == 1
+    assert context.working_history_override[0]["tool_calls"][0]["id"] == "skip-1"
