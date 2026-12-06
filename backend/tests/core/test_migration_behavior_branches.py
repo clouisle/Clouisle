@@ -1032,7 +1032,9 @@ async def test_allowlist_seeding_skips_duplicate_model_origin(monkeypatch):
     await init_data.init_model_endpoint_allowlist()
 
     allowlist = set_value.await_args.kwargs["value"]
-    assert "https://gateway.example.test" in allowlist
+    # Compare whole entries: a substring test on a URL would also accept
+    # ``https://gateway.example.test.evil`` and trips CodeQL's URL check.
+    assert any(entry == "https://gateway.example.test" for entry in allowlist)
     assert len(allowlist) >= len(model_endpoint_policy.DEFAULT_MODEL_ENDPOINT_ALLOWLIST)
 
 
