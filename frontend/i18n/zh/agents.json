@@ -312,16 +312,6 @@
         "autoExtract": "自动提取记忆",
         "autoExtractHint": "自动从对话中提取并保存重要信息"
       },
-      "compression": {
-        "title": "上下文压缩",
-        "tooltip": "让长对话保持在模型的输入预算内",
-        "description": "估算输入接近模型的输入预算时会自动压缩，最近若干轮保持原文；原始记录不会改变。",
-        "summaryMaxTokens": "摘要 Token 预算",
-        "summaryMaxTokensHint": "生成的历史摘要目标大小（128–8000 tokens）。摘要越大保留的细节越多，但留给对话的空间越少。",
-        "tokens": "tokens",
-        "emitEvents": "显示压缩进度",
-        "emitEventsHint": "向对话流发送压缩开始与结束事件，让用户了解上下文何时被压缩。关闭后将静默压缩。"
-      },
       "imageGeneration": {
         "title": "生图",
         "tooltip": "允许 Agent 通过函数调用触发生图模型",

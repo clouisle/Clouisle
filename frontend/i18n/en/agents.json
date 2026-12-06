@@ -312,16 +312,6 @@
         "autoExtract": "Auto Extract Memories",
         "autoExtractHint": "Automatically extract and save important information from conversations"
       },
-      "compression": {
-        "title": "Context Compression",
-        "tooltip": "Keep long conversations within the model input budget",
-        "description": "The agent compresses automatically only when the estimated input approaches the model's input budget, keeping the most recent turns verbatim. Original records are never changed.",
-        "summaryMaxTokens": "Summary Token Budget",
-        "summaryMaxTokensHint": "Target size of the generated history summary (128–8000 tokens). Larger summaries keep more detail but leave less room for the conversation.",
-        "tokens": "tokens",
-        "emitEvents": "Show compression progress",
-        "emitEventsHint": "Send compression start and end events to the chat stream so users can see when context was reduced. Turn off to compress silently."
-      },
       "imageGeneration": {
         "title": "Image Generation",
         "tooltip": "Allow the agent to call image generation models",
