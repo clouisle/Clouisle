@@ -181,6 +181,31 @@ export type ChatMessages = {
       mermaidDownloadLabel: string
       mermaidRendering: string
       mermaidError: string
+      mermaidDiagram: string
+      mermaidDiagramTypes: {
+        flowchart: string
+        sequence: string
+        class: string
+        state: string
+        er: string
+        gantt: string
+        pie: string
+        journey: string
+        mindmap: string
+        timeline: string
+        gitgraph: string
+        quadrant: string
+        requirement: string
+        sankey: string
+        xychart: string
+        block: string
+        packet: string
+        architecture: string
+        kanban: string
+        treemap: string
+        radar: string
+        c4: string
+      }
       codePreview: string
       codeSource: string
       openCodePreview: string

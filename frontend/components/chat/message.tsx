@@ -18,6 +18,7 @@ import { createMathPlugin } from '@streamdown/math'
 import { ImageLightbox, useLightbox } from './image-lightbox'
 import { AuthenticatedImage, AuthenticatedVideo } from './authenticated-media'
 import { getAuthenticatedApiAssetUrl, useAuthenticatedAssetUrl } from './authenticated-asset'
+import { MERMAID_DIAGRAM_TYPES, normalizeMermaidType, parseMermaidTitle } from '@/lib/mermaid-title'
 import {
   Popover,
   PopoverTrigger,
@@ -480,6 +481,13 @@ function InlineMermaidBlock({
   onOpenCodePreview: (payload: CodePreviewPayload) => void
 }) {
   const t = useTranslations('chat.message')
+  const { title, type } = React.useMemo(() => parseMermaidTitle(code), [code])
+  const typeKey = normalizeMermaidType(type)
+  const typeLabel =
+    typeKey && MERMAID_DIAGRAM_TYPES[typeKey]
+      ? t(`mermaidDiagramTypes.${typeKey}`)
+      : type
+  const label = title || typeLabel || t('mermaidDiagram')
   const openPreview = () =>
     onOpenCodePreview({
       id: `mermaid:${code.length}:${code.slice(0, 32)}`,
@@ -500,9 +508,14 @@ function InlineMermaidBlock({
         <span className="shrink-0 text-xs font-medium tracking-wide text-muted-foreground">
           MERMAID
         </span>
-        <span className="truncate text-xs text-muted-foreground/70">
-          {code.trim().split('\n')[0]}
+        <span className="truncate text-xs font-medium">
+          {label}
         </span>
+        {title && typeLabel && (
+          <span className="shrink-0 text-xs text-muted-foreground/70">
+            · {typeLabel}
+          </span>
+        )}
       </div>
       <button type="button" className={actionClass} onClick={openPreview}>
         <Eye className="h-3.5 w-3.5" />

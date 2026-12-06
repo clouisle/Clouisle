@@ -1696,13 +1696,14 @@ describe('message behavior', () => {
   test('renders completed mermaid fences as a preview card', async () => {
     const onOpenCodePreview = mock(() => {})
     const container = render(<Message
-      message={{ id: 'mermaid-inline', role: 'assistant', parts: [{ type: 'text', text: '```mermaid\ngraph TD; A-->B;\n```', state: 'done' }] }}
+      message={{ id: 'mermaid-inline', role: 'assistant', parts: [{ type: 'text', text: '```mermaid\n---\ntitle: Order flow\n---\nflowchart TD\n  A-->B\n```', state: 'done' }] }}
       onOpenCodePreview={onOpenCodePreview}
     />)
     await act(async () => {})
 
     expect(container.querySelector('[data-chat-mermaid-block]')).not.toBeNull()
-    expect(container.textContent).toContain('graph TD; A-->B;')
+    expect(container.textContent).toContain('Order flow')
+    expect(container.textContent).toContain('mermaidDiagramTypes.flowchart')
     act(() => button(container, 'chat.message.openCodePreview').click())
     expect(onOpenCodePreview).toHaveBeenCalledWith(expect.objectContaining({ kind: 'mermaid' }))
   })
