@@ -65,7 +65,7 @@ Content-Type: application/json
 | `context.tools` | array | No | Configured tool metadata: `type`, `name`, optional `display_name`, `description`, IDs and `config`. Names identify tools; display labels do not replace them. MCP/skill entries do not enumerate their internal tools. |
 | `context.knowledge_bases` | array | No | Linked knowledge base `name`, `description` and retrieval `config` |
 | `context.rag_mode` | string | No | `off`: no linked-KB retrieval; `auto`: platform-injected retrieval; `agentic`: on-demand `knowledge_search` when knowledge bases are linked |
-| `context.variables` | array | No | Existing saved Agent variables and their type, required/default values, descriptions and limits. They are context only; generated prompts no longer use placeholder references |
+| `context.variables` | array | No | Existing saved Agent variables and their type, required/default values, descriptions and limits. They are context only; the model is instructed not to use placeholder references |
 | `context.capabilities` | object | No | `enable_attachments`, `enable_user_input_request` (`ask_user`), `enable_citations`, `enable_memory`, `enable_image_generation`, `enable_video_generation`, plus `attachment_config`, `memory_config`, `image_generation_config`, `video_generation_config` |
 
 The Agent orchestration editor supplies current editor values, including unsaved capability changes. Explicitly disabled capabilities are identified as disabled; their stale configuration is omitted from the generation context. Omitted capability flags mean unknown, not enabled. Context guides generation only: it does not grant runtime access or enable any tool.

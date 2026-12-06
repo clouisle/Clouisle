@@ -94,6 +94,7 @@ async def run_arm(args, cfg, adapter, user, team, repeat, compressed):
     archive_key = code(f"archive:{args.seed}")
     parent = None
     compression_turns = 0
+    reduction_turns = 0
     passed = True
     for phase in range(1, args.phases + 1):
         loaded = await Conversation.get(id=conversation.id)
@@ -189,11 +190,12 @@ async def run_arm(args, cfg, adapter, user, team, repeat, compressed):
             return await call("summary", messages)
 
         async def build_turn(**kwargs):
-            nonlocal compression_turns
+            nonlocal compression_turns, reduction_turns
             kwargs.setdefault("provider", cfg.provider)
             prepared = await prepare_model_context(**kwargs)
             meta = prepared.compression
             if meta.actions and meta.after_tokens < meta.before_tokens:
+                reduction_turns += 1
                 if "summary_fallback" not in meta.actions:
                     compression_turns += 1
                 actions.append(
@@ -360,14 +362,15 @@ async def run_arm(args, cfg, adapter, user, team, repeat, compressed):
         )
         if error:
             break
-    if not compressed and compression_turns:
+    if not compressed and reduction_turns:
         print(
             json.dumps(
                 dict(
                     repeat=repeat,
                     arm="A",
-                    error="control_compressed",
-                    actual=compression_turns,
+                    error="control_context_reduced",
+                    reductions=reduction_turns,
+                    compressions=compression_turns,
                 )
             ),
             file=sys.stderr,
