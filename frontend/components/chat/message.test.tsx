@@ -78,6 +78,7 @@ mock.module('lucide-react', () => ({
   Timer: Icon,
   Upload: Icon,
   Volume2: Icon,
+  Workflow: Icon,
   Wrench: Icon,
   X: Icon,
 }))
@@ -155,14 +156,6 @@ mock.module('streamdown', () => ({
 }))
 mock.module('shiki', () => ({ bundledLanguages: { javascript: {} }, codeToTokens }))
 mock.module('@streamdown/math', () => ({ createMathPlugin: () => ({}) }))
-mock.module('./mermaid-diagram', () => ({
-  InlineMermaidDiagram: ({ code, onOpen }: { code: string; onOpen?: () => void }) => (
-    <div data-mermaid-inline>
-      {onOpen && <button type="button" onClick={onOpen}>open</button>}
-      <pre>{code}</pre>
-    </div>
-  ),
-}))
 // Dynamic import is required so Bun module mocks are registered before Message evaluates.
 const { Message } = await import('./message')
 
@@ -1709,7 +1702,7 @@ describe('message behavior', () => {
     await act(async () => {})
 
     expect(container.querySelector('[data-chat-mermaid-block]')).not.toBeNull()
-    expect(container.querySelector('[data-mermaid-inline]')).not.toBeNull()
+    expect(container.textContent).toContain('graph TD; A-->B;')
     act(() => button(container, 'chat.message.openCodePreview').click())
     expect(onOpenCodePreview).toHaveBeenCalledWith(expect.objectContaining({ kind: 'mermaid' }))
   })

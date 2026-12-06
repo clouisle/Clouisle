@@ -3,7 +3,7 @@
 import * as React from 'react'
 import * as ReactDOM from 'react-dom'
 import { useLocale, useTranslations } from '@/lib/i18n'
-import { Copy, Check, ThumbsUp, ThumbsDown, RefreshCw, Loader2, SearchIcon, SparklesIcon, ChevronLeft, ChevronRight, AlertTriangle, Timer, Brain, Square, Eye, Volume2, Pencil, MessageSquare, BookOpen, Terminal, FileText, FilePen, FolderOpen, Calculator, ImageIcon, Download, Globe } from 'lucide-react'
+import { Copy, Check, ThumbsUp, ThumbsDown, RefreshCw, Loader2, SearchIcon, SparklesIcon, ChevronLeft, ChevronRight, AlertTriangle, Timer, Brain, Square, Eye, Volume2, Pencil, MessageSquare, BookOpen, Terminal, FileText, FilePen, FolderOpen, Calculator, ImageIcon, Download, Globe, Workflow } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { getToolProgressPercent } from '@/lib/utils/tool-progress'
 import {
@@ -18,7 +18,6 @@ import { createMathPlugin } from '@streamdown/math'
 import { ImageLightbox, useLightbox } from './image-lightbox'
 import { AuthenticatedImage, AuthenticatedVideo } from './authenticated-media'
 import { getAuthenticatedApiAssetUrl, useAuthenticatedAssetUrl } from './authenticated-asset'
-import { InlineMermaidDiagram } from './mermaid-diagram'
 import {
   Popover,
   PopoverTrigger,
@@ -478,38 +477,37 @@ function InlineMermaidBlock({
   onOpenCodePreview,
 }: {
   code: string
-  onOpenCodePreview?: (payload: CodePreviewPayload) => void
+  onOpenCodePreview: (payload: CodePreviewPayload) => void
 }) {
   const t = useTranslations('chat.message')
-  const openPreview = onOpenCodePreview
-    ? () =>
-        onOpenCodePreview({
-          id: `mermaid:${code.length}:${code.slice(0, 32)}`,
-          language: 'mermaid',
-          code,
-          kind: 'mermaid',
-        })
-    : undefined
+  const openPreview = () =>
+    onOpenCodePreview({
+      id: `mermaid:${code.length}:${code.slice(0, 32)}`,
+      language: 'mermaid',
+      code,
+      kind: 'mermaid',
+    })
   const actionClass =
-    'inline-flex h-6 cursor-pointer items-center gap-1 rounded-md px-2 text-xs font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+    'inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 text-xs font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
 
   return (
     <div
-      className="my-4 overflow-hidden rounded-lg border bg-background"
+      className="my-4 flex items-center justify-between gap-3 rounded-lg border bg-background px-3 py-2"
       data-chat-mermaid-block
     >
-      <div className="flex items-center justify-between gap-2 border-b bg-muted/50 px-3 py-1.5">
-        <span className="text-xs font-medium tracking-wide text-muted-foreground">
+      <div className="flex min-w-0 items-center gap-2">
+        <Workflow className="h-4 w-4 shrink-0 text-muted-foreground" />
+        <span className="shrink-0 text-xs font-medium tracking-wide text-muted-foreground">
           MERMAID
         </span>
-        {openPreview && (
-          <button type="button" className={actionClass} onClick={openPreview}>
-            <Eye className="h-3.5 w-3.5" />
-            <span>{t('openCodePreview')}</span>
-          </button>
-        )}
+        <span className="truncate text-xs text-muted-foreground/70">
+          {code.trim().split('\n')[0]}
+        </span>
       </div>
-      <InlineMermaidDiagram code={code} onOpen={openPreview} />
+      <button type="button" className={actionClass} onClick={openPreview}>
+        <Eye className="h-3.5 w-3.5" />
+        <span>{t('openCodePreview')}</span>
+      </button>
     </div>
   )
 }
@@ -2015,7 +2013,7 @@ function PreviewableMarkdownBlock({
   const parsedFence = !isStreaming ? parseCodeFence(content) : null
   const previewKind = parsedFence ? getPreviewKind(parsedFence.language, parsedFence.code) : null
 
-  if (parsedFence && previewKind === 'mermaid') {
+  if (parsedFence && previewKind === 'mermaid' && onOpenCodePreview) {
     return (
       <InlineMermaidBlock
         code={parsedFence.code}
