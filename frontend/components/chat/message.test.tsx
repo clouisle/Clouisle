@@ -1688,7 +1688,10 @@ describe('message behavior', () => {
         onOpenCodePreview={onOpenCodePreview}
       />)
       await act(async () => {})
-      act(() => button(container, 'chat.message.openCodePreview').click())
+      const trigger = kind === 'mermaid'
+        ? container.querySelector<HTMLButtonElement>('[data-chat-mermaid-block]')!
+        : button(container, 'chat.message.openCodePreview')
+      act(() => trigger.click())
       expect(onOpenCodePreview.mock.calls.at(-1)?.[0].kind).toBe(kind)
     }
   })
@@ -1704,7 +1707,7 @@ describe('message behavior', () => {
     expect(container.querySelector('[data-chat-mermaid-block]')).not.toBeNull()
     expect(container.textContent).toContain('Order flow')
     expect(container.textContent).toContain('mermaidDiagramTypes.flowchart')
-    act(() => button(container, 'chat.message.openCodePreview').click())
+    act(() => container.querySelector<HTMLButtonElement>('[data-chat-mermaid-block]')!.click())
     expect(onOpenCodePreview).toHaveBeenCalledWith(expect.objectContaining({ kind: 'mermaid' }))
   })
 

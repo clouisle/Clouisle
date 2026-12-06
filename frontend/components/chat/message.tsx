@@ -524,12 +524,15 @@ function InlineMermaidBlock({
       kind: 'mermaid',
     })
   const actionClass =
-    'inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 text-xs font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+    'inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-2 text-xs font-medium text-muted-foreground transition group-hover:bg-muted group-hover:text-foreground'
 
   return (
-    <div
-      className="my-4 flex items-center justify-between gap-3 rounded-lg border bg-background px-3 py-2"
+    <button
+      type="button"
+      className="group my-4 flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg border bg-background px-3 py-2 text-left transition hover:border-primary/40 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       data-chat-mermaid-block
+      onClick={openPreview}
+      aria-label={`${t('openCodePreview')}: ${label}`}
     >
       <div className="flex min-w-0 items-center gap-2">
         <Workflow className="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -545,11 +548,11 @@ function InlineMermaidBlock({
           </span>
         )}
       </div>
-      <button type="button" className={actionClass} onClick={openPreview}>
+      <span className={actionClass}>
         <Eye className="h-3.5 w-3.5" />
         <span>{t('openCodePreview')}</span>
-      </button>
-    </div>
+      </span>
+    </button>
   )
 }
 
