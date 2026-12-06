@@ -23,7 +23,7 @@ import httpx
 from clouisle_harness.errors import ConfigurationError
 from harbor.agents.base import BaseAgent
 
-from .bridge import TrialBridge, serve_bridge
+from .bridge import DRAIN_TIMEOUT_SECONDS, TrialBridge, serve_bridge
 from .common import AGENT_LIMIT_MARGIN_SECONDS
 from .workspace import TrialWorkspaceProvider
 
@@ -100,7 +100,16 @@ class ClouisleAgent(BaseAgent):
         return AGENT_VERSION
 
     async def setup(self, environment) -> None:
-        self.timeout_seconds = _resolve_timeout(self.agent_timeout_seconds)
+        required_margin = max(
+            AGENT_LIMIT_MARGIN_SECONDS,
+            self.request_timeout + 2 * DRAIN_TIMEOUT_SECONDS + 5.0,
+        )
+        timeout_seconds = _resolve_timeout(self.agent_timeout_seconds)
+        if timeout_seconds <= required_margin:
+            raise ConfigurationError(
+                "agent timeout is too small for the stop request and bridge drain margin"
+            )
+        self.timeout_seconds = timeout_seconds
         self.base_url = _required_env("CLOUISLE_BENCH_URL").rstrip("/")
         self.agent_id = _required_env("CLOUISLE_BENCH_AGENT_ID")
         self.api_key = _required_env("CLOUISLE_BENCH_API_KEY")
@@ -113,10 +122,13 @@ class ClouisleAgent(BaseAgent):
             "product_version": AGENT_VERSION,
             "agent_id": self.agent_id,
         }
+        started = time.monotonic()
         bridge_server = await self._start_bridge(environment)
-        deadline = time.monotonic() + max(
-            self.timeout_seconds - AGENT_LIMIT_MARGIN_SECONDS, 1.0
+        margin = max(
+            AGENT_LIMIT_MARGIN_SECONDS,
+            self.request_timeout + 2 * DRAIN_TIMEOUT_SECONDS + 5.0,
         )
+        deadline = started + max(self.timeout_seconds - margin, 1.0)
         try:
             await self._drive(instruction, deadline, metadata, context)
         finally:
@@ -237,11 +249,11 @@ class ClouisleAgent(BaseAgent):
         trial_id: str,
         metadata: dict[str, Any],
     ) -> bool:
+        del trial_id
         metadata["waiting_stop_requested"] = True
         try:
             response = await client.post(
-                f"/api/v1/agents/{self.agent_id}/chat/runs/{run_id}/inputs",
-                json={"delivery": "stop", "request_id": trial_id},
+                f"/api/v1/agents/{self.agent_id}/chat/runs/{run_id}/stop",
                 headers=headers,
             )
         except httpx.HTTPError:

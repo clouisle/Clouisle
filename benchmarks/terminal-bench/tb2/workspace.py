@@ -78,7 +78,8 @@ if [ ! -f "$cur" ]; then echo "not a regular file" >&2; exit 8; fi
 if [ -L "$cur" ]; then echo "symlink traversal is not allowed" >&2; exit 7; fi
 size=$(wc -c < "$cur")
 if [ "$size" -gt "$3" ]; then echo "file is $size bytes, above the $3-byte limit" >&2; exit 9; fi
-base64 < "$cur"
+limit=$(( $3 + 1 ))
+head -c "$limit" < "$cur" | base64
 """
 )
 
@@ -86,6 +87,7 @@ RUN_SCRIPT = """set -u
 timeout_sec=$1
 half_limit=$2
 cmd=$3
+timeout_marker=$4
 cap=$((half_limit + 1))
 tmp=$(mktemp -d /tmp/tb2-run.XXXXXX)
 cleanup() {
@@ -93,35 +95,53 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 mkfifo "$tmp/out" "$tmp/err"
-head -c "$cap" < "$tmp/out" > "$tmp/out.cap" &
+{ head -c "$cap" > "$tmp/out.cap"; cat >/dev/null; } < "$tmp/out" &
 pid_out=$!
-head -c "$cap" < "$tmp/err" > "$tmp/err.cap" &
+{ head -c "$cap" > "$tmp/err.cap"; cat >/dev/null; } < "$tmp/err" &
 pid_err=$!
+timed_out=0
 if command -v timeout >/dev/null 2>&1; then
-  timeout -k 2 "$timeout_sec" sh -c "$cmd" > "$tmp/out" 2> "$tmp/err"
+  timeout -k 2 "$timeout_sec" sh -c 'sh -c "$1" tb2_inner; rc=$?; printf "%s\n" "$rc" > "$2"; exit "$rc"' tb2_timeout "$cmd" "$tmp/rc" > "$tmp/out" 2> "$tmp/err"
   rc=$?
+  wait "$pid_out" 2>/dev/null || true
+  wait "$pid_err" 2>/dev/null || true
+  if [ ! -s "$tmp/rc" ] && { [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ] || [ "$rc" -eq 143 ]; }; then
+    timed_out=1
+  fi
 else
+  set -m
   sh -c "$cmd" > "$tmp/out" 2> "$tmp/err" &
   cmd_pid=$!
+  set +m
   (
-    sleep "$timeout_sec"
-    kill -TERM "$cmd_pid" 2>/dev/null || true
-    sleep 2
-    kill -KILL "$cmd_pid" 2>/dev/null || true
+    sleep "$timeout_sec" &
+    spid=$!
+    trap 'kill "$spid" 2>/dev/null || true; exit 0' TERM INT
+    wait "$spid" 2>/dev/null || true
+    printf '1\n' > "$tmp/timed_out"
+    kill -TERM -"$cmd_pid" 2>/dev/null || kill -TERM "$cmd_pid" 2>/dev/null || true
+    sleep 2 &
+    kpid=$!
+    trap 'kill "$kpid" 2>/dev/null || true; exit 0' TERM INT
+    wait "$kpid" 2>/dev/null || true
+    kill -KILL -"$cmd_pid" 2>/dev/null || kill -KILL "$cmd_pid" 2>/dev/null || true
   ) &
   watcher=$!
   wait "$cmd_pid"
   rc=$?
+  wait "$pid_out" 2>/dev/null || true
+  wait "$pid_err" 2>/dev/null || true
   kill "$watcher" 2>/dev/null || true
   wait "$watcher" 2>/dev/null || true
-  if [ "$rc" -eq 143 ] || [ "$rc" -eq 137 ]; then
-    rc=124
+  if [ -f "$tmp/timed_out" ]; then
+    timed_out=1
   fi
 fi
-wait "$pid_out" 2>/dev/null || true
-wait "$pid_err" 2>/dev/null || true
 cat "$tmp/out.cap"
 cat "$tmp/err.cap" >&2
+if [ "$timed_out" -eq 1 ]; then
+  printf '\n%s\n' "$timeout_marker" >&2
+fi
 exit "$rc"
 """
 
@@ -246,6 +266,7 @@ class ShellRemoteOps:
 
     async def run(self, command: str, *, timeout: int) -> object:
         half_limit = MAX_COMMAND_OUTPUT // 2
+        timeout_marker = f"__tb2_timeout_{uuid.uuid4().hex}__"
         wrapped = " ".join(
             [
                 "sh",
@@ -255,12 +276,14 @@ class ShellRemoteOps:
                 shlex.quote(str(int(timeout))),
                 shlex.quote(str(half_limit)),
                 shlex.quote(command),
+                shlex.quote(timeout_marker),
             ]
         )
         result = await self.environment.exec(
             wrapped, cwd=self.root, timeout_sec=int(timeout) + 5
         )
-        if int(getattr(result, "return_code", -1)) in (124, 137):
+        stderr = str(getattr(result, "stderr", "") or "")
+        if timeout_marker in stderr:
             raise TimeoutError("command timed out")
         return result
 

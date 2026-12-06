@@ -346,6 +346,7 @@ class CheckpointTests(unittest.IsolatedAsyncioTestCase):
             return Usage(prompt_tokens=1, completion_tokens=1, total_tokens=2)
 
         pause = ToolPause(kind=PauseKind.QUESTION, input={"q": "1"})
+        other = RecordingTools(["other"], lambda _tc, _ctx: ToolResult("other"))
         tools = RecordingTools(["ask", "removed"], _pause_tool("ask", pause))
         model = ScriptedModel(
             [
@@ -364,7 +365,7 @@ class CheckpointTests(unittest.IsolatedAsyncioTestCase):
             ]
         )
 
-        harness = Harness(model, [tools], BudgetedContextStrategy())
+        harness = Harness(model, [other, tools], BudgetedContextStrategy())
         wait_a = await harness.run(
             RunRequest(
                 run_id="run-a",
@@ -383,7 +384,7 @@ class CheckpointTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(wait_b.status, RunStatus.WAITING)
 
         # Even if `removed` is dropped from fresh discovery, run-a's suffix
-        # retains its original dispatch route; next turn uses fresh discovery.
+        # retains its original dispatch route to `tools` (and not `other`).
         tools.names = ["ask"]
         res_a = await harness.run(
             RunRequest(
@@ -399,6 +400,7 @@ class CheckpointTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(res_a.status, RunStatus.COMPLETED)
         self.assertIn("r1", [c.id for c in tools.calls])
+        self.assertEqual(other.calls, [])
 
         res_b = await harness.run(
             RunRequest(
@@ -473,26 +475,100 @@ class CheckpointTests(unittest.IsolatedAsyncioTestCase):
                 resume=ResumeInput(tool_call_id="q1", result=ToolResult("x")),
             )
 
-        # Stale checkpoint cannot consume a newer wait reusing the same call_id.
+        # Overwriting the same run_id locally triggers the post-load mismatch guard.
+        local_stored = await self.store.load("run-local")
+        assert local_stored is not None
+        tampered_local = Checkpoint(
+            schema_version=1,
+            run_id="run-local",
+            iteration=local_stored.iteration,
+            messages=local_stored.messages,
+            pending_tool_call=local_stored.pending_tool_call,
+            pending_pause=ToolPause(kind=PauseKind.QUESTION, input={"tampered": True}),
+            visible_tool_names=local_stored.visible_tool_names,
+            plugin_ids=local_stored.plugin_ids,
+        )
+        await self.store.save(tampered_local)
+        with self.assertRaises(CheckpointError) as mismatch:
+            await local.run(
+                RunRequest(
+                    run_id="run-local",
+                    messages=[],
+                    limits=RunLimits(max_iterations=2),
+                ),
+                resume=ResumeInput(tool_call_id="q2", result=ToolResult("x")),
+            )
+        self.assertIn("pending wait state", str(mismatch.exception))
+
+        # Stale checkpoint cannot consume a newer wait reusing the same call_id
+        # (including JSON type changes such as True vs 1).
         older = await self.store.load("run-foreign")
         assert older is not None
-        newer = Checkpoint(
+        bool_wait = Checkpoint(
             schema_version=1,
             run_id="run-foreign",
             iteration=2,
             messages=[user("newer")],
             pending_tool_call=older.pending_tool_call,
-            pending_pause=older.pending_pause,
+            pending_pause=ToolPause(kind=PauseKind.APPROVAL, input={"approved": True}),
             visible_tool_names=older.visible_tool_names,
             plugin_ids=older.plugin_ids,
         )
-        await self.store.save(newer)
+        int_wait = Checkpoint(
+            schema_version=1,
+            run_id="run-foreign",
+            iteration=2,
+            messages=[user("newer")],
+            pending_tool_call=older.pending_tool_call,
+            pending_pause=ToolPause(kind=PauseKind.APPROVAL, input={"approved": 1}),
+            visible_tool_names=older.visible_tool_names,
+            plugin_ids=older.plugin_ids,
+        )
+        await self.store.save(int_wait)
         self.assertFalse(
-            await self.store.consume("run-foreign", "q1", expected_checkpoint=older)
+            await self.store.consume("run-foreign", "q1", expected_checkpoint=bool_wait)
         )
         self.assertTrue(
-            await self.store.consume("run-foreign", "q1", expected_checkpoint=newer)
+            await self.store.consume("run-foreign", "q1", expected_checkpoint=int_wait)
         )
+
+        # Reusing a pending tool call ID across waits in the same run is rejected.
+        dup_wait = Harness(
+            ScriptedModel(
+                [
+                    ModelReply(
+                        tool_calls=[call("q_dup", "ask")],
+                        finish_reason=FinishReason.TOOL_CALLS,
+                        usage=Usage(prompt_tokens=1, completion_tokens=1),
+                    ),
+                    ModelReply(
+                        tool_calls=[call("q_dup", "ask")],
+                        finish_reason=FinishReason.TOOL_CALLS,
+                        usage=Usage(prompt_tokens=1, completion_tokens=1),
+                    ),
+                ]
+            ),
+            [tools],
+            BudgetedContextStrategy(),
+            checkpoint_store=self.store,
+        )
+        w1 = await dup_wait.run(
+            RunRequest(
+                run_id="run-dup-id",
+                messages=[user("first")],
+                limits=RunLimits(max_iterations=3),
+            )
+        )
+        self.assertEqual(w1.status, RunStatus.WAITING)
+        with self.assertRaises(CheckpointError):
+            await dup_wait.run(
+                RunRequest(
+                    run_id="run-dup-id",
+                    messages=[],
+                    limits=RunLimits(max_iterations=3),
+                ),
+                resume=ResumeInput(tool_call_id="q_dup", result=ToolResult("ok")),
+            )
 
     async def test_empty_resumed_suffix_reports_iteration_limit(self) -> None:
         pause = ToolPause(kind=PauseKind.QUESTION, input={})

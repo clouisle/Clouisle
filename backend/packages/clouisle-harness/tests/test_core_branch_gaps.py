@@ -150,6 +150,29 @@ class RuntimeCodecGapTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(await store.consume("r", "p"))
             self.assertFalse(await store.consume("r", "p"))
 
+            from unittest import mock
+            from clouisle_harness.errors import CheckpointError
+
+            # Non-regular state file and non-UTF-8 state file raise CheckpointError.
+            (Path(directory) / "dir_state.json").mkdir()
+            with self.assertRaises(CheckpointError):
+                await store.load("dir_state")
+            (Path(directory) / "bad_bytes.json").write_bytes(b"\xff\xfe")
+            with self.assertRaises(CheckpointError):
+                await store.load("bad_bytes")
+
+            # Closed store rejects further operations.
+            store.close()
+            store.close()
+            with self.assertRaises(CheckpointError):
+                await store.load("r")
+
+            with mock.patch(
+                "clouisle_harness.runtime._supports_dir_fd", return_value=False
+            ):
+                with self.assertRaises(CheckpointError):
+                    FileCheckpointStore(directory)
+
 
 class LocalGapTests(unittest.IsolatedAsyncioTestCase):
     async def test_list_reports_file_directory_symlink_and_other_entries(self) -> None:

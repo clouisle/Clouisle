@@ -53,9 +53,9 @@ export CLOUISLE_BENCH_AGENT_ID=...
 export CLOUISLE_BENCH_API_KEY=...
 export CLOUISLE_BENCH_BRIDGE_NONCE=...   # fresh per trial
 export CLOUISLE_BENCH_BRIDGE_TOKEN=...   # fresh per trial
-export CLOUISLE_BENCH_BRIDGE_HOST=127.0.0.1
+export CLOUISLE_BENCH_BRIDGE_HOST=127.0.0.1   # set to the runner's private IP when remote
 export CLOUISLE_BENCH_BRIDGE_PORT=8765
-# Optional if the deployment connects via a private hostname (e.g. runner.internal:8765):
+# Required when the deployment connects via a private hostname (with CLOUISLE_BENCH_BRIDGE_HOST bound to the private interface):
 # export CLOUISLE_BENCH_BRIDGE_ALLOWED_HOSTS=runner.internal:8765
 PYTHONPATH=. uv run --locked harbor run \
   -p "$OUT/product/log-summary-date-ranges" \
@@ -68,7 +68,7 @@ The bridge URL path is `/mcp/<nonce>`; the tool connection stores
 `Authorization: Bearer {{benchmark_token}}` and resolves the secret from the
 per-trial tool connection. Each trial gets a fresh nonce and token, revoked
 before the next trial starts. Runs that wait for a human are stopped through
-`POST .../runs/{run_id}/inputs` with `delivery: stop`.
+`POST .../runs/{run_id}/stop`.
 
 The standalone agent budgets 128k input tokens by default (override with
 `--ak context_limit=<n>` or `TB2_CONTEXT_LIMIT`). The default context strategy
@@ -104,8 +104,10 @@ task.
 
 ## Report
 
-Use one manifest and the matching profile's `selection.json` per report (staged
-`task.toml` network settings differ between profiles, so task checksums differ):
+Use one manifest and the matching profile's `selection.json` per report
+(checksums distinguish profiles only when their staged `task.toml` network
+settings differ; `standalone` and `product` both stage `no-network` with no
+allowed hosts, so their checksums match for the same source task):
 
 ```bash
 python -m tb2.report --manifest standalone-manifest.csv --output "$OUT/report-standalone" \

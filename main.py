@@ -89,20 +89,22 @@ def _ensure_backend_dependencies() -> None:
         return
 
     if not os.environ.get(_REEXEC_ENV):
-        current = Path(sys.executable).resolve()
+        venv_dir = (Path(BACKEND_DIR) / ".venv").resolve()
+        in_backend_venv = Path(sys.prefix).resolve() == venv_dir
         candidates = (
             Path(BACKEND_DIR) / ".venv" / "bin" / "python",
             Path(BACKEND_DIR) / ".venv" / "Scripts" / "python.exe",
         )
-        for candidate in candidates:
-            if candidate.exists() and candidate.resolve() != current:
-                env = dict(os.environ)
-                env[_REEXEC_ENV] = "1"
-                os.execve(
-                    str(candidate),
-                    [str(candidate), os.path.abspath(__file__), *sys.argv[1:]],
-                    env,
-                )
+        if not in_backend_venv:
+            for candidate in candidates:
+                if candidate.exists():
+                    env = dict(os.environ)
+                    env[_REEXEC_ENV] = "1"
+                    os.execve(
+                        str(candidate),
+                        [str(candidate), os.path.abspath(__file__), *sys.argv[1:]],
+                        env,
+                    )
     raise SystemExit(
         "Backend dependencies are missing for this interpreter. Run "
         "`cd backend && uv sync`, then retry with "

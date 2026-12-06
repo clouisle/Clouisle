@@ -56,7 +56,15 @@ def verify_source(source: Path, selection: Selection) -> None:
 
 def verify_clean_tasks(source: Path, selection: Selection) -> None:
     for task in selection.tasks:
-        changes = _git(source, "status", "--porcelain", "--ignored", "--", task)
+        changes = _git(
+            source,
+            "status",
+            "--porcelain",
+            "--ignored",
+            "--untracked-files=all",
+            "--",
+            task,
+        )
         if changes:
             raise ValueError(
                 f"task {task!r} has uncommitted or ignored changes; refusing to "

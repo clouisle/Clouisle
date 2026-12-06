@@ -16,7 +16,8 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
-from collections.abc import Callable, Mapping
+import re
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -54,6 +55,7 @@ class Plugin:
 
     api_version: int
     factory: Callable[[Mapping[str, JsonValue]], object]
+    secret_keys: Sequence[str] = ()
 
 
 @dataclass(slots=True, frozen=True)
@@ -75,56 +77,98 @@ class ComponentIdentity:
 
 _SECRET_EXACT_KEYS = frozenset(
     {
+        "access_token",
         "api_key",
         "apikey",
-        "authorization",
+        "api_token",
         "auth_header",
+        "auth_token",
+        "authorization",
         "bearer",
+        "bearer_token",
+        "client_secret",
+        "id_token",
+        "oauth_token",
         "passwd",
         "password",
+        "private_key",
+        "refresh_token",
         "secret",
+        "session_token",
+        "signing_key",
         "token",
     }
 )
 _SECRET_KEY_SUFFIXES = (
+    "_access_token",
     "_api_key",
-    "-api-key",
     "_apikey",
+    "_api_token",
+    "_auth_header",
     "_auth_token",
     "_bearer_token",
+    "_client_secret",
+    "_id_token",
+    "_oauth_token",
     "_passwd",
     "_password",
     "_private_key",
+    "_refresh_token",
     "_secret",
-    "-secret",
     "_secret_key",
+    "_secret_token",
+    "_session_token",
     "_signing_key",
-    "_token",
-    "-token",
 )
 
 
-def _is_secret_key(key: str) -> bool:
-    lowered = key.lower()
-    return lowered in _SECRET_EXACT_KEYS or lowered.endswith(_SECRET_KEY_SUFFIXES)
+def _normalize_key_name(key: str) -> str:
+    return re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", key).replace("-", "_").lower()
 
 
-def _non_secret_config(value: Any) -> Any:
+def _is_secret_key(
+    key: str, *, extra_secret_keys: frozenset[str] = frozenset()
+) -> bool:
+    normalized = _normalize_key_name(key)
+    return (
+        normalized in extra_secret_keys
+        or key.lower() in extra_secret_keys
+        or normalized in _SECRET_EXACT_KEYS
+        or normalized.endswith(_SECRET_KEY_SUFFIXES)
+    )
+
+
+def _non_secret_config(
+    value: Any, *, extra_secret_keys: frozenset[str] = frozenset()
+) -> Any:
     if isinstance(value, Mapping):
         return {
-            str(key): _non_secret_config(item)
+            str(key): _non_secret_config(item, extra_secret_keys=extra_secret_keys)
             for key, item in value.items()
-            if not _is_secret_key(str(key))
+            if not _is_secret_key(str(key), extra_secret_keys=extra_secret_keys)
         }
     if isinstance(value, (list, tuple)):
-        return [_non_secret_config(item) for item in value]
+        return [
+            _non_secret_config(item, extra_secret_keys=extra_secret_keys)
+            for item in value
+        ]
     return value
 
 
-def config_fingerprint(config: Mapping[str, JsonValue] | None) -> str:
+def config_fingerprint(
+    config: Mapping[str, JsonValue] | None,
+    *,
+    secret_keys: Sequence[str] = (),
+) -> str:
     """Stable non-secret hash of a component's configuration."""
+    normalized_extras = frozenset(
+        item
+        for raw in secret_keys
+        for item in (raw.lower(), _normalize_key_name(raw))
+        if item
+    )
     payload = json.dumps(
-        _non_secret_config(dict(config or {})),
+        _non_secret_config(dict(config or {}), extra_secret_keys=normalized_extras),
         sort_keys=True,
         separators=(",", ":"),
         ensure_ascii=False,
@@ -203,7 +247,7 @@ def load_plugin(
         )
     if not callable(loaded.factory):
         raise PluginError(f"{group} plugin {name!r} has no callable factory")
-    fingerprint = config_fingerprint(config)
+    fingerprint = config_fingerprint(config, secret_keys=loaded.secret_keys)
     factory_config = copy.deepcopy(dict(config or {}))
     try:
         component = loaded.factory(factory_config)

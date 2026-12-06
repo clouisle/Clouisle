@@ -272,13 +272,22 @@ def _tokenize_expression(value: str) -> list[str]:
 
 
 def evaluate_license(policy: Policy, license_value: str) -> tuple[bool, str]:
-    normalized = normalize_token(license_value)
-    if not normalized or normalized.upper() == "UNKNOWN":
+    raw_clean = re.sub(r"\s+", " ", license_value.strip()).split("\n", 1)[0].strip()
+    if not raw_clean or raw_clean.upper() == "UNKNOWN":
         if policy.fail_on_missing_license or policy.action_on_unknown == "deny":
             return False, "unknown license"
         return True, "unknown license allowed by policy"
 
-    tokens = _tokenize_expression(normalized)
+    has_ops = bool(
+        re.search(r"(?:^|[\s(])(?:AND|OR)(?:[\s(]|$)", raw_clean)
+        or ";" in raw_clean
+        or "," in raw_clean
+        or ("/" in raw_clean and "http" not in raw_clean)
+    )
+    if not has_ops and not raw_clean.startswith("("):
+        tokens = [raw_clean]
+    else:
+        tokens = _tokenize_expression(raw_clean)
     if not tokens:
         return False, "missing license"
 
@@ -306,6 +315,8 @@ def evaluate_license(policy: Policy, license_value: str) -> tuple[bool, str]:
             return status, label
         joined = ", ".join(item[1] for item in parts)
         statuses = [item[0] for item in parts]
+        if "invalid" in statuses:
+            return "invalid", raw_clean
         if "allowed" in statuses:
             return "allowed", f"OR({joined})"
         if "denied" in statuses:
@@ -322,6 +333,8 @@ def evaluate_license(policy: Policy, license_value: str) -> tuple[bool, str]:
         if len(parts) == 1:
             return status, label
         statuses = [item[0] for item in parts]
+        if "invalid" in statuses:
+            return "invalid", raw_clean
         if all(item == "allowed" for item in statuses):
             return "allowed", ", ".join(item[1] for item in parts)
         denied = [item[1] for item in parts if item[0] == "denied"]
@@ -333,7 +346,7 @@ def evaluate_license(policy: Policy, license_value: str) -> tuple[bool, str]:
     def parse_atom() -> tuple[str, str]:
         nonlocal pos
         if pos >= len(tokens):
-            return "unknown", ""
+            return "invalid", raw_clean
         tok = tokens[pos]
         if tok == "(":
             pos += 1
@@ -341,17 +354,17 @@ def evaluate_license(policy: Policy, license_value: str) -> tuple[bool, str]:
             if pos < len(tokens) and tokens[pos] == ")":
                 pos += 1
             else:
-                return "unknown", normalized
+                return "invalid", raw_clean
             return inner
         if tok in ("AND", "OR", ")"):
             pos += 1
-            return "unknown", tok
+            return "invalid", tok
         pos += 1
         return classify(tok)
 
     status, detail = parse_or()
-    if pos != len(tokens):
-        return False, f"invalid license expression: {normalized}"
+    if pos != len(tokens) or status == "invalid":
+        return False, f"invalid license expression: {raw_clean}"
     if status == "allowed":
         return True, f"allowed license: {detail}"
     if status == "denied":

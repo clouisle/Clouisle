@@ -274,11 +274,16 @@ def _build_components(
                 )
             provider = LocalWorkspaceProvider(workspace)
             tools.append(provider)
+            dev, ino = provider.root_identity
             identities.append(
                 _builtin_identity(
                     GROUP_TOOLS,
                     "local_workspace",
-                    {"workspace": str(provider.root.resolve())},
+                    {
+                        "workspace": str(provider.root.resolve()),
+                        "dev": dev,
+                        "ino": ino,
+                    },
                 )
             )
         else:

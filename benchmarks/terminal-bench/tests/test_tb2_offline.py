@@ -315,39 +315,129 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(parsed["exit_code"], 7)
             self.assertEqual(parsed["stderr"].strip(), "oops")
 
-            # Noisy command is stopped inside the container/shell before OOM.
-            noisy = await provider.execute(
+            # Finite command exceeding 128 KiB finishes cleanly, writes its
+            # output file, and bounds captured stdout.
+            big = await provider.execute(
                 ToolCall(
                     id="c2",
                     name="run_command",
-                    arguments=json.dumps({"command": "yes x"}),
+                    arguments=json.dumps(
+                        {
+                            "command": (
+                                "python3 -c \"import sys; sys.stdout.write('x' * 300000); "
+                                "sys.stdout.flush(); open('saved.txt', 'w').write('ok')\""
+                            )
+                        }
+                    ),
                 ),
                 ToolContext(run_id="r", call_index=2),
             )
-            noisy_parsed = json.loads(noisy.model_content)
-            self.assertIn("[output truncated by harness]", noisy_parsed["stdout"])
+            big_parsed = json.loads(big.model_content)
+            self.assertEqual(big_parsed["exit_code"], 0)
+            self.assertIn("[output truncated by harness]", big_parsed["stdout"])
+            self.assertEqual((root / "saved.txt").read_text(), "ok")
 
-            # Timed-out command cannot write late files after return.
+            # Command exiting 124 or 137 preserves its exit code and output.
+            for code_num in (124, 137):
+                normal_code = await provider.execute(
+                    ToolCall(
+                        id=f"rc-{code_num}",
+                        name="run_command",
+                        arguments=json.dumps(
+                            {"command": f"echo diag-{code_num}; exit {code_num}"}
+                        ),
+                    ),
+                    ToolContext(run_id="r", call_index=3),
+                )
+                self.assertFalse(normal_code.is_error)
+                rc_parsed = json.loads(normal_code.model_content)
+                self.assertEqual(rc_parsed["exit_code"], code_num)
+                self.assertEqual(rc_parsed["stdout"].strip(), f"diag-{code_num}")
+
+            # Timed-out command cannot write late files after return, even under
+            # the no-`timeout` fallback with a backgrounded child process.
             late_file = root / "late.txt"
-            timed = await provider.execute(
+            no_timeout_bin = root / "no_timeout_bin"
+            no_timeout_bin.mkdir()
+            import shutil
+
+            for tool_name in (
+                "sh",
+                "mktemp",
+                "mkfifo",
+                "head",
+                "cat",
+                "rm",
+                "sleep",
+                "kill",
+                "printf",
+            ):
+                resolved = shutil.which(tool_name)
+                if resolved:
+                    (no_timeout_bin / tool_name).symlink_to(resolved)
+
+            class _FallbackEnv(LocalSubprocessEnv):
+                async def exec(
+                    self, command, cwd=None, env=None, timeout_sec=None, user=None
+                ):
+                    clean_env = dict(os.environ)
+                    clean_env["PATH"] = str(no_timeout_bin)
+                    proc = await asyncio.create_subprocess_shell(
+                        command,
+                        cwd=str(self.root),
+                        stdout=asyncio.subprocess.PIPE,
+                        stderr=asyncio.subprocess.PIPE,
+                        env=clean_env,
+                    )
+                    stdout, stderr = await asyncio.wait_for(
+                        proc.communicate(), timeout=timeout_sec
+                    )
+                    return SimpleNamespace(
+                        stdout=stdout.decode("utf-8", errors="replace"),
+                        stderr=stderr.decode("utf-8", errors="replace"),
+                        return_code=proc.returncode,
+                    )
+
+            fb_ops = ShellRemoteOps(_FallbackEnv(root), root=str(root))
+            fb_provider = TrialWorkspaceProvider(
+                object(), ops=fb_ops, enable_command=True
+            )
+            timed = await fb_provider.execute(
                 ToolCall(
                     id="c3",
                     name="run_command",
                     arguments=json.dumps(
-                        {"command": f"sleep 2; printf late > {late_file}"}
+                        {
+                            "command": (
+                                f"(/bin/sleep 4; printf late > {late_file}) >/dev/null 2>&1 & wait"
+                            )
+                        }
                     ),
                 ),
                 ToolContext(
                     run_id="r",
-                    call_index=3,
-                    deadline_at=asyncio.get_event_loop().time()
-                    if False
-                    else __import__("time").time() + 0.5,
+                    call_index=4,
+                    deadline_at=__import__("time").time() + 1.0,
                 ),
             )
             self.assertTrue(timed.is_error)
-            await asyncio.sleep(2.2)
+            await asyncio.sleep(2.5)
             self.assertFalse(late_file.exists())
+
+            # Fallback watchdog stays active while a child holds stdout open.
+            held_open = await fb_provider.execute(
+                ToolCall(
+                    id="c4",
+                    name="run_command",
+                    arguments=json.dumps({"command": "/bin/sleep 4 & exit 0"}),
+                ),
+                ToolContext(
+                    run_id="r",
+                    call_index=5,
+                    deadline_at=__import__("time").time() + 1.0,
+                ),
+            )
+            self.assertTrue(held_open.is_error)
 
 
 class _GitRepo:
@@ -455,6 +545,15 @@ class PrepareTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             prepare(self.repo.repo, self.out, profile="standalone")
         (self.repo.repo / "alpha" / "secret.ignored").unlink()
+
+        # Ignored files must still be rejected when status.showUntrackedFiles=no.
+        self.repo._git("config", "status.showUntrackedFiles", "no")
+        (self.repo.repo / "alpha" / "hidden.ignored").write_text("hidden")
+        with self.assertRaises(ValueError):
+            prepare(self.repo.repo, self.out, profile="standalone")
+        (self.repo.repo / "alpha" / "hidden.ignored").unlink()
+        self.repo._git("config", "--unset", "status.showUntrackedFiles")
+
         self.out.mkdir()
         with self.assertRaises(FileExistsError):
             prepare(self.repo.repo, self.out, profile="standalone")
@@ -566,6 +665,43 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
         finish.set()
         self.assertTrue(await bridge.quiesce(timeout=1.0))
 
+    async def test_quiesce_waits_for_slow_cancellable_write_after_timeout(
+        self,
+    ) -> None:
+        release = asyncio.Event()
+        completed = False
+        ops = InMemoryOps()
+
+        async def slow_write(relative, data, *, timeout):
+            nonlocal completed
+            await release.wait()
+            ops.files[relative] = data
+            completed = True
+
+        ops.write = slow_write  # type: ignore[method-assign]
+        bridge = self._bridge(ops, token="t")
+        bridge.max_call_seconds = 0.02
+        with self.assertRaises(TimeoutError):
+            await bridge.call_tool(
+                "write_file",
+                {"path": "slow.txt", "text": "x"},
+                authorization="Bearer t",
+            )
+        self.assertFalse(completed)
+        self.assertFalse(await bridge.quiesce(timeout=0.02))
+        release.set()
+        self.assertTrue(await bridge.quiesce(timeout=1.0))
+        self.assertTrue(completed)
+
+    async def test_allowed_hosts_accepts_portless_default_port_host(self) -> None:
+        from tb2.bridge import _allowed_hosts
+
+        hosts = _allowed_hosts(host="runner.internal", port=80, extra=["alt.internal"])
+        self.assertIn("runner.internal:80", hosts)
+        self.assertIn("runner.internal", hosts)
+        self.assertIn("alt.internal:80", hosts)
+        self.assertIn("alt.internal", hosts)
+
     async def test_build_app_allows_private_host_and_rejects_untrusted_host(
         self,
     ) -> None:
@@ -606,8 +742,8 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
                     },
                 },
             )
-            self.assertNotEqual(allowed.status_code, 421)
-            self.assertNotEqual(allowed.status_code, 401)
+            self.assertEqual(allowed.status_code, 200)
+            self.assertIn('"result"', allowed.text)
 
     async def test_asgi_boundary_rejects_requests_without_the_token(self) -> None:
         bridge = self._bridge(InMemoryOps(), token="secret")
@@ -693,10 +829,7 @@ class ProductTests(unittest.IsolatedAsyncioTestCase):
                         }
                     },
                 )
-            if request.url.path.endswith("/inputs"):
-                body = json.loads(request.content)
-                self.assertEqual(body["delivery"], "stop")
-                self.assertEqual(body["request_id"], "trial-1")
+            if request.url.path.endswith("/stop"):
                 return httpx.Response(200, json={"data": {"status": "waiting"}})
             return httpx.Response(
                 200, json={"data": {"status": next(statuses, "completed")}}
@@ -724,8 +857,8 @@ class ProductTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(context.metadata["run_status"], "completed")
         self.assertTrue(context.metadata["waiting_stop_requested"])
         self.assertTrue(context.metadata["workspace_quiesced"])
-        inputs = [call for call in calls if call[1].endswith("/inputs")]
-        self.assertEqual(len(inputs), 1)
+        stops = [call for call in calls if call[1].endswith("/stop")]
+        self.assertEqual(len(stops), 1)
 
     async def test_submission_failure_is_not_retried(self) -> None:
         calls: list[str] = []
@@ -759,12 +892,14 @@ class ProductTests(unittest.IsolatedAsyncioTestCase):
     async def test_poll_deadline_sends_stop_and_clears_prior_stop_failure_on_retry(
         self,
     ) -> None:
+        from tb2.common import AGENT_LIMIT_MARGIN_SECONDS
+
         stop_attempts = {"n": 0}
 
         def handler(request: httpx.Request) -> httpx.Response:
             if request.method == "POST" and request.url.path.endswith("/chat/runs"):
                 return httpx.Response(200, json={"data": {"run_id": "run-retry"}})
-            if request.url.path.endswith("/inputs"):
+            if request.url.path.endswith("/stop"):
                 stop_attempts["n"] += 1
                 if stop_attempts["n"] == 1:
                     return httpx.Response(503, json={})
@@ -772,7 +907,8 @@ class ProductTests(unittest.IsolatedAsyncioTestCase):
             return httpx.Response(200, json={"data": {"status": "running"}})
 
         agent = await self._agent()
-        agent.timeout_seconds = 15.05  # ~0.05s polling budget
+        agent.request_timeout = 1.0
+        agent.timeout_seconds = AGENT_LIMIT_MARGIN_SECONDS + 0.05
         context = SimpleNamespace(metadata=None, trial_id="trial-3")
         original_client = httpx.AsyncClient
 
@@ -794,12 +930,35 @@ class ProductTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(context.metadata["waiting_stop_requested"])
         self.assertEqual(stop_attempts["n"], 1)
 
-        # Successful stop retry clears waiting_stop_unconfirmed.
-        metadata: dict = {"waiting_stop_unconfirmed": True}
-        async with httpx.AsyncClient(base_url="http://product.test") as client:
-            ok = await agent._stop_waiting(client, {}, "run-retry", "trial-3", metadata)
-        self.assertTrue(ok)
-        self.assertNotIn("waiting_stop_unconfirmed", metadata)
+        # Retry recovery through the polling loop: first stop fails on `waiting`,
+        # second poll retries stop and clears `waiting_stop_unconfirmed`.
+        poll_statuses = iter(["waiting", "waiting", "completed"])
+        retry_stops = {"n": 0}
+
+        def retry_handler(request: httpx.Request) -> httpx.Response:
+            if request.method == "POST" and request.url.path.endswith("/chat/runs"):
+                return httpx.Response(200, json={"data": {"run_id": "run-poll-retry"}})
+            if request.url.path.endswith("/stop"):
+                retry_stops["n"] += 1
+                if retry_stops["n"] == 1:
+                    return httpx.Response(503, json={})
+                return httpx.Response(200, json={"data": {"status": "stopped"}})
+            return httpx.Response(
+                200, json={"data": {"status": next(poll_statuses, "completed")}}
+            )
+
+        def retry_client_factory(*args, **kwargs):
+            kwargs["transport"] = httpx.MockTransport(retry_handler)
+            return original_client(*args, **kwargs)
+
+        product_module.httpx.AsyncClient = retry_client_factory  # type: ignore[assignment]
+        agent2 = await self._agent()
+        agent2._start_bridge = _bridge
+        ctx2 = SimpleNamespace(metadata=None, trial_id="trial-retry")
+        await agent2.run("instruction", object(), ctx2)
+        self.assertEqual(ctx2.metadata["run_status"], "completed")
+        self.assertEqual(retry_stops["n"], 2)
+        self.assertNotIn("waiting_stop_unconfirmed", ctx2.metadata)
 
 
 class _NoopBridge:
@@ -947,6 +1106,34 @@ class ReportTests(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             build_report(self.manifest, self.output)
+
+        # Symlinked duplicate trial_dir must also be rejected.
+        real_trial = self.root / "real_trial"
+        real_trial.mkdir()
+        link_trial = self.root / "link_trial"
+        link_trial.symlink_to(real_trial)
+        self.manifest.write_text(
+            "profile,task,repeat,trial_dir\n"
+            f"standalone,alpha,0,{real_trial}\nstandalone,alpha,1,{link_trial}\n"
+        )
+        with self.assertRaises(ValueError):
+            build_report(self.manifest, self.output)
+
+        # Harness deadline metadata must not mask recorded verifier errors.
+        dl_err = _trial_result(
+            "alpha",
+            exception="RewardFileNotFoundError",
+            metadata={"harness_deadline_exceeded": True},
+        )
+        dl_err_dir = self._write_trial("dl-err", dl_err)
+        self.manifest.write_text(
+            f"profile,task,repeat,trial_dir\nstandalone,alpha,0,{dl_err_dir}\n"
+        )
+        build_report(self.manifest, self.output)
+        err_row = json.loads((self.output / "results.jsonl").read_text().strip())
+        self.assertTrue(err_row["infrastructure_error"])
+        self.assertFalse(err_row["valid"])
+        self.assertFalse(err_row["task_timeout"])
 
     def test_selection_checksum_non_finite_cost_and_harness_deadline(self) -> None:
         from harbor.models.task.task import Task

@@ -21,7 +21,6 @@ import argparse
 import csv
 import json
 import math
-import os
 import sys
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -120,7 +119,7 @@ def read_manifest(path: Path) -> list[ExpectedTrial]:
                 raise ValueError(f"line {line}: duplicate expected trial {key}")
             seen.add(key)
             trial_dir = Path(str(raw.get("trial_dir") or "")).expanduser()
-            canonical_dir = Path(os.path.abspath(trial_dir))
+            canonical_dir = trial_dir.resolve(strict=False)
             if canonical_dir in seen_dirs:
                 raise ValueError(f"line {line}: duplicate trial_dir {trial_dir}")
             seen_dirs.add(canonical_dir)
@@ -142,8 +141,11 @@ def _exception_names(result: TrialResult) -> list[str]:
 
 
 def _is_agent_timeout(result: TrialResult) -> bool:
-    if any(name == "AgentTimeoutError" for name in _exception_names(result)):
+    names = _exception_names(result)
+    if any(name == "AgentTimeoutError" for name in names):
         return True
+    if names:
+        return False
     metadata = (result.agent_result.metadata if result.agent_result else None) or {}
     return bool(metadata.get("harness_deadline_exceeded"))
 

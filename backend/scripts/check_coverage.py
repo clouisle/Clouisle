@@ -13,7 +13,7 @@ from pathlib import Path
 
 MINIMUM_PERCENT = 95.0
 HARNESS_MINIMUM_PERCENT = 90.0
-HARNESS_PREFIX = "packages/clouisle-harness/src/clouisle_harness/"
+HARNESS_PREFIX = "clouisle-harness/src/clouisle_harness/"
 
 
 def coverage_percent(covered: int, total: int) -> float:
@@ -45,7 +45,7 @@ def check_coverage(
     files = json.loads(report_path.read_text())["files"]
     product_files, product = summarize(files, lambda path: path.startswith("app/"))
     harness_files, harness = summarize(
-        files, lambda path: path.startswith(HARNESS_PREFIX)
+        files, lambda path: HARNESS_PREFIX in path.replace("\\", "/")
     )
     failed = False
     for label, matched, metrics, required in (

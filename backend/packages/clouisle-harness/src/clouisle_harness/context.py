@@ -317,7 +317,7 @@ class BudgetedContextStrategy:
     ) -> list[Message]:
         """Shorten oversized strings in place, preserving ids and pairing."""
         current = list(tail)
-        arg_marker = TAIL_TRUNCATION_MARKER.strip()
+        arg_marker = ARGUMENTS_TRUNCATION_MARKER
         for _ in range(64):
             if self._estimate(request, [*prefix, *current]) <= budget:
                 return current
@@ -354,6 +354,10 @@ class BudgetedContextStrategy:
 
 
 TAIL_TRUNCATION_MARKER = "\n[harness: context truncated]"
+ARGUMENTS_TRUNCATION_MARKER = json.dumps(
+    {"_truncated": TAIL_TRUNCATION_MARKER.strip()},
+    separators=(",", ":"),
+)
 
 
 def _strip_truncation_marker(value: str) -> str:
@@ -399,7 +403,7 @@ def _largest_text(
     best_field: str | None = None
     best_position: int | None = None
     best_size = 0
-    arg_marker_len = len(TAIL_TRUNCATION_MARKER.strip())
+    arg_marker_len = len(ARGUMENTS_TRUNCATION_MARKER)
     for index, message in enumerate(messages):
         if message.role in ("tool", "assistant") and isinstance(message.content, str):
             size = _shrinkable_content_size(message.content)

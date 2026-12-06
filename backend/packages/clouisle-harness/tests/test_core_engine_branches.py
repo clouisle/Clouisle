@@ -23,6 +23,7 @@ from clouisle_harness import (
     ModelRequest,
     PauseKind,
     ResumeInput,
+    RunEvent,
     RunLimits,
     RunRequest,
     RunStatus,
@@ -690,10 +691,13 @@ class StreamStopDetailTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.status, RunStatus.DEADLINE_EXCEEDED)
 
         ran: list[str] = []
+        entered_first = asyncio.Event()
 
         async def slow_tool(tc, _ctx):
             ran.append(tc.name)
-            await asyncio.sleep(0.04)
+            if tc.name == "first":
+                entered_first.set()
+            await asyncio.sleep(5.0)
             return ToolResult("ok")
 
         model2 = ScriptedModel(
@@ -710,13 +714,17 @@ class StreamStopDetailTests(unittest.IsolatedAsyncioTestCase):
             [RecordingTools(["first", "second"], slow_tool)],
             BudgetedContextStrategy(),
         )
-        result2 = await harness2.run(
-            RunRequest(
-                run_id="batch-deadline",
-                messages=[user("hi")],
-                limits=RunLimits(deadline_seconds=0.03),
+        task2 = asyncio.create_task(
+            harness2.run(
+                RunRequest(
+                    run_id="batch-deadline",
+                    messages=[user("hi")],
+                    limits=RunLimits(deadline_seconds=0.15),
+                )
             )
         )
+        await asyncio.wait_for(entered_first.wait(), timeout=2.0)
+        result2 = await task2
         self.assertEqual(result2.status, RunStatus.DEADLINE_EXCEEDED)
         self.assertEqual(ran, ["first"])
 
@@ -916,6 +924,389 @@ class StreamStopDetailTests(unittest.IsolatedAsyncioTestCase):
                     streaming=False,
                 )
             )
+
+    async def test_round2_engine_regression_fixes(self) -> None:
+        from clouisle_harness.engine import EVENT_OUTPUT_TRUNCATED, EVENT_TOOL_RESULT
+        from clouisle_harness.types import ToolSpec
+
+        # 1. Nonstreaming FinishReason.LENGTH suppresses tool dispatch & emits output_truncated.
+        tools = RecordingTools(["lookup"], lambda tc, _ctx: ToolResult("ok"))
+        truncated_reply = ModelReply(
+            content="partial",
+            tool_calls=[call("t1", "lookup")],
+            finish_reason=FinishReason.LENGTH,
+            usage=Usage(prompt_tokens=1, completion_tokens=1),
+        )
+        events: list[RunEvent] = []
+
+        class _Obs:
+            def on_event(self, ev: RunEvent) -> None:
+                events.append(ev)
+
+        res_ns = await Harness(
+            ScriptedModel([truncated_reply]),
+            [tools],
+            BudgetedContextStrategy(),
+            observers=[_Obs()],
+        ).run(
+            RunRequest(
+                run_id="ns-length",
+                messages=[user("go")],
+                limits=RunLimits(max_iterations=3),
+                streaming=False,
+            )
+        )
+        self.assertEqual(res_ns.status, RunStatus.COMPLETED)
+        self.assertEqual(res_ns.content, "partial")
+        self.assertEqual(tools.calls, [])
+        self.assertTrue(any(e.type == EVENT_OUTPUT_TRUNCATED for e in events))
+
+        # 2. Stream ending with LENGTH & no emitted activity does not trigger complete() fallback.
+        fallback_called = False
+
+        class _LengthStreamNoActivityModel:
+            async def stream(self, _request):
+                yield ModelChunk(finish_reason=FinishReason.LENGTH)
+
+            async def complete(self, _request):
+                nonlocal fallback_called
+                fallback_called = True
+                return ModelReply(content="unexpected", finish_reason=FinishReason.STOP)
+
+        res_sl = await Harness(
+            _LengthStreamNoActivityModel(),
+            [tools],
+            BudgetedContextStrategy(),
+        ).run(
+            RunRequest(
+                run_id="stream-len-no-fallback",
+                messages=[user("go")],
+                limits=RunLimits(max_iterations=2),
+                streaming=True,
+            )
+        )
+        self.assertEqual(res_sl.status, RunStatus.COMPLETED)
+        self.assertFalse(fallback_called)
+
+        # 3. Deadline preserves partial streamed content, while pre-first-chunk timeout stays empty.
+        emitted_partial = asyncio.Event()
+
+        class _StallAfterChunkModel:
+            async def stream(self, _request):
+                yield ModelChunk(content="streamed-", reasoning_content="think-")
+                emitted_partial.set()
+                await asyncio.sleep(5.0)
+
+            async def complete(self, _request):
+                raise AssertionError
+
+        h_partial = Harness(_StallAfterChunkModel(), [tools], BudgetedContextStrategy())
+        t_partial = asyncio.create_task(
+            h_partial.run(
+                RunRequest(
+                    run_id="stall-partial",
+                    messages=[user("hi")],
+                    limits=RunLimits(deadline_seconds=0.15),
+                )
+            )
+        )
+        await asyncio.wait_for(emitted_partial.wait(), timeout=2.0)
+        res_partial = await t_partial
+        self.assertEqual(res_partial.status, RunStatus.DEADLINE_EXCEEDED)
+        self.assertEqual(res_partial.content, "streamed-")
+        self.assertEqual(res_partial.reasoning_content, "think-")
+
+        class _StallBeforeChunkModel:
+            async def stream(self, _request):
+                await asyncio.sleep(5.0)
+                yield ModelChunk(content="never")
+
+            async def complete(self, _request):
+                raise AssertionError
+
+        res_empty_to = await Harness(
+            _StallBeforeChunkModel(), [tools], BudgetedContextStrategy()
+        ).run(
+            RunRequest(
+                run_id="stall-empty",
+                messages=[user("hi")],
+                limits=RunLimits(deadline_seconds=0.05),
+            )
+        )
+        self.assertEqual(res_empty_to.status, RunStatus.DEADLINE_EXCEEDED)
+        self.assertEqual(res_empty_to.content, "")
+
+        # 4. Shared tool deadline keeps already-completed sibling tool results.
+        fast_done = asyncio.Event()
+        slow_started = asyncio.Event()
+
+        class _SharedTools:
+            async def tools(self):
+                return [
+                    ToolSpec(
+                        name="fast",
+                        description=None,
+                        parameters={},
+                        concurrency="shared",
+                    ),
+                    ToolSpec(
+                        name="slow",
+                        description=None,
+                        parameters={},
+                        concurrency="shared",
+                    ),
+                ]
+
+            async def execute(self, tc, _ctx):
+                if tc.name == "fast":
+                    fast_done.set()
+                    return ToolResult("fast-ok")
+                slow_started.set()
+                await asyncio.sleep(5.0)
+                return ToolResult("slow-ok")
+
+        shared_events: list[RunEvent] = []
+
+        class _SharedObs:
+            def on_event(self, ev: RunEvent) -> None:
+                shared_events.append(ev)
+
+        res_shared = await Harness(
+            ScriptedModel(
+                [
+                    ModelReply(
+                        tool_calls=[call("s1", "fast"), call("s2", "slow")],
+                        finish_reason=FinishReason.TOOL_CALLS,
+                        usage=Usage(prompt_tokens=1, completion_tokens=1),
+                    )
+                ]
+            ),
+            [_SharedTools()],
+            BudgetedContextStrategy(),
+            observers=[_SharedObs()],
+        ).run(
+            RunRequest(
+                run_id="shared-partial-dl",
+                messages=[user("hi")],
+                limits=RunLimits(deadline_seconds=0.15),
+            )
+        )
+        self.assertEqual(res_shared.status, RunStatus.DEADLINE_EXCEEDED)
+        self.assertTrue(fast_done.is_set() and slow_started.is_set())
+        self.assertTrue(
+            any(
+                e.type == EVENT_TOOL_RESULT and e.tool_call_id == "s1"
+                for e in shared_events
+            )
+        )
+
+        # 5. Equal providers save route by identity, and saved route overrides fresh discovery on resume.
+        class _EqProvider:
+            def __init__(self, tag: str, names: list[str]) -> None:
+                self.tag = tag
+                self.names = names
+                self.calls: list[tuple[str, str]] = []
+
+            def __eq__(self, other: object) -> bool:
+                return isinstance(other, _EqProvider)
+
+            async def tools(self):
+                return [
+                    ToolSpec(name=n, description=None, parameters={})
+                    for n in self.names
+                ]
+
+            async def execute(self, tc, _ctx):
+                self.calls.append((self.tag, tc.id))
+                if tc.name == "pause_tool":
+                    return ToolPause(kind=PauseKind.QUESTION, input={})
+                return ToolResult(f"from-{self.tag}")
+
+        p0 = _EqProvider("p0", ["first_only"])
+        p1 = _EqProvider("p1", ["pause_tool", "second_tool"])
+        h_eq = Harness(
+            ScriptedModel(
+                [
+                    ModelReply(
+                        tool_calls=[
+                            call("q1", "pause_tool"),
+                            call("r1", "second_tool"),
+                        ],
+                        finish_reason=FinishReason.TOOL_CALLS,
+                        usage=Usage(prompt_tokens=1, completion_tokens=1),
+                    ),
+                    ModelReply(content="eq-done", usage=Usage()),
+                ]
+            ),
+            [p0, p1],
+            BudgetedContextStrategy(),
+        )
+        w_eq = await h_eq.run(
+            RunRequest(
+                run_id="eq-route",
+                messages=[user("go")],
+                limits=RunLimits(max_iterations=3),
+            )
+        )
+        self.assertEqual(w_eq.status, RunStatus.WAITING)
+        assert w_eq.checkpoint is not None
+        self.assertEqual(w_eq.checkpoint.tool_routes["second_tool"], 1)
+        # Move second_tool onto p0 on fresh discovery; resumed suffix must still go to p1!
+        p0.names = ["first_only", "second_tool"]
+        p1.names = ["pause_tool"]
+        r_eq = await h_eq.run(
+            RunRequest(
+                run_id="eq-route",
+                messages=[],
+                limits=RunLimits(max_iterations=3),
+            ),
+            resume=ResumeInput(
+                tool_call_id="q1",
+                result=ToolResult("ok"),
+                checkpoint=w_eq.checkpoint,
+            ),
+        )
+        self.assertEqual(r_eq.status, RunStatus.COMPLETED)
+        self.assertIn(("p1", "r1"), p1.calls)
+        self.assertEqual(p0.calls, [])
+
+        # 6. Same-batch call_id collision before pause is rejected, and per_tool=True
+        # persists completed shared sibling before deadline cancellation.
+        tools_same = RecordingTools(
+            ["ok_tool", "ask_tool"],
+            lambda tc, _ctx: (
+                ToolPause(kind=PauseKind.QUESTION, input={})
+                if tc.name == "ask_tool"
+                else ToolResult("ok")
+            ),
+        )
+        with self.assertRaises(CheckpointError):
+            await Harness(
+                ScriptedModel(
+                    [
+                        ModelReply(
+                            tool_calls=[
+                                call("same", "ok_tool"),
+                                call("same", "ask_tool"),
+                            ],
+                            finish_reason=FinishReason.TOOL_CALLS,
+                            usage=Usage(prompt_tokens=1, completion_tokens=1),
+                        )
+                    ]
+                ),
+                [tools_same],
+                BudgetedContextStrategy(),
+            ).run(
+                RunRequest(
+                    run_id="same-batch-dup",
+                    messages=[user("hi")],
+                    limits=RunLimits(max_iterations=2),
+                )
+            )
+
+        from clouisle_harness.engine import _Engine, _ObserverSink
+        from clouisle_harness.context import estimate_tokens
+
+        persisted_per_tool: list[str] = []
+
+        class _PerToolHost:
+            async def consume_inputs(self):
+                return []
+
+            async def stop_requested(self):
+                return False
+
+            async def is_disconnected(self):
+                return False
+
+            async def tools_for_turn(self, _iteration=None):
+                return [
+                    ToolSpec(
+                        name="fast",
+                        description=None,
+                        parameters={},
+                        concurrency="shared",
+                    ),
+                    ToolSpec(
+                        name="pause_s",
+                        description=None,
+                        parameters={},
+                        concurrency="shared",
+                    ),
+                    ToolSpec(
+                        name="slow",
+                        description=None,
+                        parameters={},
+                        concurrency="shared",
+                    ),
+                ]
+
+            def tool_concurrency(self, _name):
+                return "shared"
+
+            def persist_step_per_tool(self):
+                return True
+
+            async def persist_assistant_step(self, *_a, **_kw):
+                pass
+
+            async def persist_tool_result(self, call_id, **_kw):
+                persisted_per_tool.append(call_id)
+
+            async def pause(self, _cp):
+                pass
+
+            def calculate_usage(self, **_kw):
+                return (1, 1, 0, 0, 1)
+
+        class _SharedPerToolProvider:
+            async def tools(self):
+                return []
+
+            def declared_names(self):
+                return ("fast", "pause_s", "slow")
+
+            async def execute(self, tc, _ctx):
+                if tc.name == "fast":
+                    return ToolResult("fast")
+                if tc.name == "pause_s":
+                    return ToolPause(kind=PauseKind.QUESTION, input={})
+                await asyncio.sleep(5.0)
+                return ToolResult("slow")
+
+        eng = _Engine(
+            run_id="pt-shared",
+            limits=RunLimits(deadline_seconds=0.12),
+            streaming=False,
+            plugin_ids=(),
+            history=[user("hi")],
+            resume_calls=None,
+            resume_visible_names=None,
+            iteration=0,
+            model=ScriptedModel(
+                [
+                    ModelReply(
+                        tool_calls=[
+                            call("f1", "fast"),
+                            call("p1", "pause_s"),
+                            call("sl1", "slow"),
+                        ],
+                        finish_reason=FinishReason.TOOL_CALLS,
+                        usage=Usage(prompt_tokens=1, completion_tokens=1),
+                    )
+                ]
+            ),
+            tool_providers=[_SharedPerToolProvider()],
+            context_strategy=BudgetedContextStrategy(),
+            host=_PerToolHost(),
+            sink=_ObserverSink(()),
+            checkpoint_store=None,
+            estimate_tokens=estimate_tokens,
+            save_checkpoint=False,
+        )
+        res_pt_shared = await eng.execute()
+        self.assertEqual(res_pt_shared.status, RunStatus.DEADLINE_EXCEEDED)
+        self.assertEqual(persisted_per_tool, ["f1"])
 
 
 def _pause_tool_fn(name: str):

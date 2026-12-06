@@ -17,6 +17,7 @@ import asyncio
 import hmac
 import json
 import logging
+import time
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -87,7 +88,13 @@ class TrialBridge:
             raise PermissionError("invalid or revoked bridge token")
         return await self.invoke(name, arguments)
 
-    def _on_operation_done(self, _task: asyncio.Task[Any]) -> None:
+    def _on_operation_done(self, task: asyncio.Task[Any]) -> None:
+        if not task.cancelled():
+            exc = task.exception()
+            if exc is not None:
+                logger.debug(
+                    "Bridge operation ended with error after unwind", exc_info=exc
+                )
         self.inflight -= 1
         if self.inflight == 0:
             self.empty.set()
@@ -101,7 +108,11 @@ class TrialBridge:
             name=name,
             arguments=json.dumps(arguments, ensure_ascii=False),
         )
-        context = ToolContext(run_id="trial", call_index=self.calls_completed + 1)
+        context = ToolContext(
+            run_id="trial",
+            call_index=self.calls_completed + 1,
+            deadline_at=time.time() + self.max_call_seconds,
+        )
         self.inflight += 1
         self.empty.clear()
         op_task = asyncio.create_task(self.provider.execute(call, context))
@@ -111,11 +122,7 @@ class TrialBridge:
                 asyncio.shield(op_task), timeout=self.max_call_seconds
             )
         except TimeoutError:
-            op_task.cancel()
             self.last_error = f"{name} timed out"
-            raise
-        except asyncio.CancelledError:
-            op_task.cancel()
             raise
         if result.is_error:
             self.last_error = result.model_content
@@ -133,16 +140,29 @@ def _allowed_hosts(
     candidates: list[str] = []
     if host and host not in ("127.0.0.1", "localhost", "::1", "0.0.0.0", "::"):
         formatted = f"[{host}]" if ":" in host and not host.startswith("[") else host
-        candidates.append(
-            f"{formatted}:{port}" if port is not None else f"{formatted}:*"
-        )
+        if port is not None:
+            candidates.append(f"{formatted}:{port}")
+            if port == 80:
+                candidates.append(formatted)
+        else:
+            candidates.append(f"{formatted}:*")
+            candidates.append(formatted)
     for entry in extra or ():
         item = entry.strip()
         if not item:
             continue
         if ":" not in item or (item.startswith("[") and item.endswith("]")):
-            item = f"{item}:{port}" if port is not None else f"{item}:*"
-        candidates.append(item)
+            if port is not None:
+                candidates.append(f"{item}:{port}")
+                if port == 80:
+                    candidates.append(item)
+            else:
+                candidates.append(f"{item}:*")
+                candidates.append(item)
+        else:
+            candidates.append(item)
+            if item.endswith(":80"):
+                candidates.append(item[:-3])
     for item in candidates:
         if item not in hosts:
             hosts.append(item)

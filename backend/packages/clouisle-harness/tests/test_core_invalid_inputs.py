@@ -232,12 +232,12 @@ class FileStoreInvalidTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(CheckpointError):
                 FileCheckpointStore(real_dir)
 
-        with mock.patch("os.chmod", side_effect=OSError("nope")):
+        with mock.patch("os.fchmod", side_effect=OSError("nope")):
             with self.assertRaises(CheckpointError):
                 FileCheckpointStore(real_dir)
 
         fake_stat = mock.MagicMock(st_mode=0o040777, st_uid=os.geteuid())
-        with mock.patch("os.lstat", return_value=fake_stat):
+        with mock.patch("os.fstat", return_value=fake_stat):
             with self.assertRaises(CheckpointError):
                 FileCheckpointStore(real_dir)
 
@@ -428,6 +428,34 @@ class LocalToolInvalidTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(res2.is_error)
             self.assertIn("symlink", res2.model_content)
         self.assertFalse((self.root / "race.txt").exists())
+        self.assertEqual([p.name for p in self.root.iterdir()], ["outside_target.txt"])
+
+        # Replacing an existing executable file preserves its ordinary permission bits,
+        # while creating a new file uses 0600.
+        script = self.root / "run.sh"
+        script.write_text("#!/bin/sh\necho old\n")
+        os.chmod(script, 0o755)
+        ok = await provider.execute(
+            ToolCall(
+                id="w3",
+                name="write_file",
+                arguments='{"path": "run.sh", "text": "#!/bin/sh\\necho new\\n"}',
+            ),
+            self.context,
+        )
+        self.assertFalse(ok.is_error)
+        self.assertEqual(os.stat(script).st_mode & 0o777, 0o755)
+
+        ok_new = await provider.execute(
+            ToolCall(
+                id="w4",
+                name="write_file",
+                arguments='{"path": "fresh.txt", "text": "hello"}',
+            ),
+            self.context,
+        )
+        self.assertFalse(ok_new.is_error)
+        self.assertEqual(os.stat(self.root / "fresh.txt").st_mode & 0o777, 0o600)
 
 
 class CliConfigInvalidTests(unittest.TestCase):

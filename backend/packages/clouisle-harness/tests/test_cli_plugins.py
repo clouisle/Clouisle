@@ -157,6 +157,22 @@ class PluginTests(unittest.TestCase):
             config_fingerprint({"max_tokens": 512, "token_budget": 1000}),
             config_fingerprint({"max_tokens": 512, "token_budget": 2000}),
         )
+        self.assertNotEqual(
+            config_fingerprint({"max_token": 512}),
+            config_fingerprint({"max_token": 1024}),
+        )
+        self.assertEqual(
+            config_fingerprint({"model": "m", "accessToken": "tok-1"}),
+            config_fingerprint({"model": "m", "accessToken": "tok-2"}),
+        )
+        self.assertEqual(
+            config_fingerprint(
+                {"model": "m", "custom_pin": "1"}, secret_keys=("custom_pin",)
+            ),
+            config_fingerprint(
+                {"model": "m", "custom_pin": "2"}, secret_keys=("custom_pin",)
+            ),
+        )
 
     def test_load_plugin_fingerprints_before_factory_mutation(self) -> None:
         (self.root / "mutating.py").write_text(
@@ -596,6 +612,29 @@ deadline_seconds = 30
                 str(config),
                 "--workspace",
                 str(other_ws),
+                "--checkpoint-dir",
+                str(checkpoints),
+                "--run-id",
+                details["run_id"],
+                "--tool-call-id",
+                details["tool_call_id"],
+                "--result-json",
+                str(result_file),
+            ]
+        )
+        self.assertEqual(code, 1, stderr)
+        self.assertIn("different plugins", stderr)
+
+        # Replacing the workspace directory at the same path must also be rejected.
+        self.workspace.rmdir()
+        self.workspace.mkdir()
+        code, _stdout, stderr = self._run_cli(
+            [
+                "resume",
+                "--config",
+                str(config),
+                "--workspace",
+                str(self.workspace),
                 "--checkpoint-dir",
                 str(checkpoints),
                 "--run-id",

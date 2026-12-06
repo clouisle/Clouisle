@@ -21,7 +21,7 @@ import json
 import os
 import re
 import stat
-import tempfile
+import uuid
 from collections.abc import Mapping
 from enum import Enum
 from pathlib import Path
@@ -238,18 +238,53 @@ def checkpoint_from_dict(data: Mapping[str, Any]) -> Checkpoint:
     )
 
 
+_DIR_FLAGS = (
+    os.O_RDONLY
+    | getattr(os, "O_DIRECTORY", 0)
+    | getattr(os, "O_NOFOLLOW", 0)
+    | getattr(os, "O_CLOEXEC", 0)
+)
+_NOFOLLOW_FLAGS = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+
+
+def _supports_dir_fd() -> bool:
+    return (
+        hasattr(os, "O_DIRECTORY")
+        and hasattr(os, "O_NOFOLLOW")
+        and hasattr(os, "fchmod")
+        and os.open in os.supports_dir_fd
+        and os.stat in os.supports_dir_fd
+        and os.rename in os.supports_dir_fd
+        and os.unlink in os.supports_dir_fd
+    )
+
+
 class _FileLock:
     """Exclusive advisory lock on a per-run lock file (POSIX ``flock``)."""
 
-    def __init__(self, path: Path) -> None:
-        self.path = path
+    def __init__(self, dir_fd: int, lock_name: str) -> None:
+        self._dir_fd = dir_fd
+        self._lock_name = lock_name
         self._fd: int | None = None
 
     def __enter__(self) -> "_FileLock":
         import fcntl
 
-        self._fd = os.open(self.path, os.O_CREAT | os.O_RDWR, 0o600)
-        fcntl.flock(self._fd, fcntl.LOCK_EX)
+        fd = os.open(
+            self._lock_name,
+            os.O_CREAT | os.O_RDWR | _NOFOLLOW_FLAGS,
+            0o600,
+            dir_fd=self._dir_fd,
+        )
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode):
+                raise CheckpointError("checkpoint lock entry is not a regular file")
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        except BaseException:
+            os.close(fd)
+            raise
+        self._fd = fd
         return self
 
     def __exit__(self, *_exc: object) -> None:
@@ -263,86 +298,164 @@ class _FileLock:
                 self._fd = None
 
 
+def _read_fd_text(fd: int) -> str:
+    with os.fdopen(fd, "rb") as handle:
+        return handle.read().decode("utf-8")
+
+
+def _canonical_checkpoint_json(checkpoint: Checkpoint) -> str:
+    return json.dumps(
+        checkpoint_to_dict(checkpoint),
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+    )
+
+
 class FileCheckpointStore:
     """Owner-only directory of JSON waiting checkpoints."""
 
     def __init__(self, directory: str | os.PathLike[str]) -> None:
+        if not _supports_dir_fd():
+            raise CheckpointError(
+                "safe directory-descriptor checkpoint storage is unavailable on this platform"
+            )
         self.directory = Path(directory).expanduser()
+        self._dir_fd: int | None = None
         try:
             self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-            info = os.lstat(self.directory)
+            fd = os.open(self.directory, _DIR_FLAGS)
         except OSError as exc:
             raise CheckpointError(
-                f"checkpoint directory {self.directory} cannot be inspected"
+                f"checkpoint directory {self.directory} cannot be opened safely"
             ) from exc
-        if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
-            raise CheckpointError(
-                f"checkpoint path {self.directory} must be a real directory"
-            )
-        if hasattr(os, "geteuid") and info.st_uid != os.geteuid():
-            raise CheckpointError(
-                f"checkpoint directory {self.directory} is not owned by the current user"
-            )
         try:
-            os.chmod(self.directory, 0o700)
-            after = os.lstat(self.directory)
-        except OSError as exc:
-            raise CheckpointError(
-                f"checkpoint directory {self.directory} cannot be made owner-only"
-            ) from exc
-        if stat.S_IMODE(after.st_mode) & 0o077:
-            raise CheckpointError(
-                f"checkpoint directory {self.directory} allows group/other access"
-            )
+            try:
+                info = os.fstat(fd)
+            except OSError as exc:
+                raise CheckpointError(
+                    f"checkpoint directory {self.directory} cannot be inspected"
+                ) from exc
+            if not stat.S_ISDIR(info.st_mode):
+                raise CheckpointError(
+                    f"checkpoint path {self.directory} must be a real directory"
+                )
+            if hasattr(os, "geteuid") and info.st_uid != os.geteuid():
+                raise CheckpointError(
+                    f"checkpoint directory {self.directory} is not owned by the current user"
+                )
+            try:
+                os.fchmod(fd, 0o700)
+                after = os.fstat(fd)
+            except OSError as exc:
+                raise CheckpointError(
+                    f"checkpoint directory {self.directory} cannot be made owner-only"
+                ) from exc
+            if stat.S_IMODE(after.st_mode) & 0o077:
+                raise CheckpointError(
+                    f"checkpoint directory {self.directory} allows group/other access"
+                )
+        except BaseException:
+            os.close(fd)
+            raise
+        self._dir_fd = fd
 
-    def _state_path(self, run_id: str) -> Path:
-        return self.directory / f"{_require_run_id(run_id)}.json"
+    def close(self) -> None:
+        fd = getattr(self, "_dir_fd", None)
+        if fd is not None:
+            self._dir_fd = None
+            os.close(fd)
 
-    def _lock_path(self, run_id: str) -> Path:
-        return self.directory / f"{_require_run_id(run_id)}.lock"
+    def __del__(self) -> None:
+        self.close()
 
-    def _consumed_path(self, run_id: str) -> Path:
-        return self.directory / f"{_require_run_id(run_id)}.consumed"
+    def _require_dir_fd(self) -> int:
+        if self._dir_fd is None:
+            raise CheckpointError("checkpoint store is closed")
+        return self._dir_fd
+
+    @staticmethod
+    def _state_name(run_id: str) -> str:
+        return f"{_require_run_id(run_id)}.json"
+
+    @staticmethod
+    def _lock_name(run_id: str) -> str:
+        return f"{_require_run_id(run_id)}.lock"
+
+    @staticmethod
+    def _consumed_name(run_id: str) -> str:
+        return f"{_require_run_id(run_id)}.consumed"
 
     async def save(self, checkpoint: Checkpoint) -> None:
-        path = self._state_path(checkpoint.run_id)
+        dir_fd = self._require_dir_fd()
+        state_name = self._state_name(checkpoint.run_id)
+        temp_name = f".{checkpoint.run_id}.{uuid.uuid4().hex}.tmp"
         payload = json.dumps(checkpoint_to_dict(checkpoint), ensure_ascii=False).encode(
             "utf-8"
         )
-        with _FileLock(self._lock_path(checkpoint.run_id)):
-            fd, temp_name = tempfile.mkstemp(
-                dir=self.directory, prefix=f".{checkpoint.run_id}.", suffix=".tmp"
+        with _FileLock(dir_fd, self._lock_name(checkpoint.run_id)):
+            fd = os.open(
+                temp_name,
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL | _NOFOLLOW_FLAGS,
+                0o600,
+                dir_fd=dir_fd,
             )
             try:
-                os.fchmod(fd, 0o600)
-                with os.fdopen(fd, "wb") as handle:
-                    handle.write(payload)
-                    handle.flush()
-                    os.fsync(handle.fileno())
-                os.replace(temp_name, path)
-                os.chmod(path, 0o600)
+                try:
+                    os.fchmod(fd, 0o600)
+                    with os.fdopen(fd, "wb") as handle:
+                        fd = -1
+                        handle.write(payload)
+                        handle.flush()
+                        os.fsync(handle.fileno())
+                finally:
+                    if fd >= 0:
+                        os.close(fd)
+                os.rename(temp_name, state_name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
             except BaseException:
                 try:
-                    os.unlink(temp_name)
+                    os.unlink(temp_name, dir_fd=dir_fd)
                 except OSError:
                     pass
                 raise
 
-    async def load(self, run_id: str) -> Checkpoint | None:
-        path = self._state_path(run_id)
-        with _FileLock(self._lock_path(run_id)):
-            if not path.exists():
-                return None
-            try:
-                data = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError) as exc:
+    def _read_state_checkpoint(self, dir_fd: int, run_id: str) -> Checkpoint | None:
+        state_name = self._state_name(run_id)
+        try:
+            fd = os.open(state_name, os.O_RDONLY | _NOFOLLOW_FLAGS, dir_fd=dir_fd)
+        except FileNotFoundError:
+            return None
+        except OSError as exc:
+            raise CheckpointError(f"checkpoint for run {run_id} is unreadable") from exc
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode):
                 raise CheckpointError(
-                    f"checkpoint for run {run_id} is unreadable"
-                ) from exc
+                    f"checkpoint for run {run_id} is not a regular file"
+                )
+            raw_fd = fd
+            fd = -1
+            text = _read_fd_text(raw_fd)
+        except CheckpointError:
+            raise
+        except (OSError, UnicodeDecodeError) as exc:
+            raise CheckpointError(f"checkpoint for run {run_id} is unreadable") from exc
+        finally:
+            if fd >= 0:
+                os.close(fd)
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise CheckpointError(f"checkpoint for run {run_id} is unreadable") from exc
         checkpoint = checkpoint_from_dict(data)
         if checkpoint.run_id != run_id:
             raise CheckpointError("checkpoint belongs to a different run")
         return checkpoint
+
+    async def load(self, run_id: str) -> Checkpoint | None:
+        dir_fd = self._require_dir_fd()
+        with _FileLock(dir_fd, self._lock_name(run_id)):
+            return self._read_state_checkpoint(dir_fd, run_id)
 
     async def consume(
         self,
@@ -351,27 +464,27 @@ class FileCheckpointStore:
         *,
         expected_checkpoint: Checkpoint | None = None,
     ) -> bool:
-        path = self._state_path(run_id)
-        with _FileLock(self._lock_path(run_id)):
-            if not path.exists():
+        dir_fd = self._require_dir_fd()
+        state_name = self._state_name(run_id)
+        with _FileLock(dir_fd, self._lock_name(run_id)):
+            checkpoint = self._read_state_checkpoint(dir_fd, run_id)
+            if checkpoint is None:
                 return False
-            try:
-                data = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError) as exc:
-                raise CheckpointError(
-                    f"checkpoint for run {run_id} is unreadable"
-                ) from exc
-            checkpoint = checkpoint_from_dict(data)
             if (
                 checkpoint.run_id != run_id
                 or checkpoint.pending_tool_call.id != pending_tool_call_id
             ):
                 return False
-            if expected_checkpoint is not None and checkpoint_to_dict(
+            if expected_checkpoint is not None and _canonical_checkpoint_json(
                 checkpoint
-            ) != checkpoint_to_dict(expected_checkpoint):
+            ) != _canonical_checkpoint_json(expected_checkpoint):
                 return False
-            os.replace(path, self._consumed_path(run_id))
+            os.rename(
+                state_name,
+                self._consumed_name(run_id),
+                src_dir_fd=dir_fd,
+                dst_dir_fd=dir_fd,
+            )
             return True
 
 

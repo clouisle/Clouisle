@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -252,7 +253,9 @@ class BudgetedStrategyTests(unittest.IsolatedAsyncioTestCase):
         ).finalize()
         calls = prepared.messages[1].tool_calls
         self.assertEqual(calls[0].arguments, "{}")
-        self.assertIn("context truncated", calls[1].arguments)
+        parsed_args = json.loads(calls[1].arguments)
+        self.assertIsInstance(parsed_args, dict)
+        self.assertIn("context truncated", json.dumps(parsed_args))
 
     async def test_omission_notice_is_included_when_selecting_candidates(self) -> None:
         def unit_estimator(messages, _tools):

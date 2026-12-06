@@ -1081,17 +1081,36 @@ class _Engine:
             if shared:
                 for call in group:
                     self._emit_call(call, iteration=iteration, dedupe=True)
+                tasks = [
+                    asyncio.create_task(self._execute_one(call, iteration=iteration))
+                    for call in group
+                ]
                 try:
-                    results = await asyncio.gather(
-                        *[
-                            self._execute_one(call, iteration=iteration)
-                            for call in group
-                        ],
-                        return_exceptions=True,
-                    )
+                    results = await asyncio.gather(*tasks, return_exceptions=True)
                 except asyncio.CancelledError:
-                    if not per_tool and records and self._deadline_passed():
-                        await self._flush_records(records, iteration=iteration)
+                    for task in tasks:
+                        if not task.done():
+                            task.cancel()
+                    if self._deadline_passed():
+                        for task in tasks:
+                            if (
+                                task.done()
+                                and not task.cancelled()
+                                and task.exception() is None
+                            ):
+                                completed = task.result()
+                                if completed.pause is not None:
+                                    continue
+                                await self._emit_result(completed, iteration=iteration)
+                                records.append(completed)
+                                batch_records.append(completed)
+                                self._started_calls.discard(completed.call.id)
+                                if per_tool:
+                                    await self._persist_step_and_result(
+                                        completed, iteration=iteration
+                                    )
+                        if not per_tool and records:
+                            await self._flush_records(records, iteration=iteration)
                     raise
                 for call, result in zip(group, results):
                     processed += 1
@@ -1149,6 +1168,23 @@ class _Engine:
                 await self._flush_records(records, iteration=iteration)
             return _Finish.CONTINUE
 
+        # Ensure wait call IDs remain unique per run so a stale reply or
+        # concurrent resume cannot match a later checkpoint.
+        used_call_ids: set[str] = set()
+        for message in self.history:
+            if message.tool_call_id:
+                used_call_ids.add(message.tool_call_id)
+            for existing_call in message.tool_calls or ():
+                if existing_call.id:
+                    used_call_ids.add(existing_call.id)
+        for prior_record in batch_records:
+            if prior_record is not pause_record and prior_record.call.id:
+                used_call_ids.add(prior_record.call.id)
+        if not pause_record.call.id or pause_record.call.id in used_call_ids:
+            raise CheckpointError(
+                "pending tool call id must be unique across waits in a run"
+            )
+
         # The assistant message carries every call of the batch, including the
         # paused one; only the paused call has no result yet.
         if per_tool:
@@ -1164,8 +1200,11 @@ class _Engine:
         tool_routes: dict[str, int] = {}
         for name in self._resume_visible_names or self._visible_names:
             owner = self._owners.get(name) or self._owner_of(name)
-            if owner is not None and owner in self.providers:
-                tool_routes[name] = self.providers.index(owner)
+            if owner is not None:
+                for index, provider in enumerate(self.providers):
+                    if provider is owner:
+                        tool_routes[name] = index
+                        break
         checkpoint = Checkpoint(
             schema_version=1,
             run_id=self.run_id,
@@ -1265,6 +1304,7 @@ class _Engine:
         first_token_time: float | None,
     ) -> tuple[_ModelTurn, bool, bool, float | None, bool]:
         turn = _ModelTurn()
+        self._turn = turn
         messages = list(prepared.messages)
         tool_list = list(tools)
         protected = set(turn_protected)
@@ -1414,6 +1454,12 @@ class _Engine:
                 and not turn.content
                 and not turn.tool_calls
                 and not client_disconnected
+                and turn.finish_reason
+                not in (
+                    FinishReason.LENGTH.value,
+                    FinishReason.CONTENT_FILTER.value,
+                    FinishReason.ERROR.value,
+                )
             ):
                 # The fallback is a distinct provider invocation; finalize the
                 # empty stream separately instead of conflating it.
@@ -1547,7 +1593,7 @@ class _Engine:
         specs = await self._collect_tools(iteration)
         routes = self._resume_tool_routes or {}
         for name, index in routes.items():
-            if 0 <= index < len(self.providers) and name not in self._owners:
+            if 0 <= index < len(self.providers):
                 self._owners[name] = self.providers[index]
         for name in self._resume_visible_names or ():
             if name in self._owners:
@@ -1816,7 +1862,12 @@ def _apply_reply(turn: _ModelTurn, reply: ModelReply, *, emit, iteration: int) -
         reply.finish_reason.value if reply.finish_reason is not None else None
     )
     turn.usage = reply.usage
-    turn.tool_calls = list(reply.tool_calls or ())
+    truncated_or_blocked = reply.finish_reason in (
+        FinishReason.LENGTH,
+        FinishReason.CONTENT_FILTER,
+        FinishReason.ERROR,
+    )
+    turn.tool_calls = [] if truncated_or_blocked else list(reply.tool_calls or ())
     turn.content = reply.content or ""
     turn.reasoning = reply.reasoning_content or ""
     if reply.reasoning_content:
@@ -1829,6 +1880,8 @@ def _apply_reply(turn: _ModelTurn, reply: ModelReply, *, emit, iteration: int) -
         emit(EVENT_REASONING_END, {}, iteration=iteration)
     if reply.content:
         emit(EVENT_CONTENT_DELTA, {"delta": reply.content}, iteration=iteration)
+    if reply.finish_reason == FinishReason.LENGTH:
+        emit(EVENT_OUTPUT_TRUNCATED, {}, iteration=iteration)
 
 
 # ---------------------------------------------------------------------------
@@ -1878,6 +1931,7 @@ class Harness:
         self.checkpoint_store = checkpoint_store
         self.estimate_tokens = estimate_tokens or _default_estimate
         self._pending_checkpoints: dict[str, Checkpoint] = {}
+        self._resume_locks: dict[str, asyncio.Lock] = {}
 
     async def run(
         self, request: RunRequest, *, resume: ResumeInput | None = None
@@ -1888,21 +1942,23 @@ class Harness:
         tool_routes: Mapping[str, int] | None = None
         iteration = 0
         if resume is not None:
-            checkpoint = await self._resume_checkpoint(request, resume)
-            history = list(checkpoint.messages)
-            history.append(
-                Message(
-                    role="tool",
-                    content=resume.result.model_content,
-                    name=checkpoint.pending_tool_call.name or None,
-                    tool_call_id=checkpoint.pending_tool_call.id,
+            lock = self._resume_locks.setdefault(request.run_id, asyncio.Lock())
+            async with lock:
+                checkpoint = await self._resume_checkpoint(request, resume)
+                history = list(checkpoint.messages)
+                history.append(
+                    Message(
+                        role="tool",
+                        content=resume.result.model_content,
+                        name=checkpoint.pending_tool_call.name or None,
+                        tool_call_id=checkpoint.pending_tool_call.id,
+                    )
                 )
-            )
-            resume_calls = list(checkpoint.remaining_tool_calls)
-            visible_names = tuple(checkpoint.visible_tool_names)
-            tool_routes = dict(checkpoint.tool_routes)
-            iteration = checkpoint.iteration
-            self._pending_checkpoints.pop(request.run_id, None)
+                resume_calls = list(checkpoint.remaining_tool_calls)
+                visible_names = tuple(checkpoint.visible_tool_names)
+                tool_routes = dict(checkpoint.tool_routes)
+                iteration = checkpoint.iteration
+                self._pending_checkpoints.pop(request.run_id, None)
 
         engine = _Engine(
             run_id=request.run_id,

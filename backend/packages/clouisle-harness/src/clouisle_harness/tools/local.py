@@ -50,19 +50,16 @@ FILE_WRITE_FLAGS = (
 
 
 def _platform_is_safe() -> bool:
-    if not hasattr(os, "O_NOFOLLOW") or not hasattr(os, "O_DIRECTORY"):
-        return False
-    if os.open not in os.supports_dir_fd:
-        return False
-    if os.stat not in os.supports_dir_fd:
-        return False
-    if os.rename not in os.supports_dir_fd or os.unlink not in os.supports_dir_fd:
-        return False
-    if os.listdir not in os.supports_fd:
-        return False
-    if os.stat not in os.supports_follow_symlinks:
-        return False
-    return True
+    return (
+        hasattr(os, "O_NOFOLLOW")
+        and hasattr(os, "O_DIRECTORY")
+        and all(
+            op in os.supports_dir_fd
+            for op in (os.open, os.stat, os.rename, os.unlink, os.mkdir, os.rmdir)
+        )
+        and os.listdir in os.supports_fd
+        and os.stat in os.supports_follow_symlinks
+    )
 
 
 class _ToolError(HarnessError):
@@ -112,6 +109,11 @@ class LocalWorkspaceProvider:
         except OSError as exc:
             raise ConfigurationError(f"cannot open workspace {root}: {exc}") from exc
         self._root_stat = os.fstat(self._root_fd)
+
+    @property
+    def root_identity(self) -> tuple[int, int]:
+        """Filesystem device and inode of the opened workspace directory."""
+        return (self._root_stat.st_dev, self._root_stat.st_ino)
 
     def close(self) -> None:
         fd = self._root_fd
@@ -352,31 +354,48 @@ class LocalWorkspaceProvider:
                 if stat.S_ISLNK(existing.st_mode):
                     raise _ToolError("refusing to follow a symlink")
                 self._check_regular(existing, repr(name))
-            # Publish via a new temporary file + renameat so hard-linked
-            # inodes outside the workspace are never truncated in place and
-            # an interrupted write leaves any existing file intact.
-            temp_name = f".harness-{uuid.uuid4().hex}.tmp"
-            fd = os.open(temp_name, FILE_WRITE_FLAGS, 0o600, dir_fd=parent_fd)
+            target_mode = (
+                (stat.S_IMODE(existing.st_mode) & 0o777)
+                if existing is not None
+                else 0o600
+            )
+            # Stage inside a private owner-only subdirectory + renameat so
+            # other workspace writers cannot swap the temp entry before rename,
+            # hard-linked inodes are not truncated in place, and interrupted
+            # writes leave existing content intact.
+            stage_name = f".harness-stage-{uuid.uuid4().hex}"
+            os.mkdir(stage_name, 0o700, dir_fd=parent_fd)
+            stage_fd = -1
             try:
-                view = memoryview(payload)
-                written_total = 0
-                while written_total < len(payload):
-                    written = os.write(fd, view[written_total:])
-                    if written <= 0:
-                        raise _ToolError("incomplete write to temporary workspace file")
-                    written_total += written
-                os.fsync(fd)
-                info = os.fstat(fd)
-                self._check_regular(info, repr(name))
-            except BaseException:
-                os.close(fd)
+                stage_fd = os.open(stage_name, DIRECTORY_FLAGS, dir_fd=parent_fd)
+                stage_info = os.fstat(stage_fd)
+                if not stat.S_ISDIR(stage_info.st_mode):
+                    raise _ToolError("staging entry is not a directory")
+                if hasattr(os, "geteuid") and stage_info.st_uid != os.geteuid():
+                    raise _ToolError(
+                        "staging directory is not owned by the current user"
+                    )
+                os.fchmod(stage_fd, 0o700)
+
+                temp_name = "payload"
+                fd = os.open(temp_name, FILE_WRITE_FLAGS, 0o600, dir_fd=stage_fd)
                 try:
-                    os.unlink(temp_name, dir_fd=parent_fd)
-                except OSError:
-                    pass
-                raise
-            os.close(fd)
-            try:
+                    view = memoryview(payload)
+                    written_total = 0
+                    while written_total < len(payload):
+                        written = os.write(fd, view[written_total:])
+                        if written <= 0:
+                            raise _ToolError(
+                                "incomplete write to temporary workspace file"
+                            )
+                        written_total += written
+                    os.fchmod(fd, target_mode)
+                    os.fsync(fd)
+                    info = os.fstat(fd)
+                    self._check_regular(info, repr(name))
+                finally:
+                    os.close(fd)
+
                 try:
                     latest = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
                 except FileNotFoundError:
@@ -385,13 +404,18 @@ class LocalWorkspaceProvider:
                     if stat.S_ISLNK(latest.st_mode):
                         raise _ToolError("refusing to follow a symlink")
                     self._check_regular(latest, repr(name))
-                os.rename(temp_name, name, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
-            except BaseException:
+                os.rename(temp_name, name, src_dir_fd=stage_fd, dst_dir_fd=parent_fd)
+            finally:
+                if stage_fd >= 0:
+                    try:
+                        os.unlink("payload", dir_fd=stage_fd)
+                    except OSError:
+                        pass
+                    os.close(stage_fd)
                 try:
-                    os.unlink(temp_name, dir_fd=parent_fd)
+                    os.rmdir(stage_name, dir_fd=parent_fd)
                 except OSError:
                     pass
-                raise
         finally:
             os.close(parent_fd)
         digest = hashlib.sha256(payload).hexdigest()
