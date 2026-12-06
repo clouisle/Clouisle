@@ -419,6 +419,10 @@ function PreviewableCodeBlock({
   const blockRef = React.useRef<HTMLDivElement>(null)
   const [header, setHeader] = React.useState<HTMLDivElement | null>(null)
   const [toolbar, setToolbar] = React.useState<HTMLDivElement | null>(null)
+  const languageLabel = getFenceLabel(parsedFence.language)
+  const titleLabel = parsedFence.title
+  const hasCaption = Boolean(titleLabel || languageLabel)
+
   React.useLayoutEffect(() => {
     const block = blockRef.current
     if (!block) {
@@ -432,12 +436,12 @@ function PreviewableCodeBlock({
       setHeader(nextHeader)
       setToolbar(block.querySelector<HTMLDivElement>('[data-streamdown="code-block-actions"]'))
 
-      // Streamdown renders the raw fence token; replace it with a readable
-      // label so `tsx`/`py` read as TSX/Python in the header.
-      const labelNode = nextHeader?.querySelector<HTMLSpanElement>('span')
-      const label = getFenceLabel(parsedFence.language)
-      if (labelNode && label && labelNode.textContent !== label) {
-        labelNode.textContent = label
+      // The injected header content owns the caption, so hide Streamdown's raw
+      // fence token instead of leaving two differently styled labels behind.
+      const labelNode = nextHeader?.querySelector<HTMLSpanElement>(':scope > span')
+      if (labelNode && hasCaption) {
+        labelNode.hidden = true
+        labelNode.style.display = 'none'
       }
     }
 
@@ -445,7 +449,7 @@ function PreviewableCodeBlock({
     const observer = new MutationObserver(syncToolbar)
     observer.observe(block, { childList: true, subtree: true })
     return () => observer.disconnect()
-  }, [content, parsedFence.language])
+  }, [content, hasCaption])
 
   const previewButton = (
     <button
@@ -462,8 +466,6 @@ function PreviewableCodeBlock({
       <span>{t('openCodePreview')}</span>
     </button>
   )
-
-  const titleLabel = parsedFence.title
 
   return (
     <div ref={blockRef}>
@@ -483,15 +485,30 @@ function PreviewableCodeBlock({
             header,
           )
           : null}
-      {titleLabel && header
+      {header && (titleLabel || languageLabel)
         ? ReactDOM.createPortal(
-          <span
-            className="order-first ml-1 max-w-[60%] truncate font-sans text-xs font-medium normal-case text-foreground"
-            data-chat-code-title
-            title={titleLabel}
+          <div
+            className="order-first flex min-w-0 items-center gap-2 font-sans leading-none"
+            data-chat-code-caption
           >
-            {titleLabel}
-          </span>,
+            {titleLabel && (
+              <span
+                className="truncate text-[11px] font-medium text-foreground"
+                data-chat-code-title
+                title={titleLabel}
+              >
+                {titleLabel}
+              </span>
+            )}
+            {languageLabel && (
+              <span
+                className="shrink-0 text-[11px] text-muted-foreground"
+                data-chat-code-language
+              >
+                {languageLabel}
+              </span>
+            )}
+          </div>,
           header,
         )
         : null}

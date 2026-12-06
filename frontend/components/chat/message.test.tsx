@@ -1725,6 +1725,8 @@ describe('message behavior', () => {
     />)
     await act(async () => {})
     expect(code.querySelector('[data-chat-code-title]')?.textContent).toBe('App.tsx')
+    expect(code.querySelector('[data-chat-code-language]')?.textContent).toBe('TSX')
+    expect(code.querySelector('[data-streamdown="code-block-header"] > span')?.hasAttribute('hidden')).toBe(true)
   })
 
   test('loads authenticated markdown images and blocks unsafe sources', async () => {
