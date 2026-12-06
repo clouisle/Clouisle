@@ -1,18 +1,15 @@
 """Enforce coverage thresholds for the product and the extracted harness.
 
-The product sources keep the backend's original 95% line and branch gate. The
-standalone ``clouisle_harness`` package is measured separately at 90%: it is a
-new distribution whose error, CLI and adapter paths are exercised by both the
-backend suite and its own bare-wheel suite, and folding it into the product
-average would either hide product regressions or demand near-total coverage of
-defensive adapter branches. Both gates are enforced; neither is skipped.
+Both the product backend (`app/`) and the extracted standalone
+``clouisle_harness`` package are measured independently at the strict 95% line
+and branch coverage gate so neither can hide regressions in the other.
 """
 
 import json
 from pathlib import Path
 
 MINIMUM_PERCENT = 95.0
-HARNESS_MINIMUM_PERCENT = 90.0
+HARNESS_MINIMUM_PERCENT = 95.0
 HARNESS_PREFIX = "clouisle-harness/src/clouisle_harness/"
 
 

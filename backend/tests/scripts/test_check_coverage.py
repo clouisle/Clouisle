@@ -58,7 +58,7 @@ def test_check_coverage_rejects_product_metric_below_threshold(
         )
 
 
-@pytest.mark.parametrize(("harness_lines", "harness_branches"), [(89, 95), (95, 89)])
+@pytest.mark.parametrize(("harness_lines", "harness_branches"), [(94, 95), (95, 94)])
 def test_check_coverage_rejects_harness_metric_below_threshold(
     tmp_path, harness_lines, harness_branches
 ):
