@@ -272,6 +272,160 @@ async def test_fetch_external_stops_before_private_redirect_target(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_fetch_external_pins_the_validated_address(monkeypatch):
+    # Validate once, connect to the checked IP: a second DNS lookup could be
+    # rebound to a private address between validation and the request.
+    url = "https://example.test/a?x=1"
+    seen: dict[str, object] = {}
+
+    class FakeResponse:
+        status_code = 200
+        headers = {"content-type": "text/plain"}
+
+        async def aiter_bytes(self):
+            yield b"ok"
+
+    class FakeStream:
+        async def __aenter__(self):
+            return FakeResponse()
+
+        async def __aexit__(self, *_args):
+            return False
+
+    class FakeClient:
+        def __init__(self, **_kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return False
+
+        def stream(self, method, target, **kwargs):
+            seen["method"] = method
+            seen["target"] = target
+            seen["kwargs"] = kwargs
+            return FakeStream()
+
+    async def validated(_value):
+        return asset_url_import._ValidatedExternalUrl(
+            url,
+            host="example.test",
+            resolved_ips=["93.184.216.34"],
+        )
+
+    monkeypatch.setattr(asset_url_import.httpx, "AsyncClient", FakeClient)
+    monkeypatch.setattr(asset_url_import, "ensure_external_http_url_allowed", validated)
+
+    fetched = await fetch_external_url(url)
+
+    assert seen["method"] == "GET"
+    assert seen["target"] == "https://93.184.216.34/a?x=1"
+    assert seen["kwargs"]["headers"]["Host"] == "example.test"
+    assert seen["kwargs"]["extensions"] == {"sni_hostname": "example.test"}
+    assert fetched.final_url == url
+
+
+@pytest.mark.asyncio
+async def test_fetch_external_pins_explicit_port_and_keeps_host_header(monkeypatch):
+    url = "http://example.test:8080/a"
+    seen: dict[str, object] = {}
+
+    class FakeResponse:
+        status_code = 200
+        headers = {"content-type": "text/plain"}
+
+        async def aiter_bytes(self):
+            yield b"ok"
+
+    class FakeStream:
+        async def __aenter__(self):
+            return FakeResponse()
+
+        async def __aexit__(self, *_args):
+            return False
+
+    class FakeClient:
+        def __init__(self, **_kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return False
+
+        def stream(self, method, target, **kwargs):
+            seen["method"] = method
+            seen["target"] = target
+            seen["kwargs"] = kwargs
+            return FakeStream()
+
+    async def validated(_value):
+        return asset_url_import._ValidatedExternalUrl(
+            url,
+            host="example.test",
+            resolved_ips=["93.184.216.34"],
+        )
+
+    monkeypatch.setattr(asset_url_import.httpx, "AsyncClient", FakeClient)
+    monkeypatch.setattr(asset_url_import, "ensure_external_http_url_allowed", validated)
+
+    await fetch_external_url(url)
+
+    assert seen["target"] == "http://93.184.216.34:8080/a"
+    assert seen["kwargs"]["headers"]["Host"] == "example.test:8080"
+    assert "extensions" not in seen["kwargs"]
+
+
+@pytest.mark.asyncio
+async def test_fetch_external_keeps_the_url_when_no_addresses_were_checked(
+    monkeypatch,
+):
+    # SSRF restrictions can be disabled by an administrator; then the validator
+    # returns no addresses and the original URL is used unchanged.
+    url = "https://example.test/a"
+
+    class FakeResponse:
+        status_code = 200
+        headers = {"content-type": "text/plain"}
+
+        async def aiter_bytes(self):
+            yield b"ok"
+
+    class FakeStream:
+        async def __aenter__(self):
+            return FakeResponse()
+
+        async def __aexit__(self, *_args):
+            return False
+
+    class FakeClient:
+        def __init__(self, **_kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return False
+
+        def stream(self, method, target, **kwargs):
+            assert target == url
+            assert kwargs == {}
+            return FakeStream()
+
+    async def validated(_value):
+        return asset_url_import._ValidatedExternalUrl(url, host="example.test")
+
+    monkeypatch.setattr(asset_url_import.httpx, "AsyncClient", FakeClient)
+    monkeypatch.setattr(asset_url_import, "ensure_external_http_url_allowed", validated)
+
+    await fetch_external_url(url)
+
+
+@pytest.mark.asyncio
 async def test_fetch_external_enforces_declared_and_streamed_limits(monkeypatch):
     url = "https://example.test/big"
     _fakes(
