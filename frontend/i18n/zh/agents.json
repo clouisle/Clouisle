@@ -135,66 +135,13 @@
         "tooltip": "定义 Agent 的角色、行为和回复风格",
         "aiGenerate": "AI 生成",
         "placeholder": "在这里写你的提示词...\n\n例如：你是一个专业的客服助手，负责解答用户关于产品的问题。你应该：\n- 用友好、专业的语气回复\n- 如有不确定的问题，建议用户联系人工客服\n- 适当使用 emoji 让对话更亲切",
-        "variableHint": "输入 '{{变量名}}' 插入变量",
         "charCount": "{count} 字符",
         "systemVariables": "系统变量",
-        "userVariables": "用户变量",
-        "noVariables": "暂无变量",
-        "variableNotFound": "未找到变量 \"{query}\"",
-        "createVariable": "创建变量 \"{name}\"",
-        "undefinedVariablesHint": "以下变量未定义，点击添加到变量列表：",
         "systemVars": {
           "query": "用户输入",
           "queryDesc": "用户当前的提问内容"
-        }
-      },
-      "variables": {
-        "title": "变量",
-        "tooltip": "变量能使用户输入表单引入提示词或开场白",
-        "requiredCount": "{required}/{total} 必填",
-        "add": "添加",
-        "empty": "暂无变量。添加变量后，可以在提示词中使用 '{{变量名}}' 引用。",
-        "defaultOptions": {
-          "option1": "选项1",
-          "option2": "选项2"
         },
-        "types": {
-          "text": "文本",
-          "paragraph": "段落",
-          "select": "下拉选项",
-          "number": "数字",
-          "checkbox": "复选框",
-          "string": "文本",
-          "boolean": "布尔值",
-          "array": "数组",
-          "object": "对象",
-          "file": "文件",
-          "image": "图片",
-          "files": "多个文件",
-          "images": "多张图片"
-        },
-        "dialog": {
-          "title": "编辑变量",
-          "fieldType": "字段类型",
-          "variableName": "变量名称",
-          "variableNamePlaceholder": "name",
-          "displayName": "显示名称",
-          "displayNamePlaceholder": "显示名称",
-          "options": "选项列表",
-          "optionPlaceholder": "选项 {index}",
-          "addOption": "添加选项",
-          "maxLength": "最大长度",
-          "unlimited": "无限制",
-          "minValue": "最小值",
-          "maxValue": "最大值",
-          "defaultValue": "默认值",
-          "selectDefault": "选择默认值",
-          "defaultChecked": "默认勾选",
-          "required": "必填",
-          "hidden": "隐藏",
-          "cancel": "取消",
-          "save": "保存"
-        }
+        "variableHint": "使用 '{{query}}' 插入用户当前消息"
       },
       "knowledgeBase": {
         "title": "知识库",

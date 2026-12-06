@@ -11,7 +11,6 @@ import {
   type Agent,
   type AgentUpdateInput,
   type AgentVisibility,
-  type VariableDefinition,
   type AgentKnowledgeBaseConfig,
   type RAGMode,
   type ToolConfig,
@@ -86,7 +85,6 @@ export function AgentEditor({
   const [poweredByText, setPoweredByText] = React.useState('')
   const [visibility, setVisibility] = React.useState<AgentVisibility>('private')
   const [toolsConfig, setToolsConfig] = React.useState<ToolConfig[]>([])
-  const [variables, setVariables] = React.useState<VariableDefinition[]>([])
   const [knowledgeBaseConfigs, setKnowledgeBaseConfigs] = React.useState<AgentKnowledgeBaseConfig[]>([])
   const [ragMode, setRagMode] = React.useState<RAGMode>('agentic')
   const [enableAttachments, setEnableAttachments] = React.useState(false)
@@ -122,7 +120,6 @@ export function AgentEditor({
       setPoweredByText(data.powered_by_text || '')
       setVisibility(data.visibility)
       setToolsConfig(data.tools_config || [])
-      setVariables(data.variables || [])
       setKnowledgeBaseConfigs(data.knowledge_bases.map(akb => ({
         knowledge_base_id: akb.knowledge_base.id,
         retrieval_top_k: akb.retrieval_top_k,
@@ -173,7 +170,6 @@ export function AgentEditor({
         powered_by_text: poweredByText.trim() || null,
         visibility,
         tools_config: toolsConfig,
-        variables: variables,
         knowledge_base_configs: knowledgeBaseConfigs,
         rag_mode: knowledgeBaseConfigs.length > 0 ? ragMode : 'off',
         enable_attachments: enableAttachments,
@@ -219,7 +215,6 @@ export function AgentEditor({
     poweredByText,
     visibility,
     toolsConfig,
-    variables,
     knowledgeBaseConfigs,
     ragMode,
     enableAttachments,
@@ -260,9 +255,6 @@ export function AgentEditor({
     }
     if (data.tools_config !== undefined) {
       setToolsConfig(data.tools_config || [])
-    }
-    if (data.variables !== undefined) {
-      setVariables(data.variables || [])
     }
     if (data.knowledge_base_configs !== undefined) {
       const nextKnowledgeBaseConfigs = data.knowledge_base_configs || []

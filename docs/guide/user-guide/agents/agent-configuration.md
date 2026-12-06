@@ -5,7 +5,7 @@ This guide covers how to configure AI agents in Clouisle.
 ## Overview
 
 Clouisle provides a dedicated **Agent Studio** (`/app/apps/{agent_id}`) with a responsive editor and live preview:
-- **Orchestration Editor**: Configure the model, prompt, variables, knowledge bases, tools, chat behavior, and runtime parameters.
+- **Orchestration Editor**: Configure the model, prompt, knowledge bases, tools, chat behavior, and runtime parameters.
 - **Live Preview Panel**: A persistent side-by-side chat sandbox on desktop, where you can test draft changes without publishing.
 - **Top Toolbar**: Access agent metadata, preview, publication controls, the Embed widget drawer, and Agent Settings.
 
@@ -24,10 +24,9 @@ Clouisle provides a dedicated **Agent Studio** (`/app/apps/{agent_id}`) with a r
 │                                         │  ├────────────────────────────────────────┤  │
 │  ▼ System Prompt                        │  │ Opening Message:                       │  │
 │    [ ✨ AI Generate Prompt ]            │  │ "Hello! How can I assist you today?"   │  │
-│    [ Prompt Textarea / {{variables}} ]  │  │                                        │  │
+│    [ Prompt Textarea / {{query}} ]      │  │                                        │  │
 │                                         │  │ [Suggested Question 1] [Question 2]    │  │
-│  ▼ Variables                            │  │                                        │  │
-│    [ + Add Variable (Text/Select/...) ] │  │ User: Test query...                    │  │
+│    [ Prompt Textarea / {{query}} ]      │  │ User: Test query...                    │  │
 │                                         │  │ Agent: (Streaming response with tools) │  │
 │  ▼ Knowledge Bases (RAG)                │  ├────────────────────────────────────────┤  │
 │    [ + Add Knowledge Base ]             │  │ [📎] Type a test message...     [Send] │  │
@@ -120,52 +119,23 @@ Clouisle includes an integrated AI Prompt Optimizer to help you craft high-perfo
 
 1. Click the **✨ AI Generate / Optimize** button at the top-right of the Prompt Editor.
 2. Enter your agent's core intent in plain language (e.g., *"An IT helpdesk assistant that diagnoses network issues and searches our internal runbooks"*).
-3. Pick a **Task Type** and, under advanced options, tone, detail level, focus, and reasoning constraints. The generator already receives your configured tools, knowledge bases, variables, RAG mode, and capability switches.
+3. Pick a **Task Type** and, under advanced options, tone, detail level, focus, and reasoning constraints. The generator already receives your configured tools, knowledge bases, RAG mode, and capability switches.
 4. Click **Generate**. The AI follows a fixed prompt standard: role and objective, scope, workflow, tool and knowledge usage, clarification and confirmation, output format, and boundaries. It keeps only sections that carry real content and never invents tools or variables.
 5. Click **Apply** to load the generated text directly into your editor.
 
-### Dynamic Variables & Placeholders
+### Template Placeholders
 
-System prompts support dynamic variable interpolation using double curly braces:
+System prompts can reference the current user message with `{{query}}`:
 
 ```markdown
-You are an automated support engineer for {{company_name}}.
-Your current customer tier is {{user_tier}}.
-
+You are an automated support engineer.
 Answer the user inquiry: {{query}}
 ```
 
-**Variable Types and Resolution:**
-- **`{{query}}`**: Automatically bound to the current incoming user message.
-- **Custom Variables**: Defined in the **Variables** configuration section. When configured:
-  - The prompt editor highlights matched `{{variable_name}}` tokens.
-  - During preview or live chat, a **Variable Input Bar / Drawer** prompts the user to supply values before starting the conversation.
+`{{query}}` is bound automatically to the incoming user message. Custom input variables are no longer configured in the Agent editor; agents created through the API that already define variables keep their saved definitions and runtime input form.
 
 ---
 
-## Dynamic Variables Editor
-
-Dynamic variables allow agents to adapt to custom parameters supplied at conversation start.
-
-### Supported Variable Types
-
-| Type | Description | Input Widget |
-|------|-------------|--------------|
-| **Text** | Single-line short string | Text input box |
-| **Paragraph** | Multi-line text block | Textarea |
-| **Select** | Predefined single-choice list | Dropdown selector with configurable options |
-| **Number** | Numeric value (integers/floats) | Number input field with optional min/max validation |
-| **Checkbox** | Boolean true/false flag | Toggle switch or checkbox |
-| **Secret** | Sensitive credentials or tokens | Masked input field (`password` type) |
-
-### Variable Configuration Options
-
-- **Key**: Variable name referenced in the prompt (e.g., `company_name`, alphanumeric + underscores).
-- **Display Name**: User-friendly label shown in the input drawer.
-- **Description / Tooltip**: Helpful hints for the user entering the value.
-- **Required**: If enabled, users must fill this variable before sending the first message.
-- **Default Value**: Initial pre-filled value.
-- **Hidden**: Hides the variable from regular conversation drawers (useful when values are passed programmatically via API or Embed URL parameters).
 ## Chat Behavior Settings
 
 The following toggles control the chat experience:
@@ -286,7 +256,6 @@ The right-hand column houses the **AgentPreviewPanel**, giving you an instant in
 ┌────────────────────────────────────────────────────────┐
 │ 🤖 Customer Support Agent           [🔄 Reset Session] │
 ├────────────────────────────────────────────────────────┤
-│ [📋 Variables: company_name = "Acme", tier = "Gold"]   │
 ├────────────────────────────────────────────────────────┤
 │ 👋 Hi! Welcome to Acme Support. How can I help?        │
 │                                                        │
@@ -306,7 +275,6 @@ The right-hand column houses the **AgentPreviewPanel**, giving you an instant in
 
 1. **Instant Draft Execution**: Messages sent in the preview panel run against your current unsaved/draft configuration (prompt, model, tools, RAG settings) without requiring you to publish.
 2. **🔄 Reset Session Button**: Click the reset icon in the top-right corner of the panel to clear the conversation history and start a fresh test run. Always reset after major prompt or tool modifications to ensure clean context.
-3. **Variable Testing Drawer**: If you have defined custom variables, the preview panel displays a collapsible variable drawer at the top. You can modify variable values on the fly and verify prompt interpolation immediately.
 4. **Tool and CoT Inspection**: Watch reasoning/Chain of Thought unfold in real time. Hover over tool call badges to inspect tool inputs and outputs.
 5. **Ask User Interactive Testing**: If `Enable interactive questions` is enabled, verify how question prompts, choice chips, custom answers, and skips behave directly in the preview composer.
 6. **Opening Message & Suggested Questions Preview**: Test whether your opening greeting and suggestion chips render and trigger correctly.

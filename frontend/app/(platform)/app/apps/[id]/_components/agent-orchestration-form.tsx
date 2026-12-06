@@ -21,7 +21,6 @@ import {
   type KnowledgeBase,
   type TeamModel,
   type ToolConfig,
-  type VariableDefinition,
   type AgentKnowledgeBaseConfig,
   type RAGMode,
   type AttachmentConfig,
@@ -47,7 +46,6 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
-import { VariableEditor, AddVariableButton, createNewVariable } from './variable-editor'
 import { KnowledgeBaseSelector, AddKnowledgeBaseButton } from './knowledge-base-selector'
 import { ToolSelector, AddToolButton, useTools } from './tool-selector'
 import { PromptEditor } from './prompt-editor'
@@ -183,11 +181,6 @@ export function AgentOrchestrationForm({
   const [systemPrompt, setSystemPrompt] = React.useState(
     agent.system_prompt || ''
   )
-  const [variables, setVariables] = React.useState<VariableDefinition[]>(
-    agent.variables || []
-  )
-  const [variableEditingIndex, setVariableEditingIndex] = React.useState<number | null>(null)
-  const [isNewVariable, setIsNewVariable] = React.useState(false)
   const [knowledgeBaseConfigs, setKnowledgeBaseConfigs] = React.useState<AgentKnowledgeBaseConfig[]>(
     agent.knowledge_bases.map(akb => ({
       knowledge_base_id: akb.knowledge_base.id,
@@ -235,7 +228,6 @@ export function AgentOrchestrationForm({
   // Sync state with agent prop when it changes
   React.useEffect(() => {
     setSystemPrompt(agent.system_prompt || '')
-    setVariables(agent.variables || [])
     setKnowledgeBaseConfigs(
       agent.knowledge_bases.map(akb => ({
         knowledge_base_id: akb.knowledge_base.id,
@@ -274,7 +266,6 @@ export function AgentOrchestrationForm({
   }, [agent])
 
   // Collapsed states
-  const [variablesCollapsed, setVariablesCollapsed] = React.useState(true)
   const [kbCollapsed, setKbCollapsed] = React.useState(true)
   const [toolsCollapsed, setToolsCollapsed] = React.useState(true)
   const [attachmentsCollapsed, setAttachmentsCollapsed] = React.useState(true)
@@ -330,7 +321,6 @@ export function AgentOrchestrationForm({
     onUpdate({
       system_prompt: systemPrompt || null,
       tools_config: toolsConfig,
-      variables: variables,
       knowledge_base_configs: knowledgeBaseConfigs,
       enable_attachments: enableAttachments,
       enable_user_input_request: enableUserInputRequest,
@@ -343,7 +333,7 @@ export function AgentOrchestrationForm({
       attachment_config: enableAttachments ? attachmentConfig : null,
       rag_mode: effectiveRagMode,
     })
-  }, [systemPrompt, toolsConfig, variables, knowledgeBaseConfigs, enableAttachments, enableUserInputRequest, enableMemory, memoryConfig, enableImageGeneration, imageGenerationConfig, enableVideoGeneration, videoGenerationConfig, attachmentConfig, effectiveRagMode, onUpdate])
+  }, [systemPrompt, toolsConfig, knowledgeBaseConfigs, enableAttachments, enableUserInputRequest, enableMemory, memoryConfig, enableImageGeneration, imageGenerationConfig, enableVideoGeneration, videoGenerationConfig, attachmentConfig, effectiveRagMode, onUpdate])
 
   // Character count for prompt
   const promptLength = systemPrompt.length
@@ -376,7 +366,6 @@ export function AgentOrchestrationForm({
         description: kb.description ?? undefined,
         config: knowledgeBaseConfigs.find((c) => c.knowledge_base_id === kb.id)!,
       })),
-    variables,
     rag_mode: effectiveRagMode,
     capabilities: {
       enable_attachments: enableAttachments,
@@ -390,7 +379,7 @@ export function AgentOrchestrationForm({
       enable_video_generation: enableVideoGeneration,
       video_generation_config: enableVideoGeneration ? videoGenerationConfig : null,
     },
-  }), [agent.name, agent.description, agent.enable_citations, toolsConfig, availableTools, knowledgeBases, knowledgeBaseConfigs, variables, effectiveRagMode, enableAttachments, attachmentConfig, enableUserInputRequest, enableMemory, memoryConfig, enableImageGeneration, imageGenerationConfig, enableVideoGeneration, videoGenerationConfig])
+  }), [agent.name, agent.description, agent.enable_citations, toolsConfig, availableTools, knowledgeBases, knowledgeBaseConfigs, effectiveRagMode, enableAttachments, attachmentConfig, enableUserInputRequest, enableMemory, memoryConfig, enableImageGeneration, imageGenerationConfig, enableVideoGeneration, videoGenerationConfig])
 
   const handleAddTool = (tool: Tool) => {
     let newConfig: ToolConfig
@@ -472,16 +461,6 @@ export function AgentOrchestrationForm({
           <PromptEditor
             value={systemPrompt}
             onChange={setSystemPrompt}
-            variables={variables}
-            onAddVariable={(name, type) => {
-              const newVar = createNewVariable(type, variables, [
-                t('variables.defaultOptions.option1'),
-                t('variables.defaultOptions.option2'),
-              ])
-              newVar.name = name
-              newVar.label = name
-              setVariables([...variables, newVar])
-            }}
             placeholder={t('prompt.placeholder')}
             enableFileUpload={enableAttachments}
             readOnly={!canUpdate}
@@ -496,53 +475,6 @@ export function AgentOrchestrationForm({
           </div>
         </div>
       </div>
-
-      {/* Variables Section */}
-      <ConfigCard
-        data-testid="agent-variables-section"
-        icon={FileUp}
-        iconColor="text-blue-500"
-        title={t('variables.title')}
-        tooltip={t('variables.tooltip')}
-        badge={
-          variables.length > 0 && (
-            <span className="text-xs text-muted-foreground">
-              {t('variables.requiredCount', { required: variables.filter(v => v.required).length, total: variables.length })}
-            </span>
-          )
-        }
-        action={
-          canUpdate ? (
-            <AddVariableButton
-              onAdd={(type) => {
-                const newVar = createNewVariable(type, variables, [
-                  t('variables.defaultOptions.option1'),
-                  t('variables.defaultOptions.option2'),
-                ])
-                const newVariables = [...variables, newVar]
-                setVariables(newVariables)
-                setVariableEditingIndex(newVariables.length - 1)
-                setIsNewVariable(true)
-                setVariablesCollapsed(false)
-              }}
-            />
-          ) : null
-        }
-        collapsed={variablesCollapsed}
-        onToggle={() => setVariablesCollapsed(!variablesCollapsed)}
-      >
-        <VariableEditor
-          variables={variables}
-          onChange={setVariables}
-          editingIndex={variableEditingIndex}
-          onEditingIndexChange={(index) => {
-            setVariableEditingIndex(index)
-            if (index === null) setIsNewVariable(false)
-          }}
-          isNewVariable={isNewVariable}
-          readOnly={!canUpdate}
-        />
-      </ConfigCard>
 
       {/* Knowledge Base Section */}
       <ConfigCard

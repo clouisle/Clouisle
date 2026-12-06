@@ -14,8 +14,6 @@ const Input = component('Input')
 const Select = component('Select')
 const PromptEditor = component('PromptEditor')
 const PromptGenerateDialog = component('PromptGenerateDialog')
-const VariableEditor = component('VariableEditor')
-const AddVariableButton = component('AddVariableButton')
 const KnowledgeBaseSelector = component('KnowledgeBaseSelector')
 const AddKnowledgeBaseButton = component('AddKnowledgeBaseButton')
 const ToolSelector = component('ToolSelector')
@@ -33,7 +31,6 @@ const dependenciesChanged = (previous: unknown[] | undefined, next: unknown[]) =
 const getKnowledgeBases = mock(() => Promise.resolve({ items: [] as Array<Record<string, unknown>> }))
 const listFileParsers = mock(() => Promise.resolve([] as Array<Record<string, unknown>>))
 const getTeamModels = mock(() => Promise.resolve([] as Array<Record<string, unknown>>))
-const createNewVariable = mock((type: string) => ({ name: '', label: '', type, required: false }))
 const availableTools = [
   { id: 'custom-1', type: 'custom', name: 'custom-tool', display_name: 'Custom Tool', description: 'Does work' },
   { id: 'mcp-1', type: 'mcp', name: 'mcp-tool' },
@@ -93,7 +90,6 @@ mock.module('@/components/ui/select', () => ({
 mock.module('@/components/ui/tooltip', () => ({
   Tooltip: component('Tooltip'), TooltipContent: component('TooltipContent'), TooltipTrigger: component('TooltipTrigger'),
 }))
-mock.module('./variable-editor', () => ({ VariableEditor, AddVariableButton, createNewVariable }))
 mock.module('./knowledge-base-selector', () => ({ KnowledgeBaseSelector, AddKnowledgeBaseButton }))
 mock.module('./tool-selector', () => ({
   ToolSelector, AddToolButton, useTools: () => ({ tools: availableTools }),
@@ -108,7 +104,6 @@ const agent = {
   name: 'Researcher',
   description: 'Find evidence',
   system_prompt: '',
-  variables: [],
   knowledge_bases: [],
   tools_config: [],
 
@@ -138,7 +133,6 @@ function render(onUpdate = mock(() => undefined), currentAgent = agent, options:
 
 const find = (tree: Node, type: unknown) => descendants(tree).filter((node) => node.type === type)
 const findByTestId = (tree: Node, testId: string) => descendants(tree).find((node) => node.props['data-testid'] === testId)!
-const renderComponent = (node: Node) => (node.type as (props: Record<string, unknown>) => Node)(node.props)
 const change = (node: Node, value: string) =>
   (node.props.onChange as (event: { target: { value: string } }) => void)({ target: { value } })
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -153,7 +147,6 @@ beforeEach(() => {
   listFileParsers.mockResolvedValue([])
   getTeamModels.mockReset()
   getTeamModels.mockResolvedValue([])
-  createNewVariable.mockClear()
 })
 
 describe('AgentOrchestrationForm', () => {
@@ -250,8 +243,6 @@ describe('AgentOrchestrationForm', () => {
 
     const dialog = find(tree, PromptGenerateDialog)[0]
     ;(dialog.props.onApply as (value: string) => void)('Generated prompt')
-    const promptEditor = find(tree, PromptEditor)[0]
-    ;(promptEditor.props.onAddVariable as (name: string, type: string) => void)('topic', 'text')
     const addKnowledgeBase = find(tree, AddKnowledgeBaseButton)[0]
     ;(addKnowledgeBase.props.onAdd as (kb: { id: string }) => void)({ id: 'kb-9' })
 
@@ -267,10 +258,8 @@ describe('AgentOrchestrationForm', () => {
       tree = render(onUpdate).tree
     }
 
-    expect(createNewVariable).toHaveBeenCalledWith('text', [], ['variables.defaultOptions.option1', 'variables.defaultOptions.option2'])
     expect(onUpdate).toHaveBeenLastCalledWith(expect.objectContaining({
       system_prompt: 'Generated prompt',
-      variables: [expect.objectContaining({ name: 'topic', label: 'topic', type: 'text' })],
       knowledge_base_configs: [{ knowledge_base_id: 'kb-9', retrieval_top_k: 3, score_threshold: 0.3, search_mode: 'hybrid' }],
       tools_config: [
         { type: 'builtin', name: 'search' },
@@ -344,7 +333,7 @@ describe('AgentOrchestrationForm', () => {
     let tree = render(onUpdate, enabledAgent).tree
 
     for (const testId of [
-      'agent-variables-section', 'agent-kb-section', 'agent-tools-section', 'agent-attachments-section',
+      'agent-kb-section', 'agent-tools-section', 'agent-attachments-section',
       'agent-user-input-section',
       'agent-image-generation-section', 'agent-video-generation-section',
     ]) {
@@ -352,13 +341,6 @@ describe('AgentOrchestrationForm', () => {
       ;(card.props.onToggle as () => void)()
       tree = render(onUpdate, enabledAgent).tree
     }
-
-    const addVariable = find(tree, AddVariableButton)[0]
-    ;(addVariable.props.onAdd as (type: string) => void)('select')
-    tree = render(onUpdate, enabledAgent).tree
-    const variableEditor = find(tree, VariableEditor)[0]
-    ;(variableEditor.props.onEditingIndexChange as (index: number | null) => void)(null)
-    ;(variableEditor.props.onChange as (variables: unknown[]) => void)([{ name: 'region', type: 'text' }])
 
     const select = (value: string) => find(tree, Select).find((node) => node.props.value === value)!
     const choose = (current: string, next: string) => {
@@ -387,7 +369,6 @@ describe('AgentOrchestrationForm', () => {
     const payload = onUpdate.mock.calls.at(-1)?.[0]
     expect(payload).toEqual(expect.objectContaining({
       rag_mode: 'auto',
-      variables: [{ name: 'region', type: 'text' }],
       attachment_config: expect.objectContaining({ allowed_extensions: expect.any(Array) }),
       image_generation_config: expect.objectContaining({ default_model_ref: 'image-1', default_height: 4096, max_images: 1 }),
       video_generation_config: expect.objectContaining({ default_model_ref: null, default_duration: 30, max_duration: 1, default_aspect_ratio: '9:16', poll_timeout_s: 600 }),
@@ -403,8 +384,6 @@ describe('AgentOrchestrationForm', () => {
       rag_mode: 'auto',
     }))
 
-    const renderedCard = renderComponent(findByTestId(tree, 'agent-variables-section'))
-    expect(renderedCard.props['data-testid']).toBe('agent-variables-section')
   })
 
   test('synchronizes replacement agent data and reloads after team/API recovery', async () => {
@@ -424,7 +403,6 @@ describe('AgentOrchestrationForm', () => {
     const replacement = {
       ...agent,
       system_prompt: 'Replacement',
-      variables: [{ name: 'query', type: 'text' }],
       knowledge_bases: [{ knowledge_base: { id: 'kb-2' }, retrieval_top_k: 7, score_threshold: 0.8, search_mode: null }],
       tools_config: [{ type: 'skill', skill_id: 'skill-1', name: 'writer' }],
 
@@ -434,7 +412,6 @@ describe('AgentOrchestrationForm', () => {
     tree = render(onUpdate, replacement).tree
     expect(find(tree, PromptEditor)[0].props.value).toBe('Replacement')
     expect(onUpdate).toHaveBeenLastCalledWith(expect.objectContaining({
-      variables: [{ name: 'query', type: 'text' }],
       knowledge_base_configs: [{ knowledge_base_id: 'kb-2', retrieval_top_k: 7, score_threshold: 0.8, search_mode: 'hybrid' }],
       tools_config: [{ type: 'skill', skill_id: 'skill-1', name: 'writer' }],
 
@@ -444,12 +421,9 @@ describe('AgentOrchestrationForm', () => {
 
   test('hides add buttons and switches when canUpdate is false', () => {
     const tree = render(mock(() => undefined), undefined, { canUpdate: false }).tree
-    expect(find(tree, AddVariableButton)).toHaveLength(0)
     expect(find(tree, AddKnowledgeBaseButton)).toHaveLength(0)
     expect(find(tree, AddToolButton)).toHaveLength(0)
     expect(find(tree, Switch)).toHaveLength(0)
-    const variableEditor = find(tree, VariableEditor)[0]
-    expect(variableEditor.props.readOnly).toBe(true)
     const kbSelector = find(tree, KnowledgeBaseSelector)[0]
     expect(kbSelector.props.readOnly).toBe(true)
     const toolSelector = find(tree, ToolSelector)[0]

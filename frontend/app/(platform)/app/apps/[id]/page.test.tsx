@@ -69,7 +69,6 @@ const agent = {
   hide_reasoning: false,
   hide_artifact_list: true,
   tools_config: [],
-  variables: [],
   opening_message: '',
   suggested_questions: [],
   knowledge_bases: [],
@@ -180,7 +179,6 @@ describe('AgentEditor', () => {
     ;(orchestrationProps.onUpdate as (data: Record<string, unknown>) => void)({
       system_prompt: 'updated',
       tools_config: [{ name: 'search' }],
-      variables: [{ name: 'topic' }],
       knowledge_base_configs: [{ knowledge_base_id: 'kb-1' }],
       rag_mode: 'auto',
       enable_user_input_request: true,
@@ -195,7 +193,7 @@ describe('AgentEditor', () => {
       attachment_config: { max_file_size: 1024 },
     })
 
-    expect(setState).toHaveBeenCalledTimes(15)
+    expect(setState).toHaveBeenCalledTimes(14)
   })
 
   it('exposes publish by permission and opens editor actions', () => {

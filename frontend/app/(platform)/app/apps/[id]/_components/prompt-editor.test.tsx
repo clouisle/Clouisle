@@ -11,7 +11,7 @@ mock.module('react', () => ({
 mock.module('react/jsx-runtime', () => ({ jsx, jsxs: jsx, Fragment: Symbol.for('react.fragment') }))
 mock.module('react/jsx-dev-runtime', () => ({ jsxDEV: jsx, Fragment: Symbol.for('react.fragment') }))
 mock.module('@/lib/i18n', () => ({
-  useTranslations: () => (key: string, values?: Record<string, string>) => values ? `${key}:${values.query ?? values.name}` : key,
+  useTranslations: () => (key: string) => key,
 }))
 mock.module('lucide-react', () => ({ MessageSquare: messageSquare }))
 mock.module('@/components/prompt-variable-editor', () => ({ PromptVariableEditor: promptVariableEditor }))
@@ -20,66 +20,45 @@ const { PromptEditor } = await import('./prompt-editor')
 
 type EditorNode = { type: unknown, props: Record<string, unknown> }
 
-function render(value = 'Hello {{draft') {
+function render(value = 'Hello {{query') {
   const onChange = mock(() => {})
-  const onAddVariable = mock(() => {})
   const tree = PromptEditor({
     value,
     onChange,
-    onAddVariable,
-    variables: [{ name: 'audience', label: null }],
     placeholder: 'Write a prompt',
     className: 'custom',
   }) as unknown as EditorNode
-  return { tree, onChange, onAddVariable }
+  return { tree, onChange }
 }
 
-test('maps variables and forwards editor callbacks and labels', () => {
-  const { tree, onChange, onAddVariable } = render()
+test('forwards the prompt and exposes only the system query variable', () => {
+  const { tree, onChange } = render()
 
   expect(tree.type).toBe(promptVariableEditor)
   expect(tree.props).toMatchObject({
-    value: 'Hello {{draft',
+    value: 'Hello {{query',
     placeholder: 'Write a prompt',
     className: 'custom',
     groupMode: 'system-user',
     systemGroupLabel: 'systemVariables',
-    userGroupLabel: 'userVariables',
-    allowCreateVariable: true,
-    showUndefinedWarnings: true,
-    noVariablesText: 'noVariables',
+    allowCreateVariable: false,
+    showUndefinedWarnings: false,
   })
   expect(tree.props.variables).toEqual([
     { ref: 'query', name: 'query', label: 'systemVars.query', isSystem: true, icon: messageSquare },
-    { ref: 'audience', name: 'audience', label: undefined, isSystem: false },
   ])
-  expect((tree.props.variableNotFoundText as (query: string) => string)('missing')).toBe('variableNotFound:missing')
-  expect((tree.props.createVariableText as (name: string) => string)('topic')).toBe('createVariable:topic')
+  expect(tree.props.userGroupLabel).toBeUndefined()
+  expect(tree.props.onCreateVariable).toBeUndefined()
+  expect(tree.props.onUndefinedVariableClick).toBeUndefined()
 
   ;(tree.props.onChange as (value: string) => void)('Updated')
   expect(onChange).toHaveBeenCalledWith('Updated')
-  ;(tree.props.onUndefinedVariableClick as (name: string) => void)('missing')
-  expect(onAddVariable).toHaveBeenCalledWith('missing', 'text')
-})
-
-test('creates a text variable and only replaces an unfinished token', () => {
-  const active = render()
-  ;(active.tree.props.onCreateVariable as (name: string) => void)('topic')
-  expect(active.onAddVariable).toHaveBeenCalledWith('topic', 'text')
-  expect(active.onChange).toHaveBeenCalledWith('Hello {{topic}}')
-
-  const boundary = render('Hello {{draft value')
-  ;(boundary.tree.props.onCreateVariable as (name: string) => void)('topic')
-  expect(boundary.onAddVariable).toHaveBeenCalledWith('topic', 'text')
-  expect(boundary.onChange).toHaveBeenCalledWith('Hello {{draft value')
 })
 
 test('supports readOnly mode', () => {
   const tree = PromptEditor({
     value: 'Hello',
     onChange: mock(() => {}),
-    onAddVariable: mock(() => {}),
-    variables: [],
     readOnly: true,
   }) as unknown as EditorNode
 
