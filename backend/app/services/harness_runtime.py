@@ -1470,7 +1470,7 @@ class _ProductHost:
             }
         assert ctx.round_id is not None
         tool_index = self.state.next_round_index()
-        next_index = await agent_round.persist_tool_result(
+        await agent_round.persist_tool_result(
             conversation=ctx.conversation,
             content=record.get("persist_result") or record["display_result"],
             tool_call_id=record["id"],
@@ -1480,7 +1480,17 @@ class _ProductHost:
             iteration_index=iteration,
             branch_parent_id=ctx.step_branch_parent_id,
         )
-        if next_index == tool_index:
+        history = ctx.working_history_override
+        already_in_history = bool(
+            record["id"]
+            and history is not None
+            and any(
+                entry.get("role") == "tool"
+                and entry.get("tool_call_id") == record["id"]
+                for entry in history
+            )
+        )
+        if already_in_history:
             return
         self._append_history(
             role="tool",
