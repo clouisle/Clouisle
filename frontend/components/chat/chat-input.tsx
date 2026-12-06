@@ -427,142 +427,144 @@ export function ChatInput({
         </div>
       )}
 
-      {/* File Attachments Preview */}
-      {files.length > 0 && (
-        <div className="mb-2 space-y-1.5">
-          {/* Image Previews - Grid layout */}
-          {imageFiles.length > 0 && (
-            <div className="flex flex-wrap gap-2">
-              {imageFiles.map((file) => (
-                <ImagePreview key={file.id} file={file} onRemove={removeFile} />
-              ))}
-            </div>
-          )}
-          {/* Document Previews - Compact list */}
-          {documentFiles.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
-              {documentFiles.map((file) => (
-                <DocumentPreview key={file.id} file={file} onRemove={removeFile} />
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-      {fileError && (
-        <p className="mb-2 text-xs text-destructive">{fileError}</p>
-      )}
-
       {/* Input Area - OpenAI Style */}
       <div className={cn(
-        'flex items-end gap-1 border bg-background dark:bg-muted shadow-sm pl-1 pr-1.5 py-1.5',
-        isMultiline ? 'rounded-2xl' : 'rounded-full',
+        'flex flex-col border bg-background dark:bg-muted shadow-sm',
+        isMultiline || files.length > 0 ? 'rounded-2xl' : 'rounded-full',
         isDragging && 'opacity-50'
       )}>
-        {/* Attachment Button */}
-        {showAttachments && (
-          <>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept={effectiveAcceptedTypes}
-              multiple
-              className="hidden"
-              onChange={handleFileSelect}
-              disabled={disabled || attachmentsDisabledDuringRun || files.length >= maxFiles}
-            />
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    className={cn(
-                      'flex h-9 w-9 items-center justify-center rounded-full hover:bg-accent transition-colors',
-                      (disabled || attachmentsDisabledDuringRun || files.length >= maxFiles) && 'opacity-50 cursor-not-allowed'
-                    )}
-                    onClick={() => fileInputRef.current?.click()}
-                    disabled={disabled || attachmentsDisabledDuringRun || files.length >= maxFiles}
-                  >
-                    <Plus className="h-5 w-5" />
-                  </button>
-                }
-              />
-              <TooltipContent>
-                {attachmentsDisabledDuringRun
-                  ? t('attachmentsDisabledDuringRun')
-                  : files.length >= maxFiles
-                    ? t('maxFilesReached', { max: maxFiles })
-                    : t('attachFile')}
-              </TooltipContent>
-            </Tooltip>
-          </>
+        {/* File Attachments Preview */}
+        {files.length > 0 && (
+          <div className="space-y-1.5 px-2.5 pt-2">
+            {/* Image Previews - Grid layout */}
+            {imageFiles.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {imageFiles.map((file) => (
+                  <ImagePreview key={file.id} file={file} onRemove={removeFile} />
+                ))}
+              </div>
+            )}
+            {/* Document Previews - Compact list */}
+            {documentFiles.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {documentFiles.map((file) => (
+                  <DocumentPreview key={file.id} file={file} onRemove={removeFile} />
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+        {fileError && (
+          <p className="px-2.5 pt-1.5 text-xs text-destructive">{fileError}</p>
         )}
 
-        {/* Text Input */}
-        <div className="flex-1 min-w-0">
-          <Textarea
-            ref={textareaRef}
-            value={value}
-            onChange={(e) => onChange(e.target.value)}
-            onKeyDown={handleKeyDown}
-            onPaste={handlePaste}
-            onCompositionStart={handleCompositionStart}
-            onCompositionEnd={handleCompositionEnd}
-            placeholder={placeholder ?? t('placeholder')}
-            disabled={disabled}
-            data-testid="chat-input"
-            className={cn(
-              'min-h-9 max-h-32 resize-none border-0 bg-transparent dark:bg-transparent shadow-none focus-visible:ring-0 py-1.5 px-2 text-base md:text-base',
-              'placeholder:text-muted-foreground/60 placeholder:truncate'
+        <div className="flex items-end gap-1 pl-1 pr-1.5 py-1.5">
+          {/* Attachment Button */}
+          {showAttachments && (
+            <>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept={effectiveAcceptedTypes}
+                multiple
+                className="hidden"
+                onChange={handleFileSelect}
+                disabled={disabled || attachmentsDisabledDuringRun || files.length >= maxFiles}
+              />
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      className={cn(
+                        'flex h-9 w-9 items-center justify-center rounded-full hover:bg-accent transition-colors',
+                        (disabled || attachmentsDisabledDuringRun || files.length >= maxFiles) && 'opacity-50 cursor-not-allowed'
+                      )}
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={disabled || attachmentsDisabledDuringRun || files.length >= maxFiles}
+                    >
+                      <Plus className="h-5 w-5" />
+                    </button>
+                  }
+                />
+                <TooltipContent>
+                  {attachmentsDisabledDuringRun
+                    ? t('attachmentsDisabledDuringRun')
+                    : files.length >= maxFiles
+                      ? t('maxFilesReached', { max: maxFiles })
+                      : t('attachFile')}
+                </TooltipContent>
+              </Tooltip>
+            </>
+          )}
+
+          {/* Text Input */}
+          <div className="flex-1 min-w-0">
+            <Textarea
+              ref={textareaRef}
+              value={value}
+              onChange={(e) => onChange(e.target.value)}
+              onKeyDown={handleKeyDown}
+              onPaste={handlePaste}
+              onCompositionStart={handleCompositionStart}
+              onCompositionEnd={handleCompositionEnd}
+              placeholder={placeholder ?? t('placeholder')}
+              disabled={disabled}
+              data-testid="chat-input"
+              className={cn(
+                'min-h-9 max-h-32 resize-none border-0 bg-transparent dark:bg-transparent shadow-none focus-visible:ring-0 py-1.5 px-2 text-base md:text-base',
+                'placeholder:text-muted-foreground/60 placeholder:truncate'
+              )}
+            />
+          </div>
+          {/* Submit and Stop Controls — mutually exclusive: stop while a run
+              is active, otherwise send */}
+          <div className="flex items-center gap-1">
+            {showStop && (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label={t('stop')}
+                      className="flex h-9 w-9 items-center justify-center rounded-full bg-foreground text-background hover:bg-foreground/90 dark:bg-white dark:hover:bg-white/90 transition-colors cursor-pointer shrink-0"
+                      onClick={(e) => {
+                        e?.preventDefault?.()
+                        e?.stopPropagation?.()
+                        onStop?.()
+                      }}
+                    >
+                      <StopCircle className="h-5 w-5" />
+                    </button>
+                  }
+                />
+                <TooltipContent>{t('stop')}</TooltipContent>
+              </Tooltip>
             )}
-          />
-        </div>
-        {/* Submit and Stop Controls — mutually exclusive: stop while a run
-            is active, otherwise send */}
-        <div className="flex items-center gap-1">
-          {showStop && (
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    aria-label={t('stop')}
-                    className="flex h-9 w-9 items-center justify-center rounded-full bg-foreground text-background hover:bg-foreground/90 dark:bg-white dark:hover:bg-white/90 transition-colors cursor-pointer shrink-0"
-                    onClick={(e) => {
-                      e?.preventDefault?.()
-                      e?.stopPropagation?.()
-                      onStop?.()
-                    }}
-                  >
-                    <StopCircle className="h-5 w-5" />
-                  </button>
-                }
-              />
-              <TooltipContent>{t('stop')}</TooltipContent>
-            </Tooltip>
-          )}
-          {(!showStop || canSubmit) && (
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    aria-label={t('send')}
-                    className={cn(
-                      'flex h-9 w-9 items-center justify-center rounded-full transition-colors',
-                      canSubmit
-                        ? 'bg-foreground text-background hover:bg-foreground/90 dark:bg-white dark:hover:bg-white/90 cursor-pointer'
-                        : 'bg-muted text-muted-foreground cursor-not-allowed dark:bg-white/10'
-                    )}
-                    onClick={handleSubmit}
-                    disabled={!canSubmit}
-                  >
-                    <ArrowUp className="h-5 w-5" />
-                  </button>
-                }
-              />
-              <TooltipContent>{isRunning ? t('steeringQueued') : t('send')}</TooltipContent>
-            </Tooltip>
-          )}
+            {(!showStop || canSubmit) && (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label={t('send')}
+                      className={cn(
+                        'flex h-9 w-9 items-center justify-center rounded-full transition-colors',
+                        canSubmit
+                          ? 'bg-foreground text-background hover:bg-foreground/90 dark:bg-white dark:hover:bg-white/90 cursor-pointer'
+                          : 'bg-muted text-muted-foreground cursor-not-allowed dark:bg-white/10'
+                      )}
+                      onClick={handleSubmit}
+                      disabled={!canSubmit}
+                    >
+                      <ArrowUp className="h-5 w-5" />
+                    </button>
+                  }
+                />
+                <TooltipContent>{isRunning ? t('steeringQueued') : t('send')}</TooltipContent>
+              </Tooltip>
+            )}
+          </div>
         </div>
       </div>
     </div>
