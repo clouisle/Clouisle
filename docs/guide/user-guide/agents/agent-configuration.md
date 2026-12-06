@@ -24,9 +24,9 @@ Clouisle provides a dedicated **Agent Studio** (`/app/apps/{agent_id}`) with a r
 │                                         │  ├────────────────────────────────────────┤  │
 │  ▼ System Prompt                        │  │ Opening Message:                       │  │
 │    [ ✨ AI Generate Prompt ]            │  │ "Hello! How can I assist you today?"   │  │
-│    [ Prompt Textarea / {{query}} ]      │  │                                        │  │
+│    [ Prompt Textarea ]                   │  │                                        │  │
 │                                         │  │ [Suggested Question 1] [Question 2]    │  │
-│    [ Prompt Textarea / {{query}} ]      │  │ User: Test query...                    │  │
+│    [ Prompt Textarea ]                   │  │ User: Test query...                    │  │
 │                                         │  │ Agent: (Streaming response with tools) │  │
 │  ▼ Knowledge Bases (RAG)                │  ├────────────────────────────────────────┤  │
 │    [ + Add Knowledge Base ]             │  │ [📎] Type a test message...     [Send] │  │
@@ -123,16 +123,9 @@ Clouisle includes an integrated AI Prompt Optimizer to help you craft high-perfo
 4. Click **Generate**. The AI follows a fixed prompt standard: role and objective, scope, workflow, tool and knowledge usage, clarification and confirmation, output format, and boundaries. It keeps only sections that carry real content and never invents tools or variables.
 5. Click **Apply** to load the generated text directly into your editor.
 
-### Template Placeholders
+### User Message Handling
 
-System prompts can reference the current user message with `{{query}}`:
-
-```markdown
-You are an automated support engineer.
-Answer the user inquiry: {{query}}
-```
-
-`{{query}}` is bound automatically to the incoming user message. Custom input variables and their input drawer are no longer part of the Agent experience; saved definitions on existing agents are left untouched but are no longer collected from users.
+The current user message is always sent as its own user turn after the system prompt; you do not need a placeholder to reference it. The editor no longer offers `{{query}}` insertion, and custom input variables and their input drawer are no longer part of the Agent experience. Saved definitions on existing agents are left untouched but are no longer collected from users. Prompts saved earlier that still contain `{{query}}` keep working because the runtime substitutes it with the current message.
 
 ---
 

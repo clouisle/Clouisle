@@ -135,13 +135,7 @@
         "tooltip": "Define the agent's role, behavior, and response style",
         "aiGenerate": "AI Generate",
         "placeholder": "Write your prompt here...\n\nExample: You are a professional customer service assistant responsible for answering questions about products. You should:\n- Reply in a friendly, professional tone\n- Suggest contacting human support for uncertain questions\n- Use emoji appropriately to make conversations friendlier",
-        "charCount": "{count} characters",
-        "systemVariables": "System Variables",
-        "systemVars": {
-          "query": "User Input",
-          "queryDesc": "The user's current question"
-        },
-        "variableHint": "Use '{{query}}' to insert the user's message"
+        "charCount": "{count} characters"
       },
       "knowledgeBase": {
         "title": "Knowledge Base",

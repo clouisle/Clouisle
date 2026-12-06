@@ -135,13 +135,7 @@
         "tooltip": "定义 Agent 的角色、行为和回复风格",
         "aiGenerate": "AI 生成",
         "placeholder": "在这里写你的提示词...\n\n例如：你是一个专业的客服助手，负责解答用户关于产品的问题。你应该：\n- 用友好、专业的语气回复\n- 如有不确定的问题，建议用户联系人工客服\n- 适当使用 emoji 让对话更亲切",
-        "charCount": "{count} 字符",
-        "systemVariables": "系统变量",
-        "systemVars": {
-          "query": "用户输入",
-          "queryDesc": "用户当前的提问内容"
-        },
-        "variableHint": "使用 '{{query}}' 插入用户当前消息"
+        "charCount": "{count} 字符"
       },
       "knowledgeBase": {
         "title": "知识库",

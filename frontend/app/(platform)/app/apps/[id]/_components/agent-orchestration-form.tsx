@@ -462,13 +462,9 @@ export function AgentOrchestrationForm({
             value={systemPrompt}
             onChange={setSystemPrompt}
             placeholder={t('prompt.placeholder')}
-            enableFileUpload={enableAttachments}
             readOnly={!canUpdate}
           />
-          <div className="flex items-center justify-between mt-3 pt-3 border-t border-primary/10">
-            <span className="text-xs text-muted-foreground">
-              {t('prompt.variableHint')}
-            </span>
+          <div className="flex items-center justify-end mt-3 pt-3 border-t border-primary/10">
             <span className="text-xs text-muted-foreground tabular-nums">
               {t('prompt.charCount', { count: promptLength })}
             </span>
