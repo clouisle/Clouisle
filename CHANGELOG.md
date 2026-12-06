@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Agent prompt generation now offers a task type and detail level, follows a canonical prompt standard (role, scope, workflow, tools, clarification, output and boundaries), and recommends up to five enabled team tools with reasons that can be added from the dialog. Recommendations come from `POST /api/v1/prompts/recommend-tools`; they are advisory and never grant access.
 - Published Webhook workflows accept file uploads with the same API key used to trigger the run. The workflow API page shows how to pass the returned file URL as an input.
 
 - MCP `tools/call`, `resources/read` and `prompts/get` complete modern multi-round-trip requests: a server that answers `input_required` now receives the answers on retry instead of failing the operation. The parked requests and the opaque `request_state` are returned to the caller, each answer declares the request method it answers and is validated against the matching result type, a resumed request must pin an explicit `connection_id` so both legs run under the same account, and `request_state` plus `input_responses` are bound into the approval digest.

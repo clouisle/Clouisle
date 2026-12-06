@@ -28,6 +28,7 @@ import {
   type PromptGenerateContext,
   type ImageGenerationConfig,
   type VideoGenerationConfig,
+  type Tool,
 } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -145,6 +146,11 @@ const DEFAULT_VIDEO_GENERATION_CONFIG: VideoGenerationConfig = {
 }
 
 const DEFAULT_MEDIA_MODEL_VALUE = '__default__'
+
+const toolOptionKey = (tool: Tool) =>
+  tool.type === 'builtin'
+    ? `builtin:${tool.name}`
+    : `${tool.type}:${tool.id || tool.name}`
 
 function getMediaModelOptionLabel(teamModel: TeamModel) {
   return teamModel?.model?.name ?? ''
@@ -391,6 +397,67 @@ export function AgentOrchestrationForm({
     },
   }), [agent.name, agent.description, agent.enable_citations, toolsConfig, availableTools, knowledgeBases, knowledgeBaseConfigs, variables, effectiveRagMode, enableAttachments, attachmentConfig, enableUserInputRequest, enableMemory, memoryConfig, enableImageGeneration, imageGenerationConfig, enableVideoGeneration, videoGenerationConfig])
 
+  const handleAddTool = (tool: Tool) => {
+    let newConfig: ToolConfig
+    if (tool.type === 'builtin') {
+      newConfig = { type: 'builtin', name: tool.name }
+    } else if (tool.type === 'mcp') {
+      newConfig = { type: 'mcp', server_id: tool.id }
+    } else if (tool.type === 'skill') {
+      newConfig = { type: 'skill', skill_id: tool.id, name: tool.name }
+    } else {
+      newConfig = { type: 'custom', tool_id: tool.id, name: tool.name }
+    }
+    setToolsConfig([...toolsConfig, newConfig])
+    setToolsCollapsed(false)
+  }
+
+  const handleRemoveTool = (tool: Tool) => {
+    setToolsConfig(
+      toolsConfig.filter((config) => {
+        if (config.type === 'builtin' && tool.type === 'builtin') {
+          return config.name !== tool.name
+        }
+        if (config.type === 'mcp' && tool.type === 'mcp') {
+          return config.server_id !== tool.id
+        }
+        if (config.type === 'custom' && tool.type === 'custom') {
+          return config.tool_id !== tool.id
+        }
+        if (config.type === 'skill' && tool.type === 'skill') {
+          return config.skill_id !== tool.id
+        }
+        return true
+      })
+    )
+  }
+
+  const selectedToolKeys = React.useMemo(
+    () =>
+      toolsConfig.map((config) => {
+        if (config.type === 'builtin') return `builtin:${config.name}`
+        if (config.type === 'custom') return `custom:${config.tool_id}`
+        if (config.type === 'mcp') return `mcp:${config.server_id}`
+        return `skill:${config.skill_id}`
+      }),
+    [toolsConfig]
+  )
+
+  const recommendableTools = React.useMemo(
+    () =>
+      availableTools
+        .filter((tool) => tool.is_enabled)
+        .map((tool) => ({
+          key: toolOptionKey(tool),
+          name: tool.name,
+          display_name: tool.display_name,
+          description: tool.description,
+          type: tool.type,
+          category: tool.category,
+        })),
+    [availableTools]
+  )
+
   return (
     <div className="space-y-3">
       {/* Prompt Generate Dialog */}
@@ -402,6 +469,14 @@ export function AgentOrchestrationForm({
           setSystemPrompt(generatedPrompt)
         }}
         language={locale as 'en' | 'zh'}
+        availableTools={recommendableTools}
+        selectedToolKeys={selectedToolKeys}
+        onAddTool={(recommended) => {
+          const tool = availableTools.find(
+            (item) => toolOptionKey(item) === recommended.key
+          )
+          if (tool) handleAddTool(tool)
+        }}
       />
 
       {/* Prompt Section - Always expanded, highlighted */}
@@ -607,39 +682,8 @@ export function AgentOrchestrationForm({
                 .filter(c => c.type === 'skill')
                 .map(c => c.skill_id)
                 .filter(Boolean) as string[]}
-              onAdd={(tool) => {
-                let newConfig: ToolConfig
-                if (tool.type === 'builtin') {
-                  newConfig = { type: 'builtin', name: tool.name }
-                } else if (tool.type === 'mcp') {
-                  newConfig = { type: 'mcp', server_id: tool.id }
-                } else if (tool.type === 'skill') {
-                  newConfig = { type: 'skill', skill_id: tool.id, name: tool.name }
-                } else {
-                  newConfig = { type: 'custom', tool_id: tool.id, name: tool.name }
-                }
-                setToolsConfig([...toolsConfig, newConfig])
-                setToolsCollapsed(false)
-              }}
-              onRemove={(tool) => {
-                setToolsConfig(
-                  toolsConfig.filter((c) => {
-                    if (c.type === 'builtin' && tool.type === 'builtin') {
-                      return c.name !== tool.name
-                    }
-                    if (c.type === 'mcp' && tool.type === 'mcp') {
-                      return c.server_id !== tool.id
-                    }
-                    if (c.type === 'custom' && tool.type === 'custom') {
-                      return c.tool_id !== tool.id
-                    }
-                    if (c.type === 'skill' && tool.type === 'skill') {
-                      return c.skill_id !== tool.id
-                    }
-                    return true
-                  })
-                )
-              }}
+              onAdd={handleAddTool}
+              onRemove={handleRemoveTool}
             />
           ) : null
         }

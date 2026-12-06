@@ -25,11 +25,12 @@ mock.module('react', () => ({
     const setState = (value: T) => updates[index]?.push(value)
     return [stateValues[index] ?? initial, setState] as [T, typeof setState]
   },
+  useRef: <T,>(initial: T) => ({ current: initial }),
   useMemo: <T,>(factory: () => T) => factory(),
   useEffect: (effect: () => void | (() => void)) => effects.push(effect),
 }))
 mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
-mock.module('lucide-react', () => ({ Sparkles: element, Wand2: element, Check: element, Copy: element, ChevronDown: element, Loader2: element }))
+mock.module('lucide-react', () => ({ Sparkles: element, Wand2: element, Check: element, Copy: element, ChevronDown: element, Loader2: element, Plus: element }))
 mock.module('@/lib/api', () => ({
   ApiError: class ApiError extends Error { isValidationError() { return false } },
   promptsApi: { generate },

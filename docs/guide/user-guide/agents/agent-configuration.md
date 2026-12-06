@@ -120,9 +120,10 @@ Clouisle includes an integrated AI Prompt Optimizer to help you craft high-perfo
 
 1. Click the **✨ AI Generate / Optimize** button at the top-right of the Prompt Editor.
 2. Enter your agent's core intent in plain language (e.g., *"An IT helpdesk assistant that diagnoses network issues and searches our internal runbooks"*).
-3. Provide optional context, constraints, and target output style.
-4. Click **Generate**. The AI synthesizes a structured, production-ready system prompt including roles, constraints, tool instructions, and variable placeholders.
-5. Click **Apply** to load the generated text directly into your editor.
+3. Pick a **Task Type** and, under advanced options, tone, detail level, focus, and reasoning constraints. The generator already receives your configured tools, knowledge bases, variables, RAG mode, and capability switches.
+4. Click **Generate**. The AI follows a fixed prompt standard: role and objective, scope, workflow, tool and knowledge usage, clarification and confirmation, output format, and boundaries. It keeps only sections that carry real content and never invents tools or variables.
+5. Review **Recommended Tools** below the result. Each suggestion explains why it fits; click **Add** to append it to the Agent's tool list. Recommendations only use the team's enabled tools and never grant access on their own.
+6. Click **Apply** to load the generated text directly into your editor.
 
 ### Dynamic Variables & Placeholders
 

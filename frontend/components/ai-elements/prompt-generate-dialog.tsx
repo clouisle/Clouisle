@@ -9,13 +9,16 @@ import {
   Copy,
   ChevronDown,
   Loader2,
+  Plus,
 } from 'lucide-react'
 import {
   ApiError,
   promptsApi,
   parsePromptSSEStream,
   type PromptGenerateContext,
+  type PromptRecommendableTool,
   type PromptStyle,
+  type PromptToolRecommendation,
 } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -53,10 +56,21 @@ interface PromptGenerateDialogProps {
   context?: PromptGenerateContext
   onApply: (generatedPrompt: string) => void
   language?: 'zh' | 'en'
+  availableTools?: PromptRecommendableTool[]
+  selectedToolKeys?: string[]
+  onAddTool?: (tool: PromptRecommendableTool) => void
 }
 
-type ToneOption = 'professional' | 'friendly' | 'concise' | 'detailed'
+type ToneOption = 'professional' | 'friendly' | 'direct' | 'empathetic'
 type FocusOption = 'task-oriented' | 'conversational' | 'balanced'
+type TaskTypeOption =
+  | 'general'
+  | 'support'
+  | 'knowledge'
+  | 'automation'
+  | 'creative'
+  | 'analysis'
+type VerbosityOption = 'concise' | 'standard' | 'detailed'
 
 // ============ Component ============
 
@@ -66,6 +80,9 @@ export function PromptGenerateDialog({
   context,
   onApply,
   language = 'zh',
+  availableTools,
+  selectedToolKeys,
+  onAddTool,
 }: PromptGenerateDialogProps) {
   const t = useTranslations('promptGenerator')
 
@@ -82,6 +99,14 @@ export function PromptGenerateDialog({
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string>>({})
   const [showAdvanced, setShowAdvanced] = React.useState(false)
   const [copied, setCopied] = React.useState(false)
+  const [taskType, setTaskType] = React.useState<TaskTypeOption>('general')
+  const [verbosity, setVerbosity] = React.useState<VerbosityOption>('standard')
+  const [recommendations, setRecommendations] = React.useState<
+    PromptToolRecommendation[]
+  >([])
+  const [isRecommending, setIsRecommending] = React.useState(false)
+  const [addedToolKeys, setAddedToolKeys] = React.useState<string[]>([])
+  const recommendRequestRef = React.useRef(0)
 
   const summaryEntries = React.useMemo(
     () => getValidationSummaryEntries(fieldErrors, ['description']),
@@ -96,8 +121,53 @@ export function PromptGenerateDialog({
       setFieldErrors({})
       setIsGenerating(false)
       setCopied(false)
+      setRecommendations([])
+      setIsRecommending(false)
+      setAddedToolKeys([])
+      recommendRequestRef.current += 1
     }
   }, [open])
+
+  const recommendTools = async (promptText: string) => {
+    const selected = new Set(selectedToolKeys ?? [])
+    const tools = (availableTools ?? []).filter(
+      (tool) => !selected.has(tool.key)
+    )
+    if (!tools.length || !description.trim()) return
+    const requestId = ++recommendRequestRef.current
+    setIsRecommending(true)
+    try {
+      const response = await promptsApi.recommendTools({
+        description: description.trim(),
+        generated_prompt: promptText || null,
+        available_tools: tools,
+        language,
+      })
+      if (requestId !== recommendRequestRef.current) return
+      setRecommendations(response.tools)
+    } catch {
+      if (requestId === recommendRequestRef.current) setRecommendations([])
+    } finally {
+      if (requestId === recommendRequestRef.current) setIsRecommending(false)
+    }
+  }
+
+  const recommendedTools = React.useMemo(() => {
+    const tools = availableTools ?? []
+    const hidden = new Set([...(selectedToolKeys ?? []), ...addedToolKeys])
+    return recommendations.flatMap((recommendation) => {
+      if (hidden.has(recommendation.key)) return []
+      const tool = tools.find((item) => item.key === recommendation.key)
+      return tool ? [{ ...recommendation, tool }] : []
+    })
+  }, [recommendations, availableTools, selectedToolKeys, addedToolKeys])
+
+  const handleAddRecommendedTool = (tool: PromptRecommendableTool) => {
+    onAddTool?.(tool)
+    setAddedToolKeys((keys) =>
+      keys.includes(tool.key) ? keys : [...keys, tool.key]
+    )
+  }
 
   // Handle generate
   const handleGenerate = async () => {
@@ -109,11 +179,17 @@ export function PromptGenerateDialog({
     setFieldErrors({})
     setIsGenerating(true)
     setGeneratedPrompt('')
+    setRecommendations([])
+    setIsRecommending(false)
+    setAddedToolKeys([])
+    recommendRequestRef.current += 1
 
     try {
       const style: PromptStyle = {
         tone,
         focus,
+        task_type: taskType,
+        verbosity,
         include_cot: includeCot,
         include_constraints: includeConstraints,
       }
@@ -134,6 +210,9 @@ export function PromptGenerateDialog({
           toast.error(event.data.msg || t('errors.generateFailed'))
           return
         }
+      }
+      if (content.trim()) {
+        void recommendTools(content)
       }
     } catch (error) {
       const errors = mapValidationErrors(normalizeValidationErrors(error), {
@@ -173,8 +252,25 @@ export function PromptGenerateDialog({
   const toneOptions: { value: ToneOption; label: string }[] = [
     { value: 'professional', label: t('style.tone.professional') },
     { value: 'friendly', label: t('style.tone.friendly') },
-    { value: 'concise', label: t('style.tone.concise') },
-    { value: 'detailed', label: t('style.tone.detailed') },
+    { value: 'direct', label: t('style.tone.direct') },
+    { value: 'empathetic', label: t('style.tone.empathetic') },
+  ]
+
+  // Task type options
+  const taskTypeOptions: { value: TaskTypeOption; label: string }[] = [
+    { value: 'general', label: t('style.taskType.general') },
+    { value: 'support', label: t('style.taskType.support') },
+    { value: 'knowledge', label: t('style.taskType.knowledge') },
+    { value: 'automation', label: t('style.taskType.automation') },
+    { value: 'creative', label: t('style.taskType.creative') },
+    { value: 'analysis', label: t('style.taskType.analysis') },
+  ]
+
+  // Detail-level options
+  const verbosityOptions: { value: VerbosityOption; label: string }[] = [
+    { value: 'concise', label: t('style.verbosity.concise') },
+    { value: 'standard', label: t('style.verbosity.standard') },
+    { value: 'detailed', label: t('style.verbosity.detailed') },
   ]
 
   // Focus options
@@ -222,6 +318,25 @@ export function PromptGenerateDialog({
               aria-invalid={!!fieldErrors.description}
             />
             <FieldError>{fieldErrors.description}</FieldError>
+          </div>
+
+          {/* Task Type */}
+          <div className="space-y-2">
+            <Label className="text-xs">{t('style.taskTypeLabel')}</Label>
+            <div className="flex flex-wrap gap-2">
+              {taskTypeOptions.map((option) => (
+                <Button
+                  key={option.value}
+                  variant={taskType === option.value ? 'default' : 'outline'}
+                  size="sm"
+                  onClick={() => setTaskType(option.value)}
+                  disabled={isGenerating}
+                  className="text-xs h-7"
+                >
+                  {option.label}
+                </Button>
+              ))}
+            </div>
           </div>
 
           {/* Context Preview */}
@@ -300,6 +415,25 @@ export function PromptGenerateDialog({
                 </div>
               </div>
 
+              {/* Detail Level */}
+              <div className="space-y-2">
+                <Label className="text-xs">{t('style.verbosityLabel')}</Label>
+                <div className="flex flex-wrap gap-2">
+                  {verbosityOptions.map((option) => (
+                    <Button
+                      key={option.value}
+                      variant={verbosity === option.value ? 'default' : 'outline'}
+                      size="sm"
+                      onClick={() => setVerbosity(option.value)}
+                      disabled={isGenerating}
+                      className="text-xs h-7"
+                    >
+                      {option.label}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+
               {/* Toggle Options */}
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
@@ -368,6 +502,54 @@ export function PromptGenerateDialog({
               </div>
             </div>
           )}
+
+          {/* Recommended Tools */}
+          {availableTools &&
+            availableTools.length > 0 &&
+            (isRecommending || recommendedTools.length > 0) && (
+              <div className="space-y-2">
+                <Label>{t('recommendedTools')}</Label>
+                {isRecommending && recommendedTools.length === 0 && (
+                  <p className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    {t('recommending')}
+                  </p>
+                )}
+                {recommendedTools.length > 0 && (
+                  <div className="space-y-2">
+                    {recommendedTools.map(({ key, reason, tool }) => (
+                      <div
+                        key={key}
+                        className="flex items-start gap-3 rounded-lg border bg-muted/30 p-3"
+                      >
+                        <div className="flex-1 min-w-0 space-y-0.5">
+                          <div className="flex items-center gap-2">
+                            <span className="text-sm font-medium truncate">
+                              {tool.display_name || tool.name}
+                            </span>
+                            <span className="shrink-0 rounded bg-background px-1.5 py-0.5 text-[10px] uppercase text-muted-foreground">
+                              {tool.type}
+                            </span>
+                          </div>
+                          <p className="text-xs text-muted-foreground">{reason}</p>
+                        </div>
+                        {onAddTool && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-7 text-xs shrink-0"
+                            onClick={() => handleAddRecommendedTool(tool)}
+                          >
+                            <Plus className="h-3 w-3 mr-1" />
+                            {t('addTool')}
+                          </Button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
         </div>
 
         <DialogFooter className="gap-2 sm:gap-2">

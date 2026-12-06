@@ -92,7 +92,7 @@ Every route below is mounted under `/api/v1`. Paths in parentheses are the mount
 - [Agents](./endpoints/agents.md) - Agent configuration, publishing, conversations, and statistics (`/agents`)
 - [Chat](./endpoints/chat.md) - Streaming chat completions and the durable run lifecycle (`/agents/{agent_id}/chat`)
 - [Conversations](./endpoints/conversations.md) - Conversation and message statistics (`/conversations/stats`)
-- [Prompt Generator](./endpoints/prompts.md) - AI prompt generation and optimization over SSE (`/prompts`)
+- [Prompt Generator](./endpoints/prompts.md) - AI prompt generation and optimization over SSE, plus advisory tool recommendations (`/prompts`)
 - [Memories](./endpoints/memories.md) - Memory entities, relations, and the memory graph (`/memories`)
 
 ### Workflows

@@ -102,6 +102,15 @@ def test_context_and_style_helpers_cover_empty_and_populated_boundaries():
         == "Professional and formal"
     )
     assert prompt_generator.get_focus_description("missing", "zh") == "任务与对话平衡"
+    assert prompt_generator.get_task_type_description("support", "en").startswith(
+        "Customer support"
+    )
+    assert prompt_generator.get_task_type_description("missing", "zh").startswith(
+        "通用型"
+    )
+    assert prompt_generator.get_verbosity_description("missing", "zh").startswith(
+        "标准"
+    )
     assert prompt_generator.build_style_requirements(None, "en") == ""
     assert (
         prompt_generator.build_style_requirements(
@@ -188,6 +197,9 @@ async def test_generate_prompt_streams_content_and_audits(monkeypatch, audit_log
     assert "Answer questions" in generated_prompt
     assert "Agent Name: Helper" in generated_prompt
     assert "Friendly and approachable" in generated_prompt
+    assert "Task type: General" in generated_prompt
+    assert "Detail level: Standard" in generated_prompt
+    assert "Generated Prompt Standard" in generated_prompt
     audit_log.assert_awaited_once_with(
         user=user,
         action="generate_prompt",
@@ -354,3 +366,120 @@ async def test_provider_quota_errors_are_safe_and_terminal(
     assert payload["msg"] == prompt_generator.t("model_quota_exceeded")
     assert "secret-provider-data" not in events
     assert "event: complete" not in events
+
+
+def _tool(key: str) -> prompt_generator.PromptToolCatalogItem:
+    return prompt_generator.PromptToolCatalogItem(
+        key=key,
+        name=key,
+        display_name=key.title(),
+        description=f"{key} description",
+        type="builtin",
+    )
+
+
+@pytest.mark.asyncio
+async def test_recommend_tools_filters_unknown_duplicates_and_limits(
+    monkeypatch, audit_log
+):
+    mock_default_model(monkeypatch, SimpleNamespace(name="recommender"))
+    raw = """```json
+    {"tools": [
+      {"key": "web_search", "reason": "Needs fresh facts"},
+      {"key": "web_search", "reason": "duplicate"},
+      {"key": "invented", "reason": "not in catalog"},
+      {"key": "calculator", "reason": "Needs arithmetic"},
+      {"key": "datetime", "reason": "Needs current time"},
+      {"key": "file_reader", "reason": "Needs files"},
+      {"key": "code_runner", "reason": "Needs code"}
+    ]}
+    ```"""
+    monkeypatch.setattr(
+        "app.llm.adapters.chat.factory.create_chat_model",
+        MagicMock(return_value=FakeChatModel(raw)),
+    )
+    body = prompt_generator.PromptRecommendToolsRequest(
+        description="Answer questions with fresh data",
+        language="en",
+        available_tools=[
+            _tool("web_search"),
+            _tool("calculator"),
+            _tool("datetime"),
+            _tool("file_reader"),
+            _tool("code_runner"),
+        ],
+    )
+
+    result = await prompt_generator.recommend_tools(MagicMock(), body, MagicMock())
+
+    tools = result["data"]["tools"]
+    assert [item["key"] for item in tools] == [
+        "web_search",
+        "calculator",
+        "datetime",
+        "file_reader",
+        "code_runner",
+    ]
+    assert tools[0]["reason"] == "Needs fresh facts"
+    audit_log.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_recommend_tools_degrades_to_empty_on_invalid_output(
+    monkeypatch, audit_log
+):
+    mock_default_model(monkeypatch, SimpleNamespace(name="recommender"))
+    monkeypatch.setattr(
+        "app.llm.adapters.chat.factory.create_chat_model",
+        MagicMock(return_value=FakeChatModel("not json at all")),
+    )
+
+    result = await prompt_generator.recommend_tools(
+        MagicMock(),
+        prompt_generator.PromptRecommendToolsRequest(
+            description="Anything", available_tools=[_tool("web_search")]
+        ),
+        MagicMock(),
+    )
+
+    assert result["data"]["tools"] == []
+    audit_log.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_recommend_tools_degrades_to_empty_on_provider_or_missing_model(
+    monkeypatch, audit_log
+):
+    body = prompt_generator.PromptRecommendToolsRequest(
+        description="Anything", available_tools=[_tool("web_search")]
+    )
+
+    mock_default_model(monkeypatch, None)
+    missing = await prompt_generator.recommend_tools(MagicMock(), body, MagicMock())
+    assert missing["data"]["tools"] == []
+
+    mock_default_model(monkeypatch, SimpleNamespace(name="broken"))
+    monkeypatch.setattr(
+        "app.llm.adapters.chat.factory.create_chat_model",
+        MagicMock(return_value=FakeChatModel(error=RuntimeError("secret"))),
+    )
+    failed = await prompt_generator.recommend_tools(MagicMock(), body, MagicMock())
+    assert failed["data"]["tools"] == []
+    assert audit_log.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_recommend_tools_skips_model_when_catalog_is_empty(
+    monkeypatch, audit_log
+):
+    query = mock_default_model(monkeypatch, SimpleNamespace(name="unused"))
+
+    result = await prompt_generator.recommend_tools(
+        MagicMock(),
+        prompt_generator.PromptRecommendToolsRequest(description="Anything"),
+        MagicMock(),
+    )
+
+    assert result["data"]["tools"] == []
+    query.first.assert_not_awaited()
+    audit_log.assert_awaited_once()

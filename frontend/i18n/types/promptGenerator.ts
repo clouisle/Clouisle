@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-02T08:57:05.391Z
+// GENERATED — 2026-12-06T07:01:40.620Z
 // Source: i18n/en/promptGenerator.json
 export type PromptGeneratorMessages = {
   promptGenerator: {
@@ -12,12 +12,21 @@ export type PromptGeneratorMessages = {
     contextVariables: string
     advancedOptions: string
     style: {
+      taskTypeLabel: string
+      taskType: {
+        general: string
+        support: string
+        knowledge: string
+        automation: string
+        creative: string
+        analysis: string
+      }
       toneLabel: string
       tone: {
         professional: string
         friendly: string
-        concise: string
-        detailed: string
+        direct: string
+        empathetic: string
       }
       focusLabel: string
       focus: {
@@ -25,11 +34,20 @@ export type PromptGeneratorMessages = {
         conversational: string
         balanced: string
       }
+      verbosityLabel: string
+      verbosity: {
+        concise: string
+        standard: string
+        detailed: string
+      }
       includeCot: string
       includeCotDesc: string
       includeConstraints: string
       includeConstraintsDesc: string
     }
+    recommendedTools: string
+    recommending: string
+    addTool: string
     resultLabel: string
     generate: string
     generating: string
