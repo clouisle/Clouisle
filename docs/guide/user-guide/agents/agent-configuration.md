@@ -132,7 +132,7 @@ You are an automated support engineer.
 Answer the user inquiry: {{query}}
 ```
 
-`{{query}}` is bound automatically to the incoming user message. Custom input variables are no longer configured in the Agent editor; agents created through the API that already define variables keep their saved definitions and runtime input form.
+`{{query}}` is bound automatically to the incoming user message. Custom input variables and their input drawer are no longer part of the Agent experience; saved definitions on existing agents are left untouched but are no longer collected from users.
 
 ---
 

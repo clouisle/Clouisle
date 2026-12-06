@@ -8,9 +8,8 @@ import Image from '@/lib/image'
 import { ApiError, publicAgentsApi, uploadApi, type PublicAgent, type ChatFileUrl, type ChatImageContent } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { AgentChatEmptyState, AgentChatSurface, useVariableForm, type ChatInputFile } from '@/components/chat'
+import { AgentChatEmptyState, AgentChatSurface, type ChatInputFile } from '@/components/chat'
 import { useRun } from '@/hooks/use-run'
-import { extractVariables } from '@/lib/utils/extract-variables'
 
 interface AgentRunPageProps {
   id: string
@@ -20,12 +19,10 @@ export function AgentRunPage({ id }: AgentRunPageProps) {
   const router = useRouter()
   const searchParams = useSearchParams()
   const t = useTranslations('run')
-  const tVars = useTranslations('chat.variables')
   const [metadata, setMetadata] = React.useState<PublicAgent | null>(null)
   const [isLoading, setIsLoading] = React.useState(true)
   const [error, setError] = React.useState<Error | null>(null)
   const [input, setInput] = React.useState('')
-  const [variablesOpen, setVariablesOpen] = React.useState(true)
 
   React.useEffect(() => {
     const fetchMetadata = async () => {
@@ -34,8 +31,6 @@ export function AgentRunPage({ id }: AgentRunPageProps) {
         setError(null)
         const data = await publicAgentsApi.getPublicAgent(id)
         setMetadata(data)
-        // Default-collapse the variable panel unless required inputs must be filled
-        setVariablesOpen(extractVariables(data, 'agent').some(v => !v.hidden && v.required))
       } catch (err) {
         const isNotFound = err instanceof ApiError && (err.code === 404 || (err.code >= 4000 && err.code < 5000))
         setError(new Error(isNotFound ? t('notFound') : t('loadError')))
@@ -47,17 +42,6 @@ export function AgentRunPage({ id }: AgentRunPageProps) {
     void fetchMetadata()
   }, [id, t])
 
-  const [variableAssetIds, setVariableAssetIds] = React.useState<Record<string, string | string[]>>({})
-  const variables = React.useMemo(() => extractVariables(metadata, 'agent'), [metadata])
-  const {
-    values: variableValues,
-    setValues: setVariableValues,
-    needsInput: needsVariableInput,
-    isValid: variablesValid,
-    fieldErrors: variableFieldErrors,
-    validate: validateVariables,
-  } = useVariableForm(variables)
-
   const handleConversationChange = React.useCallback((nextConversationId: string) => {
     const nextSearchParams = new URLSearchParams(searchParams.toString())
     nextSearchParams.set('conversation', nextConversationId)
@@ -68,7 +52,6 @@ export function AgentRunPage({ id }: AgentRunPageProps) {
     id,
     type: 'agent',
     conversationId: searchParams.get('conversation') || undefined,
-    variables: variableValues,
     onConversationChange: handleConversationChange,
   })
 
@@ -77,10 +60,7 @@ export function AgentRunPage({ id }: AgentRunPageProps) {
   const [isUploading, setIsUploading] = React.useState(false)
   const handleSendMessage = async (text: string, submittedFiles?: ChatInputFile[]) => {
     const filesToProcess = submittedFiles ?? files
-    if ((!text.trim() && filesToProcess.length === 0) || (needsVariableInput && !validateVariables())) {
-      if (needsVariableInput) setVariablesOpen(true)
-      return
-    }
+    if (!text.trim() && filesToProcess.length === 0) return
     setIsUploading(filesToProcess.length > 0)
     try {
       const uploaded = await Promise.all(filesToProcess.map(async (item) => {
@@ -91,7 +71,7 @@ export function AgentRunPage({ id }: AgentRunPageProps) {
       const fileUrls: ChatFileUrl[] = uploaded.filter((item) => !item.mime_type.startsWith('image/') || item.isDocument).map((item) => ({ asset_id: item.asset_id, filename: item.filename, url: item.url, size: item.size, mime_type: item.mime_type }))
       setInput('')
       setFiles([])
-      await sendMessage(text, images.length ? images : undefined, fileUrls.length ? fileUrls : undefined, Object.values(variableAssetIds).flatMap((value) => Array.isArray(value) ? value : [value]))
+      await sendMessage(text, images.length ? images : undefined, fileUrls.length ? fileUrls : undefined)
     } finally {
       setIsUploading(false)
     }
@@ -193,7 +173,7 @@ export function AgentRunPage({ id }: AgentRunPageProps) {
           onInputChange={setInput}
           onSubmit={handleSendMessage}
           onStop={stop}
-          placeholder={needsVariableInput && !variablesValid ? tVars('fillRequired') : t('typePlaceholder')}
+          placeholder={t('typePlaceholder')}
           inputDisabled={runStatus === 'waiting'}
           pendingAskUserToolCallId={pendingAskUserToolCallId}
           onSubmitAskUser={submitAskUser}
@@ -201,18 +181,6 @@ export function AgentRunPage({ id }: AgentRunPageProps) {
           runId={runId}
           runInteractionsEnabled={runActive}
           onRefreshRun={() => reconnect?.()}
-          variables={variables}
-          variableValues={variableValues}
-          onVariableAssetIdsChange={(name, ids) => setVariableAssetIds((previous) => {
-            const next = { ...previous }
-            if (ids === null) delete next[name]
-            else next[name] = ids
-            return next
-          })}
-          onVariablesChange={setVariableValues}
-          variableFieldErrors={variableFieldErrors}
-          variablesOpen={variablesOpen}
-          onVariablesOpenChange={setVariablesOpen}
           allowAttachments={metadata.enable_attachments}
           enableFileUpload={metadata.enable_attachments}
           inputModalities={metadata.input_modalities}

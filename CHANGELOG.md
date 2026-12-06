@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Agent orchestration no longer exposes the custom Variables section: the editor, variable creation from the prompt editor, and the saved payload field are removed. Agents that already define variables through the API keep their stored definitions and runtime input form.
+- Agent orchestration no longer exposes the custom Variables section: the editor, prompt-editor variable creation, and the saved payload field are removed, and the runtime variable drawer is gone from the public chat page, agent preview, and run pages. Existing stored definitions are left untouched but are no longer collected from users.
 - Chat renders selected attachments at the top of the composer and gives the text field its own full-width row, with the attachment and send controls below.
 - Chat attachment chips, knowledge-base document lists, document headers and preview tabs now share the same file-type icon logic, so icons match by file type everywhere.
 - Completed Mermaid blocks in chat render as a compact card with a derived title and diagram type plus a Preview action instead of a code block; clicking anywhere on the card opens the existing zoomable canvas, which shares the Mermaid renderer/cache with file preview.

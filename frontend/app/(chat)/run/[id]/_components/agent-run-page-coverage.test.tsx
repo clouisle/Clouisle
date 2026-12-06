@@ -38,13 +38,6 @@ let inputProps: InputProps | undefined
 let pendingAskUserProps: PendingAskUserProps | undefined
 let runOptions: RunOptions | undefined
 let buttonProps: ButtonProps[] = []
-let formConfig = {
-  values: {} as Record<string, unknown>,
-  needsInput: false,
-  isValid: true,
-  fieldErrors: {} as Record<string, string>,
-  validate: mock(() => true),
-}
 let runState = {
   messages: [] as unknown[],
   isStreaming: false,
@@ -115,21 +108,12 @@ const AgentChatSurface = (props: Record<string, unknown>) => {
         onSubmit: props.onSubmitAskUser as PendingAskUserProps['onSubmit'],
       }
     : undefined
-  const variables = props.variables as Array<{ hidden?: boolean }> | undefined
-  const variablePanel = variables?.some((variable) => !variable.hidden)
-    ? React.createElement('div', { className: 'rounded-t-lg border border-b-0 bg-muted/30 w-[70%]' })
-    : null
-  return React.createElement(React.Fragment, null, props.emptyState, variablePanel)
+  return React.createElement(React.Fragment, null, props.emptyState)
 }
-const useVariableForm = () => ({
-  ...formConfig,
-  setValues: mock(() => {}),
-})
 const useRun = (options: Record<string, unknown>) => {
   runOptions = options as unknown as RunOptions
   return runState
 }
-const extractVariables = (agent: { variables?: unknown[] } | null) => agent?.variables ?? []
 const cn = (...values: unknown[]) => values.filter(Boolean).join(' ')
 
 mock.module('@/lib/navigation', () => ({ useRouter: () => router, useSearchParams: () => navigationSearchParams }))
@@ -143,9 +127,8 @@ mock.module('@/lib/api', () => ({
 }))
 mock.module('@/components/ui/button', () => ({ Button }))
 mock.module('@/components/ui/alert', () => ({ Alert, AlertDescription, AlertTitle }))
-mock.module('@/components/chat', () => ({ AgentChatEmptyState, AgentChatSurface, useVariableForm }))
+mock.module('@/components/chat', () => ({ AgentChatEmptyState, AgentChatSurface }))
 mock.module('@/hooks/use-run', () => ({ useRun }))
-mock.module('@/lib/utils/extract-variables', () => ({ extractVariables }))
 mock.module('@/lib/utils', () => ({ cn }))
 
 const { AgentRunPage } = await import('./agent-run-page')
@@ -172,18 +155,6 @@ beforeEach(() => {
   pendingAskUserProps = undefined
   runOptions = undefined
   buttonProps = []
-  formConfig = {
-    values: {
-      confirmed: false,
-      items: ['one'],
-      jsonItems: '["one"]',
-      invalidItems: 'not-json',
-    },
-    needsInput: false,
-    isValid: true,
-    fieldErrors: {},
-    validate: mock(() => true),
-  }
   runState = {
     messages: [],
     isStreaming: false,
@@ -223,7 +194,7 @@ describe('AgentRunPage uncovered durable-run paths', () => {
     await act(async () => {
       suggestedQuestion!.props.onClick()
     })
-    expect(sendMessage).toHaveBeenCalledWith('What can you do?', undefined, undefined, [])
+    expect(sendMessage).toHaveBeenCalledWith('What can you do?', undefined, undefined)
 
     sendMessage.mockClear()
     await act(async () => {
@@ -234,27 +205,12 @@ describe('AgentRunPage uncovered durable-run paths', () => {
     await act(async () => {
       await inputProps!.onSubmit('hello')
     })
-    expect(sendMessage).toHaveBeenCalledWith('hello', undefined, undefined, [])
+    expect(sendMessage).toHaveBeenCalledWith('hello', undefined, undefined)
 
     runOptions!.onConversationChange('conversation-1')
     expect(routerReplace).toHaveBeenCalledWith(
       '/run/agent-1?source=preview&conversation=conversation-1',
     )
-  })
-
-  test('reopens variables instead of sending when required input is invalid', async () => {
-    await renderPage()
-    formConfig.needsInput = true
-    formConfig.isValid = false
-    formConfig.validate = mock(() => false)
-    await updatePage()
-
-    await act(async () => {
-      await inputProps!.onSubmit('hello')
-    })
-
-    expect(formConfig.validate).toHaveBeenCalled()
-    expect(sendMessage).not.toHaveBeenCalled()
   })
 
   test('renders pending ask_user controls and reconnects an active run', async () => {
@@ -279,17 +235,6 @@ describe('AgentRunPage uncovered durable-run paths', () => {
     reconnectButton!.onClick!()
     expect(reconnect).toHaveBeenCalled()
   })
-  test('keeps the configure panel at the intended 70 percent width', async () => {
-    metadata.variables = [{ name: 'query', type: 'string', required: true, hidden: false }]
-    await renderPage()
-
-    const panel = renderer!.root.find((node) => {
-      const className = node.props?.className
-      return typeof className === 'string' && className.includes('rounded-t-lg') && className.includes('bg-muted/30')
-    })
-    expect(panel.props.className).toContain('w-[70%]')
-  })
-
   test('handles not-found metadata errors', async () => {
     getPublicAgent.mockRejectedValueOnce(new MockApiError('missing', 404))
     await renderPage()

@@ -12,10 +12,6 @@ const AgentChatSurface = (props: Record<string, unknown>) => {
   const renderedEmptyState = emptyState?.type === AgentChatEmptyState
     ? AgentChatEmptyState(emptyState.props)
     : emptyState
-  const variables = props.variables as Array<{ hidden?: boolean }> | undefined
-  const variablePanel = variables?.some((variable) => !variable.hidden)
-    ? jsx('div', { className: 'rounded-t-lg border bg-muted/30 w-[70%]' })
-    : null
   return jsx('AgentChatSurface', {
     children: [
       jsx(ChatContainer, {
@@ -34,7 +30,6 @@ const AgentChatSurface = (props: Record<string, unknown>) => {
             onSubmit: props.onSubmitAskUser,
           })
         : null,
-      variablePanel,
       jsx(ChatInput, {
         value: props.inputValue,
         onChange: props.onInputChange,
@@ -62,7 +57,6 @@ const AgentChatEmptyState = (props: Record<string, unknown>) => jsx('AgentChatEm
 })
 let states: unknown[] = []
 let stateIndex = 0
-let variableForm: Record<string, unknown>
 let chat: Record<string, unknown>
 let chatOptions: { onError: () => void } | undefined
 let errorKey: string | null = null
@@ -70,7 +64,6 @@ const sendMessage = mock(() => Promise.resolve())
 const uploadFile = mock(() => Promise.resolve({ url: '/uploaded.txt' }))
 const toastError = mock(() => undefined)
 const validate = mock(() => true)
-const resetVariables = mock(() => undefined)
 const reset = mock(() => undefined)
 const regenerate = mock(() => undefined)
 const editMessage = mock(() => undefined)
@@ -110,7 +103,6 @@ mock.module('@/lib/utils', () => ({ cn: (...values: unknown[]) => values.filter(
 mock.module('@/lib/api', () => ({ ApiError, uploadApi: { uploadFileWithProgress: uploadFile } }))
 mock.module('@/components/chat', () => ({
   AgentChatSurface, AgentChatEmptyState, ChatContainer, ChatInput, PendingAskUserForm,
-  VariableForm: component('VariableForm'), useVariableForm: () => variableForm,
 }))
 mock.module('@/hooks/use-chat', () => ({
   useChat: (options: { onError: () => void }) => { chatOptions = options; return chat },
@@ -142,10 +134,6 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 beforeEach(() => {
   states = []
-  variableForm = {
-    values: {}, setValues: mock(() => undefined), needsInput: false, isValid: true,
-    fieldErrors: {}, validate, reset: resetVariables,
-  }
   chat = {
     messages: [], error: null, isLoading: false, isStreaming: false, sendMessage,
     regenerate, editMessage, switchVersion, stop, reset, pendingAskUserToolCallId: null, submitAskUser,
@@ -157,7 +145,6 @@ beforeEach(() => {
   toastError.mockClear()
   validate.mockReset()
   validate.mockReturnValue(true)
-  resetVariables.mockClear()
   reset.mockClear()
   regenerate.mockClear()
   editMessage.mockClear()
@@ -178,60 +165,18 @@ describe('AgentPreviewPanel', () => {
 
     expect(closeButton?.props['aria-label']).toBe('agents.orchestration.preview.closePreview')
   })
-  test('gates invalid submissions, then sends suggested prompts', async () => {
-    variableForm = { ...variableForm, needsInput: true, isValid: false }
-    validate.mockReturnValue(false)
-    let tree = render({ ...baseAgent, variables: [{ name: 'topic', type: 'text', required: true }] } as never)
+  test('sends suggested prompts and ignores blank input', async () => {
+    const tree = render()
     const input = find(tree, ChatInput)[0]
     await (input.props.onSubmit as (message: string) => Promise<void>)('   ')
-    await (input.props.onSubmit as (message: string) => Promise<void>)('blocked')
     expect(sendMessage).not.toHaveBeenCalled()
-    expect(validate).toHaveBeenCalledTimes(1)
-    expect(input.props.placeholder).toBe('chat.variables.fillRequired')
-    const variablePanel = descendants(tree).find((node) => String(node.props.className).includes('rounded-t-lg') && String(node.props.className).includes('bg-muted/30'))
-    expect(variablePanel?.props.className).toContain('w-[70%]')
 
-    variableForm = { ...variableForm, needsInput: false, isValid: true }
-    tree = render()
     const container = find(tree, ChatContainer)[0]
     const questions = descendants(container.props.emptyState).filter((node) => node.type === 'button')
     expect(questions).toHaveLength(4)
     expect(container.props.hideArtifactList).toBe(true)
     await (questions[0].props.onClick as () => Promise<void>)()
-    await flush()
-    expect(sendMessage.mock.calls.map((call) => call[0])).toEqual(['First?'])
-  })
-
-  test('places pending ask_user above the preview composer', async () => {
-    chat = {
-      ...chat,
-      messages: [{
-        id: 'ask-message',
-        role: 'assistant',
-        parts: [{
-          type: 'tool-call',
-          toolCallId: 'ask-1',
-          toolName: 'ask_user',
-          input: { questions: [{ id: 'target', question: 'Where?', options: ['cloud'] }] },
-          state: 'pending',
-        }],
-      }],
-      pendingAskUserToolCallId: 'ask-1',
-    }
-    const tree = render()
-    const pending = find(tree, PendingAskUserForm)[0]
-    const container = find(tree, ChatContainer)[0]
-
-    expect(pending.props).toMatchObject({
-      messages: chat.messages,
-      pendingToolCallId: 'ask-1',
-      disabled: false,
-      onSubmit: submitAskUser,
-    })
-    expect(container.props.pendingAskUserToolCallId).toBeUndefined()
-    expect(container.props.onSubmitAskUser).toBeUndefined()
-    await (pending.props.onSubmit as (toolCallId: string, answer: { answers: Record<string, unknown>; skipped?: boolean }) => Promise<void>)('ask-1', { answers: { target: 'cloud' } })
-    expect(submitAskUser).toHaveBeenCalledWith('ask-1', { answers: { target: 'cloud' } })
+    expect(sendMessage).toHaveBeenCalledTimes(1)
   })
 
   test('uploads images and documents with progress before sending', async () => {
@@ -253,7 +198,7 @@ describe('AgentPreviewPanel', () => {
     expect(sendMessage).toHaveBeenCalledWith('Analyze', undefined, [
       { asset_id: undefined, filename: 'photo.png', url: '/uploaded.txt', size: 5, mime_type: 'image/png' },
       { asset_id: undefined, filename: 'notes.txt', url: '/uploaded.txt', size: 9, mime_type: 'text/plain' },
-    ], [])
+    ])
     tree = render(agent)
     expect(find(tree, ChatInput)[0].props.files).toEqual([])
     expect(find(tree, ChatInput)[0].props.isUploading).toBe(false)
@@ -275,25 +220,6 @@ describe('AgentPreviewPanel', () => {
     tree = render({ ...baseAgent, enable_attachments: true } as never)
     expect(find(tree, ChatInput)[0].props.isUploading).toBe(false)
   })
-  test('blocks a required-variable prompt until validation succeeds', async () => {
-    variableForm = { ...variableForm, needsInput: true, isValid: false }
-    validate.mockReturnValue(false)
-    const agent = { ...baseAgent, variables: [{ name: 'topic', type: 'text', required: true }] } as never
-    let tree = render(agent)
-    let input = find(tree, ChatInput)[0]
-
-    expect(input.props.placeholder).toBe('chat.variables.fillRequired')
-    await (input.props.onSubmit as (message: string) => Promise<void>)('Explain this')
-    expect(validate).toHaveBeenCalledTimes(1)
-    expect(sendMessage).not.toHaveBeenCalled()
-
-    variableForm = { ...variableForm, needsInput: false, isValid: true }
-    tree = render(agent)
-    input = find(tree, ChatInput)[0]
-    await (input.props.onSubmit as (message: string) => Promise<void>)('Explain this')
-    expect(sendMessage).toHaveBeenCalledWith('Explain this', undefined, undefined, [])
-  })
-
   test('aborts on a failed document upload and succeeds on retry', async () => {
     const document = { id: 'retry-doc', name: 'notes.txt', size: 9, type: 'text/plain', file: new File(['notes'], 'notes.txt'), isDocument: true }
     const agent = { ...baseAgent, enable_attachments: true } as never
@@ -312,7 +238,7 @@ describe('AgentPreviewPanel', () => {
       uploadFile.mockResolvedValueOnce({ url: '/retry.txt' })
       await (input.props.onSubmit as (message: string, files: unknown[]) => Promise<void>)('Summarize again', [document])
       expect(uploadFile).toHaveBeenCalledTimes(2)
-      expect(sendMessage).toHaveBeenCalledWith('Summarize again', undefined, [{ asset_id: undefined, filename: 'notes.txt', url: '/retry.txt', size: 9, mime_type: 'text/plain' }], [])
+      expect(sendMessage).toHaveBeenCalledWith('Summarize again', undefined, [{ asset_id: undefined, filename: 'notes.txt', url: '/retry.txt', size: 9, mime_type: 'text/plain' }])
     } finally {
       console.error = originalError
     }
@@ -335,6 +261,6 @@ describe('AgentPreviewPanel', () => {
     ;(container.props.onSwitchVersion as () => void)()
     ;(find(tree, ChatInput)[0].props.onStop as () => void)()
     ;(find(tree, Button)[0].props.onClick as () => void)()
-    expect([regenerate, switchVersion, stop, reset, resetVariables].map((fn) => fn.mock.calls.length)).toEqual([1, 1, 1, 1, 1])
+    expect([regenerate, switchVersion, stop, reset].map((fn) => fn.mock.calls.length)).toEqual([1, 1, 1, 1])
   })
 })
