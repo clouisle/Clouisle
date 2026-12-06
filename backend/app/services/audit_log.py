@@ -192,6 +192,8 @@ class AuditLogService:
         ),
         "skill": ("name", "display_name", "is_enabled", "version"),
         "team_member": ("team_id", "user_id", "role"),
+        "project": ("name", "description", "icon"),
+        "project_member": ("role",),
         "tool_share": ("tool_id", "shared_with_team_id", "permission"),
         "knowledge_base_share": (
             "knowledge_base_id",

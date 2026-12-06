@@ -795,7 +795,10 @@ async def create_collab_ticket(
     current_user: User = Depends(deps.PermissionChecker("project:read")),
 ) -> Any:
     """Issue a short-lived ticket for the collaboration WebSocket."""
-    access = await check_project_access(project_id, current_user)
+    # Resolve write capability through the same guard the REST endpoints use;
+    # a read-only check alone would let a team viewer with a project editor role
+    # (or a role lacking ``project:update``) write over the WebSocket.
+    access = await check_project_access(project_id, current_user, resolve_write=True)
     visible = await ProjectDocument.filter(
         id=document_id,
         project_id=project_id,
@@ -809,7 +812,7 @@ async def create_collab_ticket(
             status_code=404,
         )
 
-    can_edit = access.effective_role in PROJECT_EDITOR_ROLES
+    can_edit = access.can_write
 
     if can_edit:
         bootstrap_required = await _claim_bootstrap(document_id)

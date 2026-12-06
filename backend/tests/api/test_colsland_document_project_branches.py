@@ -157,6 +157,7 @@ def _access(project, role="owner", team_role="member"):
         effective_role=role,
         project_role=role,
         team_role=team_role,
+        can_write=role in {"owner", "editor"},
     )
 
 
@@ -494,7 +495,7 @@ async def test_update_project_all_fields_and_noop():
     with (
         patch.object(projects, "check_project_access", AsyncMock(return_value=access)),
         patch.object(projects.Project, "filter", MagicMock(return_value=update_query)),
-        patch.object(projects.AuditLogService, "log", AsyncMock()),
+        patch.object(projects.AuditLogService, "log", AsyncMock()) as audit,
         patch.object(projects, "_project_detail", AsyncMock(return_value={"ok": 1})),
     ):
         await projects.update_project(
@@ -503,6 +504,10 @@ async def test_update_project_all_fields_and_noop():
             project_in=ProjectUpdate(name="  Next  ", description="d", icon="i"),
             current_user=user,
         )
+    assert audit.await_args.kwargs["changes"] == {
+        "before": {"name": "Launch", "description": "desc", "icon": None},
+        "after": {"name": "Next", "description": "d", "icon": "i"},
+    }
     assert update_query.update_kwargs is not None
     assert update_query.update_kwargs["name"] == "Next"
     assert update_query.update_kwargs["description"] == "d"
@@ -713,7 +718,7 @@ async def test_update_project_member_missing_owner_downgrade_and_same_role():
             ),
         ),
         patch.object(projects, "_ensure_not_last_owner", AsyncMock()) as ensure,
-        patch.object(projects.AuditLogService, "log", AsyncMock()),
+        patch.object(projects.AuditLogService, "log", AsyncMock()) as audit,
         patch.object(projects, "serialize_member", MagicMock(return_value={})),
     ):
         await projects.update_project_member(
@@ -724,6 +729,10 @@ async def test_update_project_member_missing_owner_downgrade_and_same_role():
             current_user=user,
         )
     ensure.assert_awaited_once()
+    assert audit.await_args.kwargs["changes"] == {
+        "before": {"role": "owner"},
+        "after": {"role": "editor"},
+    }
     assert update_query.update_kwargs["role"] == "editor"
 
     same = SimpleNamespace(id=uuid4(), role="editor")

@@ -21,12 +21,19 @@ PROJECT_ROLES = frozenset({"owner", "editor", "viewer"})
 
 @dataclass(slots=True)
 class ProjectAccess:
-    """Resolved project access for one user."""
+    """Resolved project access for one user.
+
+    ``can_write`` is the canonical write decision: it mirrors the ``write=True``
+    guard, including the team-scoped ``project:update`` grant. It is only
+    resolved when the caller asks for it (``resolve_write=True``) or already
+    requires write access.
+    """
 
     project: Project
     team_role: str | None
     project_role: str | None
     effective_role: ProjectEffectiveRole
+    can_write: bool = False
 
 
 def _not_found() -> BusinessError:
@@ -58,26 +65,37 @@ async def check_project_access(
     *,
     write: bool = False,
     manage: bool = False,
+    resolve_write: bool = False,
 ) -> ProjectAccess:
     """Require team membership plus project read/write/manage rights.
 
     ``write`` allows project owners/editors. ``manage`` allows project owners
     and team owners/admins only. Team viewers are rejected by the underlying
     team permission check before project roles are considered.
+
+    ``resolve_write`` returns ``ProjectAccess.can_write`` for the caller without
+    requiring write access, so read-only surfaces (e.g. collaboration tickets)
+    can grant edit capability through the same canonical decision.
     """
     project = await get_project_or_404(project_id)
     required_permission = "project:update" if (write or manage) else "project:read"
     await check_team_permission(project.team_id, user, required_permission)
 
     if user.is_superuser:
-        return ProjectAccess(project, None, None, "owner")
+        return ProjectAccess(project, None, None, "owner", can_write=True)
 
     membership = await TeamMember.filter(
         team_id=project.team_id, user_id=user.id
     ).first()
     team_role = membership.role if membership is not None else None
     if team_role in TEAM_ADMIN_ROLES:
-        return ProjectAccess(project, team_role, None, "owner")
+        can_write = True
+        if resolve_write and not write:
+            try:
+                await check_team_permission(project.team_id, user, "project:update")
+            except BusinessError:
+                can_write = False
+        return ProjectAccess(project, team_role, None, "owner", can_write=can_write)
 
     member = await ProjectMember.filter(project_id=project.id, user_id=user.id).first()
     if member is None:
@@ -85,11 +103,25 @@ async def check_project_access(
 
     project_role = member.role if member.role in PROJECT_ROLES else "viewer"
     effective_role: ProjectEffectiveRole = project_role  # type: ignore[assignment]
+    can_write = effective_role in PROJECT_EDITOR_ROLES
+    if can_write and resolve_write and not write:
+        # A project role alone is not enough: the team-scoped write grant also
+        # excludes team viewers and users without ``project:update``.
+        try:
+            await check_team_permission(project.team_id, user, "project:update")
+        except BusinessError:
+            can_write = False
     if manage and effective_role != "owner":
         raise _access_denied()
-    if write and effective_role not in PROJECT_EDITOR_ROLES:
+    if write and not can_write:
         raise _access_denied()
-    return ProjectAccess(project, team_role, project_role, effective_role)
+    return ProjectAccess(
+        project,
+        team_role,
+        project_role,
+        effective_role,
+        can_write=can_write,
+    )
 
 
 def can_manage_trash(access: ProjectAccess, user: User) -> bool:

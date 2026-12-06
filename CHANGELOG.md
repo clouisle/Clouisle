@@ -149,6 +149,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 
 - External URL imports now connect to the address the SSRF guard validated instead of resolving the host again, closing the DNS-rebinding window. The original host stays in the `Host` header and the TLS server name, so virtual hosting and certificate verification are unchanged.
+- Colsland collaboration writes now require the same project write permission as REST edits: collaboration tickets no longer grant editing to a team viewer with a project editor role, demoted editors are downgraded to read-only sockets on the next access recheck, and disabled accounts are rejected both at connection and during revalidation. Project and project-member updates now record field-level before/after audit diffs.
 
 ## [0.3.0] - 2026-11-01
 

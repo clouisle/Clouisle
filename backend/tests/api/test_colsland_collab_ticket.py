@@ -157,6 +157,35 @@ async def test_viewer_cannot_claim_bootstrap(monkeypatch):
 
 
 @pytest.mark.anyio
+async def test_ticket_write_capability_governs_edit_claim(monkeypatch):
+    project, document = await _setup()
+    try:
+        await ProjectDocumentYUpdate.create(
+            document_id=document.id, update=_text_state("plain text")
+        )
+
+        async def editor_without_write(*_args, **_kwargs):
+            return SimpleNamespace(effective_role="editor", can_write=False)
+
+        monkeypatch.setattr(documents, "check_project_access", editor_without_write)
+        result = await documents.create_collab_ticket(
+            project_id=project.id,
+            document_id=document.id,
+            current_user=SimpleNamespace(id=uuid4()),
+        )
+        assert result["data"].can_edit is False
+        claims = jwt.decode(
+            result["data"].ticket,
+            settings.SECRET_KEY,
+            algorithms=[settings.ALGORITHM],
+            audience="colsland-collab",
+        )
+        assert claims["edit"] is False
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
 async def test_release_allows_immediate_reclaim(monkeypatch):
     project, document = await _setup()
     try:
@@ -214,7 +243,10 @@ async def test_ticket_rejects_missing_document(monkeypatch):
 
 def _access(role: str):
     async def _check(*_args, **_kwargs):
-        return SimpleNamespace(effective_role=role)
+        return SimpleNamespace(
+            effective_role=role,
+            can_write=role in {"owner", "editor"},
+        )
 
     return _check
 

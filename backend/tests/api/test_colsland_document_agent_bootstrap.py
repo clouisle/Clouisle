@@ -22,9 +22,11 @@ from app.schemas.response import BusinessError, ResponseCode
 
 
 def _access(role: str = "editor"):
-    async def _check(project_id, user, *, write=False, manage=False):
+    async def _check(project_id, user, **_kwargs):
         return SimpleNamespace(
-            effective_role=role, project=SimpleNamespace(id=project_id)
+            effective_role=role,
+            can_write=role in {"owner", "editor"},
+            project=SimpleNamespace(id=project_id),
         )
 
     return _check

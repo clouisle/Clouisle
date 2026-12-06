@@ -309,6 +309,7 @@ async def update_project(
     access = await check_project_access(project_id, current_user, manage=True)
     project = access.project
 
+    audit_before = AuditLogService.snapshot(project, "project")
     changed: list[str] = []
     update_fields: dict[str, Any] = {}
     if "name" in project_in.model_fields_set:
@@ -324,6 +325,11 @@ async def update_project(
     if update_fields:
         update_fields["updated_at"] = now_utc()
         await Project.filter(id=project.id).update(**update_fields)
+        for field, value in update_fields.items():
+            setattr(project, field, value)
+        changes = AuditLogService.build_changes(
+            audit_before, AuditLogService.snapshot(project, "project")
+        )
         await AuditLogService.log(
             user=current_user,
             action="update_project",
@@ -333,6 +339,7 @@ async def update_project(
             operation="update",
             status="success",
             request=request,
+            changes=changes,
             metadata={"changed": changed},
         )
 
@@ -479,6 +486,7 @@ async def update_project_member(
     if member.role == "owner" and role != "owner":
         await _ensure_not_last_owner(project.id)
     if member.role != role:
+        audit_before = {"role": member.role}
         await ProjectMember.filter(id=member.id).update(role=role, updated_at=now_utc())
         await AuditLogService.log(
             user=current_user,
@@ -489,7 +497,8 @@ async def update_project_member(
             operation="update",
             status="success",
             request=request,
-            metadata={"user_id": str(user_id), "role": role},
+            changes=AuditLogService.build_changes(audit_before, {"role": role}),
+            metadata={"user_id": str(user_id)},
         )
 
     members = (

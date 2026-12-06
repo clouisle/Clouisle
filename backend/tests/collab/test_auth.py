@@ -139,8 +139,74 @@ async def test_authorize_keeps_edit_for_live_editor(monkeypatch):
         await Tortoise.close_connections()
 
 
+@pytest.mark.anyio
+async def test_authorize_rejects_inactive_user(monkeypatch):
+    user, project, document = await _setup()
+    try:
+        await User.filter(id=user.id).update(is_active=False)
+        monkeypatch.setattr(auth, "check_project_access", _access("editor"))
+        token = _ticket(user_id=user.id, project_id=project.id, document_id=document.id)
+        with pytest.raises(auth.CollabRejected) as error:
+            await auth.authorize(token, document.id)
+        assert error.value.code == auth.CLOSE_FORBIDDEN
+        assert error.value.reason == "user_inactive"
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_authorize_edit_ticket_requires_write_capability(monkeypatch):
+    user, project, document = await _setup()
+    try:
+
+        async def editor_without_write(*_args, **_kwargs):
+            return SimpleNamespace(effective_role="editor", can_write=False)
+
+        monkeypatch.setattr(auth, "check_project_access", editor_without_write)
+        token = _ticket(
+            user_id=user.id, project_id=project.id, document_id=document.id, edit=True
+        )
+        identity = await auth.authorize(token, document.id)
+        assert identity.can_edit is False
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_revalidate_edit_requires_write_capability(monkeypatch):
+    user, project, document = await _setup()
+    try:
+
+        async def read_only(*_args, **_kwargs):
+            return SimpleNamespace(effective_role="viewer", can_write=False)
+
+        monkeypatch.setattr(auth, "check_project_access", read_only)
+        assert await auth.revalidate_edit(user.id, project.id, document.id) is False
+
+        async def writable(*_args, **_kwargs):
+            return SimpleNamespace(effective_role="editor", can_write=True)
+
+        monkeypatch.setattr(auth, "check_project_access", writable)
+        assert await auth.revalidate_edit(user.id, project.id, document.id) is True
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_revalidate_rejects_inactive_user():
+    user, project, document = await _setup()
+    try:
+        await User.filter(id=user.id).update(is_active=False)
+        assert await auth.revalidate(user.id, project.id, document.id) is False
+    finally:
+        await Tortoise.close_connections()
+
+
 def _access(role: str):
     async def _check(*_args, **_kwargs):
-        return SimpleNamespace(effective_role=role)
+        return SimpleNamespace(
+            effective_role=role,
+            can_write=role in {"owner", "editor"},
+        )
 
     return _check

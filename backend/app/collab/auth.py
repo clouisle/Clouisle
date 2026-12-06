@@ -7,7 +7,7 @@ from uuid import UUID
 
 import jwt
 
-from app.api.v1.colsland.access import PROJECT_EDITOR_ROLES, check_project_access
+from app.api.v1.colsland.access import check_project_access
 from app.core.config import settings
 from app.models.colsland import ProjectDocument
 from app.models.user import User
@@ -70,21 +70,43 @@ def decode_ticket(token: str, document_id: UUID) -> tuple[UUID, UUID, bool]:
     return user_id, project_id, bool(payload.get("edit"))
 
 
-async def revalidate(user_id: UUID, project_id: UUID, document_id: UUID) -> bool:
-    """Re-check a live connection's access without a ticket."""
-    user = await User.filter(id=user_id).prefetch_related("roles__permissions").first()
-    if user is None:
-        return False
-    try:
-        await check_project_access(project_id, user)
-    except BusinessError:
-        return False
+async def _document_visible(document_id: UUID, project_id: UUID) -> bool:
     return await ProjectDocument.filter(
         id=document_id,
         project_id=project_id,
         deleted_at__isnull=True,
         folder__deleted_at__isnull=True,
     ).exists()
+
+
+async def revalidate(user_id: UUID, project_id: UUID, document_id: UUID) -> bool:
+    """Re-check a live connection's read access without a ticket."""
+    user = await User.filter(id=user_id).prefetch_related("roles__permissions").first()
+    if user is None or not user.is_active:
+        return False
+    try:
+        await check_project_access(project_id, user)
+    except BusinessError:
+        return False
+    return await _document_visible(document_id, project_id)
+
+
+async def revalidate_edit(user_id: UUID, project_id: UUID, document_id: UUID) -> bool:
+    """Whether an established writable socket may still write.
+
+    Role changes and account deactivation must take effect on open sockets, not
+    only at the next ticket exchange.
+    """
+    user = await User.filter(id=user_id).prefetch_related("roles__permissions").first()
+    if user is None or not user.is_active:
+        return False
+    try:
+        access = await check_project_access(project_id, user, resolve_write=True)
+    except BusinessError:
+        return False
+    if not access.can_write:
+        return False
+    return await _document_visible(document_id, project_id)
 
 
 async def authorize(token: str, document_id: UUID) -> CollabIdentity:
@@ -94,20 +116,16 @@ async def authorize(token: str, document_id: UUID) -> CollabIdentity:
     user = await User.filter(id=user_id).prefetch_related("roles__permissions").first()
     if user is None:
         raise CollabRejected(CLOSE_INVALID_TICKET, "unknown_user")
+    if not user.is_active:
+        raise CollabRejected(CLOSE_FORBIDDEN, "user_inactive")
 
     try:
-        access = await check_project_access(project_id, user)
+        access = await check_project_access(project_id, user, resolve_write=True)
     except BusinessError as exc:
         raise CollabRejected(CLOSE_FORBIDDEN, "project_access_denied") from exc
 
-    visible = await ProjectDocument.filter(
-        id=document_id,
-        project_id=project_id,
-        deleted_at__isnull=True,
-        folder__deleted_at__isnull=True,
-    ).exists()
-    if not visible:
+    if not await _document_visible(document_id, project_id):
         raise CollabRejected(CLOSE_DOCUMENT_NOT_FOUND, "document_not_found")
 
-    can_edit = ticket_can_edit and access.effective_role in PROJECT_EDITOR_ROLES
+    can_edit = ticket_can_edit and access.can_write
     return CollabIdentity(user=user, can_edit=can_edit)

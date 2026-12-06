@@ -612,8 +612,8 @@ class CollabWebsocketServer(WebsocketServer):
                 self.log.exception("Failed to resync collaboration room %s", name)
 
     async def revalidate_connections(self) -> None:
-        """Close sockets whose owner lost project access or was demoted."""
-        from app.collab.auth import revalidate
+        """Close sockets whose owner lost access; downgrade revoked editors."""
+        from app.collab.auth import revalidate, revalidate_edit
 
         for name, room in list(self.rooms.items()):
             project_id = self._projects.get(name)
@@ -628,6 +628,16 @@ class CollabWebsocketServer(WebsocketServer):
                         "Closing collaboration socket without live access: %s", name
                     )
                     await client.close(4403)
+                    continue
+                if client.read_only:
+                    continue
+                # A live socket keeps its original writable channel; re-check the
+                # write capability so a demoted editor cannot keep editing.
+                if not await revalidate_edit(client.user_id, project_id, UUID(name)):
+                    self.log.info(
+                        "Downgrading collaboration socket to read-only: %s", name
+                    )
+                    client.read_only = True
 
     def note_author(self, room: str, user_id: UUID) -> None:
         """Remember the latest verified local editor for document metadata.
