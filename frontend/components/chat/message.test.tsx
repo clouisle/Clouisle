@@ -155,7 +155,14 @@ mock.module('streamdown', () => ({
 }))
 mock.module('shiki', () => ({ bundledLanguages: { javascript: {} }, codeToTokens }))
 mock.module('@streamdown/math', () => ({ createMathPlugin: () => ({}) }))
-
+mock.module('./mermaid-diagram', () => ({
+  InlineMermaidDiagram: ({ code, onOpen }: { code: string; onOpen?: () => void }) => (
+    <div data-mermaid-inline>
+      {onOpen && <button type="button" onClick={onOpen}>open</button>}
+      <pre>{code}</pre>
+    </div>
+  ),
+}))
 // Dynamic import is required so Bun module mocks are registered before Message evaluates.
 const { Message } = await import('./message')
 
@@ -1691,6 +1698,20 @@ describe('message behavior', () => {
       act(() => button(container, 'chat.message.openCodePreview').click())
       expect(onOpenCodePreview.mock.calls.at(-1)?.[0].kind).toBe(kind)
     }
+  })
+
+  test('renders completed mermaid fences as a preview card', async () => {
+    const onOpenCodePreview = mock(() => {})
+    const container = render(<Message
+      message={{ id: 'mermaid-inline', role: 'assistant', parts: [{ type: 'text', text: '```mermaid\ngraph TD; A-->B;\n```', state: 'done' }] }}
+      onOpenCodePreview={onOpenCodePreview}
+    />)
+    await act(async () => {})
+
+    expect(container.querySelector('[data-chat-mermaid-block]')).not.toBeNull()
+    expect(container.querySelector('[data-mermaid-inline]')).not.toBeNull()
+    act(() => button(container, 'chat.message.openCodePreview').click())
+    expect(onOpenCodePreview).toHaveBeenCalledWith(expect.objectContaining({ kind: 'mermaid' }))
   })
 
   test('loads authenticated markdown images and blocks unsafe sources', async () => {

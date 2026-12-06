@@ -14,6 +14,7 @@ import {
 } from '@/components/extend/viewer-i18n'
 import { PreviewZoomViewport, type PreviewZoomFitMode } from './preview-zoom-viewport'
 import { getFilePreviewMode, type FilePreviewMode, type PreviewFile } from './file-preview-types'
+import { getMermaidRenderErrorMessage, renderMermaidSvg } from '@/lib/mermaid'
 
 const PdfPreview = dynamic(
   () => import('@/components/extend/pdf-viewer').then((mod) => mod.PDFViewer),
@@ -99,8 +100,6 @@ const IFRAME_PROCESS_ISOLATION = { credentialless: '' } as unknown as IframeHTML
 
 type PreviewStatus = 'loading' | 'ready' | 'error' | 'too-large' | 'unsupported' | 'forbidden' | 'unauthorized'
 
-let mermaidModulePromise: Promise<typeof import('mermaid')> | null = null
-
 function MermaidFilePreview({ code }: { code: string }) {
   const [svg, setSvg] = React.useState('')
   const [error, setError] = React.useState<string | null>(null)
@@ -108,18 +107,11 @@ function MermaidFilePreview({ code }: { code: string }) {
   const [pan, setPan] = React.useState({ x: 0, y: 0 })
   const [isDragging, setIsDragging] = React.useState(false)
   const dragRef = React.useRef({ x: 0, y: 0, panX: 0, panY: 0 })
-  const id = React.useId().replace(/:/g, '_')
 
   React.useEffect(() => {
     let cancelled = false
-    mermaidModulePromise ??= import('mermaid')
-    void mermaidModulePromise
-      .then((mod) => {
-        const mermaid = mod.default
-        mermaid.initialize({ startOnLoad: false, theme: 'default', securityLevel: 'strict' })
-        return mermaid.render(`mermaid_${id}`, code)
-      })
-      .then(({ svg: renderedSvg }) => {
+    void renderMermaidSvg(code, 'default')
+      .then((renderedSvg) => {
         if (!cancelled) {
           setSvg(renderedSvg)
           setError(null)
@@ -127,13 +119,13 @@ function MermaidFilePreview({ code }: { code: string }) {
       })
       .catch((err: unknown) => {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Failed to render diagram')
+          setError(getMermaidRenderErrorMessage(err, 'Failed to render diagram'))
         }
       })
     return () => {
       cancelled = true
     }
-  }, [code, id])
+  }, [code])
 
   if (error) {
     return <pre className="h-full overflow-auto p-4 text-xs text-destructive"><code>{code}</code></pre>

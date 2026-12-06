@@ -18,6 +18,7 @@ import { createMathPlugin } from '@streamdown/math'
 import { ImageLightbox, useLightbox } from './image-lightbox'
 import { AuthenticatedImage, AuthenticatedVideo } from './authenticated-media'
 import { getAuthenticatedApiAssetUrl, useAuthenticatedAssetUrl } from './authenticated-asset'
+import { InlineMermaidDiagram } from './mermaid-diagram'
 import {
   Popover,
   PopoverTrigger,
@@ -468,6 +469,47 @@ function PreviewableCodeBlock({
             header,
           )
           : null}
+    </div>
+  )
+}
+
+function InlineMermaidBlock({
+  code,
+  onOpenCodePreview,
+}: {
+  code: string
+  onOpenCodePreview?: (payload: CodePreviewPayload) => void
+}) {
+  const t = useTranslations('chat.message')
+  const openPreview = onOpenCodePreview
+    ? () =>
+        onOpenCodePreview({
+          id: `mermaid:${code.length}:${code.slice(0, 32)}`,
+          language: 'mermaid',
+          code,
+          kind: 'mermaid',
+        })
+    : undefined
+  const actionClass =
+    'inline-flex h-6 cursor-pointer items-center gap-1 rounded-md px-2 text-xs font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+
+  return (
+    <div
+      className="my-4 overflow-hidden rounded-lg border bg-background"
+      data-chat-mermaid-block
+    >
+      <div className="flex items-center justify-between gap-2 border-b bg-muted/50 px-3 py-1.5">
+        <span className="text-xs font-medium tracking-wide text-muted-foreground">
+          MERMAID
+        </span>
+        {openPreview && (
+          <button type="button" className={actionClass} onClick={openPreview}>
+            <Eye className="h-3.5 w-3.5" />
+            <span>{t('openCodePreview')}</span>
+          </button>
+        )}
+      </div>
+      <InlineMermaidDiagram code={code} onOpen={openPreview} />
     </div>
   )
 }
@@ -1970,8 +2012,17 @@ function PreviewableMarkdownBlock({
     const body = blockRef.current?.querySelector<HTMLElement>('[data-streamdown="code-block-body"]')
     if (body) body.scrollTop = body.scrollHeight
   }, [content, isStreaming, props.isIncomplete])
-  const parsedFence = !isStreaming && onOpenCodePreview ? parseCodeFence(content) : null
+  const parsedFence = !isStreaming ? parseCodeFence(content) : null
   const previewKind = parsedFence ? getPreviewKind(parsedFence.language, parsedFence.code) : null
+
+  if (parsedFence && previewKind === 'mermaid') {
+    return (
+      <InlineMermaidBlock
+        code={parsedFence.code}
+        onOpenCodePreview={onOpenCodePreview}
+      />
+    )
+  }
 
   if (parsedFence && onOpenCodePreview) {
     return (
