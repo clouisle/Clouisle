@@ -37,7 +37,7 @@ from app.schemas.tool_approval import (
     ToolExecutionStatus,
 )
 from app.services import agent_run_store
-from app.services.agent_loop import AgentLoopContext
+from app.services.harness_runtime import AgentLoopContext
 from app.services.agent_run_worker import (
     _execute_approved_pending_tool,
     run_agent_round,

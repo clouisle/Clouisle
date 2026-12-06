@@ -16,7 +16,7 @@ import pytest
 from app.models.agent import MessageRoundStatus, RAGMode
 from app.models.agent_run import AgentRunStatus
 from app.services import agent_run_store
-from app.services.agent_loop import AgentLoopContext
+from app.services.harness_runtime import AgentLoopContext
 from app.services.agent_run_worker import (
     _finalize_stopped,
     _tools_definitions,

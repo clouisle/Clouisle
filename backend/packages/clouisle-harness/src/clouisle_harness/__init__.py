@@ -1,0 +1,131 @@
+"""Public contracts of ``clouisle-harness``.
+
+Only the implementable surface is exported. Product bridges, the internal
+engine host and restart helpers stay out of the package root so an embedded
+caller has one documented set of names to depend on.
+"""
+
+from __future__ import annotations
+
+from .context import (
+    BudgetedContextStrategy,
+    CONTEXT_OVERFLOW_OMISSION_NOTICE,
+    CONTEXT_OVERFLOW_OMISSION_PREFIX,
+    TokenBudget,
+    build_token_budget,
+    estimate_tokens,
+)
+from .engine import CONTEXT_OVERFLOW_MAX_RETRIES, Harness
+from .errors import (
+    CheckpointError,
+    ConfigurationError,
+    ContextBudgetExceeded,
+    ContextOverflowError,
+    HarnessError,
+    PluginError,
+)
+from .plugins import Plugin, discover_entry_points, load_plugin
+from .ports import (
+    CheckpointStore,
+    ContextPreparation,
+    ContextStrategy,
+    ModelAdapter,
+    RunObserver,
+    StaticContextStrategy,
+    ToolOutcome,
+    ToolProvider,
+)
+from .runtime import FileCheckpointStore
+from .types import (
+    Checkpoint,
+    ConcurrencyPolicy,
+    ContentPart,
+    ContentType,
+    ContextRequest,
+    FinishReason,
+    JsonScalar,
+    JsonValue,
+    Message,
+    MessageRole,
+    ModelChunk,
+    ModelReply,
+    ModelRequest,
+    PauseKind,
+    PreparedContext,
+    ResumeInput,
+    RunEvent,
+    RunLimits,
+    RunRequest,
+    RunResult,
+    RunStatus,
+    StopDetails,
+    StopReason,
+    ToolCall,
+    ToolContext,
+    ToolPause,
+    ToolProgress,
+    ToolResult,
+    ToolSpec,
+    Usage,
+)
+
+__version__ = "0.1.0"
+
+__all__ = [
+    "BudgetedContextStrategy",
+    "CONTEXT_OVERFLOW_MAX_RETRIES",
+    "CONTEXT_OVERFLOW_OMISSION_NOTICE",
+    "CONTEXT_OVERFLOW_OMISSION_PREFIX",
+    "Checkpoint",
+    "CheckpointError",
+    "CheckpointStore",
+    "ConcurrencyPolicy",
+    "ConfigurationError",
+    "ContentPart",
+    "ContentType",
+    "ContextBudgetExceeded",
+    "ContextOverflowError",
+    "ContextPreparation",
+    "ContextRequest",
+    "ContextStrategy",
+    "FileCheckpointStore",
+    "FinishReason",
+    "Harness",
+    "HarnessError",
+    "JsonScalar",
+    "JsonValue",
+    "Message",
+    "MessageRole",
+    "ModelAdapter",
+    "ModelChunk",
+    "ModelReply",
+    "ModelRequest",
+    "PauseKind",
+    "Plugin",
+    "PluginError",
+    "PreparedContext",
+    "ResumeInput",
+    "RunEvent",
+    "RunLimits",
+    "RunObserver",
+    "RunRequest",
+    "RunResult",
+    "RunStatus",
+    "StaticContextStrategy",
+    "StopDetails",
+    "StopReason",
+    "TokenBudget",
+    "ToolCall",
+    "ToolContext",
+    "ToolOutcome",
+    "ToolPause",
+    "ToolProgress",
+    "ToolProvider",
+    "ToolResult",
+    "ToolSpec",
+    "Usage",
+    "build_token_budget",
+    "discover_entry_points",
+    "estimate_tokens",
+    "load_plugin",
+]

@@ -1,0 +1,18 @@
+[project]
+name = "clouisle-tb2"
+version = "0.1.0"
+description = "Terminal-Bench 2.0 subset adapters for the Clouisle harness"
+requires-python = ">=3.13"
+dependencies = [
+    "harbor==0.28.0",
+    "clouisle-harness[openai]",
+    "mcp==2.3.0",
+    "httpx>=0.28.1",
+]
+
+[tool.uv.sources]
+clouisle-harness = { path = "../../backend/packages/clouisle-harness" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

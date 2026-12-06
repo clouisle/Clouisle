@@ -16,7 +16,7 @@ from app.llm.types import (
     ToolCall,
     Usage,
 )
-from app.services.agent_loop import AgentLoop, AgentLoopContext, ContextTurn
+from app.services.harness_runtime import AgentLoop, AgentLoopContext, ContextTurn
 
 
 class _Discovery:

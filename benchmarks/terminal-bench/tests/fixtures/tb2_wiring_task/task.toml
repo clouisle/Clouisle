@@ -1,0 +1,21 @@
+version = "1.0"
+
+[metadata]
+author_name = "Clouisle benchmark wiring"
+difficulty = "easy"
+category = "wiring"
+tags = [ "wiring",]
+
+[verifier]
+timeout_sec = 120.0
+
+[agent]
+timeout_sec = 120.0
+network_mode = "no-network"
+
+[environment]
+build_timeout_sec = 300.0
+docker_image = "python:3.13-slim"
+cpus = 1
+memory = "512M"
+storage = "1G"

@@ -25,7 +25,7 @@ from app.llm.types import (
     ToolCall,
     Usage,
 )
-from app.services.agent_loop import (
+from app.services.harness_runtime import (
     CONTEXT_OVERFLOW_MAX_RETRIES,
     CONTEXT_OVERFLOW_OMISSION_NOTICE,
     CONTEXT_OVERFLOW_OMISSION_PREFIX,

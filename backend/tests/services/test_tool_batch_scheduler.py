@@ -24,7 +24,7 @@ import pytest
 
 from app.llm.tools.interaction import ToolInteractionRequest
 from app.llm.types import FunctionCall, ToolCall
-from app.services.agent_loop import AgentLoop, AgentLoopContext, ContextTurn
+from app.services.harness_runtime import AgentLoop, AgentLoopContext, ContextTurn
 
 
 def _tool_call(call_id, name, arguments="{}"):

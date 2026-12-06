@@ -13,6 +13,12 @@ from uuid import UUID
 
 
 from app.llm.errors import ContextLengthError
+from clouisle_harness.context import (
+    DEFAULT_OUTPUT_TOKEN_RESERVE,
+    DEFAULT_SAFETY_MARGIN_TOKENS,
+    TokenBudget,
+    build_token_budget,
+)
 from app.schemas.response import BusinessError
 from app.llm.token_counter import count_message_tokens, count_tokens
 from app.llm.types import (
@@ -67,9 +73,6 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_CONTEXT_LIMIT = 32000
-DEFAULT_OUTPUT_TOKEN_RESERVE = 4000
-DEFAULT_SAFETY_MARGIN_TOKENS = 1000
 DEFAULT_SUMMARY_MAX_TOKENS = 1000
 DEFAULT_SUMMARY_TRIGGER_RATIO = 0.9
 DEFAULT_SUMMARY_RESERVE_RATIO = 0.15
@@ -98,14 +101,6 @@ DEFAULT_CONTEXT_COMPRESSION_CONFIG = {
     "summary_max_tokens": DEFAULT_SUMMARY_MAX_TOKENS,
     "emit_sse_events": True,
 }
-
-
-@dataclass(slots=True)
-class TokenBudget:
-    context_limit: int
-    output_reserve: int
-    safety_margin: int
-    input_budget: int
 
 
 @dataclass(slots=True)
@@ -606,31 +601,6 @@ def get_context_compression_config(agent: Agent) -> dict[str, Any]:
     if isinstance(raw_config, dict):
         config.update(raw_config)
     return config
-
-
-def _build_token_budget(
-    *,
-    context_limit: int | None,
-    model_max_output_tokens: int | None,
-    output_token_reserve: int = DEFAULT_OUTPUT_TOKEN_RESERVE,
-    safety_margin_tokens: int = DEFAULT_SAFETY_MARGIN_TOKENS,
-) -> TokenBudget:
-    resolved_context_limit = context_limit or DEFAULT_CONTEXT_LIMIT
-    resolved_output_reserve = min(
-        output_token_reserve,
-        model_max_output_tokens or output_token_reserve,
-        max(resolved_context_limit // 3, 1),
-    )
-    input_budget = max(
-        resolved_context_limit - resolved_output_reserve - safety_margin_tokens,
-        1,
-    )
-    return TokenBudget(
-        context_limit=resolved_context_limit,
-        output_reserve=resolved_output_reserve,
-        safety_margin=safety_margin_tokens,
-        input_budget=input_budget,
-    )
 
 
 async def _build_messages_with_file_content(
@@ -2844,7 +2814,7 @@ async def build_context_plan(
     """Build the request and decide whether the full history needs a summary."""
     compression_config = get_context_compression_config(agent)
     compression_enabled = bool(compression_config.get("enabled", True))
-    token_budget = _build_token_budget(
+    token_budget = build_token_budget(
         context_limit=model_context_limit,
         model_max_output_tokens=model_max_output_tokens,
         output_token_reserve=DEFAULT_OUTPUT_TOKEN_RESERVE,

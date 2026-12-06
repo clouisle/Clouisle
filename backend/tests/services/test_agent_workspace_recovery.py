@@ -18,7 +18,7 @@ from app.llm.types import (
     Usage,
 )
 from app.services import agent_round
-from app.services.agent_loop import AgentLoop, AgentLoopContext, ContextTurn
+from app.services.harness_runtime import AgentLoop, AgentLoopContext, ContextTurn
 from app.services.sandbox.recovery import record_workspace_reset
 
 

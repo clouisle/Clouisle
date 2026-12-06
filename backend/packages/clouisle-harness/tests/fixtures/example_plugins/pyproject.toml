@@ -1,0 +1,23 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "clouisle-harness-example-plugins"
+version = "1.0.0"
+description = "Test-only plugins for the clouisle-harness plugin contract"
+requires-python = ">=3.13"
+dependencies = ["clouisle-harness"]
+
+[project.entry-points."clouisle_harness.models"]
+example_scripted = "example_plugins.models:plugin_entry"
+
+[project.entry-points."clouisle_harness.tools"]
+example_echo = "example_plugins.tools:plugin_entry"
+example_pause = "example_plugins.tools:pause_plugin"
+
+[project.entry-points."clouisle_harness.contexts"]
+example_context = "example_plugins.contexts:plugin_entry"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/example_plugins"]

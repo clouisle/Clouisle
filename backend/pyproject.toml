@@ -70,7 +70,11 @@ dependencies = [
     "lark-oapi==1.9.0",
     "pypdf>=6.21.4",
     "pypdfium2>=5.12.1",
+    "clouisle-harness==0.1.0",
 ]
+
+[tool.uv.sources]
+clouisle-harness = { path = "packages/clouisle-harness", editable = true }
 
 [tool.uv]
 constraint-dependencies = [
@@ -100,11 +104,12 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "packages/clouisle-harness/tests"]
 pythonpath = [".", ".."]
 addopts = [
     "--import-mode=importlib",
     "--cov=app",
+    "--cov=clouisle_harness",
     "--cov-branch",
     "--cov-report=term-missing",
     "--cov-report=xml:coverage.xml",
@@ -113,7 +118,7 @@ addopts = [
 ]
 
 [tool.coverage.run]
-source = ["app"]
+source = ["app", "clouisle_harness"]
 branch = true
 
 [tool.coverage.report]

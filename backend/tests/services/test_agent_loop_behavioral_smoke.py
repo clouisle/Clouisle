@@ -36,7 +36,7 @@ from app.llm.types import (
 )
 from app.llm.types import ToolDefinition, FunctionDefinition
 from app.llm.tools.interaction import ToolInteractionRequest
-from app.services.agent_loop import AgentLoop, AgentLoopContext, ContextTurn
+from app.services.harness_runtime import AgentLoop, AgentLoopContext, ContextTurn
 
 
 def _tool(name, call_id):

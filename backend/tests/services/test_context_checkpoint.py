@@ -17,6 +17,7 @@ from app.llm.errors import ContextLengthError
 from app.llm.types import FunctionCall, Message, MessageRole, ToolCall
 from app.schemas.response import BusinessError
 from app.services import chat_context, context_checkpoint
+from clouisle_harness.context import TokenBudget
 from app.services.context_checkpoint import (
     LoadedCheckpoint,
     ToolResultSource,
@@ -227,7 +228,7 @@ def _plan(
         ),
         messages=list(messages),
         protected_indexes=set(),
-        token_budget=chat_context.TokenBudget(
+        token_budget=TokenBudget(
             context_limit=input_budget + 5_000,
             output_reserve=4_000,
             safety_margin=1_000,

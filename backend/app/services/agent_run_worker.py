@@ -57,7 +57,7 @@ from app.models.agent_run import (
 )
 from app.services import agent_run_store
 from app.services.observability_v2 import record_dependency_metrics
-from app.services.agent_loop import (
+from app.services.harness_runtime import (
     AgentLoop,
     AgentLoopContext,
     AgentLoopResult,

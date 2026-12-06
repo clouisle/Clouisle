@@ -1,0 +1,29 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "clouisle-harness"
+version = "0.1.0"
+description = "Extracted Clouisle agent harness: a model/tool/context runtime with native plugins"
+readme = "README.md"
+requires-python = ">=3.13"
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
+dependencies = []
+
+[project.optional-dependencies]
+openai = ["openai==2.50.0"]
+
+[project.scripts]
+clouisle-harness = "clouisle_harness.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/clouisle_harness"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "src/clouisle_harness",
+    "README.md",
+    "LICENSE",
+]

@@ -11,7 +11,7 @@ from app.llm.types import Message as LLMMessage
 from app.models.agent import Agent, Conversation, Message, MessageRole
 from app.models.agent import MessageRoundRole, MessageRoundStatus
 from app.models.user import Team, User
-from app.services.agent_loop import AgentLoop, AgentLoopContext, ContextTurn
+from app.services.harness_runtime import AgentLoop, AgentLoopContext, ContextTurn
 from app.services.chat_context import (
     _estimate_message_tokens,
     prepare_model_context,
@@ -109,7 +109,8 @@ async def test_one_conversation_can_continue_after_three_compressions(
 
         async def build_turn(**kwargs):
             nonlocal prepared
-            prepared = await prepare_model_context(**kwargs, provider="openai")
+            assert kwargs.get("provider") == "openai"
+            prepared = await prepare_model_context(**kwargs)
             return ContextTurn(prepared=prepared)
 
         async def reply(*, messages, **_kwargs):

@@ -35,7 +35,7 @@ from app.llm.types import (
     Usage,
 )
 from app.services import agent_round
-from app.services.agent_loop import (
+from app.services.harness_runtime import (
     MAX_DEPENDENCY_METRICS_PER_PASS,
     AgentLoop,
     AgentLoopContext,
