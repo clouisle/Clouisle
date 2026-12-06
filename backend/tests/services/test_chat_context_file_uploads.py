@@ -36,7 +36,6 @@ def test_file_content_placeholder_is_not_injected_into_system_prompt():
     prompt = _build_system_prompt(
         agent=_agent(),
         conversation=_conversation(),
-        user_message="question",
         user_locale="en",
     )
 

@@ -21,7 +21,6 @@ def test_build_system_prompt_injects_sandbox_guidance_for_builtin_sandbox_tools(
     prompt = _build_system_prompt(
         agent=_agent(tools_config=[{"type": "builtin", "name": "bash"}]),
         conversation=_conversation(),
-        user_message="run a task",
         user_locale="en",
     )
 
@@ -48,7 +47,6 @@ def test_build_system_prompt_injects_sandbox_guidance_for_skill_tools():
     prompt = _build_system_prompt(
         agent=_agent(tools_config=[{"type": "skill", "skill_id": "skill-1"}]),
         conversation=_conversation(),
-        user_message="run a task",
         user_locale="en",
     )
 
@@ -59,7 +57,6 @@ def test_build_system_prompt_skips_sandbox_guidance_without_sandbox_tools():
     prompt = _build_system_prompt(
         agent=_agent(tools_config=[{"type": "builtin", "name": "generate_image"}]),
         conversation=_conversation(),
-        user_message="draw a cat",
         user_locale="en",
     )
 
@@ -71,7 +68,6 @@ def test_build_system_prompt_formats_sections_with_clear_spacing():
     prompt = _build_system_prompt(
         agent=_agent(tools_config=[{"type": "builtin", "name": "bash"}]),
         conversation=_conversation(),
-        user_message="run a task",
         user_locale="en",
     )
 
@@ -85,7 +81,6 @@ def test_build_system_prompt_injects_standard_math_markdown_guidance():
     prompt = _build_system_prompt(
         agent=_agent(system_prompt="Base prompt"),
         conversation=_conversation(),
-        user_message="explain cosine similarity",
         user_locale="en",
     )
 
@@ -106,7 +101,6 @@ def test_build_system_prompt_injects_markdown_image_display_guidance_without_bas
     prompt = _build_system_prompt(
         agent=_agent(system_prompt=""),
         conversation=_conversation(),
-        user_message="show the generated image",
         user_locale="en",
     )
 

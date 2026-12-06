@@ -330,7 +330,6 @@ def _normalize_override_role(role: Any) -> str | None:
 def _build_system_prompt(
     agent: Agent,
     conversation: Conversation,
-    user_message: str,
     user_locale: str | None,
 ) -> str:
     """Build the system prompt for the chat endpoint.
@@ -343,7 +342,6 @@ def _build_system_prompt(
     return build_system_prompt(
         agent,
         variables=dict(variables) if variables else None,
-        user_message=user_message,
         user_locale=user_locale,
         invocation_mode=CHAT_MODE,
     )
@@ -663,7 +661,6 @@ async def _build_messages_with_file_content(
     system_prompt_content = _build_system_prompt(
         agent=agent,
         conversation=conversation,
-        user_message=user_message,
         user_locale=user_locale,
     )
 

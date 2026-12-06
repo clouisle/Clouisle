@@ -83,7 +83,6 @@ def test_normalize_locale_returns_base_subtag():
 def test_chat_mode_injects_sandbox_markdown_and_language():
     prompt = build_system_prompt(
         _agent(tools_config=[{"type": "builtin", "name": "bash"}]),
-        user_message="run a task",
         user_locale="en",
         invocation_mode=CHAT_MODE,
     )
@@ -95,7 +94,6 @@ def test_chat_mode_injects_sandbox_markdown_and_language():
 def test_chat_mode_injects_memory_when_enabled():
     prompt = build_system_prompt(
         _agent(enable_memory=True),
-        user_message="hi",
         user_locale="en",
         invocation_mode=CHAT_MODE,
     )
@@ -129,7 +127,6 @@ def test_chat_citation_guidance_is_omitted_without_source_capability():
 def test_chat_mode_injects_temporal_instruction_en_and_zh():
     prompt_en = build_system_prompt(
         _agent(),
-        user_message="hi",
         user_locale="en",
         invocation_mode=CHAT_MODE,
     )
@@ -138,7 +135,6 @@ def test_chat_mode_injects_temporal_instruction_en_and_zh():
 
     prompt_zh = build_system_prompt(
         _agent(),
-        user_message="hi",
         user_locale="zh",
         invocation_mode=CHAT_MODE,
     )
@@ -185,7 +181,6 @@ async def test_memory_prompt_write_guidance_matches_available_tools(enabled, con
 def test_chat_mode_injects_ask_user_guidance_when_enabled():
     prompt = build_system_prompt(
         _agent(enable_user_input_request=True),
-        user_message="hi",
         user_locale="en",
         invocation_mode=CHAT_MODE,
     )
@@ -244,13 +239,11 @@ def test_workflow_mode_skips_source_citation_contract():
 def test_ask_user_guidance_requires_the_chat_tool_injection_path():
     disabled_prompt = build_system_prompt(
         _agent(enable_user_input_request=False),
-        user_message="hi",
         user_locale="en",
         invocation_mode=CHAT_MODE,
     )
     workflow_prompt = build_system_prompt(
         _agent(enable_user_input_request=True),
-        user_message="hi",
         user_locale="en",
         invocation_mode=WORKFLOW_MODE,
     )
@@ -261,7 +254,6 @@ def test_ask_user_guidance_requires_the_chat_tool_injection_path():
 def test_chat_mode_skips_sandbox_without_sandbox_tools():
     prompt = build_system_prompt(
         _agent(tools_config=[{"type": "builtin", "name": "generate_image"}]),
-        user_message="draw",
         user_locale="en",
         invocation_mode=CHAT_MODE,
     )
@@ -272,7 +264,6 @@ def test_chat_mode_skips_sandbox_without_sandbox_tools():
 def test_chat_mode_empty_base_still_emits_markdown_and_language():
     prompt = build_system_prompt(
         _agent(system_prompt=""),
-        user_message="show the image",
         user_locale="zh",
         invocation_mode=CHAT_MODE,
     )
@@ -280,25 +271,23 @@ def test_chat_mode_empty_base_still_emits_markdown_and_language():
     assert "## 回复语言" in prompt
 
 
-def test_template_substitution_replaces_query_variables_and_file_placeholder():
+def test_template_substitution_replaces_variables_and_file_placeholder():
     prompt = build_system_prompt(
         _agent(
             system_prompt="Hello {{name}}, you asked: {{query}}. File: {{fileContent}}"
         ),
-        user_message="do the thing",
         variables={"name": "Alice"},
         user_locale="en",
         invocation_mode=CHAT_MODE,
     )
     assert "Hello Alice" in prompt
-    assert "you asked: do the thing" in prompt
+    assert "you asked: {{query}}" in prompt
     assert FILE_CONTENT_PLACEHOLDER not in prompt
 
 
 def test_section_order_is_markdown_then_sandbox_then_language():
     prompt = build_system_prompt(
         _agent(tools_config=[{"type": "builtin", "name": "bash"}]),
-        user_message="run",
         user_locale="en",
         invocation_mode=CHAT_MODE,
     )
@@ -321,7 +310,6 @@ def test_workflow_mode_injects_sandbox_guidance_for_sandbox_tools():
     sandbox environment guidance they previously lacked."""
     prompt = build_system_prompt(
         _agent(tools_config=[{"type": "builtin", "name": "bash"}]),
-        user_message="run a task",
         user_locale="en",
         invocation_mode=WORKFLOW_MODE,
     )
@@ -333,7 +321,6 @@ def test_workflow_mode_injects_sandbox_guidance_for_sandbox_tools():
 def test_workflow_mode_injects_sandbox_guidance_for_skill_tools():
     prompt = build_system_prompt(
         _agent(tools_config=[{"type": "skill", "skill_id": "s1"}]),
-        user_message="run",
         user_locale="en",
         invocation_mode=WORKFLOW_MODE,
     )
@@ -345,7 +332,6 @@ def test_workflow_mode_skips_memory_guidance_even_when_enabled():
     make the model call tools it does not have."""
     prompt = build_system_prompt(
         _agent(tools_config=[{"type": "builtin", "name": "bash"}], enable_memory=True),
-        user_message="run",
         user_locale="en",
         invocation_mode=WORKFLOW_MODE,
     )
@@ -355,7 +341,6 @@ def test_workflow_mode_skips_memory_guidance_even_when_enabled():
 def test_workflow_mode_locale_none_defaults_to_english():
     prompt = build_system_prompt(
         _agent(system_prompt="base"),
-        user_message="hi",
         user_locale=None,
         invocation_mode=WORKFLOW_MODE,
     )
@@ -365,7 +350,6 @@ def test_workflow_mode_locale_none_defaults_to_english():
 def test_workflow_mode_locale_drives_language_instruction():
     prompt = build_system_prompt(
         _agent(system_prompt="base"),
-        user_message="hi",
         user_locale="zh",
         invocation_mode=WORKFLOW_MODE,
     )
@@ -379,7 +363,6 @@ def test_system_prompt_uses_system_default_language_when_user_locale_none():
         i18n.set_default_language_cache("zh")
         prompt = build_system_prompt(
             _agent(system_prompt="base"),
-            user_message="hi",
             user_locale=None,
             invocation_mode=WORKFLOW_MODE,
         )
@@ -395,7 +378,6 @@ def test_system_prompt_user_locale_overrides_system_default_language():
         i18n.set_default_language_cache("zh")
         prompt = build_system_prompt(
             _agent(system_prompt="base"),
-            user_message="hi",
             user_locale="en",
             invocation_mode=WORKFLOW_MODE,
         )
@@ -408,7 +390,6 @@ def test_base_prompt_override_is_used_instead_of_agent_prompt():
     prompt = build_system_prompt(
         _agent(system_prompt="original"),
         base_prompt="overridden base",
-        user_message="hi",
         user_locale="en",
         invocation_mode=WORKFLOW_MODE,
     )

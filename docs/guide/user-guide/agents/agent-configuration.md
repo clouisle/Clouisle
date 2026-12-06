@@ -125,7 +125,7 @@ Clouisle includes an integrated AI Prompt Optimizer to help you craft high-perfo
 
 ### User Message Handling
 
-The current user message is always sent as its own user turn after the system prompt; you do not need a placeholder to reference it. The editor no longer offers `{{query}}` insertion, and custom input variables and their input drawer are no longer part of the Agent experience. Saved definitions on existing agents are left untouched but are no longer collected from users. Prompts saved earlier that still contain `{{query}}` keep working because the runtime substitutes it with the current message.
+The current user message is always sent as its own user turn after the system prompt; you do not need a placeholder to reference it. The editor no longer offers `{{query}}` insertion, and custom input variables and their input drawer are no longer part of the Agent experience. Saved definitions on existing agents are left untouched but are no longer collected from users. Prompts saved earlier that still contain `{{query}}` keep the literal placeholder because the runtime no longer substitutes it, so edit those prompts to remove it.
 
 ---
 
