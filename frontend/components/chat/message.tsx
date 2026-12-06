@@ -1354,6 +1354,17 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
       if (isStreaming && !hasTextContent) {
         return hasReasoning || !hasToolActivity ? tReasoning('thinkingDefault') : tTask('executingTools')
       }
+      if (timing?.duration_ms != null) {
+        const totalSeconds = Math.max(1, Math.ceil(timing.duration_ms / 1000))
+        const minutes = Math.floor(totalSeconds / 60)
+        const seconds = totalSeconds % 60
+        const duration = minutes === 0
+          ? tReasoning('durationSeconds', { seconds })
+          : seconds === 0
+            ? tReasoning('durationMinutes', { minutes })
+            : tReasoning('durationMinutesSeconds', { minutes, seconds })
+        return tReasoning('workedFor', { duration })
+      }
       if (totalReasoningDuration !== null) {
         const seconds = Math.max(1, Math.ceil(totalReasoningDuration / 1000))
         return tReasoning('thoughtFor', { seconds })
@@ -1362,7 +1373,7 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
         return tTask('toolsExecuted', { count: toolActivityCount })
       }
       return tReasoning('thought')
-    }, [activeHeaderToolActions, hasActiveMcpCall, hasActiveThoughtActivity, hasReasoning, hasTextContent, hasToolActivity, isStreaming, tReasoning, tTask, toolActivityCount, totalReasoningDuration])
+    }, [activeHeaderToolActions, hasActiveMcpCall, hasActiveThoughtActivity, hasReasoning, hasTextContent, hasToolActivity, isStreaming, tReasoning, tTask, timing, toolActivityCount, totalReasoningDuration])
     // Convert task state to step status
     const getStepStatus = React.useCallback((state: TaskPart['state']) => {
       switch (state) {

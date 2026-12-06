@@ -835,6 +835,29 @@ describe('message behavior', () => {
     expect(finalStep).toContain('chat.reasoning.thoughtFor seconds=2')
     expect(finalStep).not.toContain('chat.reasoning.thinkingDefault')
 
+    const workedShort = renderToStaticMarkup(<Message
+      message={{
+        id: 'worked-short',
+        role: 'assistant',
+        metadata: { timing: { first_token_ms: null, duration_ms: 5200, tokens_per_second: null } },
+        parts: [
+          { type: 'reasoning', text: 'Plan', state: 'done', duration: 1000 },
+          { type: 'text', text: 'Done', state: 'done' },
+        ],
+      }}
+    />)
+    expect(workedShort).toContain('chat.reasoning.workedFor duration=chat.reasoning.durationSeconds seconds=6')
+
+    const workedLong = renderToStaticMarkup(<Message
+      message={{
+        id: 'worked-long',
+        role: 'assistant',
+        metadata: { timing: { first_token_ms: null, duration_ms: 125000, tokens_per_second: null } },
+        parts: [{ type: 'reasoning', text: 'Plan', state: 'done', duration: 1000 }],
+      }}
+    />)
+    expect(workedLong).toContain('chat.reasoning.workedFor duration=chat.reasoning.durationMinutesSeconds minutes=2 seconds=5')
+
     const parallel = renderToStaticMarkup(<Message
       message={{
         id: 'parallel-tools',

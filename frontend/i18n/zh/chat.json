@@ -46,7 +46,11 @@
       "actionQueryingTool": "正在查询：{tool}...",
       "actionSendingTool": "正在发送：{tool}...",
       "actionCreatingTool": "正在创建：{tool}...",
-      "actionRequestingTool": "正在请求接口：{tool}..."
+      "actionRequestingTool": "正在请求接口：{tool}...",
+      "workedFor": "工作了 {duration}",
+      "durationSeconds": "{seconds} 秒",
+      "durationMinutes": "{minutes} 分钟",
+      "durationMinutesSeconds": "{minutes} 分 {seconds} 秒"
     },
     "tool": {
       "running": "执行中...",
