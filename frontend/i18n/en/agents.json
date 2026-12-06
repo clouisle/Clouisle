@@ -315,7 +315,7 @@
       "compression": {
         "title": "Context Compression",
         "tooltip": "Keep long conversations within the model input budget",
-        "description": "When enabled, the agent compresses only when the estimated input approaches the model's input budget, keeping the most recent turns verbatim. Original records are never changed.",
+        "description": "The agent compresses automatically only when the estimated input approaches the model's input budget, keeping the most recent turns verbatim. Original records are never changed.",
         "summaryMaxTokens": "Summary Token Budget",
         "summaryMaxTokensHint": "Target size of the generated history summary (128–8000 tokens). Larger summaries keep more detail but leave less room for the conversation.",
         "tokens": "tokens",

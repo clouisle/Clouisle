@@ -80,7 +80,6 @@ async def test_prepare_context_with_model_configuration_keeps_user_input():
         capabilities={"input_modalities": ["text"]},
     )
     agent = _agent()
-    agent.context_compression_config = {"enabled": False}
     context = await chat_context.prepare_model_context(
         agent=agent,
         conversation=_conversation(),

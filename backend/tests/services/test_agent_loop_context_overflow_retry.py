@@ -125,7 +125,7 @@ def _prepared(
 def _context(**overrides):
     context = AgentLoopContext(
         agent=SimpleNamespace(
-            id=uuid4(), team_id=uuid4(), context_compression_config={"enabled": True}
+            id=uuid4(), team_id=uuid4(), context_compression_config={}
         ),
         conversation=SimpleNamespace(id=uuid4()),
         user=SimpleNamespace(id=uuid4()),
@@ -473,22 +473,6 @@ async def test_local_preflight_guard_is_not_retried():
         raise local
 
     context = _context(build_turn=_build_turn, team_chat=_chat)
-    loop = AgentLoop(context)
-    with pytest.raises(ContextLengthError):
-        await _drain(loop)
-    assert len(calls) == 1
-
-
-@pytest.mark.asyncio
-async def test_disabled_compression_disables_overflow_recovery():
-    calls = []
-
-    async def _chat(**kwargs):
-        calls.append(kwargs)
-        raise OVERFLOW
-
-    context = _context(build_turn=_build_turn, team_chat=_chat)
-    context.agent.context_compression_config = {"enabled": False}
     loop = AgentLoop(context)
     with pytest.raises(ContextLengthError):
         await _drain(loop)

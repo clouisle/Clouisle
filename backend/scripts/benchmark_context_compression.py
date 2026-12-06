@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Compare compression on/off with a real model and synthetic chained tools.
+"""Compare a full-context arm with a forced-compression arm on a real model.
 
 From backend/:
     PYTHONPATH=. .venv/bin/python scripts/benchmark_context_compression.py \
@@ -7,10 +7,11 @@ From backend/:
 
 Reads model configuration from the configured DB; all conversation and tool
 records live in in-memory SQLite. No server, external tools, or real data.
-Both arms call the configured model and may incur charges. The control uses
-the model's configured context capacity; the treatment uses a smaller budget
-to exercise compression quickly. Each line is a round result (JSON); exit 1
-if either arm fails its task or the treatment has too few compression turns.
+Both arms call the configured model and may incur charges. Compression is
+always enabled, so the control uses the model's configured context capacity
+(where it should never trigger) and the treatment uses a smaller budget to
+exercise it quickly. Each line is a round result (JSON); exit 1 if either arm
+fails its task or the treatment has too few compression turns.
 """
 
 import argparse
@@ -87,7 +88,7 @@ async def run_arm(args, cfg, adapter, user, team, repeat, compressed):
             "whose required fields are already present. Return the JSON as soon "
             "as all four fields are known."
         ),
-        context_compression_config={"enabled": compressed, "summary_max_tokens": 256},
+        context_compression_config={"summary_max_tokens": 256},
     )
     conversation = await Conversation.create(agent=agent, user=user)
     archive_key = code(f"archive:{args.seed}")

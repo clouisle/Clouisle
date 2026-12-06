@@ -315,7 +315,7 @@
       "compression": {
         "title": "上下文压缩",
         "tooltip": "让长对话保持在模型的输入预算内",
-        "description": "启用后，仅当估算输入接近模型的输入预算时才压缩，最近若干轮保持原文；原始记录不会改变。",
+        "description": "估算输入接近模型的输入预算时会自动压缩，最近若干轮保持原文；原始记录不会改变。",
         "summaryMaxTokens": "摘要 Token 预算",
         "summaryMaxTokensHint": "生成的历史摘要目标大小（128–8000 tokens）。摘要越大保留的细节越多，但留给对话的空间越少。",
         "tokens": "tokens",

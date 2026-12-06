@@ -149,10 +149,20 @@ const DEFAULT_VIDEO_GENERATION_CONFIG: VideoGenerationConfig = {
 const DEFAULT_MEDIA_MODEL_VALUE = '__default__'
 
 const DEFAULT_CONTEXT_COMPRESSION_CONFIG: ContextCompressionConfig = {
-  enabled: true,
   summary_max_tokens: 1000,
   emit_sse_events: true,
 }
+
+const resolveCompressionConfig = (
+  config: ContextCompressionConfig | null | undefined
+): ContextCompressionConfig => ({
+  summary_max_tokens:
+    config?.summary_max_tokens ??
+    DEFAULT_CONTEXT_COMPRESSION_CONFIG.summary_max_tokens,
+  emit_sse_events:
+    config?.emit_sse_events ??
+    DEFAULT_CONTEXT_COMPRESSION_CONFIG.emit_sse_events,
+})
 
 function getMediaModelOptionLabel(teamModel: TeamModel) {
   return teamModel?.model?.name ?? ''
@@ -238,10 +248,10 @@ export function AgentOrchestrationForm({
     }
   )
   const [ragMode, setRagMode] = React.useState<RAGMode>(agent.knowledge_bases.length > 0 ? agent.rag_mode || 'agentic' : 'off')
-  const [compressionConfig, setCompressionConfig] = React.useState<ContextCompressionConfig>({
-    ...DEFAULT_CONTEXT_COMPRESSION_CONFIG,
-    ...(agent.context_compression_config || {}),
-  })
+  const [compressionConfig, setCompressionConfig] =
+    React.useState<ContextCompressionConfig>(
+      resolveCompressionConfig(agent.context_compression_config)
+    )
 
   // Sync state with agent prop when it changes
   React.useEffect(() => {
@@ -282,10 +292,7 @@ export function AgentOrchestrationForm({
       }
     )
     setRagMode(agent.knowledge_bases.length > 0 ? agent.rag_mode || 'agentic' : 'off')
-    setCompressionConfig({
-      ...DEFAULT_CONTEXT_COMPRESSION_CONFIG,
-      ...(agent.context_compression_config || {}),
-    })
+    setCompressionConfig(resolveCompressionConfig(agent.context_compression_config))
   }, [agent])
 
   // Collapsed states
@@ -809,21 +816,6 @@ export function AgentOrchestrationForm({
         iconColor="text-amber-500"
         title={t('compression.title')}
         tooltip={t('compression.tooltip')}
-        action={
-          canUpdate ? (
-            <Switch
-              aria-label={t('compression.title')}
-              checked={compressionConfig.enabled}
-              onCheckedChange={(checked) => {
-                setCompressionConfig({
-                  ...compressionConfig,
-                  enabled: checked,
-                })
-              }}
-              disabled={!canUpdate}
-            />
-          ) : null
-        }
         collapsed={compressionCollapsed}
         onToggle={() => setCompressionCollapsed(!compressionCollapsed)}
       >
@@ -832,7 +824,7 @@ export function AgentOrchestrationForm({
             {t('compression.description')}
           </p>
 
-          {compressionConfig.enabled && canUpdate && (
+          {canUpdate && (
             <div className="space-y-4 pt-2 border-t">
               {/* Summary token budget */}
               <div className="space-y-2">

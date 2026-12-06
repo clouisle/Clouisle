@@ -211,14 +211,6 @@ describe('AgentOrchestrationForm', () => {
 
     expect(onUpdate.mock.calls.at(-1)?.[0].enable_user_input_request).toBe(true)
   })
-  test('gives the context-compression toggle an accessible name', () => {
-    const tree = render().tree
-    const toggle = (findByTestId(tree, 'agent-compression-section').props.action as Node)
-
-    expect(toggle.props['aria-label']).toBe('compression.title')
-  })
-
-
   test('loads only current-team resources and tolerates a rejected resource request', async () => {
     getKnowledgeBases.mockResolvedValue({
       items: [
@@ -326,20 +318,15 @@ describe('AgentOrchestrationForm', () => {
   test('publishes context compression settings and clamps the summary budget', () => {
     const compressedAgent = {
       ...agent,
-      context_compression_config: { enabled: false, summary_max_tokens: 512, emit_sse_events: false },
+      context_compression_config: { summary_max_tokens: 512, emit_sse_events: false },
     } as never
     const onUpdate = mock(() => undefined)
     let tree = render(onUpdate, compressedAgent).tree
 
     expect(onUpdate).toHaveBeenLastCalledWith(expect.objectContaining({
-      context_compression_config: { enabled: false, summary_max_tokens: 512, emit_sse_events: false },
+      context_compression_config: { summary_max_tokens: 512, emit_sse_events: false },
     }))
-    const initialCard = findByTestId(tree, 'agent-compression-section')
-    expect((initialCard.props.action as Node).props.checked).toBe(false)
-
-    ;((initialCard.props.action as Node).props.onCheckedChange as (checked: boolean) => void)(true)
-    tree = render(onUpdate, compressedAgent).tree
-    expect(onUpdate.mock.calls.at(-1)?.[0].context_compression_config).toEqual(expect.objectContaining({ enabled: true }))
+    expect(findByTestId(tree, 'agent-compression-section').props.action).toBeUndefined()
 
     ;(findByTestId(tree, 'agent-compression-section').props.onToggle as () => void)()
     tree = render(onUpdate, compressedAgent).tree

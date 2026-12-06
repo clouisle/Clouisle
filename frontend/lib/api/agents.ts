@@ -135,7 +135,6 @@ export interface MemoryConfig {
 }
 
 export interface ContextCompressionConfig {
-  enabled: boolean
   summary_max_tokens: number
   emit_sse_events: boolean
 }

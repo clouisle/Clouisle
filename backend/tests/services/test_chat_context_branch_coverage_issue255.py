@@ -144,12 +144,11 @@ def test_context_content_and_configuration_boundaries(monkeypatch):
     monkeypatch.setattr(chat_context, "count_message_tokens", lambda *args, **kwargs: 7)
     assert chat_context._estimate_message_tokens([message], None, None) == 7
 
-    assert (
-        chat_context.get_context_compression_config(
-            _agent(context_compression_config=[])
-        )["enabled"]
-        is True
+    config = chat_context.get_context_compression_config(
+        _agent(context_compression_config=[])
     )
+    assert "enabled" not in config
+    assert config["summary_max_tokens"] == 1000
     assert (
         build_token_budget(
             context_limit=10_000,
@@ -453,11 +452,16 @@ def test_context_rendering_and_token_boundaries(monkeypatch):
     assert protected == set()
 
     assert (
-        chat_context.get_context_compression_config(
+        "enabled"
+        not in chat_context.get_context_compression_config(
             _agent(context_compression_config="invalid")
-        )["enabled"]
-        is True
+        )
     )
+    legacy = chat_context.get_context_compression_config(
+        _agent(context_compression_config={"enabled": False, "summary_max_tokens": 512})
+    )
+    assert "enabled" not in legacy
+    assert legacy["summary_max_tokens"] == 512
 
     monkeypatch.setattr(chat_context, "count_tokens", lambda *_args, **_kwargs: 10)
     assert chat_context.truncate_text_to_tokens("", max_tokens=2) == ("", False)
@@ -775,8 +779,8 @@ async def test_context_plan_watermark_and_finalize_no_summary_paths(monkeypatch)
     monkeypatch.setattr(
         chat_context, "_estimate_message_tokens", lambda *_args, **_kwargs: 10
     )
-    disabled = await chat_context.build_context_plan(
-        agent=_agent(context_compression_config={"enabled": False}),
+    plan = await chat_context.build_context_plan(
+        agent=_agent(),
         conversation=_conversation(),
         user_message="current",
         model_id="model",
@@ -784,9 +788,9 @@ async def test_context_plan_watermark_and_finalize_no_summary_paths(monkeypatch)
         model_max_output_tokens=1_000,
         include_current_user_message=True,
     )
-    prepared = await disabled.finalize()
+    prepared = await plan.finalize()
     assert prepared.compression.stage == "none"
-    assert disabled._new_watermark_id is None
+    assert plan._new_watermark_id is None
 
     conversation = _conversation(
         context_summary_text="stored",

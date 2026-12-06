@@ -97,7 +97,6 @@ ACTIVE_ROUND_SUMMARY_TIMEOUT_SECONDS = 45.0
 ACTIVE_ROUND_SUMMARY_MAX_TOKENS = 600
 ACTIVE_ROUND_SUMMARY_TRANSCRIPT_TOKENS = 8000
 DEFAULT_CONTEXT_COMPRESSION_CONFIG = {
-    "enabled": True,
     "summary_max_tokens": DEFAULT_SUMMARY_MAX_TOKENS,
     "emit_sse_events": True,
 }
@@ -595,11 +594,16 @@ def _estimate_message_tokens(
 
 
 def get_context_compression_config(agent: Agent) -> dict[str, Any]:
-    """Get agent context compression config merged with defaults."""
+    """Get agent context compression config merged with defaults.
+
+    Compression cannot be switched off: legacy stored ``enabled`` values are
+    dropped so an old agent document cannot disable the runtime safety net.
+    """
     config = dict(DEFAULT_CONTEXT_COMPRESSION_CONFIG)
     raw_config = getattr(agent, "context_compression_config", None) or {}
     if isinstance(raw_config, dict):
         config.update(raw_config)
+    config.pop("enabled", None)
     return config
 
 
@@ -2449,7 +2453,6 @@ class ContextPlan:
     token_budget: TokenBudget
     compression: CompressionMeta
     compression_config: dict[str, Any]
-    compression_enabled: bool
     trigger_budget: int
     current_user_index: int
     tail_start_index: int
@@ -2487,11 +2490,7 @@ class ContextPlan:
         compression = self.compression
         token_budget = self.token_budget
         checkpoint_persistence: dict[str, Any] | None = None
-        if (
-            self.compression_enabled
-            and self.meta
-            and self.compression.before_tokens > self.trigger_budget
-        ):
+        if self.meta and self.compression.before_tokens > self.trigger_budget:
             compaction = await _compact_active_round(
                 self.raw_messages or self.messages,
                 self.meta,
@@ -2679,11 +2678,7 @@ class ContextPlan:
                 if self.history_override_is_none:
                     summary_to_persist = summary_text
 
-        if (
-            self.compression_enabled
-            and len(messages) > 1
-            and _is_context_summary_message(messages[1])
-        ):
+        if len(messages) > 1 and _is_context_summary_message(messages[1]):
             payload_tokens = _estimate_message_tokens(
                 messages, model_id=self.tokenizer_model_id, provider=self.provider
             ) + max(self.tool_definition_tokens, 0)
@@ -2813,7 +2808,6 @@ async def build_context_plan(
 ) -> ContextPlan:
     """Build the request and decide whether the full history needs a summary."""
     compression_config = get_context_compression_config(agent)
-    compression_enabled = bool(compression_config.get("enabled", True))
     token_budget = build_token_budget(
         context_limit=model_context_limit,
         model_max_output_tokens=model_max_output_tokens,
@@ -2835,9 +2829,8 @@ async def build_context_plan(
 
     context_summary_text: str | None = None
     history_after_message_id: UUID | None = None
-    if compression_enabled and (
-        history_override is None
-        or _history_override_is_active_delta(history_override, protected_round_id)
+    if history_override is None or _history_override_is_active_delta(
+        history_override, protected_round_id
     ):
         stored_summary = getattr(conversation, "context_summary_text", None)
         watermark_id = getattr(conversation, "context_summary_watermark_id", None)
@@ -2891,7 +2884,7 @@ async def build_context_plan(
         -1,
     )
     raw_messages = messages
-    if compression_enabled and protected_round_id and _meta:
+    if protected_round_id and _meta:
         messages = await _restore_round_checkpoint(
             messages,
             _meta,
@@ -2991,8 +2984,7 @@ async def build_context_plan(
                 if summarize_from <= index < current_user_index
                 and not _is_context_summary_message(message)
             ]
-            if compression_enabled
-            and before_tokens > trigger_budget
+            if before_tokens > trigger_budget
             and current_user_index > summarize_from
             else []
         )
@@ -3033,8 +3025,7 @@ async def build_context_plan(
                 if summarize_from <= index < tail_start_index
                 and not _is_context_summary_message(message)
             ]
-            if compression_enabled
-            and before_tokens > trigger_budget
+            if before_tokens > trigger_budget
             and tail_start_index > summarize_from
             else []
         )
@@ -3048,7 +3039,6 @@ async def build_context_plan(
         token_budget=token_budget,
         compression=compression,
         compression_config=compression_config,
-        compression_enabled=compression_enabled,
         trigger_budget=trigger_budget,
         current_user_index=current_user_index,
         tail_start_index=tail_start_index,
