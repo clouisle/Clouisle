@@ -412,6 +412,7 @@ class FileCheckpointStore:
                     if fd >= 0:
                         os.close(fd)
                 os.rename(temp_name, state_name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+                os.fsync(dir_fd)
             except BaseException:
                 try:
                     os.unlink(temp_name, dir_fd=dir_fd)

@@ -56,6 +56,7 @@ class Plugin:
     api_version: int
     factory: Callable[[Mapping[str, JsonValue]], object]
     secret_keys: Sequence[str] = ()
+    non_secret_keys: Sequence[str] = ()
 
 
 @dataclass(slots=True, frozen=True)
@@ -119,6 +120,33 @@ _SECRET_KEY_SUFFIXES = (
     "_secret_token",
     "_session_token",
     "_signing_key",
+    "_token",
+)
+_NON_SECRET_EXACT_KEYS = frozenset(
+    {
+        "bos_token",
+        "budget_token",
+        "context_token",
+        "eos_token",
+        "input_token",
+        "max_token",
+        "min_token",
+        "output_token",
+        "pad_token",
+        "stop_token",
+    }
+)
+_NON_SECRET_KEY_SUFFIXES = (
+    "_bos_token",
+    "_budget_token",
+    "_context_token",
+    "_eos_token",
+    "_input_token",
+    "_max_token",
+    "_min_token",
+    "_output_token",
+    "_pad_token",
+    "_stop_token",
 )
 
 
@@ -127,29 +155,56 @@ def _normalize_key_name(key: str) -> str:
 
 
 def _is_secret_key(
-    key: str, *, extra_secret_keys: frozenset[str] = frozenset()
+    key: str,
+    item: Any = None,
+    *,
+    extra_secret_keys: frozenset[str] = frozenset(),
+    extra_non_secret_keys: frozenset[str] = frozenset(),
 ) -> bool:
     normalized = _normalize_key_name(key)
-    return (
-        normalized in extra_secret_keys
-        or key.lower() in extra_secret_keys
-        or normalized in _SECRET_EXACT_KEYS
-        or normalized.endswith(_SECRET_KEY_SUFFIXES)
-    )
+    if normalized in extra_secret_keys or key.lower() in extra_secret_keys:
+        return True
+    if normalized in extra_non_secret_keys or key.lower() in extra_non_secret_keys:
+        return False
+    # Structured `authorization` tables (e.g. policy maps) are recursed into so
+    # policy changes remain visible while nested credential fields stay redacted.
+    if normalized == "authorization" and isinstance(item, Mapping):
+        return False
+    if normalized in _NON_SECRET_EXACT_KEYS or normalized.endswith(
+        _NON_SECRET_KEY_SUFFIXES
+    ):
+        return False
+    return normalized in _SECRET_EXACT_KEYS or normalized.endswith(_SECRET_KEY_SUFFIXES)
 
 
 def _non_secret_config(
-    value: Any, *, extra_secret_keys: frozenset[str] = frozenset()
+    value: Any,
+    *,
+    extra_secret_keys: frozenset[str] = frozenset(),
+    extra_non_secret_keys: frozenset[str] = frozenset(),
 ) -> Any:
     if isinstance(value, Mapping):
         return {
-            str(key): _non_secret_config(item, extra_secret_keys=extra_secret_keys)
+            str(key): _non_secret_config(
+                item,
+                extra_secret_keys=extra_secret_keys,
+                extra_non_secret_keys=extra_non_secret_keys,
+            )
             for key, item in value.items()
-            if not _is_secret_key(str(key), extra_secret_keys=extra_secret_keys)
+            if not _is_secret_key(
+                str(key),
+                item,
+                extra_secret_keys=extra_secret_keys,
+                extra_non_secret_keys=extra_non_secret_keys,
+            )
         }
     if isinstance(value, (list, tuple)):
         return [
-            _non_secret_config(item, extra_secret_keys=extra_secret_keys)
+            _non_secret_config(
+                item,
+                extra_secret_keys=extra_secret_keys,
+                extra_non_secret_keys=extra_non_secret_keys,
+            )
             for item in value
         ]
     return value
@@ -159,6 +214,7 @@ def config_fingerprint(
     config: Mapping[str, JsonValue] | None,
     *,
     secret_keys: Sequence[str] = (),
+    non_secret_keys: Sequence[str] = (),
 ) -> str:
     """Stable non-secret hash of a component's configuration."""
     normalized_extras = frozenset(
@@ -167,8 +223,18 @@ def config_fingerprint(
         for item in (raw.lower(), _normalize_key_name(raw))
         if item
     )
+    normalized_non_secrets = frozenset(
+        item
+        for raw in non_secret_keys
+        for item in (raw.lower(), _normalize_key_name(raw))
+        if item
+    )
     payload = json.dumps(
-        _non_secret_config(dict(config or {}), extra_secret_keys=normalized_extras),
+        _non_secret_config(
+            dict(config or {}),
+            extra_secret_keys=normalized_extras,
+            extra_non_secret_keys=normalized_non_secrets,
+        ),
         sort_keys=True,
         separators=(",", ":"),
         ensure_ascii=False,
@@ -247,7 +313,11 @@ def load_plugin(
         )
     if not callable(loaded.factory):
         raise PluginError(f"{group} plugin {name!r} has no callable factory")
-    fingerprint = config_fingerprint(config, secret_keys=loaded.secret_keys)
+    fingerprint = config_fingerprint(
+        config,
+        secret_keys=loaded.secret_keys,
+        non_secret_keys=loaded.non_secret_keys,
+    )
     factory_config = copy.deepcopy(dict(config or {}))
     try:
         component = loaded.factory(factory_config)

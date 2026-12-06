@@ -23,6 +23,11 @@ import uuid
 from collections.abc import Sequence
 from pathlib import Path
 
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - non-POSIX
+    fcntl = None  # type: ignore[assignment]
+
 from ..errors import ConfigurationError, HarnessError
 from ..types import JsonValue, ToolCall, ToolContext, ToolResult, ToolSpec
 
@@ -389,6 +394,19 @@ class LocalWorkspaceProvider:
                                 "incomplete write to temporary workspace file"
                             )
                         written_total += written
+                    if existing is not None and (target_mode & 0o070):
+                        staged_info = os.fstat(fd)
+                        if staged_info.st_gid != existing.st_gid:
+                            if not hasattr(os, "fchown"):
+                                raise _ToolError("cannot preserve existing file group")
+                            try:
+                                os.fchown(fd, -1, existing.st_gid)
+                            except OSError as exc:
+                                raise _ToolError(
+                                    "cannot preserve existing file group"
+                                ) from exc
+                            if os.fstat(fd).st_gid != existing.st_gid:
+                                raise _ToolError("cannot preserve existing file group")
                     os.fchmod(fd, target_mode)
                     os.fsync(fd)
                     info = os.fstat(fd)
@@ -396,15 +414,67 @@ class LocalWorkspaceProvider:
                 finally:
                     os.close(fd)
 
-                try:
-                    latest = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
-                except FileNotFoundError:
-                    latest = None
-                if latest is not None:
-                    if stat.S_ISLNK(latest.st_mode):
-                        raise _ToolError("refusing to follow a symlink")
-                    self._check_regular(latest, repr(name))
-                os.rename(temp_name, name, src_dir_fd=stage_fd, dst_dir_fd=parent_fd)
+                if existing is None:
+                    try:
+                        os.link(
+                            temp_name,
+                            name,
+                            src_dir_fd=stage_fd,
+                            dst_dir_fd=parent_fd,
+                        )
+                    except FileExistsError as exc:
+                        raise _ToolError(
+                            "destination file was created concurrently"
+                        ) from exc
+                else:
+                    try:
+                        existing_fd = os.open(name, FILE_READ_FLAGS, dir_fd=parent_fd)
+                    except FileNotFoundError as exc:
+                        raise _ToolError(
+                            "destination file changed concurrently"
+                        ) from exc
+                    except OSError as exc:
+                        if exc.errno == errno.ELOOP:
+                            raise _ToolError("refusing to follow a symlink") from exc
+                        raise
+                    try:
+                        if fcntl is not None:
+                            fcntl.flock(existing_fd, fcntl.LOCK_EX)
+                        try:
+                            latest = os.stat(
+                                name, dir_fd=parent_fd, follow_symlinks=False
+                            )
+                        except FileNotFoundError as exc:
+                            raise _ToolError(
+                                "destination file changed concurrently"
+                            ) from exc
+                        if stat.S_ISLNK(latest.st_mode):
+                            raise _ToolError("refusing to follow a symlink")
+                        self._check_regular(latest, repr(name))
+                        fd_info = os.fstat(existing_fd)
+                        if (fd_info.st_dev, fd_info.st_ino) != (
+                            latest.st_dev,
+                            latest.st_ino,
+                        ) or (
+                            latest.st_dev,
+                            latest.st_ino,
+                            latest.st_mtime_ns,
+                            latest.st_size,
+                        ) != (
+                            existing.st_dev,
+                            existing.st_ino,
+                            existing.st_mtime_ns,
+                            existing.st_size,
+                        ):
+                            raise _ToolError("destination file changed concurrently")
+                        os.rename(
+                            temp_name,
+                            name,
+                            src_dir_fd=stage_fd,
+                            dst_dir_fd=parent_fd,
+                        )
+                    finally:
+                        os.close(existing_fd)
             finally:
                 if stage_fd >= 0:
                     try:

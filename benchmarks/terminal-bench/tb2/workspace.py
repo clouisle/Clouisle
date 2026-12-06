@@ -120,10 +120,17 @@ else
     wait "$spid" 2>/dev/null || true
     printf '1\n' > "$tmp/timed_out"
     kill -TERM -"$cmd_pid" 2>/dev/null || kill -TERM "$cmd_pid" 2>/dev/null || true
-    sleep 2 &
-    kpid=$!
-    trap 'kill "$kpid" 2>/dev/null || true; exit 0' TERM INT
-    wait "$kpid" 2>/dev/null || true
+    grace=2
+    while [ "$grace" -gt 0 ]; do
+      if ! kill -0 -"$cmd_pid" 2>/dev/null && ! kill -0 "$cmd_pid" 2>/dev/null; then
+        exit 0
+      fi
+      sleep 1 &
+      kpid=$!
+      trap 'kill "$kpid" 2>/dev/null || true; exit 0' TERM INT
+      wait "$kpid" 2>/dev/null || true
+      grace=$((grace - 1))
+    done
     kill -KILL -"$cmd_pid" 2>/dev/null || kill -KILL "$cmd_pid" 2>/dev/null || true
   ) &
   watcher=$!
@@ -131,10 +138,12 @@ else
   rc=$?
   wait "$pid_out" 2>/dev/null || true
   wait "$pid_err" 2>/dev/null || true
-  kill "$watcher" 2>/dev/null || true
-  wait "$watcher" 2>/dev/null || true
   if [ -f "$tmp/timed_out" ]; then
     timed_out=1
+    wait "$watcher" 2>/dev/null || true
+  else
+    kill "$watcher" 2>/dev/null || true
+    wait "$watcher" 2>/dev/null || true
   fi
 fi
 cat "$tmp/out.cap"

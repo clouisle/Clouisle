@@ -403,20 +403,20 @@ class LocalToolInvalidTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("incomplete write", res.model_content)
         self.assertEqual([p.name for p in self.root.iterdir()], [])
 
-        # Replace target with symlink right before final rename check.
+        # Replace an existing target with a symlink right before final rename check.
         outside = self.root / "outside_target.txt"
         outside.write_text("x")
-        real_stat = os.stat
-        calls = {"n": 0}
+        race_file = self.root / "race.txt"
+        race_file.write_text("initial")
+        real_fsync = os.fsync
 
-        def fake_stat(path, *args, **kwargs):
-            if path == "race.txt":
-                calls["n"] += 1
-                if calls["n"] >= 2:
-                    return mock.MagicMock(st_mode=0o120777)
-            return real_stat(path, *args, **kwargs)
+        def swap_to_symlink(fd: int) -> None:
+            real_fsync(fd)
+            if race_file.exists() and not race_file.is_symlink():
+                race_file.unlink()
+                race_file.symlink_to(outside)
 
-        with mock.patch("os.stat", side_effect=fake_stat):
+        with mock.patch("os.fsync", side_effect=swap_to_symlink):
             res2 = await provider.execute(
                 ToolCall(
                     id="w2",
@@ -427,7 +427,8 @@ class LocalToolInvalidTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertTrue(res2.is_error)
             self.assertIn("symlink", res2.model_content)
-        self.assertFalse((self.root / "race.txt").exists())
+        self.assertEqual(outside.read_text(), "x")
+        race_file.unlink()
         self.assertEqual([p.name for p in self.root.iterdir()], ["outside_target.txt"])
 
         # Replacing an existing executable file preserves its ordinary permission bits,

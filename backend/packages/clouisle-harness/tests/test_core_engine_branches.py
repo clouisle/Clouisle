@@ -925,9 +925,11 @@ class StreamStopDetailTests(unittest.IsolatedAsyncioTestCase):
                 )
             )
 
-    async def test_round2_engine_regression_fixes(self) -> None:
+    async def test_length_and_blocked_finish_reasons_suppress_tool_dispatch(
+        self,
+    ) -> None:
         from clouisle_harness.engine import EVENT_OUTPUT_TRUNCATED, EVENT_TOOL_RESULT
-        from clouisle_harness.types import ToolSpec
+        from clouisle_harness.errors import HarnessError
 
         # 1. Nonstreaming FinishReason.LENGTH suppresses tool dispatch & emits output_truncated.
         tools = RecordingTools(["lookup"], lambda tc, _ctx: ToolResult("ok"))
@@ -961,7 +963,49 @@ class StreamStopDetailTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(tools.calls, [])
         self.assertTrue(any(e.type == EVENT_OUTPUT_TRUNCATED for e in events))
 
-        # 2. Stream ending with LENGTH & no emitted activity does not trigger complete() fallback.
+        # 2. Stream ending with LENGTH after yielding tool_calls suppresses dispatch
+        # and emits tool_call_truncated for announced IDs.
+        stream_events: list[RunEvent] = []
+
+        class _StreamObs:
+            def on_event(self, ev: RunEvent) -> None:
+                stream_events.append(ev)
+
+        class _TruncatedToolStreamModel:
+            async def stream(self, _request):
+                yield ModelChunk(tool_call_starts=[call("st1", "lookup")])
+                yield ModelChunk(tool_calls=[call("st1", "lookup")])
+                yield ModelChunk(finish_reason=FinishReason.LENGTH)
+
+            async def complete(self, _request):
+                raise AssertionError("fallback should not run")
+
+        res_st = await Harness(
+            _TruncatedToolStreamModel(),
+            [tools],
+            BudgetedContextStrategy(),
+            observers=[_StreamObs()],
+        ).run(
+            RunRequest(
+                run_id="stream-len-tools",
+                messages=[user("go")],
+                limits=RunLimits(max_iterations=2),
+                streaming=True,
+            )
+        )
+        self.assertEqual(res_st.status, RunStatus.COMPLETED)
+        self.assertEqual(tools.calls, [])
+        self.assertTrue(any(e.type == EVENT_OUTPUT_TRUNCATED for e in stream_events))
+        self.assertTrue(
+            any(
+                e.type == EVENT_TOOL_RESULT
+                and e.tool_call_id == "st1"
+                and e.payload.get("is_error") is True
+                for e in stream_events
+            )
+        )
+
+        # 3. Stream ending with LENGTH & no emitted activity does not trigger complete() fallback.
         fallback_called = False
 
         class _LengthStreamNoActivityModel:
@@ -988,7 +1032,42 @@ class StreamStopDetailTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(res_sl.status, RunStatus.COMPLETED)
         self.assertFalse(fallback_called)
 
-        # 3. Deadline preserves partial streamed content, while pre-first-chunk timeout stays empty.
+        # 4. Error-only stream fails with HarnessError without calling complete().
+        error_fallback = False
+
+        class _ErrorOnlyStreamModel:
+            async def stream(self, _request):
+                yield ModelChunk(finish_reason=FinishReason.ERROR)
+
+            async def complete(self, _request):
+                nonlocal error_fallback
+                error_fallback = True
+                return ModelReply(content="unexpected", finish_reason=FinishReason.STOP)
+
+        with self.assertRaises(HarnessError):
+            await Harness(
+                _ErrorOnlyStreamModel(),
+                [tools],
+                BudgetedContextStrategy(),
+            ).run(
+                RunRequest(
+                    run_id="stream-error-only",
+                    messages=[user("go")],
+                    limits=RunLimits(max_iterations=2),
+                    streaming=True,
+                )
+            )
+        self.assertFalse(error_fallback)
+
+    async def test_deadline_preserves_partial_stream_and_shared_sibling_results(
+        self,
+    ) -> None:
+        from clouisle_harness.engine import EVENT_TOOL_RESULT
+        from clouisle_harness.types import ToolSpec
+
+        tools = RecordingTools(["lookup"], lambda tc, _ctx: ToolResult("ok"))
+
+        # 1. Deadline preserves partial streamed content, while pre-first-chunk timeout stays empty.
         emitted_partial = asyncio.Event()
 
         class _StallAfterChunkModel:
@@ -1036,7 +1115,7 @@ class StreamStopDetailTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(res_empty_to.status, RunStatus.DEADLINE_EXCEEDED)
         self.assertEqual(res_empty_to.content, "")
 
-        # 4. Shared tool deadline keeps already-completed sibling tool results.
+        # 2. Shared tool deadline keeps already-completed sibling tool results.
         fast_done = asyncio.Event()
         slow_started = asyncio.Event()
 
@@ -1100,30 +1179,198 @@ class StreamStopDetailTests(unittest.IsolatedAsyncioTestCase):
             )
         )
 
-        # 5. Equal providers save route by identity, and saved route overrides fresh discovery on resume.
+    async def test_deadline_recovery_bounds_stalled_persistence_and_preserves_siblings(
+        self,
+    ) -> None:
+        from unittest import mock
+        from clouisle_harness import engine as engine_mod
+        from clouisle_harness.context import estimate_tokens
+        from clouisle_harness.engine import EVENT_TOOL_RESULT, _Engine, _ObserverSink
+        from clouisle_harness.types import ToolSpec
+
+        # 1. Both shared tools finish, then deadline fires while persisting A:
+        # B is still emitted & persisted, and A is not emitted twice.
+        emitted_ids: list[str] = []
+        persisted_ids: list[str] = []
+
+        class _Obs:
+            def on_event(self, ev: RunEvent) -> None:
+                if ev.type == EVENT_TOOL_RESULT and ev.tool_call_id:
+                    emitted_ids.append(ev.tool_call_id)
+
+        class _SlowFirstPersistHost:
+            def __init__(self, *, stall_forever: bool = False) -> None:
+                self.stall_forever = stall_forever
+                self.a_attempts = 0
+
+            async def consume_inputs(self):
+                return []
+
+            async def stop_requested(self):
+                return False
+
+            async def is_disconnected(self):
+                return False
+
+            async def tools_for_turn(self, _iteration=None):
+                return [
+                    ToolSpec(
+                        name="a", description=None, parameters={}, concurrency="shared"
+                    ),
+                    ToolSpec(
+                        name="b", description=None, parameters={}, concurrency="shared"
+                    ),
+                ]
+
+            def tool_concurrency(self, _name):
+                return "shared"
+
+            def persist_step_per_tool(self):
+                return True
+
+            async def persist_assistant_step(self, *_a, **_kw):
+                pass
+
+            async def persist_tool_result(self, call_id, **_kw):
+                if self.stall_forever:
+                    await asyncio.sleep(10.0)
+                if call_id == "a1" and self.a_attempts == 0:
+                    self.a_attempts += 1
+                    await asyncio.sleep(5.0)
+                persisted_ids.append(call_id)
+
+            async def pause(self, _cp):
+                pass
+
+            def calculate_usage(self, **_kw):
+                return (1, 1, 0, 0, 1)
+
+        class _TwoFastProvider:
+            async def tools(self):
+                return []
+
+            def declared_names(self):
+                return ("a", "b")
+
+            async def execute(self, tc, _ctx):
+                return ToolResult(f"ok-{tc.name}")
+
+        eng = _Engine(
+            run_id="pt-interrupt",
+            limits=RunLimits(deadline_seconds=0.1),
+            streaming=False,
+            plugin_ids=(),
+            history=[user("hi")],
+            resume_calls=None,
+            resume_visible_names=None,
+            iteration=0,
+            model=ScriptedModel(
+                [
+                    ModelReply(
+                        tool_calls=[call("a1", "a"), call("b1", "b")],
+                        finish_reason=FinishReason.TOOL_CALLS,
+                        usage=Usage(prompt_tokens=1, completion_tokens=1),
+                    )
+                ]
+            ),
+            tool_providers=[_TwoFastProvider()],
+            context_strategy=BudgetedContextStrategy(),
+            host=_SlowFirstPersistHost(),
+            sink=_ObserverSink((_Obs(),)),
+            checkpoint_store=None,
+            estimate_tokens=estimate_tokens,
+            save_checkpoint=False,
+        )
+        res = await eng.execute()
+        self.assertEqual(res.status, RunStatus.DEADLINE_EXCEEDED)
+        self.assertEqual(emitted_ids, ["a1", "b1"])
+        self.assertEqual(persisted_ids, ["a1", "b1"])
+
+        # 2. If recovery persistence stalls indefinitely, grace timeout still returns DEADLINE_EXCEEDED.
+        with mock.patch.object(engine_mod, "DEADLINE_RECOVERY_GRACE_SECONDS", 0.05):
+            eng_stall = _Engine(
+                run_id="pt-stall",
+                limits=RunLimits(deadline_seconds=0.05),
+                streaming=False,
+                plugin_ids=(),
+                history=[user("hi")],
+                resume_calls=None,
+                resume_visible_names=None,
+                iteration=0,
+                model=ScriptedModel(
+                    [
+                        ModelReply(
+                            tool_calls=[call("a1", "a"), call("b1", "b")],
+                            finish_reason=FinishReason.TOOL_CALLS,
+                            usage=Usage(prompt_tokens=1, completion_tokens=1),
+                        )
+                    ]
+                ),
+                tool_providers=[_TwoFastProvider()],
+                context_strategy=BudgetedContextStrategy(),
+                host=_SlowFirstPersistHost(stall_forever=True),
+                sink=_ObserverSink(()),
+                checkpoint_store=None,
+                estimate_tokens=estimate_tokens,
+                save_checkpoint=False,
+            )
+            res_stall = await asyncio.wait_for(eng_stall.execute(), timeout=2.0)
+            self.assertEqual(res_stall.status, RunStatus.DEADLINE_EXCEEDED)
+
+    async def test_resume_route_identity_and_resumed_concurrency_policy(self) -> None:
+        from clouisle_harness.types import ToolSpec
+
         class _EqProvider:
-            def __init__(self, tag: str, names: list[str]) -> None:
+            def __init__(
+                self,
+                tag: str,
+                specs: list[ToolSpec],
+            ) -> None:
                 self.tag = tag
-                self.names = names
+                self.specs = specs
                 self.calls: list[tuple[str, str]] = []
+                self.in_flight = 0
+                self.max_in_flight = 0
 
             def __eq__(self, other: object) -> bool:
                 return isinstance(other, _EqProvider)
 
             async def tools(self):
-                return [
-                    ToolSpec(name=n, description=None, parameters={})
-                    for n in self.names
-                ]
+                return list(self.specs)
 
             async def execute(self, tc, _ctx):
                 self.calls.append((self.tag, tc.id))
                 if tc.name == "pause_tool":
                     return ToolPause(kind=PauseKind.QUESTION, input={})
+                self.in_flight += 1
+                self.max_in_flight = max(self.max_in_flight, self.in_flight)
+                await asyncio.sleep(0.03)
+                self.in_flight -= 1
                 return ToolResult(f"from-{self.tag}")
 
-        p0 = _EqProvider("p0", ["first_only"])
-        p1 = _EqProvider("p1", ["pause_tool", "second_tool"])
+        p0 = _EqProvider(
+            "p0",
+            [
+                ToolSpec(
+                    name="first_only",
+                    description=None,
+                    parameters={},
+                    concurrency="shared",
+                )
+            ],
+        )
+        p1 = _EqProvider(
+            "p1",
+            [
+                ToolSpec(name="pause_tool", description=None, parameters={}),
+                ToolSpec(
+                    name="second_tool",
+                    description=None,
+                    parameters={},
+                    concurrency="exclusive",
+                ),
+            ],
+        )
         h_eq = Harness(
             ScriptedModel(
                 [
@@ -1131,6 +1378,7 @@ class StreamStopDetailTests(unittest.IsolatedAsyncioTestCase):
                         tool_calls=[
                             call("q1", "pause_tool"),
                             call("r1", "second_tool"),
+                            call("r2", "second_tool"),
                         ],
                         finish_reason=FinishReason.TOOL_CALLS,
                         usage=Usage(prompt_tokens=1, completion_tokens=1),
@@ -1151,9 +1399,23 @@ class StreamStopDetailTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(w_eq.status, RunStatus.WAITING)
         assert w_eq.checkpoint is not None
         self.assertEqual(w_eq.checkpoint.tool_routes["second_tool"], 1)
-        # Move second_tool onto p0 on fresh discovery; resumed suffix must still go to p1!
-        p0.names = ["first_only", "second_tool"]
-        p1.names = ["pause_tool"]
+        # Move second_tool onto p0 as SHARED on fresh discovery; resumed suffix
+        # must still route to p1 AND must NOT inherit p0's SHARED concurrency!
+        p0.specs = [
+            ToolSpec(
+                name="first_only",
+                description=None,
+                parameters={},
+                concurrency="shared",
+            ),
+            ToolSpec(
+                name="second_tool",
+                description=None,
+                parameters={},
+                concurrency="shared",
+            ),
+        ]
+        p1.specs = [ToolSpec(name="pause_tool", description=None, parameters={})]
         r_eq = await h_eq.run(
             RunRequest(
                 run_id="eq-route",
@@ -1167,11 +1429,18 @@ class StreamStopDetailTests(unittest.IsolatedAsyncioTestCase):
             ),
         )
         self.assertEqual(r_eq.status, RunStatus.COMPLETED)
-        self.assertIn(("p1", "r1"), p1.calls)
+        self.assertEqual(p1.calls, [("p1", "q1"), ("p1", "r1"), ("p1", "r2")])
         self.assertEqual(p0.calls, [])
+        self.assertEqual(p1.max_in_flight, 1)
 
-        # 6. Same-batch call_id collision before pause is rejected, and per_tool=True
-        # persists completed shared sibling before deadline cancellation.
+    async def test_pause_rejects_duplicate_call_id_in_prior_or_suffix_and_per_tool_deadline(
+        self,
+    ) -> None:
+        from clouisle_harness.context import estimate_tokens
+        from clouisle_harness.engine import _Engine, _ObserverSink
+        from clouisle_harness.types import ToolSpec
+
+        # 1. Duplicate call_id with an earlier call in the same batch is rejected.
         tools_same = RecordingTools(
             ["ok_tool", "ask_tool"],
             lambda tc, _ctx: (
@@ -1204,9 +1473,32 @@ class StreamStopDetailTests(unittest.IsolatedAsyncioTestCase):
                 )
             )
 
-        from clouisle_harness.engine import _Engine, _ObserverSink
-        from clouisle_harness.context import estimate_tokens
+        # 2. Duplicate call_id in the unexecuted suffix is rejected before publishing the first wait.
+        with self.assertRaises(CheckpointError):
+            await Harness(
+                ScriptedModel(
+                    [
+                        ModelReply(
+                            tool_calls=[
+                                call("dup-q", "ask_tool"),
+                                call("dup-q", "ask_tool"),
+                            ],
+                            finish_reason=FinishReason.TOOL_CALLS,
+                            usage=Usage(prompt_tokens=1, completion_tokens=1),
+                        )
+                    ]
+                ),
+                [tools_same],
+                BudgetedContextStrategy(),
+            ).run(
+                RunRequest(
+                    run_id="suffix-dup",
+                    messages=[user("hi")],
+                    limits=RunLimits(max_iterations=2),
+                )
+            )
 
+        # 3. per_tool=True persists completed shared sibling before deadline cancellation.
         persisted_per_tool: list[str] = []
 
         class _PerToolHost:

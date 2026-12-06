@@ -102,7 +102,7 @@ class ClouisleAgent(BaseAgent):
     async def setup(self, environment) -> None:
         required_margin = max(
             AGENT_LIMIT_MARGIN_SECONDS,
-            self.request_timeout + 2 * DRAIN_TIMEOUT_SECONDS + 5.0,
+            2 * self.request_timeout + 2 * DRAIN_TIMEOUT_SECONDS + 5.0,
         )
         timeout_seconds = _resolve_timeout(self.agent_timeout_seconds)
         if timeout_seconds <= required_margin:
@@ -126,7 +126,7 @@ class ClouisleAgent(BaseAgent):
         bridge_server = await self._start_bridge(environment)
         margin = max(
             AGENT_LIMIT_MARGIN_SECONDS,
-            self.request_timeout + 2 * DRAIN_TIMEOUT_SECONDS + 5.0,
+            2 * self.request_timeout + 2 * DRAIN_TIMEOUT_SECONDS + 5.0,
         )
         deadline = started + max(self.timeout_seconds - margin, 1.0)
         try:

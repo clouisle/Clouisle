@@ -355,8 +355,10 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(rc_parsed["stdout"].strip(), f"diag-{code_num}")
 
             # Timed-out command cannot write late files after return, even under
-            # the no-`timeout` fallback with a backgrounded child process.
+            # the no-`timeout` fallback with a SIGTERM-ignoring background child.
             late_file = root / "late.txt"
+            child_pid_file = root / "child.pid"
+            held_pid_file = root / "held.pid"
             no_timeout_bin = root / "no_timeout_bin"
             no_timeout_bin.mkdir()
             import shutil
@@ -398,6 +400,19 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
                         return_code=proc.returncode,
                     )
 
+            async def _assert_pid_exited(pid_path: Path) -> None:
+                self.assertTrue(pid_path.exists())
+                pid = int(pid_path.read_text().strip())
+                for _ in range(20):
+                    try:
+                        os.kill(pid, 0)
+                    except ProcessLookupError:
+                        return
+                    except PermissionError:
+                        return
+                    await asyncio.sleep(0.05)
+                self.fail(f"descendant pid {pid} still alive after timeout return")
+
             fb_ops = ShellRemoteOps(_FallbackEnv(root), root=str(root))
             fb_provider = TrialWorkspaceProvider(
                 object(), ops=fb_ops, enable_command=True
@@ -409,7 +424,8 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
                     arguments=json.dumps(
                         {
                             "command": (
-                                f"(/bin/sleep 4; printf late > {late_file}) >/dev/null 2>&1 & wait"
+                                f"(trap '' TERM; /bin/sleep 4; printf late > {late_file}) "
+                                f">/dev/null 2>&1 & echo $! > {child_pid_file}; wait"
                             )
                         }
                     ),
@@ -421,15 +437,23 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
                 ),
             )
             self.assertTrue(timed.is_error)
-            await asyncio.sleep(2.5)
+            await _assert_pid_exited(child_pid_file)
+            await asyncio.sleep(1.5)
             self.assertFalse(late_file.exists())
 
-            # Fallback watchdog stays active while a child holds stdout open.
+            # Fallback watchdog stays active while a child holds stdout open,
+            # and terminates that descendant before returning.
             held_open = await fb_provider.execute(
                 ToolCall(
                     id="c4",
                     name="run_command",
-                    arguments=json.dumps({"command": "/bin/sleep 4 & exit 0"}),
+                    arguments=json.dumps(
+                        {
+                            "command": (
+                                f"/bin/sleep 4 & echo $! > {held_pid_file}; exit 0"
+                            )
+                        }
+                    ),
                 ),
                 ToolContext(
                     run_id="r",
@@ -438,6 +462,7 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
                 ),
             )
             self.assertTrue(held_open.is_error)
+            await _assert_pid_exited(held_pid_file)
 
 
 class _GitRepo:
@@ -799,7 +824,7 @@ class ProductTests(unittest.IsolatedAsyncioTestCase):
             "CLOUISLE_BENCH_API_KEY": "api-key",
             "CLOUISLE_BENCH_BRIDGE_NONCE": "n",
             "CLOUISLE_BENCH_BRIDGE_TOKEN": "t",
-            "TB2_AGENT_TIMEOUT_SECONDS": "60",
+            "TB2_AGENT_TIMEOUT_SECONDS": "120",
         }.items():
             os.environ[key] = value
 
@@ -807,10 +832,23 @@ class ProductTests(unittest.IsolatedAsyncioTestCase):
         from tb2.product import ClouisleAgent
 
         agent = ClouisleAgent(
-            logs_dir=Path(self.tmp.name), agent_timeout_seconds=60, poll_interval=0.01
+            logs_dir=Path(self.tmp.name), agent_timeout_seconds=120, poll_interval=0.01
         )
         await agent.setup(object())
         return agent
+
+    async def test_setup_requires_margin_for_two_request_timeouts_and_drain(
+        self,
+    ) -> None:
+        from clouisle_harness.errors import ConfigurationError
+        from tb2.product import ClouisleAgent
+
+        # With default request_timeout=30 and DRAIN_TIMEOUT_SECONDS=10, margin is 85s.
+        too_small = ClouisleAgent(
+            logs_dir=Path(self.tmp.name), agent_timeout_seconds=85, poll_interval=0.01
+        )
+        with self.assertRaises(ConfigurationError):
+            await too_small.setup(object())
 
     async def test_waiting_run_is_stopped_once_and_completes(self) -> None:
         calls: list[tuple[str, str]] = []

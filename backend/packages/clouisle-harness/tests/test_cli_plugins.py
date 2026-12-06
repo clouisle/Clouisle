@@ -626,7 +626,10 @@ deadline_seconds = 30
         self.assertIn("different plugins", stderr)
 
         # Replacing the workspace directory at the same path must also be rejected.
-        self.workspace.rmdir()
+        # Keep the original inode allocated so the replacement cannot reuse it.
+        self.workspace.rename(
+            self.workspace.with_name(self.workspace.name + "-original")
+        )
         self.workspace.mkdir()
         code, _stdout, stderr = self._run_cli(
             [
@@ -725,6 +728,177 @@ name = "mem"
         # Reached checkpoint store (harness error: no checkpoint), NOT usage error.
         self.assertEqual(code, 1, stderr)
         self.assertIn("no checkpoint exists", stderr)
+
+    def test_plugin_fingerprint_authorization_table_and_legacy_tokens(self) -> None:
+        from clouisle_harness.plugins import config_fingerprint
+
+        # Structured `authorization` policy tables remain in fingerprint while
+        # credential strings and nested tokens stay redacted.
+        fp_ro = config_fingerprint(
+            {"authorization": {"mode": "read_only", "token": "tok-1"}}
+        )
+        fp_ro_rotated = config_fingerprint(
+            {"authorization": {"mode": "read_only", "token": "tok-2"}}
+        )
+        fp_rw = config_fingerprint(
+            {"authorization": {"mode": "read_write", "token": "tok-1"}}
+        )
+        self.assertEqual(fp_ro, fp_ro_rotated)
+        self.assertNotEqual(fp_ro, fp_rw)
+
+        # Scalar `authorization` header stays redacted unless explicitly non-secret.
+        self.assertEqual(
+            config_fingerprint({"authorization": "Bearer a"}),
+            config_fingerprint({"authorization": "Bearer b"}),
+        )
+        self.assertNotEqual(
+            config_fingerprint(
+                {"authorization": "mode-a"}, non_secret_keys=("authorization",)
+            ),
+            config_fingerprint(
+                {"authorization": "mode-b"}, non_secret_keys=("authorization",)
+            ),
+        )
+
+        # Legacy `*_token` keys like `service_token` remain redacted while
+        # known non-secret token limits like `max_token` stay in fingerprint.
+        self.assertEqual(
+            config_fingerprint({"service_token": "s1", "max_token": 100}),
+            config_fingerprint({"service_token": "s2", "max_token": 100}),
+        )
+        self.assertNotEqual(
+            config_fingerprint({"service_token": "s1", "max_token": 100}),
+            config_fingerprint({"service_token": "s1", "max_token": 200}),
+        )
+
+    def test_file_checkpoint_store_syncs_directory_on_save(self) -> None:
+        import asyncio
+        import os
+        from unittest import mock
+        from clouisle_harness.runtime import FileCheckpointStore
+        from clouisle_harness.types import Checkpoint, PauseKind, ToolCall, ToolPause
+
+        ckpt_dir = self.root / "dir-sync-ckpts"
+        store = FileCheckpointStore(ckpt_dir)
+        cp = Checkpoint(
+            schema_version=1,
+            run_id="sync-run",
+            iteration=1,
+            messages=(),
+            pending_tool_call=ToolCall(id="c1", name="ask", arguments="{}"),
+            pending_pause=ToolPause(kind=PauseKind.QUESTION, input={}),
+            remaining_tool_calls=(),
+            visible_tool_names=("ask",),
+            plugin_ids=(),
+        )
+        real_fsync = os.fsync
+        synced_fds: list[int] = []
+
+        def _track_fsync(fd: int) -> None:
+            synced_fds.append(fd)
+            real_fsync(fd)
+
+        with mock.patch("os.fsync", side_effect=_track_fsync):
+            asyncio.run(store.save(cp))
+        self.assertIn(store._dir_fd, synced_fds)
+
+        def _fail_dir_fsync(fd: int) -> None:
+            if fd == store._dir_fd:
+                raise OSError("disk sync failed")
+            real_fsync(fd)
+
+        with mock.patch("os.fsync", side_effect=_fail_dir_fsync):
+            with self.assertRaises(OSError):
+                asyncio.run(store.save(cp))
+
+    def test_local_workspace_group_preservation_and_conditional_publish(self) -> None:
+        import asyncio
+        import os
+        from unittest import mock
+        from clouisle_harness.tools.local import LocalWorkspaceProvider
+        from clouisle_harness.types import ToolCall, ToolContext
+
+        provider = LocalWorkspaceProvider(self.workspace)
+        ctx = ToolContext(run_id="r", call_index=1)
+
+        # 1. Absent target uses atomic no-replace link: concurrent creation fails.
+        real_link = os.link
+
+        def _racing_link(src, dst, *, src_dir_fd=None, dst_dir_fd=None):
+            (self.workspace / "new.txt").write_text("from-other")
+            return real_link(src, dst, src_dir_fd=src_dir_fd, dst_dir_fd=dst_dir_fd)
+
+        with mock.patch("os.link", side_effect=_racing_link):
+            res_new = asyncio.run(
+                provider.execute(
+                    ToolCall(
+                        id="w1",
+                        name="write_file",
+                        arguments=json.dumps({"path": "new.txt", "text": "mine"}),
+                    ),
+                    ctx,
+                )
+            )
+        self.assertTrue(res_new.is_error)
+        self.assertIn("created concurrently", res_new.model_content)
+        self.assertEqual((self.workspace / "new.txt").read_text(), "from-other")
+
+        # 2. Existing target modified concurrently before rename fails without clobbering.
+        target = self.workspace / "existing.txt"
+        target.write_text("v1")
+        target.chmod(0o640)
+        real_fsync = os.fsync
+
+        def _modify_mid_write(fd: int) -> None:
+            real_fsync(fd)
+            target.write_text("v2-from-other")
+
+        with mock.patch("os.fsync", side_effect=_modify_mid_write):
+            res_mod = asyncio.run(
+                provider.execute(
+                    ToolCall(
+                        id="w2",
+                        name="write_file",
+                        arguments=json.dumps({"path": "existing.txt", "text": "mine"}),
+                    ),
+                    ctx,
+                )
+            )
+        self.assertTrue(res_mod.is_error)
+        self.assertIn("changed concurrently", res_mod.model_content)
+        self.assertEqual(target.read_text(), "v2-from-other")
+
+        # 3. Group mismatch when copying group permission bits aborts if fchown fails.
+        real_stat = os.stat
+        fake_gid = os.getegid() + 12345
+
+        def _stat_foreign_group(path, *args, **kwargs):
+            st = real_stat(path, *args, **kwargs)
+            if path == "existing.txt":
+                values = list(st)
+                values[5] = fake_gid  # st_gid
+                return os.stat_result(values)
+            return st
+
+        with (
+            mock.patch("os.stat", side_effect=_stat_foreign_group),
+            mock.patch("os.fchown", side_effect=PermissionError("EPERM")),
+        ):
+            res_grp = asyncio.run(
+                provider.execute(
+                    ToolCall(
+                        id="w3",
+                        name="write_file",
+                        arguments=json.dumps(
+                            {"path": "existing.txt", "text": "leaked"}
+                        ),
+                    ),
+                    ctx,
+                )
+            )
+        self.assertTrue(res_grp.is_error)
+        self.assertIn("preserve existing file group", res_grp.model_content)
+        self.assertEqual(target.read_text(), "v2-from-other")
 
 
 class DistributionMetadataTests(unittest.TestCase):

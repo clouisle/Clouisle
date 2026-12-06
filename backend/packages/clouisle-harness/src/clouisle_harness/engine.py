@@ -35,7 +35,12 @@ from types import MappingProxyType
 from typing import Protocol
 
 from .context import CONTEXT_OVERFLOW_OMISSION_NOTICE, build_token_budget
-from .errors import CheckpointError, ConfigurationError, ContextOverflowError
+from .errors import (
+    CheckpointError,
+    ConfigurationError,
+    ContextOverflowError,
+    HarnessError,
+)
 from .ports import (
     CheckpointStore,
     ContextPreparation,
@@ -75,6 +80,7 @@ from .types import (
 logger = logging.getLogger(__name__)
 
 CONTEXT_OVERFLOW_MAX_RETRIES = 2
+DEADLINE_RECOVERY_GRACE_SECONDS = 2.0
 
 # Provider-view protocol events (semantic; transports map them to their own).
 EVENT_CONTENT_DELTA = "content_delta"
@@ -389,6 +395,7 @@ class _Engine:
         ) = None
         self._owners: dict[str, ToolProvider] = {}
         self._declared: dict[str, set[str]] = {}
+        self._provider_specs: dict[int, dict[str, ToolSpec]] = {}
         self._specs: list[ToolSpec] = []
         self._visible_names: list[str] = list(self._resume_visible_names or ())
         self._started_calls: set[str] = set()
@@ -451,11 +458,14 @@ class _Engine:
             except TypeError:
                 specs = list(await self.host.tools_for_turn())
             self._declared = {"host": {spec.name for spec in specs}}
+            self._provider_specs = {}
         else:
             specs = []
+            self._provider_specs = {}
             for index, provider in enumerate(self.providers):
                 declared = list(await provider.tools())
                 self._declared[str(index)] = {spec.name for spec in declared}
+                self._provider_specs[index] = {spec.name: spec for spec in declared}
                 specs.extend(declared)
         self._owners = {}
         for spec in specs:
@@ -491,6 +501,20 @@ class _Engine:
             return (
                 policy.value if isinstance(policy, ConcurrencyPolicy) else str(policy)
             )
+        if self.host is None:
+            owner = self._owners.get(name)
+            if owner is not None:
+                for index, provider in enumerate(self.providers):
+                    if provider is owner:
+                        spec = self._provider_specs.get(index, {}).get(name)
+                        if spec is not None:
+                            policy = spec.concurrency
+                            return (
+                                policy.value
+                                if isinstance(policy, ConcurrencyPolicy)
+                                else str(policy)
+                            )
+                        return ConcurrencyPolicy.EXCLUSIVE.value
         for spec in self._specs:
             if spec.name == name:
                 policy = spec.concurrency
@@ -1025,6 +1049,46 @@ class _Engine:
         )
         await self._persist_tool_result(record, iteration=iteration)
 
+    async def _recover_deadline_records(
+        self,
+        completed_records: Sequence[_Record],
+        *,
+        emitted_ids: set[int],
+        persisted_ids: set[int],
+        per_tool: bool,
+        records: list[_Record],
+        batch_records: list[_Record],
+        iteration: int,
+    ) -> None:
+        to_persist: list[_Record] = []
+        for completed in completed_records:
+            if completed.pause is not None:
+                continue
+            rec_key = id(completed)
+            if rec_key not in emitted_ids:
+                await self._emit_result(completed, iteration=iteration)
+                emitted_ids.add(rec_key)
+                records.append(completed)
+                batch_records.append(completed)
+                self._started_calls.discard(completed.call.id)
+            if rec_key not in persisted_ids:
+                to_persist.append(completed)
+        try:
+            async with asyncio.timeout(DEADLINE_RECOVERY_GRACE_SECONDS):
+                if per_tool:
+                    for completed in to_persist:
+                        await self._persist_step_and_result(
+                            completed, iteration=iteration
+                        )
+                        persisted_ids.add(id(completed))
+                elif records:
+                    await self._flush_records(records, iteration=iteration)
+        except TimeoutError:
+            logger.warning(
+                "Deadline recovery persistence timed out after %.1fs",
+                DEADLINE_RECOVERY_GRACE_SECONDS,
+            )
+
     async def _flush_records(
         self, records: Sequence[_Record], *, iteration: int
     ) -> None:
@@ -1092,26 +1156,24 @@ class _Engine:
                         if not task.done():
                             task.cancel()
                     if self._deadline_passed():
-                        for task in tasks:
-                            if (
-                                task.done()
-                                and not task.cancelled()
-                                and task.exception() is None
-                            ):
-                                completed = task.result()
-                                if completed.pause is not None:
-                                    continue
-                                await self._emit_result(completed, iteration=iteration)
-                                records.append(completed)
-                                batch_records.append(completed)
-                                self._started_calls.discard(completed.call.id)
-                                if per_tool:
-                                    await self._persist_step_and_result(
-                                        completed, iteration=iteration
-                                    )
-                        if not per_tool and records:
-                            await self._flush_records(records, iteration=iteration)
+                        completed_records = [
+                            task.result()
+                            for task in tasks
+                            if task.done()
+                            and not task.cancelled()
+                            and task.exception() is None
+                        ]
+                        await self._recover_deadline_records(
+                            completed_records,
+                            emitted_ids=set(),
+                            persisted_ids=set(),
+                            per_tool=per_tool,
+                            records=records,
+                            batch_records=batch_records,
+                            iteration=iteration,
+                        )
                     raise
+                resolved_records: list[_Record] = []
                 for call, result in zip(group, results):
                     processed += 1
                     if isinstance(result, BaseException):
@@ -1127,19 +1189,48 @@ class _Engine:
                             batch_records.append(result)
                             continue
                         result = self._skipped(call, "concurrent_tool_pause_superseded")
-                    await self._emit_result(result, iteration=iteration)
-                    records.append(result)
-                    batch_records.append(result)
-                    self._started_calls.discard(result.call.id)
-                    if per_tool:
-                        await self._persist_step_and_result(result, iteration=iteration)
+                    resolved_records.append(result)
+                emitted_ids: set[int] = set()
+                persisted_ids: set[int] = set()
+                try:
+                    for result in resolved_records:
+                        await self._emit_result(result, iteration=iteration)
+                        emitted_ids.add(id(result))
+                        records.append(result)
+                        batch_records.append(result)
+                        self._started_calls.discard(result.call.id)
+                        if per_tool:
+                            await self._persist_step_and_result(
+                                result, iteration=iteration
+                            )
+                            persisted_ids.add(id(result))
+                except asyncio.CancelledError:
+                    if self._deadline_passed():
+                        await self._recover_deadline_records(
+                            resolved_records,
+                            emitted_ids=emitted_ids,
+                            persisted_ids=persisted_ids,
+                            per_tool=per_tool,
+                            records=records,
+                            batch_records=batch_records,
+                            iteration=iteration,
+                        )
+                    raise
                 if pause_record is not None:
                     break
             else:
                 for call in group:
                     if self._deadline_passed():
-                        if not per_tool:
-                            await self._flush_records(records, iteration=iteration)
+                        if not per_tool and records:
+                            await self._recover_deadline_records(
+                                (),
+                                emitted_ids=set(),
+                                persisted_ids=set(),
+                                per_tool=False,
+                                records=records,
+                                batch_records=batch_records,
+                                iteration=iteration,
+                            )
                         self.deadline_exceeded = True
                         return _Finish.DEADLINE
                     self._emit_call(call, iteration=iteration, dedupe=True)
@@ -1147,7 +1238,15 @@ class _Engine:
                         record = await self._execute_one(call, iteration=iteration)
                     except asyncio.CancelledError:
                         if not per_tool and records and self._deadline_passed():
-                            await self._flush_records(records, iteration=iteration)
+                            await self._recover_deadline_records(
+                                (),
+                                emitted_ids=set(),
+                                persisted_ids=set(),
+                                per_tool=False,
+                                records=records,
+                                batch_records=batch_records,
+                                iteration=iteration,
+                            )
                         raise
                     processed += 1
                     if record.pause is not None:
@@ -1180,6 +1279,9 @@ class _Engine:
         for prior_record in batch_records:
             if prior_record is not pause_record and prior_record.call.id:
                 used_call_ids.add(prior_record.call.id)
+        for remaining_call in calls[processed:]:
+            if remaining_call.id:
+                used_call_ids.add(remaining_call.id)
         if not pause_record.call.id or pause_record.call.id in used_call_ids:
             raise CheckpointError(
                 "pending tool call id must be unique across waits in a run"
@@ -1449,6 +1551,13 @@ class _Engine:
             finally:
                 await _close_stream(stream)  # type: ignore[arg-type]
 
+            if turn.finish_reason in (
+                FinishReason.LENGTH.value,
+                FinishReason.CONTENT_FILTER.value,
+                FinishReason.ERROR.value,
+            ):
+                turn.tool_calls = []
+
             if (
                 not emitted_any
                 and not turn.content
@@ -1513,6 +1622,10 @@ class _Engine:
                 and reply.stop_details.reason == StopReason.PAUSE_TURN
             ):
                 pause_turn_pending = True
+
+        if turn.finish_reason == FinishReason.ERROR.value and not client_disconnected:
+            await finalize_model("failed", "model_finish_reason_error")
+            raise HarnessError("model finished with error")
 
         status = (
             "cancelled"
