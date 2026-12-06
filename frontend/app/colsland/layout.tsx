@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react'
+import { Outlet } from 'react-router-dom'
 
-export default function ColslandLayout({ children }: { children?: ReactNode }) {
-  return children
+export default function ColslandLayout() {
+  return <Outlet />
 }

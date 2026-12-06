@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, mock, test } from 'bun:test'
 import React from 'react'
+import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
@@ -45,6 +46,26 @@ const { default: ProjectWorkspaceLayout } = await import('./layout')
 
 let renderer: ReactTestRenderer | undefined
 
+async function renderLayout() {
+  const router = createMemoryRouter(
+    [
+      {
+        element: <ProjectWorkspaceLayout />,
+        children: [
+          {
+            path: '/colsland/projects/:projectId',
+            element: <span>workspace body</span>,
+          },
+        ],
+      },
+    ],
+    { initialEntries: [`/colsland/projects/${projectId}`] },
+  )
+  await act(async () => {
+    renderer = create(<RouterProvider router={router} />)
+  })
+}
+
 afterEach(() => {
   if (renderer) act(() => renderer!.unmount())
   renderer = undefined
@@ -52,14 +73,8 @@ afterEach(() => {
 })
 
 describe('ProjectWorkspaceLayout', () => {
-  test('wraps the page in auth, team, workspace and frame providers', async () => {
-    await act(async () => {
-      renderer = create(
-        <ProjectWorkspaceLayout>
-          <span>workspace body</span>
-        </ProjectWorkspaceLayout>,
-      )
-    })
+  test('wraps the matched page in auth, team, workspace and frame providers', async () => {
+    await renderLayout()
 
     const provider = document.querySelector('[data-testid="workspace-provider"]')
     expect(provider?.getAttribute('data-project-id')).toBe('project-42')
@@ -71,13 +86,7 @@ describe('ProjectWorkspaceLayout', () => {
 
   test('takes the project id from the matched route', async () => {
     projectId = 'project-99'
-    await act(async () => {
-      renderer = create(
-        <ProjectWorkspaceLayout>
-          <span>workspace body</span>
-        </ProjectWorkspaceLayout>,
-      )
-    })
+    await renderLayout()
 
     const provider = document.querySelector('[data-testid="workspace-provider"]')
     expect(provider?.getAttribute('data-project-id')).toBe('project-99')

@@ -74,6 +74,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The Colsland home and project workspace routes render their pages again: both React Router layouts now render the matched child through `<Outlet />` instead of returning a Next.js-style `children` prop that React Router never provides, which left `/colsland` and project routes blank.
 - Document Agent tool traces now show localized semantic names for the document snapshot tools (`document_outline`, `document_search`, `document_read_block`, `document_read_section`, `document_attach_block`) instead of their raw identifiers, matching the builtin, asset and custom tool labels; conversations persisted before this change are localized in the client as well.
 - The Document Agent chat panel now renders its conversation with the same read-only message list used by the Agent logs and activity history drawers, instead of the live chat container's scroll scale and streaming affordances; the panel cannot continue the conversation, so every read-only conversation view now shares one implementation.
 - Agent chat thought traces now collapse each reasoning step like tool steps: the reasoning text previously rendered beside the step title, truncating it and deforming the trace layout. Expanded reasoning is capped at 16rem with its own scroll area, so long thought text no longer forces a long page scroll.
