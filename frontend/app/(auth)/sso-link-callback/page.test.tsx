@@ -142,3 +142,19 @@ describe('SSO link callback', () => {
     expect(localStorage.getItem('access_token')).toBe('session-token')
   })
 })
+
+describe('SSO link callback return navigation', () => {
+  it('returns to the app from the invalid state', async () => {
+    const container = await render('session_id=attacker-state', 'link-state')
+
+    await clickText(container, 'ssoLinkCallbackBackToSettings')
+    expect(push).toHaveBeenCalledWith('/app')
+  })
+
+  it('returns to the app from the backend rejection state', async () => {
+    const container = await render('error=sso_session_expired')
+
+    await clickText(container, 'ssoLinkCallbackBackToSettings')
+    expect(push).toHaveBeenCalledWith('/app')
+  })
+})

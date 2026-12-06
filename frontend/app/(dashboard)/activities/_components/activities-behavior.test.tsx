@@ -46,6 +46,9 @@ mock.module('@/hooks/use-url-search-state', () => ({ useUrlSearchState: () => Re
 mock.module('@/hooks/use-debounce', () => ({ useDebounce: (value: string) => value }))
 mock.module('sonner', () => ({ toast: { success: mock(() => {}) } }))
 mock.module('@/components/chat', () => ({ Message: ({ message }: { message: { id: string } }) => <div>{message.id}</div> }))
+mock.module('@/components/chat/conversation-message-list', () => ({
+  ConversationMessageList: ({ messages }: { messages: Array<{ id: string }> }) => <div>{messages.map(message => message.id)}</div>,
+}))
 mock.module('@/components/chat/conversation-drawer-header', () => ({
   ConversationDrawerHeader: ({ title, totalTokens, action }: { title: string; totalTokens: number; action: React.ReactNode }) => <header>{title}:{totalTokens}{action}</header>,
 }))

@@ -60,6 +60,8 @@ import { useSettings } from '@/hooks/use-settings'
 import { cn, formatDateTime } from '@/lib/utils'
 import { APP_VERSION, BUILD_DATE, APP_NAME, GITHUB_URL, DOCS_URL, WEBSITE_URL, CHANGELOG_URL } from '@/lib/constants'
 import { DefaultSiteIcon } from '@/components/default-site-icon'
+import { useColslandTransition } from '@/components/layout/colsland-transition'
+import { useOpenConversationRequest } from '@/hooks/use-open-conversation'
 import { getBrandingVisibility } from '@/lib/theme-config'
 
 interface PlatformNavItem {
@@ -120,6 +122,7 @@ export function PlatformHeader() {
   const { currentTeam, isLoading: isTeamLoading } = useTeam()
   const currentTeamId = currentTeam?.id
   const onboarding = useOptionalOnboarding()
+  const { registerAnchor, enter: enterColsland } = useColslandTransition()
 
   // 没有团队时隐藏导航
   const hideNav = !isTeamLoading && !currentTeam
@@ -135,6 +138,13 @@ export function PlatformHeader() {
     siteSettings.theme_branding_display
   )
   const [messageCenterOpen, setMessageCenterOpen] = React.useState(false)
+  const openMessageCenter = React.useCallback(
+    () => setMessageCenterOpen(true),
+    [setMessageCenterOpen],
+  )
+  const { pendingConversationId, clearPendingConversation } =
+    useOpenConversationRequest(openMessageCenter)
+
 
   React.useEffect(() => {
     const fetchUser = async () => {
@@ -210,6 +220,7 @@ export function PlatformHeader() {
   React.useEffect(() => {
     if (!user?.id) return
     const unsubscribe = imApi.subscribeEvents({
+      onReconnect: () => void fetchUnread(),
       onNewMessage: () => {
         fetchUnread()
       },
@@ -282,6 +293,25 @@ export function PlatformHeader() {
   const isActive = (href: string, exact?: boolean) =>
     exact ? pathname === href : pathname.startsWith(href)
 
+  const renderDesktopNavItem = (item: PlatformNavItem) => {
+    const Icon = item.icon
+    return (
+      <Link key={item.key} href={item.href} data-testid={`nav-${item.key}`}>
+        <Button
+          variant="ghost"
+          size="sm"
+          className={cn(
+            'gap-2 cursor-pointer relative text-navbar-foreground hover:bg-navbar-hover hover:text-navbar-hover-foreground',
+            isActive(item.href, item.exact) && 'bg-navbar-hover text-navbar-hover-foreground'
+          )}
+        >
+          <Icon className="size-4" />
+          {effectiveHeaderVariant !== 'minimal' && <span>{t(`nav.${item.key}`)}</span>}
+        </Button>
+      </Link>
+    )
+  }
+
   return (
     <header className="sticky top-0 z-50 w-full border-b bg-navbar text-navbar-foreground backdrop-blur supports-[backdrop-filter]:bg-navbar/80">
       <div className="flex h-14 w-full items-center justify-between px-4 sm:px-6 lg:px-8">
@@ -330,32 +360,17 @@ export function PlatformHeader() {
         {/* Desktop Navigation - 根据布局变体调整位置，没有团队时隐藏 */}
         {!hideNav && (
           <nav data-testid="platform-header-nav" className={cn(
-            'hidden lg:flex items-center gap-1',
+            'hidden lg:grid grid-cols-[1fr_auto_1fr] items-center',
             effectiveHeaderVariant === 'centered' && 'xl:absolute xl:left-1/2 xl:-translate-x-1/2 ml-4 xl:ml-0',
             effectiveHeaderVariant === 'default' && 'ml-6'
           )}>
-            {visibleNavItems.map((item) => {
-              const Icon = item.icon
-              return (
-                <Link key={item.key} href={item.href} data-testid={`nav-${item.key}`}>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className={cn(
-                      "gap-2 cursor-pointer relative text-navbar-foreground hover:bg-navbar-hover hover:text-navbar-hover-foreground",
-                      isActive(item.href, 'exact' in item ? item.exact : false) &&
-                        "bg-navbar-hover text-navbar-hover-foreground"
-                    )}
-                  >
-                    <Icon className="size-4" />
-                    {/* 极简模式只显示图标 */}
-                    {effectiveHeaderVariant !== 'minimal' && (
-                      <span>{t(`nav.${item.key}`)}</span>
-                    )}
-                  </Button>
-                </Link>
-              )
-            })}
+            <div className="flex items-center justify-end gap-1">
+              {visibleNavItems.filter(item => item.key === 'apps' || item.key === 'kb' || (item.key === 'home' && !showBrandIcon && !showBrandName)).map(renderDesktopNavItem)}
+            </div>
+            <span ref={registerAnchor} className="colsland-entrance" aria-hidden="true" />
+            <div className="flex items-center justify-start gap-1">
+              {visibleNavItems.filter(item => item.key === 'capabilities' || item.key === 'models').map(renderDesktopNavItem)}
+            </div>
           </nav>
         )}
 
@@ -608,9 +623,21 @@ export function PlatformHeader() {
                 </Link>
               )
             })}
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              data-testid="mobile-nav-colsland"
+              className="w-full justify-start gap-2.5 text-navbar-foreground hover:bg-navbar-hover hover:text-navbar-hover-foreground"
+              onClick={() => { setMobileMenuOpen(false); enterColsland(false) }}
+            >
+              <span className="colsland-mobile-orb" aria-hidden="true" />
+              {t('nav.colsland')}
+            </Button>
           </nav>
         </div>
       )}
+
 
       {/* Settings Drawer */}
       <SettingsDrawer open={settingsOpen} onOpenChange={setSettingsOpen} showSidebarStyle={false} showPlatformHeader={true} />
@@ -709,7 +736,11 @@ export function PlatformHeader() {
           open={messageCenterOpen}
           onOpenChange={setMessageCenterOpen}
           currentUserId={user.id}
+          currentUserName={user.username}
+          currentUserAvatar={user.avatar_url}
           onUnreadUpdated={fetchUnread}
+          initialConversationId={pendingConversationId}
+          onInitialConversationHandled={clearPendingConversation}
         />
       )}
     </header>

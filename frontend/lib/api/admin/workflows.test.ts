@@ -20,10 +20,11 @@ describe('adminWorkflowsApi', () => {
         creator: ['user-1', 'user-2'],
       })
 
-      expect(get).toHaveBeenNthCalledWith(1, '/admin/workflows?page=1&page_size=20')
+      expect(get).toHaveBeenNthCalledWith(1, '/admin/workflows?page=1&page_size=20', undefined)
       expect(get).toHaveBeenNthCalledWith(
         2,
-        '/admin/workflows?page=3&page_size=5&search=daily+sync&status=draft&status=published&visibility=private&visibility=public&trigger_type=manual&trigger_type=cron&team_id=team-1&team_id=team-2&creator=user-1&creator=user-2'
+        '/admin/workflows?page=3&page_size=5&search=daily+sync&status=draft&status=published&visibility=private&visibility=public&trigger_type=manual&trigger_type=cron&team_id=team-1&team_id=team-2&creator=user-1&creator=user-2',
+        undefined,
       )
     } finally {
       get.mockRestore()
@@ -49,17 +50,17 @@ describe('adminWorkflowsApi', () => {
       await adminWorkflowsApi.delete('workflow-1')
 
       expect(get.mock.calls).toEqual([
-        ['/admin/workflows/filters'],
+        ['/admin/workflows/filters', undefined],
         ['/admin/workflows/workflow-1'],
       ])
       expect(post.mock.calls).toEqual([
         ['/admin/workflows', createPayload],
-        ['/admin/workflows/workflow-1/publish'],
-        ['/admin/workflows/workflow-1/unpublish'],
-        ['/admin/workflows/workflow-1/duplicate'],
+        ['/admin/workflows/workflow-1/publish', undefined, undefined],
+        ['/admin/workflows/workflow-1/unpublish', undefined, undefined],
+        ['/admin/workflows/workflow-1/duplicate', undefined, undefined],
       ])
       expect(put).toHaveBeenCalledWith('/admin/workflows/workflow-1', updatePayload)
-      expect(remove).toHaveBeenCalledWith('/admin/workflows/workflow-1')
+      expect(remove).toHaveBeenCalledWith('/admin/workflows/workflow-1', undefined, undefined)
     } finally {
       get.mockRestore()
       post.mockRestore()

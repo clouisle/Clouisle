@@ -156,7 +156,7 @@ export function AdminSkillsPanel() {
 
   const loadTeams = useCallback(async () => {
     try {
-      const response = await adminTeamsApi.getTeams(1, 100)
+      const response = await adminTeamsApi.getTeams(1, 100, undefined, { silent: true })
       setTeams(response.items)
     } catch (error) {
       toast.error(getErrorMessage(error) || t('unknownError'))
@@ -181,8 +181,8 @@ export function AdminSkillsPanel() {
           source_type: selectedSources.length > 0 ? selectedSources : undefined,
           team_id: selectedTeams.length > 0 ? selectedTeams : undefined,
           creator: selectedCreators.length > 0 ? selectedCreators : undefined,
-        }),
-        adminSkillsApi.getFilterOptions(),
+        }, { silent: true }),
+        adminSkillsApi.getFilterOptions({ silent: true }),
       ])
       setSkills(skillsData.items)
       setPageData(skillsData)
@@ -306,7 +306,7 @@ export function AdminSkillsPanel() {
     if (!zipFile) return
     setPreviewLoading(true)
     try {
-      applyPreview(await adminSkillsApi.previewZip(selectedTargetTeamId, zipFile))
+      applyPreview(await adminSkillsApi.previewZip(selectedTargetTeamId, zipFile, { silent: true }))
     } catch (error) {
       toast.error(getErrorMessage(error) || t('unknownError'))
     } finally {
@@ -322,7 +322,7 @@ export function AdminSkillsPanel() {
         team_id: selectedTargetTeamId,
         repo_url: gitUrl.trim(),
         ref: gitRef.trim() || null,
-      }))
+      }, { silent: true }))
     } catch (error) {
       toast.error(getErrorMessage(error) || t('unknownError'))
     } finally {
@@ -358,7 +358,11 @@ export function AdminSkillsPanel() {
       }))
     setInstallLoading(true)
     try {
-      const result = await adminSkillsApi.install(preview.session_id, { items, is_enabled: true })
+      const result = await adminSkillsApi.install(
+        preview.session_id,
+        { items, is_enabled: true },
+        { silent: true },
+      )
       if (result.errors.length > 0) {
         toast.error(result.errors.join('; '))
       } else {

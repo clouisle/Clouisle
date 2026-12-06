@@ -33,6 +33,7 @@ from app.llm.types import (
     TaskStatus,
 )
 from app.services.media_asset_service import media_asset_service
+from app.services.tool_context import current_run_id
 
 from ..registry import tool_registry, ToolParameter
 
@@ -675,6 +676,23 @@ async def generate_video(
         poll_interval_ms = int(config.get("poll_interval_ms", 3000))
         poll_timeout_s = int(config.get("poll_timeout_s", 120))
 
+        # A document run must persist pending provider work before polling so a
+        # worker death cannot lose the task. Pin the resolved model UUID now:
+        # response.model is provider metadata, and resolving the default later
+        # could select a different model.
+        document_task = None
+        pinned_model_id: str | None = None
+        run_id = current_run_id()
+        if run_id is not None:
+            from app.services.document_pending_videos import document_task_for_run
+
+            document_task = await document_task_for_run(run_id)
+        if document_task is not None:
+            pinned_model_id = await model_manager.resolve_video_model_id(
+                resolved_model_ref
+            )
+        effective_model_id = pinned_model_id or resolved_model_ref
+
         if start_image_content is not None:
             if (
                 not isinstance(start_image_content, ImageContent)
@@ -704,19 +722,50 @@ async def generate_video(
         )
         response: VideoGenerationResponse | None = await model_manager.generate_video(
             request,
-            model_id=resolved_model_ref,
+            model_id=effective_model_id,
         )
+
+        pending_row = None
+        if (
+            response is not None
+            and _normalize_status(response.status) in PENDING_VIDEO_STATUSES
+            and document_task is not None
+            and pinned_model_id is not None
+        ):
+            from app.services.document_pending_videos import persist_pending_video
+
+            extension = ".mp4"
+            if response.video is not None and response.video.format:
+                candidate = f".{response.video.format.strip().lower().lstrip('.')}"
+                if len(candidate) <= 16 and candidate[1:].isalnum():
+                    extension = candidate
+            pending_row = await persist_pending_video(
+                task=document_task,
+                run_id=run_id,
+                provider_task_id=response.task_id,
+                model_id=UUID(pinned_model_id),
+                response_model=response.model,
+                conversation_id=(
+                    UUID(str(conversation_id)) if conversation_id else None
+                ),
+                file_extension=extension,
+            )
 
         if (
             response is not None
             and _normalize_status(response.status) in PENDING_VIDEO_STATUSES
+            and pending_row is None
         ):
+            # Ordinary chat keeps the short inline poll. A document run has a
+            # durable row, so its periodic worker owns polling and promotion;
+            # blocking the agent for the whole inline window would only
+            # duplicate provider traffic.
             deadline = time.monotonic() + poll_timeout_s
             while time.monotonic() < deadline:
                 await asyncio.sleep(poll_interval_ms / 1000)
                 response = await model_manager.get_video_status(
                     response.task_id,
-                    model_id=resolved_model_ref,
+                    model_id=effective_model_id,
                 )
                 if _normalize_status(response.status) not in PENDING_VIDEO_STATUSES:
                     break
@@ -728,16 +777,33 @@ async def generate_video(
             conversation_id=UUID(str(conversation_id)) if conversation_id else None,
             workflow_run_id=UUID(str(workflow_run_id)) if workflow_run_id else None,
         )
+
+        # Provider error text can contain account or endpoint details. Mask it
+        # only for the durable document path; ordinary chat behavior is
+        # unchanged.
+        safe_error = None
+        if document_task is not None:
+            final_status = (
+                _normalize_status(response.status)
+                if response is not None
+                else TaskStatus.FAILED.value
+            )
+            if final_status in {
+                TaskStatus.FAILED.value,
+                TaskStatus.CANCELLED.value,
+            }:
+                safe_error = t("video_generation_failed_safe")
         display_result = build_video_tool_result(
             prompt,
             response,
             model_ref=resolved_model_ref,
             poll_interval_ms=poll_interval_ms,
             poll_timeout_s=poll_timeout_s,
+            error=safe_error,
         )
         return build_media_tool_execution_result(
             display_result,
-            build_video_llm_result(prompt, response),
+            build_video_llm_result(prompt, response, error=safe_error),
         )
     except Exception as exc:
         logger.exception("Video generation tool failed: %s", exc)

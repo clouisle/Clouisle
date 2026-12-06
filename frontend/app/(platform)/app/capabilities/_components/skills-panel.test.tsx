@@ -114,7 +114,7 @@ describe('SkillsPanel', () => {
 
     const renderer = await render()
 
-    expect(list).toHaveBeenCalledWith({ team_id: 'team-1', include_system: true })
+    expect(list).toHaveBeenCalledWith({ team_id: 'team-1', include_system: true }, { silent: true })
     expect(JSON.stringify(renderer.toJSON())).toContain('platform.skills.noSkills')
     expect(JSON.stringify(renderer.toJSON())).toContain('platform.skills.noSkillsHint')
   })
@@ -153,12 +153,12 @@ describe('SkillsPanel', () => {
     await act(async () => renderer.root.findAllByType('button')
       .filter((item) => text(item.props.children).includes('platform.skills.import.scan')).at(-1)!.props.onClick())
 
-    expect(previewGit).toHaveBeenCalledWith({ team_id: 'team-1', repo_url: 'https://github.com/acme/skills.git', ref: 'release' })
+    expect(previewGit).toHaveBeenCalledWith({ team_id: 'team-1', repo_url: 'https://github.com/acme/skills.git', ref: 'release' }, { silent: true })
     expect(JSON.stringify(renderer.toJSON())).toContain('Reporter')
 
     await act(async () => button(renderer, 'platform.skills.import.installSelected').props.onClick())
 
-    expect(install).toHaveBeenCalledWith('preview-1', { items: [{ package_path: 'skills/reporter', action: 'install' }], is_enabled: true })
+    expect(install).toHaveBeenCalledWith('preview-1', { items: [{ package_path: 'skills/reporter', action: 'install' }], is_enabled: true }, { silent: true })
     expect(toastSuccess).toHaveBeenCalledWith('platform.skills.import.installed')
   })
   test('reports a skills loading error and allows the user to retry', async () => {
@@ -188,7 +188,7 @@ describe('SkillsPanel', () => {
     await act(async () => renderer.root.findAllByType('button')
       .filter((item) => text(item.props.children).includes('platform.skills.import.scan')).at(-1)!.props.onClick())
 
-    expect(previewGit).toHaveBeenCalledWith({ team_id: 'team-1', repo_url: 'https://github.com/acme/skills.git', ref: null })
+    expect(previewGit).toHaveBeenCalledWith({ team_id: 'team-1', repo_url: 'https://github.com/acme/skills.git', ref: null }, { silent: true })
     expect(toastError).toHaveBeenCalledWith('platform.skills.unknownError')
     expect(JSON.stringify(renderer.toJSON())).not.toContain('platform.skills.import.previewTitle')
   })
@@ -240,7 +240,7 @@ describe('SkillsPanel', () => {
 
     expect(install).toHaveBeenCalledWith('preview-conflict', {
       items: [{ package_path: 'skills/existing-reporter', action: 'update' }], is_enabled: true,
-    })
+    }, { silent: true })
     expect(toastSuccess).toHaveBeenCalledWith('platform.skills.import.installed')
   })
 

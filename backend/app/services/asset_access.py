@@ -27,6 +27,7 @@ PROTECTED_FILE_CATEGORIES = frozenset(
         "generated-images",
         "generated-videos",
         "im",
+        "projects",
     }
 )
 
@@ -51,7 +52,17 @@ async def authorize_asset_for_scope(
         enforce_history_origin=enforce_history_origin,
     )
     from app.services.asset import asset_service
+    from app.services.document_agent_assets import document_bound_asset_denied
 
+    if await document_bound_asset_denied(
+        asset_id=asset_id,
+        scope_type=scope_type,
+        scope_id=scope_id,
+        user_id=user.id if user is not None else None,
+    ):
+        # Asset-id access must not become a second, unchecked door into a
+        # document run's resources.
+        raise _not_found()
     asset = await asset_service.get_authorized(
         asset_id,
         team_id=team_id,
@@ -155,15 +166,22 @@ async def resolve_authorized_asset_ref(
     )
     if scope_type == AssetScopeType.CONVERSATION:
         from app.models.asset import MessageAsset
+        from app.services.document_agent_assets import is_document_bound_ref
 
-        links = MessageAsset.filter(
-            asset_id=asset.id, message__conversation_id=scope_id
-        )
-        if (
-            await links.exists()
-            and not await links.filter(message__is_active=True).exists()
+        # Document-bound refs are authorized by their run binding, not by a
+        # message branch; an unrelated inactive attachment of the same asset
+        # must not make the document resource unreadable.
+        if not await is_document_bound_ref(
+            scope_type=scope_type, scope_id=scope_id, ref=ref
         ):
-            raise _not_found()
+            links = MessageAsset.filter(
+                asset_id=asset.id, message__conversation_id=scope_id
+            )
+            if (
+                await links.exists()
+                and not await links.filter(message__is_active=True).exists()
+            ):
+                raise _not_found()
     return asset
 
 
@@ -210,6 +228,15 @@ async def list_authorized_assets(
     ).filter(
         Q(asset__expires_at__isnull=True) | Q(asset__expires_at__gt=datetime.now(UTC))
     )
+    from app.services.document_agent_assets import hidden_document_scope_refs
+
+    hidden_refs = await hidden_document_scope_refs(
+        scope_type=scope_type,
+        scope_id=scope_id,
+        user_id=user.id if user is not None else None,
+    )
+    if hidden_refs:
+        bindings = bindings.exclude(ref__in=hidden_refs)
     owner = Q(asset__created_by_id__isnull=True)
     if user is not None:
         owner |= Q(asset__created_by_id=user.id)
@@ -218,15 +245,32 @@ async def list_authorized_assets(
         access |= Q(asset__team_id=team_id)
     bindings = bindings.filter(access)
     if scope_type == AssetScopeType.CONVERSATION:
+        from app.models.colsland import ProjectDocumentAgentAsset
+
         active = MessageAsset.filter(
             message__conversation_id=scope_id, message__is_active=True
         ).values("asset_id")
-        hidden = (
+        inactive_assets = (
             MessageAsset.filter(message__conversation_id=scope_id)
             .exclude(asset_id__in=Subquery(active))
             .values("asset_id")
         )
-        bindings = bindings.exclude(asset_id__in=Subquery(hidden))
+        # A document-bound ref is authorized by its run binding, not by a
+        # message branch, so an unrelated inactive attachment must not hide it.
+        bound_refs = ProjectDocumentAgentAsset.filter(
+            scope_type=scope_type, scope_id=scope_id
+        ).values("ref")
+        branch_hidden = set(
+            await AssetScopeRef.filter(
+                scope_type=scope_type,
+                scope_id=scope_id,
+                asset_id__in=Subquery(inactive_assets),
+            )
+            .exclude(ref__in=Subquery(bound_refs))
+            .values_list("ref", flat=True)
+        )
+        if branch_hidden:
+            bindings = bindings.exclude(ref__in=list(branch_hidden))
     if query.strip():
         bindings = bindings.filter(
             Q(asset__display_filename__icontains=query.strip())
@@ -334,6 +378,13 @@ async def authorize_asset_scope(
         ):
             raise _access_denied()
         team_id = conv.team_id
+    elif scope_type == AssetScopeType.PROJECT:
+        from app.api.v1.colsland.access import check_project_access
+
+        if user is None:
+            raise _access_denied()
+        project_access = await check_project_access(scope_id, user)
+        team_id = project_access.project.team_id
     else:
         raise _not_found()
 
@@ -441,6 +492,18 @@ async def _authorize_via_ref(
     from app.services.asset import asset_service
 
     for ref in refs:
+        from app.services.document_agent_assets import document_bound_ref_denied
+
+        ref_value = getattr(ref, "ref", None)
+        if ref_value is not None and await document_bound_ref_denied(
+            scope_type=ref.scope_type,
+            scope_id=ref.scope_id,
+            ref=ref_value,
+            user_id=user.id if user is not None else None,
+        ):
+            # A document-bound ref is not a download authorization by itself.
+            # Another (e.g. project/message) scope ref may still grant access.
+            continue
         try:
             team_id = await authorize_asset_scope(
                 scope_type=ref.scope_type,

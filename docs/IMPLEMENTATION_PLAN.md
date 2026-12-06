@@ -1,6 +1,168 @@
 # Implementation Plan
 
 ## Active
+- **colsland-todo** — Implemented: personal tasks with limited editing by team administrators. See [Colsland Todo](plan/colsland-todo.md).
+  - [x] 1. Task lifecycle, authorization (including administrator edits), board and list
+  - [x] 2. Shared filters, table and display settings
+  - [x] 3. Swimlanes, subtasks and regression verification
+  - [x] 4. Transactional status history and detail timeline
+  - [x] 5. Personal Todo scope, team project oversight and system administrator access
+  - [x] 6. Separate Todo ownership and optional assignee
+
+- **agent-chat-error-persistence** — Persist failed Agent chat rounds so the error remains readable after a page refresh. See `docs/plan/agent-chat-error-persistence.md`.
+  - [x] 1. Persist terminal error state in the worker
+  - [x] 2. Serialize the run error for errored messages
+  - [x] 3. Frontend rendering from persisted error
+
+- **legacy-migration-failures** — Prevent required legacy migration failures from being recorded as successful. See `docs/plan/legacy-migration-failures.md`.
+  - [x] 1. Make required initialization failures fatal
+  - [x] 2. Preserve explicit fresh-database and optional-operation behavior
+  - [x] 3. Retry affected databases and verify failures, recovery and documentation
+
+- **automatic-schema-revisions** — Detect schema upgrades to existing tables automatically using a durable startup revision. See `docs/plan/automatic-schema-revisions.md`.
+  - [x] 1. Serialize and record startup schema revisions
+  - [x] 2. Test upgrades, failures, concurrency and newer revisions
+  - [x] 3. Update migration guidance and verification
+
+- **document-agent-output-artifacts** — Promote document Agent outputs to project assets and display them in result blocks. See `docs/plan/document-agent-output-artifacts.md`.
+  - [x] 1. Persist generated artifacts as project assets with task provenance
+  - [x] 2. Expose authorized artifact results and render media and files
+  - [x] 3. Recover asynchronously generated videos and display their pending or failed state
+  - [x] 4. Verify isolation, recovery and update documentation
+
+- **document-agent-attachments** — On-demand, authorized access to files and images in document Agent runs. See `docs/plan/document-agent-attachments.md`.
+  - [x] 1. Freeze document media identities and expose block metadata
+  - [x] 2. Attach snapshot resources to the run with durable authorization
+  - [x] 3. Reuse file and multimodal asset tools
+  - [x] 4. Verify isolation, recovery, limits and document behavior
+
+- **document-agent-result-display** — Simplify the document Agent result block to the answer and initiator. See `docs/plan/document-agent-result-display.md`.
+  - [x] 1. Expose the initiator in the authorized task projection
+  - [x] 2. Simplify the result block while retaining task controls
+  - [x] 3. Verify behavior and update documentation
+
+- **document-agent-result-reading** — Make completed Agent result blocks readable in later document-agent snapshots. See `docs/plan/document-agent-result-reading.md`.
+  - [x] 1. Resolve same-document completed results in snapshots
+  - [x] 2. Verify Yjs/JSON, authorization and snapshot limits
+  - [x] 3. Update documentation
+
+- **chat-history-source-boundary** — Separate interactive Chat history from document and API invocations while retaining Agent orchestration logs. See `docs/plan/chat-history-source-boundary.md`.
+  - [x] 1. Define and implement source-aware Chat history filtering
+  - [x] 2. Remove document-specific Chat displays and navigation
+  - [x] 3. Verify history, pagination and update documentation
+
+- **colsland-document-agents** — Completed and always on (the `COLLAB_DOCUMENT_AGENTS_ENABLED` gate was removed). Browser E2E and multi-worker drills done; release uses a full stop-and-restart, no rolling updates (verified 12/12). See `docs/plan/colsland-document-agents.md`.
+  - [x] 1. Design decisions, security boundaries and history contract
+  - [x] 2. Durable document tasks, snapshots and authorized reading tools
+  - [x] 3. Agent mentions and collaborative result blocks
+  - [x] 4. Agent orchestration history and Chat source separation
+  - [x] 5. Verification, documentation and deployment compatibility
+
+- **db-bootstrap-extraction** — Initialization logic is centralized in `app/core/db_bootstrap.py`; API and Celery workers automatically invoke it under an advisory lock when required schema is missing. The former manual CLI was removed. Historical design: `docs/plan/db-bootstrap-extraction.md`.
+  - [x] 1. Extract the serialized initialization sequence
+  - [x] 2. Automatically initialize missing schema during API and worker startup
+  - [x] 3. Remove the manual bootstrap command and document automatic migration requirements
+  - [x] 4. Verify startup initialization and concurrent serialization
+
+- **colsland-document-mentions** — Completed and always on (the `COLLAB_MENTIONS_ENABLED` gate was removed). Isolated PostgreSQL/Redis verification covers concurrency, Redis outage, provider ACK-loss reconnect, cross-worker convergence, Celery crash points after commit, real broker visibility-timeout redelivery and a load-balanced drain. Publish with a full stop-and-restart; mixed old/new workers are unsafe because old builds lack the `mention` schema gate. See `docs/plan/colsland-document-mentions.md`.
+  - [x] 1. Add mention inline schema and initial editor UX
+  - [x] 2. Search eligible project members and enforce access
+  - [x] 3. Implement mention-intent frame, atomic event persistence, durable ACK, replay handling and ACK-loss retransmission
+  - [x] 4. Add durable notification delivery and deduplicated IM message persistence
+  - [x] 5. Add message-center navigation, workspace entry, mention targeting, legacy-schema guards and refresh guidance
+  - [x] 6. Complete provider reconnect, worker-crash recovery, cross-worker convergence, rolling-upgrade/rollback drill and regression records
+  - [x] 7. Defer mention notifications until block completion, with durable timeout and current-content validation; fix block-start insertion. See `docs/plan/colsland-mention-notification-timing.md`.
+
+- **colsland-embed-block** — Click-to-load web/video embeds in documents. See `docs/plan/colsland-embed-block.md`.
+  - [x] 1. Embed block, URL providers and sandboxed facade
+  - [x] 2. Slash-menu label, history tombstone and tests
+  - [ ] 3. Deployment `frame-src` CSP documentation
+
+- **colsland-user-session-history** — Net changes per user editing session. See `docs/plan/colsland-user-session-history.md`.
+  - [x] 1. Persist and query user edit sessions
+  - [x] 2. Show session final changes without intermediate steps
+  - [x] 3. Verify concurrent editing, disconnect and restore
+  - [x] 4. Keep history visible when the session endpoint is unavailable
+
+- **colsland-edit-sessions** — Implemented continuous editing groups without delaying collaborative updates. See `docs/plan/colsland-edit-sessions.md`.
+  - [x] 1. Persist and replay operation boundaries
+  - [x] 2. Display grouped history and coherent diffs
+  - [x] 3. Verify concurrent edits, disconnects and recovery
+
+- **colsland-character-attribution** — Implemented for declared local transactions; unknown for legacy, ambiguous and incomplete history. Attribution is not cryptographic proof. See `docs/plan/colsland-character-attribution.md`.
+  - [x] 1. Record authenticated connection and declared insertion/deletion operations
+  - [x] 2. Persist and replay attribution across sync and archives
+  - [x] 3. Render independently attributed text ranges in historical diffs
+  - [x] 4. Test concurrent editing, reconnect, restore and legacy history without browser sessions
+
+- **colsland-history-view** — Redesign the document history view around the operation timeline. See `docs/plan/colsland-history-view.md`.
+  - [x] 1. Feed paginated operation records into the version controller
+  - [x] 2. Build the full-screen preview, navigation, comparison and restore controls
+  - [x] 3. Verify selection, pagination, restore and access behavior
+
+- **colsland-document-history** — Implemented. History is the append-only Yjs operation log with author/time/clientID; checkpoints index it for time-point replay, named versions are markers, and retention/archiving is an admin storage setting. UI uses BlockNote 0.57's `YjsVersioningExtension`, `VersioningSidebar`, `DiffVersioningExtension` and `YAttributionMarks`; restore is a browser-applied Yjs edit merged back into the live document, so the log stays append-only. See `docs/plan/colsland-document-history.md`.
+  - [x] 1. Append-only update log with author/clientID; replace destructive compaction with checkpoints
+  - [x] 2. Checkpoints and time-point state reconstruction API (hot + archived updates)
+  - [x] 3. Named markers, history API/UI and arbitrary time-point selection
+  - [x] 4. Non-destructive restore: browser applies a Yjs edit, merges the preview fork, and records audit
+  - [x] 5. Attribution marks enabled; version rows expose editor ids; diffs show block-level changes
+  - [x] 6. Hot/archive retention via admin settings, daily Celery task, upload-storage archive read-back and docs
+
+- **colsland-media-blocks** — Completed. `image/audio/video/file` blocks plus a horizontal `mediaRow` for multi-file drops/pastes: uploads go through project assets; documents store stable protected URLs plus an optional `assetId`; renderers use short-lived signed URLs (authenticated blob fallback for legacy blocks); external URLs are blocked unless imported; snapshot writes record asset usage for trash warnings; the project sidebar and file blocks reuse the shared knowledge-base file icons, and editor uploads refresh the sidebar. See `docs/plan/colsland-media-blocks.md`.
+  - [x] 1. Backend audio/video content types for project assets
+  - [x] 2. Frontend uploadFile, authenticated media renderer, URL policy and blob cache
+  - [x] 3. Enable media blocks in the collaboration schema and bootstrap detection
+  - [x] 4. Tests, documentation and regression verification
+  - [x] 5. Optional v2: signed media URLs, assetId prop, usage warnings
+
+- **colsland-collaboration-hardening** — Completed. Follow-up hardening from the collaboration review: payload/state caps, connection-time permission revalidation, Redis gap resync, per-document room locks, awareness fan-out timeouts, write-path/pool isolation, media-block bootstrap handling, ticket transport, and bus observability/tests. See `docs/plan/colsland-collaboration-hardening.md`.
+  - [x] 1. P0: update/state size caps and room shutdown on overrun
+  - [x] 2. P0: periodic authorization revalidation for open sockets
+  - [x] 3. P0: Redis outage gap resync for local rooms
+  - [x] 4. P1: per-document room creation locks
+  - [x] 5. P1: concurrent awareness fan-out with send timeouts
+  - [x] 6. P1: measure and isolate the collaboration write path / DB pool
+  - [x] 7. P1: explicit handling for documents with unsupported media blocks
+  - [x] 8. P1: move the collaboration ticket to a WebSocket subprotocol
+  - [x] 9. P2: automated Redis bus tests and reconnect coverage
+  - [x] 10. P2: documentation, metrics and optional trash eviction
+  - [x] 11. P2: presence identity hardening — accepted risk documented (client-provided display names)
+
+- **colsland-realtime-collaboration** — Completed. Yjs CRDT collaboration replaces snapshot autosave + `revision` optimistic locking: the API itself serves y-websocket rooms at `/api/v1/colsland/collab/{document_id}` on every worker, with ticket auth, presence, reconnect and server-enforced read-only; PostgreSQL holds an append-only update log with compaction, and Redis fans updates out across workers and replicas without sticky sessions; `content`/`title`/`revision` remain derived snapshots. Verified by backend tests (including two independent workers converging through the shared bus and a late-joining worker restoring persisted state), frontend tests, typecheck, ESLint, i18n lint and a production build; Helm rendering and browser verification not performed. See `docs/plan/colsland-realtime-collaboration.md`.
+  - [x] 1. Models, `pycrdt-websocket` dependency and Postgres YStore with compaction
+  - [x] 2. Embedded collaboration runtime, ticket auth, read-only channel filter and Redis fan-out
+  - [x] 3. REST contract: collab ticket endpoint and snapshot-semantics `PUT`
+  - [x] 4. Frontend collaborative editor, presence and conflict-UI removal
+  - [x] 5. API docs, environment variables and changelog
+  - [x] 6. Two-client convergence and focused regression verification
+
+- **colsland-project-workspace** — Completed; backend 11366 tests passed, frontend 3362 tests passed, typecheck/lint/i18n/build passed; browser visual verification not performed. See `docs/plan/colsland-project-workspace.md`.
+  - [x] 1. Project models, permissions, error codes and access helpers
+  - [x] 2. Project, member and agent APIs
+  - [x] 3. Project asset folder tree and protected storage
+  - [x] 4. Project documents with optimistic concurrency and trash
+  - [x] 5. Frontend API client and project home
+  - [x] 6. Workspace shell and document autosave
+  - [x] 7. Members, agents and asset UI
+  - [x] 8. Cleanup, i18n, transition integration and delivery verification
+
+- **colsland-rich-editor** — Completed; real-editor DOM smoke, targeted tests and production build passed; browser visual verification not performed. See `docs/plan/colsland-rich-editor.md`.
+  - [x] 1. Integrate rich block editor and ephemeral media
+  - [x] 2. Preserve keyboard/layout behavior and expose future integration interfaces
+  - [x] 3. Verify document interactions, localization and cleanup
+
+- **colsland-block-editor** — Completed; component tests and DOM smoke passed, browser visual verification not performed. See `docs/plan/colsland-block-editor.md`.
+  - [x] 1. Implement the central unsaved block editing interface
+  - [x] 2. Add bilingual copy and interaction verification
+
+- **colsland-entrance** — Completed; independent route, authentication and transition tests passed. Browser visual verification not performed. See `docs/plan/colsland-entrance.md`.
+  - [x] 1. Add responsive entrance, animation and localized feedback
+  - [x] 2. Align onboarding and verify navigation behavior
+  - [x] 3. Implement original expression ball and interaction/business states
+  - [x] 4. Replace custom orb rendering with the upstream animation engine
+  - [x] 5. Add blank Colsland page and ripple-to-corner transition — See `docs/plan/colsland-page-transition.md`.
+  - [x] 6. Move Colsland to independent authenticated route with persistent cross-layout transition — See `docs/plan/colsland-standalone.md`.
+
 
 - **agent-prompt-generator-options-standard** — Completed. Improve the Agent orchestration prompt generator's options and output standard. See `docs/plan/agent-prompt-generator-options-standard.md`.
   - [x] 1. Add task type, detail level and the generated-prompt standard

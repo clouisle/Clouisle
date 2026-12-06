@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-02T08:57:05.392Z
+// GENERATED — 2026-12-06T15:03:54.685Z
 // Source: i18n/en/teams.json
 export type TeamsMessages = {
   teams: {
@@ -83,6 +83,9 @@ export type TeamsMessages = {
     dailyRequestLimit: string
     monthlyRequestLimit: string
     unlimited: string
+    enabled: string
+    disabled: string
+    dailyUsageLimit: string
     priority: string
     priorityHint: string
     revokeModelAuth: string

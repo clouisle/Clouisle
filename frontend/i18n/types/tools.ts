@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-02T08:57:05.392Z
+// GENERATED — 2026-12-06T15:03:54.685Z
 // Source: i18n/en/tools.json
 export type ToolsMessages = {
   tools: {
@@ -261,6 +261,7 @@ export type ToolsMessages = {
       outputResult: string
       noOutput: string
       defaultDescription: string
+      defaultInputDescription: string
       runtime: string
       pythonPackages: string
       pythonPackagesPlaceholder: string
@@ -602,5 +603,7 @@ export type ToolsMessages = {
         failed: string
       }
     }
+    parameterKey: string
+    parameterValue: string
   }
 }

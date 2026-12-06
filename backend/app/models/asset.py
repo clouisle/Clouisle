@@ -36,6 +36,7 @@ class AssetScopeType(str, Enum):
     CONVERSATION = "conversation"
     WORKFLOW_RUN = "workflow_run"
     IM_CONVERSATION = "im_conversation"
+    PROJECT = "project"
 
 
 class Asset(models.Model):

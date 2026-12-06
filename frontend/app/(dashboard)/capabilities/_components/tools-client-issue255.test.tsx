@@ -314,7 +314,7 @@ describe('ToolsClient issue #255 coverage', () => {
 
     await click(container, 'common.edit')
 
-    expect(api.getById).toHaveBeenCalledWith('builtin-1')
+    expect(api.getById).toHaveBeenCalledWith('builtin-1', { silent: true })
     expect(container.querySelector('[data-dialog="connection"]')?.getAttribute('data-open')).toBe('true')
     expect(container.querySelector('[data-dialog="connection"]')?.getAttribute('data-display-name')).toBe('Clock')
   })

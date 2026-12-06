@@ -116,22 +116,22 @@ test('exercises filters, page size, pagination, and team selection callbacks', a
   const renderer = await render()
   act(() => renderer.root.findByProps({ 'data-select-value': '10' }).props['data-on-value-change']('20'))
   await act(async () => { await Promise.resolve() })
-  expect(adminSkillsApi.list).toHaveBeenLastCalledWith(expect.objectContaining({ pageSize: 20 }))
+  expect(adminSkillsApi.list).toHaveBeenLastCalledWith(expect.objectContaining({ pageSize: 20 }), { silent: true })
 
   const paging = renderer.root.findAllByType('button').filter((item) => item.props.className === 'h-8 w-8')
   act(() => paging[2].props.onClick())
   await act(async () => { await Promise.resolve() })
-  expect(adminSkillsApi.list).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }))
+  expect(adminSkillsApi.list).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }), { silent: true })
   act(() => renderer.root.findAllByType('button').filter((item) => item.props.className === 'h-8 w-8')[0].props.onClick())
   await act(async () => { await Promise.resolve() })
-  expect(adminSkillsApi.list).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1 }))
+  expect(adminSkillsApi.list).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1 }), { silent: true })
 
   act(() => renderer.root.findByProps({ 'data-select-value': 'system' }).props['data-on-value-change']('team-1'))
   expect(JSON.stringify(renderer.toJSON())).toContain('Team One')
   const filterButtons = renderer.root.findAllByType('button').filter((item) => ['common.status', 'platform.skills.source', 'common.team', 'common.createdBy'].includes(text(item.props.children)))
   for (const item of filterButtons) act(() => item.props.onClick())
   await act(async () => { await Promise.resolve() })
-  expect(adminSkillsApi.list).toHaveBeenLastCalledWith(expect.objectContaining({ status: ['selected'], source_type: ['selected'], team_id: ['selected'], creator: ['selected'] }))
+  expect(adminSkillsApi.list).toHaveBeenLastCalledWith(expect.objectContaining({ status: ['selected'], source_type: ['selected'], team_id: ['selected'], creator: ['selected'] }), { silent: true })
 })
 
 test('handles zip boundaries and preview API failures', async () => {
@@ -168,7 +168,7 @@ test('switches duplicate selection/action and reports rejected installation', as
   act(() => renderer.root.findByProps({ 'data-select-value': 'update' }).props['data-on-value-change']('update'))
   await act(async () => button(renderer, 'platform.skills.import.installSelected').props.onClick())
 
-  expect(install).toHaveBeenCalledWith('session', { items: [{ package_path: 'b', action: 'update' }], is_enabled: true })
+  expect(install).toHaveBeenCalledWith('session', { items: [{ package_path: 'b', action: 'update' }], is_enabled: true }, { silent: true })
   expect(toastError).toHaveBeenCalledWith('install failed')
   act(() => button(renderer, 'platform.skills.cancel').props.onClick())
 })

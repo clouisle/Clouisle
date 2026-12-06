@@ -4,6 +4,7 @@ import * as React from 'react'
 import { useLocale, useTranslations } from '@/lib/i18n'
 import {
   Bell,
+  FileText,
   Image as ImageIcon,
   Loader2,
   Paperclip,
@@ -27,6 +28,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { MentionMemberChip } from '@/components/im/mention-member-chip'
 import { cn } from '@/lib/utils'
 
 function needsApprovalRefresh(message: ImMessage) {
@@ -137,6 +139,78 @@ function AttachmentBubble({ attachment }: { attachment: ImAttachment }) {
 }
 
 
+/** Structured target of a Colsland document mention notification. */
+export interface DocumentMentionTarget {
+  projectId: string
+  documentId: string
+  mentionId: string
+}
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+function uuidValue(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const normalized = value.trim().toLowerCase()
+  return UUID_PATTERN.test(normalized) ? normalized : null
+}
+
+/**
+ * Only structured ids from `payload.data` are trusted. `payload.link_url` is
+ * display metadata and is never used for navigation.
+ */
+function documentMentionTarget(
+  payload: Record<string, unknown> | null | undefined,
+): DocumentMentionTarget | null {
+  if (!payload || payload.type !== 'colsland.document_mention') return null
+  const data = payload.data
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null
+  const fields = data as Record<string, unknown>
+  const projectId = uuidValue(fields.project_id)
+  const documentId = uuidValue(fields.document_id)
+  const mentionId = uuidValue(fields.mention_id)
+  if (!projectId || !documentId || !mentionId) return null
+  return { projectId, documentId, mentionId }
+}
+
+export interface DocumentMentionInfo {
+  target: DocumentMentionTarget
+  actorId: string
+  actorName: string
+  actorAvatarUrl: string
+  teamId: string
+  teamName: string
+  projectName: string
+  documentTitle: string
+  excerpt: string
+}
+
+function textField(fields: Record<string, unknown>, key: string): string {
+  const value = fields[key]
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+function documentMentionInfo(
+  payload: Record<string, unknown> | null | undefined,
+): DocumentMentionInfo | null {
+  const target = documentMentionTarget(payload)
+  if (!target) return null
+  const fields = (payload?.data ?? {}) as Record<string, unknown>
+  const info: DocumentMentionInfo = {
+    target,
+    actorId: uuidValue(fields.actor_id) ?? '',
+    actorName: textField(fields, 'actor_username'),
+    actorAvatarUrl: textField(fields, 'actor_avatar_url'),
+    teamId: uuidValue(fields.team_id) ?? '',
+    teamName: textField(fields, 'team_name'),
+    projectName: textField(fields, 'project_name'),
+    documentTitle: textField(fields, 'document_title'),
+    excerpt: textField(fields, 'excerpt'),
+  }
+  // Old events only carry ids; keep the previous generic rendering for them.
+  return info.actorName || info.documentTitle ? info : null
+}
+
 interface MessageRowProps {
   message: ImMessage
   isMe: boolean
@@ -145,7 +219,11 @@ interface MessageRowProps {
   showUnreadDivider: boolean
   isTarget: boolean
   locale: string
+  currentUserId: string
+  senderName: string
+  senderAvatar?: string | null
   onPauseResolved: () => void
+  onOpenDocumentMention?: (target: DocumentMentionTarget) => void
   onToolApprovalResolved: (message: ImMessage) => Promise<void>
 }
 
@@ -161,11 +239,21 @@ const MessageRow = React.memo(function MessageRow({
   showUnreadDivider,
   isTarget,
   locale,
+  currentUserId,
+  senderName,
+  senderAvatar,
   onPauseResolved,
+  onOpenDocumentMention,
   onToolApprovalResolved,
 }: MessageRowProps) {
   const t = useTranslations('notifications.im')
   const currentDate = new Date(msg.created_at)
+  const mentionInfo =
+    msg.msg_type === 'system_notice' ? documentMentionInfo(msg.payload) : null
+  const mentionTarget =
+    msg.msg_type === 'system_notice'
+      ? documentMentionTarget(msg.payload)
+      : null
   const pauseData =
     msg.payload && typeof msg.payload === 'object'
       ? (msg.payload.data as Record<string, unknown> | undefined) ||
@@ -243,11 +331,108 @@ const MessageRow = React.memo(function MessageRow({
           </span>
         </div>
       )}
-      <div
-        id={`im-msg-${msg.id}`}
-        className={cn('flex flex-col', isMe ? 'items-end' : 'items-start')}
-      >
-        {msg.msg_type === 'card' &&
+      <div id={`im-msg-${msg.id}`} className={cn('flex w-full items-start gap-3', isMe && 'flex-row-reverse')}>
+        {!isSystem && (
+          <Avatar className="size-9 rounded-md after:rounded-md">
+            {senderAvatar && <AvatarImage src={senderAvatar} alt={senderName} className="rounded-md" />}
+            <AvatarFallback className="rounded-md text-xs">{senderName.slice(0, 2).toUpperCase()}</AvatarFallback>
+          </Avatar>
+        )}
+        <div className={cn('flex min-w-0 max-w-[75%] flex-col', isMe ? 'items-end' : 'items-start')}>
+          {!isSystem && !isMe && <span className="mb-1 text-xs text-muted-foreground">{senderName}</span>}
+        {mentionInfo ? (
+          <div
+            data-testid="im-document-mention"
+            className="w-full max-w-2xl space-y-3 rounded-xl border bg-card p-4 shadow-xs"
+          >
+            <div className="flex items-center gap-2 text-xs font-semibold text-primary">
+              <FileText className="size-4" aria-hidden="true" />
+              {t('documentMentionTitle')}
+            </div>
+            <div className="space-y-2 text-sm">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {mentionInfo.actorId && mentionInfo.actorName ? (
+                  <MentionMemberChip
+                    userId={mentionInfo.actorId}
+                    name={mentionInfo.actorName}
+                    avatarUrl={mentionInfo.actorAvatarUrl || null}
+                    teamId={mentionInfo.teamId || undefined}
+                    teamName={mentionInfo.teamName || undefined}
+                    currentUserId={currentUserId}
+                  />
+                ) : null}
+                <span className="text-muted-foreground">
+                  {mentionInfo.documentTitle
+                    ? t('documentMentionActorSuffix', {
+                        document: mentionInfo.documentTitle,
+                      })
+                    : t('documentMentionMentionedYou')}
+                </span>
+              </div>
+              {mentionInfo.projectName ? (
+                <p className="text-xs">
+                  <span className="text-muted-foreground">
+                    {t('documentMentionProject')}：
+                  </span>
+                  {mentionInfo.projectName}
+                </p>
+              ) : null}
+              {mentionInfo.documentTitle ? (
+                <p className="text-xs">
+                  <span className="text-muted-foreground">
+                    {t('documentMentionDocument')}：
+                  </span>
+                  {mentionInfo.documentTitle}
+                </p>
+              ) : null}
+              {mentionInfo.excerpt ? (
+                <div>
+                  <p className="text-xs text-muted-foreground">
+                    {t('documentMentionContent')}
+                  </p>
+                  <blockquote className="mt-1 rounded-md border-l-2 bg-muted/40 px-3 py-2 text-xs leading-relaxed text-foreground/90">
+                    “{mentionInfo.excerpt}”
+                  </blockquote>
+                </div>
+              ) : null}
+            </div>
+            {onOpenDocumentMention && (
+              <div className="border-t pt-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => onOpenDocumentMention(mentionInfo.target)}
+                >
+                  {t('openMentionedDocument')}
+                </Button>
+              </div>
+            )}
+          </div>
+        ) : mentionTarget ? (
+          <div
+            data-testid="im-document-mention"
+            className="w-full max-w-2xl space-y-3 rounded-xl border bg-card p-4 shadow-xs"
+          >
+            <div className="flex items-center gap-2 text-xs font-semibold text-primary">
+              <FileText className="size-4" aria-hidden="true" />
+              {t('documentMentionTitle')}
+            </div>
+            <div className="prose prose-xs max-w-none text-xs dark:prose-invert [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
+              <Streamdown>{msg.content}</Streamdown>
+            </div>
+            {onOpenDocumentMention && (
+              <div className="border-t pt-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => onOpenDocumentMention(mentionTarget)}
+                >
+                  {t('openMentionedDocument')}
+                </Button>
+              </div>
+            )}
+          </div>
+        ) : msg.msg_type === 'card' &&
         !pauseReqId &&
         toolExecutionId ? (
           <div className="w-full max-w-2xl space-y-3 rounded-xl border bg-card p-4 shadow-xs">
@@ -328,13 +513,15 @@ const MessageRow = React.memo(function MessageRow({
         ) : (
           <div
             className={cn(
-              'prose prose-sm max-w-none break-words rounded-2xl px-4 py-2.5 text-sm leading-relaxed transition-all duration-300 dark:prose-invert [&>*:first-child]:mt-0 [&>*:last-child]:mb-0',
+              'prose prose-sm relative max-w-none break-words rounded-lg px-3 py-2 text-sm leading-relaxed transition-all duration-300 dark:prose-invert [&>*:first-child]:mt-0 [&>*:last-child]:mb-0',
               isTarget && 'ring-2 ring-primary ring-offset-2 shadow-lg animate-pulse',
+              !isSystem && "before:absolute before:top-3 before:size-2.5 before:rotate-45 before:content-['']",
               isMe
-                ? 'rounded-br-xs bg-primary text-primary-foreground prose-headings:text-primary-foreground prose-p:text-primary-foreground prose-strong:text-primary-foreground prose-a:text-primary-foreground prose-code:text-primary-foreground prose-ul:text-primary-foreground prose-ol:text-primary-foreground'
+                ? 'bg-[#95ec95] text-[#171717] before:-right-1 prose-headings:text-inherit prose-p:text-inherit prose-strong:text-inherit prose-a:text-inherit prose-code:text-inherit dark:bg-emerald-800 dark:text-white dark:prose-invert'
                 : isSystem
-                  ? 'rounded-bl-xs border bg-muted/70 text-foreground'
-                  : 'rounded-bl-xs bg-muted text-foreground'
+                  ? 'border bg-muted/70 text-foreground'
+                  : 'bg-[#e9e9eb] text-foreground before:-left-1 before:bg-[#e9e9eb] dark:bg-muted dark:before:bg-muted',
+              isMe && 'before:bg-[#95ec95] dark:before:bg-emerald-800'
             )}
           >
             <Streamdown>{msg.content}</Streamdown>
@@ -348,6 +535,7 @@ const MessageRow = React.memo(function MessageRow({
             hour12: false,
           })}
         </span>
+        </div>
       </div>
     </React.Fragment>
   )
@@ -356,19 +544,32 @@ const MessageRow = React.memo(function MessageRow({
 interface ChatWindowProps {
   conversation: ImConversation | null
   currentUserId: string
+  currentUserName?: string
+  currentUserAvatar?: string | null
   incomingMessage?: ImMessage | null
+  reconnectVersion?: number
   targetSeq?: number | null
   targetMessageId?: string | null
   onMessageSent?: () => void
+  /**
+   * Called with the validated ids of a `colsland.document_mention` system
+   * message. The owner of the dialog is responsible for navigation; the raw
+   * `link_url` is deliberately never surfaced.
+   */
+  onOpenDocumentMention?: (target: DocumentMentionTarget) => void
 }
 
 export function ChatWindow({
   conversation,
   currentUserId,
+  currentUserName,
+  currentUserAvatar,
   incomingMessage,
+  reconnectVersion,
   targetSeq,
   targetMessageId,
   onMessageSent,
+  onOpenDocumentMention,
 }: ChatWindowProps) {
   const locale = useLocale()
   const t = useTranslations('notifications.im')
@@ -425,7 +626,8 @@ export function ChatWindow({
       id: string,
       seqTarget?: number | null,
       watermark?: number | null,
-      unreadCount?: number
+      unreadCount?: number,
+      markAsRead = true,
     ) => {
       const token = ++loadTokenRef.current
       const isAround = Boolean(seqTarget)
@@ -474,7 +676,7 @@ export function ChatWindow({
         // - 未读数超出本次已加载窗口时不标记，避免清掉未加载消息的未读状态
         const unreadWithinWindow =
           unreadCount === undefined || unreadCount <= resp.messages.length
-        if (!isAround && unreadWithinWindow) {
+        if (markAsRead && !isAround && unreadWithinWindow) {
           await imApi.markRead(id)
         }
       } catch (err) {
@@ -569,6 +771,12 @@ export function ChatWindow({
     loadInitialMessages(convId, null, watermark, conversation.unread_count)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [convId, targetSeq, loadInitialMessages])
+
+  React.useEffect(() => {
+    if (reconnectVersion && convId && !aroundSeqViewRef.current) {
+      void loadInitialMessages(convId, null, null, conversation?.unread_count, false)
+    }
+  }, [reconnectVersion, convId, loadInitialMessages, conversation?.unread_count])
 
   // 切换至可回复会话时自动聚焦输入框
   React.useEffect(() => {
@@ -944,7 +1152,11 @@ export function ChatWindow({
                       (targetSeq && msg.seq === targetSeq)
                   )}
                   locale={locale}
+                  currentUserId={currentUserId}
+                  senderName={msg.sender_id === currentUserId ? (currentUserName || '') : (conversation.peer?.full_name || conversation.peer?.username || '')}
+                  senderAvatar={msg.sender_id === currentUserId ? currentUserAvatar : conversation.peer?.avatar_url}
                   onPauseResolved={handlePauseResolved}
+                  onOpenDocumentMention={onOpenDocumentMention}
                   onToolApprovalResolved={handleToolApprovalResolved}
                 />
               )

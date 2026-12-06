@@ -103,6 +103,7 @@
         "quota_near_limit": "Quota near limit",
         "quota_exceeded": "Quota exceeded",
         "user_mention": "User mention",
+        "colsland_document_mention": "Collaborative document mention",
         "user_assigned": "User assigned"
       },
       "createScope": "Scope",
@@ -146,6 +147,13 @@
       "approvalCardTitle": "Pending Approval",
       "approvalCardResolvedTitle": "Approval handled",
       "approvalCardOpenRun": "Open run",
+      "documentMentionTitle": "Document mention",
+      "documentMentionActorSuffix": "mentioned you in “{document}”",
+      "documentMentionMentionedYou": "mentioned you",
+      "documentMentionProject": "Project",
+      "documentMentionDocument": "Document",
+      "documentMentionContent": "Mentioned content",
+      "openMentionedDocument": "Open document",
       "inputPlaceholder": "Type a message... (Enter to send, Shift+Enter for new line)"
       ,
       "messagesMatched": "matched message(s)",

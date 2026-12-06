@@ -1225,10 +1225,12 @@ async def test_enqueue_existing_message_run_marks_failure_when_broker_rejects(
         AgentRunStatus.QUEUED,
         AgentRunStatus.FAILED,
     )
-    assert transition.await_args.kwargs == {
-        "error_code": "enqueue_failed",
-        "error_message": "broker down",
-    }
+    from app.services.agent_run_errors import friendly_enqueue_error
+
+    kwargs = transition.await_args.kwargs
+    assert kwargs["error_code"] == "enqueue_failed"
+    assert kwargs["error_message"] == friendly_enqueue_error(locale=None)
+    assert kwargs["error_detail"] == "RuntimeError: broker down"
     assert run.worker_payload == {"run_id": str(run_id)}
     assert ["worker_payload"] in saves
 

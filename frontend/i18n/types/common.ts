@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-02T08:57:05.388Z
+// GENERATED — 2026-12-06T15:03:54.674Z
 // Source: i18n/en/common.json
 export type CommonMessages = {
   common: {
@@ -32,7 +32,6 @@ export type CommonMessages = {
     back: string
     next: string
     submit: string
-    close: string
     menu: string
     yes: string
     no: string
@@ -112,6 +111,7 @@ export type CommonMessages = {
       zoomOut: string
       zoomLevel: string
       zoom: string
+      fitToView: string
       fitPage: string
       fitWidth: string
       automatic: string
@@ -211,5 +211,11 @@ export type CommonMessages = {
       extraColumnName: string
       openCsvActions: string
     }
+    uploaded: string
+    close: string
+    more: string
+    previousSlide: string
+    nextSlide: string
+    copyCode: string
   }
 }

@@ -444,3 +444,69 @@ html[lang^="zh"] [data-streamdown="table-wrapper"]::before {
 .mermaid-stream-edge-enter {
   animation: mermaid-stream-edge-enter 150ms ease-out;
 }
+
+/* Colsland's liquid-light navigation entrance. */
+.colsland-entrance {
+  position: relative;
+  display: flex;
+  width: 86px;
+  height: 56px;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  border-radius: 12px;
+}
+
+
+.colsland-positioner {
+  position: fixed;
+  z-index: 51;
+  width: 52px;
+  height: 52px;
+  left: var(--colsland-x);
+  top: var(--colsland-y);
+}
+
+.colsland-positioner button { position: relative; width: 100%; height: 100%; cursor: pointer; border-radius: 50%; }
+.colsland-positioner button:focus-visible { outline: 2px solid var(--ring); outline-offset: 4px; }
+.colsland-positioner-corner { left: calc(100vw - 76px); top: calc(100dvh - 76px); }
+.colsland-positioner-flying { transition: left 850ms cubic-bezier(.22, 1, .36, 1), top 850ms cubic-bezier(.22, 1, .36, 1); }
+.colsland-orb { position: absolute; inset: 0; width: 52px; height: 52px; filter: drop-shadow(0 3px 7px rgb(86 143 171 / 24%)); transition: transform 250ms ease, filter 250ms ease; }
+
+.colsland-ripple, .colsland-ripple::before, .colsland-ripple::after {
+  position: absolute; inset: -4px; border-radius: 50%; border: 1.5px solid rgb(134 207 226 / 80%);
+  pointer-events: none; animation: colsland-ripple 600ms ease-out forwards;
+}
+.colsland-ripple::before, .colsland-ripple::after { content: ''; inset: -1.5px; }
+.colsland-ripple::before { animation-delay: 90ms; }
+.colsland-ripple::after { animation-delay: 180ms; }
+@keyframes colsland-ripple { from { transform: scale(.95); opacity: .8; } to { transform: scale(2.6); opacity: 0; } }
+
+@media (max-width: 1023px) { .colsland-positioner-nav { display: none; } }
+
+.colsland-orb svg { overflow: visible; }
+.colsland-orb svg stop:first-child { stop-color: #fff; }
+.colsland-orb svg stop:nth-child(2) { stop-color: #d6eef7; }
+.colsland-orb svg stop:last-child { stop-color: #98b5d0; }
+
+
+.colsland-positioner button:hover .colsland-orb,
+.colsland-positioner button:focus-visible .colsland-orb {
+  transform: scale(1.04);
+  filter: drop-shadow(0 4px 10px rgb(91 161 193 / 38%));
+}
+
+.colsland-positioner button:active .colsland-orb { transform: scale(.97); }
+
+.colsland-mobile-orb {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border-radius: 50%;
+  background: radial-gradient(circle at 30% 25%, #fff, #eefaff 38%, #c6e5f0 72%, #98b5d0);
+}
+
+
+@media (prefers-reduced-motion: reduce) {
+  .colsland-positioner, .colsland-orb, .colsland-orb *, .colsland-ripple, .colsland-ripple::before, .colsland-ripple::after { animation: none !important; transition: none !important; }
+}

@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-02T08:57:05.388Z
+// GENERATED — 2026-12-06T15:03:54.673Z
 // Source: i18n/en/chat.json
 export type ChatMessages = {
   chat: {
@@ -49,6 +49,10 @@ export type ChatMessages = {
       actionSendingTool: string
       actionCreatingTool: string
       actionRequestingTool: string
+      workedFor: string
+      durationSeconds: string
+      durationMinutes: string
+      durationMinutesSeconds: string
     }
     tool: {
       running: string
@@ -146,8 +150,14 @@ export type ChatMessages = {
       speechUnavailable: string
       thinking: string
       conversationId: string
+      runId: string
+      diagnosticInfo: string
       error: string
       errorCode: string
+      errorDetail: string
+      copyErrorDetail: string
+      connectionErrorFallback: string
+      timeoutErrorFallback: string
       generatedImageAlt: string
       useAsReference: string
       toolExecutionFailed: string
@@ -159,6 +169,11 @@ export type ChatMessages = {
       toolCompleted: string
       toolFailed: string
       askUserTool: string
+      documentOutlineTool: string
+      documentSearchTool: string
+      documentReadBlockTool: string
+      documentReadSectionTool: string
+      documentAttachBlockTool: string
       askUserWaiting: string
       askUserAnswered: string
       askUserSkipped: string
@@ -206,7 +221,6 @@ export type ChatMessages = {
         radar: string
         c4: string
       }
-      codeBlockText: string
       codePreview: string
       codeSource: string
       openCodePreview: string
@@ -253,6 +267,17 @@ export type ChatMessages = {
         submit: string
         submitting: string
       }
+      noMessages: string
+      startConversation: string
+      thoughtForSeconds: string
+      removeAttachment: string
+      previousBranch: string
+      nextBranch: string
+      mermaidRenderFailed: string
+      uploadedImage: string
+      thoughtForSecondsWithDuration: string
+      attachment: string
+      codeBlockText: string
     }
     lightbox: {
       zoomOut: string
@@ -264,5 +289,6 @@ export type ChatMessages = {
       showPrompt: string
       hidePrompt: string
     }
+    attachmentsDisabled: string
   }
 }

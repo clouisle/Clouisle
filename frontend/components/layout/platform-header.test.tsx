@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test'
 import React from 'react'
 import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
+import { setTimeout as delay } from 'node:timers/promises'
 
 const push = mock(() => {})
 const logout = mock(async () => {})
@@ -13,6 +14,7 @@ const getCurrentUser = mock(async () => ({
 const unreadCount = mock(async () => ({ total: 105 }))
 const removeItem = mock(() => {})
 const toastSuccess = mock(() => {})
+const toastInfo = mock(() => {})
 const requestPermission = mock(async () => 'granted')
 const startTour = mock(() => {})
 const resetAllTours = mock(() => {})
@@ -22,6 +24,9 @@ let canAccessCapabilities = false
 let canAccessApiKeys = false
 let currentTeam: { id: string } | null = { id: 'team-1' }
 let headerVariant: 'default' | 'centered' | 'minimal' = 'centered'
+let showBrand = true
+let pathname = '/app/apps'
+let reducedMotion = false
 let onboarding: { isTourCompleted: (tourId: string) => boolean; startTour: (tourId: string) => void; resetAllTours: () => void } | null = null
 const tourConfigs: Array<{ id: string; title: string; showInPlatformMenu?: boolean; prerequisites?: string[] }> = []
 
@@ -31,7 +36,7 @@ mock.module('@/lib/i18n', () => ({
 }))
 
 mock.module('@/lib/navigation', () => ({
-  usePathname: () => '/app/apps',
+  usePathname: () => pathname,
   useRouter: () => ({ push }),
 }))
 
@@ -45,7 +50,7 @@ mock.module('@/lib/image', () => ({
   default: (props: React.ImgHTMLAttributes<HTMLImageElement>) => <img {...props} alt={props.alt ?? ''} />,
 }))
 
-mock.module('sonner', () => ({ toast: { success: toastSuccess } }))
+mock.module('sonner', () => ({ toast: { success: toastSuccess, info: toastInfo } }))
 mock.module('@/lib/api', () => ({
   authApi: { getCurrentUser, logout },
   notificationsApi: { unreadCount },
@@ -78,11 +83,12 @@ mock.module('@/components/onboarding/onboarding-provider', () => ({
 }))
 mock.module('@/components/onboarding/steps/platform-steps', () => ({ allTourConfigs: tourConfigs }))
 mock.module('@/lib/theme-config', () => ({
-  getBrandingVisibility: () => ({ showIcon: true, showName: true }),
+  getBrandingVisibility: () => ({ showIcon: showBrand, showName: showBrand }),
 }))
 mock.module('@/components/default-site-icon', () => ({
   DefaultSiteIcon: () => <span>site-icon</span>,
 }))
+mock.module('@/components/layout/colsland-ball', () => ({ ColslandBall: () => <span /> }))
 mock.module('@/components/team-switcher', () => ({
   TeamSwitcher: () => <span>team-switcher</span>,
 }))
@@ -139,6 +145,17 @@ mock.module('@/components/ui/dialog', () => ({
 }))
 
 import { PlatformHeader } from './platform-header'
+import { ColslandTransitionProvider, useColslandTransition } from './colsland-transition'
+
+function TestPage() {
+  const { registerPage } = useColslandTransition()
+  React.useEffect(() => { registerPage(true); return () => registerPage(false) }, [registerPage])
+  return <main data-testid="colsland-page" />
+}
+
+function TestShell() {
+  return <ColslandTransitionProvider>{pathname === '/colsland' ? <TestPage /> : <PlatformHeader />}</ColslandTransitionProvider>
+}
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
@@ -147,7 +164,7 @@ const renderers: ReactTestRenderer[] = []
 async function renderHeader() {
   let renderer: ReactTestRenderer
   await act(async () => {
-    renderer = create(<PlatformHeader />)
+    renderer = create(<TestShell />)
     await Promise.resolve()
   })
   renderers.push(renderer!)
@@ -159,12 +176,16 @@ beforeEach(() => {
   canAccessApiKeys = false
   currentTeam = { id: 'team-1' }
   headerVariant = 'centered'
+  showBrand = true
+  pathname = '/app/apps'
+  reducedMotion = false
   push.mockClear()
   logout.mockClear()
   getCurrentUser.mockClear()
   unreadCount.mockClear()
   removeItem.mockClear()
   toastSuccess.mockClear()
+  toastInfo.mockClear()
   requestPermission.mockClear()
   onboarding = null
   tourConfigs.splice(0)
@@ -177,7 +198,7 @@ beforeEach(() => {
   const notification = { permission: 'default', requestPermission }
   Object.defineProperty(globalThis, 'window', {
     configurable: true,
-    value: { location: { origin: 'https://example.com' }, focus: mock(() => {}), Notification: notification },
+    value: { location: { origin: 'https://example.com' }, focus: mock(() => {}), Notification: notification, matchMedia: () => ({ matches: reducedMotion }), addEventListener: () => {}, removeEventListener: () => {} },
   })
   Object.defineProperty(globalThis, 'Notification', {
     configurable: true,
@@ -202,10 +223,67 @@ describe('PlatformHeader', () => {
 
     canAccessCapabilities = true
     canAccessDashboard = true
-    await act(async () => renderer.update(<PlatformHeader />))
+    await act(async () => renderer.update(<TestShell />))
 
     expect(renderer.root.findByProps({ 'data-testid': 'nav-capabilities' }).props.href).toBe('/app/capabilities')
     expect(renderer.root.findByProps({ 'data-testid': 'user-menu-admin' })).toBeTruthy()
+  })
+
+  test('keeps home reachable and starts the Colsland transition', async () => {
+    const renderer = await renderHeader()
+    expect(renderer.root.findByProps({ 'data-testid': 'platform-logo' }).props.href).toBe('/app')
+    expect(renderer.root.findAllByProps({ 'data-testid': 'nav-home' })).toHaveLength(0)
+    await act(async () => renderer.root.findByProps({ 'data-testid': 'nav-colsland' }).props.onClick())
+    expect(renderer.root.findByProps({ 'data-testid': 'colsland-ripple' })).toBeTruthy()
+    expect(push).not.toHaveBeenCalled()
+
+    showBrand = false
+    await act(async () => renderer.update(<TestShell />))
+    expect(renderer.root.findByProps({ 'data-testid': 'nav-home' }).props.href).toBe('/app')
+  })
+
+  test('navigates after the ripple and keeps the orb across route changes', async () => {
+    const renderer = await renderHeader()
+    const orb = document.querySelector('[data-testid="nav-colsland"]')
+    await act(async () => renderer.root.findByProps({ 'data-testid': 'nav-colsland' }).props.onClick())
+    await act(async () => renderer.root.findByProps({ 'data-testid': 'nav-colsland' }).props.onClick())
+    expect(push).not.toHaveBeenCalled()
+    await act(async () => delay(520))
+    expect(push).toHaveBeenCalledTimes(1)
+    expect(push).toHaveBeenCalledWith('/colsland')
+    pathname = '/colsland'
+    await act(async () => renderer.update(<TestShell />))
+    expect(document.querySelector('[data-testid="nav-colsland"]')).toBe(orb)
+    expect(orb?.parentElement?.className).toContain('colsland-positioner-corner')
+    pathname = '/app/apps'
+    await act(async () => renderer.update(<TestShell />))
+    expect(orb?.parentElement?.className).toContain('colsland-positioner-nav')
+  })
+
+  test('skips ripple for reduced motion and direct page visits', async () => {
+    reducedMotion = true
+    const renderer = await renderHeader()
+    await act(async () => renderer.root.findByProps({ 'data-testid': 'nav-colsland' }).props.onClick())
+    expect(push).toHaveBeenCalledWith('/colsland')
+    expect(renderer.root.findAllByProps({ 'data-testid': 'colsland-ripple' })).toHaveLength(0)
+    pathname = '/colsland'
+    await act(async () => renderer.update(<TestShell />))
+    expect(document.querySelector('[data-testid="nav-colsland"]')?.parentElement?.className).toContain('colsland-positioner-corner')
+  })
+
+  test('opens directly in the corner and cancels a pending transition on route change', async () => {
+    pathname = '/colsland'
+    const renderer = await renderHeader()
+    const orb = document.querySelector('[data-testid="nav-colsland"]')
+    expect(orb?.parentElement?.className).toContain('colsland-positioner-corner')
+    expect(orb?.parentElement?.className).not.toContain('colsland-positioner-flying')
+    pathname = '/app/apps'
+    await act(async () => renderer.update(<TestShell />))
+    await act(async () => renderer.root.findByProps({ 'data-testid': 'nav-colsland' }).props.onClick())
+    pathname = '/app/models'
+    await act(async () => renderer.update(<TestShell />))
+    await act(async () => delay(520))
+    expect(push).not.toHaveBeenCalled()
   })
 
   test('shows unread notifications and opens message center modal', async () => {
@@ -251,7 +329,7 @@ describe('PlatformHeader', () => {
     expect(renderer.root.findAllByProps({ 'data-testid': 'user-menu-api-keys' })).toHaveLength(0)
 
     canAccessApiKeys = true
-    await act(async () => renderer.update(<PlatformHeader />))
+    await act(async () => renderer.update(<TestShell />))
 
     expect(renderer.root.findByProps({ 'data-testid': 'user-menu-api-keys' })).toBeTruthy()
   })
@@ -288,8 +366,14 @@ describe('PlatformHeader', () => {
     await act(async () => toggle.props.onClick())
     const mobileNav = renderer.root.findAllByType('nav')[1]
     expect(mobileNav).toBeTruthy()
+    expect(mobileNav.findAllByType('a')[0].props.href).toBe('/app')
+    await act(async () => renderer.root.findByProps({ 'data-testid': 'mobile-nav-colsland' }).props.onClick())
+    expect(push).toHaveBeenCalledWith('/colsland')
+    expect(renderer.root.findAllByType('nav')).toHaveLength(1)
+    await act(async () => toggle.props.onClick())
+    const reopenedNav = renderer.root.findAllByType('nav')[1]
 
-    await act(async () => mobileNav.findAllByType('a')[0].props.onClick())
+    await act(async () => reopenedNav.findAllByType('a')[0].props.onClick())
     expect(renderer.root.findAllByType('nav')).toHaveLength(1)
   })
 

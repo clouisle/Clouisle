@@ -1,4 +1,4 @@
-import { api } from './client'
+import { api, type ApiCallOptions } from './client'
 import type { PageData } from './users'
 
 // ============ Types ============
@@ -461,8 +461,8 @@ export const toolsApi = {
   /**
    * 根据 ID 获取工具详情
    */
-  getById: async (id: string): Promise<ToolDetail> => {
-    return api.get<ToolDetail>(`/tools/id/${id}`)
+  getById: async (id: string, options?: ApiCallOptions): Promise<ToolDetail> => {
+    return api.get<ToolDetail>(`/tools/id/${id}`, options)
   },
 
   /**

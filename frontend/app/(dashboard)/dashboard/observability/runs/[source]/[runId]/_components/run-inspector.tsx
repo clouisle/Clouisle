@@ -3,7 +3,7 @@
 import * as React from 'react'
 import { useLocale, useTranslations } from '@/lib/i18n'
 import { useRouter, useSearchParams } from '@/lib/navigation'
-import { AlertTriangle, ArrowLeft, Clock3, RefreshCw, Search } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Check, Clock3, Copy, RefreshCw, Search } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -283,10 +283,22 @@ function RunOverview({
   locale: string
 }) {
   const t = useTranslations('dashboard.observability')
+  const [copiedError, setCopiedError] = React.useState(false)
   const when = (value: string | null) => {
     if (!value) return '—'
     const parsed = new Date(value)
     return Number.isFinite(parsed.getTime()) ? parsed.toLocaleString(locale) : '—'
+  }
+  const hasErrorInfo = Boolean(
+    run.error_category || run.error_code || run.error_message || run.error_detail
+  )
+  const handleCopyDetail = () => {
+    const payload = run.error_detail || run.error_message
+    if (!payload) return
+    void navigator.clipboard?.writeText(payload).then(() => {
+      setCopiedError(true)
+      setTimeout(() => setCopiedError(false), 2000)
+    }).catch(() => undefined)
   }
   return (
     <div className="space-y-3">
@@ -311,10 +323,38 @@ function RunOverview({
         {trace.expired && <p className="mt-1">{t('runInspector.trace.expired')}</p>}
         {trace.truncated && <p className="mt-1">{t('runInspector.trace.truncated')}</p>}
       </div>
-      {(run.error_category || run.error_code || run.error_message) && (
-        <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">
-          <strong>{t('runInspector.trace.error')}:</strong> {[run.error_category, run.error_code].filter(Boolean).join(' · ')}
-          {run.error_message && <p className="mt-1 break-words">{run.error_message}</p>}
+      {hasErrorInfo && (
+        <div role="alert" className="space-y-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <strong>{t('runInspector.trace.error')}:</strong>{' '}
+              {[run.error_category, run.error_code].filter(Boolean).join(' · ') || '—'}
+            </div>
+            {(run.error_detail || run.error_message) && (
+              <Button type="button" variant="outline" size="sm" onClick={handleCopyDetail} className="h-7 gap-1 px-2 text-xs">
+                {copiedError ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                <span>{copiedError ? t('runInspector.trace.copiedDetail') : t('runInspector.trace.copyDetail')}</span>
+              </Button>
+            )}
+          </div>
+          {run.conversation_id && (
+            <p className="text-xs text-muted-foreground">
+              {t('runInspector.trace.conversationId')}: <code className="font-mono">{run.conversation_id}</code>
+            </p>
+          )}
+          {run.error_message && (
+            <p className="text-xs text-muted-foreground">
+              <strong>{t('runInspector.trace.errorMessage')}:</strong> {run.error_message}
+            </p>
+          )}
+          {run.error_detail && (
+            <div>
+              <p className="text-xs font-medium text-destructive">{t('runInspector.trace.errorDetail')}</p>
+              <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded border border-destructive/20 bg-background/70 p-2 font-mono text-xs text-destructive">
+                {run.error_detail}
+              </pre>
+            </div>
+          )}
         </div>
       )}
     </div>

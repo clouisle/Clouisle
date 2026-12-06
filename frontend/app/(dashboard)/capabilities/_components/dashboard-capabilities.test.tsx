@@ -384,7 +384,7 @@ describe('dashboard capability clients', () => {
 
     click(button(container, 'common.edit'))
     await act(async () => await Promise.resolve())
-    expect(getById).toHaveBeenCalledWith('custom-1')
+    expect(getById).toHaveBeenCalledWith('custom-1', { silent: true })
     expect(container.textContent).toContain('mock-http-save')
     click(button(container, 'tools.duplicate'))
     click(button(container, 'tools.enable'))
@@ -417,15 +417,15 @@ describe('dashboard capability clients', () => {
     const install = spyOn(adminSkillsApiMock, 'install').mockResolvedValue({ installed: ['writer'], updated: [], skipped: [], errors: [] })
     const container = await render(<AdminSkillsPanel />)
 
-    expect(list).toHaveBeenCalledWith(expect.objectContaining({ page: 1, pageSize: 10, include_system: true }))
+    expect(list).toHaveBeenCalledWith(expect.objectContaining({ page: 1, pageSize: 10, include_system: true }), { silent: true })
     expect(container.textContent).toContain('Writer')
     click(button(container, 'platform.skills.import.open'))
     reactEnter(container, 'https://github.com/org/repo.git', ' https://github.com/acme/skills.git ')
     await act(async () => [...container.querySelectorAll('button')].filter((item) => item.textContent?.includes('platform.skills.import.scan')).at(-1)!.click())
     await act(async () => button(container, 'platform.skills.import.installSelected').click())
 
-    expect(previewGit).toHaveBeenCalledWith({ team_id: null, repo_url: 'https://github.com/acme/skills.git', ref: null })
-    expect(install).toHaveBeenCalledWith('preview-1', { items: [{ package_path: 'skills/writer', action: 'install' }], is_enabled: true })
+    expect(previewGit).toHaveBeenCalledWith({ team_id: null, repo_url: 'https://github.com/acme/skills.git', ref: null }, { silent: true })
+    expect(install).toHaveBeenCalledWith('preview-1', { items: [{ package_path: 'skills/writer', action: 'install' }], is_enabled: true }, { silent: true })
     expect(toastSuccess).toHaveBeenCalledWith('platform.skills.import.installed')
   })
 })

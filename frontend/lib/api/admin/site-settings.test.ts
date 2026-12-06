@@ -41,8 +41,8 @@ describe('siteSettingsApi requests', () => {
       expect(await siteSettingsApi.reset('email')).toEqual({ email: 'reset' })
 
       expect(put).toHaveBeenNthCalledWith(1, '/admin/site-settings/site_name', { value: 'New name' })
-      expect(put).toHaveBeenNthCalledWith(2, '/admin/site-settings', { settings: { site_name: 'New name' } })
-      expect(put).toHaveBeenNthCalledWith(3, '/admin/site-settings', { settings: { allow_registration: false } })
+      expect(put).toHaveBeenNthCalledWith(2, '/admin/site-settings', { settings: { site_name: 'New name' } }, undefined)
+      expect(put).toHaveBeenNthCalledWith(3, '/admin/site-settings', { settings: { allow_registration: false } }, { silent: true })
       expect(post).toHaveBeenNthCalledWith(1, '/admin/site-settings/reset', null)
       expect(post).toHaveBeenNthCalledWith(2, '/admin/site-settings/reset?category=email', null)
     } finally {
@@ -189,7 +189,7 @@ describe('siteSettingsApi requests', () => {
       expect(await siteSettingsApi.updateAutoNotifications({ enabled: false, events: [] })).toEqual({ enabled: false, events: [] })
 
       expect(post.mock.calls).toEqual([
-        ['/admin/site-settings/archive-audit-logs', null],
+        ['/admin/site-settings/archive-audit-logs', null, { silent: true }],
       ])
       expect(get).toHaveBeenNthCalledWith(1, '/admin/site-settings/archive-audit-logs/task-1')
       expect(get).toHaveBeenNthCalledWith(2, '/admin/site-settings/auto-notifications')
@@ -211,8 +211,8 @@ describe('siteSettingsApi requests', () => {
     try {
       for (const update of updates) expect(await update()).toEqual({ saved: true })
       expect(put.mock.calls).toEqual([
-        ['/admin/site-settings', { settings: { site_name: 'New' } }],
-        ['/admin/site-settings', { settings: { watermark_enabled: true } }],
+        ['/admin/site-settings', { settings: { site_name: 'New' } }, undefined],
+        ['/admin/site-settings', { settings: { watermark_enabled: true } }, { silent: true }],
       ])
     } finally {
       put.mockRestore()

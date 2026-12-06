@@ -1,0 +1,502 @@
+.colsland-agent-task-block {
+  width: 100%;
+}
+
+.colsland-agent-task {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 0;
+  background: var(--background);
+  font-size: 13px;
+}
+
+
+.colsland-agent-task-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.colsland-agent-task-agent {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.colsland-agent-task-status {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 5px;
+  border-radius: 999px;
+  background: var(--muted);
+  padding: 1px 8px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+
+.colsland-agent-task-status.is-active {
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  color: var(--primary);
+}
+
+.colsland-agent-task-status.is-completed {
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+  color: var(--primary);
+}
+
+.colsland-agent-task-status.is-failed {
+  background: color-mix(in srgb, var(--destructive) 12%, transparent);
+  color: var(--destructive);
+}
+
+.colsland-agent-task-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.colsland-agent-task.is-active .colsland-agent-task-dot {
+  animation: colsland-agent-task-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes colsland-agent-task-pulse {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 1; }
+}
+
+.colsland-agent-task-initiator {
+  overflow: hidden;
+  min-width: 0;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.colsland-agent-task-initiator.is-clickable {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+}
+
+.colsland-agent-task-initiator.is-clickable:hover {
+  text-decoration: underline;
+}
+
+.colsland-agent-task-continued {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+  padding: 0 6px;
+  color: var(--primary);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 16px;
+}
+
+.colsland-agent-task-muted {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.colsland-agent-task-section {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.colsland-agent-task-result {
+  white-space: pre-wrap;
+  line-height: 1.6;
+  color: var(--foreground);
+}
+
+.colsland-agent-task-error {
+  color: var(--destructive);
+}
+
+.colsland-agent-task-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.colsland-agent-task-actions {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.colsland-agent-task:hover .colsland-agent-task-actions,
+.colsland-agent-task:focus-within .colsland-agent-task-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.colsland-agent-task-link,
+.colsland-agent-task-action {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--primary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.colsland-agent-task-link {
+  display: inline-flex;
+  min-width: 28px;
+  min-height: 28px;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border-radius: 4px;
+}
+
+.colsland-agent-task-link:hover {
+  background: var(--accent);
+}
+
+.colsland-agent-task-link.is-danger {
+  color: var(--destructive);
+}
+
+.colsland-agent-task-link:hover,
+.colsland-agent-task-action:hover {
+  text-decoration: underline;
+}
+
+.colsland-agent-task-action:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.colsland-agent-task-export {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+/* Inline agent reference */
+.colsland-agent-mention {
+  --agent-mention-color: var(--bn-colors-highlights-purple-text, #6940a5);
+  --agent-mention-background: var(--bn-colors-highlights-purple-background, #f0e8fa);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border-radius: 6px;
+  background: var(--agent-mention-background);
+  padding: 0 4px;
+  color: var(--agent-mention-color);
+  white-space: nowrap;
+  vertical-align: baseline;
+}
+
+.bn-root[data-color-scheme="dark"] .colsland-agent-mention {
+  --agent-mention-color: #e9d5ff;
+  --agent-mention-background: #4c1d75;
+}
+
+.colsland-agent-mention-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  font-size: 9px;
+  line-height: 1;
+}
+
+.colsland-agent-mention-avatar img {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+}
+
+.colsland-agent-mention-label {
+  font-weight: 500;
+}
+
+.colsland-agent-mention-run {
+  margin-left: 2px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--agent-mention-color);
+  padding: 0 5px;
+  color: var(--agent-mention-background);
+  font: inherit;
+  font-size: 10px;
+  line-height: 16px;
+  cursor: pointer;
+}
+
+.colsland-agent-mention-run:hover {
+  filter: brightness(1.05);
+}
+
+.colsland-agent-mention-run.is-continue {
+  background: color-mix(in srgb, var(--agent-mention-color) 85%, #059669);
+}
+
+.colsland-agent-mention-mode-toggle {
+  margin-left: 1px;
+  border: 1px solid color-mix(in srgb, var(--agent-mention-color) 30%, transparent);
+  border-radius: 4px;
+  background: transparent;
+  padding: 0 4px;
+  color: var(--agent-mention-color);
+  font: inherit;
+  font-size: 10px;
+  line-height: 14px;
+  cursor: pointer;
+}
+
+.colsland-agent-mention-mode-toggle:hover {
+  background: color-mix(in srgb, var(--agent-mention-color) 12%, transparent);
+}
+
+/* History previews and read-only documents never offer Run or destructive
+   actions. The editor sets this attribute on its root. */
+[data-colsland-readonly='true'] .colsland-agent-mention-run,
+[data-colsland-readonly='true'] .colsland-agent-mention-mode-toggle {
+  display: none;
+}
+
+[data-colsland-readonly='true'] .colsland-agent-task-action,
+[data-colsland-readonly='true'] .colsland-agent-task-link.is-manage,
+[data-colsland-readonly='true'] .colsland-agent-task-link.is-edit {
+  display: none;
+}
+
+.colsland-agent-task-result.is-markdown {
+  white-space: normal;
+}
+
+.colsland-agent-task-result.is-markdown > *:first-child {
+  margin-top: 0;
+}
+
+.colsland-agent-task-result.is-markdown > *:last-child {
+  margin-bottom: 0;
+}
+
+.colsland-agent-task-result.is-markdown table {
+  border-collapse: collapse;
+  margin: 6px 0;
+}
+
+.colsland-agent-task-result.is-markdown th,
+.colsland-agent-task-result.is-markdown td {
+  border: 1px solid var(--border);
+  padding: 4px 8px;
+}
+
+.colsland-agent-task-result.is-markdown pre {
+  overflow-x: auto;
+  border-radius: 8px;
+  background: var(--muted);
+  padding: 8px 10px;
+}
+
+/* Generated project assets attached to a completed run. */
+.colsland-agent-task-artifacts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.colsland-agent-task-artifacts-title {
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.colsland-agent-task-artifacts-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.colsland-agent-task-artifact {
+  display: flex;
+  max-width: 100%;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+}
+
+.colsland-agent-task-artifact-media.is-image .colsland-media-image-frame img {
+  max-height: 320px;
+  object-fit: contain;
+}
+
+.colsland-agent-task-artifact-media.is-video {
+  width: min(480px, 100%);
+}
+
+.colsland-agent-task-artifact-name {
+  overflow: hidden;
+  max-width: 100%;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.colsland-agent-task-artifact-file {
+  display: flex;
+  width: min(420px, 100%);
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--muted) 35%, transparent);
+  padding: 4px;
+}
+
+.colsland-agent-task-file-main {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  padding: 4px 6px;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.colsland-agent-task-file-main:hover {
+  background: var(--accent);
+}
+
+.colsland-agent-task-file-main:focus-visible,
+.colsland-agent-task-file-download:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+.colsland-agent-task-file-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+}
+
+.colsland-agent-task-file-info {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.colsland-agent-task-file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.colsland-agent-task-file-size {
+  color: var(--muted-foreground);
+  font-size: 10px;
+}
+
+.colsland-agent-task-file-download {
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--primary);
+  cursor: pointer;
+}
+
+.colsland-agent-task-file-download:hover {
+  background: var(--accent);
+}
+
+.colsland-agent-task-file-download:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+/* Videos the durable poller is still generating after the run completed. */
+.colsland-agent-task-pending-videos {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.colsland-agent-task-pending-videos-title {
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.colsland-agent-task-pending-videos-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.colsland-agent-task-pending-video {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--muted) 35%, transparent);
+  padding: 5px 8px;
+  font-size: 12px;
+}
+
+.colsland-agent-task-pending-video-icon {
+  flex-shrink: 0;
+  align-self: center;
+  color: var(--muted-foreground);
+}
+
+.colsland-agent-task-pending-video.is-failed .colsland-agent-task-pending-video-icon,
+.colsland-agent-task-pending-video.is-failed .colsland-agent-task-pending-video-text {
+  color: var(--destructive);
+}
+
+.colsland-agent-task-pending-video-error {
+  min-width: 0;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}

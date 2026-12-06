@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-06T07:08:38.964Z
+// GENERATED — 2026-12-06T15:03:54.681Z
 // Source: i18n/en/promptGenerator.json
 export type PromptGeneratorMessages = {
   promptGenerator: {

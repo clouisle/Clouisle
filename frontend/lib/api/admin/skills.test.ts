@@ -36,10 +36,11 @@ describe('adminSkillsApi', () => {
       creator: ['user-1', 'user-2'],
     })
 
-    expect(get).toHaveBeenNthCalledWith(1, '/admin/skills?page=1&page_size=20')
+    expect(get).toHaveBeenNthCalledWith(1, '/admin/skills?page=1&page_size=20', undefined)
     expect(get).toHaveBeenNthCalledWith(
       2,
-      '/admin/skills?page=2&page_size=50&search=git+%26+zip&team_id=team-1&team_id=team-2&include_system=false&enabled=false&status=enabled&status=disabled&source_type=git&source_type=zip&creator=user-1&creator=user-2'
+      '/admin/skills?page=2&page_size=50&search=git+%26+zip&team_id=team-1&team_id=team-2&include_system=false&enabled=false&status=enabled&status=disabled&source_type=git&source_type=zip&creator=user-1&creator=user-2',
+      undefined,
     )
   })
 
@@ -53,7 +54,7 @@ describe('adminSkillsApi', () => {
     await adminSkillsApi.delete('skill-1')
     await adminSkillsApi.test('skill-1', testInput)
 
-    expect(get).toHaveBeenNthCalledWith(1, '/admin/skills/filters')
+    expect(get).toHaveBeenNthCalledWith(1, '/admin/skills/filters', undefined)
     expect(get).toHaveBeenNthCalledWith(2, '/admin/skills/skill-1')
     expect(patch).toHaveBeenCalledWith('/admin/skills/skill-1', updateInput)
     expect(remove).toHaveBeenCalledWith('/admin/skills/skill-1')
@@ -91,7 +92,7 @@ describe('adminSkillsApi', () => {
       previewInput,
       { timeout: 180000 }
     )
-    expect(post).toHaveBeenNthCalledWith(2, '/admin/skills/import/session-1/install', installInput)
+    expect(post).toHaveBeenNthCalledWith(2, '/admin/skills/import/session-1/install', installInput, undefined)
   })
 
   test('propagates request errors', async () => {

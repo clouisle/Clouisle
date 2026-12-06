@@ -2,18 +2,25 @@
 
 import * as React from 'react'
 import { useTranslations } from '@/lib/i18n'
+import { useRouter } from '@/lib/navigation'
 import { imApi, type ImConversation, type ImMessage, type ImSearchResult } from '@/lib/api'
 import { useTeam } from '@/contexts/team-context'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { TeamSwitcher } from '@/components/team-switcher'
 import { ConversationList } from './conversation-list'
-import { ChatWindow } from './chat-window'
+import { ChatWindow, type DocumentMentionTarget } from './chat-window'
 import { NewChatDialog } from './new-chat-dialog'
 
 export interface MessageCenterDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   currentUserId: string
+  currentUserName?: string
+  currentUserAvatar?: string | null
   onUnreadUpdated?: () => void
+  /** Conversation to select after opening, e.g. from a mention profile card. */
+  initialConversationId?: string | null
+  onInitialConversationHandled?: () => void
 }
 
 export function MessageCenterDialog({
@@ -21,9 +28,14 @@ export function MessageCenterDialog({
   onOpenChange,
   currentUserId,
   onUnreadUpdated,
+  currentUserName,
+  currentUserAvatar,
+  initialConversationId = null,
+  onInitialConversationHandled,
 }: MessageCenterDialogProps) {
   const t = useTranslations('notifications')
-  const { currentTeam } = useTeam()
+  const router = useRouter()
+  const { currentTeam, teams = [] } = useTeam()
   const teamId = currentTeam?.id
 
   const [conversations, setConversations] = React.useState<ImConversation[]>([])
@@ -32,6 +44,7 @@ export function MessageCenterDialog({
   const [newChatOpen, setNewChatOpen] = React.useState(false)
   const [targetJump, setTargetJump] = React.useState<{ seq: number; messageId: string } | null>(null)
   const [liveMessage, setLiveMessage] = React.useState<ImMessage | null>(null)
+  const [reconnectVersion, setReconnectVersion] = React.useState(0)
 
   // 会话列表请求令牌：只接受最新一次请求、且仍属当前团队的结果
   const listRequestRef = React.useRef(0)
@@ -65,10 +78,10 @@ export function MessageCenterDialog({
       if (targetSelectId) {
         const found = items.find((c) => c.id === targetSelectId)
         if (found) setSelectedConv(found)
-      } else if (!selectedConv && items.length > 0) {
-        // 默认选中置顶的系统通知会话或第一个会话
+      } else if (!selectedConv || selectedConv.team_id !== teamId) {
+        // 未选中，或仍停留在切换前的团队会话：默认选中当前团队的系统通知会话或第一个会话
         const sys = items.find((c) => c.type === 'system')
-        setSelectedConv(sys || items[0])
+        setSelectedConv(sys || items[0] || null)
       }
       return items
     } catch (err) {
@@ -79,14 +92,30 @@ export function MessageCenterDialog({
 
   React.useEffect(() => {
     if (!open || !teamId) return
-    refreshConversations()
-  }, [open, teamId, refreshConversations])
+    const target = initialConversationId ?? undefined
+    void refreshConversations(target).then(items => {
+      // A stale/team-changed response returns undefined; keep the target until
+      // the effect re-runs for the right team.
+      if (target && items) onInitialConversationHandled?.()
+    })
+  }, [
+    open,
+    teamId,
+    initialConversationId,
+    refreshConversations,
+    onInitialConversationHandled,
+  ])
 
   // SSE 实时下推监听
   React.useEffect(() => {
     if (!open) return
 
     const unsubscribe = imApi.subscribeEvents({
+      onReconnect: () => {
+        void refreshConversations()
+        onUnreadUpdated?.()
+        setReconnectVersion((version) => version + 1)
+      },
       onNewMessage: (msg) => {
         const isCurrent = selectedConv?.id === msg.conversation_id
         if (isCurrent) {
@@ -187,13 +216,36 @@ export function MessageCenterDialog({
     }
   }
 
+  // 打开被 @ 的文档：只使用结构化校验过的 id，绝不消费 payload.link_url
+  const handleOpenDocumentMention = React.useCallback(
+    (target: DocumentMentionTarget) => {
+      onOpenChange(false)
+      router.push(
+        `/colsland/projects/${target.projectId}/documents/${target.documentId}?mention=${target.mentionId}`,
+      )
+    },
+    [onOpenChange, router]
+  )
+
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="w-[92vw] !max-w-5xl lg:!max-w-6xl h-[780px] max-h-[90vh] p-0 overflow-hidden flex flex-col gap-0 border shadow-2xl">
+        <DialogContent className="w-[92vw] !max-w-5xl lg:!max-w-6xl h-[780px] max-h-[90vh] p-0 overflow-hidden flex flex-col gap-0 border shadow-2xl [&>[data-slot=dialog-close]]:top-2">
           <DialogHeader className="sr-only">
             <DialogTitle>{t('title')}</DialogTitle>
           </DialogHeader>
+
+          {/* 团队上下文：手动切换团队查看对应的系统通知会话，打开消息中心时不会自动切队 */}
+          {teams.length > 0 && (
+            <div className="flex h-12 shrink-0 items-center gap-2 border-b px-3 pr-14">
+              <span className="min-w-0 truncate text-xs font-medium text-muted-foreground">
+                {t('title')}
+              </span>
+              <div className="ml-auto flex min-w-0 items-center">
+                <TeamSwitcher />
+              </div>
+            </div>
+          )}
 
           {/* 模态框主体：双栏架构 */}
           <div className="flex flex-1 min-h-0 overflow-hidden">
@@ -213,12 +265,16 @@ export function MessageCenterDialog({
             <ChatWindow
               conversation={selectedConv}
               currentUserId={currentUserId}
+              currentUserName={currentUserName}
+              currentUserAvatar={currentUserAvatar}
               incomingMessage={liveMessage}
+              reconnectVersion={reconnectVersion}
               targetSeq={targetJump?.seq}
               targetMessageId={targetJump?.messageId}
               onMessageSent={() => {
                 refreshConversations()
               }}
+              onOpenDocumentMention={handleOpenDocumentMention}
             />
           </div>
         </DialogContent>

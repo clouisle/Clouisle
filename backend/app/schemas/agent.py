@@ -648,6 +648,22 @@ class ConversationUpdate(BaseModel):
     title: str | None = Field(None, min_length=1, max_length=200)
 
 
+class ConversationDocumentSource(BaseModel):
+    """Safe origin marker for a conversation started by a document agent task.
+
+    A viewer who can no longer read the document gets ``available=False`` and
+    no locator values, so a revoked document never leaks its title or path
+    through chat history.
+    """
+
+    available: bool = False
+    task_id: UUID | None = None
+    project_id: UUID | None = None
+    document_id: UUID | None = None
+    document_title: str | None = None
+    block_id: str | None = None
+
+
 class ConversationOut(BaseModel):
     """Conversation response schema"""
 
@@ -661,6 +677,7 @@ class ConversationOut(BaseModel):
     token_usage: int = 0
     created_at: datetime
     updated_at: datetime
+    document_source: ConversationDocumentSource | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -676,6 +693,7 @@ class ConversationListOut(BaseModel):
     message_count: int = 0
     created_at: datetime
     updated_at: datetime
+    document_source: ConversationDocumentSource | None = None
     # User info for admin view
     user_id: UUID | None = None
     user_name: str | None = None
@@ -761,6 +779,11 @@ class MessageOut(BaseModel):
     is_round_canonical: bool = False
     iteration_index: int | None = None
     round_status: str | None = None
+    # Associated AgentRun and terminal failure metadata for errored canonical messages.
+    run_id: UUID | None = None
+    error_code: str | None = None
+    error_message: str | None = None
+    error_detail: str | None = None
     steps: list[MessageRoundStep] | None = None
     compression_events: list[dict[str, Any]] | None = None
     # Version info

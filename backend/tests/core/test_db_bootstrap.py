@@ -1,0 +1,215 @@
+"""Bootstrap lock and startup schema self-healing behavior."""
+
+import asyncio
+
+import pytest
+from tortoise import Tortoise
+
+from app.core import db_bootstrap
+from app.core import runtime_schema
+from app.core.runtime_schema import (
+    DatabaseNotBootstrapped,
+    ensure_runtime_schema,
+    missing_required_tables,
+    validate_runtime_schema,
+)
+
+
+@pytest.mark.anyio
+async def test_sqlite_bootstrap_lock_serializes_concurrent_runs():
+    await Tortoise.init(db_url="sqlite://:memory:", modules={"models": ["app.models"]})
+    try:
+        order: list[str] = []
+
+        async def run(name: str) -> None:
+            async with db_bootstrap.bootstrap_lock():
+                order.append(f"{name}:start")
+                await asyncio.sleep(0.02)
+                order.append(f"{name}:end")
+
+        await asyncio.gather(run("first"), run("second"))
+    finally:
+        await Tortoise.close_connections()
+
+    assert order == ["first:start", "first:end", "second:start", "second:end"]
+
+
+@pytest.mark.anyio
+async def test_runtime_schema_reports_the_missing_tables():
+    await Tortoise.init(db_url="sqlite://:memory:", modules={"models": ["app.models"]})
+    try:
+        missing = await missing_required_tables()
+        with pytest.raises(DatabaseNotBootstrapped) as error:
+            await validate_runtime_schema()
+    finally:
+        await Tortoise.close_connections()
+
+    assert missing == list(
+        (
+            "users",
+            "agents",
+            "agent_runs",
+            "site_settings",
+            "project_document_agent_assets",
+            "project_document_agent_artifacts",
+            "project_document_agent_pending_videos",
+            "todos",
+            "todo_status_events",
+        )
+    )
+    assert "users" in str(error.value)
+    assert "Automatic database bootstrap did not complete." in str(error.value)
+
+
+@pytest.mark.anyio
+async def test_runtime_schema_accepts_a_generated_schema():
+    await Tortoise.init(db_url="sqlite://:memory:", modules={"models": ["app.models"]})
+    try:
+        await Tortoise.generate_schemas()
+        await validate_runtime_schema()
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_startup_bootstraps_a_missing_schema_automatically(monkeypatch):
+    await Tortoise.init(db_url="sqlite://:memory:", modules={"models": ["app.models"]})
+    calls = 0
+
+    async def bootstrap_once() -> None:
+        nonlocal calls
+        calls += 1
+        await Tortoise.generate_schemas()
+
+    monkeypatch.setattr(db_bootstrap, "run_bootstrap_steps", bootstrap_once)
+    try:
+        await ensure_runtime_schema()
+        # A complete schema is validated without running migrations again.
+        await ensure_runtime_schema()
+    finally:
+        await Tortoise.close_connections()
+
+    assert calls == 1
+
+
+@pytest.mark.anyio
+async def test_existing_schema_without_revision_is_migrated_once(monkeypatch):
+    await Tortoise.init(db_url="sqlite://:memory:", modules={"models": ["app.models"]})
+    await Tortoise.generate_schemas()
+    calls = 0
+
+    async def migrate() -> None:
+        nonlocal calls
+        calls += 1
+        await Tortoise.get_connection("default").execute_query(
+            "ALTER TABLE users ADD COLUMN migration_probe INTEGER DEFAULT 7"
+        )
+
+    monkeypatch.setattr(db_bootstrap, "run_bootstrap_steps", migrate)
+    try:
+        await ensure_runtime_schema()
+        await ensure_runtime_schema()
+        _, rows = await Tortoise.get_connection("default").execute_query(
+            "PRAGMA table_info(users)"
+        )
+        assert "migration_probe" in {row["name"] for row in rows}
+        assert (
+            await runtime_schema.current_schema_revision()
+            == runtime_schema.SCHEMA_REVISION
+        )
+        assert calls == 1
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_new_revision_runs_for_existing_tables_and_never_downgrades(monkeypatch):
+    await Tortoise.init(db_url="sqlite://:memory:", modules={"models": ["app.models"]})
+    await Tortoise.generate_schemas()
+    calls = 0
+
+    async def migrate() -> None:
+        nonlocal calls
+        calls += 1
+
+    monkeypatch.setattr(db_bootstrap, "run_bootstrap_steps", migrate)
+    monkeypatch.setattr(runtime_schema, "SCHEMA_REVISION", 1)
+    try:
+        await ensure_runtime_schema()
+        monkeypatch.setattr(runtime_schema, "SCHEMA_REVISION", 2)
+        await ensure_runtime_schema()
+        assert await runtime_schema.current_schema_revision() == 2
+        monkeypatch.setattr(runtime_schema, "SCHEMA_REVISION", 1)
+        await ensure_runtime_schema()
+        assert await runtime_schema.current_schema_revision() == 2
+        assert calls == 2
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_failed_migration_does_not_record_revision_and_retries(monkeypatch):
+    await Tortoise.init(db_url="sqlite://:memory:", modules={"models": ["app.models"]})
+    await Tortoise.generate_schemas()
+    calls = 0
+
+    async def migrate() -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RuntimeError("migration failed")
+
+    monkeypatch.setattr(db_bootstrap, "run_bootstrap_steps", migrate)
+    try:
+        with pytest.raises(RuntimeError, match="migration failed"):
+            await ensure_runtime_schema()
+        assert await runtime_schema.current_schema_revision() is None
+        await ensure_runtime_schema()
+        assert (
+            await runtime_schema.current_schema_revision()
+            == runtime_schema.SCHEMA_REVISION
+        )
+        assert calls == 2
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_failed_legacy_retry_keeps_prior_revision(monkeypatch):
+    await Tortoise.init(db_url="sqlite://:memory:", modules={"models": ["app.models"]})
+    await Tortoise.generate_schemas()
+    monkeypatch.setattr(runtime_schema, "SCHEMA_REVISION", 1)
+    monkeypatch.setattr(db_bootstrap, "run_bootstrap_steps", lambda: asyncio.sleep(0))
+    try:
+        await ensure_runtime_schema()
+        monkeypatch.setattr(runtime_schema, "SCHEMA_REVISION", 2)
+
+        async def failed_migration() -> None:
+            raise RuntimeError("legacy migration failed")
+
+        monkeypatch.setattr(db_bootstrap, "run_bootstrap_steps", failed_migration)
+        with pytest.raises(RuntimeError, match="legacy migration failed"):
+            await ensure_runtime_schema()
+        assert await runtime_schema.current_schema_revision() == 1
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_concurrent_startup_runs_one_revision(monkeypatch):
+    monkeypatch.setattr(db_bootstrap, "_SQLITE_LOCK", asyncio.Lock())
+    await Tortoise.init(db_url="sqlite://:memory:", modules={"models": ["app.models"]})
+    await Tortoise.generate_schemas()
+    calls = 0
+
+    async def migrate() -> None:
+        nonlocal calls
+        calls += 1
+        await asyncio.sleep(0.02)
+
+    monkeypatch.setattr(db_bootstrap, "run_bootstrap_steps", migrate)
+    try:
+        await asyncio.gather(ensure_runtime_schema(), ensure_runtime_schema())
+        assert calls == 1
+    finally:
+        await Tortoise.close_connections()

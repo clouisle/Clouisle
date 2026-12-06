@@ -746,6 +746,20 @@ DEFAULT_SETTINGS: dict[str, SettingConfig] = {
         "public": False,
         "desc": "Archive file storage path",
     },
+    "document_history_retention_days": {
+        "value": 365,
+        "type": "int",
+        "category": "storage",
+        "public": False,
+        "desc": "Colsland document operation-log hot retention days (30-3650)",
+    },
+    "document_history_archive_enabled": {
+        "value": True,
+        "type": "bool",
+        "category": "storage",
+        "public": False,
+        "desc": "Archive document history updates older than the retention window",
+    },
     "kb_document_max_upload_size_mb": {
         "value": KB_DOCUMENT_DEFAULT_MAX_UPLOAD_SIZE_MB,
         "type": "int",

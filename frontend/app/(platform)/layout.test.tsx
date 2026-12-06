@@ -4,7 +4,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 let pathname = "/app";
 
-mock.module("@/lib/navigation", () => ({ usePathname: () => pathname }));
+mock.module("@/lib/navigation", () => ({
+  usePathname: () => pathname,
+  useRouter: () => ({ push: () => {}, replace: () => {} }),
+}));
 mock.module("@/lib/i18n", () => ({
   useTranslations: () => (key: string) => key,
   useLocale: () => "zh",

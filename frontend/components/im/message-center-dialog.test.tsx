@@ -20,6 +20,10 @@ mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string) => key,
   useLocale: () => 'zh',
 }))
+const routerPush = mock(() => {})
+mock.module('@/lib/navigation', () => ({
+  useRouter: () => ({ push: routerPush, replace: mock(() => {}) }),
+}))
 const element = ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => (
   <div {...props}>{children}</div>
 )
@@ -350,6 +354,62 @@ test('MessageCenterDialog renders and mounts correctly when open', async () => {
   })
 
   expect(renderer.root).toBeTruthy()
+})
+
+test('selects the conversation requested by a mention card', async () => {
+  const { imApi } = await import('@/lib/api')
+  const systemConv: ImConversation = {
+    id: 'conv-system',
+    type: 'system',
+    team_id: 'team-1',
+    is_pinned: true,
+    is_muted: false,
+    last_read_seq: 0,
+    latest_seq: 0,
+    unread_count: 0,
+    created_at: '2026-11-04T10:00:00Z',
+    updated_at: '2026-11-05T08:00:00Z',
+  }
+  const directConv: ImConversation = {
+    id: 'conv-from-mention',
+    type: 'direct',
+    team_id: 'team-1',
+    is_pinned: false,
+    is_muted: false,
+    last_read_seq: 0,
+    latest_seq: 0,
+    unread_count: 0,
+    peer: { id: 'user-bob', username: 'bob', full_name: 'Bob' },
+    created_at: '2026-11-04T10:00:00Z',
+    updated_at: '2026-11-05T08:00:00Z',
+  }
+
+  imApi.listConversations = mock(async () => [systemConv, directConv])
+  imApi.getMessages = mock(async () => ({ messages: [], has_more: false }))
+  imApi.markRead = mock(async () => ({ cleared: 0 }))
+  imApi.subscribeEvents = mock(() => () => {})
+  const handled = mock(() => {})
+
+  await act(async () => {
+    create(
+      <MessageCenterDialog
+        open
+        onOpenChange={() => {}}
+        currentUserId="user-alice"
+        initialConversationId={directConv.id}
+        onInitialConversationHandled={handled}
+      />,
+    )
+    await Promise.resolve()
+    await Promise.resolve()
+    await new Promise(resolve => setTimeout(resolve, 0))
+  })
+
+  expect(imApi.listConversations).toHaveBeenCalledWith('team-1')
+  expect(imApi.getMessages.mock.calls.map(call => call[0])).toEqual([
+    directConv.id,
+  ])
+  expect(handled.mock.calls.length).toBeGreaterThan(0)
 })
 
 test('ChatWindow renders unread divider before first unread message', async () => {
@@ -1036,6 +1096,7 @@ test('MessageCenterDialog loads conversations, applies live events and search ju
   let handlers: {
     onNewMessage: (msg: Record<string, unknown>) => void
     onConversationRead: (data: { conversation_id: string; last_read_seq: number }) => void
+    onReconnect: () => void
   } | null = null
   imApi.subscribeEvents = mock((next: typeof handlers) => {
     handlers = next
@@ -1043,12 +1104,15 @@ test('MessageCenterDialog loads conversations, applies live events and search ju
   })
 
   let unreadUpdates = 0
+  let dialogClosed = false
   let renderer!: ReactTestRenderer
   await act(async () => {
     renderer = create(
       <MessageCenterDialog
         open
-        onOpenChange={() => {}}
+        onOpenChange={open => {
+          if (!open) dialogClosed = true
+        }}
         currentUserId="user-alice"
         onUnreadUpdated={() => {
           unreadUpdates += 1
@@ -1063,6 +1127,23 @@ test('MessageCenterDialog loads conversations, applies live events and search ju
   expect(nodeText(renderer.root)).toContain('systemNotifications')
   expect(imApi.listConversations).toHaveBeenCalledWith('team-1')
 
+  // The stream has no replay: reconnect reloads the current conversation.
+  imApi.getMessages = mock(async () => ({
+    messages: [{
+      id: 'missed-on-disconnect', conversation_id: systemConv.id, seq: 4,
+      content: 'missed while offline', msg_type: 'system_notice',
+      created_at: '2026-11-05T08:20:00Z', status: 'normal',
+    }],
+    has_more: false,
+  }))
+  await act(async () => {
+    handlers!.onReconnect()
+    await Promise.resolve()
+    await Promise.resolve()
+  })
+  expect(nodeText(renderer.root)).toContain('missed while offline')
+  imApi.getMessages = mock(async () => ({ messages: [], has_more: false }))
+
   // 当前选中的系统通知会话：实时消息应直接出现在消息流里
   act(() => {
     handlers!.onNewMessage({
@@ -1075,6 +1156,59 @@ test('MessageCenterDialog loads conversations, applies live events and search ju
     })
   })
   expect(nodeText(renderer.root)).toContain('system live notice')
+  act(() => {
+    handlers!.onNewMessage({
+      id: 'mention-live-1',
+      conversation_id: systemConv.id,
+      seq: 5,
+      content: 'Someone mentioned you in a document',
+      msg_type: 'system_notice',
+      created_at: '2026-11-05T08:31:00Z',
+      payload: {
+        type: 'colsland.document_mention',
+        link_url: 'https://attacker.example/redirect',
+        data: {
+          project_id: '11111111-1111-4111-8111-111111111111',
+          document_id: '22222222-2222-4222-8222-222222222222',
+          mention_id: '33333333-3333-4333-8333-333333333333',
+        },
+      },
+    })
+  })
+  const mentionButton = renderer.root.findAll(
+    node => node.type === 'button' && nodeText(node) === 'openMentionedDocument',
+  ).at(-1)
+  expect(mentionButton).toBeDefined()
+  routerPush.mockClear()
+  act(() => mentionButton!.props.onClick())
+  expect(routerPush).toHaveBeenLastCalledWith(
+    '/colsland/projects/11111111-1111-4111-8111-111111111111/documents/22222222-2222-4222-8222-222222222222?mention=33333333-3333-4333-8333-333333333333',
+  )
+  expect(dialogClosed).toBe(true)
+  act(() => {
+    handlers!.onNewMessage({
+      id: 'mention-live-invalid',
+      conversation_id: systemConv.id,
+      seq: 6,
+      content: 'Malformed mention payload',
+      msg_type: 'system_notice',
+      created_at: '2026-11-05T08:32:00Z',
+      payload: {
+        type: 'colsland.document_mention',
+        link_url: '/colsland/projects/attacker/documents/attacker',
+        data: {
+          project_id: '../attacker',
+          document_id: '22222222-2222-4222-8222-222222222222',
+          mention_id: '33333333-3333-4333-8333-333333333333',
+        },
+      },
+    })
+  })
+  expect(
+    renderer.root.findAll(node => node.type === 'button' && nodeText(node) === 'openMentionedDocument'),
+  ).toHaveLength(1)
+  expect(routerPush).toHaveBeenCalledTimes(1)
+
 
   // 非当前会话的实时消息：更新预览、未读数并触发回调
   act(() => {

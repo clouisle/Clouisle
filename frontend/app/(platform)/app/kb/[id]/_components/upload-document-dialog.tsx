@@ -151,7 +151,7 @@ export function UploadDocumentDialog({
     
     for (let i = 0; i < files.length; i++) {
       try {
-        const doc = await knowledgeBasesApi.uploadDocument(knowledgeBaseId, files[i])
+        const doc = await knowledgeBasesApi.uploadDocument(knowledgeBaseId, files[i], { silent: true })
         uploadedDocs.push(doc)
       } catch {
         failCount++

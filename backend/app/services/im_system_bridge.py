@@ -27,6 +27,10 @@ LEGACY_NOTIF_CLIENT_MSG_PREFIX = "legacy-notif-"
 # 历史回填单批处理条数，避免一次性加载全部历史通知
 LEGACY_NOTIF_BATCH_SIZE = 200
 
+# 文档提及通知由持久化提及事件任务投递（事务内写 Notification 与 IM 消息）。
+# 实时桥接与历史回填都必须跳过该类型，否则同一提及会出现两份 IM 消息。
+DOCUMENT_MENTION_NOTIFICATION_TYPE = "colsland.document_mention"
+
 
 def _bridge_client_msg_id(notification_id: UUID, user_id: UUID) -> str:
     """实时桥接使用的幂等键（固定长度，适配 ImMessage.client_msg_id 的 64 字符上限）。"""
@@ -92,6 +96,11 @@ async def _resolve_notification_team_id(notification: Notification) -> UUID | No
 
 async def bridge_notification_to_im(notification: Notification) -> None:
     """将现有系统自动通知/审批流事件桥接投递到 IM 系统通知流中。"""
+    # 文档提及走持久的 ProjectDocumentMentionEvent 投递路径（在同一事务中
+    # 创建 Notification 与 IM 消息）。此处若再桥接一次会生成第二条消息。
+    if notification.type == DOCUMENT_MENTION_NOTIFICATION_TYPE:
+        return
+
     from app.services import im_service
 
     try:
@@ -222,7 +231,7 @@ async def _backfill_legacy_notifications(
         Q(scope=NotificationScope.GLOBAL)
         | user_scope_query
         | Q(scope=NotificationScope.TEAM, team_id=team_id)
-    )
+    ) & ~Q(type=DOCUMENT_MENTION_NOTIFICATION_TYPE)
 
     cursor_created_at = None
     cursor_id = None
@@ -273,6 +282,14 @@ async def _import_legacy_notifications(
 ) -> int:
     """在会话锁内写入一批历史通知，返回这批新增的未读消息数。"""
     from app.services.im_service import _strip_markdown_summary
+
+    notifications = [
+        notification
+        for notification in notifications
+        if notification.type != DOCUMENT_MENTION_NOTIFICATION_TYPE
+    ]
+    if not notifications:
+        return 0
 
     conv_lock = im_redis.get_conversation_lock(conv.id)
     async with conv_lock:
@@ -342,7 +359,7 @@ async def _import_legacy_notifications(
 
 async def _raise_conversation_seq_counter(
     conversation_id: UUID, latest_seq: int
-) -> None:
+) -> bool:
     """把 Redis 中的会话 seq 计数器抬到 latest_seq。
 
     历史回填直接写库、不经过 ``im_redis.generate_next_seq``；若不抬高计数器，
@@ -354,7 +371,9 @@ async def _raise_conversation_seq_counter(
         current = await redis.get(key)
         if current is None or int(current) < latest_seq:
             await redis.set(key, latest_seq)
+        return True
     except Exception as exc:
         logger.warning(
             "Failed to bump seq counter for conversation %s: %s", conversation_id, exc
         )
+        return False

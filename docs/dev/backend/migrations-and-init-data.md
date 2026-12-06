@@ -1,6 +1,6 @@
 # Backend Migrations and Init Data
 
-This project does not use Alembic or Aerich. Schema adjustments are applied through startup-time migration helpers in `app/core/init_data.py`.
+This project does not use Alembic or Aerich. The API and Celery workers automatically check the runtime schema at startup and invoke the serialized initialization sequence in `app/core/db_bootstrap.py` when required; operators do not run a separate migration command.
 
 ## When to add a migration helper
 
@@ -50,21 +50,15 @@ async def init_<feature_name>():
     logger.info("<field_name> field added successfully")
 ```
 
-### 2. Call it during app startup in `app/main.py`
+### 2. Integrate with automatic startup initialization
 
-Import the migration helper in the lifespan import block and execute it before `await Tortoise.generate_schemas()`.
+Register the helper in `run_bootstrap_steps()` in `app/core/db_bootstrap.py` at the appropriate point in the existing migration and schema-generation order. API lifespan and Celery worker startup call `ensure_runtime_schema()`; it takes a database advisory lock before initialization so concurrent processes do not execute the sequence simultaneously.
 
-```python
-from app.core.init_data import (
-    ...,
-    init_<feature_name>,
-)
+Increment `SCHEMA_REVISION` in `app/core/runtime_schema.py` whenever adding a schema or data migration, including column-only changes. Existing databases without a revision run the initialization sequence once; future upgrades rerun it when the declared revision increases. Initialization and the revision write are serialized under the database lock, and the revision is recorded only after initialization and required-table validation succeed. Older binaries never downgrade a newer recorded revision. New critical migration helpers must propagate failures rather than log and ignore them. Keep changes compatible with concurrently running older versions during rolling upgrades.
 
-try:
-    await init_<feature_name>()
-except Exception as e:
-    logger.warning(f"<Feature> migration failed: {e}")
-```
+Required legacy schema and data migrations also propagate errors: a failed revision remains unapplied and is retried at the next startup. Helpers that need tables created by schema generation are deferred and retried afterward; unexpected missing prerequisites or migration errors must not be treated as success. Historical performance-only indexes may remain best-effort only where their absence does not change correctness and is explicitly documented in code.
+
+Test automatic initialization on both fresh and existing schemas, repeat startup for idempotence, exercise concurrent initialization, and verify that a critical failure blocks startup. No operator-run migration or bootstrap command should be required; if automation is unsafe or impossible, explain the risk and obtain explicit approval before introducing a manual step.
 
 ## Rules
 

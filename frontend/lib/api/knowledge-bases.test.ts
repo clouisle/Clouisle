@@ -178,7 +178,7 @@ describe('knowledge base APIs', () => {
         2,
         `${prefix}/kb-1/documents?page=3&page_size=40&status=pending&status=error&doc_type=pdf&doc_type=url&search=quarterly+report`
       )
-      expect(get).toHaveBeenNthCalledWith(3, `${prefix}/kb-1/documents/doc-1`)
+      expect(get).toHaveBeenNthCalledWith(3, `${prefix}/kb-1/documents/doc-1`, undefined)
       expect(post).toHaveBeenNthCalledWith(
         1,
         `${prefix}/kb-1/documents/upload`,
@@ -192,7 +192,7 @@ describe('knowledge base APIs', () => {
       expect(remove).toHaveBeenNthCalledWith(1, `${prefix}/kb-1/documents/doc-1`)
       expect(post).toHaveBeenNthCalledWith(3, `${prefix}/kb-1/documents/doc-1/process`, {})
       expect(post).toHaveBeenNthCalledWith(4, `${prefix}/kb-1/documents/doc-1/process`, settings)
-      expect(post).toHaveBeenNthCalledWith(5, `${prefix}/kb-1/documents/doc-1/process-with-chunks`, { chunks: [chunk] })
+      expect(post).toHaveBeenNthCalledWith(5, `${prefix}/kb-1/documents/doc-1/process-with-chunks`, { chunks: [chunk] }, undefined)
       expect(post).toHaveBeenNthCalledWith(6, `${prefix}/kb-1/documents/doc-1/reprocess`)
       expect(post).toHaveBeenNthCalledWith(7, `${prefix}/kb-1/documents/doc-1/retry-failed-chunks`)
       expect(post).toHaveBeenNthCalledWith(8, `${prefix}/kb-1/documents/doc-1/chunks/chunk-1/retry-embedding`)

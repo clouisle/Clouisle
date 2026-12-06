@@ -3,7 +3,7 @@
 import * as React from 'react'
 import * as ReactDOM from 'react-dom'
 import { useLocale, useTranslations } from '@/lib/i18n'
-import { Copy, Check, ThumbsUp, ThumbsDown, RefreshCw, Loader2, SearchIcon, SparklesIcon, ChevronLeft, ChevronRight, AlertTriangle, Timer, Brain, Square, Eye, Volume2, Pencil, MessageSquare, BookOpen, Terminal, FileText, FilePen, FolderOpen, Calculator, ImageIcon, Download, Globe, Workflow } from 'lucide-react'
+import { Copy, Check, ThumbsUp, ThumbsDown, RefreshCw, Loader2, SearchIcon, SparklesIcon, ChevronLeft, ChevronRight, AlertCircle, AlertTriangle, Timer, Brain, Square, Eye, Volume2, Pencil, MessageSquare, BookOpen, Terminal, FileText, FilePen, FolderOpen, Calculator, ImageIcon, Download, Globe, Workflow } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { getToolProgressPercent } from '@/lib/utils/tool-progress'
 import {
@@ -25,6 +25,11 @@ import {
   PopoverTrigger,
   PopoverContent,
 } from '@/components/ui/popover'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
 import {
   Dialog,
   DialogContent,
@@ -157,7 +162,9 @@ const chatCodeHighlighter: CodeHighlighterPlugin = {
     }
 
     void codeToTokens(options.code, {
-      lang: options.language,
+      // Membership in `bundledLanguages` was checked above, so the token is a
+      // bundled Shiki language; Streamdown types the field as a plain string.
+      lang: options.language as BundledLanguage,
       themes: {
         light: options.themes[0] as BundledTheme,
         dark: options.themes[1] as BundledTheme,
@@ -197,6 +204,13 @@ function getTraceToolIcon(name: string, isMcp: boolean, input?: Record<string, u
 
 
 const MCP_TOOL_NAME_PREFIX = 'mcp_'
+const DOCUMENT_TOOL_LABEL_KEYS: Record<string, string> = {
+  document_outline: 'documentOutlineTool',
+  document_search: 'documentSearchTool',
+  document_read_block: 'documentReadBlockTool',
+  document_read_section: 'documentReadSectionTool',
+  document_attach_block: 'documentAttachBlockTool',
+}
 
 /**
  * MCP invocations can arrive either as a dedicated part type or as a regular
@@ -609,6 +623,8 @@ export interface MessageProps extends React.HTMLAttributes<HTMLDivElement> {
   hideCitations?: boolean
   /** Current conversation ID (shown on errors for debugging) */
   conversationId?: string | null
+  /** Show raw operator error details (only enabled in admin / agent log drawers) */
+  showErrorDetail?: boolean
   /** Controlled open state for chain of thought */
   chainOfThoughtOpen?: boolean
   /** Callback when chain of thought open state changes */
@@ -641,6 +657,7 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
       onChainOfThoughtOpenChange,
       onRequestScrollIntoView,
       conversationId,
+      showErrorDetail = false,
       className,
       ...props
     },
@@ -655,6 +672,8 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
       if (name === 'discover_tools') return tTask('discoverTools')
       if (name === 'load_tools') return tTask('loadTools')
       if (name === 'unload_tools') return tTask('unloadTools')
+      const documentKey = DOCUMENT_TOOL_LABEL_KEYS[name]
+      if (documentKey && (!fallback || fallback === name)) return t(documentKey)
       return fallback || name
     }, [t, tTask])
     const [copied, setCopied] = React.useState(false)
@@ -1234,8 +1253,50 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
     const streamErrorMessage = typeof message.metadata?.errorMessage === 'string'
       ? message.metadata.errorMessage
       : null
+    const normalizeFriendlyErrorMessage = React.useCallback((raw: string | null) => {
+      if (!raw) return null
+      const trimmed = raw.trim()
+      if (!trimmed) return null
+      if (/^connection error\.?$/i.test(trimmed) || /^(econnrefused|econnreset|enotfound|socket hang up)\b/i.test(trimmed)) {
+        return t('connectionErrorFallback')
+      }
+      if (/^(request timed out|timed out|etimedout)\.?$/i.test(trimmed)) {
+        return t('timeoutErrorFallback')
+      }
+      return raw
+    }, [t])
+    const displayErrorMessage = React.useMemo(
+      () => normalizeFriendlyErrorMessage(streamErrorMessage),
+      [normalizeFriendlyErrorMessage, streamErrorMessage]
+    )
+    const streamRunId = typeof message.metadata?.runId === 'string' && message.metadata.runId
+      ? message.metadata.runId
+      : null
+    const streamErrorDetail = typeof message.metadata?.errorDetail === 'string' && message.metadata.errorDetail
+      ? message.metadata.errorDetail
+      : null
+    const [copiedErrorDetail, setCopiedErrorDetail] = React.useState(false)
+    const [copiedDiagnosticIds, setCopiedDiagnosticIds] = React.useState(false)
+    const handleCopyErrorDetail = React.useCallback(() => {
+      if (!streamErrorDetail) return
+      void navigator.clipboard?.writeText(streamErrorDetail).then(() => {
+        setCopiedErrorDetail(true)
+        setTimeout(() => setCopiedErrorDetail(false), 2000)
+      }).catch(() => undefined)
+    }, [streamErrorDetail])
+    const handleCopyDiagnosticIds = React.useCallback(() => {
+      const lines = [
+        conversationId ? `${t('conversationId')}: ${conversationId}` : null,
+        streamRunId ? `${t('runId')}: ${streamRunId}` : null,
+      ].filter(Boolean)
+      if (!lines.length) return
+      void navigator.clipboard?.writeText(lines.join('\n')).then(() => {
+        setCopiedDiagnosticIds(true)
+        setTimeout(() => setCopiedDiagnosticIds(false), 2000)
+      }).catch(() => undefined)
+    }, [conversationId, streamRunId, t])
     const isErroredMessage = Boolean(isAssistant && message.metadata?.isError)
-    const preservedErrorNote = streamErrorMessage ?? t('partialResponseError')
+    const preservedErrorNote = displayErrorMessage ?? t('partialResponseError')
     const showPreservedErrorNote = Boolean(
       isErroredMessage && message.metadata?.preservedPartialProgress
     )
@@ -1259,6 +1320,17 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
       return true
     })
     const hasTextContent = textParts.some(part => part.text.length > 0)
+    const hasVisibleAssistantText = visibleContentEntries.some(
+      ({ part }) => isTextPart(part) && Boolean(part.text.trim())
+    )
+    const canListenOrCopy = !isErroredMessage || hasVisibleAssistantText
+    const hasAssistantActions = (
+      ((message.versionCount ?? 1) > 1 && Boolean(onSwitchVersion))
+      || canListenOrCopy
+      || Boolean(onRegenerate)
+      || Boolean(usage && typeof usage.prompt_tokens === 'number')
+      || (showFeedback && canListenOrCopy)
+    )
     const hasMessageContent = hasTextContent
       || otherParts.some(part => (
         isReasoningPart(part)
@@ -1633,6 +1705,7 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
           steps.push(
             <ChainOfThoughtStep
               key={`reasoning-${index}`}
+              collapsible
               icon={Brain}
               label={part.state === 'streaming'
                 ? tReasoning('thinking')
@@ -1640,7 +1713,7 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
               status={part.state === 'streaming' ? 'active' : 'complete'}
             >
               {part.text && (
-                <pre className="text-xs text-muted-foreground/70 whitespace-pre-wrap break-words font-sans">
+                <pre className="max-h-64 overflow-y-auto text-xs text-muted-foreground/70 whitespace-pre-wrap break-words font-sans">
                   {part.text}
                 </pre>
               )}
@@ -1751,22 +1824,78 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
             renderVisibleContent()
           )}
           {isErroredMessage && (
-            <div className={cn('flex flex-col gap-1 text-xs', !isStandaloneErrorMessage && 'mt-3')}>
-              <div className="flex items-start gap-1.5 text-destructive">
-                <AlertTriangle className={cn('h-3.5 w-3.5 shrink-0', !isStandaloneErrorMessage && 'mt-0.5')} />
-                <span>{showPreservedErrorNote ? preservedErrorNote : (streamErrorMessage ?? t('error'))}</span>
-                {typeof message.metadata?.errorCode === 'number' && (
-                  <code className="rounded bg-destructive/10 px-1 font-mono text-[10px]">
-                    {t('errorCode')} {message.metadata.errorCode}
-                  </code>
+            <div
+              className={cn(
+                'group/error rounded-xl border border-border/70 bg-muted/35 px-3.5 py-2.5 text-xs',
+                !isStandaloneErrorMessage && 'mt-3'
+              )}
+            >
+              <div className="flex items-start gap-2.5">
+                <div className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-destructive/10 text-destructive">
+                  <AlertTriangle className="h-3.5 w-3.5" />
+                </div>
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[13px] leading-relaxed text-foreground">
+                      {showPreservedErrorNote ? preservedErrorNote : (displayErrorMessage ?? t('error'))}
+                    </span>
+                    {(typeof message.metadata?.errorCode === 'number'
+                      || (showErrorDetail && typeof message.metadata?.errorCode === 'string' && message.metadata.errorCode)) && (
+                      <code className="rounded bg-destructive/10 px-1.5 py-0.5 font-mono text-[10px] text-destructive">
+                        {t('errorCode')} {String(message.metadata.errorCode)}
+                      </code>
+                    )}
+                  </div>
+                  {showErrorDetail && streamErrorDetail && (
+                    <div className="mt-1 rounded-lg border border-destructive/20 bg-destructive/5 p-2.5 text-destructive">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-medium">{t('errorDetail')}</span>
+                        <button
+                          type="button"
+                          onClick={handleCopyErrorDetail}
+                          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] hover:bg-destructive/10 cursor-pointer"
+                        >
+                          {copiedErrorDetail ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                          <span>{copiedErrorDetail ? t('copied') : t('copyErrorDetail')}</span>
+                        </button>
+                      </div>
+                      <pre className="mt-1 whitespace-pre-wrap break-all font-mono text-[11px] leading-relaxed">
+                        {streamErrorDetail}
+                      </pre>
+                    </div>
+                  )}
+                </div>
+                {(conversationId || streamRunId) && (
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <button
+                          type="button"
+                          onClick={handleCopyDiagnosticIds}
+                          aria-label={t('diagnosticInfo')}
+                          className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-foreground focus-visible:opacity-100 group-hover/error:opacity-100 group-focus-within/error:opacity-100 [@media(hover:none)]:opacity-100 cursor-pointer"
+                        >
+                          {copiedDiagnosticIds ? <Check className="h-3.5 w-3.5" /> : <AlertCircle className="h-3.5 w-3.5" />}
+                        </button>
+                      }
+                    />
+                    <TooltipContent side="top" align="end" sideOffset={6} className="max-w-xs space-y-1 p-2.5 text-[11px]">
+                      {conversationId && (
+                        <div className="flex items-center justify-between gap-3">
+                          <span className="shrink-0 opacity-75">{t('conversationId')}:</span>
+                          <code className="font-mono text-[10px]">{conversationId}</code>
+                        </div>
+                      )}
+                      {streamRunId && (
+                        <div className="flex items-center justify-between gap-3">
+                          <span className="shrink-0 opacity-75">{t('runId')}:</span>
+                          <code className="font-mono text-[10px]">{streamRunId}</code>
+                        </div>
+                      )}
+                    </TooltipContent>
+                  </Tooltip>
                 )}
               </div>
-              {conversationId && (
-                <div className="flex items-center gap-1.5 pl-5 text-muted-foreground">
-                  <span>{t('conversationId')}:</span>
-                  <code className="font-mono text-[10px]">{conversationId}</code>
-                </div>
-              )}
             </div>
           )}
           {isAssistant && isManuallyStoppedMessage && (
@@ -1788,8 +1917,13 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
       chainOfThoughtTitle,
       chainOfThoughtOpen,
       conversationId,
+      copiedDiagnosticIds,
+      copiedErrorDetail,
+      displayErrorMessage,
       editDraft,
       fileParts,
+      handleCopyDiagnosticIds,
+      handleCopyErrorDetail,
       hasChainOfThought,
       isAssistant,
       isChainOfThoughtStreaming,
@@ -1810,8 +1944,10 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
       renderVisibleContent,
       runInputLabel,
       saveEdit,
+      showErrorDetail,
       showPreservedErrorNote,
-      streamErrorMessage,
+      streamErrorDetail,
+      streamRunId,
       t,
     ])
 
@@ -1868,7 +2004,7 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
             )}
 
             {/* Actions for assistant messages */}
-            {isAssistant && !isStreaming && hasMessageContent && !hideMessageActions && (
+            {isAssistant && !isStreaming && hasMessageContent && !hideMessageActions && hasAssistantActions && (
            <MessageActions className={cn("transition-opacity", isSpeakingThisMessage ? "opacity-100" : "opacity-0 group-hover:opacity-100")}>
                 {/* Version switcher */}
                 {(message.versionCount ?? 1) > 1 && onSwitchVersion && (
@@ -1892,14 +2028,16 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
                     </button>
                   </div>
                 )}
-                <MessageAction
-                  tooltip={isSpeechSupported ? (isSpeakingThisMessage ? t('stopListening') : t('listen')) : t('speechUnavailable')}
-                  onClick={handleToggleSpeech}
-                  disabled={!isSpeechSupported}
-                >
-                  {isSpeakingThisMessage ? <Square className="h-4 w-4 fill-current" /> : <Volume2 className="h-4 w-4" />}
-                </MessageAction>
-                {showCopy && (
+                {canListenOrCopy && (
+                  <MessageAction
+                    tooltip={isSpeechSupported ? (isSpeakingThisMessage ? t('stopListening') : t('listen')) : t('speechUnavailable')}
+                    onClick={handleToggleSpeech}
+                    disabled={!isSpeechSupported}
+                  >
+                    {isSpeakingThisMessage ? <Square className="h-4 w-4 fill-current" /> : <Volume2 className="h-4 w-4" />}
+                  </MessageAction>
+                )}
+                {canListenOrCopy && showCopy && (
                   <MessageAction
                     tooltip={copied ? t('copied') : t('copy')}
                     onClick={handleCopy}
@@ -1930,7 +2068,7 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
                     </PopoverContent>
                   </Popover>
                 )}
-                {showFeedback && (
+                {showFeedback && canListenOrCopy && (
                   <>
                     <MessageAction
                       tooltip={t('helpful')}
@@ -1982,6 +2120,7 @@ function areMessagePropsEqual(prev: Readonly<MessageProps>, next: Readonly<Messa
     && prev.hideReasoning === next.hideReasoning
     && prev.hideCitations === next.hideCitations
     && prev.conversationId === next.conversationId
+    && prev.showErrorDetail === next.showErrorDetail
     && prev.chainOfThoughtOpen === next.chainOfThoughtOpen
     && prev.onChainOfThoughtOpenChange === next.onChainOfThoughtOpenChange
     && prev.onRequestScrollIntoView === next.onRequestScrollIntoView

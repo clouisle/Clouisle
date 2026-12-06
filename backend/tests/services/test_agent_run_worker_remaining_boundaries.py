@@ -1250,6 +1250,7 @@ async def test_run_agent_round_waiting_without_pending_interaction_raises(monkey
         run_obj.status = status
         run_obj.error_code = values.get("error_code")
         run_obj.error_message = values.get("error_message")
+        run_obj.error_detail = values.get("error_detail")
         return run_obj
 
     async def _heartbeat(_run_id, _conversation_id, stop):
@@ -1376,8 +1377,8 @@ async def test_run_agent_round_waiting_without_pending_interaction_raises(monkey
     )
 
     assert output["status"] == agent_run_worker.AgentRunStatus.FAILED.value
-    assert "waiting without a pending tool call" in output["error"]
     assert run.error_code == "RuntimeError"
+    assert "waiting without a pending tool call" in (run.error_detail or "")
     park_run_waiting.assert_not_awaited()
 
 
@@ -1547,6 +1548,36 @@ async def test_rebuild_context_restores_encrypted_pending_tool_calls(monkeypatch
     )
     assert cipher_only_context.resume_tool_calls == expected
     assert cipher_only_context.resume_tool_visible_names is None
+
+
+@pytest.mark.asyncio
+async def test_rebuild_context_localizes_document_tool_display_names(monkeypatch):
+    """Snapshot tools are labeled like configured tools, never by raw name."""
+    from app.services import agent_run_worker
+    from app.services.document_agent import set_document_context
+
+    agent = _resume_agent()
+    conversation = SimpleNamespace(id=uuid4(), user_id=uuid4())
+    user_msg = SimpleNamespace(id=uuid4(), rag_context=None, content="q")
+    _patch_resume_rebuild(monkeypatch, user_msg=user_msg)
+    monkeypatch.setattr(
+        "app.services.document_agent.load_document_context",
+        AsyncMock(return_value=SimpleNamespace()),
+    )
+
+    payload = _resume_payload(user_msg, locale="zh")
+    try:
+        loop_context, _loaded, _loop = await agent_run_worker._rebuild_context(
+            payload,
+            agent=agent,
+            conversation=conversation,
+            event_queue=asyncio.Queue(),
+        )
+    finally:
+        set_document_context(None)
+
+    assert loop_context.tool_display_names["document_outline"] == "文档大纲"
+    assert loop_context.tool_display_names["document_attach_block"] == "添加文档资源"
 
 
 @pytest.mark.asyncio

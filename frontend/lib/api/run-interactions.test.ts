@@ -68,3 +68,15 @@ describe('runInteractionsApi', () => {
     expect(getElicitationUrl({ mode: 'sampling', system_prompt: null, messages: [], max_tokens: 1, model_preferences: null })).toBeNull()
   })
 })
+
+describe('runInteractionsApi detail', () => {
+  test('reads one interaction with an optional silent flag', async () => {
+    get.mockResolvedValueOnce({ id: 'interaction-1' })
+
+    await expect(runInteractionsApi.get('interaction-1')).resolves.toEqual({ id: 'interaction-1' })
+    await runInteractionsApi.get('interaction-1', { silent: true })
+
+    expect(get).toHaveBeenNthCalledWith(1, '/run-interactions/interaction-1', { silent: undefined })
+    expect(get).toHaveBeenNthCalledWith(2, '/run-interactions/interaction-1', { silent: true })
+  })
+})

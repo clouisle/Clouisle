@@ -76,6 +76,8 @@ frontend 容器在 3000 端口运行 Nginx：静态文件直接返回，`/api/*`
 | sandbox-worker | `python main.py sandbox-worker -c ${SANDBOX_WORKER_CONCURRENCY:-1}` | 1+ |
 | beat | `python main.py beat` | **必须为 1** |
 
+> **说明**：没有单独迁移步骤。API 与 Celery worker 启动时会校验 schema，仅在缺少所需表时自动执行同一套幂等引导（由 PostgreSQL advisory lock 串行化）。正常重启只做校验，不执行 DDL；无需人工命令。
+
 > **重要**：beat 服务必须始终保持 1 个副本。运行多个 beat 会导致定时任务重复执行。
 
 Sandbox Worker 消费共享 `sandbox` 队列及每个 Worker 的专属会话队列。首个会话任务会等待就绪 Worker、在其上准备工作区，并将 worker/instance/node/storage/workspace 绑定持久化到 Redis；后续会话任务继续投递到该 Worker 的队列；无状态任务仍使用共享队列。未设置时，`SANDBOX_WORKER_ID` 会在每块 Worker 磁盘上生成并持久化，`SANDBOX_NODE_ID` 默认取 hostname。每个独立本地文件系统都必须有唯一磁盘身份，每台主机都应设置唯一 node ID；不要让副本共用 Worker ID 或物理工作区。工作区、检查点、身份、锁和缓存应保存在同一块持久化本地磁盘上。同盘上的受监督进程重启后可恢复最近一次已提交检查点。若原磁盘在有界恢复期内仍不可用，运行时可将会话重置到另一个就绪 Worker 上已准备好的工作区，并返回 `WORKSPACE_RESET`；未检查点状态会丢失，过时代次任务不会自动重放。增加 Worker 会提升新会话容量，但通常不会迁移已有会话。

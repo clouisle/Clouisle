@@ -1,0 +1,497 @@
+.colsland-rich-editor.bn-container {
+  --bn-colors-editor-background: transparent;
+  --bn-colors-editor-text: var(--foreground);
+}
+
+.colsland-rich-editor .bn-editor {
+  padding-inline: 0;
+  min-height: 12rem;
+}
+
+.colsland-rich-editor .bn-block-content {
+  border: 1px solid transparent;
+  border-radius: 0.5rem;
+  padding-inline: 0.5rem;
+}
+
+.colsland-rich-editor .bn-block[data-colsland-focused-block] > .bn-block-content {
+  border-color: var(--border);
+}
+
+/* Markers inherit the 16px body size, so bullets and to-do boxes read as tiny
+   next to CJK text. Scale them while keeping the first-line alignment. */
+.colsland-rich-editor .bn-block-content[data-content-type='bulletListItem']::before {
+  min-width: 1.5rem;
+  padding-right: 0.35rem;
+  font-size: 1.5em;
+  line-height: 1;
+}
+
+.colsland-rich-editor .bn-block-content[data-content-type='numberedListItem']::before {
+  min-width: 1.75rem;
+  font-size: 1.1em;
+}
+
+.colsland-rich-editor .bn-block-content[data-content-type='checkListItem'] > div > input {
+  width: 16px;
+  height: 16px;
+  margin-block: 4px;
+}
+
+/* Menus opened at the block handle must stay inside narrow viewports. */
+.bn-mantine .bn-menu-dropdown {
+  max-width: calc(100vw - 1rem);
+  box-sizing: border-box;
+}
+
+/* BlockNote portals menus outside the editor element. Each color section has
+   one heading and ten options; flow into a second column after the first.
+   Submenus opened from the drag handle are portaled outside `.bn-mantine`, so
+   its theme variables are unavailable there; use the app theme as fallback or
+   the popup renders transparent over the document.
+   Do not set `position` here: Mantine positions floating dropdowns absolutely,
+   and making the submenu relative would put it in flow inside the parent menu
+   and stretch it to the submenu's height. */
+.bn-mantine .bn-color-picker-dropdown,
+.bn-color-picker-dropdown {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(11, auto);
+  grid-auto-columns: minmax(0, 1fr);
+  width: min(20rem, calc(100vw - 1rem));
+  max-width: calc(100vw - 1rem);
+  max-height: min(34rem, calc(100dvh - 1rem));
+  overflow-y: auto;
+  box-sizing: border-box;
+  border: 1px solid var(--border, rgb(0 0 0 / 0.08));
+  border-radius: 8px;
+  background-color: var(--popover, var(--background, #fff));
+  color: var(--popover-foreground, var(--foreground, #111827));
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.12);
+}
+
+.bn-color-picker-dropdown .mantine-Menu-item:hover,
+.bn-color-picker-dropdown .mantine-Menu-item[aria-selected="true"] {
+  background-color: var(--accent, rgb(0 0 0 / 0.06));
+}
+
+/* The media block palette lives inside a menu clamped to the viewport; a fixed
+   width would overflow the menu on small screens. */
+.colsland-color-palette {
+  width: min(14rem, calc(100vw - 4rem));
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+
+.bn-mantine .bn-color-picker-dropdown:has(> .colsland-custom-colors) {
+  /* Mantine sets an inline max-content width, which truncates custom labels. */
+  width: min(20rem, calc(100vw - 1rem)) !important;
+  padding-bottom: 32px;
+}
+
+.bn-color-picker-dropdown > :first-child:not([class]):not([data-test]) {
+  grid-column: 1 / -1;
+  position: absolute;
+}
+
+/* Keep the shared file icon centered in BlockNote's 24px icon slot. */
+.colsland-rich-editor [data-file-block] .bn-file-name-with-icon {
+  align-items: center;
+}
+
+.colsland-rich-editor [data-file-block] .bn-file-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.colsland-rich-editor [data-file-block] .bn-file-icon > svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* Clickable media opens the file detail page; show a pointer cursor. */
+.colsland-rich-editor [data-content-type="file"] .bn-file-name-with-icon {
+  cursor: pointer;
+}
+
+/* Inline links render as compact tags instead of underlined text. */
+.colsland-rich-editor .bn-inline-content a {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  padding: 0 8px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  color: var(--primary);
+  line-height: 1.6;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.colsland-rich-editor .bn-inline-content a::before {
+  content: '';
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+  margin-right: 4px;
+  background-color: currentColor;
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 3h6v6'/%3E%3Cpath d='M10 14 21 3'/%3E%3Cpath d='M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 3h6v6'/%3E%3Cpath d='M10 14 21 3'/%3E%3Cpath d='M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6'/%3E%3C/svg%3E");
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-position: center;
+  mask-position: center;
+}
+
+.colsland-rich-editor .bn-inline-content a:hover {
+  background: color-mix(in srgb, var(--primary) 20%, transparent);
+}
+
+/* History preview: Feishu-style change marks. Inserted/deleted ranges get a
+   thin colored underline; the author/action chip floats above the line and
+   does not shift the document text. */
+.colsland-history-preview {
+  --colsland-diff-author: "";
+  --colsland-diff-insert-label: "";
+  --colsland-diff-delete-label: "";
+  --colsland-diff-color: #7c5cff;
+}
+
+/* Session comparison: the marks below show only this editor's net changes. */
+.colsland-history-session-note {
+  margin: 0 0 1.5rem;
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+}
+
+.colsland-history-preview ins[data-user-ids] > .bn-suggestion-mark,
+.colsland-history-preview [data-type="attributes"] > .bn-suggestion-mark {
+  position: relative;
+  background: transparent !important;
+  color: var(--colsland-diff-color) !important;
+  text-decoration: underline 2px solid var(--colsland-diff-color);
+  text-underline-offset: 4px;
+}
+
+
+/* Deleted blocks are represented by a translucent mask, never by BlockNote's
+   "DELETED" placeholder text. */
+.colsland-history-preview .bn-suggestion-node--delete > :first-child::before,
+.colsland-history-preview .bn-suggestion-node--delete .bn-block-content::before {
+  content: none !important;
+}
+
+.colsland-history-preview .bn-suggestion-node--delete .bn-block-content:not(:has(.bn-inline-content:not(.bn-source-block-popup *))) {
+  padding-top: 3px;
+}
+
+.colsland-history-preview del[data-inline="false"] {
+  display: block !important;
+  position: relative;
+  border-radius: 6px;
+}
+
+/* Inserted media blocks: the player is opaque, so the change tint must be an
+   overlay above it; the wrapper's own background never shows through. */
+.colsland-history-preview ins[data-inline="false"]:has(video, audio, .colsland-media-view) {
+  display: block !important;
+  position: relative;
+  border-radius: 6px;
+}
+
+.colsland-history-preview ins[data-inline="false"]:has(video, audio, .colsland-media-view)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border: 1px dashed color-mix(in srgb, var(--colsland-diff-color) 45%, transparent);
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--colsland-diff-color) 8%, transparent);
+  pointer-events: none;
+}
+
+/* Audio cards keep their own bar; it sits on the card, so it only needs a
+   divider instead of a scrim. */
+.colsland-history-preview .colsland-media-audio .colsland-media-controls {
+  border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--foreground) 6%, var(--background));
+}
+
+.colsland-history-preview del[data-inline="false"][data-colsland-empty-deleted] {
+  display: none !important;
+}
+
+.colsland-history-preview del[data-inline="false"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border: 1px dashed color-mix(in srgb, var(--colsland-diff-color) 35%, transparent);
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--colsland-diff-color) 10%, transparent);
+  pointer-events: none;
+}
+
+.colsland-history-preview del[data-user-ids] > .bn-suggestion-mark {
+  position: relative;
+  background: transparent !important;
+  color: color-mix(in srgb, var(--colsland-diff-color) 45%, var(--muted-foreground)) !important;
+  text-decoration: line-through 2px solid var(--colsland-diff-color);
+}
+
+/* BlockNote uses display: contents here; block-only changes still need a
+   local containing box for their author chip. Text changes use inline marks. */
+.colsland-history-preview ins[data-user-ids] > .bn-suggestion-node,
+.colsland-history-preview del[data-user-ids] > .bn-suggestion-node {
+  display: block !important;
+  position: relative;
+}
+
+.colsland-history-preview ins[data-user-ids] > .bn-suggestion-mark::before,
+.colsland-history-preview [data-type="attributes"] > .bn-suggestion-mark::before,
+.colsland-history-preview del[data-user-ids] > .bn-suggestion-mark::before,
+.colsland-history-preview ins[data-user-ids] > .bn-suggestion-node::before,
+.colsland-history-preview del[data-user-ids] > .bn-suggestion-node::before {
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  display: inline-flex;
+  align-items: center;
+  margin-bottom: 3px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--colsland-diff-color);
+  color: #fff;
+  font-size: 0.72em;
+  font-weight: 500;
+  line-height: 1.5;
+  white-space: nowrap;
+  vertical-align: baseline;
+  text-decoration: none;
+  pointer-events: none;
+}
+
+.colsland-history-preview ins[data-user-ids] > .bn-suggestion-mark::before,
+.colsland-history-preview [data-type="attributes"] > .bn-suggestion-mark::before,
+.colsland-history-preview ins[data-user-ids] > .bn-suggestion-node::before {
+  content: attr(data-colsland-diff-author, var(--colsland-diff-author)) " " var(--colsland-diff-insert-label);
+}
+
+.colsland-history-preview del[data-user-ids] > .bn-suggestion-mark::before,
+.colsland-history-preview del[data-user-ids] > .bn-suggestion-node::before {
+  content: attr(data-colsland-diff-author, var(--colsland-diff-author)) " " var(--colsland-diff-delete-label);
+  background: color-mix(in srgb, var(--colsland-diff-color) 16%, var(--background));
+  color: var(--colsland-diff-color);
+}
+
+/* A continuous replacement is a delete+insert cluster by one author. It keeps
+   one chip, which reports both actions instead of looking like a pure insert. */
+.colsland-history-preview .bn-suggestion-mark[data-colsland-diff-kind="both"]::before,
+.colsland-history-preview .bn-suggestion-node[data-colsland-diff-kind="both"]::before {
+  content: attr(data-colsland-diff-author, var(--colsland-diff-author)) " " var(--colsland-diff-insert-label) "/" var(--colsland-diff-delete-label);
+}
+
+/* One edit is split into several nested/adjacent marks by the Yjs renderer.
+   The first mark of a continuous run keeps the author chip; the rest must not
+   stack another label over the same sentence. The selectors mirror the label
+   rules' specificity so `content: none` actually wins. */
+.colsland-history-preview ins[data-colsland-diff-merged="true"] > .bn-suggestion-mark::before,
+.colsland-history-preview ins[data-colsland-diff-merged="true"] > .bn-suggestion-node::before,
+.colsland-history-preview del[data-colsland-diff-merged="true"] > .bn-suggestion-mark::before,
+.colsland-history-preview del[data-colsland-diff-merged="true"] > .bn-suggestion-node::before,
+.colsland-history-preview [data-type="attributes"][data-colsland-diff-merged="true"] > .bn-suggestion-mark::before,
+.colsland-history-preview [data-type="attributes"][data-colsland-diff-merged="true"] > .bn-suggestion-node::before {
+  content: none;
+}
+
+/* Match the two columns of preset menu items without adding grid tracks. */
+.colsland-custom-colors {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  left: 2px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  background: var(--bn-colors-menu-background);
+}
+
+.colsland-custom-color {
+  position: relative;
+  display: flex;
+  height: 30px;
+  min-width: 0;
+  align-items: center;
+  padding: calc(var(--mantine-spacing-xs, 8px) / 1.5) var(--mantine-spacing-sm, 12px);
+  border-radius: var(--bn-border-radius-small);
+  box-sizing: border-box;
+  color: var(--bn-colors-menu-text, var(--foreground));
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.colsland-custom-color:hover {
+  background: var(--bn-colors-hovered-background, var(--accent));
+  color: var(--bn-colors-hovered-text, var(--foreground));
+}
+
+.colsland-custom-color:has(input:focus-visible) {
+  outline: 2px solid var(--bn-colors-selected-background);
+  outline-offset: -2px;
+}
+
+.colsland-custom-color-icon {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  box-sizing: border-box;
+  margin-inline-end: var(--mantine-spacing-xs, 8px);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.colsland-custom-color-title {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.colsland-custom-color-check {
+  visibility: hidden;
+  flex: 0 0 10px;
+  margin-inline-start: var(--mantine-spacing-xs, 8px);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.colsland-custom-color[data-selected="true"] .colsland-custom-color-check {
+  visibility: visible;
+}
+
+.colsland-custom-color input[type="color"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* Document @mentions ------------------------------------------------------ */
+
+.colsland-mention {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 4px;
+  border-radius: 6px;
+  background: var(--bn-colors-highlights-blue-background, #ddebf1);
+  color: var(--bn-colors-highlights-blue-text, #0b6e99);
+  font-weight: 500;
+  white-space: nowrap;
+  vertical-align: baseline;
+  user-select: all;
+}
+
+.bn-root[data-color-scheme="dark"] .colsland-mention {
+  background: #164e63;
+  color: #cffafe;
+}
+
+
+.colsland-mention-chip-avatar {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  overflow: hidden;
+  border-radius: 999px;
+  font-size: 9px;
+  line-height: 1;
+}
+
+.colsland-mention-chip-avatar img {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+}
+
+.colsland-mention-label {
+  font-weight: 500;
+}
+
+.colsland-mention[data-mention-state="pending"] {
+  outline: 1px dashed currentColor;
+  outline-offset: 1px;
+}
+
+.colsland-mention-status {
+  font-size: 9px;
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  opacity: 0.75;
+  text-transform: uppercase;
+}
+
+.colsland-mention-feedback {
+  margin-bottom: 8px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+
+.colsland-mention-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--bn-colors-hovered-background, var(--accent));
+  color: var(--bn-colors-menu-text, var(--foreground));
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.colsland-mention-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Agent candidates in the @ menu */
+.colsland-agent-suggestion-avatar {
+  display: inline-flex;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+  color: var(--primary);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.colsland-agent-suggestion-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+

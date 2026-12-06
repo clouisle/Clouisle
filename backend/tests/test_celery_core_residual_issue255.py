@@ -164,6 +164,28 @@ def test_worker_preserves_explicit_ca_and_avoids_macos_system_trust_after_fork(
         assert module.os.environ.get("SSL_CERT_FILE") is None
 
 
+def test_worker_exits_when_database_initialization_fails(monkeypatch):
+    module, _ = _load_celery_module(monkeypatch)
+    register_tools = Mock()
+    _install_worker_boundaries(
+        monkeypatch,
+        SimpleNamespace(init=AsyncMock(side_effect=RuntimeError("migration failed"))),
+        AsyncMock(),
+        SimpleNamespace(filter=Mock()),
+        register_tools,
+    )
+    loop = asyncio.new_event_loop()
+    monkeypatch.setattr(asyncio, "new_event_loop", lambda: loop)
+    try:
+        with pytest.raises(SystemExit) as error:
+            module.init_tortoise()
+        assert error.value.code == 1
+        register_tools.assert_not_called()
+    finally:
+        loop.close()
+        asyncio.set_event_loop(None)
+
+
 @pytest.mark.parametrize("redis_result", [False, RuntimeError("redis unavailable")])
 def test_init_tortoise_skips_recovery_without_lock(monkeypatch, redis_result):
     module, app = _load_celery_module(monkeypatch)
@@ -245,6 +267,7 @@ def _install_worker_boundaries(
     monkeypatch, tortoise, get_redis, document, register_tools
 ):
     modules = {
+        "app.core.runtime_schema": SimpleNamespace(ensure_runtime_schema=AsyncMock()),
         "tortoise": SimpleNamespace(Tortoise=tortoise),
         "app.llm.tools.builtin": SimpleNamespace(
             register_all_builtin_tools=register_tools

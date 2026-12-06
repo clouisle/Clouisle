@@ -1,10 +1,18 @@
+
 msgid ""
 msgstr ""
-"Project-Id-Version: clouisle-backend\n"
+"Project-Id-Version:  clouisle-backend\n"
+"Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
+"POT-Creation-Date: 2026-12-06 23:25+0800\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: en\n"
+"Language-Team: en <LL@li.org>\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
 "MIME-Version: 1.0\n"
-"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.18.0\n"
 
 msgid "access_denied"
 msgstr "Access denied"
@@ -66,8 +74,26 @@ msgstr "You don't have access to this skill"
 msgid "skill_argument_validation_failed"
 msgstr "Skill arguments failed validation"
 
+msgid "skill_command_template_invalid"
+msgstr "Skill command template is invalid"
+
+msgid "skill_command_template_required"
+msgstr "Skill command template is required"
+
+msgid "skill_command_template_variable_missing"
+msgstr "Skill command template variable is missing: {variable}"
+
+msgid "skill_command_too_long"
+msgstr "Skill command is too long"
+
+msgid "skill_created"
+msgstr "Skill created successfully"
+
 msgid "skill_deleted"
 msgstr "Skill deleted successfully"
+
+msgid "skill_disabled"
+msgstr "Skill is disabled"
 
 msgid "skill_execution_failed"
 msgstr "Skill execution failed"
@@ -81,6 +107,9 @@ msgstr "Skill input schema is invalid"
 msgid "skill_invalid_name"
 msgstr "Skill name is invalid"
 
+msgid "skill_invalid_spec"
+msgstr "Skill runtime spec is invalid"
+
 msgid "skill_name_exists"
 msgstr "Skill with this name already exists"
 
@@ -92,6 +121,12 @@ msgstr "Skill not found"
 
 msgid "skill_referenced_by_agent"
 msgstr "This skill is still used by an agent"
+
+msgid "skill_shell_not_allowed"
+msgstr "Shell execution is not allowed for skills"
+
+msgid "skill_spec_name_mismatch"
+msgstr "Skill runtime spec name must match the skill name"
 
 msgid "skill_system_admin_required"
 msgstr "Only system administrators can manage system skills"
@@ -107,6 +142,21 @@ msgstr "Skill description is required"
 
 msgid "skill_duplicate_name_in_source"
 msgstr "Duplicate Skill name found in the same source"
+
+msgid "skill_execution_invalid"
+msgstr "Skill execution config is invalid"
+
+msgid "skill_execution_mode_invalid"
+msgstr "Skill execution mode is invalid"
+
+msgid "skill_execution_limits_invalid"
+msgstr "Skill execution limits are invalid"
+
+msgid "skill_execution_artifacts_invalid"
+msgstr "Skill execution artifacts are invalid"
+
+msgid "skill_execution_artifact_path_invalid"
+msgstr "Skill execution artifact path is invalid"
 
 msgid "skill_frontmatter_invalid"
 msgstr "Skill frontmatter is invalid"
@@ -139,7 +189,9 @@ msgid "skill_package_sync_too_large"
 msgstr "The Skill package is too large to deliver to the sandbox workspace"
 
 msgid "skill_execution_extension_deprecated"
-msgstr "x-clouisle.execution is ignored: bundled scripts run through the sandbox tools"
+msgstr ""
+"x-clouisle.execution is ignored: bundled scripts run through the sandbox "
+"tools"
 
 msgid "skill_name_invalid"
 msgstr "Skill name must use lowercase letters, digits, and single hyphens"
@@ -243,6 +295,36 @@ msgstr "Skill package path is invalid"
 msgid "skill_package_symlink_not_allowed"
 msgstr "Symlinks are not allowed in Skill packages"
 
+msgid "skill_execution_config_invalid"
+msgstr "Skill execution config is invalid"
+
+msgid "skill_package_payload_invalid"
+msgstr "Skill package payload is invalid"
+
+msgid "skill_package_payload_missing"
+msgstr "Skill package payload is missing"
+
+msgid "skill_script_execution_not_ready"
+msgstr "Script Skill execution is not available yet"
+
+msgid "skill_script_not_found"
+msgstr "Declared Skill script was not found"
+
+msgid "skill_script_runtime_invalid"
+msgstr "Skill script runtime is invalid"
+
+msgid "skill_script_runtime_required"
+msgstr "Script mode requires a runtime"
+
+msgid "skill_script_path_invalid"
+msgstr "Skill script path is invalid"
+
+msgid "skill_script_required"
+msgstr "Script mode requires a script path"
+
+msgid "skill_subdir_invalid"
+msgstr "Skill source subdirectory is invalid"
+
 msgid "skill_zip_file_too_large"
 msgstr "A file in the zip package is too large"
 
@@ -321,14 +403,209 @@ msgstr "API key updated successfully"
 msgid "archive_failed"
 msgstr "Archive failed"
 
+msgid "archive_task_completed"
+msgstr "Archive completed successfully"
+
 msgid "archive_task_started"
 msgstr "Archive task started successfully"
+
+msgid "audit_log_activate_user"
+msgstr "Activate user"
+
+msgid "audit_log_admin_disable_totp"
+msgstr "Admin disable user 2FA"
+
+msgid "audit_log_agent_create_memory_entity"
+msgstr "Agent created memory entity"
+
+msgid "audit_log_agent_create_memory_relation"
+msgstr "Agent created memory relation"
+
+msgid "audit_log_agent_update_memory_entity"
+msgstr "Agent updated memory entity"
+
+msgid "audit_log_bulk_force_password_change"
+msgstr "Bulk force password change"
+
+msgid "audit_log_change_password"
+msgstr "Change password"
+
+msgid "audit_log_create_agent"
+msgstr "Create agent"
+
+msgid "audit_log_create_api_key"
+msgstr "Create API key"
+
+msgid "audit_log_create_kb"
+msgstr "Create knowledge base"
+
+msgid "audit_log_create_model"
+msgstr "Create model configuration"
+
+msgid "audit_log_create_permission"
+msgstr "Create permission"
+
+msgid "audit_log_create_role"
+msgstr "Create role"
+
+msgid "audit_log_create_sso_provider"
+msgstr "Create SSO provider"
+
+msgid "audit_log_create_team"
+msgstr "Create team"
+
+msgid "audit_log_create_tool"
+msgstr "Create tool"
+
+msgid "audit_log_create_user"
+msgstr "Create user"
+
+msgid "audit_log_create_workflow"
+msgstr "Create workflow"
+
+msgid "audit_log_deactivate_user"
+msgstr "Deactivate user"
+
+msgid "audit_log_delete_agent"
+msgstr "Delete agent"
+
+msgid "audit_log_delete_message"
+msgstr "Delete message"
+
+msgid "audit_log_delete_api_key"
+msgstr "Delete API key"
+
+msgid "audit_log_delete_kb"
+msgstr "Delete knowledge base"
+
+msgid "audit_log_delete_memory_entity"
+msgstr "Delete memory entity"
+
+msgid "audit_log_delete_memory_relation"
+msgstr "Delete memory relation"
+
+msgid "audit_log_delete_model"
+msgstr "Delete model configuration"
+
+msgid "audit_log_delete_permission"
+msgstr "Delete permission"
+
+msgid "audit_log_delete_role"
+msgstr "Delete role"
+
+msgid "audit_log_delete_sso_provider"
+msgstr "Delete SSO provider"
+
+msgid "audit_log_delete_team"
+msgstr "Delete team"
+
+msgid "audit_log_delete_tool"
+msgstr "Delete tool"
 
 msgid "audit_log_delete_user"
 msgstr "Delete user"
 
+msgid "audit_log_delete_workflow"
+msgstr "Delete workflow"
+
+msgid "audit_log_disable_totp"
+msgstr "Disable two-factor authentication"
+
+msgid "audit_log_enable_totp"
+msgstr "Enable two-factor authentication"
+
+msgid "audit_log_exempt_password_expiration"
+msgstr "Exempt from password expiration"
+
+msgid "audit_log_force_password_change"
+msgstr "Force password change"
+
+msgid "audit_log_login_failed"
+msgstr "Login failed"
+
+msgid "audit_log_login_success"
+msgstr "Login successful"
+
+msgid "audit_log_logout"
+msgstr "Logout"
+
 msgid "audit_log_not_found"
 msgstr "Audit log not found"
+
+msgid "audit_log_publish_agent"
+msgstr "Publish agent"
+
+msgid "audit_log_regenerate_backup_codes"
+msgstr "Regenerate backup codes"
+
+msgid "audit_log_register"
+msgstr "User registration"
+
+msgid "audit_log_reset_password"
+msgstr "Reset password"
+
+msgid "audit_log_reset_password_expiration"
+msgstr "Reset password expiration"
+
+msgid "audit_log_sso_login_failed"
+msgstr "SSO login failed"
+
+msgid "audit_log_sso_login_success"
+msgstr "SSO login"
+
+msgid "audit_log_unpublish_agent"
+msgstr "Unpublish agent"
+
+msgid "audit_log_update_agent"
+msgstr "Update agent"
+
+msgid "audit_log_update_auto_notification_config"
+msgstr "Update auto notification config"
+
+msgid "audit_log_update_kb"
+msgstr "Update knowledge base"
+
+msgid "audit_log_update_memory_entity"
+msgstr "Update memory entity"
+
+msgid "audit_log_update_model"
+msgstr "Update model configuration"
+
+msgid "audit_log_update_permission"
+msgstr "Update permission"
+
+msgid "audit_log_update_role"
+msgstr "Update role"
+
+msgid "audit_log_update_settings"
+msgstr "Update site settings"
+
+msgid "audit_log_update_sso_provider"
+msgstr "Update SSO provider"
+
+msgid "audit_log_update_team"
+msgstr "Update team"
+
+msgid "audit_log_update_tool"
+msgstr "Update tool"
+
+msgid "audit_log_update_user"
+msgstr "Update user"
+
+msgid "audit_log_update_workflow"
+msgstr "Update workflow"
+
+msgid "audit_log_use_backup_code"
+msgstr "Use backup code"
+
+msgid "audit_log_verify_totp_failed"
+msgstr "Verify TOTP code (failed)"
+
+msgid "audit_log_verify_totp_success"
+msgstr "Verify TOTP code (success)"
+
+msgid "backup_code_used"
+msgstr "Backup code used. {remaining} codes remaining."
 
 msgid "backup_codes_regenerated"
 msgstr "Backup codes regenerated successfully"
@@ -358,13 +635,17 @@ msgid "asset_tool_read"
 msgstr "Read Attachment"
 
 msgid "asset_tool_read_description"
-msgstr "Read a bounded line range of a document attachment in this conversation. Continue with next_cursor until eof is true to reach the last character."
+msgstr ""
+"Read a bounded line range of a document attachment in this conversation. "
+"Continue with next_cursor until eof is true to reach the last character."
 
 msgid "asset_tool_search"
 msgstr "Search Attachment"
 
 msgid "asset_tool_search_description"
-msgstr "Search the full extracted text of a document attachment and return bounded matching snippets with line numbers."
+msgstr ""
+"Search the full extracted text of a document attachment and return bounded "
+"matching snippets with line numbers."
 
 msgid "asset_tool_start_line_description"
 msgstr "One-based line number to start reading from."
@@ -385,7 +666,12 @@ msgid "asset_tool_cursor_description"
 msgstr "next_cursor from a previous read_asset or search_asset result."
 
 msgid "asset_page_range_required"
-msgstr "Native PDF viewing requires an explicit page selection; use read_asset or search_asset to read document text."
+msgstr ""
+"Native PDF viewing requires an explicit page selection; use read_asset or "
+"search_asset to read document text."
+
+msgid "invalid_document_cursor"
+msgstr "Invalid or stale document cursor"
 
 msgid "document_extraction_empty"
 msgstr "No text could be extracted from this document."
@@ -421,7 +707,10 @@ msgid "asset_tool_materialize"
 msgstr "Materialize Attachment"
 
 msgid "asset_tool_materialize_description"
-msgstr "Write the raw bytes of a conversation attachment into the sandbox workspace so it can be read, edited, or collected as a download link. Only works when a sandbox session is available."
+msgstr ""
+"Write the raw bytes of a conversation attachment into the sandbox workspace "
+"so it can be read, edited, or collected as a download link. Only works when "
+"a sandbox session is available."
 
 msgid "asset_tool_materialize_path_description"
 msgstr "Destination path inside the sandbox workspace, e.g. /workspace/report.xlsx."
@@ -433,34 +722,66 @@ msgid "builtin_tool_artifact"
 msgstr "Create Download Link"
 
 msgid "builtin_tool_artifact_description"
-msgstr "Collect existing files or directories from /workspace and return fresh Markdown download links plus preview metadata. Call this only after verifying final user-facing files. If write, edit, or bash changes a collected file, call artifact again because earlier URLs are stale snapshots. Include the newest returned Markdown links in the final response body. Relative paths are interpreted from /workspace."
+msgstr ""
+"Collect existing files or directories from /workspace and return fresh "
+"Markdown download links plus preview metadata. Call this only after "
+"verifying final user-facing files. If write, edit, or bash changes a "
+"collected file, call artifact again because earlier URLs are stale "
+"snapshots. Include the newest returned Markdown links in the final response "
+"body. Relative paths are interpreted from /workspace."
 
 msgid "builtin_tool_bash"
 msgstr "Run Command"
 
 msgid "builtin_tool_bash_description"
-msgstr "Execute a Bash command in the sandbox workspace. Use this for running scripts, installing packages, inspecting files, and invoking CLI tools. The sandbox workspace is exposed as a real /workspace filesystem path; use paths under /workspace and set cwd to /workspace or a subdirectory. Python and Node scripts may use absolute /workspace paths or paths relative to their working directory. Root-level find scans are confined to /workspace. To install Python packages, run `python3 -m pip install <package>` or `pip install <package>`; pip commands are normalized to python3 -m pip. To run Python code, prefer writing a script with the write tool, then run `python3 /workspace/script.py`. Inline checks like `python3 -c \"print('ok')\"` are also allowed. For Node packages, use `npm install <package>` in the workspace, then run scripts with `node /workspace/script.js` or `npm run <script>`. If a module is missing, install it first instead of repeatedly retrying the same command."
+msgstr ""
+"Execute a Bash command in the sandbox workspace. Use this for running "
+"scripts, installing packages, inspecting files, and invoking CLI tools. The "
+"sandbox workspace is exposed as a real /workspace filesystem path; use paths"
+" under /workspace and set cwd to /workspace or a subdirectory. Python and "
+"Node scripts may use absolute /workspace paths or paths relative to their "
+"working directory. Root-level find scans are confined to /workspace. To "
+"install Python packages, run `python3 -m pip install <package>` or `pip "
+"install <package>`; pip commands are normalized to python3 -m pip. To run "
+"Python code, prefer writing a script with the write tool, then run `python3 "
+"/workspace/script.py`. Inline checks like `python3 -c \"print('ok')\"` are "
+"also allowed. For Node packages, use `npm install <package>` in the "
+"workspace, then run scripts with `node /workspace/script.js` or `npm run "
+"<script>`. If a module is missing, install it first instead of repeatedly "
+"retrying the same command."
 
 msgid "builtin_tool_edit"
 msgstr "Edit File"
 
 msgid "builtin_tool_edit_description"
-msgstr "Apply compact snapshot-verified replace, block, cut, insert, and paste operations. Cut registers persist across calls, and unchanged targets recover after line shifts."
+msgstr ""
+"Apply compact snapshot-verified replace, block, cut, insert, and paste "
+"operations. Cut registers persist across calls, and unchanged targets "
+"recover after line shifts."
 
 msgid "builtin_tool_edit_param_edits_description"
-msgstr "Ordered compact operations supporting ranges, approximate syntax blocks, persistent cut registers, and positional insert or paste."
+msgstr ""
+"Ordered compact operations supporting ranges, approximate syntax blocks, "
+"persistent cut registers, and positional insert or paste."
 
 msgid "builtin_tool_edit_param_path_description"
-msgstr "Existing text file to edit. Use a /workspace path or a relative path; paths outside /workspace are rejected."
+msgstr ""
+"Existing text file to edit. Use a /workspace path or a relative path; paths "
+"outside /workspace are rejected."
 
 msgid "builtin_tool_edit_param_tag_description"
-msgstr "Four-hex snapshot ID from read. Required for integer lines and head/tail-only operations; omit when every anchor is LINE#ID."
+msgstr ""
+"Four-hex snapshot ID from read. Required for integer lines and head/tail-"
+"only operations; omit when every anchor is LINE#ID."
 
 msgid "builtin_tool_calculate"
 msgstr "Calculate"
 
 msgid "builtin_tool_calculate_description"
-msgstr "Evaluate math expressions. Supports basic operators (+, -, *, /, //, %, **), math functions (sqrt, sin, cos, tan, log, exp, abs, round, min, max, floor, ceil), and constants (pi, e)."
+msgstr ""
+"Evaluate math expressions. Supports basic operators (+, -, *, /, //, %, **),"
+" math functions (sqrt, sin, cos, tan, log, exp, abs, round, min, max, floor,"
+" ceil), and constants (pi, e)."
 
 msgid "builtin_tool_calculate_param_expression_description"
 msgstr "Math expression, e.g. '2 + 3 * 4', 'sqrt(16)', 'sin(pi/2)'"
@@ -469,7 +790,9 @@ msgid "builtin_tool_fetch_webpage"
 msgstr "Fetch Webpage"
 
 msgid "builtin_tool_fetch_webpage_description"
-msgstr "Fetch webpage content. Read the text content of a URL for deeper inspection of search results."
+msgstr ""
+"Fetch webpage content. Read the text content of a URL for deeper inspection "
+"of search results."
 
 msgid "builtin_tool_fetch_webpage_param_url_description"
 msgstr "Webpage URL to fetch"
@@ -487,25 +810,34 @@ msgid "builtin_tool_mongodb_query"
 msgstr "MongoDB Query"
 
 msgid "builtin_tool_mongodb_query_description"
-msgstr "Inspect a MongoDB database read-only: list collections, infer document fields, find/count documents, or run a safe aggregation pipeline. The database is chosen by the connection."
+msgstr ""
+"Inspect a MongoDB database read-only: list collections, infer document "
+"fields, find/count documents, or run a safe aggregation pipeline. The "
+"database is chosen by the connection."
 
 msgid "builtin_tool_mysql_query"
 msgstr "MySQL Query"
 
 msgid "builtin_tool_mysql_query_description"
-msgstr "Inspect a MySQL or MariaDB database read-only: describe tables and run single SELECT statements. The database is chosen by the connection."
+msgstr ""
+"Inspect a MySQL or MariaDB database read-only: describe tables and run "
+"single SELECT statements. The database is chosen by the connection."
 
 msgid "builtin_tool_postgresql_query"
 msgstr "PostgreSQL Query"
 
 msgid "builtin_tool_postgresql_query_description"
-msgstr "Inspect a PostgreSQL database read-only: describe tables and run single SELECT statements. The database is chosen by the connection."
+msgstr ""
+"Inspect a PostgreSQL database read-only: describe tables and run single "
+"SELECT statements. The database is chosen by the connection."
 
 msgid "builtin_tool_redis_query"
 msgstr "Redis Query"
 
 msgid "builtin_tool_redis_query_description"
-msgstr "Inspect a Redis database read-only: scan key names, read one key, or run an allowlisted read command. The database is chosen by the connection."
+msgstr ""
+"Inspect a Redis database read-only: scan key names, read one key, or run an "
+"allowlisted read command. The database is chosen by the connection."
 
 msgid "builtin_tool_format_datetime_param_timestamp_description"
 msgstr "Unix timestamp (seconds). If omitted, uses current time."
@@ -520,7 +852,9 @@ msgid "builtin_tool_generate_image"
 msgstr "Generate Image"
 
 msgid "builtin_tool_generate_image_description"
-msgstr "Generate images from a prompt. Supports optional size, count, and reference images."
+msgstr ""
+"Generate images from a prompt. Supports optional size, count, and reference "
+"images."
 
 msgid "builtin_tool_generate_image_param_prompt_description"
 msgstr "Image generation prompt"
@@ -556,7 +890,9 @@ msgid "builtin_tool_generate_video"
 msgstr "Generate Video"
 
 msgid "builtin_tool_generate_video_description"
-msgstr "Generate a short video clip from a prompt. Use this when the user asks for cinematic motion, animated scenes, or motion-based concept clips."
+msgstr ""
+"Generate a short video clip from a prompt. Use this when the user asks for "
+"cinematic motion, animated scenes, or motion-based concept clips."
 
 msgid "builtin_tool_generate_video_param_prompt_description"
 msgstr "Video generation prompt"
@@ -586,16 +922,24 @@ msgid "builtin_tool_get_current_time"
 msgstr "Get Current Time"
 
 msgid "builtin_tool_get_current_time_description"
-msgstr "Get the current time. Returns the date, time, weekday, and timestamp for a specified timezone."
+msgstr ""
+"Get the current time. Returns the date, time, weekday, and timestamp for a "
+"specified timezone."
 
 msgid "builtin_tool_get_current_time_param_timezone_name_description"
-msgstr "Timezone name, e.g., 'UTC', 'Asia/Shanghai', 'America/New_York', 'Europe/London'. Default is UTC."
+msgstr ""
+"Timezone name, e.g., 'UTC', 'Asia/Shanghai', 'America/New_York', "
+"'Europe/London'. Default is UTC."
 
 msgid "builtin_tool_markitdown"
 msgstr "MarkItDown File Parser"
 
 msgid "builtin_tool_markitdown_description"
-msgstr "Parse file content. Convert PDF, Word, Excel, and PowerPoint documents to text. Use this tool when a user uploads a file and wants you to analyze its content. Supported formats: PDF, Word (.docx/.doc), Excel (.xlsx/.xls), PowerPoint (.pptx/.ppt), text files (.txt/.md/.csv/.json/.html/.xml)."
+msgstr ""
+"Parse file content. Convert PDF, Word, Excel, and PowerPoint documents to "
+"text. Use this tool when a user uploads a file and wants you to analyze its "
+"content. Supported formats: PDF, Word (.docx/.doc), Excel (.xlsx/.xls), "
+"PowerPoint (.pptx/.ppt), text files (.txt/.md/.csv/.json/.html/.xml)."
 
 msgid "builtin_tool_markitdown_param_files_url_description"
 msgstr "List of file URLs. Each URL points to a file to parse."
@@ -604,13 +948,19 @@ msgid "builtin_tool_read"
 msgstr "Read File"
 
 msgid "builtin_tool_read_description"
-msgstr "Read a UTF-8 text file with LINE#ID anchors bound to a full-file snapshot. Ranges and literal search preserve original line numbers for safe edit recovery."
+msgstr ""
+"Read a UTF-8 text file with LINE#ID anchors bound to a full-file snapshot. "
+"Ranges and literal search preserve original line numbers for safe edit "
+"recovery."
 
 msgid "builtin_tool_unit_convert"
 msgstr "Unit Convert"
 
 msgid "builtin_tool_unit_convert_description"
-msgstr "Convert units. Supports length (m, km, cm, mm, mi, yd, ft, in), weight (kg, g, mg, lb, oz, t), temperature (c, f, k), area (m2, km2, ha, acre), volume (l, ml, m3, gal), time (s, ms, min, h, d, wk), and data (b, kb, mb, gb, tb)."
+msgstr ""
+"Convert units. Supports length (m, km, cm, mm, mi, yd, ft, in), weight (kg, "
+"g, mg, lb, oz, t), temperature (c, f, k), area (m2, km2, ha, acre), volume "
+"(l, ml, m3, gal), time (s, ms, min, h, d, wk), and data (b, kb, mb, gb, tb)."
 
 msgid "builtin_tool_unit_convert_param_value_description"
 msgstr "Value to convert"
@@ -625,7 +975,9 @@ msgid "builtin_tool_web_search"
 msgstr "Web Search"
 
 msgid "builtin_tool_web_search_description"
-msgstr "Search the web. Use a search engine to find relevant information when you need up-to-date facts or research a topic."
+msgstr ""
+"Search the web. Use a search engine to find relevant information when you "
+"need up-to-date facts or research a topic."
 
 msgid "builtin_tool_web_search_param_query_description"
 msgstr "Search keywords or question"
@@ -637,40 +989,66 @@ msgid "builtin_tool_write"
 msgstr "Write File"
 
 msgid "builtin_tool_write_description"
-msgstr "Create a UTF-8 text file or replace its complete content in the sandbox workspace. Use read followed by edit for localized changes to an existing file."
+msgstr ""
+"Create a UTF-8 text file or replace its complete content in the sandbox "
+"workspace. Use read followed by edit for localized changes to an existing "
+"file."
 
 msgid "builtin_tool_bash_param_command_description"
-msgstr "Shell command to execute. Examples: `ls -la /workspace`, `python3 -m pip install python-docx`, `python3 /workspace/create_docx.py`, `npm install mammoth`, `node /workspace/convert.js`. Use /workspace paths when referencing files created by the read/write tools."
+msgstr ""
+"Shell command to execute. Examples: `ls -la /workspace`, `python3 -m pip "
+"install python-docx`, `python3 /workspace/create_docx.py`, `npm install "
+"mammoth`, `node /workspace/convert.js`. Use /workspace paths when "
+"referencing files created by the read/write tools."
 
 msgid "builtin_tool_bash_param_timeout_description"
-msgstr "Execution timeout in seconds. Increase this value for package installation, builds, or document conversion tasks."
+msgstr ""
+"Execution timeout in seconds. Increase this value for package installation, "
+"builds, or document conversion tasks."
 
 msgid "builtin_tool_bash_param_cwd_description"
-msgstr "Command working directory. Defaults to /workspace; use /workspace/subdir for files in subdirectories."
+msgstr ""
+"Command working directory. Defaults to /workspace; use /workspace/subdir for"
+" files in subdirectories."
 
 msgid "builtin_tool_read_param_path_description"
-msgstr "File path to read. Use /workspace/file.txt or a relative path such as file.txt; paths outside /workspace are rejected."
+msgstr ""
+"File path to read. Use /workspace/file.txt or a relative path such as "
+"file.txt; paths outside /workspace are rejected."
 
 msgid "builtin_tool_read_param_max_chars_description"
-msgstr "Maximum characters of hashline-formatted text to return after range and search filtering."
+msgstr ""
+"Maximum characters of hashline-formatted text to return after range and "
+"search filtering."
 
 msgid "builtin_tool_read_param_start_line_description"
 msgstr "First line to inspect, using 1-based file line numbers. Defaults to 1."
 
 msgid "builtin_tool_read_param_end_line_description"
-msgstr "Last line to inspect, inclusive. Omit to continue through the end of the file."
+msgstr ""
+"Last line to inspect, inclusive. Omit to continue through the end of the "
+"file."
 
 msgid "builtin_tool_read_param_search_description"
-msgstr "Optional case-sensitive literal text. Only matching lines in the requested range are returned."
+msgstr ""
+"Optional case-sensitive literal text. Only matching lines in the requested "
+"range are returned."
 
 msgid "builtin_tool_write_param_path_description"
-msgstr "File path to write. Use /workspace/script.py, /workspace/output/result.txt, or a relative path; paths outside /workspace are rejected."
+msgstr ""
+"File path to write. Use /workspace/script.py, /workspace/output/result.txt, "
+"or a relative path; paths outside /workspace are rejected."
 
 msgid "builtin_tool_write_param_content_description"
-msgstr "Complete UTF-8 text content to write. Use edit instead when only a localized section needs to change."
+msgstr ""
+"Complete UTF-8 text content to write. Use edit instead when only a localized"
+" section needs to change."
 
 msgid "builtin_tool_artifact_param_paths_description"
-msgstr "Files or directories to collect for download. Prefer object format such as [{\"path\":\"/workspace/output/report.docx\",\"description\":\"Generated report\"}]. String paths such as [\"output/report.docx\"] are also accepted."
+msgstr ""
+"Files or directories to collect for download. Prefer object format such as "
+"[{\"path\":\"/workspace/output/report.docx\",\"description\":\"Generated "
+"report\"}]. String paths such as [\"output/report.docx\"] are also accepted."
 
 msgid "builtin_tool_artifact_param_max_size_mb_description"
 msgstr "Maximum allowed size in MB for each collected artifact. Defaults to 10."
@@ -678,12 +1056,13 @@ msgstr "Maximum allowed size in MB for each collected artifact. Defaults to 10."
 msgid "builtin_tool_artifact_param_max_total_size_mb_description"
 msgstr "Maximum total upload size in MB for all collected artifacts. Defaults to 10."
 
-
 msgid "builtin_tool_rss_feed_reader"
 msgstr "RSS Feed Reader"
 
 msgid "builtin_tool_rss_feed_reader_description"
-msgstr "Fetch and parse RSS or Atom feeds, returning structured articles with titles, authors, published dates, summaries, and links."
+msgstr ""
+"Fetch and parse RSS or Atom feeds, returning structured articles with "
+"titles, authors, published dates, summaries, and links."
 
 msgid "builtin_tool_rss_feed_reader_param_url_description"
 msgstr "Full URL of the RSS or Atom feed (e.g. https://example.com/feed.xml)"
@@ -693,6 +1072,7 @@ msgstr "Maximum number of articles to return. Default 10, max 30."
 
 msgid "rss_feed_parse_error"
 msgstr "Failed to parse the specified RSS or Atom feed"
+
 msgid "can_only_regenerate_assistant"
 msgstr "Can only regenerate assistant messages"
 
@@ -730,7 +1110,9 @@ msgid "cannot_delete_system_role"
 msgstr "System roles cannot be deleted"
 
 msgid "cannot_disconnect_only_auth_method"
-msgstr "Cannot disconnect the only authentication method. Please set a password first."
+msgstr ""
+"Cannot disconnect the only authentication method. Please set a password "
+"first."
 
 msgid "cannot_modify_system_role"
 msgstr "System roles cannot be modified"
@@ -756,6 +1138,11 @@ msgstr "Human verification failed or expired. Please try again."
 msgid "captcha_required"
 msgstr "Human verification is required"
 
+msgid "chat_file_upload_instruction"
+msgstr ""
+"[The user uploaded the following files, please use the markitdown tool to "
+"parse the file content:]"
+
 msgid "chat_max_iterations_reached"
 msgstr "Reached the maximum tool-call iterations for this round."
 
@@ -766,7 +1153,10 @@ msgid "chat_context_summary_applied"
 msgstr "Applied a context summary before the next model call"
 
 msgid "context_budget_exceeded"
-msgstr "The required context exceeds the model's capacity. Shorten your message or attachments, reduce enabled tools, or choose a model with a larger context window."
+msgstr ""
+"The required context exceeds the model's capacity. Shorten your message or "
+"attachments, reduce enabled tools, or choose a model with a larger context "
+"window."
 
 msgid "context_summarization_failed"
 msgstr "Please clear or shorten the conversation history, then try again."
@@ -855,6 +1245,9 @@ msgstr "Document is not in pending status"
 msgid "document_process_failed"
 msgstr "Failed to process document"
 
+msgid "document_processed"
+msgstr "Document processed successfully"
+
 msgid "document_processing"
 msgstr "Document is currently being processed"
 
@@ -872,6 +1265,21 @@ msgstr "Document updated successfully"
 
 msgid "document_uploaded"
 msgstr "Document uploaded successfully"
+
+msgid "document_tool_attach_block"
+msgstr "Attach document asset"
+
+msgid "document_tool_outline"
+msgstr "Document outline"
+
+msgid "document_tool_read_block"
+msgstr "Read document block"
+
+msgid "document_tool_read_section"
+msgstr "Read document section"
+
+msgid "document_tool_search"
+msgstr "Search document"
 
 msgid "email_already_registered"
 msgstr "Email already registered"
@@ -922,7 +1330,9 @@ msgid "email_view_details"
 msgstr "View Details"
 
 msgid "email_code_body_text"
-msgstr "Your verification code is: {code}\nThis code is valid for 10 minutes."
+msgstr ""
+"Your verification code is: {code}\n"
+"This code is valid for 10 minutes."
 
 msgid "email_code_subject"
 msgstr "【{site_name}】Verification Code"
@@ -943,10 +1353,14 @@ msgid "email_profile_email_heading"
 msgstr "Confirm Your New Email"
 
 msgid "email_profile_email_ignore_notice"
-msgstr "If you did not request this email change, please ignore this email. Your current email will remain unchanged."
+msgstr ""
+"If you did not request this email change, please ignore this email. Your "
+"current email will remain unchanged."
 
 msgid "email_profile_email_intro"
-msgstr "You are updating the email for your {site_name} account. Please confirm the new email."
+msgstr ""
+"You are updating the email for your {site_name} account. Please confirm the "
+"new email."
 
 msgid "email_profile_email_subject"
 msgstr "【{site_name}】Confirm Your New Email"
@@ -955,13 +1369,18 @@ msgid "email_reset_button"
 msgstr "Reset Password"
 
 msgid "email_reset_link_text"
-msgstr "Or click the link to reset your password:\n{verify_url}\n\n"
+msgstr ""
+"Or click the link to reset your password:\n"
+"{verify_url}\n"
+"\n"
 
 msgid "email_reset_password_heading"
 msgstr "Reset Password"
 
 msgid "email_reset_password_ignore_notice"
-msgstr "If you did not request this, please ignore this email and change your password immediately."
+msgstr ""
+"If you did not request this, please ignore this email and change your "
+"password immediately."
 
 msgid "email_reset_password_intro"
 msgstr "You are resetting the password for {site_name}. Please complete verification."
@@ -985,7 +1404,10 @@ msgid "email_verify_button"
 msgstr "Verify Email"
 
 msgid "email_verify_link_text"
-msgstr "Or click the link to complete verification:\n{verify_url}\n\n"
+msgstr ""
+"Or click the link to complete verification:\n"
+"{verify_url}\n"
+"\n"
 
 msgid "embed_api_key_required"
 msgstr "API key is required for embed access"
@@ -995,7 +1417,6 @@ msgstr "This domain is not allowed to embed this resource"
 
 msgid "embed_not_enabled"
 msgstr "Embedding is not enabled for this resource"
-
 
 msgid "file_deleted"
 msgstr "File deleted successfully"
@@ -1018,6 +1439,9 @@ msgstr "File not found"
 msgid "file_parse_error"
 msgstr "Failed to parse file"
 
+msgid "file_parse_failed_placeholder"
+msgstr "[File parsing failed]"
+
 msgid "file_parsed"
 msgstr "File parsed successfully"
 
@@ -1029,9 +1453,9 @@ msgstr "File too large"
 
 msgid "file_uploaded"
 msgstr "File uploaded successfully"
+
 msgid "invalid_notification_channels"
 msgstr "Unsupported notification channel(s): {channels}"
-
 
 msgid "files_parsed"
 msgstr "Files parsed successfully"
@@ -1040,7 +1464,9 @@ msgid "feishu_api_error"
 msgstr "Feishu rejected the request: {error}"
 
 msgid "feishu_directory_sync_disabled"
-msgstr "Enable the Feishu integration and its directory sync capability before browsing or syncing departments."
+msgstr ""
+"Enable the Feishu integration and its directory sync capability before "
+"browsing or syncing departments."
 
 msgid "feishu_not_configured"
 msgstr "Save the Feishu app ID and app secret before browsing or syncing departments."
@@ -1049,10 +1475,22 @@ msgid "feishu_secret_undecryptable"
 msgstr "The stored Feishu app secret cannot be decrypted. Save the app secret again."
 
 msgid "feishu_notification_not_enabled"
-msgstr "Enable the Feishu integration and its notifications capability before sending notifications."
+msgstr ""
+"Enable the Feishu integration and its notifications capability before "
+"sending notifications."
 
 msgid "feishu_notification_not_configured"
-msgstr "Save the Feishu app ID and app secret, then grant the app permission to send direct messages."
+msgstr ""
+"Save the Feishu app ID and app secret, then grant the app permission to send"
+" direct messages."
+
+msgid "feishu_agent_chat_agent_unavailable"
+msgstr ""
+"This agent is not available for Feishu agent chat. Choose a published agent "
+"on an active team that you can access."
+
+msgid "feishu_agent_chat_agent_unpublished"
+msgstr "Only published agents can answer Feishu messages. Publish the agent first."
 
 msgid "feishu_test_recipient_unavailable"
 msgstr "Select an active user linked to Feishu."
@@ -1071,6 +1509,9 @@ msgstr "Invalid tool arguments"
 
 msgid "incorrect_email_or_password"
 msgstr "Incorrect email or password"
+
+msgid "insufficient_permission"
+msgstr "Insufficient permission to access this tool"
 
 msgid "insufficient_privileges"
 msgstr "Insufficient privileges"
@@ -1117,11 +1558,14 @@ msgstr "Knowledge base deleted successfully"
 msgid "kb_name_exists"
 msgstr "Knowledge base with this name already exists in the team"
 
+msgid "kb_no_results"
+msgstr "No relevant information found in the knowledge base."
+
 msgid "kb_not_found"
 msgstr "Knowledge base not found"
+
 msgid "kb_access_denied"
 msgstr "You don't have access to this knowledge base"
-
 
 msgid "kb_updated"
 msgstr "Knowledge base updated successfully"
@@ -1151,7 +1595,9 @@ msgid "mcp_invalid_request"
 msgstr "The MCP request is invalid or incomplete"
 
 msgid "mcp_invalid_resource_uri"
-msgstr "The MCP resource URI is invalid or still contains an unexpanded template variable"
+msgstr ""
+"The MCP resource URI is invalid or still contains an unexpanded template "
+"variable"
 
 msgid "mcp_request_timeout"
 msgstr "MCP request timed out"
@@ -1163,13 +1609,19 @@ msgid "mcp_tool_invalid_type"
 msgstr "The tool is not an MCP server definition"
 
 msgid "memory_embedding_failed"
-msgstr "Memory embedding failed. Check the embedding model configuration and service availability."
+msgstr ""
+"Memory embedding failed. Check the embedding model configuration and service"
+" availability."
 
 msgid "memory_embedding_model_disabled"
-msgstr "The embedding model used by memory is disabled. Enable it in model settings and for your team."
+msgstr ""
+"The embedding model used by memory is disabled. Enable it in model settings "
+"and for your team."
 
 msgid "memory_embedding_model_unavailable"
-msgstr "Memory requires an embedding model. Configure a default embedding model and authorize it for your team."
+msgstr ""
+"Memory requires an embedding model. Configure a default embedding model and "
+"authorize it for your team."
 
 msgid "memory_entity_ambiguous_name"
 msgstr "Multiple memory entities have this name. Search memory and use the entity ID."
@@ -1229,7 +1681,9 @@ msgid "memory_relation_created_tool"
 msgstr "Created relation: {source_name} --[{relation_type}]--> {target_name}"
 
 msgid "memory_search_empty"
-msgstr "No memories found. This might be the first conversation or the information hasn't been saved yet."
+msgstr ""
+"No memories found. This might be the first conversation or the information "
+"hasn't been saved yet."
 
 msgid "memory_search_results_found"
 msgstr "Found {count} relevant memories."
@@ -1237,9 +1691,10 @@ msgstr "Found {count} relevant memories."
 msgid "memory_subgraph_invalid_request"
 msgstr "Invalid memory graph request"
 
-
 msgid "memory_similar_entities_notice"
-msgstr " (Note: Similar entities exist: {similar_entities}. Consider if you meant to update one of them instead.)"
+msgstr ""
+" (Note: Similar entities exist: {similar_entities}. Consider if you meant to"
+" update one of them instead.)"
 
 msgid "memory_source_entity_not_found"
 msgstr "Source entity '{entity_name}' not found"
@@ -1255,6 +1710,9 @@ msgstr "Message not found"
 
 msgid "missing_user_id"
 msgstr "Missing user ID from SSO provider"
+
+msgid "model_already_exists"
+msgstr "Model with this provider and model ID already exists"
 
 msgid "model_api_key_required"
 msgstr "API key is required to test connection"
@@ -1272,24 +1730,35 @@ msgid "sandbox_network_allowlist_description"
 msgstr "Exact DNS hostnames permitted for sandbox HTTPS egress"
 
 msgid "sandbox_network_allowlist_invalid"
-msgstr "Use up to 200 exact DNS hostnames; IP addresses, wildcards, and invalid hostnames are not allowed"
+msgstr ""
+"Use up to 200 exact DNS hostnames; IP addresses, wildcards, and invalid "
+"hostnames are not allowed"
 
 msgid "ssrf_allowed_targets_description"
 msgstr "Outbound network allowlist (SSRF exemption targets)"
 
 msgid "ssrf_allowlist_invalid"
-msgstr "Enter a valid list of outbound network allowlist targets (IP, CIDR, or domain)"
+msgstr ""
+"Enter a valid list of outbound network allowlist targets (IP, CIDR, or "
+"domain)"
 
 msgid "ssrf_allowlist_entry_invalid"
-msgstr "Invalid allowlist entry, must be a valid IP, CIDR network, or domain (prefix *.domain supported)"
+msgstr ""
+"Invalid allowlist entry, must be a valid IP, CIDR network, or domain (prefix"
+" *.domain supported)"
 
 msgid "ssrf_allowlist_entry_forbidden"
-msgstr "Cloud metadata services, multicast/unspecified addresses, and universal wildcards cannot be allowlisted"
+msgstr ""
+"Cloud metadata services, multicast/unspecified addresses, and universal "
+"wildcards cannot be allowlisted"
+
 msgid "model_endpoint_base_url_invalid"
 msgstr "Enter a valid HTTP or HTTPS model Base URL"
 
 msgid "model_endpoint_not_allowlisted"
-msgstr "This model endpoint is not allowlisted. Add its Origin in Site Settings > Security."
+msgstr ""
+"This model endpoint is not allowlisted. Add its Origin in Site Settings > "
+"Security."
 
 msgid "model_discovery_api_key_required"
 msgstr "API key is required to fetch the model list"
@@ -1298,7 +1767,9 @@ msgid "model_discovery_base_url_invalid"
 msgstr "Enter an absolute HTTP or HTTPS API base URL"
 
 msgid "model_discovery_failed"
-msgstr "Could not fetch the model list. Check the API URL, API key, and provider compatibility."
+msgstr ""
+"Could not fetch the model list. Check the API URL, API key, and provider "
+"compatibility."
 
 msgid "model_discovery_not_supported"
 msgstr "This provider does not support remote model discovery"
@@ -1327,6 +1798,9 @@ msgstr "Model set as default successfully"
 msgid "model_test_failed"
 msgstr "Connection test failed for {provider}/{model} ({model_type}): {error}"
 
+msgid "model_test_pending"
+msgstr "Connection test pending implementation"
+
 msgid "model_test_success"
 msgstr "Connection test successful"
 
@@ -1337,13 +1811,20 @@ msgid "model_test_rate_limit_but_valid"
 msgstr "Rate limit exceeded, but API key is valid"
 
 msgid "model_test_rate_limited"
-msgstr "The provider rate limit was exceeded. Retry later or increase the provider quota."
+msgstr ""
+"The provider rate limit was exceeded. Retry later or increase the provider "
+"quota."
 
 msgid "model_test_chat_response_incompatible"
-msgstr "The provider returned an incompatible chat response. Verify the selected provider and that the Base URL exposes a compatible chat-completions endpoint."
+msgstr ""
+"The provider returned an incompatible chat response. Verify the selected "
+"provider and that the Base URL exposes a compatible chat-completions "
+"endpoint."
 
 msgid "model_test_provider_error_details"
-msgstr "Provider error: {error}. Check the provider configuration and request parameters."
+msgstr ""
+"Provider error: {error}. Check the provider configuration and request "
+"parameters."
 
 msgid "model_test_invalid_api_key"
 msgstr "Invalid API key"
@@ -1364,7 +1845,9 @@ msgid "model_type_not_supported"
 msgstr "Model type is not supported"
 
 msgid "model_test_unexpected_error"
-msgstr "The provider returned an unexpected error. Check the provider configuration and server logs."
+msgstr ""
+"The provider returned an unexpected error. Check the provider configuration "
+"and server logs."
 
 msgid "model_test_empty_response"
 msgstr "The model returned an empty response"
@@ -1418,10 +1901,14 @@ msgid "document_processing_failed_generic"
 msgstr "Document processing failed"
 
 msgid "image_understanding_failed"
-msgstr "Image understanding failed. Check that the configured image model endpoint and credentials are available."
+msgstr ""
+"Image understanding failed. Check that the configured image model endpoint "
+"and credentials are available."
 
 msgid "image_no_text_extracted"
-msgstr "No readable text was found in this image. Add a vision model to generate a visual description, or upload an image that contains text."
+msgstr ""
+"No readable text was found in this image. Add a vision model to generate a "
+"visual description, or upload an image that contains text."
 
 msgid "no_failed_chunks"
 msgstr "No failed chunks to retry"
@@ -1458,6 +1945,7 @@ msgstr "LLM"
 
 msgid "node_type_parameter_extractor"
 msgstr "Parameter Extractor"
+
 msgid "node_type_decision"
 msgstr "Decision"
 
@@ -1522,7 +2010,9 @@ msgid "notifications_created"
 msgstr "Notifications created successfully"
 
 msgid "notify_account_locked_content"
-msgstr "Your account has been locked due to too many failed login attempts. It will be unlocked in {lockout_minutes} minutes."
+msgstr ""
+"Your account has been locked due to too many failed login attempts. It will "
+"be unlocked in {lockout_minutes} minutes."
 
 msgid "notify_account_locked_title"
 msgstr "Account locked"
@@ -1540,46 +2030,95 @@ msgid "notify_agent_unpublished_title"
 msgstr "Agent unpublished"
 
 msgid "notify_apikey_expired_content"
-msgstr "Your API Key **{key_name}** ({key_prefix}...) has expired and is no longer valid. Please create a new API Key if needed."
+msgstr ""
+"Your API Key **{key_name}** ({key_prefix}...) has expired and is no longer "
+"valid. Please create a new API Key if needed."
 
 msgid "notify_apikey_expired_title"
 msgstr "API Key expired"
 
 msgid "notify_apikey_expiring_content"
-msgstr "Your API Key **{key_name}** ({key_prefix}...) will expire in {days} days. Please renew it to avoid service interruption."
+msgstr ""
+"Your API Key **{key_name}** ({key_prefix}...) will expire in {days} days. "
+"Please renew it to avoid service interruption."
 
 msgid "notify_apikey_expiring_title"
 msgstr "API Key expiring soon"
 
 msgid "notify_kb_doc_failed_content"
-msgstr "Document **{doc_name}** in knowledge base **{kb_name}** failed to index. Error: {error}"
+msgstr ""
+"Document **{doc_name}** in knowledge base **{kb_name}** failed to index. "
+"Error: {error}"
 
 msgid "notify_kb_doc_failed_title"
 msgstr "Document indexing failed"
 
 msgid "notify_kb_doc_indexed_content"
-msgstr "Document **{doc_name}** in knowledge base **{kb_name}** has been indexed successfully. Chunks: {chunk_count}, Tokens: {token_count}."
+msgstr ""
+"Document **{doc_name}** in knowledge base **{kb_name}** has been indexed "
+"successfully. Chunks: {chunk_count}, Tokens: {token_count}."
+
+msgid "notify_document_mention_content"
+msgstr ""
+"You were mentioned in a document.\n"
+"\n"
+"Open the document to view the conversation."
+
+msgid "notify_document_mention_detail"
+msgstr ""
+"{actor} mentioned you in “{document}”:\n"
+"\n"
+"“{excerpt}”\n"
+"\n"
+"Open the document to view it."
+
+msgid "notify_document_mention_where"
+msgstr ""
+"{actor} mentioned you in “{document}”.\n"
+"\n"
+"Open the document to view it."
+
+msgid "notify_document_mention_someone"
+msgstr "Someone"
+
+msgid "notify_document_mention_title"
+msgstr "New document mention"
 
 msgid "notify_kb_batch_indexed_content"
-msgstr "Batch documents in knowledge base **{kb_name}** have been indexed successfully, with a total of {count} document(s) processed."
+msgstr ""
+"Batch documents in knowledge base **{kb_name}** have been indexed "
+"successfully, with a total of {count} document(s) processed."
 
 msgid "notify_kb_batch_failed_content"
-msgstr "Batch document processing in knowledge base **{kb_name}** failed for all {count} document(s)."
+msgstr ""
+"Batch document processing in knowledge base **{kb_name}** failed for all "
+"{count} document(s)."
 
 msgid "notify_kb_batch_partial_content"
-msgstr "Batch processing in knowledge base **{kb_name}** finished: {total} document(s) in total ({success} succeeded, {failed} failed)."
+msgstr ""
+"Batch processing in knowledge base **{kb_name}** finished: {total} "
+"document(s) in total ({success} succeeded, {failed} failed)."
 
 msgid "notify_kb_doc_indexed_title"
 msgstr "Document indexed successfully"
 
 msgid "notify_login_anomaly_content"
-msgstr "A login to your account was detected from an unusual location or device.\n\n- **IP Address**: {ip_address}\n- **Time**: {login_time}\n- **User Agent**: {user_agent}\n\nIf this was not you, please change your password immediately."
+msgstr ""
+"A login to your account was detected from an unusual location or device.\n"
+"\n"
+"- **IP Address**: {ip_address}\n"
+"- **Time**: {login_time}\n"
+"- **User Agent**: {user_agent}\n"
+"\n"
+"If this was not you, please change your password immediately."
 
 msgid "notify_login_anomaly_title"
 msgstr "Unusual login detected"
 
 msgid "notify_password_changed_content"
-msgstr "Your password has been changed successfully. If you did not make this change, please contact the administrator immediately."
+msgstr ""
+"Your password has been changed successfully. If you did not make this "
+"change, please contact the administrator immediately."
 
 msgid "notify_password_changed_title"
 msgstr "Password changed"
@@ -1591,19 +2130,25 @@ msgid "notify_password_expired_title"
 msgstr "Password Expired"
 
 msgid "notify_password_expiring_content"
-msgstr "Your password will expire in {days} days. Please change it to avoid account lockout."
+msgstr ""
+"Your password will expire in {days} days. Please change it to avoid account "
+"lockout."
 
 msgid "notify_password_expiring_title"
 msgstr "Password Expiring Soon"
 
 msgid "notify_password_force_change_content"
-msgstr "You are required to change your password. Please log in and update your password."
+msgstr ""
+"You are required to change your password. Please log in and update your "
+"password."
 
 msgid "notify_password_force_change_title"
 msgstr "Password Change Required"
 
 msgid "notify_team_member_added_content"
-msgstr "You have been added to team **{team_name}** by **{operator}** with role **{role}**."
+msgstr ""
+"You have been added to team **{team_name}** by **{operator}** with role "
+"**{role}**."
 
 msgid "notify_team_member_added_team_content"
 msgstr "**{username}** has joined the team with role **{role}**."
@@ -1633,7 +2178,9 @@ msgid "notify_team_model_granted_title"
 msgstr "Model authorized"
 
 msgid "notify_team_model_revoked_content"
-msgstr "Model **{model_name}** authorization has been revoked from your team **{team_name}**."
+msgstr ""
+"Model **{model_name}** authorization has been revoked from your team "
+"**{team_name}**."
 
 msgid "notify_team_model_revoked_title"
 msgstr "Model authorization revoked"
@@ -1651,25 +2198,33 @@ msgid "notify_team_ownership_transferred_title"
 msgstr "Team ownership transferred"
 
 msgid "notify_team_role_changed_content"
-msgstr "Your role in team **{team_name}** has been changed from **{old_role}** to **{new_role}**."
+msgstr ""
+"Your role in team **{team_name}** has been changed from **{old_role}** to "
+"**{new_role}**."
 
 msgid "notify_team_role_changed_title"
 msgstr "Team role changed"
 
 msgid "notify_user_activated_content"
-msgstr "Your account has been activated by the administrator. You can now use the system."
+msgstr ""
+"Your account has been activated by the administrator. You can now use the "
+"system."
 
 msgid "notify_user_activated_title"
 msgstr "Account activated"
 
 msgid "notify_user_deactivated_content"
-msgstr "Your account has been deactivated by the administrator. Please contact the administrator if you have any questions."
+msgstr ""
+"Your account has been deactivated by the administrator. Please contact the "
+"administrator if you have any questions."
 
 msgid "notify_user_deactivated_title"
 msgstr "Account deactivated"
 
 msgid "notify_user_password_reset_content"
-msgstr "Your password has been reset by the administrator. Please log in with your new password."
+msgstr ""
+"Your password has been reset by the administrator. Please log in with your "
+"new password."
 
 msgid "notify_user_password_reset_title"
 msgstr "Password reset"
@@ -1687,10 +2242,18 @@ msgid "notify_workflow_run_failed_title"
 msgstr "Workflow run failed"
 
 msgid "notify_workflow_run_success_content"
-msgstr "Workflow **{workflow_name}** has completed successfully. Duration: {duration}ms, Nodes executed: {node_count}."
+msgstr ""
+"Workflow **{workflow_name}** has completed successfully. Duration: "
+"{duration}ms, Nodes executed: {node_count}."
 
 msgid "notify_workflow_run_success_title"
 msgstr "Workflow run completed"
+
+msgid "notify_workflow_pause_pending_title"
+msgstr "Workflow waiting for review"
+
+msgid "notify_workflow_pause_pending_content"
+msgstr "Workflow **{workflow_name}** is waiting for input at node **{node_name}**."
 
 msgid "notify_tool_approval_pending_title"
 msgstr "Tool approval requested"
@@ -1773,6 +2336,9 @@ msgstr "Password changed successfully"
 msgid "password_expired"
 msgstr "Your password has expired. Please change your password to continue."
 
+msgid "password_expiring_soon"
+msgstr "Your password will expire in {days} days. Please change it soon."
+
 msgid "password_login_disabled"
 msgstr "Password login is disabled. Please use SSO to sign in."
 
@@ -1821,6 +2387,117 @@ msgstr "Permission with this code already exists"
 msgid "profile_updated"
 msgstr "Profile updated successfully"
 
+msgid "project_access_denied"
+msgstr "You don't have access to this project"
+
+msgid "project_agent_added"
+msgstr "Project agents updated"
+
+msgid "project_agent_not_available"
+msgstr "This agent is not available in the project team"
+
+msgid "project_agent_not_found"
+msgstr "Project agent not found"
+
+msgid "project_agent_removed"
+msgstr "Project agent removed"
+
+msgid "project_asset_deleted"
+msgstr "Asset moved to trash"
+
+msgid "project_asset_not_found"
+msgstr "Asset not found"
+
+msgid "project_created"
+msgstr "Project created successfully"
+
+msgid "project_deleted"
+msgstr "Project deleted successfully"
+
+msgid "project_document_not_ready"
+msgstr "Document collaboration is starting. Retry in a moment."
+
+msgid "project_document_created"
+msgstr "Document created"
+
+msgid "project_document_deleted"
+msgstr "Document moved to trash"
+
+msgid "project_document_not_found"
+msgstr "Document not found"
+
+msgid "project_document_restored"
+msgstr "Document restored"
+
+msgid "project_document_too_large"
+msgstr "Document content is too large"
+
+msgid "project_document_updated"
+msgstr "Document saved"
+
+msgid "project_folder_created"
+msgstr "Folder created"
+
+msgid "project_folder_deleted"
+msgstr "Folder moved to trash"
+
+msgid "project_folder_depth_exceeded"
+msgstr "Folder depth limit exceeded"
+
+msgid "project_folder_move_invalid"
+msgstr "Cannot move a folder into itself or one of its descendants"
+
+msgid "project_folder_name_exists"
+msgstr "A folder with this name already exists"
+
+msgid "project_folder_not_empty"
+msgstr "Folder is not empty"
+
+msgid "project_folder_not_found"
+msgstr "Folder not found"
+
+msgid "project_folder_updated"
+msgstr "Folder updated"
+
+msgid "project_last_owner_required"
+msgstr "A project must keep at least one owner"
+
+msgid "project_member_added"
+msgstr "Project members updated"
+
+msgid "project_member_not_found"
+msgstr "Project member not found"
+
+msgid "project_member_not_in_team"
+msgstr "User is not a member of the project team"
+
+msgid "project_member_removed"
+msgstr "Project member removed"
+
+msgid "project_member_updated"
+msgstr "Project member role updated"
+
+msgid "project_not_found"
+msgstr "Project not found"
+
+msgid "project_updated"
+msgstr "Project updated successfully"
+
+msgid "project_folder_restored"
+msgstr "Folder restored"
+
+msgid "project_asset_restored"
+msgstr "Asset restored"
+
+msgid "project_folder_purged"
+msgstr "Folder permanently deleted"
+
+msgid "project_asset_purged"
+msgstr "Asset permanently deleted"
+
+msgid "project_document_purged"
+msgstr "Document permanently deleted"
+
 msgid "registration_disabled"
 msgstr "Registration is currently disabled"
 
@@ -1843,10 +2520,14 @@ msgid "rate_limit_exceeded"
 msgstr "Rate limit exceeded"
 
 msgid "registration_successful_superadmin"
-msgstr "Registration successful. You are the first user and have been promoted to Super Admin!"
+msgstr ""
+"Registration successful. You are the first user and have been promoted to "
+"Super Admin!"
 
 msgid "require_superadmin_sso"
-msgstr "At least one super admin must have an SSO connection before disabling password login."
+msgstr ""
+"At least one super admin must have an SSO connection before disabling "
+"password login."
 
 msgid "reset_password_email_sent"
 msgstr "If the email exists, a password reset link has been sent"
@@ -2130,7 +2811,6 @@ msgstr "Your session has expired due to a new login from another device"
 msgid "setting_not_found"
 msgstr "Setting '{key}' not found"
 
-
 msgid "smtp_not_configured"
 msgstr "Email service is not configured"
 
@@ -2153,10 +2833,21 @@ msgid "sso_invalid_icon_url"
 msgstr "Icon URL must start with http:// or https://"
 
 msgid "sso_invalid_provider_name"
-msgstr "Provider name must start with a lowercase letter and contain only lowercase letters, numbers, hyphens, and underscores"
+msgstr ""
+"Provider name must start with a lowercase letter and contain only lowercase "
+"letters, numbers, hyphens, and underscores"
 
 msgid "sso_login_failed"
 msgstr "SSO login failed"
+
+msgid "sso_provider_config_error"
+msgstr "Provider configuration error: {error}"
+
+msgid "sso_provider_config_error_generic"
+msgstr "Provider configuration is invalid"
+
+msgid "sso_provider_config_valid"
+msgstr "Provider configuration is valid"
 
 msgid "sso_missing_authorization_code"
 msgstr "Missing authorization code"
@@ -2189,7 +2880,9 @@ msgid "sso_registration_disabled"
 msgstr "SSO registration is disabled"
 
 msgid "sso_connection_exists"
-msgstr "This account or Feishu identity is already linked. Unlink it first or contact an administrator."
+msgstr ""
+"This account or Feishu identity is already linked. Unlink it first or "
+"contact an administrator."
 
 msgid "sso_session_expired"
 msgstr "SSO session expired"
@@ -2260,12 +2953,28 @@ msgstr "Team owner permission required"
 msgid "team_updated"
 msgstr "Team updated successfully"
 
-
 msgid "test_email_body_html"
-msgstr "\n<!DOCTYPE html>\n<html>\n<head>\n    <meta charset=\"utf-8\">\n</head>\n<body style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;\">\n    <h2 style=\"color: #333;\">✅ SMTP Configuration Test Successful</h2>\n    <p>This is a test email from <strong>{site_name}</strong>.</p>\n    <p style=\"color: #666;\">If you received this email, your SMTP configuration is working correctly.</p>\n</body>\n</html>\n"
+msgstr ""
+"\n"
+"<!DOCTYPE html>\n"
+"<html>\n"
+"<head>\n"
+"    <meta charset=\"utf-8\">\n"
+"</head>\n"
+"<body style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', "
+"Roboto, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;\">\n"
+"    <h2 style=\"color: #333;\">✅ SMTP Configuration Test Successful</h2>\n"
+"    <p>This is a test email from <strong>{site_name}</strong>.</p>\n"
+"    <p style=\"color: #666;\">If you received this email, your SMTP "
+"configuration is working correctly.</p>\n"
+"</body>\n"
+"</html>\n"
 
 msgid "test_email_body_text"
-msgstr "This is a test email from {site_name}.\n\nIf you received this email, your SMTP configuration is working correctly."
+msgstr ""
+"This is a test email from {site_name}.\n"
+"\n"
+"If you received this email, your SMTP configuration is working correctly."
 
 msgid "test_email_sent"
 msgstr "Test email sent successfully"
@@ -2273,17 +2982,16 @@ msgstr "Test email sent successfully"
 msgid "test_email_subject"
 msgstr "【{site_name}】Test Email"
 
-
 msgid "test_notification_title"
 msgstr "【{site_name}】Test Message"
 
-
 msgid "test_webhook_content"
-msgstr "This is a test message. If you received this, your Webhook configuration is working correctly."
+msgstr ""
+"This is a test message. If you received this, your Webhook configuration is "
+"working correctly."
 
 msgid "test_webhook_sent"
 msgstr "Test Webhook notification sent successfully"
-
 
 msgid "token_expired"
 msgstr "Token expired"
@@ -2301,42 +3009,70 @@ msgid "tool_code_not_defined"
 msgstr "No code defined for this tool"
 
 msgid "tool_name_invalid_format"
-msgstr "Tool name must start with a letter and contain only letters, numbers, and underscores"
+msgstr ""
+"Tool name must start with a letter and contain only letters, numbers, and "
+"underscores"
+
+msgid "tool_config_already_exists"
+msgstr "Tool configuration already exists"
+
+msgid "tool_config_created"
+msgstr "Tool configuration created successfully"
+
+msgid "tool_config_deleted"
+msgstr "Tool configuration deleted successfully"
+
+msgid "tool_config_not_found"
+msgstr "Tool configuration not found"
+
+msgid "tool_config_updated"
+msgstr "Tool configuration updated successfully"
 
 msgid "tool_connection_access_denied"
 msgstr "You do not have permission to use this connection"
 
 msgid "agent_tool_access_denied"
-msgstr "You cannot access the Agent's tool ‘{tool_name}’. Ask its owner or team administrator for access."
+msgstr ""
+"You cannot access the Agent's tool ‘{tool_name}’. Ask its owner or team "
+"administrator for access."
 
 msgid "agent_tool_connection_required"
-msgstr "Tool ‘{tool_name}’ needs a connection. Open its connection settings, add your account or sign in, then try again."
+msgstr ""
+"Tool ‘{tool_name}’ needs a connection. Open its connection settings, add "
+"your account or sign in, then try again."
 
 msgid "agent_tool_connection_inactive"
-msgstr "Tool ‘{tool_name}’ needs its connection reauthorized. Open its connection settings and sign in again."
+msgstr ""
+"Tool ‘{tool_name}’ needs its connection reauthorized. Open its connection "
+"settings and sign in again."
 
 msgid "agent_tool_connection_default_required"
-msgstr "Tool ‘{tool_name}’ has multiple personal connections. Set a default in its connection settings and try again."
+msgstr ""
+"Tool ‘{tool_name}’ has multiple personal connections. Set a default in its "
+"connection settings and try again."
 
 msgid "agent_tool_connection_access_denied"
-msgstr "You cannot use the connection configured for tool ‘{tool_name}’. Ask the Agent owner to review its connection settings."
+msgstr ""
+"You cannot use the connection configured for tool ‘{tool_name}’. Ask the "
+"Agent owner to review its connection settings."
 
 msgid "tool_access_denied"
-msgstr "You do not have access to this tool. Ask its owner or team administrator for access."
+msgstr ""
+"You do not have access to this tool. Ask its owner or team administrator for"
+" access."
 
 msgid "tool_connection_default_conflict"
 msgstr "Another default connection was selected concurrently; refresh and try again"
 
 msgid "tool_connection_default_required"
-msgstr "Multiple personal connections are available for this tool; set a default in Connection settings or select a connection explicitly"
-
-
-
-
-
+msgstr ""
+"Multiple personal connections are available for this tool; set a default in "
+"Connection settings or select a connection explicitly"
 
 msgid "tool_connection_inactive"
-msgstr "This connection is revoked or requires re-authentication; reconnect it in Connection settings"
+msgstr ""
+"This connection is revoked or requires re-authentication; reconnect it in "
+"Connection settings"
 
 msgid "tool_connection_invalid"
 msgstr "Invalid connection configuration"
@@ -2345,7 +3081,9 @@ msgid "tool_connection_not_found"
 msgstr "Connection not found"
 
 msgid "tool_connection_required"
-msgstr "A connection is required: open Connection settings to add an account or sign in, then try again"
+msgstr ""
+"A connection is required: open Connection settings to add an account or sign"
+" in, then try again"
 
 msgid "tool_connection_secret_unreadable"
 msgstr "Stored connection credentials cannot be read; re-authenticate the connection"
@@ -2368,6 +3106,12 @@ msgstr "Tool deleted successfully"
 msgid "tool_duplicated"
 msgstr "Tool duplicated successfully"
 
+msgid "tool_execute_error"
+msgstr "Tool execution failed: {error}"
+
+msgid "tool_execute_success"
+msgstr "Tool executed successfully"
+
 msgid "tool_knowledge_search"
 msgstr "Knowledge Search"
 
@@ -2375,7 +3119,9 @@ msgid "tool_name_exists"
 msgstr "Tool with this name already exists"
 
 msgid "tool_builtin_not_creatable"
-msgstr "Builtin tools are provided by the platform and cannot be created through this endpoint"
+msgstr ""
+"Builtin tools are provided by the platform and cannot be created through "
+"this endpoint"
 
 msgid "team_id_required"
 msgstr "Select a team before running this operation"
@@ -2384,10 +3130,14 @@ msgid "tool_not_found"
 msgstr "Tool not found"
 
 msgid "tool_secret_inline_not_allowed"
-msgstr "Secret values are not accepted in tool definitions: {fields}. Declare a connection field and store the secret in a connection, then reference it as {{{{field}}}}."
+msgstr ""
+"Secret values are not accepted in tool definitions: {fields}. Declare a "
+"connection field and store the secret in a connection, then reference it as "
+"{{{{field}}}}."
 
 msgid "tool_search_memory"
 msgstr "Search Memory"
+
 msgid "tool_get_memory_subgraph"
 msgstr "Get Memory Subgraph"
 
@@ -2421,8 +3171,40 @@ msgstr "Update Memory Entity"
 msgid "tool_updated"
 msgstr "Tool updated successfully"
 
+msgid "tool_name_required"
+msgstr "Tool name is required"
+
+msgid "agent_context_required_for_knowledge_search"
+msgstr "Agent context required for knowledge_search"
+
 msgid "query_parameter_required"
 msgstr "Query parameter is required"
+
+msgid "user_context_required_for_memory_tools"
+msgstr "User context required for memory tools"
+
+msgid "memory_tool_create_entity_requires_name_and_entity_type"
+msgstr "name and entity_type are required for create_memory_entity"
+
+msgid "memory_tool_create_relation_requires_fields"
+msgstr ""
+"source_entity_name, target_entity_name, and relation_type are required for "
+"create_memory_relation"
+
+msgid "memory_tool_update_entity_requires_entity_name"
+msgstr "entity_name is required for update_memory_entity"
+
+msgid "memory_tool_search_requires_query"
+msgstr "query is required for search_memory"
+
+msgid "invalid_mcp_tool_name_format"
+msgstr "Invalid MCP tool name format: {tool_name}"
+
+msgid "agent_context_required_for_mcp_tool"
+msgstr "Agent context required for MCP tool"
+
+msgid "mcp_tool_not_found"
+msgstr "MCP tool not found: {server_name}"
 
 msgid "mcp_tool_missing_configuration"
 msgstr "MCP tool has no configuration: {tool_name}"
@@ -2432,6 +3214,9 @@ msgstr "HTTP URL is missing values for template fields: {fields}"
 
 msgid "mcp_tool_execution_failed"
 msgstr "MCP tool execution failed"
+
+msgid "custom_tool_not_found"
+msgstr "Custom tool '{tool_name}' not found"
 
 msgid "custom_image_provider_requires_base_url"
 msgstr "Custom image provider requires base_url"
@@ -2464,7 +3249,9 @@ msgid "unsupported_custom_tool_type"
 msgstr "Unsupported custom tool type: {tool_type}"
 
 msgid "unsupported_code_execution_language"
-msgstr "Unsupported language: {language}. Only 'javascript' and 'python' are supported."
+msgstr ""
+"Unsupported language: {language}. Only 'javascript' and 'python' are "
+"supported."
 
 msgid "totp_already_enabled"
 msgstr "Two-factor authentication is already enabled"
@@ -2569,7 +3356,9 @@ msgid "workflow_media_invalid_mode"
 msgstr "Select image or video generation mode in the media generation node"
 
 msgid "workflow_media_model_not_found"
-msgstr "The model selected in the media generation node no longer exists; select an available model"
+msgstr ""
+"The model selected in the media generation node no longer exists; select an "
+"available model"
 
 msgid "workflow_media_model_required"
 msgstr "Select a model in the media generation node before running the workflow"
@@ -2596,23 +3385,35 @@ msgid "tool_approval_cancelled"
 msgstr "The tool approval was cancelled or is no longer valid"
 
 msgid "tool_approval_unavailable"
-msgstr "This tool requires approval, which is not available in this execution context, so the call was not executed"
+msgstr ""
+"This tool requires approval, which is not available in this execution "
+"context, so the call was not executed"
 
 msgid "tool_execution_outcome_unknown"
 msgstr "The tool call's outcome is unknown; it was not retried automatically"
+
+msgid "tool_approval_inside_container"
+msgstr ""
+"Tool approval is not supported inside an iteration or loop; the call was not"
+" executed"
 
 msgid "http_tool_request_failed_status"
 msgstr "HTTP request failed with status {status_code}"
 
 msgid "http_tool_url_invalid"
 msgstr "Invalid HTTP URL"
+
 msgid "http_tool_url_host_not_allowed"
 msgstr "HTTP URL host is not allowed"
+
 msgid "http_tool_url_host_cannot_be_resolved"
 msgstr "HTTP URL host cannot be resolved"
 
 msgid "database_engine_unsupported"
 msgstr "This database engine is not supported by the builtin database tools"
+
+msgid "database_connection_failed"
+msgstr "Database connection failed"
 
 msgid "database_host_cannot_be_resolved"
 msgstr "Database host cannot be resolved"
@@ -2629,11 +3430,19 @@ msgstr "Code tool execution failed"
 msgid "llm_processing_failed"
 msgstr "LLM processing failed"
 
+msgid "custom_parser_failed_placeholder"
+msgstr "[Custom parser failed]"
+
+msgid "custom_parser_filename"
+msgstr "Parser error"
+
 msgid "verification_code_invalid"
 msgstr "Invalid verification code"
 
 msgid "web_search_searxng_base_url_invalid"
-msgstr "Enter the SearXNG instance root URL without /search, credentials, query parameters or a fragment"
+msgstr ""
+"Enter the SearXNG instance root URL without /search, credentials, query "
+"parameters or a fragment"
 
 msgid "web_search_searxng_base_url_required"
 msgstr "Configure a SearXNG instance Base URL before enabling it"
@@ -2642,7 +3451,9 @@ msgid "web_search_searxng_https_required"
 msgstr "SearXNG bearer authentication requires an HTTPS Base URL"
 
 msgid "web_search_searxng_token_confirmation_required"
-msgstr "Changing the SearXNG instance requires replacing or clearing its saved bearer token"
+msgstr ""
+"Changing the SearXNG instance requires replacing or clearing its saved "
+"bearer token"
 
 msgid "web_search_searxng_timeout"
 msgstr "The configured SearXNG instance timed out"
@@ -2651,7 +3462,9 @@ msgid "web_search_searxng_redirect"
 msgstr "The SearXNG instance returned a redirect; configure its final Base URL"
 
 msgid "web_search_searxng_forbidden"
-msgstr "SearXNG denied access; check gateway authentication and enable JSON output in the instance"
+msgstr ""
+"SearXNG denied access; check gateway authentication and enable JSON output "
+"in the instance"
 
 msgid "web_search_searxng_invalid_response"
 msgstr "The SearXNG instance did not return a valid JSON search response"
@@ -2675,7 +3488,12 @@ msgid "web_search_default_engine_invalid"
 msgstr "Select a valid site default search provider"
 
 msgid "web_search_credentials_unreadable"
-msgstr "The saved search credential cannot be decrypted; replace it in site configuration"
+msgstr ""
+"The saved search credential cannot be decrypted; replace it in site "
+"configuration"
+
+msgid "web_search_site_managed"
+msgstr "Web search is managed through the dedicated site administrator configuration"
 
 msgid "web_search_unsupported_engine"
 msgstr "Unsupported search engine: {search_engine}"
@@ -2691,6 +3509,7 @@ msgstr "DeepSeek API key is not configured"
 
 msgid "fetch_webpage_http_error"
 msgstr "HTTP error: {status_code}"
+
 msgid "fetch_webpage_unsupported_scheme"
 msgstr "Unsupported URL scheme, only HTTP/HTTPS links are supported"
 
@@ -2704,7 +3523,10 @@ msgid "sandbox_missing_executable_payload"
 msgstr "Sandbox job has no executable payload"
 
 msgid "sandbox_userns_unavailable"
-msgstr "Sandbox isolation unavailable: the host kernel does not permit unprivileged user namespaces. Enable them on the host kernel (see the code sandbox deployment docs for the required sysctl settings)."
+msgstr ""
+"Sandbox isolation unavailable: the host kernel does not permit unprivileged "
+"user namespaces. Enable them on the host kernel (see the code sandbox "
+"deployment docs for the required sysctl settings)."
 
 msgid "sandbox_disk_limit_exceeded"
 msgstr "Sandbox disk limit exceeded during {stage}: {usage_bytes} > {limit_bytes}"
@@ -2741,7 +3563,6 @@ msgstr "Webhook token regenerated successfully"
 
 msgid "webhook_trigger_disabled"
 msgstr "Webhook trigger is not enabled for this workflow"
-
 
 msgid "welcome_message"
 msgstr "Welcome to Clouisle API"
@@ -2875,11 +3696,29 @@ msgstr "Workflow version diff not found"
 msgid "workflow_version_restored"
 msgstr "Workflow version restored successfully"
 
+msgid "workflow_template_access_denied"
+msgstr "You do not have permission to access this workflow template"
+
+msgid "workflow_template_delete_failed"
+msgstr "Failed to delete workflow template"
+
+msgid "workflow_template_not_found"
+msgstr "Workflow template not found"
+
+msgid "workflow_template_instantiate_failed"
+msgstr "Failed to instantiate workflow template"
+
+msgid "workflow_template_rating_failed"
+msgstr "Failed to submit workflow template rating"
+
 msgid "media_provider_not_allowed_for_agent"
 msgstr "Provider '{provider}' is not allowed for this agent"
 
 msgid "image_generation_not_enabled_for_agent"
 msgstr "Image generation is not enabled for this agent"
+
+msgid "image_generation_exceeds_agent_limit"
+msgstr "Image generation request exceeds the agent limit ({max_images})"
 
 msgid "image_reference_images_disabled"
 msgstr "Reference images are disabled for this agent"
@@ -2888,7 +3727,9 @@ msgid "image_reference_images_conflict"
 msgstr "Use either explicit reference images or conversation image indexes, not both"
 
 msgid "image_reference_image_index_out_of_range"
-msgstr "Reference image index {index} is out of range. Available conversation images: {count}"
+msgstr ""
+"Reference image index {index} is out of range. Available conversation "
+"images: {count}"
 
 msgid "image_reference_invalid_uploaded_image"
 msgstr "Conversation image #{index} does not contain usable image data"
@@ -2903,16 +3744,24 @@ msgid "image_generation_failed"
 msgstr "Image generation failed: {error}"
 
 msgid "image_generation_succeeded"
-msgstr "Image generation succeeded. Generated {count} images using model {model}. Prompt: {prompt}. The generated images are already displayed by the interface. Do not include Markdown or HTML images, and do not invent image URLs in the final response."
+msgstr ""
+"Image generation succeeded. Generated {count} images using model {model}. "
+"Prompt: {prompt}. The generated images are already displayed by the "
+"interface. Do not include Markdown or HTML images, and do not invent image "
+"URLs in the final response."
 
 msgid "video_generation_not_enabled_for_agent"
 msgstr "Video generation is not enabled for this agent"
 
 msgid "video_reference_images_not_supported_for_model"
-msgstr "The selected video model does not support uploaded images as starting-frame references yet"
+msgstr ""
+"The selected video model does not support uploaded images as starting-frame "
+"references yet"
 
 msgid "video_reference_image_requires_remote_url"
-msgstr "Provider {provider} requires a public image URL for video start-frame references"
+msgstr ""
+"Provider {provider} requires a public image URL for video start-frame "
+"references"
 
 msgid "embedding_model_locked_after_kb_creation"
 msgstr "Embedding model cannot be changed after knowledge base creation"
@@ -2940,6 +3789,9 @@ msgstr "Duplicate input parameter names found: {names}"
 
 msgid "workflow_validation_no_start_node"
 msgstr "No start node found"
+
+msgid "workflow_validation_no_answer_node"
+msgstr "No answer (output) node found"
 
 msgid "workflow_validation_node_no_upstream"
 msgstr "Node {node_id} has no upstream connections"
@@ -3004,6 +3856,12 @@ msgstr "Failed to create notification"
 msgid "rag_search_failed"
 msgstr "Knowledge base search failed"
 
+msgid "invalid_mcp_tool_name"
+msgstr "Invalid MCP tool name"
+
+msgid "unsupported_tool_type"
+msgstr "Unsupported tool type"
+
 msgid "run_not_waiting_for_answers"
 msgstr "Run is not waiting for user answers"
 
@@ -3049,11 +3907,27 @@ msgstr "Integration configuration is valid"
 msgid "integration_config_error_generic"
 msgstr "Integration configuration check failed"
 
+msgid "audit_log_create_integration"
+msgstr "Create integration"
+
+msgid "audit_log_update_integration"
+msgstr "Update integration"
+
+msgid "audit_log_delete_integration"
+msgstr "Delete integration"
+
+msgid "audit_log_test_integration_failed"
+msgstr "Integration configuration check failed"
+
 msgid "feishu_document_source_managed"
-msgstr "This document is managed by Feishu synchronization. Manage it through its synchronization source."
+msgstr ""
+"This document is managed by Feishu synchronization. Manage it through its "
+"synchronization source."
 
 msgid "feishu_kb_has_sync_sources"
-msgstr "Delete this knowledge base's Feishu synchronization sources before deleting the knowledge base."
+msgstr ""
+"Delete this knowledge base's Feishu synchronization sources before deleting "
+"the knowledge base."
 
 msgid "feishu_knowledge_api_error"
 msgstr "Feishu knowledge API rejected the request (code {code}, HTTP {status})."
@@ -3062,13 +3936,20 @@ msgid "feishu_knowledge_sync_failed"
 msgstr "Feishu knowledge synchronization failed. Check the source and try again."
 
 msgid "feishu_knowledge_connection_failed"
-msgstr "Unable to connect to Feishu. Check application configuration and network connectivity."
+msgstr ""
+"Unable to connect to Feishu. Check application configuration and network "
+"connectivity."
 
 msgid "feishu_knowledge_processing_failed"
-msgstr "The imported document could not be indexed. Check the knowledge base embedding configuration."
+msgstr ""
+"The imported document could not be indexed. Check the knowledge base "
+"embedding configuration."
 
 msgid "feishu_knowledge_conversion_failed"
-msgstr "Feishu document conversion failed: the content contains unsupported elements or an incomplete document structure. This is not an embedding model configuration error; check the source content."
+msgstr ""
+"Feishu document conversion failed: the content contains unsupported elements"
+" or an incomplete document structure. This is not an embedding model "
+"configuration error; check the source content."
 
 msgid "feishu_knowledge_disabled"
 msgstr "Enable the Feishu integration and this synchronization source before syncing."
@@ -3083,28 +3964,55 @@ msgid "feishu_knowledge_target_unavailable"
 msgstr "The target knowledge base is unavailable or inactive."
 
 msgid "feishu_knowledge_unsupported_type"
-msgstr "Unsupported Feishu content type or file format: {type}. Mindnote has no public content API."
+msgstr ""
+"Unsupported Feishu content type or file format: {type}. Mindnote has no "
+"public content API."
 
 msgid "feishu_knowledge_partial_failure"
 msgstr "Some documents could not be synchronized. Check the synchronization results."
 
 msgid "feishu_knowledge_source_busy"
-msgstr "This synchronization source is busy. Wait for the current operation to finish."
+msgstr ""
+"This synchronization source is busy. Wait for the current operation to "
+"finish."
 
 msgid "feishu_knowledge_source_exists"
 msgstr "This Feishu space is already connected to the selected knowledge base."
 
 msgid "feishu_knowledge_space_unavailable"
-msgstr "The selected Feishu knowledge space is unavailable to the application. Check its resource permissions."
+msgstr ""
+"The selected Feishu knowledge space is unavailable to the application. Check"
+" its resource permissions."
+
+msgid "audit_log_create_feishu_knowledge_source"
+msgstr "Create Feishu knowledge synchronization source"
+
+msgid "audit_log_update_feishu_knowledge_source"
+msgstr "Update Feishu knowledge synchronization source"
+
+msgid "audit_log_sync_feishu_knowledge_source"
+msgstr "Synchronize Feishu knowledge source"
+
+msgid "audit_log_delete_feishu_knowledge_source"
+msgstr "Delete Feishu knowledge synchronization source"
 
 msgid "feishu_knowledge_missing_api_permissions"
-msgstr "The Feishu app lacks API permissions (99991672). Required scopes for the failed API: {scopes} (follow the API permission page). Request these permissions under Feishu Open Platform → this app → Permissions, publish the app version, obtain administrator approval, then retry."
+msgstr ""
+"The Feishu app lacks API permissions (99991672). Required scopes for the "
+"failed API: {scopes} (follow the API permission page). Request these "
+"permissions under Feishu Open Platform → this app → Permissions, publish the"
+" app version, obtain administrator approval, then retry."
 
 msgid "feishu_knowledge_required_scopes_unknown"
-msgstr "Feishu did not return scope names; check the API permission requirements in Open Platform"
+msgstr ""
+"Feishu did not return scope names; check the API permission requirements in "
+"Open Platform"
 
 msgid "feishu_knowledge_resource_access_denied"
-msgstr "The Feishu app cannot access the target Wiki space or document. Ask the space administrator to add the app/bot as a member and grant access to the document. API permissions and resource access must be granted separately."
+msgstr ""
+"The Feishu app cannot access the target Wiki space or document. Ask the "
+"space administrator to add the app/bot as a member and grant access to the "
+"document. API permissions and resource access must be granted separately."
 
 msgid "wechat_kb_inactive"
 msgstr "The knowledge base is not active. Choose another target."
@@ -3122,7 +4030,9 @@ msgid "wechat_login_not_found"
 msgstr "WeChat authorization session not found."
 
 msgid "wechat_already_connected"
-msgstr "WeChat reports an existing connection but did not issue credentials. Disconnect the previous authorization in WeChat, then authorize again."
+msgstr ""
+"WeChat reports an existing connection but did not issue credentials. "
+"Disconnect the previous authorization in WeChat, then authorize again."
 
 msgid "wechat_identity_in_use"
 msgstr "This WeChat identity is already connected to another platform account."
@@ -3143,10 +4053,14 @@ msgid "wechat_media_conversion_failed"
 msgstr "Unable to decode this media file. Check its encoding and try again."
 
 msgid "wechat_vision_required"
-msgstr "Configure a team-authorized vision model for this connection to collect images or video."
+msgstr ""
+"Configure a team-authorized vision model for this connection to collect "
+"images or video."
 
 msgid "wechat_stt_required"
-msgstr "Configure a team-authorized speech recognition model for this connection to collect audio."
+msgstr ""
+"Configure a team-authorized speech recognition model for this connection to "
+"collect audio."
 
 msgid "wechat_empty_content"
 msgstr "No usable content was extracted; the item was not indexed."
@@ -3161,31 +4075,67 @@ msgid "wechat_url_invalid"
 msgstr "The article URL is invalid or too long."
 
 msgid "wechat_article_blocked"
-msgstr "The article requires verification or cannot be accessed. Its verification page was not collected."
+msgstr ""
+"The article requires verification or cannot be accessed. Its verification "
+"page was not collected."
 
 msgid "wechat_type_unsupported"
 msgstr "This message or file format is not supported for knowledge collection."
 
 msgid "wechat_index_failed"
-msgstr "Content extraction completed but indexing failed. Check the knowledge base embedding configuration."
+msgstr ""
+"Content extraction completed but indexing failed. Check the knowledge base "
+"embedding configuration."
 
 msgid "wechat_processing_failed"
-msgstr "This item could not be processed. Check its format and recognition configuration."
+msgstr ""
+"This item could not be processed. Check its format and recognition "
+"configuration."
 
 msgid "wechat_target_unavailable"
-msgstr "Collection stopped because the target knowledge base is no longer writable. Update the binding in personal settings."
+msgstr ""
+"Collection stopped because the target knowledge base is no longer writable. "
+"Update the binding in personal settings."
 
 msgid "wechat_reply_heading"
 msgstr "Knowledge collection: {name}"
 
+msgid "wechat_item_completed"
+msgstr "Indexed"
+
+msgid "wechat_item_duplicate"
+msgstr "Already collected"
+
+msgid "wechat_item_error"
+msgstr "Failed"
+
+msgid "wechat_item_pending"
+msgstr "Processing"
+
 msgid "wechat_text_encoding"
-msgstr "Text documents must use UTF-8 encoding. Convert the file before collecting it."
+msgstr ""
+"Text documents must use UTF-8 encoding. Convert the file before collecting "
+"it."
 
 msgid "wechat_binary_content"
 msgstr "The file contents do not match the declared document format."
 
+msgid "audit_log_connect_wechat_binding"
+msgstr "Authorize WeChat connection"
+
+msgid "audit_log_update_wechat_binding"
+msgstr "Update WeChat collection settings"
+
+msgid "audit_log_disconnect_wechat_binding"
+msgstr "Disconnect WeChat connection"
+
+msgid "audit_log_collect_wechat_content"
+msgstr "Collect WeChat knowledge content"
+
 msgid "wechat_purpose_busy"
-msgstr "A task is still active. Wait for it to finish, or stop the Agent task before changing the purpose."
+msgstr ""
+"A task is still active. Wait for it to finish, or stop the Agent task before"
+" changing the purpose."
 
 msgid "wechat_agent_variables_invalid"
 msgstr "Check the Agent input variables, including required values, types and limits."
@@ -3194,7 +4144,9 @@ msgid "wechat_agent_media_unsupported"
 msgstr "This message type is not supported by the connected Agent."
 
 msgid "wechat_agent_video_unsupported"
-msgstr "Video input requires an Agent with vision support and a configured speech recognition model for its audio."
+msgstr ""
+"Video input requires an Agent with vision support and a configured speech "
+"recognition model for its audio."
 
 msgid "wechat_agent_attachments_disabled"
 msgstr "This Agent does not accept file attachments."
@@ -3217,15 +4169,20 @@ msgstr "WeChat reply context is unavailable. View the result in the web conversa
 msgid "wechat_agent_binding_disconnected"
 msgstr "The WeChat connection is no longer active."
 
-
 msgid "wechat_agent_help"
-msgstr "Commands: /agents lists available Agents; /use <number> switches the Agent when idle; /new starts a new conversation; /stop stops the task and cancels queued messages; /status shows status; /help shows help; /skip skips pending questions."
+msgstr ""
+"Commands: /agents lists available Agents; /use <number> switches the Agent "
+"when idle; /new starts a new conversation; /stop stops the task and cancels "
+"queued messages; /status shows status; /help shows help; /skip skips pending"
+" questions."
 
 msgid "wechat_agent_agents_header"
 msgstr "Available Agents:"
 
 msgid "wechat_agent_agents_footer"
-msgstr "Send /use <number> to switch. Wait for confirmation before sending your next message. Numbers may change when the list changes."
+msgstr ""
+"Send /use <number> to switch. Wait for confirmation before sending your next"
+" message. Numbers may change when the list changes."
 
 msgid "wechat_agent_no_agents"
 msgstr "No published Agents are available to you."
@@ -3234,16 +4191,23 @@ msgid "wechat_agent_use_missing"
 msgstr "Send /use <number>, using a number from /agents."
 
 msgid "wechat_agent_use_invalid"
-msgstr "That Agent is not in your available list. Send /agents to see the current list."
+msgstr ""
+"That Agent is not in your available list. Send /agents to see the current "
+"list."
 
 msgid "wechat_agent_use_current"
 msgstr "Already using {agent}. Your conversation and settings are unchanged."
 
 msgid "wechat_agent_use_selected"
-msgstr "Now using {agent}. New messages will use it. Its previous conversation is kept; input variables use defaults and speech recognition is not configured. You can adjust these in Personal settings → WeChat iLink."
+msgstr ""
+"Now using {agent}. New messages will use it. Its previous conversation is "
+"kept; input variables use defaults and speech recognition is not configured."
+" You can adjust these in Personal settings → WeChat iLink."
 
 msgid "wechat_agent_use_variables"
-msgstr "This Agent needs input variables. Configure it in Personal settings → WeChat iLink, then save. Your current Agent is unchanged."
+msgstr ""
+"This Agent needs input variables. Configure it in Personal settings → WeChat"
+" iLink, then save. Your current Agent is unchanged."
 
 msgid "wechat_agent_status"
 msgstr "Status: {status}"
@@ -3261,7 +4225,9 @@ msgid "wechat_agent_answer_invalid_choice"
 msgstr "Please choose one of: {options}"
 
 msgid "wechat_agent_questions_partial"
-msgstr "Answered {done} of {total} questions. Send the remaining answer, or /skip to skip."
+msgstr ""
+"Answered {done} of {total} questions. Send the remaining answer, or /skip to"
+" skip."
 
 msgid "wechat_agent_run_failed"
 msgstr "The Agent task did not finish. Open the conversation for details."
@@ -3269,11 +4235,20 @@ msgstr "The Agent task did not finish. Open the conversation for details."
 msgid "wechat_agent_received"
 msgstr "🤔Thinking..."
 
+msgid "wechat_agent_purpose_inactive"
+msgstr "This connection is not currently using the Agent application."
+
 msgid "wechat_agent_config_missing"
 msgstr "No Agent is configured for this connection."
 
 msgid "wechat_agent_busy"
 msgstr "The previous message is still being processed. Please wait for it to finish."
+
+msgid "wechat_agent_unknown_command"
+msgstr "Unknown command. Send /help to see available commands."
+
+msgid "wechat_agent_answer_skipped"
+msgstr "Questions skipped."
 
 msgid "wechat_agent_no_output"
 msgstr "The Agent finished without producing a visible reply."
@@ -3315,7 +4290,10 @@ msgid "wechat_agent_media_failed"
 msgstr "The attachment could not be downloaded from WeChat. Please send it again."
 
 msgid "feishu_agent_help"
-msgstr "Commands: /agents lists the Agents you can use; /use <number> switches the Agent; /new starts a new conversation; /stop stops the task and cancels queued messages; /status shows status; /help shows help."
+msgstr ""
+"Commands: /agents lists the Agents you can use; /use <number> switches the "
+"Agent; /new starts a new conversation; /stop stops the task and cancels "
+"queued messages; /status shows status; /help shows help."
 
 msgid "feishu_agent_status"
 msgstr "Agent: {agent} — Status: {status}"
@@ -3339,7 +4317,9 @@ msgid "feishu_agent_file_too_large"
 msgstr "The attachment exceeds the Agent's size limit."
 
 msgid "feishu_agent_media_failed"
-msgstr "Unable to read the Feishu attachment. Check the bot's message resource permission and try again."
+msgstr ""
+"Unable to read the Feishu attachment. Check the bot's message resource "
+"permission and try again."
 
 msgid "feishu_agent_busy"
 msgstr "The previous message is still being processed. Please wait for it to finish."
@@ -3372,7 +4352,9 @@ msgid "feishu_agent_agents_footer"
 msgstr "Send /use <number> to switch the Agent."
 
 msgid "feishu_agent_no_agents"
-msgstr "No Agent is available to you in Feishu yet. Ask an administrator to publish one."
+msgstr ""
+"No Agent is available to you in Feishu yet. Ask an administrator to publish "
+"one."
 
 msgid "feishu_agent_agent_none"
 msgstr "not selected yet"
@@ -3426,7 +4408,9 @@ msgid "tool_approval_already_decided"
 msgstr "This approval request has already been decided"
 
 msgid "tool_approval_binding_changed"
-msgstr "This approval is no longer valid because the tool, parameters or connection changed"
+msgstr ""
+"This approval is no longer valid because the tool, parameters or connection "
+"changed"
 
 msgid "tool_approval_conflict"
 msgstr "The approval changed while it was being decided; refresh and try again"
@@ -3441,7 +4425,10 @@ msgid "tool_approval_policy_configuration_required"
 msgstr "This tool needs an approval policy with a valid approver before it can run"
 
 msgid "tool_approval_policy_external_audience_unsupported"
-msgstr "This approval policy still names specific users or team roles, which are no longer supported. Edit it to use caller confirmation before this tool can run."
+msgstr ""
+"This approval policy still names specific users or team roles, which are no "
+"longer supported. Edit it to use caller confirmation before this tool can "
+"run."
 
 msgid "approval_policy_invalid"
 msgstr "The approval policy is invalid"
@@ -3530,8 +4517,19 @@ msgstr "The interaction response is too large"
 msgid "run_interaction_sampling_failed"
 msgstr "The model could not complete the sampling request"
 
+msgid "run_interaction_model_quota_exceeded"
+msgstr "The model quota for this sampling request is exhausted"
+
 msgid "channel_approval_prompt"
-msgstr "Tool confirmation required\nOperation: {operation}\nDescription: {description}\nAccount: {account}\nParameters (redacted): {parameters}\nReply with the full command /approve {code} to allow or /reject {code} to decline. Ordinary text, including 'agree' or 'reject', cannot decide this call."
+msgstr ""
+"Tool confirmation required\n"
+"Operation: {operation}\n"
+"Description: {description}\n"
+"Account: {account}\n"
+"Parameters (redacted): {parameters}\n"
+"Reply with the full command /approve {code} to allow or /reject {code} to "
+"decline. Ordinary text, including 'agree' or 'reject', cannot decide this "
+"call."
 
 msgid "channel_approval_invalid"
 msgstr "This confirmation is invalid, expired, or no longer pending."
@@ -3543,10 +4541,77 @@ msgid "channel_approval_rejected"
 msgstr "Declined. The tool will not run; the original run will continue."
 
 msgid "channel_approval_waiting"
-msgstr "A tool confirmation is pending. Reply with the full /approve or /reject command and execution UUID shown above; ordinary text cannot decide it."
+msgstr ""
+"A tool confirmation is pending. Reply with the full /approve or /reject "
+"command and execution UUID shown above; ordinary text cannot decide it."
 
 msgid "channel_approval_unsupported"
-msgstr "This waiting interaction is not supported in this channel. Use /stop to stop the run."
+msgstr ""
+"This waiting interaction is not supported in this channel. Use /stop to stop"
+" the run."
+
+msgid "agent_run_auth_error"
+msgstr ""
+"The AI model service could not be authenticated right now. Please contact "
+"your administrator to check the model configuration."
+
+msgid "agent_run_connection_error"
+msgstr ""
+"Sorry, I couldn't reach the AI service right now. Please try again in a "
+"moment."
+
+msgid "agent_run_content_filter"
+msgstr ""
+"Sorry, this request or response triggered safety filters. Please adjust your"
+" prompt and try again."
+
+msgid "agent_run_context_lost"
+msgstr ""
+"Sorry, this conversation or agent is no longer available. Please start a new"
+" conversation."
+
+msgid "agent_run_enqueue_failed"
+msgstr ""
+"Sorry, the request could not be queued right now. Please try again in a "
+"moment."
+
+msgid "agent_run_lock_busy"
+msgstr ""
+"Another reply is already in progress for this conversation. Please wait a "
+"moment and try again."
+
+msgid "agent_run_model_unavailable"
+msgstr ""
+"Sorry, the configured AI model is currently unavailable. Please contact your"
+" administrator."
+
+msgid "agent_run_quota_error"
+msgstr ""
+"Sorry, the available model quota has been exceeded. Please contact your "
+"administrator."
+
+msgid "agent_run_rate_limit_error"
+msgstr ""
+"The AI service is currently busy due to rate limits. Please wait a moment "
+"and try again."
+
+msgid "agent_run_service_unavailable"
+msgstr ""
+"Sorry, the agent encountered a temporary issue and couldn't complete this "
+"response. Please try again later."
+
+msgid "agent_run_task_crashed"
+msgstr "Sorry, the agent run ended unexpectedly. Please try again in a moment."
+
+msgid "agent_run_timeout_error"
+msgstr ""
+"Sorry, the response timed out while the service was busy. Please try again "
+"or simplify your request."
+
+msgid "agent_run_worker_lost"
+msgstr ""
+"Sorry, the execution worker was interrupted before finishing. Please try "
+"regenerating."
 
 msgid "cannot_chat_with_self"
 msgstr "You cannot start a chat with yourself."
@@ -3586,3 +4651,67 @@ msgstr "Alert rule not found"
 
 msgid "email_recipient_greeting"
 msgstr "Hi {name},"
+
+msgid "project_agent_snapshot_too_large"
+msgstr "This document is too large to send to an agent as one fixed snapshot"
+
+msgid "project_agent_task_lease_lost"
+msgstr "The recovery lease for this result block is no longer yours"
+
+msgid "project_agent_task_result_duplicate"
+msgstr "The document contains more than one result block for this agent task"
+
+msgid "project_agent_task_result_missing"
+msgstr "The document does not contain this agent result block yet"
+
+msgid "project_agent_task_conflict"
+msgstr "This operation id was already used with different task content"
+
+msgid "project_agent_task_not_found"
+msgstr "Document agent task not found"
+
+msgid "project_version_not_found"
+msgstr "Document version not found"
+
+msgid "project_history_invalid"
+msgstr "Invalid document history request"
+
+msgid "project_history_archive_unavailable"
+msgstr "Document history archive is unavailable; no events were omitted"
+
+msgid "project_history_session_not_found"
+msgstr "Editing session not found or not owned by the current user"
+
+msgid "project_mention_notification_not_found"
+msgstr "Mention notification not found"
+
+msgid "project_mention_notification_not_durable"
+msgstr "Mention notification is not durable yet"
+
+msgid "project_document_conflict"
+msgstr "The document snapshot contains agent task blocks that cannot be verified"
+
+msgid "todo_not_found"
+msgstr "Todo not found"
+
+msgid "todo_access_denied"
+msgstr "You don't have access to this todo"
+
+msgid "todo_created"
+msgstr "Todo created successfully"
+
+msgid "todo_updated"
+msgstr "Todo updated successfully"
+
+msgid "todo_deleted"
+msgstr "Todo deleted successfully"
+
+msgid "video_generation_failed_safe"
+msgstr "Video generation failed. Please try again."
+
+msgid "video_generation_output_unavailable"
+msgstr "The generated video could not be added to this project."
+
+msgid "video_generation_pending_expired"
+msgstr "Video generation timed out before it finished."
+

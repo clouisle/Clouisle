@@ -89,6 +89,25 @@ const UnifiedRunPage = React.lazy(() => import('@/app/(chat)/run/[id]/page'))
 const EmbedAgentPage = React.lazy(() => import('@/app/(embed)/embed/agent/[id]/page'))
 const EmbedWorkflowPage = React.lazy(() => import('@/app/(embed)/embed/workflow/[id]/page'))
 
+const ColslandLayout = React.lazy(() => import('@/app/colsland/layout'))
+const ColslandPage = React.lazy(() => import('@/app/colsland/page'))
+const ColslandTodoPage = React.lazy(() => import('@/app/colsland/todo/page'))
+const ColslandProjectLayout = React.lazy(
+  () => import('@/app/colsland/projects/[projectId]/layout'),
+)
+const ColslandProjectPage = React.lazy(
+  () => import('@/app/colsland/projects/[projectId]/page'),
+)
+const ColslandProjectDocumentPage = React.lazy(
+  () => import('@/app/colsland/projects/[projectId]/documents/[documentId]/page'),
+)
+const ColslandProjectFilePage = React.lazy(
+  () => import('@/app/colsland/projects/[projectId]/files/[assetId]/page'),
+)
+const ColslandProjectFolderPage = React.lazy(
+  () => import('@/app/colsland/projects/[projectId]/folders/[folderId]/page'),
+)
+
 /**
  * Route definitions only. `createBrowserRouter` lives in `app/router.tsx` so
  * tests can import this module without touching `document`.
@@ -214,6 +233,31 @@ const routeConfig = [
         children: [
           { path: 'embed/agent/:id', element: <EmbedAgentPage /> },
           { path: 'embed/workflow/:id', element: <EmbedWorkflowPage /> },
+        ],
+      },
+      {
+        element: <ColslandLayout />,
+        children: [
+          { path: 'colsland', element: <ColslandPage /> },
+          { path: 'colsland/todo', element: <ColslandTodoPage /> },
+          {
+            element: <ColslandProjectLayout />,
+            children: [
+              { path: 'colsland/projects/:projectId', element: <ColslandProjectPage /> },
+              {
+                path: 'colsland/projects/:projectId/documents/:documentId',
+                element: <ColslandProjectDocumentPage />,
+              },
+              {
+                path: 'colsland/projects/:projectId/files/:assetId',
+                element: <ColslandProjectFilePage />,
+              },
+              {
+                path: 'colsland/projects/:projectId/folders/:folderId',
+                element: <ColslandProjectFolderPage />,
+              },
+            ],
+          },
         ],
       },
       { path: '*', element: <NotFound /> },

@@ -292,8 +292,8 @@ Worker 消费 `default`、`agent`、`knowledge` 和 `workflow` 队列；持久�
 - 错误堆栈跟踪
 
 **访问日志**:
-- Nginx 访问日志（前端容器）
-- Gunicorn 访问日志（后端；生产模式通过 `python main.py server --no-reload` 运行 Gunicorn + `uvicorn.workers.UvicornWorker`）
+- Web 服务器访问日志（前端；静态产物由部署的反向代理或静态托管服务提供）
+- Gunicorn 访问日志（后端；生产模式通过 `python main.py server --no-reload` 运行 Gunicorn + `uvicorn.workers.UvicornWorker`）。API 与 worker 启动时校验 schema，仅在缺少所需表时自动执行引导，并由 PostgreSQL advisory lock 串行化；正常启动不执行 DDL。
 - API 端点使用情况
 
 ### 指标

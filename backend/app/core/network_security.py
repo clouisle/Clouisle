@@ -1,6 +1,6 @@
 import ipaddress
 import socket
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from urllib.parse import urlparse
 
 from app.schemas.response import BusinessError
@@ -20,9 +20,27 @@ _FAKE_IP_NETWORK = ipaddress.ip_network("198.18.0.0/15")
 
 
 class _ValidatedExternalUrl(str):
-    """Marker string type representing a validated external URL."""
+    """Marker string type representing a validated external URL.
 
-    pass
+    Carries the host and the exact addresses that were checked, so callers that
+    need to connect can pin the connection instead of resolving the hostname a
+    second time (which would reopen a DNS-rebinding window).
+    """
+
+    host: str
+    resolved_ips: tuple[str, ...]
+
+    def __new__(
+        cls,
+        value: str,
+        *,
+        host: str = "",
+        resolved_ips: Sequence[str] = (),
+    ) -> "_ValidatedExternalUrl":
+        validated = super().__new__(cls, value)
+        validated.host = host
+        validated.resolved_ips = tuple(resolved_ips)
+        return validated
 
 
 def _is_blocked_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
@@ -194,7 +212,7 @@ def validate_external_http_url(
             parsed.port
         except ValueError as exc:
             raise BusinessError(msg_key="http_tool_url_invalid") from exc
-        return _ValidatedExternalUrl(value)
+        return _ValidatedExternalUrl(value, host=host)
     if host in _BLOCKED_HOSTS and not (
         allowlist and is_target_allowlisted(host, [], allowlist)
     ):
@@ -248,7 +266,11 @@ def validate_external_http_url(
                     reason=reason,
                 )
 
-    return _ValidatedExternalUrl(value)
+    return _ValidatedExternalUrl(
+        value,
+        host=host,
+        resolved_ips=[str(ip) for ip in resolved_ips],
+    )
 
 
 async def ensure_external_http_url_allowed(

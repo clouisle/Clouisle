@@ -1,0 +1,575 @@
+"""Schemas for the Colsland project workspace."""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+from typing import Any, Literal, Optional
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+DEFAULT_PROJECT_ROLE = "editor"
+
+PROJECT_ROLE_VALUES = frozenset({"owner", "editor", "viewer"})
+
+
+class ProjectCreate(BaseModel):
+    team_id: UUID
+    name: str = Field(min_length=1, max_length=100)
+    description: Optional[str] = Field(default=None, max_length=500)
+    icon: Optional[str] = Field(default=None, max_length=500)
+    member_ids: list[UUID] = Field(default_factory=list)
+    # None means "auto-add all available team agents"; [] means none.
+    agent_ids: Optional[list[UUID]] = None
+
+
+class ProjectUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=100)
+    description: Optional[str] = Field(default=None, max_length=500)
+    icon: Optional[str] = Field(default=None, max_length=500)
+
+
+class ProjectDeleteRequest(BaseModel):
+    confirm_name: str
+
+
+class ProjectMemberAdd(BaseModel):
+    user_ids: list[UUID] = Field(min_length=1)
+    role: str = DEFAULT_PROJECT_ROLE
+
+
+class ProjectMemberUpdate(BaseModel):
+    role: str
+
+
+class ProjectAgentAdd(BaseModel):
+    agent_ids: list[UUID] = Field(min_length=1)
+
+
+class ProjectFolderCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    parent_id: Optional[UUID] = None
+
+
+class ProjectFolderUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=100)
+    parent_id: Optional[UUID] = None
+
+
+class ProjectAssetMove(BaseModel):
+    folder_id: Optional[UUID]
+
+
+class ProjectAssetImportUrl(BaseModel):
+    url: str = Field(min_length=1, max_length=4000)
+
+
+class ProjectDocumentCreate(BaseModel):
+    title: Optional[str] = Field(default=None, max_length=255)
+    folder_id: Optional[UUID] = None
+
+
+class ProjectDocumentMove(BaseModel):
+    folder_id: Optional[UUID]
+
+
+class ProjectDocumentUpdate(BaseModel):
+    """Derived snapshot write.
+
+    ``content`` and ``title`` refresh the materialized snapshot used by list,
+    export and API consumers. ``revision`` is accepted for backward
+    compatibility only and ignored: the authoritative document body lives in
+    the Yjs update log.
+    """
+
+    title: Optional[str] = Field(default=None, max_length=255)
+    content: Optional[list[dict[str, Any]]] = None
+    revision: Optional[int] = Field(default=None, ge=0)
+
+
+class ProjectDocumentCollabTicketRequest(BaseModel):
+    """Collaboration schema capabilities the requesting client understands.
+
+    Requests that omit this body (or the field) are legacy clients. They may
+    still open documents whose persisted Yjs state has no inline ``mention``
+    nodes, but must never receive a ticket for a document that has one.
+    """
+
+    mention_schema: bool = False
+    agent_task_schema: bool = False
+
+
+class ProjectDocumentCollabTicket(BaseModel):
+    ticket: str
+    room: str
+    can_edit: bool
+    bootstrap_required: bool
+    expires_in: int
+
+
+class UserBrief(BaseModel):
+    id: UUID
+    username: str
+    email: str
+    avatar_url: Optional[str] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class TeamBrief(BaseModel):
+    id: UUID
+    name: str
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ProjectOut(BaseModel):
+    id: UUID
+    team: TeamBrief
+    name: str
+    description: Optional[str] = None
+    icon: Optional[str] = None
+    my_role: str
+    member_count: int = 0
+    agent_count: int = 0
+    document_count: int = 0
+    asset_count: int = 0
+    created_by: Optional[UserBrief] = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ProjectMemberOut(BaseModel):
+    id: UUID
+    user_id: UUID
+    username: str
+    email: str
+    avatar_url: Optional[str] = None
+    role: str
+    joined_at: datetime
+
+
+class ProjectAgentOut(BaseModel):
+    id: UUID
+    agent_id: UUID
+    name: str
+    description: Optional[str] = None
+    avatar_url: Optional[str] = None
+    icon: Optional[str] = None
+    status: str
+    visibility: str
+    created_at: datetime
+
+
+class AvailableAgentOut(BaseModel):
+    id: UUID
+    name: str
+    description: Optional[str] = None
+    avatar_url: Optional[str] = None
+    icon: Optional[str] = None
+    status: str
+    visibility: str
+
+
+class ProjectDetailOut(ProjectOut):
+    can_manage_trash: bool = False
+    members: list[ProjectMemberOut] = Field(default_factory=list)
+    agents: list[ProjectAgentOut] = Field(default_factory=list)
+
+
+class ProjectFolderOut(BaseModel):
+    id: UUID
+    project_id: UUID
+    parent_id: Optional[UUID] = None
+    name: str
+    asset_count: int = 0
+    created_at: datetime
+    updated_at: datetime
+
+
+class ProjectAssetOut(BaseModel):
+    id: UUID
+    asset_id: UUID
+    folder_id: Optional[UUID] = None
+    url: str
+    original_name: str
+    content_type: str
+    size: int
+    added_by: Optional[UserBrief] = None
+    created_at: datetime
+
+
+class ProjectDocumentOut(BaseModel):
+    id: UUID
+    project_id: UUID
+    folder_id: Optional[UUID] = None
+    title: str
+    content: list[dict[str, Any]]
+    content_version: int
+    revision: int
+    created_by: Optional[UserBrief] = None
+    updated_by: Optional[UserBrief] = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ProjectDocumentSummaryOut(BaseModel):
+    id: UUID
+    project_id: UUID
+    folder_id: Optional[UUID] = None
+    title: str
+    revision: int
+    created_by: Optional[UserBrief] = None
+    updated_by: Optional[UserBrief] = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ProjectDocumentMentionCandidateOut(BaseModel):
+    """A project member eligible to be @mentioned in a document."""
+
+    id: UUID
+    username: str
+    avatar_url: Optional[str] = None
+
+
+class ProjectDocumentMentionCandidatePageOut(BaseModel):
+    items: list[ProjectDocumentMentionCandidateOut] = Field(default_factory=list)
+    next_cursor: Optional[str] = None
+
+
+class ProjectDocumentMentionNotificationSignal(BaseModel):
+    """Client signal for one pending document mention notification.
+
+    ``activity`` is sent while the author keeps editing the mention's block;
+    ``release`` is sent after the same-socket durability barrier acknowledged
+    that every preceding edit (including delete sets) was persisted.
+    """
+
+    signal: Literal["activity", "release"]
+
+
+class ProjectDocumentMentionNotificationOut(BaseModel):
+    status: str
+    notify_at: datetime
+    max_notify_at: datetime
+
+
+class ProjectDocumentHistoryEntry(BaseModel):
+    """One update event from the append-only log.
+
+    ``author`` is only populated when ``author_verified`` is true; legacy and
+    sync-step rows are intentionally left unattributed.
+    """
+
+    id: int
+    operation_id: Optional[str] = None
+    author: Optional[UserBrief] = None
+    author_verified: bool = False
+    attribution: str = "unknown"
+    source: str = "legacy"
+    client_id: Optional[int] = None
+    client_ids: list[int] = Field(default_factory=list)
+    update_sha256: Optional[str] = None
+    operation_conflict: bool = False
+    # Client-declared editing session, stable across hot and archived rows.
+    # ``None`` for legacy rows, sync replies and unattributed updates.
+    operation_group_id: Optional[str] = None
+    byte_size: int = 0
+    created_at: datetime
+
+
+class ProjectDocumentHistoryUpdate(ProjectDocumentHistoryEntry):
+    """One replayable update event, ``update`` is standard base64."""
+
+    update: str
+
+
+class ProjectDocumentHistoryUpdatePage(BaseModel):
+    items: list[ProjectDocumentHistoryUpdate]
+    has_more: bool
+    next_after_id: int
+    through_update_id: int
+    missing_ranges: list[dict[str, int]] = Field(default_factory=list)
+
+
+class ProjectDocumentVersionMarkerCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+    through_update_id: Optional[int] = Field(default=None, ge=0)
+
+
+class ProjectDocumentVersionMarkerUpdate(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+
+
+class ProjectDocumentVersionMarkerOut(BaseModel):
+    id: UUID
+    document_id: UUID
+    through_update_id: int
+    checkpoint_id: Optional[UUID] = None
+    name: str
+    created_by: Optional[UserBrief] = None
+    restored_from_id: Optional[UUID] = None
+    created_at: datetime
+
+
+class ProjectDocumentRestoreRequest(BaseModel):
+    through_update_id: int = Field(ge=0)
+    marker_id: Optional[UUID] = None
+
+
+class ProjectDocumentAgentTaskCreate(BaseModel):
+    """Explicit Run action for an agent mention in a document."""
+
+    agent_id: UUID
+    # ``result_block_id`` is the BlockNote block id the client will insert for
+    # the answer. ``block_id`` is accepted as the earlier name; at least one
+    # must be present and both map to the same durable column.
+    result_block_id: Optional[str] = Field(default=None, min_length=1, max_length=128)
+    block_id: Optional[str] = Field(default=None, min_length=1, max_length=128)
+    mention_id: UUID
+    instruction: str = Field(min_length=1, max_length=16000)
+    anchor_block_id: Optional[str] = Field(default=None, max_length=128)
+    parent_task_id: Optional[UUID] = None
+
+    @model_validator(mode="after")
+    def validate_result_block(self) -> "ProjectDocumentAgentTaskCreate":
+        if not (self.result_block_id or self.block_id):
+            raise ValueError("result_block_id or block_id is required")
+        return self
+
+
+class ProjectDocumentAgentTaskArtifactOut(BaseModel):
+    """Safe project-linked output metadata; media resolves through the project API."""
+
+    asset_id: UUID
+    name: str
+    content_type: str
+    size: int = Field(ge=0)
+
+
+class ProjectDocumentAgentTaskPendingVideoOut(BaseModel):
+    """One durable video task still waiting to become a project artifact."""
+
+    id: str
+    status: Literal["pending", "failed"]
+    error: Optional[str] = None
+
+
+class ProjectDocumentAgentTaskResultOut(BaseModel):
+    # Empty is valid when the run produced only project artifacts.
+    text: str
+    format: Literal["markdown"] = "markdown"
+    artifacts: list[ProjectDocumentAgentTaskArtifactOut] = Field(default_factory=list)
+    pending_videos: list[ProjectDocumentAgentTaskPendingVideoOut] = Field(
+        default_factory=list
+    )
+
+
+class ProjectDocumentAgentTaskReadingPositionOut(BaseModel):
+    block_id: str
+    # First line / short preview from the frozen snapshot, never tool output.
+    title: Optional[str] = None
+    chars: Optional[int] = None
+
+
+class ProjectDocumentAgentTaskReadingOut(BaseModel):
+    calls: int = 0
+    blocks: int = 0
+    chars: int = 0
+    truncated: bool = False
+    # Which document positions were read, in first-read order. Visible only
+    # through the document-authorized task detail projection.
+    locations: list[ProjectDocumentAgentTaskReadingPositionOut] = Field(
+        default_factory=list
+    )
+    locations_truncated: bool = False
+
+
+class ProjectDocumentAgentTaskOut(BaseModel):
+    id: UUID
+    status: Literal[
+        "queued",
+        "running",
+        "waiting_input",
+        "waiting_approval",
+        "cancelling",
+        "completed",
+        "failed",
+        "cancelled",
+        "interrupted",
+    ]
+    instruction: str
+    agent_id: UUID
+    agent_name: Optional[str] = None
+    agent_icon: Optional[str] = None
+    # Display name of the caller who started the run. Null once that user no
+    # longer exists; the projection never exposes email or account details.
+    initiator_username: Optional[str] = None
+    initiator_id: Optional[UUID] = None
+    result: Optional[ProjectDocumentAgentTaskResultOut] = None
+    reading: Optional[ProjectDocumentAgentTaskReadingOut] = None
+    error_code: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
+    can_view_chat: bool
+    can_manage: bool
+    # Stable block navigation ids; safe for every document reader.
+    anchor_block_id: Optional[str] = None
+    result_block_id: Optional[str] = None
+    parent_task_id: Optional[UUID] = None
+    # Only populated when ``can_view_chat`` is true.
+    conversation_id: Optional[UUID] = None
+
+
+class ProjectDocumentAgentTaskStartOut(BaseModel):
+    task_id: UUID
+    status: str
+    conversation_id: Optional[UUID] = None
+    result_block_id: Optional[str] = None
+
+
+class ProjectDocumentAgentTaskCancelOut(BaseModel):
+    task_id: UUID
+    status: str
+
+
+TodoStatusValue = Literal[
+    "backlog",
+    "todo",
+    "in_progress",
+    "blocked",
+    "done",
+    "cancelled",
+]
+TodoPriorityValue = Literal["none", "low", "normal", "high", "urgent"]
+
+TODO_STATUS_VALUES: tuple[str, ...] = (
+    "backlog",
+    "todo",
+    "in_progress",
+    "blocked",
+    "done",
+    "cancelled",
+)
+TODO_PRIORITY_VALUES: tuple[str, ...] = ("none", "low", "normal", "high", "urgent")
+
+
+class TodoCreate(BaseModel):
+    """New task fields.
+
+    The creator is always the caller. ``assignee_id`` optionally assigns the
+    new task during creation and is validated with the same eligibility rules
+    as a later reassignment; omitting it leaves the task unassigned. A subtask
+    inherits its parent's assignee and may not name one.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(min_length=1, max_length=255)
+    description: Optional[str] = None
+    status: TodoStatusValue = "todo"
+    priority: TodoPriorityValue = "none"
+    due_date: Optional[date] = None
+    project_id: Optional[UUID] = None
+    parent_id: Optional[UUID] = None
+    assignee_id: Optional[UUID] = None
+
+
+class TodoUpdate(BaseModel):
+    """Allowed task changes.
+
+    ``project_id`` and ``assignee_id`` are accepted by the schema so the
+    endpoint can distinguish "not supplied" from "clear" and reject them
+    atomically for callers who may not change ownership fields. Unknown fields
+    are rejected outright.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: Optional[str] = Field(default=None, min_length=1, max_length=255)
+    description: Optional[str] = None
+    status: Optional[TodoStatusValue] = None
+    priority: Optional[TodoPriorityValue] = None
+    due_date: Optional[date] = None
+    project_id: Optional[UUID] = None
+    assignee_id: Optional[UUID] = None
+
+
+class TodoMemberOut(BaseModel):
+    id: UUID
+    name: str
+    avatar_url: Optional[str] = None
+
+
+class TodoSubtaskCandidateOut(BaseModel):
+    id: UUID
+    title: str
+    status: str
+
+
+class TodoSubtaskAttach(BaseModel):
+    """Attach one existing top-level task as a subtask."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    todo_id: UUID
+
+
+class TodoProjectOut(BaseModel):
+    id: UUID
+    name: str
+    icon: Optional[str] = None
+    team_id: UUID
+    team_name: str
+
+
+class TodoManagedTeamOut(BaseModel):
+    id: UUID
+    name: str
+
+
+class TodoOut(BaseModel):
+    id: UUID
+    title: str
+    description: Optional[str] = None
+    status: str
+    priority: str
+    due_date: Optional[date] = None
+    project_id: Optional[UUID] = None
+    project_name: Optional[str] = None
+    project_icon: Optional[str] = None
+    assignee_id: Optional[UUID] = None
+    assignee_name: Optional[str] = None
+    created_by_id: Optional[UUID] = None
+    created_by_name: Optional[str] = None
+    assignee_avatar_url: Optional[str] = None
+    created_by_avatar_url: Optional[str] = None
+    parent_id: Optional[UUID] = None
+    updated_at: datetime
+    created_at: datetime
+    can_edit: bool
+    can_delete: bool
+    can_assign: bool = False
+    subtask_total: int = 0
+    subtask_completed: int = 0
+
+
+class TodoListOut(BaseModel):
+    items: list[TodoOut] = Field(default_factory=list)
+    members: list[TodoMemberOut] = Field(default_factory=list)
+    projects: list[TodoProjectOut] = Field(default_factory=list)
+    managed_teams: list[TodoManagedTeamOut] = Field(default_factory=list)
+    can_view_team: bool = False
+    can_view_system: bool = False
+    has_tasks: bool = False
+
+
+class TodoStatusHistoryOut(BaseModel):
+    """One recorded status transition, newest-first in the API response."""
+
+    id: UUID
+    previous_status: Optional[str] = None
+    status: str
+    actor_name: str
+    created_at: datetime

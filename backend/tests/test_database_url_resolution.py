@@ -50,9 +50,12 @@ def _fail_lock_redis(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_celery_worker_init_uses_resolved_database_url(
     monkeypatch: pytest.MonkeyPatch,
 ):
+    import app.core.runtime_schema as runtime_schema_module
+
     init = AsyncMock()
     monkeypatch.setattr(Tortoise, "init", init)
     monkeypatch.setattr(settings, "DATABASE_URL", "sqlite://worker-init.sqlite3")
+    monkeypatch.setattr(runtime_schema_module, "ensure_runtime_schema", AsyncMock())
     _fail_lock_redis(monkeypatch)
 
     loop = asyncio.new_event_loop()

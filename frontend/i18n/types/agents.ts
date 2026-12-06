@@ -1,18 +1,86 @@
-// GENERATED — 2026-12-06T08:27:13.812Z
+// GENERATED — 2026-12-06T15:03:54.669Z
 // Source: i18n/en/agents.json
 export type AgentsMessages = {
   agents: {
-    createAgent: string
-    name: string
-    namePlaceholder: string
-    nameRequired: string
-    teamRequired: string
-    descriptionLabel: string
-    descriptionPlaceholder: string
-    model: string
+    noAgents: string
+    tokenUsage: string
+    deleteConversation: string
     selectModel: string
-    modelHint: string
-    noModels: string
+    namePlaceholder: string
+    suggestedQuestions: string
+    descriptionLabel: string
+    maxTokens: string
+    agentPublished: string
+    monitor: {
+      title: string
+      description: string
+      period: {
+        "24h": string
+        "7d": string
+        "30d": string
+      }
+      stats: {
+        conversations: string
+        messages: string
+        tokens: string
+        avgResponseTime: string
+        activeUsers: string
+        toolCalls: string
+      }
+      charts: {
+        conversationTrend: string
+        conversationTrendDesc: string
+        tokenUsage: string
+        tokenUsageDesc: string
+        responseTime: string
+        responseTimeDesc: string
+        toolUsage: string
+        toolUsageDesc: string
+        conversations: string
+        messages: string
+        tokens: string
+        avgResponseTime: string
+        calls: string
+        otherTools: string
+      }
+      noToolUsage: string
+      health: {
+        title: string
+        description: string
+        completed: string
+        failed: string
+        stopped: string
+        interrupted: string
+        successRate: string
+        empty: string
+        inFlight: string
+        rateHint: string
+      }
+      firstToken: {
+        title: string
+        description: string
+        p50: string
+        p95: string
+        average: string
+        empty: string
+        sampleCount: string
+      }
+      interventions: {
+        title: string
+        description: string
+        steer: string
+        stop: string
+        followUp: string
+        empty: string
+        rate: string
+        rateHint: string
+      }
+    }
+    typePlaceholder: string
+    suggestedQuestionsHint: string
+    chat: string
+    systemPrompt: string
+    descriptionPlaceholder: string
     settings: {
       title: string
       description: string
@@ -62,236 +130,11 @@ export type AgentsMessages = {
       autoExtractDesc: string
       saveFailed: string
     }
-    agentSaved: string
-    agentPublished: string
-    agentUnpublished: string
     confirmDelete: string
-    noAgents: string
-    published: string
-    draft: string
-    conversations: string
-    messages: string
-    chat: string
-    duplicate: string
-    publish: string
-    unpublish: string
-    systemPrompt: string
-    systemPromptPlaceholder: string
-    temperature: string
-    maxTokens: string
     openingMessage: string
-    openingMessagePlaceholder: string
-    suggestedQuestions: string
-    suggestedQuestionsHint: string
-    poweredByText: string
-    poweredByTextPlaceholder: string
-    poweredByTextHint: string
-    knowledgeBases: string
-    knowledgeBasesHint: string
-    addKnowledgeBase: string
-    noKnowledgeBasesSelected: string
-    tools: string
-    variables: string
-    variablesHint: string
-    addVariable: string
-    variableName: string
-    visibility: string
-    visibilityPrivate: string
-    visibilityTeam: string
-    preview: string
-    chatWithAgent: string
-    conversationHistory: string
-    noConversations: string
-    deleteConversation: string
-    sendMessage: string
-    typePlaceholder: string
-    thinking: string
-    ragContext: string
-    tokenUsage: string
-    orchestration: {
-      title: string
-      sidebar: {
-        orchestration: string
-        api: string
-        logs: string
-        monitor: string
-        agentLabel: string
-      }
-      toolbar: {
-        chat: string
-        preview: string
-        moreActions: string
-        embed: string
-        settings: string
-        saving: string
-        save: string
-        published: string
-        publish: string
-        confirmPublish: string
-        confirmUnpublish: string
-        showSidebar: string
-        hideSidebar: string
-      }
-      prompt: {
-        title: string
-        tooltip: string
-        aiGenerate: string
-        placeholder: string
-        charCount: string
-        systemVariables: string
-        systemVars: {
-          query: string
-          queryDesc: string
-        }
-        variableHint: string
-      }
-      knowledgeBase: {
-        title: string
-        tooltip: string
-        linkedCount: string
-        shared: string
-        add: string
-        empty: string
-        noAvailable: string
-        documents: string
-        chunks: string
-        ragMode: {
-          label: string
-          agentic: string
-          agenticShort: string
-          auto: string
-          autoShort: string
-          off: string
-          offShort: string
-        }
-        dialog: {
-          searchMode: string
-          searchModeVector: string
-          searchModeFulltext: string
-          searchModeHybrid: string
-          searchModeHint: string
-          topK: string
-          topKCompact: string
-          topKHint: string
-          threshold: string
-          thresholdHint: string
-          cancel: string
-          save: string
-        }
-      }
-      tools: {
-        title: string
-        tooltip: string
-        enabledCount: string
-        add: string
-        empty: string
-        unknownTool: string
-        toolNotFound: string
-        requireApproval: string
-        requireApprovalActive: string
-        requireApprovalTooltip: string
-        builtinTools: {
-          calculate: string
-          unit_convert: string
-          get_current_time: string
-          web_search: string
-          parse_file: string
-          generate_image: string
-          generate_video: string
-          rss_feed_reader: string
-        }
-        config: {
-          title: string
-          settings: string
-          engine: string
-          engineHint: string
-          engineAuto: string
-          engineBocha: string
-          engineTavily: string
-          engineSearxng: string
-          engineDeepseek: string
-          cancel: string
-          save: string
-        }
-        dialog: {
-          title: string
-          searchPlaceholder: string
-          noSearchResults: string
-          noTools: string
-          requiresConfig: string
-          paramsCount: string
-          filters: {
-            all: string
-            builtin: string
-            custom: string
-            mcp: string
-            skill: string
-          }
-          categories: {
-            time: string
-            math: string
-            search: string
-            web: string
-            file: string
-            code: string
-            sandbox: string
-            api: string
-            data: string
-            other: string
-          }
-        }
-      }
-      attachments: {
-        title: string
-        tooltip: string
-        description: string
-      }
-      userInput: {
-        title: string
-        tooltip: string
-        description: string
-      }
-      memory: {
-        title: string
-        tooltip: string
-        description: string
-        maxMemoriesPerRetrieval: string
-        maxMemoriesPerRetrievalHint: string
-        memories: string
-        autoExtract: string
-        autoExtractHint: string
-      }
-      imageGeneration: {
-        title: string
-        tooltip: string
-        description: string
-        defaultModel: string
-        defaultWidth: string
-        defaultHeight: string
-        maxImages: string
-        allowReferenceImages: string
-        allowReferenceImagesHint: string
-      }
-      videoGeneration: {
-        title: string
-        tooltip: string
-        description: string
-        defaultModel: string
-        defaultDuration: string
-        maxDuration: string
-        aspectRatio: string
-        pollInterval: string
-        pollTimeout: string
-      }
-      preview: {
-        title: string
-        closePreview: string
-        empty: string
-        placeholder: string
-        thinking: string
-        manage: string
-      }
-    }
+    agentSaved: string
+    createAgent: string
+    noModels: string
     logs: {
       title: string
       description: string
@@ -343,6 +186,9 @@ export type AgentsMessages = {
       deleteConfirmDescription: string
       cancel: string
     }
+    modelHint: string
+    visibilityTeam: string
+    duplicate: string
     apiAccess: {
       title: string
       description: string
@@ -465,70 +311,219 @@ export type AgentsMessages = {
       epDecision: string
       epInboxDecision: string
     }
-    monitor: {
+    addVariable: string
+    preview: string
+    thinking: string
+    unpublish: string
+    chatWithAgent: string
+    teamRequired: string
+    variableName: string
+    conversations: string
+    nameRequired: string
+    publish: string
+    tools: string
+    systemPromptPlaceholder: string
+    noConversations: string
+    openingMessagePlaceholder: string
+    orchestration: {
+      sidebar: {
+        orchestration: string
+        api: string
+        logs: string
+        monitor: string
+        agentLabel: string
+      }
+      attachments: {
+        title: string
+        tooltip: string
+        description: string
+      }
+      prompt: {
+        title: string
+        tooltip: string
+        aiGenerate: string
+        placeholder: string
+        charCount: string
+      }
+      toolbar: {
+        chat: string
+        preview: string
+        moreActions: string
+        embed: string
+        settings: string
+        saving: string
+        save: string
+        published: string
+        publish: string
+        confirmPublish: string
+        confirmUnpublish: string
+        showSidebar: string
+        hideSidebar: string
+      }
       title: string
-      description: string
-      period: {
-        "24h": string
-        "7d": string
-        "30d": string
-      }
-      stats: {
-        conversations: string
-        messages: string
-        tokens: string
-        avgResponseTime: string
-        activeUsers: string
-        toolCalls: string
-      }
-      charts: {
-        conversationTrend: string
-        conversationTrendDesc: string
-        tokenUsage: string
-        tokenUsageDesc: string
-        responseTime: string
-        responseTimeDesc: string
-        toolUsage: string
-        toolUsageDesc: string
-        conversations: string
-        messages: string
-        tokens: string
-        avgResponseTime: string
-        calls: string
-        otherTools: string
-      }
-      noToolUsage: string
-      health: {
+      preview: {
+        closePreview: string
         title: string
-        description: string
-        completed: string
-        failed: string
-        stopped: string
-        interrupted: string
-        successRate: string
+        thinking: string
+        viewLogs: string
+        manage: string
         empty: string
-        inFlight: string
-        rateHint: string
+        placeholder: string
       }
-      firstToken: {
+      tools: {
         title: string
-        description: string
-        p50: string
-        p95: string
-        average: string
+        tooltip: string
+        enabledCount: string
+        add: string
         empty: string
-        sampleCount: string
+        unknownTool: string
+        toolNotFound: string
+        requireApproval: string
+        requireApprovalActive: string
+        requireApprovalTooltip: string
+        builtinTools: {
+          calculate: string
+          unit_convert: string
+          get_current_time: string
+          web_search: string
+          parse_file: string
+          generate_image: string
+          generate_video: string
+          rss_feed_reader: string
+        }
+        config: {
+          title: string
+          settings: string
+          engine: string
+          engineHint: string
+          engineAuto: string
+          engineBocha: string
+          engineTavily: string
+          engineSearxng: string
+          engineDeepseek: string
+          cancel: string
+          save: string
+        }
+        dialog: {
+          title: string
+          searchPlaceholder: string
+          noSearchResults: string
+          noTools: string
+          requiresConfig: string
+          paramsCount: string
+          filters: {
+            all: string
+            builtin: string
+            custom: string
+            mcp: string
+            skill: string
+          }
+          categories: {
+            time: string
+            math: string
+            search: string
+            web: string
+            file: string
+            code: string
+            sandbox: string
+            api: string
+            data: string
+            other: string
+          }
+        }
       }
-      interventions: {
+      memory: {
         title: string
+        tooltip: string
         description: string
-        steer: string
-        stop: string
-        followUp: string
+        maxMemoriesPerRetrieval: string
+        maxMemoriesPerRetrievalHint: string
+        memories: string
+        autoExtract: string
+        autoExtractHint: string
+      }
+      userInput: {
+        title: string
+        tooltip: string
+        description: string
+      }
+      knowledgeBase: {
+        title: string
+        tooltip: string
+        linkedCount: string
+        shared: string
+        add: string
         empty: string
-        rate: string
-        rateHint: string
+        noAvailable: string
+        documents: string
+        chunks: string
+        ragMode: {
+          label: string
+          agentic: string
+          agenticShort: string
+          auto: string
+          autoShort: string
+          off: string
+          offShort: string
+        }
+        dialog: {
+          searchMode: string
+          searchModeVector: string
+          searchModeFulltext: string
+          searchModeHybrid: string
+          searchModeHint: string
+          topK: string
+          topKCompact: string
+          topKHint: string
+          threshold: string
+          thresholdHint: string
+          cancel: string
+          save: string
+        }
+      }
+      videoGeneration: {
+        title: string
+        tooltip: string
+        description: string
+        defaultModel: string
+        defaultDuration: string
+        maxDuration: string
+        aspectRatio: string
+        pollInterval: string
+        pollTimeout: string
+      }
+      imageGeneration: {
+        title: string
+        tooltip: string
+        description: string
+        defaultModel: string
+        defaultWidth: string
+        defaultHeight: string
+        maxImages: string
+        allowReferenceImages: string
+        allowReferenceImagesHint: string
       }
     }
+    temperature: string
+    addKnowledgeBase: string
+    knowledgeBases: string
+    knowledgeBasesHint: string
+    visibilityPrivate: string
+    poweredByTextPlaceholder: string
+    agentUnpublished: string
+    published: string
+    draft: string
+    poweredByText: string
+    variables: string
+    noKnowledgeBasesSelected: string
+    messages: string
+    variablesHint: string
+    conversationHistory: string
+    name: string
+    sendMessage: string
+    visibility: string
+    poweredByTextHint: string
+    model: string
+    ragContext: string
   }
 }

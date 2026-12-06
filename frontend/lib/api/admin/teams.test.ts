@@ -12,7 +12,7 @@ describe('teamsApi requests', () => {
     await teamsApi.getTeams(2, 25, 'R&D / 核心')
 
     expect(get).toHaveBeenCalledTimes(1)
-    expect(get).toHaveBeenCalledWith('/admin/teams?page=2&page_size=25&search=R%26D%20%2F%20%E6%A0%B8%E5%BF%83')
+    expect(get).toHaveBeenCalledWith('/admin/teams?page=2&page_size=25&search=R%26D%20%2F%20%E6%A0%B8%E5%BF%83', undefined)
   })
 
   it('omits an empty search from the default teams request', async () => {
@@ -21,7 +21,7 @@ describe('teamsApi requests', () => {
     await teamsApi.getTeams()
 
     expect(get).toHaveBeenCalledTimes(1)
-    expect(get).toHaveBeenCalledWith('/admin/teams?page=1&page_size=50')
+    expect(get).toHaveBeenCalledWith('/admin/teams?page=1&page_size=50', undefined)
   })
 
   it('creates a team with the exact payload', async () => {

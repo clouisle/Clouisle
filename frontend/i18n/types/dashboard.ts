@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-02T08:57:05.389Z
+// GENERATED — 2026-12-06T15:03:54.676Z
 // Source: i18n/en/dashboard.json
 export type DashboardMessages = {
   dashboard: {
@@ -391,6 +391,11 @@ export type DashboardMessages = {
           expired: string
           truncated: string
           error: string
+          errorMessage: string
+          errorDetail: string
+          conversationId: string
+          copyDetail: string
+          copiedDetail: string
         }
         timeline: {
           title: string

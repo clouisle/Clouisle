@@ -291,6 +291,10 @@ async def test_resolve_ref_delegates_to_authorization(monkeypatch):
     monkeypatch.setattr(
         asset_module.Asset, "get_or_none", AsyncMock(return_value=asset)
     )
+    monkeypatch.setattr(
+        "app.services.document_agent_assets.document_bound_ref_denied",
+        AsyncMock(return_value=False),
+    )
 
     result = await asset_module.AssetService().resolve_ref(
         scope_type=AssetScopeType.CONVERSATION,

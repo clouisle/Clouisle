@@ -615,10 +615,13 @@ async def test_deferred_resume_without_payload_fails_the_queued_run(monkeypatch)
             "status": AgentRunStatus.QUEUED.value,
             "tool_call_id": "call-1",
         }
+        from app.services.agent_run_errors import friendly_enqueue_error
+
         refreshed = await AgentRun.get(id=deferred.id)
         assert refreshed.status == AgentRunStatus.FAILED
         assert refreshed.error_code == "enqueue_failed"
-        assert "run resume payload is missing" in refreshed.error_message
+        assert refreshed.error_message == friendly_enqueue_error()
+        assert "run resume payload is missing" in (refreshed.error_detail or "")
 
 
 # ---------------------------------------------------------------------------

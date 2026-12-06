@@ -311,8 +311,8 @@ The worker consumes the `default`, `agent`, `knowledge`, and `workflow` queues; 
 - Error stack traces
 
 **Access Logs**:
-- Nginx access logs (frontend container)
-- Gunicorn access logs (backend; production mode runs Gunicorn + `uvicorn.workers.UvicornWorker` via `python main.py server --no-reload`)
+- Web server access logs (frontend; the static bundle is served by the deployment's reverse proxy or static host)
+- Gunicorn access logs (backend; production mode runs Gunicorn + `uvicorn.workers.UvicornWorker` via `python main.py server --no-reload`). API and worker startup validate the schema and bootstrap it automatically only when required tables are missing, serialized by a PostgreSQL advisory lock; normal starts execute no DDL.
 - API endpoint usage
 
 ### Metrics

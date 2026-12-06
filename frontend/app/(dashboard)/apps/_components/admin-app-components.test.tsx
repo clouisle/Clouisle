@@ -322,17 +322,17 @@ describe('admin app panels', () => {
     })
 
     let tree = await settledPanel(() => AdminAgentsPanel())
-    expect(agentListPage).toHaveBeenLastCalledWith({ page: 1, pageSize: 10, search: undefined, status: undefined, visibility: undefined, team_id: undefined, creator: undefined })
+    expect(agentListPage).toHaveBeenLastCalledWith({ page: 1, pageSize: 10, search: undefined, status: undefined, visibility: undefined, team_id: undefined, creator: undefined }, { silent: true })
     expect(JSON.stringify(tree)).toContain('Support Bot')
     expect(find(tree, (node) => node.type === 'create-dialog').props).toMatchObject({ initialType: 'agent', allowedTypes: ['agent'] })
 
     ;(find(tree, (node) => node.type === 'input').props.onChange as (event: { target: { value: string } }) => void)({ target: { value: 'support' } })
     tree = await settledPanel(() => AdminAgentsPanel())
-    expect(agentListPage).toHaveBeenLastCalledWith(expect.objectContaining({ search: 'support' }))
+    expect(agentListPage).toHaveBeenLastCalledWith(expect.objectContaining({ search: 'support' }), { silent: true })
 
     const publishItem = find(tree, (node) => node.type === 'dropdown-item' && JSON.stringify(node).includes('actions.publish'))
     await (publishItem.props.onClick as () => Promise<void>)()
-    expect(agentPublish).toHaveBeenCalledWith('agent-1')
+    expect(agentPublish).toHaveBeenCalledWith('agent-1', { silent: true })
     expect(toastSuccess).toHaveBeenCalledWith('actions.published')
   })
 
@@ -359,19 +359,19 @@ describe('admin app panels', () => {
       ;(find(tree, (node) => node.type === 'filter' && node.props.title === title).props.onClick as () => void)()
       tree = await settledPanel(() => AdminAgentsPanel())
     }
-    expect(agentListPage).toHaveBeenLastCalledWith(expect.objectContaining({ status: ['published'], visibility: ['public'], team_id: ['team-1'], creator: ['ada'] }))
+    expect(agentListPage).toHaveBeenLastCalledWith(expect.objectContaining({ status: ['published'], visibility: ['public'], team_id: ['team-1'], creator: ['ada'] }), { silent: true })
 
     ;(find(tree, (node) => node.type === 'button' && JSON.stringify(node).includes('actions.reset')).props.onClick as () => void)()
     tree = await settledPanel(() => AdminAgentsPanel())
-    expect(agentListPage).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, status: undefined, visibility: undefined, team_id: undefined, creator: undefined }))
+    expect(agentListPage).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, status: undefined, visibility: undefined, team_id: undefined, creator: undefined }), { silent: true })
 
     ;(find(tree, (node) => node.type === 'select').props.onValueChange as (value: string) => void)('20')
     tree = await settledPanel(() => AdminAgentsPanel())
-    expect(agentListPage).toHaveBeenLastCalledWith(expect.objectContaining({ pageSize: 20 }))
+    expect(agentListPage).toHaveBeenLastCalledWith(expect.objectContaining({ pageSize: 20 }), { silent: true })
 
     ;(findAll(tree, (node) => node.type === 'button' && JSON.stringify(node).includes('pagination.next')).at(-1)!.props.onClick as () => void)()
     tree = await settledPanel(() => AdminAgentsPanel())
-    expect(agentListPage).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }))
+    expect(agentListPage).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }), { silent: true })
 
     ;(find(tree, (node) => node.type === 'button' && JSON.stringify(node).includes('import')).props.onClick as () => void)()
     expect(find(await settledPanel(() => AdminAgentsPanel()), (node) => node.type === 'import-dialog').props.open).toBe(true)
@@ -381,25 +381,25 @@ describe('admin app panels', () => {
 
     const items = findAll(tree, (node) => node.type === 'dropdown-item')
     await (items.find((node) => JSON.stringify(node).includes('actions.unpublish'))!.props.onClick as () => Promise<void>)()
-    expect(agentUnpublish).toHaveBeenCalledWith('agent-1')
+    expect(agentUnpublish).toHaveBeenCalledWith('agent-1', { silent: true })
     await (items.find((node) => JSON.stringify(node).includes('actions.duplicate'))!.props.onClick as () => Promise<void>)()
-    expect(agentDuplicate).toHaveBeenCalledWith('agent-1')
+    expect(agentDuplicate).toHaveBeenCalledWith('agent-1', { silent: true })
     await (items.find((node) => JSON.stringify(node).includes('actions.export'))!.props.onClick as () => Promise<void>)()
-    expect(packageExport).toHaveBeenCalledWith('agent', 'agent-1')
+    expect(packageExport).toHaveBeenCalledWith('agent', 'agent-1', { silent: true })
     expect(downloadBlob).toHaveBeenCalledWith(expect.any(Blob), 'export.json')
     await (items.find((node) => JSON.stringify(node).includes('actions.delete'))!.props.onClick as () => Promise<void>)()
     expect(confirmMock).toHaveBeenCalledWith('agents.deleteConfirm:{"name":"Support Bot"}')
-    expect(agentDelete).toHaveBeenCalledWith('agent-1')
+    expect(agentDelete).toHaveBeenCalledWith('agent-1', { silent: true })
 
     ;(find(tree, (node) => node.type === 'checkbox').props.onChange as () => void)()
     tree = await renderPanel(() => AdminAgentsPanel())
     const bulkButtons = findAll(tree, (node) => node.type === 'button' && node.props.className === 'h-8 w-8' && typeof node.props.onClick === 'function')
     await (bulkButtons[1].props.onClick as () => Promise<void>)()
-    expect(agentPublish).toHaveBeenCalledWith('agent-2')
+    expect(agentPublish).toHaveBeenCalledWith('agent-2', { silent: true })
     await (bulkButtons[2].props.onClick as () => Promise<void>)()
-    expect(agentUnpublish).toHaveBeenCalledWith('agent-2')
+    expect(agentUnpublish).toHaveBeenCalledWith('agent-2', { silent: true })
     await (find(tree, (node) => node.type === 'button' && String(node.props.className).includes('text-destructive')).props.onClick as () => Promise<void>)()
-    expect(agentDelete).toHaveBeenCalledWith('agent-2')
+    expect(agentDelete).toHaveBeenCalledWith('agent-2', { silent: true })
   })
 
   test('reports list and row-action API failures to the user', async () => {
@@ -441,18 +441,18 @@ describe('admin app panels', () => {
     })
 
     let tree = await settledPanel(() => AdminWorkflowsPanel())
-    expect(workflowListPage).toHaveBeenLastCalledWith({ page: 1, pageSize: 10, search: undefined, status: undefined, visibility: undefined, trigger_type: undefined, team_id: undefined, creator: undefined })
+    expect(workflowListPage).toHaveBeenLastCalledWith({ page: 1, pageSize: 10, search: undefined, status: undefined, visibility: undefined, trigger_type: undefined, team_id: undefined, creator: undefined }, { silent: true })
     expect(JSON.stringify(tree)).toContain('Nightly Sync')
     expect(find(tree, (node) => node.type === 'create-dialog').props).toMatchObject({ initialType: 'workflow', allowedTypes: ['workflow'] })
 
     ;(find(tree, (node) => node.type === 'filter' && node.props.title === 'columns.trigger').props.onClick as () => void)()
     tree = await settledPanel(() => AdminWorkflowsPanel())
-    expect(workflowListPage).toHaveBeenLastCalledWith(expect.objectContaining({ trigger_type: ['manual'] }))
+    expect(workflowListPage).toHaveBeenLastCalledWith(expect.objectContaining({ trigger_type: ['manual'] }), { silent: true })
 
     const exportItem = findAll(tree, (node) => node.type === 'dropdown-item').find((node) => JSON.stringify(node).includes('actions.export'))
     expect(exportItem).toBeDefined()
     await (exportItem!.props.onClick as () => Promise<void>)()
-    expect(packageExport).toHaveBeenCalledWith('workflow', 'workflow-1')
+    expect(packageExport).toHaveBeenCalledWith('workflow', 'workflow-1', { silent: true })
     expect(downloadBlob).toHaveBeenCalledWith(expect.any(Blob), 'export.json')
   })
 })

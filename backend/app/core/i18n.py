@@ -421,6 +421,52 @@ def get_code_message(code: int, lang: Optional[str] = None) -> str:
         ResponseCode.TOOL_INTERACTION_IDEMPOTENCY_CONFLICT: (
             "run_interaction_idempotency_conflict"
         ),
+        # Colsland project workspace errors
+        ResponseCode.PROJECT_NOT_FOUND: "project_not_found",
+        ResponseCode.PROJECT_ACCESS_DENIED: "project_access_denied",
+        ResponseCode.PROJECT_DOCUMENT_NOT_FOUND: "project_document_not_found",
+        ResponseCode.PROJECT_ASSET_NOT_FOUND: "project_asset_not_found",
+        ResponseCode.PROJECT_MEMBER_NOT_FOUND: "project_member_not_found",
+        ResponseCode.PROJECT_AGENT_NOT_FOUND: "project_agent_not_found",
+        ResponseCode.PROJECT_AGENT_NOT_AVAILABLE: "project_agent_not_available",
+        ResponseCode.PROJECT_MEMBER_NOT_IN_TEAM: "project_member_not_in_team",
+        ResponseCode.PROJECT_DOCUMENT_NOT_READY: "project_document_not_ready",
+        ResponseCode.PROJECT_VERSION_NOT_FOUND: "project_version_not_found",
+        ResponseCode.PROJECT_HISTORY_INVALID: "project_history_invalid",
+        ResponseCode.PROJECT_HISTORY_ARCHIVE_UNAVAILABLE: (
+            "project_history_archive_unavailable"
+        ),
+        ResponseCode.PROJECT_AGENT_TASK_NOT_FOUND: "project_agent_task_not_found",
+        ResponseCode.PROJECT_AGENT_TASK_CONFLICT: "project_agent_task_conflict",
+        ResponseCode.PROJECT_AGENT_SNAPSHOT_TOO_LARGE: (
+            "project_agent_snapshot_too_large"
+        ),
+        ResponseCode.PROJECT_AGENT_TASK_LEASE_LOST: ("project_agent_task_lease_lost"),
+        ResponseCode.PROJECT_AGENT_TASK_RESULT_MISSING: (
+            "project_agent_task_result_missing"
+        ),
+        ResponseCode.PROJECT_AGENT_TASK_RESULT_DUPLICATE: (
+            "project_agent_task_result_duplicate"
+        ),
+        ResponseCode.TODO_NOT_FOUND: "todo_not_found",
+        ResponseCode.TODO_ACCESS_DENIED: "todo_access_denied",
+        ResponseCode.PROJECT_HISTORY_SESSION_NOT_FOUND: (
+            "project_history_session_not_found"
+        ),
+        ResponseCode.PROJECT_LAST_OWNER: "project_last_owner_required",
+        ResponseCode.PROJECT_DOCUMENT_TOO_LARGE: "project_document_too_large",
+        ResponseCode.PROJECT_DOCUMENT_CONFLICT: "project_document_conflict",
+        ResponseCode.PROJECT_MENTION_NOTIFICATION_NOT_FOUND: (
+            "project_mention_notification_not_found"
+        ),
+        ResponseCode.PROJECT_MENTION_NOTIFICATION_NOT_DURABLE: (
+            "project_mention_notification_not_durable"
+        ),
+        ResponseCode.PROJECT_FOLDER_NOT_FOUND: "project_folder_not_found",
+        ResponseCode.PROJECT_FOLDER_NAME_EXISTS: "project_folder_name_exists",
+        ResponseCode.PROJECT_FOLDER_MOVE_INVALID: "project_folder_move_invalid",
+        ResponseCode.PROJECT_FOLDER_NOT_EMPTY: "project_folder_not_empty",
+        ResponseCode.PROJECT_FOLDER_DEPTH_EXCEEDED: ("project_folder_depth_exceeded"),
     }
 
     try:

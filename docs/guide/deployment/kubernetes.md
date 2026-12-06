@@ -54,6 +54,8 @@ helm upgrade --install clouisle deploy/helm/clouisle \
 
 The single-file manifest `deploy/k8s/clouisle.yaml` is available as a fallback for non-Helm environments. `deploy/install.sh` (`CLOUISLE_DEPLOYMENT=k8s`) generates a separate, secret-filled copy (mode `0600`) for review and manual application.
 
+Neither deployment mode runs a separate migration step. API and Celery worker startup validate the schema and, only when required tables are missing, run the same idempotent bootstrap automatically; concurrent processes serialize on a PostgreSQL advisory lock. Normal restarts perform validation only, with no DDL.
+
 
 ## Prerequisites
 

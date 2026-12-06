@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-02T08:57:05.388Z
+// GENERATED — 2026-12-06T15:03:54.672Z
 // Source: i18n/en/auth.json
 export type AuthMessages = {
   auth: {
@@ -166,5 +166,7 @@ export type AuthMessages = {
     agreeToLegalEntries: string
     termsAcceptanceRequired: string
     previewImageAlt: string
+    setupTwoFactorStep: string
+    totpQrCode: string
   }
 }
