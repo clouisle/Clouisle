@@ -47,8 +47,10 @@ export interface PromptGenerateContext {
 }
 
 export interface PromptStyle {
-  tone: 'professional' | 'friendly' | 'concise' | 'detailed'
+  tone: 'professional' | 'friendly' | 'direct' | 'empathetic'
   focus: 'task-oriented' | 'conversational' | 'balanced'
+  task_type: 'general' | 'support' | 'knowledge' | 'automation' | 'creative' | 'analysis'
+  verbosity: 'concise' | 'standard' | 'detailed'
   include_cot: boolean
   include_constraints: boolean
 }

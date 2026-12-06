@@ -394,7 +394,6 @@ def build_system_prompt(
     agent: Agent,
     *,
     base_prompt: str | None = None,
-    user_message: str = "",
     variables: dict[str, Any] | None = None,
     user_locale: str | None = None,
     invocation_mode: str = CHAT_MODE,
@@ -407,7 +406,6 @@ def build_system_prompt(
         base_prompt: override for the user-authored base prompt. Defaults to
             ``agent.system_prompt``. The workflow path passes the base with its
             runtime context already appended.
-        user_message: current user message, used to substitute ``{{query}}``.
         variables: template variables substituted as ``{{key}}`` in the base.
         user_locale: user locale (e.g. ``"en"``, ``"zh-CN"``) for the language
             instruction.
@@ -422,7 +420,6 @@ def build_system_prompt(
     if base:
         for key, value in (variables or {}).items():
             base = base.replace(f"{{{{{key}}}}}", str(value))
-        base = base.replace("{{query}}", user_message)
         base = base.replace(FILE_CONTENT_PLACEHOLDER, "")
 
     agent_id = getattr(agent, "id", None)

@@ -36,7 +36,6 @@ def test_file_content_placeholder_is_not_injected_into_system_prompt():
     prompt = _build_system_prompt(
         agent=_agent(),
         conversation=_conversation(),
-        user_message="question",
         user_locale="en",
     )
 
@@ -80,7 +79,6 @@ async def test_prepare_context_with_model_configuration_keeps_user_input():
         capabilities={"input_modalities": ["text"]},
     )
     agent = _agent()
-    agent.context_compression_config = {"enabled": False}
     context = await chat_context.prepare_model_context(
         agent=agent,
         conversation=_conversation(),

@@ -11,7 +11,6 @@ import {
   type Agent,
   type AgentUpdateInput,
   type AgentVisibility,
-  type VariableDefinition,
   type AgentKnowledgeBaseConfig,
   type RAGMode,
   type ToolConfig,
@@ -19,7 +18,6 @@ import {
   type MemoryConfig,
   type ImageGenerationConfig,
   type VideoGenerationConfig,
-  type ContextCompressionConfig,
 } from '@/lib/api'
 import { ApiError } from '@/lib/api/client'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
@@ -87,7 +85,6 @@ export function AgentEditor({
   const [poweredByText, setPoweredByText] = React.useState('')
   const [visibility, setVisibility] = React.useState<AgentVisibility>('private')
   const [toolsConfig, setToolsConfig] = React.useState<ToolConfig[]>([])
-  const [variables, setVariables] = React.useState<VariableDefinition[]>([])
   const [knowledgeBaseConfigs, setKnowledgeBaseConfigs] = React.useState<AgentKnowledgeBaseConfig[]>([])
   const [ragMode, setRagMode] = React.useState<RAGMode>('agentic')
   const [enableAttachments, setEnableAttachments] = React.useState(false)
@@ -99,7 +96,6 @@ export function AgentEditor({
   const [imageGenerationConfig, setImageGenerationConfig] = React.useState<ImageGenerationConfig | null>(null)
   const [enableVideoGeneration, setEnableVideoGeneration] = React.useState(false)
   const [videoGenerationConfig, setVideoGenerationConfig] = React.useState<VideoGenerationConfig | null>(null)
-  const [contextCompressionConfig, setContextCompressionConfig] = React.useState<ContextCompressionConfig | null>(null)
 
   // Fetch agent data
   const fetchAgent = React.useCallback(async () => {
@@ -124,7 +120,6 @@ export function AgentEditor({
       setPoweredByText(data.powered_by_text || '')
       setVisibility(data.visibility)
       setToolsConfig(data.tools_config || [])
-      setVariables(data.variables || [])
       setKnowledgeBaseConfigs(data.knowledge_bases.map(akb => ({
         knowledge_base_id: akb.knowledge_base.id,
         retrieval_top_k: akb.retrieval_top_k,
@@ -141,7 +136,6 @@ export function AgentEditor({
       setImageGenerationConfig(data.image_generation_config || null)
       setEnableVideoGeneration(data.enable_video_generation || false)
       setVideoGenerationConfig(data.video_generation_config || null)
-      setContextCompressionConfig(data.context_compression_config || null)
     } catch {
       router.push(backHref)
     } finally {
@@ -176,7 +170,6 @@ export function AgentEditor({
         powered_by_text: poweredByText.trim() || null,
         visibility,
         tools_config: toolsConfig,
-        variables: variables,
         knowledge_base_configs: knowledgeBaseConfigs,
         rag_mode: knowledgeBaseConfigs.length > 0 ? ragMode : 'off',
         enable_attachments: enableAttachments,
@@ -187,7 +180,6 @@ export function AgentEditor({
         image_generation_config: enableImageGeneration ? imageGenerationConfig : null,
         enable_video_generation: enableVideoGeneration,
         video_generation_config: enableVideoGeneration ? videoGenerationConfig : null,
-        context_compression_config: contextCompressionConfig,
         attachment_config: enableAttachments ? attachmentConfig : null,
       })
       setAgent(updated)
@@ -223,7 +215,6 @@ export function AgentEditor({
     poweredByText,
     visibility,
     toolsConfig,
-    variables,
     knowledgeBaseConfigs,
     ragMode,
     enableAttachments,
@@ -235,7 +226,6 @@ export function AgentEditor({
     imageGenerationConfig,
     enableVideoGeneration,
     videoGenerationConfig,
-    contextCompressionConfig,
     t,
   ])
 
@@ -265,9 +255,6 @@ export function AgentEditor({
     }
     if (data.tools_config !== undefined) {
       setToolsConfig(data.tools_config || [])
-    }
-    if (data.variables !== undefined) {
-      setVariables(data.variables || [])
     }
     if (data.knowledge_base_configs !== undefined) {
       const nextKnowledgeBaseConfigs = data.knowledge_base_configs || []
@@ -304,9 +291,6 @@ export function AgentEditor({
     }
     if (data.video_generation_config !== undefined) {
       setVideoGenerationConfig(data.video_generation_config || null)
-    }
-    if (data.context_compression_config !== undefined) {
-      setContextCompressionConfig(data.context_compression_config || null)
     }
     if (data.attachment_config !== undefined) {
       setAttachmentConfig(data.attachment_config || null)

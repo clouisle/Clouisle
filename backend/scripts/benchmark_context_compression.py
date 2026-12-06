@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Compare compression on/off with a real model and synthetic chained tools.
+"""Compare a full-context arm with a forced-compression arm on a real model.
 
 From backend/:
     PYTHONPATH=. .venv/bin/python scripts/benchmark_context_compression.py \
@@ -7,10 +7,11 @@ From backend/:
 
 Reads model configuration from the configured DB; all conversation and tool
 records live in in-memory SQLite. No server, external tools, or real data.
-Both arms call the configured model and may incur charges. The control uses
-the model's configured context capacity; the treatment uses a smaller budget
-to exercise compression quickly. Each line is a round result (JSON); exit 1
-if either arm fails its task or the treatment has too few compression turns.
+Both arms call the configured model and may incur charges. Compression is
+always enabled, so the control uses the model's configured context capacity
+(where it should never trigger) and the treatment uses a smaller budget to
+exercise it quickly. Each line is a round result (JSON); exit 1 if either arm
+fails its task or the treatment has too few compression turns.
 """
 
 import argparse
@@ -87,12 +88,13 @@ async def run_arm(args, cfg, adapter, user, team, repeat, compressed):
             "whose required fields are already present. Return the JSON as soon "
             "as all four fields are known."
         ),
-        context_compression_config={"enabled": compressed, "summary_max_tokens": 256},
+        context_compression_config={"summary_max_tokens": 256},
     )
     conversation = await Conversation.create(agent=agent, user=user)
     archive_key = code(f"archive:{args.seed}")
     parent = None
     compression_turns = 0
+    reduction_turns = 0
     passed = True
     for phase in range(1, args.phases + 1):
         loaded = await Conversation.get(id=conversation.id)
@@ -188,11 +190,12 @@ async def run_arm(args, cfg, adapter, user, team, repeat, compressed):
             return await call("summary", messages)
 
         async def build_turn(**kwargs):
-            nonlocal compression_turns
+            nonlocal compression_turns, reduction_turns
             kwargs.setdefault("provider", cfg.provider)
             prepared = await prepare_model_context(**kwargs)
             meta = prepared.compression
             if meta.actions and meta.after_tokens < meta.before_tokens:
+                reduction_turns += 1
                 if "summary_fallback" not in meta.actions:
                     compression_turns += 1
                 actions.append(
@@ -359,6 +362,21 @@ async def run_arm(args, cfg, adapter, user, team, repeat, compressed):
         )
         if error:
             break
+    if not compressed and reduction_turns:
+        print(
+            json.dumps(
+                dict(
+                    repeat=repeat,
+                    arm="A",
+                    error="control_context_reduced",
+                    reductions=reduction_turns,
+                    compressions=compression_turns,
+                )
+            ),
+            file=sys.stderr,
+            flush=True,
+        )
+        return False
     if compressed and compression_turns < args.min_compressions:
         print(
             json.dumps(

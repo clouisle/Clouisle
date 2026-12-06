@@ -46,7 +46,11 @@
       "actionQueryingTool": "正在查询：{tool}...",
       "actionSendingTool": "正在发送：{tool}...",
       "actionCreatingTool": "正在创建：{tool}...",
-      "actionRequestingTool": "正在请求接口：{tool}..."
+      "actionRequestingTool": "正在请求接口：{tool}...",
+      "workedFor": "用时 {duration}",
+      "durationSeconds": "{seconds} 秒",
+      "durationMinutes": "{minutes} 分钟",
+      "durationMinutesSeconds": "{minutes} 分 {seconds} 秒"
     },
     "tool": {
       "running": "执行中...",
@@ -179,6 +183,31 @@
       "mermaidDownloadLabel": "下载",
       "mermaidRendering": "正在渲染图表...",
       "mermaidError": "Mermaid 错误：{error}",
+      "mermaidDiagram": "图表",
+      "mermaidDiagramTypes": {
+        "flowchart": "流程图",
+        "sequence": "时序图",
+        "class": "类图",
+        "state": "状态图",
+        "er": "ER 图",
+        "gantt": "甘特图",
+        "pie": "饼图",
+        "journey": "用户旅程图",
+        "mindmap": "思维导图",
+        "timeline": "时间线",
+        "gitgraph": "Git 图",
+        "quadrant": "象限图",
+        "requirement": "需求图",
+        "sankey": "桑基图",
+        "xychart": "XY 图",
+        "block": "块图",
+        "packet": "数据包图",
+        "architecture": "架构图",
+        "kanban": "看板",
+        "treemap": "矩形树图",
+        "radar": "雷达图",
+        "c4": "C4 图"
+      },
       "codePreview": "预览",
       "codeSource": "原文",
       "openCodePreview": "预览",
@@ -234,7 +263,8 @@
       "mermaidRenderFailed": "Mermaid 图表渲染失败",
       "uploadedImage": "已上传图片",
       "thoughtForSecondsWithDuration": "思考了 {duration} 秒",
-      "attachment": "附件"
+      "attachment": "附件",
+      "codeBlockText": "文本"
     },
     "lightbox": {
       "zoomOut": "缩小 (-)",

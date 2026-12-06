@@ -240,8 +240,7 @@ def _plan(
             after_tokens=10_000,
             input_budget=input_budget,
         ),
-        compression_config={"enabled": True, "summary_max_tokens": 1000},
-        compression_enabled=True,
+        compression_config={"summary_max_tokens": 1000},
         trigger_budget=trigger_budget,
         current_user_index=current_user_index,
         tail_start_index=current_user_index,
@@ -1244,25 +1243,6 @@ async def test_no_durable_round_keeps_summary_request_local(monkeypatch):
     assert diagnostics["mode"] == "semantic"
     assert diagnostics["persisted"] == "not_persisted"
     assert diagnostics["reason"] == "no_durable_run"
-
-
-@pytest.mark.anyio
-async def test_disabled_compression_skips_summary_and_checkpoint(monkeypatch):
-    exchanges = [(f"c{i}", _large_result(f"r{i}")) for i in range(4)]
-    messages, meta, _contents = _build_view(exchanges)
-    monkeypatch.setattr(chat_context, "_estimate_message_tokens", _estimate)
-
-    async def forbidden(**_kwargs):
-        raise AssertionError("no summarizer/checkpoint IO when compression is disabled")
-
-    monkeypatch.setattr(chat_context, "_summarize_context", forbidden)
-    monkeypatch.setattr(context_checkpoint, "load_round_checkpoint", forbidden)
-    monkeypatch.setattr(context_checkpoint, "save_round_checkpoint", forbidden)
-    plan = _plan(messages, meta)
-    plan.compression_enabled = False
-    prepared = await plan.finalize()
-    assert [m.content for m in prepared.messages] == [m.content for m in messages]
-    assert prepared.compression.active_round_checkpoint is None
 
 
 @pytest.mark.anyio

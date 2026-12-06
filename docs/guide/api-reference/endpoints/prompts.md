@@ -29,6 +29,8 @@ Content-Type: application/json
   "language": "zh",
   "style": {
     "tone": "professional",
+    "task_type": "support",
+    "verbosity": "standard",
     "focus": "task-oriented",
     "include_cot": true,
     "include_constraints": true
@@ -53,7 +55,9 @@ Content-Type: application/json
 |---|---|---|---|
 | `description` | string | Yes | High-level description of agent purpose and workflow |
 | `language` | string | No | Target output language (`zh` or `en`, default: `zh`) |
-| `style.tone` | string | No | `professional`, `friendly`, `concise`, or `detailed` |
+| `style.tone` | string | No | `professional`, `friendly`, `direct`, or `empathetic`; legacy `concise`/`detailed` values remain accepted |
+| `style.task_type` | string | No | `general`, `support`, `knowledge`, `automation`, `creative`, or `analysis`; shapes the role, workflow and failure-handling guidance |
+| `style.verbosity` | string | No | `concise`, `standard`, or `detailed` |
 | `style.focus` | string | No | `task-oriented`, `conversational`, or `balanced` |
 | `style.include_cot` | boolean | No | Whether to include Chain-of-Thought thinking guidelines |
 | `style.include_constraints` | boolean | No | Whether to include explicit safety and boundary constraints |
@@ -61,12 +65,14 @@ Content-Type: application/json
 | `context.tools` | array | No | Configured tool metadata: `type`, `name`, optional `display_name`, `description`, IDs and `config`. Names identify tools; display labels do not replace them. MCP/skill entries do not enumerate their internal tools. |
 | `context.knowledge_bases` | array | No | Linked knowledge base `name`, `description` and retrieval `config` |
 | `context.rag_mode` | string | No | `off`: no linked-KB retrieval; `auto`: platform-injected retrieval; `agentic`: on-demand `knowledge_search` when knowledge bases are linked |
-| `context.variables` | array | No | Defined variables and their type, required/default values, descriptions and limits; generated prompts may reference their `{{name}}` placeholders |
+| `context.variables` | array | No | Existing saved Agent variables and their type, required/default values, descriptions and limits. They are context only; the model is instructed not to use placeholder references |
 | `context.capabilities` | object | No | `enable_attachments`, `enable_user_input_request` (`ask_user`), `enable_citations`, `enable_memory`, `enable_image_generation`, `enable_video_generation`, plus `attachment_config`, `memory_config`, `image_generation_config`, `video_generation_config` |
 
 The Agent orchestration editor supplies current editor values, including unsaved capability changes. Explicitly disabled capabilities are identified as disabled; their stale configuration is omitted from the generation context. Omitted capability flags mean unknown, not enabled. Context guides generation only: it does not grant runtime access or enable any tool.
 
-Generation produces the business role, task workflow and output requirements, not a copy of the platform's runtime manuals. Runtime tool schemas and capability-dependent instructions remain authoritative. `{{query}}` refers to the current user message; `{{fileContent}}` is not supported for attachment injection. Citation instructions require both the citation preference and actual sources. These changes affect newly generated prompts only; existing saved system prompts are not rewritten.
+Generation produces the business role, task workflow and output requirements, not a copy of the platform's runtime manuals. Runtime tool schemas and capability-dependent instructions remain authoritative. The endpoint instructs the model to avoid template placeholders and invented tools or variables, but it does not validate or filter the generated text; review the result before applying it. The current user message is always sent as its own user turn, and `{{fileContent}}` is not supported for attachment injection. Citation instructions require both the citation preference and actual sources. These changes affect newly generated prompts only; existing saved system prompts are not rewritten.
+
+Generated prompts follow a canonical section order — role/objective, scope/audience, workflow, tools/knowledge, clarification/confirmation, output format and boundaries — keeping only sections that carry real content. The generator is instructed to merge repeated principles, avoid invented tools or variables, and adapt length to `style.verbosity`; task type adds domain-specific workflow and failure-handling guidance.
 
 Memory-specific generation follows the chat runtime: `enable_memory=false` exposes no memory tools. When enabled, `search_memory` and `get_memory_subgraph` can retrieve long-term user information. `memory_config.auto_extract=false` keeps those reads but removes entity/relation write tools; `true` (the runtime default when omitted) permits the available write tools, not guaranteed automatic saving on every turn. Generated business instructions should define relevant retrieval/storage conditions, not invent memories, relationships, tool arguments or persistence guarantees. Current conversation history, long-term memory and knowledge bases are distinct sources.
 

@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The Agent prompt editor no longer offers the `{{query}}` system variable or placeholder hint, and generated prompts stop recommending template placeholders: the current user message is always sent as its own turn. Saved prompts that contain `{{query}}` now keep the literal placeholder and should be edited to remove it.
+- The collapsed thought-process header now reports the total worked duration after a run finishes, in seconds or minutes and seconds for long tasks, instead of only the reasoning time.
+- Agent orchestration no longer exposes the custom Variables section: the editor, prompt-editor variable creation, and the saved payload field are removed, and the runtime variable drawer is gone from the public chat page, agent preview, and run pages. Existing stored definitions are left untouched but are no longer collected from users.
+- Chat renders selected attachments at the top of the composer and gives the text field its own full-width row, with the attachment and send controls below.
+- Chat attachment chips, knowledge-base document lists, document headers and preview tabs now share the same file-type icon logic, so icons match by file type everywhere.
+- Completed Mermaid blocks in chat render as a compact card with a derived title and diagram type plus a Preview action instead of a code block; clicking anywhere on the card opens the existing zoomable canvas, which shares the Mermaid renderer/cache with file preview.
+- Every fenced code block reads a caption from its info string (`title="App.tsx"`, `file=`, `filename=`, `tsx:src/App.tsx` or a bare filename) and shows the caption plus a readable language label such as TSX, Python or Shell in one aligned header row instead of two differently styled labels.
+- Agent context compression is always on and is no longer an Agent editor option: the whole compression section and `context_compression_config.enabled` are gone, and legacy stored `enabled: false` values are ignored. API callers can still tune the summary token budget and compression-progress events.
 - Agent image and video generation failures now surface the sanitized provider cause with `provider`, `model`, `status` and error `code` instead of a bare "Unknown error", so a wrong base URL or an unavailable model can be diagnosed from the chat surface without server logs.
 - Built-in, custom HTTP, workflow tool, sandbox and run failures use the same sanitized error policy: typed provider details keep their context, safe causes are shown, and secrets, stack traces and unbounded payloads still fall back to a localized message. Persisted tool results, durable run status and non-stream Agent responses carry the same detail.
 - The observability run detail shows the authoritative terminal error message alongside the existing category and code; list summaries remain limited to the bounded category/code fields.
@@ -20,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Agent prompt generation now offers a task type and detail level, and follows a canonical prompt standard (role, scope, workflow, tools, clarification, output and boundaries).
 - Published Webhook workflows accept file uploads with the same API key used to trigger the run. The workflow API page shows how to pass the returned file URL as an input.
 
 - MCP `tools/call`, `resources/read` and `prompts/get` complete modern multi-round-trip requests: a server that answers `input_required` now receives the answers on retry instead of failing the operation. The parked requests and the opaque `request_state` are returned to the caller, each answer declares the request method it answers and is validated against the matching result type, a resumed request must pin an explicit `connection_id` so both legs run under the same account, and `request_state` plus `input_responses` are bound into the approval digest.

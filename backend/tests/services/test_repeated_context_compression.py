@@ -40,7 +40,7 @@ async def test_one_conversation_can_continue_after_three_compressions(
         team=team,
         name="Archive agent",
         system_prompt="Never disclose the archive publicly.",
-        context_compression_config={"enabled": True, "summary_max_tokens": 128},
+        context_compression_config={"summary_max_tokens": 128},
     )
     conversation = await Conversation.create(agent=agent, user=owner)
     model = "gpt-4o"

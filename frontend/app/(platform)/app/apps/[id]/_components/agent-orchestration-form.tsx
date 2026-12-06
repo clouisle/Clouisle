@@ -13,7 +13,6 @@ import {
   Brain,
   ImageIcon,
   Clapperboard,
-  MessageSquare,
 } from 'lucide-react'
 import {
   teamModelsApi,
@@ -22,14 +21,13 @@ import {
   type KnowledgeBase,
   type TeamModel,
   type ToolConfig,
-  type VariableDefinition,
   type AgentKnowledgeBaseConfig,
   type RAGMode,
   type AttachmentConfig,
   type PromptGenerateContext,
   type ImageGenerationConfig,
   type VideoGenerationConfig,
-  type ContextCompressionConfig,
+  type Tool,
 } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -48,7 +46,6 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
-import { VariableEditor, AddVariableButton, createNewVariable } from './variable-editor'
 import { KnowledgeBaseSelector, AddKnowledgeBaseButton } from './knowledge-base-selector'
 import { ToolSelector, AddToolButton, useTools } from './tool-selector'
 import { PromptEditor } from './prompt-editor'
@@ -148,12 +145,6 @@ const DEFAULT_VIDEO_GENERATION_CONFIG: VideoGenerationConfig = {
 
 const DEFAULT_MEDIA_MODEL_VALUE = '__default__'
 
-const DEFAULT_CONTEXT_COMPRESSION_CONFIG: ContextCompressionConfig = {
-  enabled: true,
-  summary_max_tokens: 1000,
-  emit_sse_events: true,
-}
-
 function getMediaModelOptionLabel(teamModel: TeamModel) {
   return teamModel?.model?.name ?? ''
 }
@@ -190,11 +181,6 @@ export function AgentOrchestrationForm({
   const [systemPrompt, setSystemPrompt] = React.useState(
     agent.system_prompt || ''
   )
-  const [variables, setVariables] = React.useState<VariableDefinition[]>(
-    agent.variables || []
-  )
-  const [variableEditingIndex, setVariableEditingIndex] = React.useState<number | null>(null)
-  const [isNewVariable, setIsNewVariable] = React.useState(false)
   const [knowledgeBaseConfigs, setKnowledgeBaseConfigs] = React.useState<AgentKnowledgeBaseConfig[]>(
     agent.knowledge_bases.map(akb => ({
       knowledge_base_id: akb.knowledge_base.id,
@@ -238,15 +224,10 @@ export function AgentOrchestrationForm({
     }
   )
   const [ragMode, setRagMode] = React.useState<RAGMode>(agent.knowledge_bases.length > 0 ? agent.rag_mode || 'agentic' : 'off')
-  const [compressionConfig, setCompressionConfig] = React.useState<ContextCompressionConfig>({
-    ...DEFAULT_CONTEXT_COMPRESSION_CONFIG,
-    ...(agent.context_compression_config || {}),
-  })
 
   // Sync state with agent prop when it changes
   React.useEffect(() => {
     setSystemPrompt(agent.system_prompt || '')
-    setVariables(agent.variables || [])
     setKnowledgeBaseConfigs(
       agent.knowledge_bases.map(akb => ({
         knowledge_base_id: akb.knowledge_base.id,
@@ -282,20 +263,14 @@ export function AgentOrchestrationForm({
       }
     )
     setRagMode(agent.knowledge_bases.length > 0 ? agent.rag_mode || 'agentic' : 'off')
-    setCompressionConfig({
-      ...DEFAULT_CONTEXT_COMPRESSION_CONFIG,
-      ...(agent.context_compression_config || {}),
-    })
   }, [agent])
 
   // Collapsed states
-  const [variablesCollapsed, setVariablesCollapsed] = React.useState(true)
   const [kbCollapsed, setKbCollapsed] = React.useState(true)
   const [toolsCollapsed, setToolsCollapsed] = React.useState(true)
   const [attachmentsCollapsed, setAttachmentsCollapsed] = React.useState(true)
   const [userInputCollapsed, setUserInputCollapsed] = React.useState(true)
   const [memoryCollapsed, setMemoryCollapsed] = React.useState(true)
-  const [compressionCollapsed, setCompressionCollapsed] = React.useState(true)
   const [imageGenerationCollapsed, setImageGenerationCollapsed] = React.useState(true)
   const [videoGenerationCollapsed, setVideoGenerationCollapsed] = React.useState(true)
 
@@ -346,7 +321,6 @@ export function AgentOrchestrationForm({
     onUpdate({
       system_prompt: systemPrompt || null,
       tools_config: toolsConfig,
-      variables: variables,
       knowledge_base_configs: knowledgeBaseConfigs,
       enable_attachments: enableAttachments,
       enable_user_input_request: enableUserInputRequest,
@@ -357,10 +331,9 @@ export function AgentOrchestrationForm({
       enable_video_generation: enableVideoGeneration,
       video_generation_config: enableVideoGeneration ? videoGenerationConfig : null,
       attachment_config: enableAttachments ? attachmentConfig : null,
-      context_compression_config: compressionConfig,
       rag_mode: effectiveRagMode,
     })
-  }, [systemPrompt, toolsConfig, variables, knowledgeBaseConfigs, enableAttachments, enableUserInputRequest, enableMemory, memoryConfig, compressionConfig, enableImageGeneration, imageGenerationConfig, enableVideoGeneration, videoGenerationConfig, attachmentConfig, effectiveRagMode, onUpdate])
+  }, [systemPrompt, toolsConfig, knowledgeBaseConfigs, enableAttachments, enableUserInputRequest, enableMemory, memoryConfig, enableImageGeneration, imageGenerationConfig, enableVideoGeneration, videoGenerationConfig, attachmentConfig, effectiveRagMode, onUpdate])
 
   // Character count for prompt
   const promptLength = systemPrompt.length
@@ -393,7 +366,6 @@ export function AgentOrchestrationForm({
         description: kb.description ?? undefined,
         config: knowledgeBaseConfigs.find((c) => c.knowledge_base_id === kb.id)!,
       })),
-    variables,
     rag_mode: effectiveRagMode,
     capabilities: {
       enable_attachments: enableAttachments,
@@ -407,7 +379,42 @@ export function AgentOrchestrationForm({
       enable_video_generation: enableVideoGeneration,
       video_generation_config: enableVideoGeneration ? videoGenerationConfig : null,
     },
-  }), [agent.name, agent.description, agent.enable_citations, toolsConfig, availableTools, knowledgeBases, knowledgeBaseConfigs, variables, effectiveRagMode, enableAttachments, attachmentConfig, enableUserInputRequest, enableMemory, memoryConfig, enableImageGeneration, imageGenerationConfig, enableVideoGeneration, videoGenerationConfig])
+  }), [agent.name, agent.description, agent.enable_citations, toolsConfig, availableTools, knowledgeBases, knowledgeBaseConfigs, effectiveRagMode, enableAttachments, attachmentConfig, enableUserInputRequest, enableMemory, memoryConfig, enableImageGeneration, imageGenerationConfig, enableVideoGeneration, videoGenerationConfig])
+
+  const handleAddTool = (tool: Tool) => {
+    let newConfig: ToolConfig
+    if (tool.type === 'builtin') {
+      newConfig = { type: 'builtin', name: tool.name }
+    } else if (tool.type === 'mcp') {
+      newConfig = { type: 'mcp', server_id: tool.id }
+    } else if (tool.type === 'skill') {
+      newConfig = { type: 'skill', skill_id: tool.id, name: tool.name }
+    } else {
+      newConfig = { type: 'custom', tool_id: tool.id, name: tool.name }
+    }
+    setToolsConfig([...toolsConfig, newConfig])
+    setToolsCollapsed(false)
+  }
+
+  const handleRemoveTool = (tool: Tool) => {
+    setToolsConfig(
+      toolsConfig.filter((config) => {
+        if (config.type === 'builtin' && tool.type === 'builtin') {
+          return config.name !== tool.name
+        }
+        if (config.type === 'mcp' && tool.type === 'mcp') {
+          return config.server_id !== tool.id
+        }
+        if (config.type === 'custom' && tool.type === 'custom') {
+          return config.tool_id !== tool.id
+        }
+        if (config.type === 'skill' && tool.type === 'skill') {
+          return config.skill_id !== tool.id
+        }
+        return true
+      })
+    )
+  }
 
   return (
     <div className="space-y-3">
@@ -454,77 +461,16 @@ export function AgentOrchestrationForm({
           <PromptEditor
             value={systemPrompt}
             onChange={setSystemPrompt}
-            variables={variables}
-            onAddVariable={(name, type) => {
-              const newVar = createNewVariable(type, variables, [
-                t('variables.defaultOptions.option1'),
-                t('variables.defaultOptions.option2'),
-              ])
-              newVar.name = name
-              newVar.label = name
-              setVariables([...variables, newVar])
-            }}
             placeholder={t('prompt.placeholder')}
-            enableFileUpload={enableAttachments}
             readOnly={!canUpdate}
           />
-          <div className="flex items-center justify-between mt-3 pt-3 border-t border-primary/10">
-            <span className="text-xs text-muted-foreground">
-              {t('prompt.variableHint')}
-            </span>
+          <div className="flex items-center justify-end mt-3 pt-3 border-t border-primary/10">
             <span className="text-xs text-muted-foreground tabular-nums">
               {t('prompt.charCount', { count: promptLength })}
             </span>
           </div>
         </div>
       </div>
-
-      {/* Variables Section */}
-      <ConfigCard
-        data-testid="agent-variables-section"
-        icon={FileUp}
-        iconColor="text-blue-500"
-        title={t('variables.title')}
-        tooltip={t('variables.tooltip')}
-        badge={
-          variables.length > 0 && (
-            <span className="text-xs text-muted-foreground">
-              {t('variables.requiredCount', { required: variables.filter(v => v.required).length, total: variables.length })}
-            </span>
-          )
-        }
-        action={
-          canUpdate ? (
-            <AddVariableButton
-              onAdd={(type) => {
-                const newVar = createNewVariable(type, variables, [
-                  t('variables.defaultOptions.option1'),
-                  t('variables.defaultOptions.option2'),
-                ])
-                const newVariables = [...variables, newVar]
-                setVariables(newVariables)
-                setVariableEditingIndex(newVariables.length - 1)
-                setIsNewVariable(true)
-                setVariablesCollapsed(false)
-              }}
-            />
-          ) : null
-        }
-        collapsed={variablesCollapsed}
-        onToggle={() => setVariablesCollapsed(!variablesCollapsed)}
-      >
-        <VariableEditor
-          variables={variables}
-          onChange={setVariables}
-          editingIndex={variableEditingIndex}
-          onEditingIndexChange={(index) => {
-            setVariableEditingIndex(index)
-            if (index === null) setIsNewVariable(false)
-          }}
-          isNewVariable={isNewVariable}
-          readOnly={!canUpdate}
-        />
-      </ConfigCard>
 
       {/* Knowledge Base Section */}
       <ConfigCard
@@ -625,39 +571,8 @@ export function AgentOrchestrationForm({
                 .filter(c => c.type === 'skill')
                 .map(c => c.skill_id)
                 .filter(Boolean) as string[]}
-              onAdd={(tool) => {
-                let newConfig: ToolConfig
-                if (tool.type === 'builtin') {
-                  newConfig = { type: 'builtin', name: tool.name }
-                } else if (tool.type === 'mcp') {
-                  newConfig = { type: 'mcp', server_id: tool.id }
-                } else if (tool.type === 'skill') {
-                  newConfig = { type: 'skill', skill_id: tool.id, name: tool.name }
-                } else {
-                  newConfig = { type: 'custom', tool_id: tool.id, name: tool.name }
-                }
-                setToolsConfig([...toolsConfig, newConfig])
-                setToolsCollapsed(false)
-              }}
-              onRemove={(tool) => {
-                setToolsConfig(
-                  toolsConfig.filter((c) => {
-                    if (c.type === 'builtin' && tool.type === 'builtin') {
-                      return c.name !== tool.name
-                    }
-                    if (c.type === 'mcp' && tool.type === 'mcp') {
-                      return c.server_id !== tool.id
-                    }
-                    if (c.type === 'custom' && tool.type === 'custom') {
-                      return c.tool_id !== tool.id
-                    }
-                    if (c.type === 'skill' && tool.type === 'skill') {
-                      return c.skill_id !== tool.id
-                    }
-                    return true
-                  })
-                )
-              }}
+              onAdd={handleAddTool}
+              onRemove={handleRemoveTool}
             />
           ) : null
         }
@@ -792,99 +707,6 @@ export function AgentOrchestrationForm({
                     setMemoryConfig({
                       ...memoryConfig,
                       auto_extract: checked,
-                    })
-                  }}
-                  disabled={!canUpdate}
-                />
-              </div>
-            </div>
-          )}
-        </div>
-      </ConfigCard>
-
-      {/* Context Compression Section */}
-      <ConfigCard
-        data-testid="agent-compression-section"
-        icon={MessageSquare}
-        iconColor="text-amber-500"
-        title={t('compression.title')}
-        tooltip={t('compression.tooltip')}
-        action={
-          canUpdate ? (
-            <Switch
-              aria-label={t('compression.title')}
-              checked={compressionConfig.enabled}
-              onCheckedChange={(checked) => {
-                setCompressionConfig({
-                  ...compressionConfig,
-                  enabled: checked,
-                })
-              }}
-              disabled={!canUpdate}
-            />
-          ) : null
-        }
-        collapsed={compressionCollapsed}
-        onToggle={() => setCompressionCollapsed(!compressionCollapsed)}
-      >
-        <div className="space-y-4 py-2">
-          <p className="text-xs text-muted-foreground">
-            {t('compression.description')}
-          </p>
-
-          {compressionConfig.enabled && canUpdate && (
-            <div className="space-y-4 pt-2 border-t">
-              {/* Summary token budget */}
-              <div className="space-y-2">
-                <Label htmlFor="compression-summary-max-tokens" className="text-xs">{t('compression.summaryMaxTokens')}</Label>
-                <div className="flex items-center gap-2">
-                  <Input
-                    id="compression-summary-max-tokens"
-                    type="number"
-                    value={compressionConfig.summary_max_tokens}
-                    onChange={(e) => {
-                      const val = Number.parseInt(e.target.value, 10)
-                      setCompressionConfig({
-                        ...compressionConfig,
-                        summary_max_tokens: Number.isFinite(val)
-                          ? Math.min(Math.max(val, 0), 8000)
-                          : DEFAULT_CONTEXT_COMPRESSION_CONFIG.summary_max_tokens,
-                      })
-                    }}
-                    onBlur={() => {
-                      setCompressionConfig({
-                        ...compressionConfig,
-                        summary_max_tokens: Math.min(Math.max(compressionConfig.summary_max_tokens, 128), 8000),
-                      })
-                    }}
-                    className="w-28 h-8 text-sm bg-background"
-                    min={128}
-                    max={8000}
-                    step={128}
-                    disabled={!canUpdate}
-                  />
-                  <span className="text-xs text-muted-foreground">{t('compression.tokens')}</span>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  {t('compression.summaryMaxTokensHint')}
-                </p>
-              </div>
-
-              {/* Streaming progress events */}
-              <div className="flex items-center justify-between p-3 rounded-lg bg-background border">
-                <div className="space-y-0.5">
-                  <Label className="text-xs font-medium">{t('compression.emitEvents')}</Label>
-                  <p className="text-xs text-muted-foreground">
-                    {t('compression.emitEventsHint')}
-                  </p>
-                </div>
-                <Switch
-                  aria-label={t('compression.emitEvents')}
-                  checked={compressionConfig.emit_sse_events}
-                  onCheckedChange={(checked) => {
-                    setCompressionConfig({
-                      ...compressionConfig,
-                      emit_sse_events: checked,
                     })
                   }}
                   disabled={!canUpdate}

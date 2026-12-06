@@ -10,18 +10,33 @@
     "contextVariables": "{count} 个变量",
     "advancedOptions": "高级选项",
     "style": {
+      "taskTypeLabel": "任务类型",
+      "taskType": {
+        "general": "通用",
+        "support": "客户支持",
+        "knowledge": "知识问答",
+        "automation": "任务自动化",
+        "creative": "内容创作",
+        "analysis": "数据分析"
+      },
       "toneLabel": "语气风格",
       "tone": {
         "professional": "专业正式",
         "friendly": "友好亲切",
-        "concise": "简洁高效",
-        "detailed": "详细周到"
+        "direct": "直接明确",
+        "empathetic": "共情耐心"
       },
       "focusLabel": "侧重点",
       "focus": {
         "taskOriented": "任务导向",
         "conversational": "对话体验",
         "balanced": "均衡"
+      },
+      "verbosityLabel": "详细程度",
+      "verbosity": {
+        "concise": "简洁",
+        "standard": "标准",
+        "detailed": "详细"
       },
       "includeCot": "思维链引导",
       "includeCotDesc": "引导 Agent 展示推理过程",

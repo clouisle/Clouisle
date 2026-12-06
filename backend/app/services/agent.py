@@ -379,7 +379,6 @@ class AgentService:
         system_prompt = build_system_prompt(
             agent,
             base_prompt=base_prompt,
-            user_message=message,
             user_locale=user_locale,
             invocation_mode=WORKFLOW_MODE,
         )

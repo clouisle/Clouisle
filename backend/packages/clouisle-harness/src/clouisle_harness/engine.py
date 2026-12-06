@@ -648,9 +648,6 @@ class _Engine:
     ):
         if attempt >= CONTEXT_OVERFLOW_MAX_RETRIES:
             return None
-        disabled = getattr(self.host, "context_reduction_disabled", None)
-        if callable(disabled) and disabled():
-            return None
         removed_tools: list[str] = []
         new_tools = list(tools)
         if attempt == 0:

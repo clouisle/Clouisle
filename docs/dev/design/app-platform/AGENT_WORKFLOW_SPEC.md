@@ -560,11 +560,10 @@ input_budget = 128000 - 4000 - 1000 = 123000 tokens
 
 ##### 2.5.3.4 配置参数
 
-Agent 可通过 `context_compression_config` 自定义压缩行为：
+压缩始终开启，Agent 可通过 `context_compression_config` 调整摘要预算与事件上报：
 
 ```python
 class ContextCompressionConfig(BaseModel):
-    enabled: bool = True              # 是否启用 90% 预检摘要
     summary_max_tokens: int = 1000    # 摘要消息最大 tokens
     emit_sse_events: bool = True      # 是否发送压缩事件
 ```

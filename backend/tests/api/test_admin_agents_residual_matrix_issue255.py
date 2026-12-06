@@ -240,7 +240,7 @@ async def test_update_agent_applies_optional_fields_and_replaces_knowledge_bases
         enable_memory=True,
         memory_config=SimpleNamespace(model_dump=lambda: {"auto_extract": True}),
         context_compression_config=SimpleNamespace(
-            model_dump=lambda: {"enabled": True}
+            model_dump=lambda: {"summary_max_tokens": 2000}
         ),
         enable_image_generation=True,
         image_generation_config=SimpleNamespace(model_dump=lambda: {"max_images": 2}),

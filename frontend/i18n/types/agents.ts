@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-02T08:57:05.387Z
+// GENERATED — 2026-12-06T08:27:13.812Z
 // Source: i18n/en/agents.json
 export type AgentsMessages = {
   agents: {
@@ -115,6 +115,7 @@ export type AgentsMessages = {
         api: string
         logs: string
         monitor: string
+        agentLabel: string
       }
       toolbar: {
         chat: string
@@ -136,66 +137,13 @@ export type AgentsMessages = {
         tooltip: string
         aiGenerate: string
         placeholder: string
-        variableHint: string
         charCount: string
         systemVariables: string
-        userVariables: string
-        noVariables: string
-        variableNotFound: string
-        createVariable: string
-        undefinedVariablesHint: string
         systemVars: {
           query: string
           queryDesc: string
         }
-      }
-      variables: {
-        title: string
-        tooltip: string
-        requiredCount: string
-        add: string
-        empty: string
-        defaultOptions: {
-          option1: string
-          option2: string
-        }
-        types: {
-          text: string
-          paragraph: string
-          select: string
-          number: string
-          checkbox: string
-          string: string
-          boolean: string
-          array: string
-          object: string
-          file: string
-          image: string
-          files: string
-          images: string
-        }
-        dialog: {
-          title: string
-          fieldType: string
-          variableName: string
-          variableNamePlaceholder: string
-          displayName: string
-          displayNamePlaceholder: string
-          options: string
-          optionPlaceholder: string
-          addOption: string
-          maxLength: string
-          unlimited: string
-          minValue: string
-          maxValue: string
-          defaultValue: string
-          selectDefault: string
-          defaultChecked: string
-          required: string
-          hidden: string
-          cancel: string
-          save: string
-        }
+        variableHint: string
       }
       knowledgeBase: {
         title: string
@@ -312,16 +260,6 @@ export type AgentsMessages = {
         memories: string
         autoExtract: string
         autoExtractHint: string
-      }
-      compression: {
-        title: string
-        tooltip: string
-        description: string
-        summaryMaxTokens: string
-        summaryMaxTokensHint: string
-        tokens: string
-        emitEvents: string
-        emitEventsHint: string
       }
       imageGeneration: {
         title: string

@@ -1,6 +1,7 @@
 'use client'
 
 import * as React from 'react'
+import { FileTypeIcon } from '@/components/file-type-icon'
 import { useLocale, useTranslations } from '@/lib/i18n'
 import { useRouter } from '@/lib/navigation'
 import { toast } from 'sonner'
@@ -694,7 +695,11 @@ export function DocumentsPreviewClient({ knowledgeBaseId, documentIds }: Documen
                     : "border-transparent hover:bg-muted/50"
                 )}
               >
-                <FileText className="h-4 w-4" />
+                <FileTypeIcon
+                  filename={state.document?.name ?? ''}
+                  fileType={state.document?.doc_type}
+                  className="h-4 w-4"
+                />
                 <span className="max-w-32 truncate text-sm">{state.document?.name}</span>
                 {state.previewStats && (
                   <Badge variant="secondary" className="ml-1">

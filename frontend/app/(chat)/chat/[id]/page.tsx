@@ -18,8 +18,6 @@ import {
   MoreHorizontal,
   Sparkles,
   Pencil,
-  ChevronDown,
-  ChevronUp,
 } from 'lucide-react'
 import {
   ApiError,
@@ -50,8 +48,6 @@ import {
   ChatContainer,
   ChatInput,
   PendingAskUserForm,
-  VariableForm,
-  useVariableForm,
   type ChatInputFile,
   type ChatPreviewPayload,
 } from '@/components/chat'
@@ -67,9 +63,6 @@ import {Alert, AlertDescription, AlertTitle} from "@/components/ui/alert";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import { CodePreviewCanvas } from '@/components/chat/code-preview-canvas'
 import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
 } from '@/components/ui/collapsible'
 import { toast } from 'sonner'
 
@@ -194,17 +187,6 @@ function AgentChat({
   const [selectedImageRefs, setSelectedImageRefs] = React.useState<ChatImageContent[]>([])
   const [isUploading, setIsUploading] = React.useState(false)
 
-  // Variable form state
-  const [variablesOpen, setVariablesOpen] = React.useState(true)
-  const [variableAssetIds, setVariableAssetIds] = React.useState<Record<string, string | string[]>>({})
-  const variables = React.useMemo(() => agent?.variables || [], [agent])
-  const {
-    values: variableValues,
-    setValues: setVariableValues,
-    fieldErrors: variableFieldErrors,
-    validate: validateVariables,
-  } = useVariableForm(variables)
-
   // One-use MCP resource/prompt handoff from the capabilities browser. The
   // draft key is actor/team/agent scoped and expires in the storage helper.
   React.useEffect(() => {
@@ -285,7 +267,6 @@ function AgentChat({
     setConversationId,
   } = useChat({
     agentId: agent?.id || '',
-    variables: variableValues,
     onConversationChange: (id) => {
       const isNewConversation = !conversations.some((conversation) => conversation.id === id)
       if (isNewConversation) {
@@ -371,8 +352,6 @@ function AgentChat({
         // Fetch agent info
         const agentData = await adapter.getAgent(agentId)
         setAgent(agentData)
-        // Default-collapse the variable panel unless required inputs must be filled
-        setVariablesOpen((agentData.variables || []).some(v => !v.hidden && v.required))
 
         // Fetch conversations (first page)
         setLoadingConversations(true)
@@ -567,7 +546,6 @@ function AgentChat({
     setInput('')
     setFiles([])
     setSelectedImageRefs([])
-    setVariableAssetIds({})
     dismissPreview()
     setIsUploading(false)
     setLoadingConversation(false)
@@ -678,11 +656,6 @@ function AgentChat({
     const filesToProcess = submittedFiles || files
     if (!message.trim() && filesToProcess.length === 0 && selectedImageRefs.length === 0) return
 
-    if (!validateVariables()) {
-      setVariablesOpen(true)
-      return
-    }
-
     if (chatLoading && (filesToProcess.length > 0 || selectedImageRefs.length > 0)) {
       toast.error(tChatMessage('attachmentsDisabledDuringRun'))
       return
@@ -768,7 +741,7 @@ function AgentChat({
     setInput('')
     setFiles([])
     setSelectedImageRefs([])
-    await sendMessage(message, images, fileUrls, Object.values(variableAssetIds).flatMap((value) => Array.isArray(value) ? value : [value]))
+    await sendMessage(message, images, fileUrls)
   }
 
   if (isLoading || isLoggedIn === null) {
@@ -840,77 +813,6 @@ function AgentChat({
     />
   )
 
-  // Variable panel (collapsible form shown when the agent declares input
-  // variables) and the composer itself. They are kept separate so the
-  // composer can act as the vertical-center anchor of the welcome column;
-  // the variable panel rides above it. Both are stacked together in the
-  // bottom-pinned input area once the conversation has content.
-  const variablePanel = (
-    <>
-      {variables.length > 0 && variables.some(v => !v.hidden) && (
-        <div className="w-full mx-auto max-w-3xl px-4">
-          <Collapsible open={variablesOpen} onOpenChange={setVariablesOpen}>
-            <div className="rounded-t-lg border border-b-0 bg-muted/30 overflow-hidden w-[70%] mx-auto">
-              <CollapsibleTrigger className="flex items-center justify-between w-full px-2.5 py-1.5 text-xs hover:bg-muted/50 transition-colors">
-                <span className="text-xs font-medium flex items-center gap-1.5">
-                  {t('configureAgent')}
-                  {(() => {
-                    const requiredCount = variables.filter(v => !v.hidden && v.required).length
-                    const filledRequiredCount = variables.filter((v) => {
-                      if (v.hidden || !v.required) return false
-                      const value = variableValues[v.name]
-                      if (v.type === 'checkbox') return true
-                      if (v.type === 'array') {
-                        return Array.isArray(value) && value.length > 0
-                      }
-                      return value !== undefined && value !== null && value !== ''
-                    }).length
-
-                    if (requiredCount > 0) {
-                      return (
-                        <span className={cn(
-                          "text-[10px] px-1 py-0.5 rounded",
-                          filledRequiredCount === requiredCount
-                            ? "bg-green-100 text-green-700"
-                            : "bg-orange-100 text-orange-700"
-                        )}>
-                          {filledRequiredCount}/{requiredCount}
-                        </span>
-                      )
-                    }
-                    return null
-                  })()}
-                </span>
-                {variablesOpen ? (
-                  <ChevronUp className="h-3.5 w-3.5 text-muted-foreground" />
-                ) : (
-                  <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
-                )}
-              </CollapsibleTrigger>
-              <CollapsibleContent>
-                <div className="max-h-60 overflow-y-auto px-2.5 pb-2.5 pt-0.5 [scrollbar-width:thin]">
-                  <VariableForm
-                    variables={variables}
-                    values={variableValues}
-                    onAssetIdsChange={(name, ids) => setVariableAssetIds((previous) => {
-                      const next = { ...previous }
-                      if (ids === null) delete next[name]
-                      else next[name] = ids
-                      return next
-                    })}
-                    onChange={setVariableValues}
-                    fieldErrors={variableFieldErrors}
-                    className="space-y-2"
-                  />
-                </div>
-              </CollapsibleContent>
-            </div>
-          </Collapsible>
-        </div>
-      )}
-    </>
-  )
-
   const pendingInstructionsPanel = pendingRunInputs && pendingRunInputs.length > 0 ? (
     <div className="w-full mx-auto max-w-3xl px-4 animate-in fade-in slide-in-from-bottom-2 duration-200">
       <div className="rounded-t-lg border border-b-0 bg-muted/40 backdrop-blur-xs px-3 py-1.5 flex items-center justify-between text-xs w-[75%] mx-auto">
@@ -956,7 +858,7 @@ function AgentChat({
           toolDescription={pendingToolApproval.toolDescription}
           onRefreshRun={reconnect}
         />
-      ) : hasPendingAskUser ? pendingAskUserPanel : (pendingInstructionsPanel || variablePanel)}
+      ) : hasPendingAskUser ? pendingAskUserPanel : pendingInstructionsPanel}
       <RunInteractionPanel
         runId={runId}
         enabled={isRunOpenForInteractions(runStatus)}
@@ -1330,7 +1232,6 @@ function AgentChat({
                   </div>
                 )}
 
-                {variablePanel}
                 </div>
 
                 {/* Composer - anchored at the vertical center */}

@@ -10,18 +10,33 @@
     "contextVariables": "{count} variables",
     "advancedOptions": "Advanced Options",
     "style": {
+      "taskTypeLabel": "Task Type",
+      "taskType": {
+        "general": "General",
+        "support": "Customer Support",
+        "knowledge": "Knowledge Q&A",
+        "automation": "Task Automation",
+        "creative": "Content Creation",
+        "analysis": "Data Analysis"
+      },
       "toneLabel": "Tone",
       "tone": {
         "professional": "Professional",
         "friendly": "Friendly",
-        "concise": "Concise",
-        "detailed": "Detailed"
+        "direct": "Direct",
+        "empathetic": "Empathetic"
       },
       "focusLabel": "Focus",
       "focus": {
         "taskOriented": "Task-oriented",
         "conversational": "Conversational",
         "balanced": "Balanced"
+      },
+      "verbosityLabel": "Detail Level",
+      "verbosity": {
+        "concise": "Concise",
+        "standard": "Standard",
+        "detailed": "Detailed"
       },
       "includeCot": "Chain-of-Thought",
       "includeCotDesc": "Guide Agent to show reasoning process",

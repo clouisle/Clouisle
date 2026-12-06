@@ -3,7 +3,7 @@
 import * as React from 'react'
 import * as ReactDOM from 'react-dom'
 import { useLocale, useTranslations } from '@/lib/i18n'
-import { Copy, Check, ThumbsUp, ThumbsDown, RefreshCw, Loader2, SearchIcon, SparklesIcon, ChevronLeft, ChevronRight, AlertTriangle, Timer, Brain, Square, Eye, Volume2, Pencil, MessageSquare, BookOpen, Terminal, FileText, FilePen, FolderOpen, Calculator, ImageIcon, Download, Globe } from 'lucide-react'
+import { Copy, Check, ThumbsUp, ThumbsDown, RefreshCw, Loader2, SearchIcon, SparklesIcon, ChevronLeft, ChevronRight, AlertTriangle, Timer, Brain, Square, Eye, Volume2, Pencil, MessageSquare, BookOpen, Terminal, FileText, FilePen, FolderOpen, Calculator, ImageIcon, Download, Globe, Workflow } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { getToolProgressPercent } from '@/lib/utils/tool-progress'
 import {
@@ -18,6 +18,8 @@ import { createMathPlugin } from '@streamdown/math'
 import { ImageLightbox, useLightbox } from './image-lightbox'
 import { AuthenticatedImage, AuthenticatedVideo } from './authenticated-media'
 import { getAuthenticatedApiAssetUrl, useAuthenticatedAssetUrl } from './authenticated-asset'
+import { MERMAID_DIAGRAM_TYPES, normalizeMermaidType, parseMermaidTitle } from '@/lib/mermaid-title'
+import { getFenceLabel, parseFenceInfo } from '@/lib/code-fence'
 import {
   Popover,
   PopoverTrigger,
@@ -208,6 +210,7 @@ function isMcpInvocationPart(part: MessagePart): part is McpToolCallPart | ToolC
 
 type ParsedCodeFence = {
   language: string
+  title: string | null
   code: string
 }
 
@@ -366,9 +369,10 @@ function parseCodeFence(content: string): ParsedCodeFence | null {
     return null
   }
 
-  const language = info.trim().split(/\s+/)[0]?.toLowerCase() ?? ''
+  const { language, title } = parseFenceInfo(info)
   return {
     language,
+    title,
     code: code.replace(/\r\n?/g, '\n'),
   }
 }
@@ -415,6 +419,10 @@ function PreviewableCodeBlock({
   const blockRef = React.useRef<HTMLDivElement>(null)
   const [header, setHeader] = React.useState<HTMLDivElement | null>(null)
   const [toolbar, setToolbar] = React.useState<HTMLDivElement | null>(null)
+  const languageLabel = getFenceLabel(parsedFence.language, undefined, t('codeBlockText'))
+  const titleLabel = parsedFence.title
+  const hasCaption = Boolean(titleLabel || languageLabel)
+
   React.useLayoutEffect(() => {
     const block = blockRef.current
     if (!block) {
@@ -424,15 +432,24 @@ function PreviewableCodeBlock({
     }
 
     const syncToolbar = () => {
-      setHeader(block.querySelector<HTMLDivElement>('[data-streamdown="code-block-header"]'))
+      const nextHeader = block.querySelector<HTMLDivElement>('[data-streamdown="code-block-header"]')
+      setHeader(nextHeader)
       setToolbar(block.querySelector<HTMLDivElement>('[data-streamdown="code-block-actions"]'))
+
+      // The injected header content owns the caption, so hide Streamdown's raw
+      // fence token instead of leaving two differently styled labels behind.
+      const labelNode = nextHeader?.querySelector<HTMLSpanElement>(':scope > span')
+      if (labelNode && hasCaption) {
+        labelNode.hidden = true
+        labelNode.style.display = 'none'
+      }
     }
 
     syncToolbar()
     const observer = new MutationObserver(syncToolbar)
     observer.observe(block, { childList: true, subtree: true })
     return () => observer.disconnect()
-  }, [content])
+  }, [content, hasCaption])
 
   const previewButton = (
     <button
@@ -468,7 +485,91 @@ function PreviewableCodeBlock({
             header,
           )
           : null}
+      {header && (titleLabel || languageLabel)
+        ? ReactDOM.createPortal(
+          <div
+            className="order-first flex min-w-0 items-center gap-2 font-sans leading-none"
+            data-chat-code-caption
+          >
+            {titleLabel && (
+              <span
+                className="truncate text-[11px] font-medium text-foreground"
+                data-chat-code-title
+                title={titleLabel}
+              >
+                {titleLabel}
+              </span>
+            )}
+            {languageLabel && (
+              <span
+                className="shrink-0 text-[11px] text-muted-foreground"
+                data-chat-code-language
+              >
+                {languageLabel}
+              </span>
+            )}
+          </div>,
+          header,
+        )
+        : null}
     </div>
+  )
+}
+
+function InlineMermaidBlock({
+  code,
+  fenceTitle,
+  onOpenCodePreview,
+}: {
+  code: string
+  fenceTitle?: string | null
+  onOpenCodePreview: (payload: CodePreviewPayload) => void
+}) {
+  const t = useTranslations('chat.message')
+  const { title, type } = React.useMemo(() => parseMermaidTitle(code), [code])
+  const typeKey = normalizeMermaidType(type)
+  const typeLabel =
+    typeKey && MERMAID_DIAGRAM_TYPES[typeKey]
+      ? t(`mermaidDiagramTypes.${typeKey}`)
+      : type
+  const label = fenceTitle || title || typeLabel || t('mermaidDiagram')
+  const openPreview = () =>
+    onOpenCodePreview({
+      id: `mermaid:${code.length}:${code.slice(0, 32)}`,
+      language: 'mermaid',
+      code,
+      kind: 'mermaid',
+    })
+  const actionClass =
+    'inline-flex h-6 shrink-0 items-center gap-1 rounded-md px-2 text-xs font-medium text-muted-foreground transition group-hover:bg-muted group-hover:text-foreground'
+
+  return (
+    <button
+      type="button"
+      className="group my-4 flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg border bg-background px-3 py-2 text-left transition hover:border-primary/40 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      data-chat-mermaid-block
+      onClick={openPreview}
+      aria-label={`${t('openCodePreview')}: ${label}`}
+    >
+      <div className="flex min-w-0 items-center gap-2">
+        <Workflow className="h-4 w-4 shrink-0 text-muted-foreground" />
+        <span className="shrink-0 text-xs font-medium tracking-wide text-muted-foreground">
+          MERMAID
+        </span>
+        <span className="truncate text-xs font-medium">
+          {label}
+        </span>
+        {(fenceTitle || title) && typeLabel && (
+          <span className="shrink-0 text-xs text-muted-foreground/70">
+            · {typeLabel}
+          </span>
+        )}
+      </div>
+      <span className={actionClass}>
+        <Eye className="h-3.5 w-3.5" />
+        <span>{t('openCodePreview')}</span>
+      </span>
+    </button>
   )
 }
 
@@ -1253,6 +1354,17 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
       if (isStreaming && !hasTextContent) {
         return hasReasoning || !hasToolActivity ? tReasoning('thinkingDefault') : tTask('executingTools')
       }
+      if (timing?.duration_ms != null) {
+        const totalSeconds = Math.max(1, Math.ceil(timing.duration_ms / 1000))
+        const minutes = Math.floor(totalSeconds / 60)
+        const seconds = totalSeconds % 60
+        const duration = minutes === 0
+          ? tReasoning('durationSeconds', { seconds })
+          : seconds === 0
+            ? tReasoning('durationMinutes', { minutes })
+            : tReasoning('durationMinutesSeconds', { minutes, seconds })
+        return tReasoning('workedFor', { duration })
+      }
       if (totalReasoningDuration !== null) {
         const seconds = Math.max(1, Math.ceil(totalReasoningDuration / 1000))
         return tReasoning('thoughtFor', { seconds })
@@ -1261,7 +1373,7 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
         return tTask('toolsExecuted', { count: toolActivityCount })
       }
       return tReasoning('thought')
-    }, [activeHeaderToolActions, hasActiveMcpCall, hasActiveThoughtActivity, hasReasoning, hasTextContent, hasToolActivity, isStreaming, tReasoning, tTask, toolActivityCount, totalReasoningDuration])
+    }, [activeHeaderToolActions, hasActiveMcpCall, hasActiveThoughtActivity, hasReasoning, hasTextContent, hasToolActivity, isStreaming, tReasoning, tTask, timing, toolActivityCount, totalReasoningDuration])
     // Convert task state to step status
     const getStepStatus = React.useCallback((state: TaskPart['state']) => {
       switch (state) {
@@ -1970,8 +2082,18 @@ function PreviewableMarkdownBlock({
     const body = blockRef.current?.querySelector<HTMLElement>('[data-streamdown="code-block-body"]')
     if (body) body.scrollTop = body.scrollHeight
   }, [content, isStreaming, props.isIncomplete])
-  const parsedFence = !isStreaming && onOpenCodePreview ? parseCodeFence(content) : null
+  const parsedFence = !isStreaming ? parseCodeFence(content) : null
   const previewKind = parsedFence ? getPreviewKind(parsedFence.language, parsedFence.code) : null
+
+  if (parsedFence && previewKind === 'mermaid' && onOpenCodePreview) {
+    return (
+      <InlineMermaidBlock
+        code={parsedFence.code}
+        fenceTitle={parsedFence.title}
+        onOpenCodePreview={onOpenCodePreview}
+      />
+    )
+  }
 
   if (parsedFence && onOpenCodePreview) {
     return (

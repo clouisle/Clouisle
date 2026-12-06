@@ -46,7 +46,11 @@
       "actionQueryingTool": "Querying {tool}...",
       "actionSendingTool": "Sending {tool}...",
       "actionCreatingTool": "Creating {tool}...",
-      "actionRequestingTool": "Requesting {tool}..."
+      "actionRequestingTool": "Requesting {tool}...",
+      "workedFor": "Worked for {duration}",
+      "durationSeconds": "{seconds}s",
+      "durationMinutes": "{minutes}m",
+      "durationMinutesSeconds": "{minutes}m {seconds}s"
     },
     "tool": {
       "running": "Running...",
@@ -179,6 +183,31 @@
       "mermaidDownloadLabel": "Download",
       "mermaidRendering": "Rendering diagram...",
       "mermaidError": "Mermaid Error: {error}",
+      "mermaidDiagram": "Diagram",
+      "mermaidDiagramTypes": {
+        "flowchart": "Flowchart",
+        "sequence": "Sequence Diagram",
+        "class": "Class Diagram",
+        "state": "State Diagram",
+        "er": "ER Diagram",
+        "gantt": "Gantt Chart",
+        "pie": "Pie Chart",
+        "journey": "User Journey",
+        "mindmap": "Mind Map",
+        "timeline": "Timeline",
+        "gitgraph": "Git Graph",
+        "quadrant": "Quadrant Chart",
+        "requirement": "Requirement Diagram",
+        "sankey": "Sankey Diagram",
+        "xychart": "XY Chart",
+        "block": "Block Diagram",
+        "packet": "Packet Diagram",
+        "architecture": "Architecture Diagram",
+        "kanban": "Kanban",
+        "treemap": "Treemap",
+        "radar": "Radar Chart",
+        "c4": "C4 Diagram"
+      },
       "codePreview": "Preview",
       "codeSource": "Original",
       "openCodePreview": "Preview",
@@ -234,7 +263,8 @@
       "mermaidRenderFailed": "Failed to render Mermaid chart",
       "uploadedImage": "Uploaded image",
       "thoughtForSecondsWithDuration": "Thought for {duration} seconds",
-      "attachment": "Attachment"
+      "attachment": "Attachment",
+      "codeBlockText": "Text"
     },
     "lightbox": {
       "zoomOut": "Zoom out (-)",

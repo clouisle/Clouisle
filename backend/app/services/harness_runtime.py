@@ -1372,17 +1372,6 @@ class _ProductHost:
         """The saved suffix has executed; later turns see a fresh snapshot."""
         self.provider._resuming = False
 
-    def context_reduction_disabled(self) -> bool:
-        """Mirror the agent's compression switch; disabled means no retry."""
-        ctx = self.context
-        from app.services.chat_context import get_context_compression_config
-
-        try:
-            config = get_context_compression_config(ctx.agent)
-        except Exception:
-            return False
-        return not bool(config.get("enabled", True))
-
     # -- persistence ---------------------------------------------------
     async def persist_assistant_step(
         self,
