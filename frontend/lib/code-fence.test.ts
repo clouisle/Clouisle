@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { getFenceLabel, parseFenceInfo } from './code-fence'
+import { getFenceLabel, hasLanguageLabel, parseFenceInfo } from './code-fence'
 
 describe('parseFenceInfo', () => {
   test('reads a bare language', () => {
@@ -57,5 +57,17 @@ describe('getFenceLabel', () => {
   test('falls back to a capitalized token and empty for no language', () => {
     expect(getFenceLabel('zig')).toBe('Zig')
     expect(getFenceLabel('')).toBe('')
+  })
+
+  test('translates the descriptive text label at the display boundary', () => {
+    expect(getFenceLabel('text', undefined, '文本')).toBe('文本')
+    expect(getFenceLabel('txt', undefined, '文本')).toBe('文本')
+  })
+
+  test('ignores inherited object keys', () => {
+    expect(getFenceLabel('__proto__')).toBe('__proto__')
+    expect(hasLanguageLabel('__proto__')).toBe(false)
+    expect(hasLanguageLabel('constructor')).toBe(false)
+    expect(hasLanguageLabel('tsx')).toBe(true)
   })
 })

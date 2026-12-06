@@ -149,12 +149,19 @@ export function parseFenceInfo(info: string): FenceInfo {
 }
 
 /** Human-readable label for a fence: explicit title, language name, or token. */
-export function getFenceLabel(language: string, title?: string | null): string {
+export function getFenceLabel(
+  language: string,
+  title?: string | null,
+  textLabel = 'Text'
+): string {
   if (title) return title
   if (!language) return ''
-  return LANGUAGE_LABELS[language] ?? language.charAt(0).toUpperCase() + language.slice(1)
+  const label = Object.hasOwn(LANGUAGE_LABELS, language)
+    ? LANGUAGE_LABELS[language]
+    : language.charAt(0).toUpperCase() + language.slice(1)
+  return label === 'Text' ? textLabel : label
 }
 
 export function hasLanguageLabel(language: string) {
-  return language in LANGUAGE_LABELS
+  return Object.hasOwn(LANGUAGE_LABELS, language)
 }

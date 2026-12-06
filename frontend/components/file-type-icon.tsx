@@ -30,6 +30,8 @@ export function FileTypeIcon({ filename, mimeType, fileType, className }: FileTy
   )
 
   switch (extension) {
+    case 'image':
+      return renderIcon(FileImage)
     case 'pdf':
       return renderIcon(FileType, 'text-red-500')
     case 'doc':

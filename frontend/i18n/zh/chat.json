@@ -263,7 +263,8 @@
       "mermaidRenderFailed": "Mermaid 图表渲染失败",
       "uploadedImage": "已上传图片",
       "thoughtForSecondsWithDuration": "思考了 {duration} 秒",
-      "attachment": "附件"
+      "attachment": "附件",
+      "codeBlockText": "文本"
     },
     "lightbox": {
       "zoomOut": "缩小 (-)",

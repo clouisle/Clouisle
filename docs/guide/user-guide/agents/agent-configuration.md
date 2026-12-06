@@ -120,12 +120,12 @@ Clouisle includes an integrated AI Prompt Optimizer to help you craft high-perfo
 1. Click the **✨ AI Generate / Optimize** button at the top-right of the Prompt Editor.
 2. Enter your agent's core intent in plain language (e.g., *"An IT helpdesk assistant that diagnoses network issues and searches our internal runbooks"*).
 3. Pick a **Task Type** and, under advanced options, tone, detail level, focus, and reasoning constraints. The generator already receives your configured tools, knowledge bases, RAG mode, and capability switches.
-4. Click **Generate**. The AI follows a fixed prompt standard: role and objective, scope, workflow, tool and knowledge usage, clarification and confirmation, output format, and boundaries. It keeps only sections that carry real content and never invents tools or variables.
-5. Click **Apply** to load the generated text directly into your editor.
+4. Click **Generate**. The AI is instructed to follow a fixed prompt standard: role and objective, scope, workflow, tool and knowledge usage, clarification and confirmation, output format, and boundaries. It keeps only sections that carry real content and avoids inventing tools or variables.
+5. Review the generated text, especially tool and variable references, then click **Apply** to load it into your editor. Generation is not validated against your configuration.
 
 ### User Message Handling
 
-The current user message is always sent as its own user turn after the system prompt; you do not need a placeholder to reference it. The editor no longer offers `{{query}}` insertion, and custom input variables and their input drawer are no longer part of the Agent experience. Saved definitions on existing agents are left untouched but are no longer collected from users. Prompts saved earlier that still contain `{{query}}` keep the literal placeholder because the runtime no longer substitutes it, so edit those prompts to remove it.
+The current user message is always sent as its own user turn after the system prompt; you do not need a placeholder to reference it. The editor no longer offers `{{query}}` insertion, and the web chat, Agent preview and run pages no longer show the custom-variable input drawer. WeChat personal settings still let the binding owner enter saved Agent variables for WeChat runs. Saved definitions on existing agents are left untouched. Prompts saved earlier that still contain `{{query}}` keep the literal placeholder because the runtime no longer substitutes it, so edit those prompts to remove it.
 
 ---
 
@@ -215,11 +215,11 @@ Configure tools as a JSON list of `{type, name/tool_id/server_id/skill_id, confi
 
 Long conversations are kept within the model's context window automatically. Context compression is always on and has no Agent editor settings.
 
-Compression runs only when the estimated input approaches the model's input budget, keeping the most recent turns verbatim. It never rewrites stored messages or tool records; it only changes the view sent to the model for that request. When older history is summarized or completed tool output is compacted, chat shows a short progress step describing the compression action; the timeline does not display token counts. The SSE `compression_end` event reports `stage` (`macro`, `micro`, or `fallback`) and `actions` (`context_summary`, `tool_result_compacted`, `summary_fallback`), along with token-budget metadata.
+Compression runs only when the estimated input approaches the model's input budget, keeping the most recent turns verbatim while they fit the tail token budget. A recent turn that exceeds that budget may be summarized instead of being preserved whole. Compression never rewrites stored messages or tool records; it only changes the view sent to the model for that request. When older history is summarized or completed tool output is compacted, chat shows a short progress step describing the compression action; the timeline does not display token counts. The SSE `compression_end` event reports `stage` (`macro`, `micro`, or `fallback`) and `actions` (`context_summary`, `tool_result_compacted`, `summary_fallback`), along with token-budget metadata.
 
 If the summarizer is unavailable, compression falls back to omitting summarized history while keeping current instructions and the recent tail, and the chat step states that earlier history was omitted. If even the protected content (system prompt, current turn, tool definitions, retained recent exchanges) cannot fit, the run fails with an explicit error instead of dropping your instructions.
 
-The editor uses the defaults: a 1000-token summary budget and compression progress events on. API callers can override `context_compression_config.summary_max_tokens` and `emit_sse_events`.
+Agents without stored compression settings use a 1000-token summary budget and emit compression progress events. API callers can override `context_compression_config.summary_max_tokens` and `emit_sse_events`. Values set through the API remain stored and are left intact when the Agent is saved in the editor.
 
 ### Image / Video Generation
 

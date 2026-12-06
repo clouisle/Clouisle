@@ -262,6 +262,7 @@ export function PromptGenerateDialog({
                   key={option.value}
                   variant={taskType === option.value ? 'default' : 'outline'}
                   size="sm"
+                  aria-pressed={taskType === option.value}
                   onClick={() => setTaskType(option.value)}
                   disabled={isGenerating}
                   className="text-xs h-7"
@@ -357,6 +358,7 @@ export function PromptGenerateDialog({
                       key={option.value}
                       variant={verbosity === option.value ? 'default' : 'outline'}
                       size="sm"
+                      aria-pressed={verbosity === option.value}
                       onClick={() => setVerbosity(option.value)}
                       disabled={isGenerating}
                       className="text-xs h-7"

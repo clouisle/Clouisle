@@ -360,6 +360,20 @@ async def run_arm(args, cfg, adapter, user, team, repeat, compressed):
         )
         if error:
             break
+    if not compressed and compression_turns:
+        print(
+            json.dumps(
+                dict(
+                    repeat=repeat,
+                    arm="A",
+                    error="control_compressed",
+                    actual=compression_turns,
+                )
+            ),
+            file=sys.stderr,
+            flush=True,
+        )
+        return False
     if compressed and compression_turns < args.min_compressions:
         print(
             json.dumps(

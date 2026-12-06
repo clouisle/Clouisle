@@ -33,7 +33,10 @@ export async function renderMermaidSvg(
   if (cached) return cached
 
   const run = renderQueue.then(async () => {
-    mermaidModulePromise ??= import('mermaid')
+    mermaidModulePromise ??= import('mermaid').catch((error: unknown) => {
+      mermaidModulePromise = null
+      throw error
+    })
     const { default: mermaid } = await mermaidModulePromise
     mermaid.initialize({
       startOnLoad: false,

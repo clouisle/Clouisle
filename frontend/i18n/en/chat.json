@@ -263,7 +263,8 @@
       "mermaidRenderFailed": "Failed to render Mermaid chart",
       "uploadedImage": "Uploaded image",
       "thoughtForSecondsWithDuration": "Thought for {duration} seconds",
-      "attachment": "Attachment"
+      "attachment": "Attachment",
+      "codeBlockText": "Text"
     },
     "lightbox": {
       "zoomOut": "Zoom out (-)",

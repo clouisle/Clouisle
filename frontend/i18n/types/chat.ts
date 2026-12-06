@@ -206,6 +206,7 @@ export type ChatMessages = {
         radar: string
         c4: string
       }
+      codeBlockText: string
       codePreview: string
       codeSource: string
       openCodePreview: string

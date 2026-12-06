@@ -12,7 +12,7 @@ Success:
 
 ## High-Level Design
 
-- Extend `PromptStyle` with `task_type` and `verbosity`; keep the existing `focus`, `include_cot` and `include_constraints` fields. Legacy `tone` values (`concise`, `detailed`) remain accepted by the backend and map to a professional tone.
+- Extend `PromptStyle` with `task_type` and `verbosity`; keep the existing `focus`, `include_cot` and `include_constraints` fields. Legacy `tone` values (`concise`, `detailed`) remain accepted by the backend and map to their own concise/detailed descriptions; only unknown tone values fall back to professional.
 - Add a "Generated Prompt Standard" block to both meta-prompts and task/verbosity guidance lines.
 - The editor sends the new fields; no new endpoint, database field or runtime behavior is introduced.
 

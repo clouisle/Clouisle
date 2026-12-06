@@ -419,7 +419,7 @@ function PreviewableCodeBlock({
   const blockRef = React.useRef<HTMLDivElement>(null)
   const [header, setHeader] = React.useState<HTMLDivElement | null>(null)
   const [toolbar, setToolbar] = React.useState<HTMLDivElement | null>(null)
-  const languageLabel = getFenceLabel(parsedFence.language)
+  const languageLabel = getFenceLabel(parsedFence.language, undefined, t('codeBlockText'))
   const titleLabel = parsedFence.title
   const hasCaption = Boolean(titleLabel || languageLabel)
 
