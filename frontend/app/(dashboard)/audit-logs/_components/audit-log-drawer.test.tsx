@@ -16,7 +16,7 @@ const knownKeys: Record<string, true> = {
   resourceTypeWorkflowRun: true,
 }
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useLocale: () => 'en',
   useTranslations: (namespace: string) => {
     const translate = (key: string) => `${namespace}.${key}`

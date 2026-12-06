@@ -28,14 +28,11 @@
       "private": "私有",
       "team": "团队"
     },
-    "comingSoon": "即将推出",
-    "workflowComingSoon": "工作流功能即将推出",
     "noApps": "暂无应用",
     "noAppsHint": "创建您的第一个 AI 应用开始使用",
     "createFirstApp": "创建第一个应用",
     "noDescription": "暂无描述",
     "appCreated": "应用创建成功",
-    "appSaved": "应用保存成功",
     "appDeleted": "应用删除成功",
     "appPublished": "应用已发布",
     "appUnpublished": "应用已取消发布",
@@ -43,9 +40,6 @@
     "loadFailed": "加载失败",
     "createFailed": "创建失败",
     "saveFailed": "保存失败",
-    "deleteFailed": "删除失败",
-    "publishFailed": "发布失败",
-    "duplicateFailed": "复制失败",
     "published": "已发布",
     "draft": "草稿",
     "conversations": "对话",
@@ -56,7 +50,6 @@
     "configure": "配置",
     "chat": "对话",
     "run": "运行",
-    "openPublicChat": "打开公开页面",
     "publish": "发布",
     "unpublish": "取消发布",
     "duplicate": "复制",
@@ -142,7 +135,8 @@
       "bulk": {
         "selected": "已选择 {count} 项"
       },
-      "empty": "暂无结果"
+      "empty": "暂无结果",
+      "unknownError": "未知错误"
     }
   }
 }

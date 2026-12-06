@@ -32,7 +32,7 @@ from app.llm.types import (
     ToolCall,
     Usage,
 )
-from app.services.agent_loop import (
+from app.services.harness_runtime import (
     AgentLoop,
     AgentLoopContext,
     ContextTurn,
@@ -158,11 +158,12 @@ async def test_tool_call_turn_resets_pause_counter(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_length_truncated_tool_calls_get_skipped_results(monkeypatch):
-    """LENGTH with started-but-uncompleted calls pairs them with error
-    results; no orphan enters provider history."""
+    """LENGTH with started-but-uncompleted calls emits presentation errors
+    and keeps unmatched tool results out of provider history."""
     from app.services import agent_round
 
     persisted_results: list[dict] = []
+    emitted_tool_results: list[dict] = []
 
     async def _persist_tool_result(**kwargs):
         persisted_results.append(kwargs)
@@ -203,23 +204,33 @@ async def test_length_truncated_tool_calls_get_skipped_results(monkeypatch):
     async def _execute_tool(tool_name, arguments, **kwargs):
         return {"result": "ok"}
 
+    def _formatter(name, payload):
+        if name == "tool_result":
+            emitted_tool_results.append(payload)
+        return None
+
     ctx = _ctx(
         streaming=True,
         team_chat_stream=_team_chat_stream,
         team_chat=AsyncMock(),
         build_turn=build_turn,
         execute_tool_call=_execute_tool,
-        formatter=None,
+        formatter=_formatter,
         max_iterations=2,
     )
     loop = AgentLoop(ctx)
     async for _ in loop.run():
         pass
 
-    # Both started calls get explicit error-tool results.
-    call_ids = {p["tool_call_id"] for p in persisted_results}
-    assert call_ids == {"call_a", "call_b"}
-    assert all("truncated" in p["content"] for p in persisted_results)
+    # Presentation events report truncated calls without adding orphan tool rows.
+    assert persisted_results == []
+    assert not any(
+        entry.get("role") == "tool" for entry in (ctx.working_history_override or [])
+    )
+    assert len(emitted_tool_results) == 2
+    assert all(
+        "tool_call_truncated" in str(p.get("sse", "")) for p in emitted_tool_results
+    )
 
 
 @pytest.mark.asyncio

@@ -28,8 +28,8 @@ class ApiError extends Error {
   }
 }
 
-mock.module('next/navigation', () => ({ useRouter: () => ({ push }) }))
-mock.module('next-intl', () => ({
+mock.module('@/lib/navigation', () => ({ useRouter: () => ({ push }) }))
+mock.module('@/lib/i18n', () => ({
   useLocale: () => 'en',
   useTranslations: () => Object.assign(
     (key: string, values?: Record<string, unknown>) => values?.seconds === undefined ? key : `${key}:${values.seconds}`,

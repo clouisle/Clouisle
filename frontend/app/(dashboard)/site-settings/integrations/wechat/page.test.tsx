@@ -14,8 +14,8 @@ const instance: Integration = {
 }
 const list = mock(async () => [instance])
 const update = mock(async (_id: string, data: { enabled_capabilities: string[] }) => ({ ...instance, enabled_capabilities: data.enabled_capabilities }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
-mock.module('next/link', () => ({ default: ({ children, ...props }: React.PropsWithChildren) => <a {...props}>{children}</a> }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/link', () => ({ default: ({ children, ...props }: React.PropsWithChildren) => <a {...props}>{children}</a> }))
 mock.module('sonner', () => ({ toast: { success: mock(() => {}) } }))
 mock.module('@/components/permission-guard', () => ({ useCanPerform: () => ({ canPerform: () => canUpdate }) }))
 mock.module('@/lib/api/admin/integrations', () => ({ integrationsApi: { list, update } }))

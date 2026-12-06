@@ -886,7 +886,7 @@ async def test_update_agent_persists_remaining_fields(monkeypatch):
         model_id=model_id,
         enable_attachments=True,
         enable_user_input_request=True,
-        context_compression_config={"enabled": True},
+        context_compression_config={},
         enable_video_generation=True,
         video_generation_config={"default_model_ref": "dummy/model"},
     )

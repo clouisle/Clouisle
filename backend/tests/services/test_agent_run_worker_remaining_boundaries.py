@@ -1250,6 +1250,7 @@ async def test_run_agent_round_waiting_without_pending_interaction_raises(monkey
         run_obj.status = status
         run_obj.error_code = values.get("error_code")
         run_obj.error_message = values.get("error_message")
+        run_obj.error_detail = values.get("error_detail")
         return run_obj
 
     async def _heartbeat(_run_id, _conversation_id, stop):
@@ -1376,8 +1377,8 @@ async def test_run_agent_round_waiting_without_pending_interaction_raises(monkey
     )
 
     assert output["status"] == agent_run_worker.AgentRunStatus.FAILED.value
-    assert "waiting without a pending tool call" in output["error"]
     assert run.error_code == "RuntimeError"
+    assert "waiting without a pending tool call" in (run.error_detail or "")
     park_run_waiting.assert_not_awaited()
 
 

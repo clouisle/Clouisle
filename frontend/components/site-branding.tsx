@@ -1,6 +1,6 @@
 'use client'
 
-import Image from 'next/image'
+import Image from '@/lib/image'
 import { useSiteSettings } from '@/contexts/site-settings-context'
 import { DefaultSiteIcon } from '@/components/default-site-icon'
 import { getBrandingVisibility } from '@/lib/theme-config'

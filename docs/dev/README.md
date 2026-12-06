@@ -10,6 +10,7 @@ Internal engineering documentation lives here.
 - [Migrations and init data](backend/migrations-and-init-data.md)
 - [Audit logging](backend/audit-logging.md)
 - [Celery and async jobs](backend/celery-and-async-jobs.md)
+- [Agent harness package](backend/harness-package.md)
 
 ### Frontend
 - [Section index](frontend/README.md)

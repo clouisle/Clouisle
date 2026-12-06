@@ -14,6 +14,7 @@ import httpx
 
 from app.core.i18n import t
 from app.services.citations import stable_citation_id
+from app.services.error_messages import tool_error_message
 from ..registry import ToolConcurrency, ToolParameter, tool_registry
 
 logger = logging.getLogger(__name__)
@@ -133,7 +134,7 @@ async def read_rss_feed(url: str, limit: int = 10) -> dict[str, Any]:
         return {"url": url, "error": t("tool_execution_timeout"), "success": False}
     except Exception as e:
         logger.exception("Failed to read RSS feed from %s: %s", url, e)
-        return {"url": url, "error": t("tool_execution_failed"), "success": False}
+        return {"url": url, "error": tool_error_message(e), "success": False}
 
 
 def register_rss_tools() -> None:

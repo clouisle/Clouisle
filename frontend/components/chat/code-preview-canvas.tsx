@@ -2,10 +2,9 @@
 
 import * as React from 'react'
 import { Check, Copy, Download, Expand, FileText, Loader2, ZoomIn, ZoomOut, X } from 'lucide-react'
-import { useLocale, useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from '@/lib/i18n'
 import { useTheme } from 'next-themes'
 import { Streamdown } from 'streamdown'
-import type { MermaidConfig } from 'mermaid'
 import { bundledLanguages } from 'shiki'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -16,10 +15,7 @@ import type { ChatPreviewPayload, CodePreviewPayload, FilePreviewPayload, Source
 import { FilePreviewPanel } from '@/components/file-preview'
 import { fetchAuthenticatedAssetBlob, getAuthenticatedApiAssetUrl, useAuthenticatedAssetToken } from './authenticated-asset'
 import type { BundledLanguage } from 'shiki'
-
-type MermaidTheme = NonNullable<MermaidConfig['theme']>
-
-let mermaidModulePromise: Promise<typeof import('mermaid')> | null = null
+import { getMermaidRenderErrorMessage, renderMermaidSvg, type MermaidTheme } from '@/lib/mermaid'
 
 const MERMAID_MIN_ZOOM = 0.05
 const MERMAID_MAX_ZOOM = 15
@@ -196,25 +192,6 @@ function buildPreviewDocument(preview: CodePreviewPayload) {
   }
 }
 
-async function getMermaidRenderer(theme: MermaidTheme) {
-  if (!mermaidModulePromise) {
-    mermaidModulePromise = import('mermaid')
-  }
-
-  const { default: mermaid } = await mermaidModulePromise
-  mermaid.initialize({
-    startOnLoad: false,
-    securityLevel: 'strict',
-    theme,
-  })
-
-  return mermaid
-}
-
-function getMermaidRenderErrorMessage(error: unknown) {
-  return error instanceof Error ? error.message : 'Failed to render Mermaid chart'
-}
-
 function clampMermaidZoom(zoom: number) {
   return Math.min(MERMAID_MAX_ZOOM, Math.max(MERMAID_MIN_ZOOM, zoom))
 }
@@ -261,16 +238,14 @@ function MermaidPreview({ code }: { code: string }) {
 
     void (async () => {
       try {
-        const mermaid = await getMermaidRenderer(theme)
-        const id = `mermaid-preview-${Math.random().toString(36).slice(2)}`
-        const { svg: renderedSvg } = await mermaid.render(id, code)
+        const renderedSvg = await renderMermaidSvg(code, theme)
         if (!cancelled) {
           setSvg(renderedSvg)
           setIsRendering(false)
         }
       } catch (renderError) {
         if (!cancelled) {
-          setError(getMermaidRenderErrorMessage(renderError))
+          setError(getMermaidRenderErrorMessage(renderError, t('mermaidRenderFailed')))
           setIsRendering(false)
         }
       }
@@ -279,7 +254,7 @@ function MermaidPreview({ code }: { code: string }) {
     return () => {
       cancelled = true
     }
-  }, [code, theme])
+  }, [code, t, theme])
 
   React.useEffect(() => {
     setZoom(1)

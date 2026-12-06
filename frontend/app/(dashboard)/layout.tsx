@@ -1,6 +1,7 @@
 'use client'
 
 import * as React from 'react'
+import { Outlet } from 'react-router-dom'
 import { SidebarProvider, SidebarInset } from '@/components/ui/sidebar'
 import { AppSidebar } from '@/components/layout/app-sidebar'
 import { useSettings } from '@/hooks/use-settings'
@@ -13,7 +14,7 @@ import { GlobalWatermark } from '@/components/watermark/global-watermark'
 export default function DashboardLayout({
   children,
 }: {
-  children: React.ReactNode
+  children?: React.ReactNode
 }) {
   const { sidebarVariant, layoutVariant, direction, mounted } = useSettings()
 
@@ -51,7 +52,7 @@ export default function DashboardLayout({
               side={sidebarSide}
             />
             <SidebarInset>
-              {children}
+              {children ?? <Outlet />}
             </SidebarInset>
           </SidebarProvider>
           <OnboardingTour tourId="adminModelSetup" />

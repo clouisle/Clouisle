@@ -6,6 +6,7 @@ import useEmblaCarousel, {
 } from "embla-carousel-react"
 
 import { cn } from "@/lib/utils"
+import { useTranslations } from "@/lib/i18n"
 import { Button } from "@/components/ui/button"
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react"
 
@@ -177,6 +178,7 @@ function CarouselPrevious({
   size = "icon-sm",
   ...props
 }: React.ComponentProps<typeof Button>) {
+  const t = useTranslations("common")
   const { orientation, scrollPrev, canScrollPrev } = useCarousel()
 
   return (
@@ -197,7 +199,7 @@ function CarouselPrevious({
     >
       <ChevronLeftIcon
       />
-      <span className="sr-only">Previous slide</span>
+      <span className="sr-only">{t("previousSlide")}</span>
     </Button>
   )
 }
@@ -208,6 +210,7 @@ function CarouselNext({
   size = "icon-sm",
   ...props
 }: React.ComponentProps<typeof Button>) {
+  const t = useTranslations("common")
   const { orientation, scrollNext, canScrollNext } = useCarousel()
 
   return (
@@ -228,7 +231,7 @@ function CarouselNext({
     >
       <ChevronRightIcon
       />
-      <span className="sr-only">Next slide</span>
+      <span className="sr-only">{t("nextSlide")}</span>
     </Button>
   )
 }

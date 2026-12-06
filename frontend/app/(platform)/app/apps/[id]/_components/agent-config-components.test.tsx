@@ -6,12 +6,12 @@ const noop = () => {}
 const t = (key: string, values?: Record<string, unknown>) => values ? `${key}:${JSON.stringify(values)}` : key
 const currentTeam = { id: 'team-1', name: 'Team One' }
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => t,
   useLocale: () => 'en',
 }))
 
-mock.module('next/link', () => ({
+mock.module('@/lib/link', () => ({
   default: ({ children, href, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) => <a href={href} {...props}>{children}</a>,
 }))
 
@@ -96,7 +96,6 @@ mock.module('@/hooks/use-chat', () => ({
   getErrorMsgKey: () => 'error',
 }))
 
-mock.module('./variable-editor', () => ({ VariableEditor: () => <div />, AddVariableButton: () => <button type="button">add variable</button>, createNewVariable: () => ({ name: '', label: '', type: 'text', required: false }) }))
 mock.module('./knowledge-base-selector', () => ({ KnowledgeBaseSelector: () => <div />, AddKnowledgeBaseButton: () => <button type="button">add kb</button> }))
 mock.module('./tool-selector', () => ({ ToolSelector: () => <div />, AddToolButton: () => <button type="button">add tool</button>, useTools: () => ({ tools: [] }) }))
 mock.module('./prompt-editor', () => ({ PromptEditor: ({ value }: { value: string }) => <textarea aria-label="prompt-editor" value={value} onChange={noop} /> }))
@@ -135,7 +134,6 @@ describe('agent app detail configuration components', () => {
     const html = render(<><AgentOrchestrationForm agent={agentFixture as never} onUpdate={mock()} /><AgentPreviewPanel agent={agentFixture as never} /></>)
 
     expect(html).toContain('prompt.title')
-    expect(html).toContain('variables.title')
     expect(html).toContain('tools.title')
     expect(html).toContain('title')
   })

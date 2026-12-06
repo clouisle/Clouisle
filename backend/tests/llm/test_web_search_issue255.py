@@ -149,7 +149,7 @@ async def test_tavily_posts_expected_payload_and_normalizes_results(monkeypatch)
     ("failure", "expected_error"),
     [
         (http_error(429), ("web_search_api_error", {"status_code": 429})),
-        (httpx.ConnectError("offline"), ("tool_execution_failed", {})),
+        (httpx.ConnectError("offline"), "offline"),
     ],
 )
 async def test_tavily_maps_provider_failures(monkeypatch, failure, expected_error):

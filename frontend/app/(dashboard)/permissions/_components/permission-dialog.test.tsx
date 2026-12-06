@@ -7,7 +7,7 @@ const updatePermission = mock(() => Promise.resolve())
 const success = mock(() => undefined)
 const validationError = new Error('validation error')
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string) => key,
 }))
 mock.module('sonner', () => ({ toast: { success } }))

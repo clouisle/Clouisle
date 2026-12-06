@@ -1,8 +1,8 @@
 'use client'
 
 import * as React from 'react'
-import { useTranslations } from 'next-intl'
-import { useRouter } from 'next/navigation'
+import { useTranslations } from '@/lib/i18n'
+import { useRouter } from '@/lib/navigation'
 import { AlertCircle, Loader2, RefreshCw } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'

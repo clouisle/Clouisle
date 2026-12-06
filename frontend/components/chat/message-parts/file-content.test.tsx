@@ -29,7 +29,7 @@ mock.module("react", () => ({
     ] as const;
   },
 }));
-mock.module("next-intl", () => ({
+mock.module("@/lib/i18n", () => ({
   useTranslations: () => (key: string) => key,
 }));
 mock.module("@/components/ui/collapsible", () => ({

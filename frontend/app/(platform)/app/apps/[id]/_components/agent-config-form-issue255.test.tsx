@@ -73,7 +73,7 @@ mock.module('react', () => {
     default: reactMock,
   }
 })
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string, values?: Record<string, unknown>) =>
     values ? `${key}:${values.count}` : key,
 }))

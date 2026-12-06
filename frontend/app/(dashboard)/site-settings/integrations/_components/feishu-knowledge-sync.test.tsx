@@ -14,8 +14,8 @@ let sources: FeishuKnowledgeSource[] = []
 const apiCalls = { update: mock(async (_id: string, _data: unknown) => {}), create: mock(async (_data: unknown) => {}), delete: mock(async (_id: string) => {}), sync: mock(async (_id: string) => {}), spaces: mock(async () => [{ space_id: 'space-1', name: '工程知识空间' }]), targets: mock(async () => [{ id: 'kb-1', name: '研发 KB', team_name: '研发团队' }]) }
 class MockApiError extends Error {}
 
-mock.module('next/link', () => ({ default: ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => <a {...props}>{children}</a> }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/link', () => ({ default: ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => <a {...props}>{children}</a> }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('@/hooks/use-permissions', () => ({ usePermissions: () => ({ user: { is_superuser: true, is_active: true } }) }))
 mock.module('@/lib/api/client', () => ({ ApiError: MockApiError }))
 mock.module('@/lib/api/admin/feishu-knowledge', () => ({ feishuKnowledgeApi: { sources: loadSources, spaces: apiCalls.spaces, targets: apiCalls.targets, update: apiCalls.update, create: apiCalls.create, delete: apiCalls.delete, sync: apiCalls.sync } }))

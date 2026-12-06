@@ -12,8 +12,6 @@
     "createTool": "Create Tool",
     "editTool": "Edit Tool",
     "deleteTool": "Delete Tool",
-    "createToolDescription": "Create a new custom tool",
-    "editToolDescription": "Modify tool configuration",
     "searchPlaceholder": "Search tools...",
     "noTools": "No tools found",
     "toolsSelected": "tools selected",
@@ -21,7 +19,6 @@
     "pageInfo": "Page {page} of {total}",
     "toolCreated": "Tool created successfully",
     "toolUpdated": "Tool updated successfully",
-    "configSaved": "Configuration saved successfully",
     "toolDeleted": "Tool deleted successfully",
     "toolEnabled": "Tool enabled",
     "toolDisabled": "Tool disabled",
@@ -122,8 +119,6 @@
     "visibilityHint": "Controls whether other members of this team can see and use this tool.",
     "visibilityPrivate": "Private",
     "visibilityTeam": "Team",
-    "visibilityPrivateDesc": "Only you can view, edit, and use this tool.",
-    "visibilityTeamDesc": "All members of this team can view and use this tool.",
     "enabled": "Enabled",
     "disabled": "Disabled",
     "enable": "Enable",
@@ -136,7 +131,6 @@
     "timeout": "Timeout (s)",
     "headers": "Headers",
     "bodyTemplate": "Body Template",
-    "responsePath": "Response Path",
     "credentials": "Credentials",
     "namePlaceholder": "Enter tool name",
     "displayNamePlaceholder": "Enter display name",
@@ -147,7 +141,6 @@
       "get_current_time": "Get Current Time",
       "format_datetime": "Date Time Formatter",
       "web_search": "Web Search",
-      "websearch": "Web Search",
       "parse_file": "File Parser",
       "markitdown": "Markdown Converter",
       "fetch_webpage": "Fetch Webpage",
@@ -181,9 +174,7 @@
       "invalidJson": "Invalid JSON format",
       "nameHint": "Unique identifier, cannot be changed after creation",
       "urlHint": "Supports '{{variable}}' placeholders",
-      "headersHint": "JSON format, supports '{{variable}}' placeholders",
       "bodyTemplateHint": "JSON format, for POST/PUT/PATCH requests",
-      "responsePathHint": "Extract specific field from JSON response, e.g. data.result",
       "credentialsHint": "JSON format, stored securely"
     },
     "httpDialog": {
@@ -235,7 +226,6 @@
       "noToolsAvailable": "No tools available",
       "noToolsFound": "This server does not provide any tools",
       "toolsLoaded": "Loaded {count} tools",
-      "fetchToolsFailed": "Failed to fetch tools, please check configuration",
       "commandRequired": "Please enter command",
       "urlRequired": "Please enter server URL",
       "serverNamePlaceholder": "my_mcp_server",
@@ -269,6 +259,7 @@
       "outputResult": "Output Result",
       "noOutput": "Run code to see output",
       "defaultDescription": "Custom code tool",
+      "defaultInputDescription": "Input content",
       "runtime": "Runtime",
       "pythonPackages": "Python Packages",
       "pythonPackagesPlaceholder": "Pygments==2.18.0",
@@ -317,10 +308,8 @@
     },
     "error": {
       "loadFailed": "Failed to load tool",
-      "loadToolsFailed": "Failed to load tools",
       "loadToolDetailFailed": "Failed to load tool detail",
       "saveFailed": "Failed to save tool",
-      "deleteFailed": "Failed to delete tool",
       "unknownToolType": "Unknown tool type",
       "cannotDeleteBuiltin": "Cannot delete built-in tools",
       "cannotShareBuiltin": "Cannot share built-in tools",
@@ -597,6 +586,8 @@
         "retry": "Retry after approval",
         "failed": "Subscription failed."
       }
-    }
+    },
+    "parameterKey": "Key",
+    "parameterValue": "Value"
   }
 }

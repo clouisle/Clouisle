@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import dynamic from 'next/dynamic'
+import dynamic from '@/lib/dynamic'
 import { useTheme } from 'next-themes'
 import rehypeSanitize from 'rehype-sanitize'
 import { cn } from '@/lib/utils'
@@ -40,7 +40,7 @@ export function MarkdownEditor({
     <div className={cn('markdown-editor rounded-lg border border-border overflow-hidden', className)} data-color-mode={colorMode}>
       <MDEditor
         value={value}
-        onChange={(val) => onChange(val || '')}
+        onChange={(val: string | undefined) => onChange(val || '')}
         preview={preview}
         height={height}
         textareaProps={{
@@ -53,7 +53,7 @@ export function MarkdownEditor({
           },
         }}
       />
-      <style jsx global>{`
+      <style>{`
         .markdown-editor .w-md-editor {
           border-radius: 0 !important;
           border: none !important;

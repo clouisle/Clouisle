@@ -1,8 +1,8 @@
 'use client'
 
 import * as React from 'react'
-import dynamic from 'next/dynamic'
-import { useTranslations } from 'next-intl'
+import dynamic from '@/lib/dynamic'
+import { useTranslations } from '@/lib/i18n'
 import { UserRound, X } from 'lucide-react'
 
 import {

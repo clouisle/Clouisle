@@ -23,7 +23,6 @@
     "back": "返回",
     "next": "下一步",
     "submit": "提交",
-    "close": "关闭",
     "menu": "菜单",
     "yes": "是",
     "no": "否",
@@ -202,6 +201,12 @@
       "columnName": "列 {index}",
       "extraColumnName": "额外列 {index}",
       "openCsvActions": "打开 CSV 操作"
-    }
+    },
+    "uploaded": "已上传",
+    "close": "关闭",
+    "more": "更多",
+    "previousSlide": "上一张",
+    "nextSlide": "下一张",
+    "copyCode": "复制代码"
   }
 }

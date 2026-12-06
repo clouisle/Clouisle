@@ -9,7 +9,7 @@ const setVideoLightboxOpen = mock(() => {})
 mock.module('react', () => ({ useState: (value: unknown) => [value, setVideoLightboxOpen] }))
 mock.module('react/jsx-runtime', () => ({ jsx, jsxs: jsx, Fragment: Symbol.for('react.fragment') }))
 mock.module('react/jsx-dev-runtime', () => ({ jsxDEV: jsx, Fragment: Symbol.for('react.fragment') }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('@xyflow/react', () => ({ Handle: element, Position: { Left: 'left', Right: 'right' } }))
 mock.module('lucide-react', () => ({ Image: element, Loader2: element, Video: element, XCircle: element }))
 mock.module('@/components/chat/image-lightbox', () => ({
@@ -74,7 +74,7 @@ test('renders failed video output and opens and closes its preview', () => {
   expect(findAll(tree, (node) => node.props.children === 'nodesMediaGeneration.videoMode')).toHaveLength(1)
   expect(findAll(tree, (node) => text(node) === 'runDrawer.statusFailed')).toHaveLength(1)
   expect(findAll(tree, (node) => node.type === 'video')[0].props.src).toBe('result.mp4')
-  const preview = findAll(tree, (node) => node.props['aria-label'] === 'Open generated video')[0]
+  const preview = findAll(tree, (node) => node.props['aria-label'] === 'openVideoLabel')[0]
   ;(preview.props.onClick as () => void)()
   expect(setVideoLightboxOpen).toHaveBeenCalledWith(true)
   const lightbox = findAll(tree, (node) => node.type === element && node.props.src === 'result.mp4')[0]

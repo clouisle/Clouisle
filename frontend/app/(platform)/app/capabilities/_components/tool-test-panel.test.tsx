@@ -5,10 +5,10 @@ import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
 const toastSuccess = mock(() => {})
 const toastError = mock(() => {})
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string) => key,
 }))
-mock.module('next/image', () => ({
+mock.module('@/lib/image', () => ({
   default: ({ alt, src }: { alt: string; src: string }) => <img alt={alt} src={src} />,
 }))
 mock.module('sonner', () => ({ toast: { success: toastSuccess, error: toastError } }))

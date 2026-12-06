@@ -423,8 +423,7 @@
       "historyLoadFailed": "状态历史加载失败。"
     },
     "profile": {
-      "title": "个人资料",
-      "teamsDescription": "您已加入 {count} 个团队"
+      "title": "个人资料"
     },
     "apiKeys": "API 密钥",
     "admin": "后台管理",
@@ -435,18 +434,13 @@
     "aboutDescription": "一站式 AI 应用开发平台",
     "aboutVersion": "版本",
     "aboutBuildDate": "构建日期",
-    "aboutFramework": "技术栈",
     "aboutDocs": "文档",
     "aboutRights": "保留所有权利",
-    "aboutLatest": "已是最新版本",
-    "aboutCheckingVersion": "正在检查更新...",
-    "aboutNewVersion": "发现新版本 {version}",
     "aboutChangelog": "更新日志",
     "aboutGitHub": "GitHub 仓库",
     "aboutWebsite": "官方网站",
     "teams": "团队",
     "manageTeams": "管理全部团队 (系统后台)",
-    "teamSettings": "团队设置",
     "manageCurrentTeam": "管理当前团队",
     "noTeams": "暂无团队",
     "noTeam": {
@@ -470,7 +464,6 @@
     "home": {
       "title": "控制台",
       "welcome": "欢迎回来，{name}",
-      "welcomeDefault": "欢迎使用 Clouisle",
       "greetingEarlyMorning": "清晨好，{name}",
       "greetingEarlyMorningDefault": "清晨好",
       "greetingEarlyMorningDesc": "愿新的一天充满好心情与充沛精力",
@@ -494,7 +487,6 @@
       "greetingFridayDesc": "一周辛苦了，好好享受属于自己的周末时光",
       "description": "您可以在这里管理 AI 应用、知识库、能力和模型",
       "viewAll": "查看全部",
-      "createNew": "创建新应用",
       "stats": {
         "agents": "智能体",
         "workflows": "工作流",
@@ -511,9 +503,7 @@
         "tokens": "Tokens",
         "scope": "统计范围",
         "scopePersonal": "我的用量",
-        "scopeTeam": "团队总览",
-        "scopePersonalDesc": "仅统计当前用户的使用数据",
-        "scopeTeamDesc": "统计当前团队全部成员的使用数据"
+        "scopeTeam": "团队总览"
       },
       "charts": {
         "conversations": "对话数",
@@ -549,14 +539,6 @@
       },
       "noRecentItems": "暂无最近应用",
       "createFirst": "创建您的第一个应用",
-      "quickStart": "快速开始",
-      "quickStartDescription": "选择一个功能开始使用",
-      "activityOverview": "活动概览",
-      "activityDescription": "跟踪您团队的资源使用情况",
-      "resourceDistribution": "资源分布",
-      "resourceDistributionDesc": "您团队的资源概览",
-      "resourceComposition": "资源组成",
-      "resourceCompositionDesc": "资源类型的详细分布",
       "usageTrend": "使用趋势",
       "usageTrendDesc": "近 7 天对话与 Token 消耗走势",
       "resourceOverview": "资源分布",
@@ -586,7 +568,6 @@
       "description": "创建和管理您的 AI 应用",
       "createApp": "创建应用",
       "noApps": "暂无应用",
-      "createAppHint": "创建您的第一个 AI 应用来开始使用",
       "createFirstApp": "创建第一个应用"
     },
     "kb": {
@@ -595,12 +576,10 @@
       "createKb": "创建知识库",
       "noKbs": "暂无知识库",
       "createKbHint": "创建知识库以存储和检索信息",
-      "createFirstKb": "创建第一个知识库",
       "share": {
         "title": "共享",
         "description": "将 \"{kbName}\" 共享给其他团队",
         "selectTeam": "选择团队",
-        "selectTeamPlaceholder": "选择要共享的团队",
         "permission": "权限级别",
         "permissions": {
           "readOnly": "只读",
@@ -612,16 +591,13 @@
         "noAvailableTeams": "暂无其他可共享的团队",
         "sharedBy": "由 {name} 共享",
         "shareSuccess": "知识库共享成功",
-        "shareFailed": "知识库共享失败",
         "unshareSuccess": "已取消共享",
-        "unshareFailed": "取消共享失败",
         "loadFailed": "加载共享列表失败",
         "confirmUnshare": "取消共享",
         "confirmUnshareDesc": "确定要取消与 \"{teamName}\" 的共享吗？",
         "unshareButton": "取消共享",
         "sharedBadge": "已共享",
-        "sharedFrom": "来自 {teamName}",
-        "sharedWithCount": "已共享给 {count} 个团队"
+        "sharedFrom": "来自 {teamName}"
       },
       "shareAction": "共享",
       "shared": "共享",
@@ -662,8 +638,6 @@
       "toolCreated": "工具创建成功",
       "toolUpdated": "工具更新成功",
       "toolDeleted": "工具删除成功",
-      "configSaved": "配置保存成功",
-      "configSaveFailed": "配置保存失败",
       "selectTeam": "选择团队",
       "visibility": "可见性",
       "visibilityHint": "控制当前团队内其他成员是否可以查看和使用该工具。",
@@ -695,7 +669,6 @@
       "form": {
         "createTitle": "创建工具",
         "editTitle": "编辑工具",
-        "createDescription": "创建一个新的自定义工具",
         "editDescription": "修改工具配置",
         "basicInfo": "基本信息",
         "name": "名称",
@@ -709,18 +682,14 @@
         "category": "分类",
         "enabled": "启用",
         "httpConfig": "HTTP 配置",
-        "httpMethod": "方法",
         "url": "URL",
         "urlRequired": "请输入 URL",
         "urlHint": "支持 '{{variable}}' 占位符",
         "timeout": "超时 (秒)",
         "advancedSettings": "高级设置",
         "headers": "请求头",
-        "headersHint": "JSON 格式，支持 '{{variable}}' 占位符",
         "bodyTemplate": "请求体模板",
         "bodyTemplateHint": "JSON 格式，用于 POST/PUT/PATCH 请求",
-        "responsePath": "响应路径",
-        "responsePathHint": "从 JSON 响应中提取特定字段，如 data.result",
         "credentials": "凭证",
         "credentialsHint": "JSON 格式，安全存储",
         "parameters": "参数",
@@ -807,7 +776,6 @@
         "noToolsAvailable": "未找到可用工具",
         "noToolsFound": "该服务器未提供任何工具",
         "toolsLoaded": "已加载 {count} 个工具",
-        "fetchToolsFailed": "获取工具列表失败，请检查配置",
         "commandRequired": "请输入命令",
         "urlRequired": "请输入服务地址",
         "serverNamePlaceholder": "my_mcp_server",
@@ -826,7 +794,6 @@
         "pendingApproval": "该调用正在等待审批，不会自动重新执行。",
         "executionId": "执行 ID：{id}",
         "resume": "审批后继续",
-        "openApprovals": "打开审批中心",
         "resumeFailed": "无法恢复工具调用。已完成或已拒绝的请求不会重新执行。",
         "loadFailed": "无法通过已保存的连接获取 MCP 工具列表。",
         "selectConnectionBeforeLoad": "请先选择连接再获取 MCP 工具列表。",
@@ -930,7 +897,6 @@
         "title": "共享",
         "description": "将 \"{toolName}\" 共享给其他团队",
         "selectTeam": "选择团队",
-        "selectTeamPlaceholder": "选择要共享的团队",
         "permission": "权限级别",
         "permissions": {
           "readOnly": "只读",
@@ -944,16 +910,13 @@
         "noAvailableTeams": "暂无其他可共享的团队",
         "sharedBy": "由 {name} 共享",
         "shareSuccess": "工具共享成功",
-        "shareFailed": "工具共享失败",
         "unshareSuccess": "已取消共享",
-        "unshareFailed": "取消共享失败",
         "loadFailed": "加载共享列表失败",
         "confirmUnshare": "取消共享",
         "confirmUnshareDesc": "确定要取消与 \"{teamName}\" 的共享吗？",
         "unshareButton": "取消共享",
         "sharedBadge": "已共享",
-        "sharedFrom": "来自 {teamName}",
-        "sharedWithCount": "已共享给 {count} 个团队"
+        "sharedFrom": "来自 {teamName}"
       }
     },
     "skills": {
@@ -999,8 +962,6 @@
       "updatedAt": "更新时间",
       "actions": "操作",
       "view": "查看",
-      "includedSkills": "包含的技能",
-      "includedSkillsDescription": "此包暴露给 Agent 的技能，以及 Agent 使用前看到的描述。",
       "details": "详情",
       "parameters": "参数",
       "noParameters": "无参数",
@@ -1049,15 +1010,15 @@
           "directoryNameMismatch": "Skill 名称与所在目录名不一致",
           "executionExtensionDeprecated": "已忽略 x-clouisle.execution：捆绑脚本由沙箱工具执行"
         }
-      }
+      },
+      "unknownError": "未知错误"
     },
     "models": {
       "title": "模型管理",
       "description": "配置和管理 AI 模型",
       "createModel": "添加模型",
       "noModels": "暂无模型",
-      "createModelHint": "添加 AI 模型以支持您的应用",
-      "createFirstModel": "添加第一个模型"
+      "createModelHint": "添加 AI 模型以支持您的应用"
     },
     "agents": {
       "title": "智能 Agent",

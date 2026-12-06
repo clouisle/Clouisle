@@ -6,7 +6,7 @@ mock.module('@xyflow/react', () => ({
   Position: { Left: 'left', Right: 'right' },
 }))
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string) => ({
     'nodesSubWorkflow.label': 'Sub-workflow',
     'nodesSubWorkflow.notSelected': 'Choose a workflow',

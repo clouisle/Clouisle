@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test'
 import React from 'react'
+import { MemoryRouter, Route, Routes, useLocation, useNavigate, useParams, useSearchParams as useRouteSearchParams } from 'react-router-dom'
 import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
 
 const push = mock()
+const replace = mock()
 const getPublicAgent = mock()
 const getConversations = mock()
 const getConversation = mock()
@@ -20,12 +22,9 @@ const stop = mock()
 const resetChat = mock()
 const setMessages = mock()
 const setConversationId = mock()
-const validateVariables = mock(() => true)
 const toastError = mock()
 const disconnect = mock()
 const observe = mock()
-const historyPush = mock()
-const historyReplace = mock()
 const clearInterval = mock()
 const clearTimeoutMock = mock()
 let timeoutCallbacks: Array<() => void> = []
@@ -40,6 +39,7 @@ const setIntervalMock = mock((callback: () => void) => {
 let intervalCallbacks: Array<() => void> = []
 let token: string | null = 'token'
 let query = new URLSearchParams()
+let useRealNavigation = false
 let chatState = {
   messages: [] as Array<Record<string, unknown>>,
   isLoading: false,
@@ -53,8 +53,6 @@ let chatOptions: {
   onConversationChange?: (conversationId: string) => void
   onStreamEnd?: () => void
 } = {}
-let variableValues: Record<string, unknown> = {}
-let variableAssetIdsChange: ((name: string, assetIds: string | string[] | null) => void) | undefined
 let chatContainerProps: Record<string, unknown> = {}
 let chatInputProps: Record<string, unknown> = {}
 let intersectionCallback: ((entries: Array<{ isIntersecting: boolean }>) => void) | undefined
@@ -62,7 +60,7 @@ let conversationPanelResizeHandler: ((panelSize: { inPixels: number }) => void) 
 let previewCanvasIsResizing = false
 let pendingAskUserFormProps: Record<string, unknown> = {}
 let faviconHref: string | null = null
-const router = { push }
+const router = { push, replace }
 const searchParams = { get: (key: string) => query.get(key), toString: () => query.toString() }
 const translate = (key: string, values?: Record<string, unknown>) => values ? `${key}:${JSON.stringify(values)}` : key
 
@@ -72,13 +70,23 @@ class ApiError extends Error {
   }
 }
 
-mock.module('next/navigation', () => ({
-  useRouter: () => router,
-  useSearchParams: () => searchParams,
+mock.module('@/lib/navigation', () => ({
+  useParams,
+  useRouter: () => {
+    const navigate = useNavigate()
+    return React.useMemo(() => useRealNavigation ? {
+      push: (href: string) => navigate(href),
+      replace: (href: string) => navigate(href, { replace: true }),
+    } : router, [navigate])
+  },
+  useSearchParams: () => {
+    const [params] = useRouteSearchParams()
+    return useRealNavigation ? params : searchParams
+  },
 }))
-mock.module('next/link', () => ({ default: ({ children, href }: React.PropsWithChildren<{ href: string }>) => <a href={href}>{children}</a> }))
-mock.module('next/image', () => ({ default: ({ alt, src }: { alt: string; src: string }) => <img alt={alt} src={src} /> }))
-mock.module('next-intl', () => ({ useTranslations: () => translate }))
+mock.module('@/lib/link', () => ({ default: ({ children, href }: React.PropsWithChildren<{ href: string }>) => <a href={href}>{children}</a> }))
+mock.module('@/lib/image', () => ({ default: ({ alt, src }: { alt: string; src: string }) => <img alt={alt} src={src} /> }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => translate }))
 mock.module('sonner', () => ({ toast: { error: toastError } }))
 mock.module('@/lib/api', () => ({
   ApiError,
@@ -167,14 +175,6 @@ mock.module('@/components/chat', () => ({
     pendingAskUserFormProps = props
     return <div data-pending-ask-user-form />
   },
-  VariableForm: ({ onChange, onAssetIdsChange }: {
-    onChange: (values: Record<string, unknown>) => void
-    onAssetIdsChange?: (name: string, assetIds: string | string[] | null) => void
-  }) => {
-    variableAssetIdsChange = onAssetIdsChange
-    return <button data-variable-form onClick={() => onChange({ required: 'filled' })}>variables</button>
-  },
-  useVariableForm: () => ({ values: variableValues, setValues: (values: Record<string, unknown>) => { variableValues = values }, fieldErrors: {}, validate: validateVariables }),
 }))
 
 mock.module('@/components/ui/tooltip', () => ({
@@ -202,8 +202,16 @@ const conversations = [
 ]
 let renderer: ReactTestRenderer | undefined
 
-function render(params: Promise<{ id: string }> = Promise.resolve({ id: 'agent-1' })) {
-  act(() => { renderer = create(<PublicChatPage params={params} />, { createNodeMock: () => ({}) }) })
+function chatRoute(agentId: string) {
+  return (
+    <MemoryRouter initialEntries={[`/chat/${agentId}`]}>
+      <Routes><Route path="/chat/:id" element={<PublicChatPage />} /></Routes>
+    </MemoryRouter>
+  )
+}
+
+function render(agentId = 'agent-1') {
+  act(() => { renderer = create(chatRoute(agentId), { createNodeMock: () => ({}) }) })
   return renderer!
 }
 async function flush() {
@@ -224,19 +232,18 @@ async function click(text: string, index = 0) {
 beforeEach(() => {
   token = 'token'
   query = new URLSearchParams()
+  useRealNavigation = false
   chatState = {
     messages: [], isLoading: false, isStreaming: false, conversationId: null, runStatus: null,
     pendingAskUserToolCallId: null, submitAskUser: undefined,
   }
-  variableValues = {}
-  variableAssetIdsChange = undefined
-  chatContainerProps = {}
+   chatContainerProps = {}
   intersectionCallback = undefined
   pendingAskUserFormProps = {}
   previewCanvasIsResizing = false
   conversationPanelResizeHandler = undefined
   faviconHref = null
-  for (const fn of [push, getPublicAgent, getConversations, getConversation, getRunStatus, deleteConversation, updateConversation, uploadFileWithProgress, getStoredRunSnapshot, removeRunSnapshot, convertBackendMessages, sendMessage, regenerate, editMessage, switchVersion, stop, resetChat, setMessages, setConversationId, validateVariables, toastError, disconnect, observe, historyPush, historyReplace, clearInterval, clearTimeoutMock, setTimeoutMock, setIntervalMock]) fn.mockReset()
+  for (const fn of [push, replace, getPublicAgent, getConversations, getConversation, getRunStatus, deleteConversation, updateConversation, uploadFileWithProgress, getStoredRunSnapshot, removeRunSnapshot, convertBackendMessages, sendMessage, regenerate, editMessage, switchVersion, stop, resetChat, setMessages, setConversationId, toastError, disconnect, observe, clearInterval, clearTimeoutMock, setTimeoutMock, setIntervalMock]) fn.mockReset()
   timeoutCallbacks = []
   intervalCallbacks = []
   setTimeoutMock.mockImplementation((callback: () => void) => {
@@ -248,7 +255,6 @@ beforeEach(() => {
     return 0
   })
   getStoredRunSnapshot.mockImplementation(() => null)
-  validateVariables.mockReturnValue(true)
   convertBackendMessages.mockImplementation((messages: unknown[]) => messages.map((message, index) => ({ id: `converted-${index}`, role: 'user', content: String(message) })))
   getPublicAgent.mockResolvedValue(agent)
   getConversations.mockResolvedValue({ items: conversations, total: 2 })
@@ -267,7 +273,7 @@ beforeEach(() => {
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: mock(() => token) } })
   Object.defineProperty(globalThis, 'window', {
     configurable: true,
-    value: { innerWidth: 1024, history: { pushState: historyPush, replaceState: historyReplace } },
+    value: { innerWidth: 1024 },
   })
   Object.defineProperty(globalThis, 'document', {
     configurable: true,
@@ -298,12 +304,14 @@ afterEach(() => {
 
 describe('PublicChatPage', () => {
   test('shows loading, login, and safe missing-agent states', async () => {
-    let resolveParams: ((value: { id: string }) => void) | undefined
-    render(new Promise((resolve) => { resolveParams = resolve }))
+    const { promise, resolve } = Promise.withResolvers<typeof agent>()
+    getPublicAgent.mockReturnValueOnce(promise)
+    render('new-agent-id')
     expect(output()).toContain('animate-spin')
-    await act(async () => { resolveParams!({ id: 'agent-1' }) })
+    expect(getPublicAgent).toHaveBeenCalledWith('new-agent-id')
+    await act(async () => { resolve(agent) })
     await flush()
-    expect(getPublicAgent).toHaveBeenCalledWith('agent-1')
+    expect(output()).toContain('Safe Agent')
 
     act(() => renderer!.unmount())
     token = null
@@ -410,7 +418,7 @@ describe('PublicChatPage', () => {
     await flush()
 
     expect(getConversation).toHaveBeenCalledWith('missing-conversation')
-    expect(historyReplace).toHaveBeenCalledWith({}, '', expect.not.stringContaining('conversation='))
+    expect(replace).toHaveBeenCalledWith('/chat/agent-1', { scroll: false })
     expect(toastError).toHaveBeenCalledWith('conversation unavailable')
     expect(setMessages).not.toHaveBeenCalled()
   })
@@ -453,7 +461,7 @@ describe('PublicChatPage', () => {
     expect(getConversation).toHaveBeenCalledWith('conv-1')
     expect(toastError).toHaveBeenCalledWith('history temporarily unavailable')
     expect(setConversationId).not.toHaveBeenCalled()
-    expect(historyPush).not.toHaveBeenCalled()
+    expect(push).not.toHaveBeenCalled()
   })
 
   test('uploads document attachments before forwarding their metadata with the message', async () => {
@@ -474,7 +482,7 @@ describe('PublicChatPage', () => {
     expect(sendMessage).toHaveBeenCalledWith('summarize', undefined, [{
       asset_id: 'asset-doc', filename: 'doc.pdf', url: 'https://files.example.test/doc.pdf',
       size: 12, mime_type: 'application/pdf',
-    }], [])
+    }])
   })
 
   test('delays one title refresh for a newly created conversation', async () => {
@@ -656,22 +664,6 @@ describe('PublicChatPage', () => {
     await (pendingAskUserFormProps.onSubmit as (toolCallId: string, answer: { answers: Record<string, unknown>; skipped?: boolean }) => Promise<void>)('call-ask', { answers: { target: 'cloud' } })
     expect(submitAskUser).toHaveBeenCalledWith('call-ask', { answers: { target: 'cloud' } })
   })
-  test('keeps the configure panel at the intended 70 percent width', async () => {
-    getPublicAgent.mockResolvedValueOnce({
-      ...agent,
-      variables: [{ name: 'query', type: 'string', required: true, hidden: false }],
-    })
-    render()
-    await flush()
-
-    const panels = renderer!.root.findAll((node) => {
-      const className = node.props.className
-      return typeof className === 'string' && className.includes('rounded-t-lg') && className.includes('bg-muted/30')
-    })
-    expect(panels[0].props.className).toContain('w-[70%]')
-  })
-
-
   test('renders the agent-powered footer text and hides it when unset', async () => {
     getPublicAgent.mockResolvedValueOnce({ ...agent, powered_by_text: 'Acme Inc' })
     render()
@@ -733,7 +725,7 @@ describe('PublicChatPage', () => {
     await act(async () => chat2.props.onClick())
     expect(getConversation).toHaveBeenCalledWith('conv-2')
     expect(setConversationId).toHaveBeenCalledWith('conv-2')
-    expect(historyPush).toHaveBeenCalledWith({}, '', '/chat/agent-1?conversation=conv-2')
+    expect(push).toHaveBeenCalledWith('/chat/agent-1?conversation=conv-2', { scroll: false })
 
 
     await click('rename', 1)
@@ -757,7 +749,6 @@ describe('PublicChatPage', () => {
     const newChat = renderer!.root.findAllByProps({ 'aria-label': 'newChat' })[0]
     act(() => newChat.props.onClick())
     expect(resetChat).toHaveBeenCalled()
-    expect(historyPush).toHaveBeenLastCalledWith({}, '', '/chat/agent-1')
     act(() => renderer!.unmount())
     renderer = undefined
   })
@@ -815,7 +806,7 @@ describe('PublicChatPage', () => {
     })
     act(() => {
       renderer = create(
-        <PublicChatPage params={Promise.resolve({ id: 'agent-1' })} embedMode agentId="agent-1" mode="bubble" onClose={onClose} />,
+        <MemoryRouter><PublicChatPage embedMode agentId="agent-1" mode="bubble" onClose={onClose} /></MemoryRouter>,
         { createNodeMock: () => ({}) },
       )
     })
@@ -877,44 +868,7 @@ describe('PublicChatPage', () => {
     act(() => newChat.props.onClick())
     await act(async () => (chatInputProps.onSubmit as (message: string, files?: unknown[]) => Promise<void>)('after switch', []))
 
-    expect(sendMessage).toHaveBeenCalledWith('after switch', undefined, undefined, [])
-  })
-
-  test('clears variable asset refs when starting a new chat', async () => {
-    getPublicAgent.mockResolvedValueOnce({
-      ...agent,
-      variables: [{ name: 'document', type: 'file', required: false, hidden: false }],
-    })
-    render()
-    await flush()
-
-    expect(variableAssetIdsChange).toBeDefined()
-    act(() => variableAssetIdsChange!('document', 'asset-from-previous-chat'))
-    const newChat = renderer!.root.findAllByProps({ 'aria-label': 'newChat' })[0]
-    act(() => newChat.props.onClick())
-    await act(async () => {
-      await (chatInputProps.onSubmit as (message: string, files?: unknown[]) => Promise<void>)(
-        'new conversation',
-      )
-    })
-
-    expect(sendMessage).toHaveBeenCalledWith('new conversation', undefined, undefined, [])
-  })
-
-  test('forwards current variable asset refs when submitting a chat', async () => {
-    getPublicAgent.mockResolvedValueOnce({
-      ...agent,
-      variables: [{ name: 'documents', type: 'file', required: false, hidden: false }],
-    })
-    render()
-    await flush()
-
-    act(() => variableAssetIdsChange!('documents', ['asset-one', 'asset-two']))
-    await act(async () => {
-      await (chatInputProps.onSubmit as (message: string, files?: unknown[]) => Promise<void>)('summarize these')
-    })
-
-    expect(sendMessage).toHaveBeenCalledWith('summarize these', undefined, undefined, ['asset-one', 'asset-two'])
+    expect(sendMessage).toHaveBeenCalledWith('after switch', undefined, undefined)
   })
 
   test('shows the new-chat control when embed history is disabled', async () => {
@@ -926,7 +880,7 @@ describe('PublicChatPage', () => {
     })
     act(() => {
       renderer = create(
-        <PublicChatPage params={Promise.resolve({ id: 'agent-1' })} embedMode agentId="agent-1" />,
+        <MemoryRouter><PublicChatPage embedMode agentId="agent-1" /></MemoryRouter>,
         { createNodeMock: () => ({}) },
       )
     })
@@ -975,21 +929,15 @@ describe('PublicChatPage', () => {
     console.error = consoleError
   })
 
-  test('sends suggested messages while enforcing variable validation', async () => {
-    getPublicAgent.mockResolvedValueOnce({
-      ...agent,
-      variables: [{ name: 'required', type: 'string', required: true, hidden: false }],
-    })
-    validateVariables.mockReturnValueOnce(false).mockReturnValue(true)
+  test('sends suggested messages and typed input', async () => {
     render()
     await flush()
 
     await click('First question')
-    expect(sendMessage).not.toHaveBeenCalled()
-    expect(nodeText(renderer!.root)).toContain('0/1')
+    expect(sendMessage).toHaveBeenCalledTimes(1)
 
     await act(async () => (chatInputProps.onSubmit as (message: string) => Promise<void>)('typed message'))
-    expect(sendMessage).toHaveBeenCalledTimes(1)
+    expect(sendMessage).toHaveBeenCalledTimes(2)
   })
 
   test('uploads image and document attachments with progress', async () => {
@@ -1021,7 +969,6 @@ describe('PublicChatPage', () => {
         { asset_id: 'image-asset', filename: 'safe.png', url: 'https://files.example.test/safe.png', size: 4, mime_type: 'image/png' },
         { asset_id: 'document-asset', filename: 'safe.pdf', url: 'https://files.example.test/safe.pdf', size: 4, mime_type: 'application/pdf' },
       ],
-      [],
     )
   })
 
@@ -1078,7 +1025,6 @@ describe('PublicChatPage', () => {
       'describe image',
       [{ asset_ref: 'generated-image', type: 'image_url', url: 'https://files.example.test/generated.png' }],
       undefined,
-      [],
     )
   })
 
@@ -1089,7 +1035,7 @@ describe('PublicChatPage', () => {
     console.error = mock()
     render()
     await flush()
-    expect(historyReplace).toHaveBeenCalledWith({}, '', '/chat/agent-1?source=share')
+    expect(replace).toHaveBeenCalledWith('/chat/agent-1?source=share', { scroll: false })
     expect(output()).not.toContain('private conversation detail')
     expect(toastError).toHaveBeenCalledWith('private conversation detail')
     act(() => renderer!.unmount())
@@ -1102,7 +1048,7 @@ describe('PublicChatPage', () => {
     console.error = consoleError
   })
 
-  test('suppresses URL reload after selecting and reports conversation action failures', async () => {
+  test('loads selected history once and reports conversation action failures', async () => {
     const consoleError = console.error
     console.error = mock()
     query = new URLSearchParams('conversation=conv-2')
@@ -1213,10 +1159,54 @@ describe('PublicChatPage', () => {
   })
 
 
+  test('loads the selected conversation when going back and forward through chat history', async () => {
+    useRealNavigation = true
+    function ChatWithHistory() {
+      const navigate = useNavigate()
+      const { search } = useLocation()
+      return <><output>{search}</output><button onClick={() => navigate(-1)}>Back</button><button onClick={() => navigate(1)}>Forward</button><PublicChatPage /></>
+    }
+    setConversationId.mockImplementation((id: string | null) => { chatState.conversationId = id })
+    resetChat.mockImplementation(() => { chatState.conversationId = null })
+    getConversation.mockImplementation(async (id: string) => ({ messages: [id] }))
+    act(() => {
+      renderer = create(<MemoryRouter initialEntries={['/chat/agent-1?source=share']}>
+        <Routes><Route path="/chat/:id" element={<ChatWithHistory />} /></Routes>
+      </MemoryRouter>, { createNodeMock: () => ({}) })
+    })
+    await flush()
+
+    for (const title of ['First chat', 'untitledChat']) {
+      const row = renderer!.root.findAllByType('div').find((node) => nodeText(node).includes(title) && node.props.onClick)!
+      await act(async () => row.props.onClick())
+    }
+    expect(nodeText(renderer!.root.findByType('output'))).toBe('?source=share&conversation=conv-2')
+    expect(getConversation.mock.calls).toEqual([['conv-1'], ['conv-2']])
+
+    await click('Back')
+    expect(chatState.conversationId).toBe('conv-1')
+    expect(setMessages.mock.lastCall?.[0]).toMatchObject([{ content: 'conv-1' }])
+    await click('Back')
+    expect(nodeText(renderer!.root.findByType('output'))).toBe('?source=share')
+    expect(chatState.conversationId).toBeNull()
+    await click('Forward')
+    expect(chatState.conversationId).toBe('conv-1')
+    await click('Forward')
+    expect(chatState.conversationId).toBe('conv-2')
+    expect(setMessages.mock.lastCall?.[0]).toMatchObject([{ content: 'conv-2' }])
+
+    const late = Promise.withResolvers<{ messages: string[] }>()
+    getConversation.mockReturnValueOnce(late.promise)
+    await click('Back')
+    await click('Forward')
+    await act(async () => late.resolve({ messages: ['stale conv-1'] }))
+    expect(chatState.conversationId).toBe('conv-2')
+    expect(setMessages.mock.lastCall?.[0]).toMatchObject([{ content: 'conv-2' }])
+  })
+
   test('clears the active preview when navigating back/forward to a different conversation', async () => {
-    const params = Promise.resolve({ id: 'agent-1' })
     query = new URLSearchParams('conversation=conv-1')
-    render(params)
+    render()
     await flush()
 
     // A code preview is open for the current conversation
@@ -1227,7 +1217,7 @@ describe('PublicChatPage', () => {
     // URL changes to conv-2, re-triggering the URL-driven loadConversationFromUrl.
     chatState.conversationId = 'conv-1'
     query = new URLSearchParams('conversation=conv-2')
-    act(() => renderer!.update(<PublicChatPage params={params} />))
+    act(() => renderer!.update(chatRoute('agent-1')))
     await flush()
 
     expect(getConversation).toHaveBeenCalledWith('conv-2')

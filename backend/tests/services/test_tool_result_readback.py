@@ -139,12 +139,41 @@ async def test_readback_pagination_reconstructs_the_persisted_text(database):
     assert first["content"] == "αβγ😀"
     assert first["has_more"] is True
     assert first["next_offset"] == 4
+    assert (
+        "Only read next_offset if required evidence is still missing"
+        in first["pagination_hint"]
+    )
     assert first["total_chars"] == len("αβγ😀defghij")
     assert first["ref"] == ref
     assert second["content"] == "defghij"
     assert second["has_more"] is False
     assert second["next_offset"] is None
+    assert "pagination_hint" not in second
     assert first["content"] + second["content"] == "αβγ😀defghij"
+
+
+@pytest.mark.asyncio
+async def test_readback_keeps_small_fields_outside_the_requested_page(database):
+    owner, _other, agent, conversation = await _seed()
+    original = json.dumps(
+        {"rows": "padding " * 200, "receipt": "r-731", "done": False},
+        separators=(",", ":"),
+    )
+    message = await _tool_result(conversation, content=original)
+    page = json.loads(
+        await read_tool_result(
+            {
+                "ref": tool_result_ref(message.round_id, message.tool_call_id),
+                "limit": 32,
+            },
+            agent=agent,
+            user=owner,
+            conversation_id=conversation.id,
+        )
+    )
+    assert page["content"] == original[:32]
+    assert page["next_offset"] == 32
+    assert page["retained_fields"] == {"receipt": "r-731", "done": False}
 
 
 @pytest.mark.asyncio

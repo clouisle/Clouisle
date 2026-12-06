@@ -5,7 +5,7 @@ const element = function Element() {}
 
 mock.module('react/jsx-runtime', () => ({ jsx, jsxs: jsx, Fragment: Symbol.for('react.fragment') }))
 mock.module('react/jsx-dev-runtime', () => ({ jsxDEV: jsx, Fragment: Symbol.for('react.fragment') }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string, values?: Record<string, unknown>) => values ? `${key}:${values.n}` : key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string, values?: Record<string, unknown>) => values ? `${key}:${values.n}` : key }))
 mock.module('@xyflow/react', () => ({ Handle: element, Position: { Left: 'left', Right: 'right' } }))
 mock.module('lucide-react', () => ({ Combine: element, Home: element, Braces: element, List: element, Link: element, Merge: element }))
 mock.module('@/lib/utils', () => ({ cn: (...values: string[]) => values.filter(Boolean).join(' ') }))

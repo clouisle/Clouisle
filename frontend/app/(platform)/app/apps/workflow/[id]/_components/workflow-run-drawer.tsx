@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { useLocale, useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from '@/lib/i18n'
 import { toast } from 'sonner'
 import {
   Play,
@@ -24,7 +24,7 @@ import {
   FileText,
   MessageSquareText,
   RefreshCw,
-  Infinity,
+  Infinity as InfinityIcon,
   Tags,
   Variable,
   Combine,
@@ -131,7 +131,7 @@ const nodeTypeIcons: Record<string, React.ElementType> = {
   llm: Bot,
   condition: GitBranch,
   iteration: RefreshCw,
-  loop: Infinity,
+  loop: InfinityIcon,
   decision: GitBranch,
   question_classifier: Tags,
   answer: MessageSquareText,

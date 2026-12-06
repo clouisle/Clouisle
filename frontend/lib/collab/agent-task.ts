@@ -260,10 +260,13 @@ async function load(
     }
   } finally {
     entry.inFlight = false
+    // A `return` inside `finally` would swallow the poll error; the loop just
+    // stops for an entry that was unsubscribed while the request was in flight.
     const current = entries.get(key)
-    if (!current) return
-    notify(current)
-    schedule(current, projectId, documentId, taskId)
+    if (current) {
+      notify(current)
+      schedule(current, projectId, documentId, taskId)
+    }
   }
 }
 

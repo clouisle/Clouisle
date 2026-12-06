@@ -5,7 +5,7 @@ const component = function Component() {}
 mock.module('react', () => ({ default: {} }))
 mock.module('react/jsx-runtime', () => ({ jsx, jsxs: jsx, Fragment: Symbol.for('react.fragment') }))
 mock.module('react/jsx-dev-runtime', () => ({ jsxDEV: jsx, Fragment: Symbol.for('react.fragment') }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('lucide-react', () => ({ Plus: component, Pencil: component, Trash2: component }))
 mock.module('@/components/ui/button', () => ({ Button: component }))
 mock.module('@/components/ui/label', () => ({ Label: component }))

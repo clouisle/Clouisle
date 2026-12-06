@@ -1,8 +1,8 @@
 'use client'
 
 import * as React from 'react'
-import { useRouter } from 'next/navigation'
-import { useTranslations } from 'next-intl'
+import { useRouter } from '@/lib/navigation'
+import { useTranslations } from '@/lib/i18n'
 import { toast } from 'sonner'
 import { authApi } from '@/lib/api'
 import { TOTPSetupWizardForced } from '@/components/totp-setup-wizard-forced'

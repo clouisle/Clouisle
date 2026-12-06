@@ -81,16 +81,6 @@ They also evaluate simple license expressions:
 - `A AND B`: passes only if all branches are allowed
 - `UNKNOWN` or missing license: fails by default
 
-## Frontend Next.js image optimization rule
-
-The frontend checker contains one conditional runtime-path filter for Next.js image optimization packages.
-
-- `frontend/next.config.ts` currently sets `images.unoptimized: true`
-- When this flag is enabled, `frontend/scripts/check-licenses.mjs` ignores the optional `next -> sharp -> @img/sharp-libvips-*` chain
-- This ignore rule exists because those packages correspond to the disabled built-in image optimization path and are not part of the active runtime behavior
-
-If `images.unoptimized` is removed or changed back to `false`, the ignore rule no longer applies and the `sharp` / `libvips` chain will be checked normally.
-
 ## CI behavior
 
 Both jobs in `.github/workflows/ci.yml` run license checks after dependency installation:

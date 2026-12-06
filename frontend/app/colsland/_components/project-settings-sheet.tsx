@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { Bot, FolderKanban, Trash2, UserPlus } from 'lucide-react'
 import { useWorkspace } from './workspace-context'
 import { colslandApi, teamsApi, type AvailableAgent, type ProjectRole } from '@/lib/api'

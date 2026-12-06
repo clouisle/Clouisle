@@ -83,8 +83,10 @@ export function createEmbedChatAdapter(agentId: string, apiKey: string): ChatPag
       return {
         messages: convertBackendMessages(conversation.messages as unknown as BackendMessage[]),
         activeRunId: conversation.active_run_id ?? null,
+        updatedAt: conversation.updated_at,
       }
     },
+    getConversationState: (id) => embedApi.getConversationState(id, apiKey),
 
     deleteConversation: (id) => embedApi.deleteConversation(agentId, id, apiKey),
 

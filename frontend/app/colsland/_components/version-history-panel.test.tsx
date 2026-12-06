@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, mock, spyOn, test } from 'bun:test'
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { NextIntlClientProvider } from 'next-intl'
+import { NextIntlClientProvider } from '@/lib/i18n'
 import {
   createVersioning,
   type VersionDisplay,

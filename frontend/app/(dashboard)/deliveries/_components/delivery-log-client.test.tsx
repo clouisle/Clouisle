@@ -21,10 +21,10 @@ const translate = (key: string, values?: Record<string, number | string>) => {
   if (key === 'pageInfo') return `page ${values?.page}/${values?.total}`
   return key.split('.').pop() ?? key
 }
-mock.module('next-intl', () => ({ useTranslations: () => translate, useLocale: () => 'en' }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => translate, useLocale: () => 'en' }))
 let searchParams = new URLSearchParams()
 const replace = mock(() => {})
-mock.module('next/navigation', () => ({
+mock.module('@/lib/navigation', () => ({
   usePathname: () => '/deliveries',
   useSearchParams: () => searchParams,
   useRouter: () => router,

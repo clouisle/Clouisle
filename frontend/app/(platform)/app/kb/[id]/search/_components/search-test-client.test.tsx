@@ -5,7 +5,7 @@ const hasPermission = mock(() => true)
 const api = { getKnowledgeBase: mock(), search: mock(), updateKnowledgeBase: mock() }
 const push = mock()
 
-mock.module('next/navigation', () => ({ useRouter: () => ({ push }) }))
+mock.module('@/lib/navigation', () => ({ useRouter: () => ({ push }) }))
 mock.module('@/lib/api/knowledge-bases', () => ({ knowledgeBasesApi: api, adminKnowledgeBasesApi: api }))
 mock.module('@/hooks/use-permissions', () => ({ usePermissions: () => ({ hasPermission }) }))
 mock.module('@/components/knowledge-bases/retrieval-lab', () => ({ RetrievalLab: 'retrieval-lab' }))

@@ -309,7 +309,7 @@ async def send_email_to_users(
             body_text=data.content,
             body_html=f"""
             <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto;">
-                <p>Hi {user.username},</p>
+                <p>{t("email_recipient_greeting", lang=getattr(user, "locale", "en"), name=user.username)}</p>
                 <div style="margin: 20px 0; white-space: pre-wrap;">{data.content}</div>
             </div>
             """,

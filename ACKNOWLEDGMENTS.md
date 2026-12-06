@@ -37,7 +37,8 @@ Clouisle is built on the shoulders of these outstanding open-source projects.
 
 | Project | Role |
 |---|---|
-| [Next.js](https://nextjs.org/) | React framework |
+| [Vite](https://vite.dev/) | Frontend build tool |
+| [React Router](https://reactrouter.com/) | Browser routing |
 | [React](https://react.dev/) | UI library |
 | [Bun](https://bun.sh/) | JavaScript runtime & package manager |
 | [shadcn/ui](https://ui.shadcn.com/) | UI component primitives |

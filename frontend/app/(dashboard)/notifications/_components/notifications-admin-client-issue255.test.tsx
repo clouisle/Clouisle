@@ -7,7 +7,7 @@ const adminDelete = mock(async () => {})
 const toastSuccess = mock(() => {})
 let searchState = ''
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useLocale: () => 'en',
   useTranslations: () => {
     const t = (key: string, values?: Record<string, unknown>) => values?.count === undefined ? key : `${key}:${values.count}`

@@ -16,14 +16,14 @@ let transition: { registerPage: (visible: boolean) => void } | null = {
 let sidebar = { isMobile: false, open: true, toggleSidebar: mock(() => {}) }
 const registerPage = mock(() => {})
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: (namespace: string) => (key: string) =>
     `${namespace}.${key}`,
 }))
-mock.module('next/navigation', () => ({
+mock.module('@/lib/navigation', () => ({
   usePathname: () => pathname,
 }))
-mock.module('next/link', () => ({
+mock.module('@/lib/link', () => ({
   default: ({
     children,
     href,

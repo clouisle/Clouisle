@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-02T05:55:36.080Z
+// GENERATED — 2026-12-06T15:03:54.678Z
 // Source: i18n/en/models.json
 export type ModelsMessages = {
   models: {
@@ -45,14 +45,12 @@ export type ModelsMessages = {
     testConnection: string
     testSuccess: string
     testFailed: string
-    fillRequiredFieldsFirst: string
     providerDisplayName: string
     providerDisplayNamePlaceholder: string
     providerDisplayNameHint: string
     testing: string
     modelDiscoveryHint: string
     modelDiscoveryLoading: string
-    selectDiscoveredModel: string
     modelDiscoveryFailed: string
     videoTestCostWarning: string
     latency: string
@@ -72,7 +70,6 @@ export type ModelsMessages = {
     priceUnit: string
     frequencyPenalty: string
     presencePenalty: string
-    defaultMaxTokens: string
     maxTokens: string
     maxTokensPlaceholder: string
     capabilities: string
@@ -134,8 +131,6 @@ export type ModelsMessages = {
     defaultParamsExtensionHint: string
     configExtension: string
     configExtensionHint: string
-    extraConfig: string
-    extraConfigHint: string
     apiVersion: string
     deploymentName: string
     deploymentNamePlaceholder: string
@@ -267,6 +262,35 @@ export type ModelsMessages = {
       audio_generation: string
       text_to_image: string
       text_to_video: string
+    }
+    temperature: string
+    topP: string
+    stylePresets: {
+      "3dModel": string
+      analogFilm: string
+      anime: string
+      cinematic: string
+      comicBook: string
+      digitalArt: string
+      enhance: string
+      fantasyArt: string
+      isometric: string
+      lineArt: string
+      lowPoly: string
+      modelingCompound: string
+      neonPunk: string
+      origami: string
+      photographic: string
+      pixelArt: string
+      tileTexture: string
+    }
+    voices: {
+      alloy: string
+      echo: string
+      fable: string
+      onyx: string
+      nova: string
+      shimmer: string
     }
   }
 }

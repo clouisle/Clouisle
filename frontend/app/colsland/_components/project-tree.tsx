@@ -1,8 +1,8 @@
 'use client'
 
 import * as React from 'react'
-import { useParams, useRouter } from 'next/navigation'
-import { useTranslations } from 'next-intl'
+import { useParams, useRouter } from '@/lib/navigation'
+import { useTranslations } from '@/lib/i18n'
 import {
   ChevronDown,
   ChevronRight,
@@ -165,7 +165,7 @@ export function ProjectTree() {
   }
 
   const deleteAsset = async (asset: ProjectAsset) => {
-    let usage = 0
+    let usage: number
     try {
       usage = (await colslandApi.getAssetUsage(projectId, asset.asset_id))
         .document_count

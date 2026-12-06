@@ -6,7 +6,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
 let params: Record<string, string | string[]> = {}
 
-mock.module('next/navigation', () => ({ useParams: () => params }))
+mock.module('@/lib/navigation', () => ({ useParams: () => params }))
 mock.module('@/app/colsland/_components/document-editor', () => ({
   DocumentEditor: ({ documentId }: { documentId: string }) =>
     React.createElement('div', { 'data-testid': 'document-editor' }, `document:${documentId}`),

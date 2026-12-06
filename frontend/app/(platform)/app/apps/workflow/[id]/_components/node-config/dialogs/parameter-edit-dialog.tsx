@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { Plus, Trash2, Type, AlignLeft, ListChecks, Hash, CheckSquare, Brackets, Braces, File, Image as ImageIcon, Files, Images } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'

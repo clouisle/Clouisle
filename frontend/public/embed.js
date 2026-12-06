@@ -226,7 +226,7 @@
 
       var config = {};
       for (var key in DEFAULTS) config[key] = DEFAULTS[key];
-      for (var key in userConfig) config[key] = userConfig[key];
+      for (var userKey in userConfig) config[userKey] = userConfig[userKey];
 
       if (!config.id || !config.token) {
         console.error('[Clouisle] id and token are required');

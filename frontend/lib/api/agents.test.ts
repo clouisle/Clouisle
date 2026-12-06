@@ -28,6 +28,14 @@ afterEach(() => {
 })
 
 describe('agents API requests', () => {
+  it('checks conversation state without fetching messages or surfacing background errors', async () => {
+    const state = { updated_at: '2026-12-02T10:00:00Z', active_run_id: null }
+    const get = spyOnApi('get').mockResolvedValue(state)
+
+    await expect(agentsApi.getConversationState('conversation-1')).resolves.toEqual(state)
+    expect(get).toHaveBeenCalledWith('/agents/conversations/conversation-1/state', { silent: true, skipAuthRedirect: true })
+  })
+
   it('serializes API key history filters', async () => {
     const get = spyOnApi('get').mockResolvedValue({})
     await agentsApi.getAgentLogConversations('agent-1', { apiKeyId: 'key-1' })

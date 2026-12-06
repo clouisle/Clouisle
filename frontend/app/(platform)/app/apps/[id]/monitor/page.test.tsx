@@ -53,7 +53,10 @@ const trendsFixture = () => ({
 const getTrends = mock(() => Promise.resolve(trendsFixture()));
 const getToolUsage = mock(() => Promise.resolve({ tools: [] }));
 
-mock.module("next/navigation", () => ({ useRouter: () => router }));
+mock.module("@/lib/navigation", () => ({
+  useRouter: () => router,
+  useParams: () => ({ id: "agent-1" }),
+}));
 let currentTeam: { id: string; role: string } | null = { id: "team-1", role: "admin" };
 let currentUser: { id: string; is_superuser?: boolean } | null = { id: "user-1" };
 mock.module("@/contexts/team-context", () => ({
@@ -62,7 +65,7 @@ mock.module("@/contexts/team-context", () => ({
 mock.module("@/hooks/use-permissions", () => ({
   usePermissions: () => ({ user: currentUser }),
 }));
-mock.module("next-intl", () => ({
+mock.module("@/lib/i18n", () => ({
   useTranslations: () => (key: string, values?: Record<string, unknown>) =>
     values ? `${key}(${JSON.stringify(values)})` : key,
 }));
@@ -121,7 +124,7 @@ afterEach(() => {
 
 async function render() {
   await act(async () => {
-    renderer = create(<MonitorPage params={Promise.resolve({ id: "agent-1" })} />);
+    renderer = create(<MonitorPage />);
     await Promise.resolve();
     await Promise.resolve();
   });

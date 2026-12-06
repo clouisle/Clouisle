@@ -24,11 +24,11 @@ const router = {
 let params: Record<string, string | undefined> = { projectId: 'project-1' }
 const downloadAsset = mock(async () => {})
 
-mock.module('next/navigation', () => ({
+mock.module('@/lib/navigation', () => ({
   useRouter: () => router,
   useParams: () => params,
 }))
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string) => key,
 }))
 

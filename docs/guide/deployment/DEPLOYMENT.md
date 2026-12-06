@@ -41,8 +41,8 @@ Clouisle uses **3 Docker images** running as **5 application services** + **3 in
 ```
                          ┌─────────────────────────────────────────────┐
                          │              Frontend Container             │
-  Browser ──────────────►│  Next.js standalone (node server.js, :3000) │
-                         │    └── /api/*  ──► Next rewrites → api:8000 │
+  Browser ──────────────►│  Nginx + static React app (:3000)           │
+                         │    └── /api/* and /chat/<id> → api:8000    │
                          └──────────────────┬──────────────────────────┘
                                             │
                          ┌──────────────────▼──────────────────────────┐
@@ -59,13 +59,13 @@ Clouisle uses **3 Docker images** running as **5 application services** + **3 in
                                                        (scheduler)
 ```
 
-The frontend container runs the Next.js standalone server directly (`node server.js`) on port 3000; it does **not** include Nginx. API requests are proxied by Next.js rewrites (`/api/:path*` → backend). `deploy/nginx/default.conf` is an optional external Nginx example, not part of the frontend image.
+The frontend container runs Nginx on port 3000. Nginx serves static files, forwards `/api/*` to FastAPI, and forwards `/chat/<id>` to FastAPI for share metadata. The browser handles page routing without a Node.js server.
 
 | Image | Services | Description |
 |-------|----------|-------------|
 | `clouisle-backend` | api, worker, beat | Python 3.13 — API server, Celery worker, Celery beat |
 | `clouisle-sandbox-worker` | sandbox-worker | Sandbox task execution and artifact upload |
-| `clouisle-frontend` | frontend | Next.js standalone (SSR) |
+| `clouisle-frontend` | frontend | Nginx and static React app |
 
 The backend image is shared across three services, and sandbox execution uses a separate image. Services are differentiated by startup command:
 
@@ -108,7 +108,7 @@ docker build -f deploy/dockerfiles/backend.Dockerfile -t clouisle-backend:latest
 # Sandbox worker image
 docker build -f deploy/dockerfiles/sandbox-worker.Dockerfile -t clouisle-sandbox-worker:latest .
 
-# Frontend image (Next.js standalone)
+# Frontend image (Nginx and static React app)
 docker build -f deploy/dockerfiles/frontend.Dockerfile -t clouisle-frontend:latest .
 ```
 
@@ -296,7 +296,7 @@ Default exposed ports:
 
 | Service | Host Port | Container Port | Purpose |
 |---------|-----------|---------------|---------|
-| frontend | 3000 | 3000 | Web UI (Next.js standalone) |
+| frontend | 3000 | 3000 | Static web UI and gateway |
 | backend | 8000 | 8000 | API (Gunicorn) |
 | db | 5432 | 5432 | PostgreSQL |
 | redis | 6379 | 6379 | Redis |
@@ -681,16 +681,16 @@ Understanding the request flow is important for debugging and configuring extern
 ```
 Browser
   │
-  ├── Page requests (HTML/SSR) ──► Node.js SSR (frontend container, :3000)
+  ├── Page requests ──► Nginx (:3000) ──► static files / browser routing
   │
-  └── API requests (/api/*) ──► Next rewrites (frontend container) ──► Backend Gunicorn (:8000)
+  └── /api/* and /chat/<id> ──► Nginx (:3000) ──► FastAPI (:8000)
 ```
 
-The frontend container runs the Next.js standalone server (`node server.js`) on port 3000. It handles SSR and proxies `/api/*` to the same backend address baked into the frontend image (`BACKEND_INTERNAL_URL`, default `http://api:8000`). Rebuild the image to change this destination; do not override it at runtime.
+For `/chat/<id>`, FastAPI reads the frontend HTML shell from `FRONTEND_INTERNAL_URL` (default `http://frontend:3000`). Anonymous previews remain generic because Agent details require authentication. Upgrade and roll back the frontend and backend images together.
 
 ### Header Forwarding
 
-The optional Nginx example (`deploy/nginx/default.conf`) is a sidecar layout, not the shipped frontend image: it listens on port 3000, proxies `/api/` to `http://api:8000`, and proxies all other requests to the Next.js server on `http://127.0.0.1:3001` (the frontend image itself serves `node server.js` on port 3000 with no Nginx). It forwards the following headers to the backend on `/api/*` requests:
+The frontend image includes the Nginx gateway. It forwards the following headers to the backend on `/api/*` requests:
 
 | Header | Value | Purpose |
 |--------|-------|---------|
@@ -710,10 +710,10 @@ Gunicorn is configured with `--forwarded-allow-ips *` to trust these proxy heade
 When placing an additional reverse proxy (Nginx, Caddy, Traefik, cloud LB) in front of the frontend container, ensure it forwards:
 
 ```
-External Proxy → frontend container (node server.js, :3000) → Next rewrites → Backend Gunicorn (:8000)
+External Proxy → frontend Nginx (:3000) → FastAPI (:8000) for API and chat HTML
 ```
 
-The external proxy must set `X-Real-IP` and `X-Forwarded-For` correctly. If the external proxy itself proxies `/api/*` directly to the backend, it must forward the same headers (the `deploy/nginx/default.conf` example shows the full header set).
+The external proxy must set `X-Real-IP` and `X-Forwarded-For` correctly. If it sends `/api/*` directly to FastAPI, forward the same headers and disable response buffering for SSE. Keep `/embed/*` routed to the frontend without adding frame-blocking headers.
 
 ---
 

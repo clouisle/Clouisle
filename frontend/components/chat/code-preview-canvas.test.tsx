@@ -1,4 +1,5 @@
 import { beforeEach, expect, mock, test } from 'bun:test'
+import { clearMermaidCache } from '@/lib/mermaid'
 
 type Props = Record<string, unknown>
 type Node = { type: unknown; props: Props }
@@ -144,7 +145,7 @@ mock.module('react', () => ({
   },
   useSyncExternalStore: <T,>(_subscribe: unknown, getSnapshot: () => T) => getSnapshot(),
 }))
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useLocale: () => 'en',
   useTranslations: () => (key: string, values?: Record<string, unknown>) => values ? `${key}:${values.error}` : key,
 }))
@@ -202,6 +203,7 @@ mock.module('mermaid', () => ({ default: mermaidApi }))
 const { CodePreviewCanvas } = await import('./code-preview-canvas')
 
 beforeEach(() => {
+  clearMermaidCache()
   close.mockClear()
   writeText.mockClear()
   mermaidApi.initialize.mockClear()
@@ -390,7 +392,7 @@ test('mermaid render effect initializes the renderer and stores rendered svg', a
   await Bun.sleep(0)
 
   expect(mermaidApi.initialize).toHaveBeenCalledWith({ startOnLoad: false, securityLevel: 'strict', theme: 'dark' })
-  expect(mermaidApi.render).toHaveBeenCalledWith(expect.stringContaining('mermaid-preview-'), 'graph TD; A-->B;')
+  expect(mermaidApi.render).toHaveBeenCalledWith(expect.stringContaining('mermaid-'), 'graph TD; A-->B;')
   expect(stateValues[2]).toBe('<svg><text>ok</text></svg>')
   expect(stateValues[4]).toBe(false)
   expect(cleanup).toBeFunction()

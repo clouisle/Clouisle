@@ -18,6 +18,17 @@ afterEach(() => {
 })
 
 describe('embed API', () => {
+  it('checks conversation state with the embed credential', async () => {
+    const state = { updated_at: '2026-12-02T10:00:00Z', active_run_id: 'active-run' }
+    const fetchSpy = mockFetch(Response.json({ data: state }))
+
+    await expect(embedApi.getConversationState('conversation-1', 'secret')).resolves.toEqual(state)
+    expect(fetchSpy).toHaveBeenCalledWith('/api/v1/agents/conversations/conversation-1/state', {
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer secret' },
+    })
+  })
+
   it('uses the API key and unwraps agent info', async () => {
     const agent = { id: 'agent-1', name: 'Agent' }
     const fetchSpy = mockFetch(Response.json({ data: agent }))

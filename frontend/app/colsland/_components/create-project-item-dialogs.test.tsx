@@ -27,7 +27,7 @@ function translate(key: string, values?: Record<string, unknown>) {
   return values ? `${key}${JSON.stringify(values)}` : key
 }
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => translate,
 }))
 

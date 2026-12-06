@@ -7,7 +7,7 @@ const installApi = mock(async () => ({ skipped: true, errors: [], warnings: [] }
 const toast = { error: mock(() => {}), success: mock(() => {}) }
 const selectHandlers: Array<(value: string) => void> = []
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useLocale: () => 'en',
   useTranslations: () => Object.assign(
     (key: string, values?: Record<string, unknown>) =>

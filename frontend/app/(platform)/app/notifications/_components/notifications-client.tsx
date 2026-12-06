@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { useLocale, useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from '@/lib/i18n'
 import { Check, Loader2, Megaphone, Search, ShieldAlert, Sparkles, X } from 'lucide-react'
 import { notificationsApi, type NotificationItem, type NotificationLevel, type NotificationScope } from '@/lib/api'
 import { PauseRequestActions } from '@/components/chat/pause-request-actions'
@@ -27,7 +27,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import dynamic from 'next/dynamic'
+import dynamic from '@/lib/dynamic'
 import { useTheme } from 'next-themes'
 import { useDebounce } from '@/hooks/use-debounce'
 import { useInfiniteScroll } from '@/hooks/use-infinite-scroll'

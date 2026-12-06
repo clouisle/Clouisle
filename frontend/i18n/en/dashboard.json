@@ -46,31 +46,22 @@
     },
     "actions": {
       "refresh": "Refresh",
-      "export": "Export",
-      "autoRefresh": "Auto Refresh"
+      "export": "Export"
     },
     "charts": {
       "topAgents": "Top Agents",
       "topAgentsDesc": "Most used agents",
       "teamTokenUsage": "Team Token Usage",
-      "teamTokenUsageDesc": "Token usage ranking by team",
       "modelDistribution": "Model Distribution",
       "modelDistributionDesc": "Usage distribution by model",
-      "conversationHeatmap": "Conversation Heatmap",
-      "conversationHeatmapDesc": "Conversation activity by time",
       "workflowStats": "Workflow Statistics",
-      "workflowStatsDesc": "Workflow execution status",
-      "workflowSuccessRate": "Workflow Success Rate",
-      "costAnalysis": "Cost Analysis",
-      "quotaUsage": "Quota Usage",
-      "realtimeActivity": "Real-time Activity"
+      "workflowSuccessRate": "Workflow Success Rate"
     },
     "metrics": {
       "totalUsers": "Total Users",
       "dau": "Daily Active Users",
       "totalConversations": "Total Conversations",
       "totalTokens": "Total Tokens",
-      "estimatedCost": "Estimated Cost",
       "successRate": "Success Rate",
       "avgResponseTime": "Avg Response Time",
       "totalRuns": "Total Runs",
@@ -81,7 +72,6 @@
     },
     "models": {
       "avgTokensPerMessage": "Avg Tokens/Message",
-      "mostUsedModel": "Most Used Model",
       "tokenTrend": "Token Usage Trend",
       "tokenTrendDesc": "Daily token consumption over time",
       "teamRanking": "Team Token Ranking",
@@ -102,8 +92,7 @@
       "topWorkflows": "Top Workflows",
       "topWorkflowsDesc": "Most frequently executed workflows",
       "agentPerformance": "Agent Performance",
-      "agentPerformanceDesc": "Compare agents by different metrics",
-      "metricSelector": "Select Metric"
+      "agentPerformanceDesc": "Compare agents by different metrics"
     },
     "home": {
       "title": "Dashboard",
@@ -115,13 +104,8 @@
       "resources": "Resources",
       "resourcesDesc": "System resources overview",
       "systemStats": "System Statistics",
-      "systemStatsDesc": "Key performance metrics",
       "stats": {
         "totalUsers": "Total Users",
-        "totalTeams": "Total Teams",
-        "totalAgents": "Total Agents",
-        "totalWorkflows": "Total Workflows",
-        "totalKnowledgeBases": "Knowledge Bases",
         "dau": "Daily Active Users",
         "dauDesc": "Users active today",
         "wau": "Weekly Active Users",

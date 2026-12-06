@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { Trash2, X } from 'lucide-react'
-import { useLocale, useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from '@/lib/i18n'
 import { toast } from 'sonner'
 
 import {

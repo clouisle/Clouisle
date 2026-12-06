@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { Bell, MessageSquarePlus, MessageSquareText, Search } from 'lucide-react'
 import { imApi, type ImConversation, type ImSearchResult } from '@/lib/api'
 import { Input } from '@/components/ui/input'

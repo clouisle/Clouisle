@@ -90,7 +90,6 @@
         "waiting": "Waiting for your answer"
       },
       "variablesRequired": "Required",
-      "variablesOptional": "Optional",
       "variablePlaceholder": "Enter a value",
       "variableNumberInvalid": "Enter a number",
       "variableOptionInvalid": "Choose one of the available options",

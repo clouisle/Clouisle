@@ -1,11 +1,6 @@
 import { afterEach, describe, expect, mock, spyOn, test } from 'bun:test'
 import React from 'react'
-import { NextIntlClientProvider } from 'next-intl'
-import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime'
-import {
-  PathnameContext,
-  SearchParamsContext,
-} from 'next/dist/shared/lib/hooks-client-context.shared-runtime'
+import { NextIntlClientProvider } from '@/lib/i18n'
 
 import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
 import { colslandTodoApi, authApi, type Todo, type TodoListResponse, type User } from '@/lib/api'
@@ -35,6 +30,7 @@ const label = (key: string): string =>
 
 let renderer: ReactTestRenderer | undefined
 let setSearchParams: ((params: URLSearchParams) => void) | undefined
+let currentSearchParams = new URLSearchParams()
 
 const router = {
   back: mock(() => {}),
@@ -47,6 +43,12 @@ const router = {
   }),
   prefetch: mock(() => Promise.resolve()),
 }
+
+mock.module('@/lib/navigation', () => ({
+  useRouter: () => router,
+  usePathname: () => '/colsland/todo',
+  useSearchParams: () => currentSearchParams,
+}))
 
 function storage(): Storage {
   const values = new Map<string, string>()
@@ -107,18 +109,15 @@ function response(overrides: Partial<TodoListResponse> = {}): TodoListResponse {
 
 function Harness({ initialQuery }: { initialQuery: string }) {
   const [params, setParams] = React.useState(() => new URLSearchParams(initialQuery))
+  // The workspace reads `useSearchParams()` on its first render, before any
+  // child effect runs, so the shim value is published during render.
+  currentSearchParams = params
   React.useEffect(() => {
     setSearchParams = setParams
   }, [setParams])
   return (
     <NextIntlClientProvider locale="en" timeZone="UTC" messages={platformMessages}>
-      <AppRouterContext.Provider value={router}>
-        <PathnameContext.Provider value="/colsland/todo">
-          <SearchParamsContext.Provider value={params}>
-            <TodoWorkspace />
-          </SearchParamsContext.Provider>
-        </PathnameContext.Provider>
-      </AppRouterContext.Provider>
+      <TodoWorkspace />
     </NextIntlClientProvider>
   )
 }
@@ -139,6 +138,7 @@ afterEach(() => {
   mock.restore()
   router.replace.mockClear()
   setSearchParams = undefined
+  currentSearchParams = new URLSearchParams()
 })
 
 async function mount(initialQuery = 'scope=mine', seededPreferences?: Record<string, string>) {

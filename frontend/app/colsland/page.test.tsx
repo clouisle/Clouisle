@@ -1,12 +1,16 @@
 import { afterEach, describe, expect, mock, spyOn, test } from 'bun:test'
 import React from 'react'
-import { NextIntlClientProvider } from 'next-intl'
-import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime'
-import { PathnameContext, SearchParamsContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime'
+import { NextIntlClientProvider } from '@/lib/i18n'
 import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
 import { authApi, colslandApi, teamsApi, type User } from '@/lib/api'
 import platformMessages from '@/i18n/en/platform.json'
 import ColslandPage from './page'
+
+mock.module('@/lib/navigation', () => ({
+  useRouter: () => router,
+  usePathname: () => '/colsland',
+  useSearchParams: () => new URLSearchParams(),
+}))
 
 const router = { back: mock(() => {}), forward: mock(() => {}), refresh: mock(() => {}), push: mock(() => {}), replace: mock(() => {}), prefetch: mock(() => Promise.resolve()) }
 let renderer: ReactTestRenderer | undefined
@@ -28,13 +32,7 @@ function storage(): Storage {
 function renderPage() {
   return create(
     <NextIntlClientProvider locale="en" timeZone="UTC" messages={platformMessages}>
-      <AppRouterContext.Provider value={router}>
-        <PathnameContext.Provider value="/colsland">
-          <SearchParamsContext.Provider value={new URLSearchParams()}>
-            <ColslandPage />
-          </SearchParamsContext.Provider>
-        </PathnameContext.Provider>
-      </AppRouterContext.Provider>
+      <ColslandPage />
     </NextIntlClientProvider>,
   )
 }

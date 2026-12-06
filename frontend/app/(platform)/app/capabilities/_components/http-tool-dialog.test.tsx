@@ -2,7 +2,7 @@ import React from 'react'
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test'
 import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string) => key,
 }))
 

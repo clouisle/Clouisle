@@ -9,6 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The Agent prompt editor no longer offers the `{{query}}` system variable or placeholder hint, and generated prompts stop recommending template placeholders: the current user message is always sent as its own turn. Saved prompts that contain `{{query}}` now keep the literal placeholder and should be edited to remove it.
+- The collapsed thought-process header now reports the total worked duration after a run finishes, in seconds or minutes and seconds for long tasks, instead of only the reasoning time.
+- Agent orchestration no longer exposes the custom Variables section: the editor, prompt-editor variable creation, and the saved payload field are removed, and the runtime variable drawer is gone from the public chat page, agent preview, and run pages. Existing stored definitions are left untouched but are no longer collected from users.
+- Chat renders selected attachments at the top of the composer and gives the text field its own full-width row, with the attachment and send controls below.
+- Chat attachment chips, knowledge-base document lists, document headers and preview tabs now share the same file-type icon logic, so icons match by file type everywhere.
+- Completed Mermaid blocks in chat render as a compact card with a derived title and diagram type plus a Preview action instead of a code block; clicking anywhere on the card opens the existing zoomable canvas, which shares the Mermaid renderer/cache with file preview.
+- Every fenced code block reads a caption from its info string (`title="App.tsx"`, `file=`, `filename=`, `tsx:src/App.tsx` or a bare filename) and shows the caption plus a readable language label such as TSX, Python or Shell in one aligned header row instead of two differently styled labels.
+- Agent context compression is always on and is no longer an Agent editor option: the whole compression section and `context_compression_config.enabled` are gone, and legacy stored `enabled: false` values are ignored. API callers can still tune the summary token budget and compression-progress events.
+- Agent image and video generation failures now surface the sanitized provider cause with `provider`, `model`, `status` and error `code` instead of a bare "Unknown error", so a wrong base URL or an unavailable model can be diagnosed from the chat surface without server logs.
+- Built-in, custom HTTP, workflow tool, sandbox and run failures use the same sanitized error policy: typed provider details keep their context, safe causes are shown, and secrets, stack traces and unbounded payloads still fall back to a localized message. Persisted tool results, durable run status and non-stream Agent responses carry the same detail.
+- The observability run detail shows the authoritative terminal error message alongside the existing category and code; list summaries remain limited to the bounded category/code fields.
+- Idle Agent Chat checks lightweight conversation state instead of downloading the message history every three seconds. History still refreshes when the conversation changes or a new run is discovered.
+- Agent Chat restores the selected conversation when navigating Back or Forward and refreshes idle tabs when another tab switches message versions.
+- The production web UI is served as static files without a Next.js or Node.js server. Existing URLs and the same-origin API remain in place. Upgrade the frontend and backend images together to retain chat link previews.
+- Skills follow the open Agent Skills specification: packages import `name`, `description`, and optional `license`, `compatibility`, `metadata`, and `allowed-tools` (space-separated); imported names must be lowercase single-hyphen and at most 64 characters. The Clouisle-only `x-clouisle.execution` block is ignored and reported as an import warning, and the code path that parsed it is gone.
+- Skill activation returns the `SKILL.md` instructions plus the bundled file inventory under `/workspace/skills/<name>-<id>/`, so the Agent runs scripts with its own sandbox tools instead of a second built-in execution mode.
+
 - New Colsland Todo tasks open in the same two-column drawer layout as task details.
 - New Colsland Todo tasks can optionally be assigned in the creation drawer; the default remains unassigned.
 - Colsland Todo cards and task details show user avatars for creators and assignees when configured.
@@ -43,6 +60,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Colsland document images, audio and video now render through the project's own media views instead of the browser's native media chrome: custom video controls overlaid on the picture with a bottom scrim (play/pause, seek, time, mute, playback speed 0.5×–2×, fullscreen), a bordered audio card, and the same controls in history previews, our own loading/error states, editable captions, and the same authenticated source handling for signed URLs. Inline media blocks and horizontal media rows share the implementation; the native `controls` attribute is never rendered. A video container without a picture track (audio-only MP4) renders as the very same audio card used for `.m4a` files (name button, controls row and spacing) instead of a black canvas in both documents and the preview panel, and undecodable media shows an explicit error instead of a stuck player. Media rows with several files now wrap onto new lines instead of scrolling sideways and clipping the last card, and file cards shrink to share a line three ways. The shared file preview panel (`FilePreviewPanel`, used by the Colsland asset detail page and knowledge-base previews) now renders images, audio and video with the same custom views, so previews no longer fall back to native players; players are excluded from the zoom viewport, so an audio-only MP4 shows a normal-sized card instead of a scaled-up copy of its controls, and media-card backgrounds use the defined `--muted` token instead of the undefined `--surface` (which rendered transparent).
 
 ### Added
+
+- Agent prompt generation now offers a task type and detail level, and follows a canonical prompt standard (role, scope, workflow, tools, clarification, output and boundaries).
 
 - Colsland Todo details show a chronological timeline of the initial status and each subsequent status with its entry time.
 
@@ -112,6 +131,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Colsland project cards resize independently in width and height within the available sidebar; collapsing a card does not stretch the others.
 
 - Added a Colsland workspace entry using the MIT-licensed Grok Ball expression engine, with interactive idle and explicit listening, thinking, working, waiting, success and error states. The entry opens an independent authenticated blank page at `/colsland` with a ripple and moves the same orb to the lower-right corner; desktop Home moves to the logo when branding is visible, while mobile and branding-hidden layouts retain Home.
+
 - Published Webhook workflows accept file uploads with the same API key used to trigger the run. The workflow API page shows how to pass the returned file URL as an input.
 - MCP `tools/call`, `resources/read` and `prompts/get` complete modern multi-round-trip requests: a server that answers `input_required` now receives the answers on retry instead of failing the operation. The parked requests and the opaque `request_state` are returned to the caller, each answer declares the request method it answers and is validated against the matching result type, a resumed request must pin an explicit `connection_id` so both legs run under the same account, and `request_state` plus `input_responses` are bound into the approval digest.
 - Skill packages are pushed into the session workspace through the sandbox job payload as the first sandbox round begins, so a worker node never reads shared or distributed storage. Sync is bound to the workspace generation and re-runs automatically after a reset or a checkpoint rollback, replacing the previous per-call package upload.

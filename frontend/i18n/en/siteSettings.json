@@ -174,7 +174,9 @@
       "feishuButtonText": "Login button text",
       "feishuButtonTextDesc": "Text shown on the Feishu login button. Leave empty to use the default.",
       "callbackUrl": "Redirect URL",
-      "callbackUrlDesc": "Register this URL as the redirect URI of the sign-in provider. The provider rejects sign-in callbacks until it is allowlisted there."
+      "callbackUrlDesc": "Register this URL as the redirect URI of the sign-in provider. The provider rejects sign-in callbacks until it is allowlisted there.",
+      "collapseDepartment": "Collapse department",
+      "expandDepartment": "Expand department"
     },
     "autoNotifications": {
       "tab": "Auto",
@@ -328,7 +330,6 @@
     "siteUrl": "Site URL",
     "siteBranding": "Site Branding",
     "siteBrandingDescription": "Customize site visual identity",
-    "siteIcon": "Site Icon",
     "siteIconDescription": "Used in browser tabs and sidebar",
     "uploadIcon": "Upload Icon",
     "siteIconHint": "Recommended: 64x64 pixels, PNG/SVG format",
@@ -638,6 +639,7 @@
     "objectStorageAccessKey": "Access key",
     "objectStorageSecretKey": "Secret key",
     "objectStorageSecure": "Use HTTPS when endpoint has no scheme",
-    "objectStorageForcePathStyle": "Use path-style addressing"
+    "objectStorageForcePathStyle": "Use path-style addressing",
+    "siteIcon": "Site Icon"
   }
 }

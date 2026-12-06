@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, mock, spyOn } from 'bun:test'
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
 import { cleanup, render, waitFor, within } from '@testing-library/react'
-import { NextIntlClientProvider } from 'next-intl'
+import { NextIntlClientProvider } from '@/lib/i18n'
 import { ThemeProvider as NextThemesProvider } from 'next-themes'
 import * as React from 'react'
 
@@ -22,12 +22,17 @@ const settings = (overrides: Partial<PublicSiteSettings> = {}) => ({
   ...overrides,
 } as PublicSiteSettings)
 
+const platformMessages = {
+  platform: { admin: 'Admin', home: { description: 'Home' } },
+  siteSettings: { siteIcon: 'Site Icon' },
+}
+
 function SiteHarness({ children, value = settings() }: React.PropsWithChildren<{ value?: PublicSiteSettings }>) {
   spyOn(siteSettingsApi, 'getPublic').mockResolvedValue(value)
   return (
-    <NextIntlClientProvider locale="en" timeZone="UTC" messages={{ platform: { admin: 'Admin' } }}>
+    <NextIntlClientProvider locale="en" timeZone="UTC" messages={platformMessages}>
       <NextThemesProvider forcedTheme="dark">
-        <SiteSettingsProvider skipTitleUpdate skipFaviconUpdate>{children}</SiteSettingsProvider>
+        <SiteSettingsProvider>{children}</SiteSettingsProvider>
       </NextThemesProvider>
     </NextIntlClientProvider>
   )
@@ -49,9 +54,11 @@ afterAll(() => GlobalRegistrator.unregister())
 describe('branding and theme components', () => {
   it('renders the default icon with its requested dimensions after mounting', async () => {
     const light = render(
-      <NextThemesProvider forcedTheme="light">
-        <DefaultSiteIcon className="brand-icon" width={24} height={20} />
-      </NextThemesProvider>,
+      <NextIntlClientProvider locale="en" timeZone="UTC" messages={platformMessages}>
+        <NextThemesProvider forcedTheme="light">
+          <DefaultSiteIcon className="brand-icon" width={24} height={20} />
+        </NextThemesProvider>
+      </NextIntlClientProvider>,
     )
 
     await waitFor(() => expect(within(document.body).getByAltText('Site Icon').getAttribute('src')).toBe('/clouisle-light.svg'))
@@ -67,7 +74,7 @@ describe('branding and theme components', () => {
     const pending = Promise.withResolvers<PublicSiteSettings>()
     spyOn(siteSettingsApi, 'getPublic').mockReturnValue(pending.promise)
     const loading = render(
-      <NextIntlClientProvider locale="en" timeZone="UTC" messages={{ platform: { admin: 'Admin' } }}>
+      <NextIntlClientProvider locale="en" timeZone="UTC" messages={platformMessages}>
         <NextThemesProvider><SiteSettingsProvider><SiteBranding className="extra" /></SiteSettingsProvider></NextThemesProvider>
       </NextIntlClientProvider>,
     )
@@ -93,8 +100,8 @@ describe('branding and theme components', () => {
     document.head.appendChild(original)
 
     const view = render(
-      <NextIntlClientProvider locale="en" timeZone="UTC" messages={{ platform: { admin: 'Admin' } }}>
-        <NextThemesProvider forcedTheme="dark"><SiteSettingsProvider skipTitleUpdate skipFaviconUpdate><DynamicFavicon /></SiteSettingsProvider></NextThemesProvider>
+      <NextIntlClientProvider locale="en" timeZone="UTC" messages={platformMessages}>
+        <NextThemesProvider forcedTheme="dark"><SiteSettingsProvider><DynamicFavicon /></SiteSettingsProvider></NextThemesProvider>
       </NextIntlClientProvider>,
     )
     await waitFor(() => expect(document.head.querySelector('link[rel="icon"]')?.getAttribute('href')).toMatch(/^\/clouisle-(light|dark)\.svg\?v=\d+$/))

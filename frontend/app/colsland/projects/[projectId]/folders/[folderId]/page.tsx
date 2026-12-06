@@ -1,8 +1,8 @@
 'use client'
 
 import * as React from 'react'
-import { useParams, useRouter } from 'next/navigation'
-import { useTranslations } from 'next-intl'
+import { useParams, useRouter } from '@/lib/navigation'
+import { useTranslations } from '@/lib/i18n'
 import { File as FileIcon, FileText, Folder } from 'lucide-react'
 import { useWorkspace } from '@/app/colsland/_components/workspace-context'
 import { findFolderNode, findFolderPath } from '@/lib/colsland-tree'

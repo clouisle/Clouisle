@@ -10,7 +10,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
 // Translation infrastructure is not under test; keys are rendered verbatim so
 // assertions can point at the exact message the dialog decided to show.
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: (namespace: string) => (key: string, values?: Record<string, unknown>) =>
     values ? `${namespace}.${key}|${Object.values(values).join(',')}` : `${namespace}.${key}`,
 }))
@@ -254,7 +254,7 @@ describe('ToolConnectionDialog', () => {
     const onOpenChange = mock()
     await renderDialog({ onOpenChange })
 
-    await clickButton('Close')
+    await clickButton('common.close')
 
     expect(onOpenChange).toHaveBeenCalled()
     expect(onOpenChange.mock.calls[0][0]).toBe(false)

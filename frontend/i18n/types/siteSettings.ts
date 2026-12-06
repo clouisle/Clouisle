@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-02T05:55:36.082Z
+// GENERATED — 2026-12-06T15:03:54.683Z
 // Source: i18n/en/siteSettings.json
 export type SiteSettingsMessages = {
   siteSettings: {
@@ -177,6 +177,8 @@ export type SiteSettingsMessages = {
       feishuButtonTextDesc: string
       callbackUrl: string
       callbackUrlDesc: string
+      collapseDepartment: string
+      expandDepartment: string
     }
     autoNotifications: {
       tab: string
@@ -330,7 +332,6 @@ export type SiteSettingsMessages = {
     siteUrl: string
     siteBranding: string
     siteBrandingDescription: string
-    siteIcon: string
     siteIconDescription: string
     uploadIcon: string
     siteIconHint: string
@@ -641,5 +642,6 @@ export type SiteSettingsMessages = {
     objectStorageSecretKey: string
     objectStorageSecure: string
     objectStorageForcePathStyle: string
+    siteIcon: string
   }
 }

@@ -87,12 +87,12 @@ class MemoryConfig(BaseModel):
 
 
 class ContextCompressionConfig(BaseModel):
-    """Context compression configuration schema with validation"""
+    """Context compression configuration schema with validation.
 
-    enabled: bool = Field(
-        default=True,
-        description="Enable request-time context compression before model calls",
-    )
+    Compression is always enabled for agent runs; only the summary budget and
+    SSE progress reporting are configurable.
+    """
+
     summary_max_tokens: int = Field(
         default=1000,
         ge=128,
@@ -829,6 +829,11 @@ class ConversationWithMessages(ConversationOut):
 
     active_run_id: UUID | None = None
     messages: list[MessageOut] = []
+
+
+class ConversationStateOut(BaseModel):
+    updated_at: datetime
+    active_run_id: UUID | None
 
 
 # ============ Chat Schemas ============

@@ -1,6 +1,7 @@
 'use client'
 
-import { usePathname } from 'next/navigation'
+import { usePathname } from '@/lib/navigation'
+import { Outlet } from 'react-router-dom'
 import { PlatformHeader } from '@/components/layout/platform-header'
 import { TeamProvider } from '@/contexts/team-context'
 import { PasswordExpirationBanner } from '@/components/password-expiration-banner'
@@ -14,9 +15,10 @@ import { MessageCenterLauncher } from '@/components/im/message-center-launcher'
 export default function PlatformLayout({
   children,
 }: {
-  children: React.ReactNode
+  children?: React.ReactNode
 }) {
   const pathname = usePathname()
+  const content = children ?? <Outlet />
 
   // 工作流编辑页面不显示顶部导航
   const isWorkflowEditor = pathname?.match(/^\/app\/apps\/workflow\/[^/]+$/)
@@ -39,7 +41,7 @@ export default function PlatformLayout({
           <OnboardingProvider>
             <div className="h-screen flex flex-col overflow-hidden">
               <main className="flex-1 relative overflow-hidden">
-                {children}
+                {content}
                 <div className="absolute right-4 top-4 z-30">
                   <MessageCenterLauncher />
                 </div>
@@ -62,7 +64,7 @@ export default function PlatformLayout({
             <PlatformHeader />
             <PasswordExpirationBanner />
             <main className={`flex-1 relative ${isAgentConfig ? 'overflow-hidden' : 'overflow-y-auto'}`}>
-              {children}
+              {content}
             </main>
             <OAuthResultToast />
             <GlobalWatermark />

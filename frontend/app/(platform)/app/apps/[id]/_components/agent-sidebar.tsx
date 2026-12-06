@@ -1,10 +1,10 @@
 'use client'
 
 import * as React from 'react'
-import Link from 'next/link'
-import Image from 'next/image'
-import { usePathname } from 'next/navigation'
-import { useTranslations } from 'next-intl'
+import Link from '@/lib/link'
+import Image from '@/lib/image'
+import { usePathname } from '@/lib/navigation'
+import { useTranslations } from '@/lib/i18n'
 import { useTeam } from '@/contexts/team-context'
 import { usePermissions } from '@/hooks/use-permissions'
 import {
@@ -113,7 +113,7 @@ export function AgentSidebar({
             <div className="min-w-0">
               <h2 className="font-semibold truncate">{agent.name}</h2>
               <span className="text-xs text-muted-foreground uppercase tracking-wider">
-                Agent
+                {t('agentLabel')}
               </span>
             </div>
           </Link>

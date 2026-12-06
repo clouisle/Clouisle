@@ -9,7 +9,7 @@ const createDirectConversation = mock(async () => ({ id: 'conversation-9' }))
 const requestOpenConversation = mock(() => {})
 const roles = new Map<string, string>([['user-bob', 'owner']])
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: (namespace: string) => (key: string) => `${namespace}.${key}`,
 }))
 mock.module('sonner', () => ({ toast: { error: toastError } }))

@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { FileText, Loader2, Upload, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { colslandApi, type FileTreeNode } from '@/lib/api'

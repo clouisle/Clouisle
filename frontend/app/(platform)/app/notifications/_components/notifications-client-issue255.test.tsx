@@ -19,9 +19,9 @@ const list = mock(async () => ({ items: [item], total: 41, page: 1, page_size: 2
 const markRead = mock(async () => ({ updated: 1 }))
 const toastSuccess = mock(() => undefined)
 
-mock.module('next-intl', () => ({ useLocale: () => 'en', useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useLocale: () => 'en', useTranslations: () => (key: string) => key }))
 mock.module('next-themes', () => ({ useTheme: () => ({ resolvedTheme: 'dark' }) }))
-mock.module('next/dynamic', () => ({ default: () => ({ source }: { source: string }) => <article>{source}</article> }))
+mock.module('@/lib/dynamic', () => ({ default: () => ({ source }: { source: string }) => <article>{source}</article> }))
 mock.module('lucide-react', () => ({
   Check: () => null,
   Clock: () => null,

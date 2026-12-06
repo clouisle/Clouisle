@@ -5,7 +5,7 @@ import { act, create, type ReactTestRenderer } from "@/test-utils/rtl-renderer";
 const writeText = mock(() => Promise.resolve());
 Object.assign(globalThis, { navigator: { clipboard: { writeText } } });
 
-mock.module("next-intl", () => ({
+mock.module("@/lib/i18n", () => ({
   useTranslations: () => (key: string) => key,
 }));
 mock.module("@/components/ui/card", () => ({

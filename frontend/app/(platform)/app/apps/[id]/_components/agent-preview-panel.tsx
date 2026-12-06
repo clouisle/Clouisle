@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { RotateCcw, AlertCircle, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -10,7 +10,6 @@ import { uploadApi } from '@/lib/api'
 import {
   AgentChatEmptyState,
   AgentChatSurface,
-  useVariableForm,
   type ChatInputFile,
 } from '@/components/chat'
 import { useChat, type ChatError, getErrorMsgKey } from '@/hooks/use-chat'
@@ -35,31 +34,15 @@ function showUploadValidationError(error: unknown, tCommon: ReturnType<typeof us
 
 export function AgentPreviewPanel({ agent, onClose }: AgentPreviewPanelProps) {
   const t = useTranslations('agents.orchestration.preview')
-  const tVars = useTranslations('chat.variables')
   const tCommon = useTranslations('common')
   const tError = useTranslations('errors')
   const tMessage = useTranslations('chat.message')
   const [input, setInput] = React.useState('')
   const [showError, setShowError] = React.useState(false)
-  const [variablesOpen, setVariablesOpen] = React.useState(
-    () => (agent.variables || []).some(v => !v.hidden && v.required)
-  )
   
   // File upload state with progress tracking
   const [files, setFiles] = React.useState<ChatInputFile[]>([])
   const [isUploading, setIsUploading] = React.useState(false)
-  const [variableAssetIds, setVariableAssetIds] = React.useState<Record<string, string | string[]>>({})
-
-  // Variable form state
-  const {
-    values: variableValues,
-    setValues: setVariableValues,
-    needsInput: needsVariableInput,
-    isValid: variablesValid,
-    fieldErrors: variableFieldErrors,
-    validate: validateVariables,
-    reset: resetVariables,
-  } = useVariableForm(agent.variables || [])
 
   
   const {
@@ -82,18 +65,13 @@ export function AgentPreviewPanel({ agent, onClose }: AgentPreviewPanelProps) {
     reconnect,
   } = useChat({
     agentId: agent.id,
-    variables: variableValues,
     onError: () => setShowError(true),
   })
 
 
-  // Handle submit - check if required variables are filled
+  // Handle submit
   const handleSubmit = async (message: string, submittedFiles?: ChatInputFile[]) => {
     if (!message.trim() && !(submittedFiles ?? files).length) return
-    if (needsVariableInput && !validateVariables()) {
-      setVariablesOpen(true)
-      return
-    }
     setShowError(false)
     
     // Use submittedFiles from param or current files state
@@ -132,7 +110,7 @@ export function AgentPreviewPanel({ agent, onClose }: AgentPreviewPanelProps) {
         setIsUploading(false)
       }
     }
-    await sendMessage(message, undefined, fileUrls, Object.values(variableAssetIds).flatMap((value) => Array.isArray(value) ? value : [value]))
+    await sendMessage(message, undefined, fileUrls)
     setInput('')
     setFiles([])
   }
@@ -140,13 +118,10 @@ export function AgentPreviewPanel({ agent, onClose }: AgentPreviewPanelProps) {
   // Handle reset
   const handleReset = () => {
     reset()
-    setVariableAssetIds({})
-    resetVariables()
     setInput('')
     setFiles([])
     setIsUploading(false)
     setShowError(false)
-    setVariablesOpen(true)
   }
 
   // Get error message
@@ -235,7 +210,7 @@ export function AgentPreviewPanel({ agent, onClose }: AgentPreviewPanelProps) {
         onInputChange={setInput}
         onSubmit={handleSubmit}
         onStop={stop}
-        placeholder={needsVariableInput && !variablesValid ? tVars('fillRequired') : t('placeholder')}
+        placeholder={t('placeholder')}
         inputDisabled={(isLoading && !isStreaming) || runStatus === 'waiting'}
         allowAttachments={agent.enable_attachments}
         enableFileUpload={agent.enable_attachments}
@@ -250,18 +225,6 @@ export function AgentPreviewPanel({ agent, onClose }: AgentPreviewPanelProps) {
         runId={runId}
         runInteractionsEnabled={isRunOpenForInteractions(runStatus)}
         onRefreshRun={reconnect}
-        variables={agent.variables || []}
-        variableValues={variableValues}
-        onVariableAssetIdsChange={(name, ids) => setVariableAssetIds((previous) => {
-          const next = { ...previous }
-          if (ids === null) delete next[name]
-          else next[name] = ids
-          return next
-        })}
-        onVariablesChange={setVariableValues}
-        variableFieldErrors={variableFieldErrors}
-        variablesOpen={variablesOpen}
-        onVariablesOpenChange={setVariablesOpen}
         poweredByText={agent.powered_by_text}
         className="flex-1"
       />

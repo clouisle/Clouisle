@@ -25,13 +25,14 @@ mock.module('react', () => ({
   useEffect: (effect: () => void) => effect(),
   useState: (initial: unknown) => [stateValues.length ? stateValues.shift() : initial, setState],
 }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
-mock.module('next/navigation', () => ({
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/navigation', () => ({
   useRouter: () => ({ push }),
   usePathname: () => '/app/apps/agent-1',
+  useParams: () => ({ id: 'agent-1' }),
 }))
-mock.module('next/link', () => ({ default: ({ children, href }: { children: ReactNode; href: string }) => <a href={href}>{children}</a> }))
-mock.module('next/image', () => ({ default: ({ alt }: { alt: string }) => <img alt={alt} /> }))
+mock.module('@/lib/link', () => ({ default: ({ children, href }: { children: ReactNode; href: string }) => <a href={href}>{children}</a> }))
+mock.module('@/lib/image', () => ({ default: ({ alt }: { alt: string }) => <img alt={alt} /> }))
 mock.module('sonner', () => ({ toast: { success: toastSuccess, error: toastError } }))
 mock.module('@/contexts/team-context', () => ({ useTeam: () => ({ currentTeam }) }))
 mock.module('@/hooks/use-permissions', () => ({ usePermissions: () => ({ user: currentUser }) }))
@@ -68,7 +69,6 @@ const agent = {
   hide_reasoning: false,
   hide_artifact_list: true,
   tools_config: [],
-  variables: [],
   opening_message: '',
   suggested_questions: [],
   knowledge_bases: [],
@@ -179,7 +179,6 @@ describe('AgentEditor', () => {
     ;(orchestrationProps.onUpdate as (data: Record<string, unknown>) => void)({
       system_prompt: 'updated',
       tools_config: [{ name: 'search' }],
-      variables: [{ name: 'topic' }],
       knowledge_base_configs: [{ knowledge_base_id: 'kb-1' }],
       rag_mode: 'auto',
       enable_user_input_request: true,
@@ -194,7 +193,7 @@ describe('AgentEditor', () => {
       attachment_config: { max_file_size: 1024 },
     })
 
-    expect(setState).toHaveBeenCalledTimes(15)
+    expect(setState).toHaveBeenCalledTimes(14)
   })
 
   it('exposes publish by permission and opens editor actions', () => {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "@/lib/i18n";
 import { Activity, AlertCircle, CheckCircle, Users } from "lucide-react";
 import { StatCard } from "@/components/dashboard/stat-card";
 import { AuditLogsTable } from "./audit-logs-table";

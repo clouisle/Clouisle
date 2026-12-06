@@ -1,8 +1,8 @@
 'use client'
 
 import * as React from 'react'
-import Link from 'next/link'
-import { useTranslations } from 'next-intl'
+import Link from '@/lib/link'
+import { useTranslations } from '@/lib/i18n'
 import { ArrowLeft, FolderKanban, PanelLeftClose, Settings2 } from 'lucide-react'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'

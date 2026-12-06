@@ -6,10 +6,10 @@ const getTeamModels = mock(() => Promise.resolve([]));
 const currentTeam = { id: "team-1" };
 const translate = (key: string) => key;
 
-mock.module("next-intl", () => ({
+mock.module("@/lib/i18n", () => ({
   useTranslations: () => translate,
 }));
-mock.module("next/navigation", () => ({ useRouter: () => ({ push: mock() }) }));
+mock.module("@/lib/navigation", () => ({ useRouter: () => ({ push: mock() }) }));
 mock.module("@/contexts/team-context", () => ({
   useTeam: () => ({ currentTeam }),
 }));

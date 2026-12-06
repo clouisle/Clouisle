@@ -9,8 +9,8 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 const success = mock(() => {})
 const error = mock(() => {})
 mock.module('sonner', () => ({ toast: { success, error } }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => `connections.${key}` }))
-mock.module('next/navigation', () => ({
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => `connections.${key}` }))
+mock.module('@/lib/navigation', () => ({
   usePathname: () => '/app/capabilities',
   useRouter: () => ({ replace: () => {}, push: () => {} }),
   useSearchParams: () => new URLSearchParams(),

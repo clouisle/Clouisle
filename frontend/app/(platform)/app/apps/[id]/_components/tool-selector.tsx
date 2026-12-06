@@ -1,8 +1,8 @@
 'use client'
 
 import * as React from 'react'
-import Image from 'next/image'
-import { useTranslations } from 'next-intl'
+import Image from '@/lib/image'
+import { useTranslations } from '@/lib/i18n'
 import {
   Plus,
   Wrench,

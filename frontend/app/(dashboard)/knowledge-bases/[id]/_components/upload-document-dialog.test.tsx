@@ -36,11 +36,11 @@ mock.module('react', () => ({
   },
 }))
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string, values?: Record<string, unknown>) =>
     values ? `${key}:${Object.values(values).join(',')}` : key,
 }))
-mock.module('next/navigation', () => ({ useRouter: () => ({ push }) }))
+mock.module('@/lib/navigation', () => ({ useRouter: () => ({ push }) }))
 mock.module('sonner', () => ({ toast: { success: toastSuccess, error: toastError } }))
 mock.module('@/lib/api', () => ({ adminKnowledgeBasesApi: { uploadDocument } }))
 mock.module('@/lib/api/site-settings', () => ({ siteSettingsApi: { getPublic } }))

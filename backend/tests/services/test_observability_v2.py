@@ -1087,6 +1087,27 @@ async def test_agent_run_detail_skips_invalid_dependency_spans(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_run_detail_includes_authoritative_error_message(monkeypatch):
+    run_id = uuid4()
+    row = _workflow_observability_row(run_id)
+    row.source = "agent"
+    monkeypatch.setattr(
+        observability_v2.ObservabilityRun, "get_or_none", AsyncMock(return_value=row)
+    )
+    monkeypatch.setattr(
+        observability_v2,
+        "_run_error_message",
+        AsyncMock(return_value="All connection attempts failed (provider=openai)"),
+    )
+
+    detail = await observability_v2.run_detail("agent", run_id)
+
+    assert detail["run"]["error_message"] == (
+        "All connection attempts failed (provider=openai)"
+    )
+
+
+@pytest.mark.asyncio
 async def test_run_detail_returns_none_for_missing_summary(monkeypatch):
     monkeypatch.setattr(
         observability_v2.ObservabilityRun, "get_or_none", AsyncMock(return_value=None)

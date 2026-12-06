@@ -6,7 +6,7 @@ const getEntities = mock()
 const deleteEntity = mock(async () => ({}))
 const toastSuccess = mock(() => {})
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useLocale: () => 'en',
   useTranslations: () => {
     const translate = (key: string) => key

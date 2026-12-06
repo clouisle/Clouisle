@@ -8,7 +8,7 @@ const setForm = mock((next: Record<string, unknown>) => { form = next })
 mock.module('react', () => ({ useState: () => [form, setForm], useEffect: (effect: () => void) => effect() }))
 mock.module('react/jsx-runtime', () => ({ jsx, jsxs: jsx, Fragment: Symbol.for('react.fragment') }))
 mock.module('react/jsx-dev-runtime', () => ({ jsxDEV: jsx, Fragment: Symbol.for('react.fragment') }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('lucide-react', () => ({
   Plus: component, Trash2: component, Type: component, AlignLeft: component, ListChecks: component,
   Hash: component, CheckSquare: component, Brackets: component, Braces: component, File: component,

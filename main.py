@@ -5,12 +5,15 @@ Run this file from the project root to start backend services.
 
 Usage:
     python main.py server    - Start the backend API server (dev, uvicorn)
+    uv run main.py server    - Same; re-execs into backend/.venv when needed
     python main.py server --no-reload        - Start production (gunicorn)
     python main.py worker    - Start the Celery worker
     python main.py sandbox-worker            - Start the sandbox worker
     python main.py beat      - Start the Celery beat scheduler
     python main.py flower    - Start the Flower monitoring (if installed)
 """
+
+from __future__ import annotations
 
 import os
 import sys
@@ -63,6 +66,50 @@ SANDBOX_WORKER_ENV_KEYS = (
 
 # Add backend directory to Python path
 sys.path.insert(0, BACKEND_DIR)
+
+
+_REEXEC_ENV = "_CLOUISLE_LAUNCHER_REEXEC"
+
+
+def _ensure_backend_dependencies() -> None:
+    """Re-exec into backend/.venv when the launcher runs without its deps.
+
+    ``uv run main.py`` from the repository root resolves no Python project
+    (the project lives in ``backend/``), so it can pick an interpreter without
+    FastAPI or Pydantic. Rather than fail halfway through a Docker build, hand
+    the process to the backend environment that actually has the dependencies.
+    """
+    import importlib.util
+
+    try:
+        available = importlib.util.find_spec("pydantic") is not None
+    except (ImportError, ValueError):  # pragma: no cover - broken interpreter
+        available = False
+    if available:
+        return
+
+    if not os.environ.get(_REEXEC_ENV):
+        venv_dir = (Path(BACKEND_DIR) / ".venv").resolve()
+        in_backend_venv = Path(sys.prefix).resolve() == venv_dir
+        candidates = (
+            Path(BACKEND_DIR) / ".venv" / "bin" / "python",
+            Path(BACKEND_DIR) / ".venv" / "Scripts" / "python.exe",
+        )
+        if not in_backend_venv:
+            for candidate in candidates:
+                if candidate.exists():
+                    env = dict(os.environ)
+                    env[_REEXEC_ENV] = "1"
+                    os.execve(
+                        str(candidate),
+                        [str(candidate), os.path.abspath(__file__), *sys.argv[1:]],
+                        env,
+                    )
+    raise SystemExit(
+        "Backend dependencies are missing for this interpreter. Run "
+        "`cd backend && uv sync`, then retry with "
+        "`backend/.venv/bin/python main.py ...`."
+    )
 
 
 def start_server(
@@ -286,10 +333,15 @@ def start_sandbox_worker_container(
     import hashlib
     from app.core.config import settings
 
-    workspace_root = Path(env.get("SANDBOX_WORKSPACE_ROOT", settings.SANDBOX_WORKSPACE_ROOT)).resolve()
+    workspace_root = Path(
+        env.get("SANDBOX_WORKSPACE_ROOT", settings.SANDBOX_WORKSPACE_ROOT)
+    ).resolve()
     data_root = workspace_root.parent
     volume_identity = f"{PROJECT_ROOT}:{worker_name}:{workspace_root}"
-    volume_name = "clouisle-sandbox-dev-" + hashlib.sha256(volume_identity.encode()).hexdigest()[:16]
+    volume_name = (
+        "clouisle-sandbox-dev-"
+        + hashlib.sha256(volume_identity.encode()).hexdigest()[:16]
+    )
     env["SANDBOX_WORKSPACE_ROOT"] = str(workspace_root)
     checkpoint_root = Path(
         env.get("SANDBOX_CHECKPOINT_ROOT", str(data_root / "checkpoints"))
@@ -474,6 +526,8 @@ Examples:
     if args.command is None:
         parser.print_help()
         sys.exit(1)
+
+    _ensure_backend_dependencies()
 
     if args.command == "server":
         start_server(

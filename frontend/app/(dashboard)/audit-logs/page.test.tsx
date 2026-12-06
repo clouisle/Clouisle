@@ -1,14 +1,14 @@
 import { expect, mock, test } from 'bun:test'
 
 const jsx = (type: unknown, props: Record<string, unknown>) => ({ type, props })
-const getTranslations = mock(() => Promise.resolve((key: string) => key))
 
 mock.module('react/jsx-runtime', () => ({ jsx, jsxs: jsx, Fragment: Symbol.for('react.fragment') }))
 mock.module('react/jsx-dev-runtime', () => ({
   jsxDEV: jsx,
   Fragment: Symbol.for('react.fragment'),
 }))
-mock.module('next-intl/server', () => ({ getTranslations }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/document-title', () => ({ useDocumentMetadata: () => {} }))
 mock.module('@/components/auth/permission-guard', () => ({
   RoutePermissionGuard: function RoutePermissionGuard() {},
 }))
@@ -17,12 +17,8 @@ mock.module('./_components/audit-logs-client', () => ({
   AuditLogsClient: function AuditLogsClient() {},
 }))
 
-const { default: AuditLogsPage, generateMetadata } = await import('./page')
-
-test('generates audit log metadata from its translations', async () => {
-  expect(await generateMetadata()).toEqual({ title: 'title', description: 'description' })
-  expect(getTranslations).toHaveBeenCalledWith('auditLogs')
-})
+// Dynamic import: mock.module() registrations above must take effect first.
+const { default: AuditLogsPage } = await import('./page')
 
 test('renders audit logs inside the permission-protected dashboard layout', () => {
   const tree = AuditLogsPage() as { props: Record<string, unknown> }

@@ -2,7 +2,7 @@
 
 import { API_BASE_URL } from '@/lib/constants'
 import * as React from 'react'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { ExternalLink, Key, AlertCircle } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import type { Agent } from '@/lib/api'

@@ -40,11 +40,11 @@ mock.module('react', () => ({
   useEffect: (effect: () => void | (() => void)) => effects.push(effect),
 }))
 mock.module('next-themes', () => ({ useTheme: () => ({ theme: 'system', setTheme }) }))
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useLocale: () => 'en',
   useTranslations: () => (key: string, values?: Record<string, unknown>) => values?.days ? `${key}:${values.days}` : key,
 }))
-mock.module('next/link', () => ({ default: element }))
+mock.module('@/lib/link', () => ({ default: element }))
 mock.module('lucide-react', () => ({
   AlertCircle: element,
   Check: element,

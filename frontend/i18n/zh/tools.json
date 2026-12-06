@@ -12,8 +12,6 @@
     "createTool": "创建工具",
     "editTool": "编辑工具",
     "deleteTool": "删除工具",
-    "createToolDescription": "创建一个新的自定义工具",
-    "editToolDescription": "修改工具配置",
     "searchPlaceholder": "搜索工具...",
     "noTools": "暂无工具",
     "toolsSelected": "个工具已选中",
@@ -21,7 +19,6 @@
     "pageInfo": "第 {page} 页，共 {total} 页",
     "toolCreated": "工具创建成功",
     "toolUpdated": "工具更新成功",
-    "configSaved": "配置保存成功",
     "toolDeleted": "工具删除成功",
     "toolEnabled": "工具已启用",
     "toolDisabled": "工具已禁用",
@@ -122,8 +119,6 @@
     "visibilityHint": "控制当前团队内其他成员是否可以查看和使用该工具。",
     "visibilityPrivate": "私有",
     "visibilityTeam": "团队",
-    "visibilityPrivateDesc": "仅创建者可查看、编辑和使用该工具。",
-    "visibilityTeamDesc": "当前团队内的所有成员均可查看并使用该工具。",
     "enabled": "已启用",
     "disabled": "已禁用",
     "enable": "启用",
@@ -136,7 +131,6 @@
     "timeout": "超时 (秒)",
     "headers": "请求头",
     "bodyTemplate": "请求体模板",
-    "responsePath": "响应路径",
     "credentials": "凭证",
     "namePlaceholder": "输入工具名称",
     "displayNamePlaceholder": "输入显示名称",
@@ -147,7 +141,6 @@
       "get_current_time": "获取当前时间",
       "format_datetime": "日期时间格式化",
       "web_search": "网页搜索",
-      "websearch": "网页搜索",
       "parse_file": "文件解析器",
       "markitdown": "Markdown转换器",
       "fetch_webpage": "获取网页",
@@ -181,9 +174,7 @@
       "invalidJson": "无效的 JSON 格式",
       "nameHint": "唯一标识符，创建后不可修改",
       "urlHint": "支持 '{{variable}}' 占位符",
-      "headersHint": "JSON 格式，支持 '{{variable}}' 占位符",
       "bodyTemplateHint": "JSON 格式，用于 POST/PUT/PATCH 请求",
-      "responsePathHint": "从 JSON 响应中提取特定字段，如 data.result",
       "credentialsHint": "JSON 格式，安全存储"
     },
     "httpDialog": {
@@ -235,7 +226,6 @@
       "noToolsAvailable": "未找到可用工具",
       "noToolsFound": "该服务器未提供任何工具",
       "toolsLoaded": "已加载 {count} 个工具",
-      "fetchToolsFailed": "获取工具列表失败，请检查配置",
       "commandRequired": "请输入命令",
       "urlRequired": "请输入服务地址",
       "serverNamePlaceholder": "my_mcp_server",
@@ -269,6 +259,7 @@
       "outputResult": "输出结果",
       "noOutput": "运行代码查看输出",
       "defaultDescription": "自定义代码工具",
+      "defaultInputDescription": "输入内容",
       "runtime": "运行时",
       "pythonPackages": "Python 包",
       "pythonPackagesPlaceholder": "Pygments==2.18.0",
@@ -317,10 +308,8 @@
     },
     "error": {
       "loadFailed": "加载工具失败",
-      "loadToolsFailed": "加载工具列表失败",
       "loadToolDetailFailed": "加载工具详情失败",
       "saveFailed": "保存工具失败",
-      "deleteFailed": "删除工具失败",
       "unknownToolType": "未知工具类型",
       "cannotDeleteBuiltin": "无法删除内置工具",
       "cannotShareBuiltin": "无法分享内置工具",
@@ -597,6 +586,8 @@
         "retry": "审批后重试",
         "failed": "订阅失败。"
       }
-    }
+    },
+    "parameterKey": "键",
+    "parameterValue": "值"
   }
 }

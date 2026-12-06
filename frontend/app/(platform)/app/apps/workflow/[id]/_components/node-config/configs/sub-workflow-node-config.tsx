@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import { Search, ChevronDown, Workflow, Check, Loader2, Trash2, ExternalLink } from 'lucide-react'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { Input } from '@/components/ui/input'

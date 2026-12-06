@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-02T05:55:36.083Z
+// GENERATED — 2026-12-06T15:03:54.686Z
 // Source: i18n/en/users.json
 export type UsersMessages = {
   users: {
@@ -9,7 +9,6 @@ export type UsersMessages = {
     description: string
     allUsers: string
     activeUsers: string
-    inactiveUsers: string
     createUser: string
     editUser: string
     deleteUser: string
@@ -41,7 +40,6 @@ export type UsersMessages = {
     leaveBlankToKeep: string
     filterUsers: string
     allStatus: string
-    allRoles: string
     role: string
     username: string
     email: string

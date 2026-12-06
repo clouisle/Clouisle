@@ -2,11 +2,12 @@
 
 import * as React from 'react'
 import { useTheme } from 'next-themes'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { siteSettingsApi, type PublicSiteSettings } from '@/lib/api'
 import { KNOWLEDGE_BASE_DOCUMENT_DEFAULT_MAX_UPLOAD_SIZE_MB } from '@/lib/constants'
 import { DEFAULT_WATERMARK_CONTENT, WATERMARK_DEFAULTS } from '@/lib/watermark'
 import { BRAND_CSS_VARIABLES, getBrandCssVariables, shouldApplySiteThemeMode } from '@/lib/theme-config'
+import { setBaseDocumentMetadata } from '@/lib/document-title'
 
 interface SiteSettingsContextType {
   settings: PublicSiteSettings
@@ -201,56 +202,38 @@ function PublicThemeApplicator({ settings }: { settings: PublicSiteSettings }) {
   return null
 }
 
-interface SiteSettingsProviderProps {
-  children: React.ReactNode
-  /** Skip updating document title (for pages with dynamic metadata) */
-  skipTitleUpdate?: boolean
-  /** Skip updating favicon (for pages with dynamic icon) */
-  skipFaviconUpdate?: boolean
-}
-
-export function SiteSettingsProvider({
-  children,
-  skipTitleUpdate = false,
-  skipFaviconUpdate = false,
-}: SiteSettingsProviderProps) {
+export function SiteSettingsProvider({ children }: React.PropsWithChildren) {
   const tPlatform = useTranslations('platform')
   const [settings, setSettings] = React.useState<PublicSiteSettings>(defaultSettings)
   const [loading, setLoading] = React.useState(true)
 
+  const startedInitialLoad = React.useRef(false)
+
   const loadSettings = React.useCallback(async () => {
     try {
-      const data = await siteSettingsApi.getPublic()
-      setSettings(data)
-      
-      // 更新页面标题
-      if (data.site_name && !skipTitleUpdate) {
-        document.title = `${data.site_name} - ${tPlatform('admin')}`
-      }
-      
-      // 更新 favicon - 有自定义图标用自定义的，否则用默认的 light icon
-      if (!skipFaviconUpdate) {
-        const iconHref = data.site_icon || '/clouisle-light.svg'
-        const link = document.querySelector("link[rel*='icon']") as HTMLLinkElement
-        if (link) {
-          link.href = iconHref
-        } else {
-          const newLink = document.createElement('link')
-          newLink.rel = 'icon'
-          newLink.href = iconHref
-          document.head.appendChild(newLink)
-        }
-      }
+      setSettings(await siteSettingsApi.getPublic())
     } catch (error) {
       console.error('Failed to load site settings:', error)
     } finally {
       setLoading(false)
     }
-  }, [skipTitleUpdate, skipFaviconUpdate, tPlatform])
+  }, [])
 
   React.useEffect(() => {
-    loadSettings()
+    // StrictMode replays this effect in development without remounting the state.
+    if (startedInitialLoad.current) return
+    startedInitialLoad.current = true
+    void loadSettings()
   }, [loadSettings])
+
+  React.useEffect(() => {
+    if (!loading && settings.site_name) {
+      setBaseDocumentMetadata(
+        `${settings.site_name} - ${tPlatform('admin')}`,
+        tPlatform('home.description'),
+      )
+    }
+  }, [loading, settings.site_name, tPlatform])
 
   return (
     <SiteSettingsContext.Provider value={{ settings, loading, refresh: loadSettings }}>

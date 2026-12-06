@@ -1,11 +1,13 @@
-import Link from 'next/link'
-import { getTranslations } from 'next-intl/server'
+'use client'
+
+import Link from '@/lib/link'
+import { useTranslations } from '@/lib/i18n'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { LoginForm } from './_components'
 import { LoginRedirect } from './_components/login-redirect'
 
-export default async function LoginPage() {
-  const t = await getTranslations('auth')
+export default function LoginPage() {
+  const t = useTranslations('auth')
 
   return (
     <Card className="[.auth-layout-split_&]:bg-transparent [.auth-layout-split_&]:shadow-none [.auth-layout-split_&]:ring-0">

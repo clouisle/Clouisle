@@ -12,7 +12,7 @@ const discoverModels = mock(async () => ({ success: true, message: '2 models fou
 const toastSuccess = mock(() => {})
 const toastError = mock(() => {})
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => {
     const translate = (key: string) => key
     translate.has = () => true

@@ -1,9 +1,9 @@
 'use client'
 
 import * as React from 'react'
-import Link from 'next/link'
-import { usePathname, useRouter, useSearchParams } from 'next/navigation'
-import { useTranslations } from 'next-intl'
+import Link from '@/lib/link'
+import { usePathname, useRouter, useSearchParams } from '@/lib/navigation'
+import { useTranslations } from '@/lib/i18n'
 import { ArrowLeft, ListTodo, Plus, RefreshCw } from 'lucide-react'
 
 import {

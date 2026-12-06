@@ -2,7 +2,7 @@ import { describe, expect, mock, test } from 'bun:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string) => ({
     systemRole: 'System role',
     assignedUsers: 'assigned users',

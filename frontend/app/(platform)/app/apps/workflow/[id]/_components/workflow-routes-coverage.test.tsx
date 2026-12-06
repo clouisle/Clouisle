@@ -60,17 +60,17 @@ mock.module('react', () => ({
   createElement: (type: unknown, props: Record<string, unknown> | null, ...children: unknown[]) =>
     jsx(type, { ...(props ?? {}), ...(children.length ? { children: children.length === 1 ? children[0] : children } : {}) }),
 }))
-mock.module('next/navigation', () => ({
+mock.module('@/lib/navigation', () => ({
   useParams: () => routeParams,
   usePathname: () => pathname,
   useRouter: () => ({ push: noop, replace: noop, back: noop, refresh: noop }),
 }))
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useLocale: () => 'en',
   useTranslations: (namespace?: string) => (key: string) => (namespace ? `${namespace}.${key}` : key),
 }))
-mock.module('next/link', () => ({ default: ({ children, ...props }: { children?: ReactNode }) => jsx('next-link', { ...props, children }) }))
-mock.module('next/image', () => ({ default: (props: Record<string, unknown>) => jsx('next-image', props) }))
+mock.module('@/lib/link', () => ({ default: ({ children, ...props }: { children?: ReactNode }) => jsx('next-link', { ...props, children }) }))
+mock.module('@/lib/image', () => ({ default: (props: Record<string, unknown>) => jsx('next-image', props) }))
 mock.module('streamdown', () => ({ Streamdown: ({ children, ...props }: { children?: ReactNode }) => jsx('streamdown', { ...props, children }) }))
 mock.module('sonner', () => ({ toast: { success: noop, error: noop } }))
 mock.module('@xyflow/react', () => ({

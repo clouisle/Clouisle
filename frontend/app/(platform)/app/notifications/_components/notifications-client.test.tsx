@@ -22,9 +22,9 @@ const submitPauseRequest = mock(() => Promise.resolve({ pause_request_id: "pr-1"
 const toastSuccess = mock();
 const toastError = mock();
 
-mock.module("next-intl", () => ({ useLocale: () => 'en', useTranslations: () => (key: string) => key }));
+mock.module("@/lib/i18n", () => ({ useLocale: () => 'en', useTranslations: () => (key: string) => key }));
 mock.module("next-themes", () => ({ useTheme: () => ({ resolvedTheme: "dark" }) }));
-mock.module("next/dynamic", () => ({ default: () => (props: Record<string, unknown>) => <div data-markdown-source={props.source} /> }));
+mock.module("@/lib/dynamic", () => ({ default: () => (props: Record<string, unknown>) => <div data-markdown-source={props.source} /> }));
 mock.module("lucide-react", () => ({
   Check: () => null,
   Clock: () => null,

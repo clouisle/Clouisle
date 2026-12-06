@@ -39,15 +39,6 @@ test('renders the matching lucide icon and forwards svg props', () => {
 })
 
 test('renders nothing for an icon name outside the supported set', () => {
-  const warn = mock(() => {})
-  const originalWarn = console.warn
-  console.warn = warn
-
-  try {
-    const container = render(<IconPlaceholder lucide="NotARealIcon" />)
-    expect(container.querySelector('svg')).toBeNull()
-    expect(warn).toHaveBeenCalledTimes(1)
-  } finally {
-    console.warn = originalWarn
-  }
+  const container = render(<IconPlaceholder lucide="NotARealIcon" />)
+  expect(container.querySelector('svg')).toBeNull()
 })

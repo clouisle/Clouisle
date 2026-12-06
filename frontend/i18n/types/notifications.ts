@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-02T05:55:36.080Z
+// GENERATED — 2026-12-06T15:03:54.679Z
 // Source: i18n/en/notifications.json
 export type NotificationsMessages = {
   notifications: {
@@ -59,8 +59,6 @@ export type NotificationsMessages = {
       created: string
       deleted: string
       bulkDeleted: string
-      approvalSubmitted: string
-      approvalFailed: string
     }
     inline: {
       approve: string
@@ -119,7 +117,6 @@ export type NotificationsMessages = {
       submit: string
       delete: string
       detail: string
-      confirmDeleteTitle: string
       confirmDeleteDesc: string
       viewDetail: string
       selectedCount: string
@@ -127,7 +124,6 @@ export type NotificationsMessages = {
       confirmBulkDeleteTitle: string
       confirmBulkDeleteDesc: string
       selectTeam: string
-      selectScope: string
       notifyChannels: string
       channelEmail: string
       channelWebhook: string

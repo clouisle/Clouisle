@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-02T05:55:36.079Z
+// GENERATED — 2026-12-06T15:03:54.676Z
 // Source: i18n/en/dashboard.json
 export type DashboardMessages = {
   dashboard: {
@@ -49,30 +49,21 @@ export type DashboardMessages = {
     actions: {
       refresh: string
       export: string
-      autoRefresh: string
     }
     charts: {
       topAgents: string
       topAgentsDesc: string
       teamTokenUsage: string
-      teamTokenUsageDesc: string
       modelDistribution: string
       modelDistributionDesc: string
-      conversationHeatmap: string
-      conversationHeatmapDesc: string
       workflowStats: string
-      workflowStatsDesc: string
       workflowSuccessRate: string
-      costAnalysis: string
-      quotaUsage: string
-      realtimeActivity: string
     }
     metrics: {
       totalUsers: string
       dau: string
       totalConversations: string
       totalTokens: string
-      estimatedCost: string
       successRate: string
       avgResponseTime: string
       totalRuns: string
@@ -83,7 +74,6 @@ export type DashboardMessages = {
     }
     models: {
       avgTokensPerMessage: string
-      mostUsedModel: string
       tokenTrend: string
       tokenTrendDesc: string
       teamRanking: string
@@ -105,7 +95,6 @@ export type DashboardMessages = {
       topWorkflowsDesc: string
       agentPerformance: string
       agentPerformanceDesc: string
-      metricSelector: string
     }
     home: {
       title: string
@@ -117,13 +106,8 @@ export type DashboardMessages = {
       resources: string
       resourcesDesc: string
       systemStats: string
-      systemStatsDesc: string
       stats: {
         totalUsers: string
-        totalTeams: string
-        totalAgents: string
-        totalWorkflows: string
-        totalKnowledgeBases: string
         dau: string
         dauDesc: string
         wau: string

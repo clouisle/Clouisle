@@ -299,7 +299,7 @@ POST /api/v1/agents
 | `enable_user_input_request` | boolean | No | Enable the model-callable `ask_user` tool (default: false) |
 | `enable_memory` | boolean | No | Enable memory across conversations (default: false) |
 | `memory_config` | object | No | Memory configuration |
-| `context_compression_config` | object | No | Context compression settings: `enabled` (default true), `summary_max_tokens` (128–8000, default 1000), `emit_sse_events` (default true) |
+| `context_compression_config` | object | No | Context compression settings (compression is always enabled): `summary_max_tokens` (128–8000, default 1000), `emit_sse_events` (default true) |
 | `enable_image_generation` | boolean | No | Enable image generation tool (default: false) |
 | `image_generation_config` | object | No | Image generation configuration |
 | `enable_video_generation` | boolean | No | Enable video generation tool (default: false) |
@@ -924,6 +924,16 @@ GET /api/v1/agents/conversations/{conversation_id}
 Returns the conversation's visible messages, including per-message `version_count`. Uses the same credential boundary as the per-Agent chat list: the signed-in owner can open non-API-key history, and an API key can open only its own history.
 
 The response data is a `ConversationWithMessages`: the `ConversationOut` fields (`id`, `agent_id`, `agent_name`, `agent_icon`, `title`, `variables`, `message_count`, `token_usage`, `created_at`, `updated_at`) plus `messages` (a `MessageOut[]` — see [Chat API](./chat.md) for the message shape).
+
+### Check Conversation State
+
+```
+GET /api/v1/agents/conversations/{conversation_id}/state
+```
+
+Uses the same owner and credential checks as Get Conversation. Returns `updated_at` and `active_run_id` (`null` when there is no active run), without reading or returning messages. Use it to check whether to reload history or reconnect to a run.
+
+Switching to a different message version updates `updated_at` when the active branch changes, even if no run starts.
 
 ### Agent Orchestration Logs
 

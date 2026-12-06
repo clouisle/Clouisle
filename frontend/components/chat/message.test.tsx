@@ -30,7 +30,7 @@ let lastLinkCheck: ((url: string) => boolean) | undefined
 let lastDialogProps: Record<string, unknown> = {}
 let rendersCodeActions = true
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useLocale: () => 'en-US',
   useTranslations: (namespace?: string) => (key: string, values?: Record<string, unknown>) => {
     const prefix = namespace ? `${namespace}.` : ''
@@ -79,6 +79,7 @@ mock.module('lucide-react', () => ({
   Timer: Icon,
   Upload: Icon,
   Volume2: Icon,
+  Workflow: Icon,
   Wrench: Icon,
   X: Icon,
 }))
@@ -157,7 +158,6 @@ mock.module('streamdown', () => ({
 }))
 mock.module('shiki', () => ({ bundledLanguages: { javascript: {} }, codeToTokens }))
 mock.module('@streamdown/math', () => ({ createMathPlugin: () => ({}) }))
-
 // Dynamic import is required so Bun module mocks are registered before Message evaluates.
 const { Message } = await import('./message')
 
@@ -887,6 +887,29 @@ describe('message behavior', () => {
     />)
     expect(finalStep).toContain('chat.reasoning.thoughtFor seconds=2')
     expect(finalStep).not.toContain('chat.reasoning.thinkingDefault')
+
+    const workedShort = renderToStaticMarkup(<Message
+      message={{
+        id: 'worked-short',
+        role: 'assistant',
+        metadata: { timing: { first_token_ms: null, duration_ms: 5200, tokens_per_second: null } },
+        parts: [
+          { type: 'reasoning', text: 'Plan', state: 'done', duration: 1000 },
+          { type: 'text', text: 'Done', state: 'done' },
+        ],
+      }}
+    />)
+    expect(workedShort).toContain('chat.reasoning.workedFor duration=chat.reasoning.durationSeconds seconds=6')
+
+    const workedLong = renderToStaticMarkup(<Message
+      message={{
+        id: 'worked-long',
+        role: 'assistant',
+        metadata: { timing: { first_token_ms: null, duration_ms: 125000, tokens_per_second: null } },
+        parts: [{ type: 'reasoning', text: 'Plan', state: 'done', duration: 1000 }],
+      }}
+    />)
+    expect(workedLong).toContain('chat.reasoning.workedFor duration=chat.reasoning.durationMinutesSeconds minutes=2 seconds=5')
 
     const parallel = renderToStaticMarkup(<Message
       message={{
@@ -1741,9 +1764,45 @@ describe('message behavior', () => {
         onOpenCodePreview={onOpenCodePreview}
       />)
       await act(async () => {})
-      act(() => button(container, 'chat.message.openCodePreview').click())
+      const trigger = kind === 'mermaid'
+        ? container.querySelector<HTMLButtonElement>('[data-chat-mermaid-block]')!
+        : button(container, 'chat.message.openCodePreview')
+      act(() => trigger.click())
       expect(onOpenCodePreview.mock.calls.at(-1)?.[0].kind).toBe(kind)
     }
+  })
+
+  test('renders completed mermaid fences as a preview card', async () => {
+    const onOpenCodePreview = mock(() => {})
+    const container = render(<Message
+      message={{ id: 'mermaid-inline', role: 'assistant', parts: [{ type: 'text', text: '```mermaid\n---\ntitle: Order flow\n---\nflowchart TD\n  A-->B\n```', state: 'done' }] }}
+      onOpenCodePreview={onOpenCodePreview}
+    />)
+    await act(async () => {})
+
+    expect(container.querySelector('[data-chat-mermaid-block]')).not.toBeNull()
+    expect(container.textContent).toContain('Order flow')
+    expect(container.textContent).toContain('mermaidDiagramTypes.flowchart')
+    act(() => container.querySelector<HTMLButtonElement>('[data-chat-mermaid-block]')!.click())
+    expect(onOpenCodePreview).toHaveBeenCalledWith(expect.objectContaining({ kind: 'mermaid' }))
+  })
+
+  test('uses a fence title for mermaid and other code blocks', async () => {
+    const mermaid = render(<Message
+      message={{ id: 'mermaid-fence-title', role: 'assistant', parts: [{ type: 'text', text: '```mermaid title="Publish flow"\nflowchart TD\n  A-->B\n```', state: 'done' }] }}
+      onOpenCodePreview={mock(() => {})}
+    />)
+    await act(async () => {})
+    expect(mermaid.textContent).toContain('Publish flow')
+
+    const code = render(<Message
+      message={{ id: 'code-fence-title', role: 'assistant', parts: [{ type: 'text', text: '```tsx title="App.tsx"\nexport const App = () => null\n```', state: 'done' }] }}
+      onOpenCodePreview={mock(() => {})}
+    />)
+    await act(async () => {})
+    expect(code.querySelector('[data-chat-code-title]')?.textContent).toBe('App.tsx')
+    expect(code.querySelector('[data-chat-code-language]')?.textContent).toBe('TSX')
+    expect(code.querySelector('[data-streamdown="code-block-header"] > span')?.hasAttribute('hidden')).toBe(true)
   })
 
   test('loads authenticated markdown images and blocks unsafe sources', async () => {

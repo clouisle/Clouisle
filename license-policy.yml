@@ -45,6 +45,14 @@ denied_licenses:
   - CC-BY-NC-4.0
 
 exceptions:
+  # First-party package: the harness ships under the repository's own
+  # GPL-3.0-only license and is not a third-party dependency.
+  - ecosystem: python
+    package: clouisle-harness
+    version: 0.1.0
+    license: GPL-3.0-only
+    justification: "First-party harness extracted from this repository; inheritance of the repository license is intended"
+    owner: backend
   - ecosystem: python
     package: tld
     version: 0.13.2

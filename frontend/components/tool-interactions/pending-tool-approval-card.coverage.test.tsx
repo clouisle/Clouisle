@@ -16,10 +16,10 @@ const toastError = mock(() => {})
 mock.module('sonner', () => ({
   toast: { success: toastSuccess, error: toastError },
 }))
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string) => key,
 }))
-mock.module('next/link', () => ({
+mock.module('@/lib/link', () => ({
   default: ({ href, children }: React.PropsWithChildren<{ href: string }>) => <a href={href}>{children}</a>,
 }))
 mock.module('lucide-react', () => ({

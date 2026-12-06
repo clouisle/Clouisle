@@ -28,17 +28,17 @@ let user: { id: string; is_superuser?: boolean } | null = { id: 'user-1' }
 let search = ''
 let intersectionCallback: ((entries: IntersectionObserverEntry[]) => void) | null = null
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string, values?: { name?: string }) => values?.name ? `${key} ${values.name}` : key,
 }))
-mock.module('next/navigation', () => ({
+mock.module('@/lib/navigation', () => ({
   useRouter: () => ({ replace, push }),
   useSearchParams: () => new URLSearchParams(search),
 }))
-mock.module('next/link', () => ({
+mock.module('@/lib/link', () => ({
   default: ({ children, href, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) => <a href={href} {...props}>{children}</a>,
 }))
-mock.module('next/image', () => ({ default: ({ alt }: { alt: string }) => <img alt={alt} /> }))
+mock.module('@/lib/image', () => ({ default: ({ alt }: { alt: string }) => <img alt={alt} /> }))
 mock.module('sonner', () => ({ toast: { success } }))
 mock.module('@/contexts/team-context', () => ({ useTeam: () => ({ currentTeam }) }))
 mock.module('@/hooks/use-require-team', () => ({ useRequireTeam: requireTeam }))

@@ -1,8 +1,8 @@
 'use client'
 
 import * as React from 'react'
-import Link from 'next/link'
-import { useTranslations } from 'next-intl'
+import Link from '@/lib/link'
+import { useTranslations } from '@/lib/i18n'
 import { Copy, Check } from 'lucide-react'
 import { toast } from 'sonner'
 import type { Agent, AgentUpdateInput } from '@/lib/api'

@@ -7,13 +7,14 @@ mock.module("./_components/document-detail-client", () => ({
     <div data-kb={knowledgeBaseId} data-document={documentId} />
   ),
 }));
+mock.module("@/lib/navigation", () => ({
+  useParams: () => ({ id: "kb-1", docId: "doc-1" }),
+}));
 
 const { default: DocumentDetailPage } = await import("./page");
 
-test("passes both route IDs to document details", async () => {
-  const page = await DocumentDetailPage({
-    params: Promise.resolve({ id: "kb-1", docId: "doc-1" }),
-  });
+test("passes both route IDs to document details", () => {
+  const page = DocumentDetailPage();
   const html = renderToStaticMarkup(page);
 
   expect(html).toContain('data-kb="kb-1"');

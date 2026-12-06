@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-02T05:55:36.078Z
+// GENERATED — 2026-12-06T15:03:54.671Z
 // Source: i18n/en/approvals.json
 export type ApprovalsMessages = {
   approvals: {

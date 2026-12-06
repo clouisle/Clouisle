@@ -4,7 +4,7 @@ const jsx = (type: unknown, props: Record<string, unknown>) => ({ type, props })
 const component = function Component() {}
 mock.module('react/jsx-runtime', () => ({ jsx, jsxs: jsx, Fragment: Symbol.for('react.fragment') }))
 mock.module('react/jsx-dev-runtime', () => ({ jsxDEV: jsx, Fragment: Symbol.for('react.fragment') }))
-mock.module('next-intl', () => ({ useTranslations: (namespace: string) => (key: string) => `${namespace}.${key}` }))
+mock.module('@/lib/i18n', () => ({ useTranslations: (namespace: string) => (key: string) => `${namespace}.${key}` }))
 mock.module('@/components/ui/combobox', () => ({
   Combobox: component,
   ComboboxContent: component,

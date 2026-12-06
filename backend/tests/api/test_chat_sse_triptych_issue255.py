@@ -52,6 +52,22 @@ async def test_nonstream_interrupted_run_maps_to_business_error():
 
 
 @pytest.mark.asyncio
+async def test_nonstream_failed_run_keeps_worker_error_message():
+    run = SimpleNamespace(
+        status=AgentRunStatus.FAILED,
+        error_code="provider_error",
+        error_message="All connection attempts failed (provider=openai)",
+        canonical_message_id=None,
+    )
+
+    with pytest.raises(BusinessError) as exc_info:
+        await chat._build_non_stream_run_response(run)
+
+    assert exc_info.value.status_code == 500
+    assert exc_info.value.msg == "All connection attempts failed (provider=openai)"
+
+
+@pytest.mark.asyncio
 async def test_chat_stream_passes_through_reasoning_content_and_usage(monkeypatch):
     from app.services import agent_run_stream
 

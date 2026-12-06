@@ -1,21 +1,17 @@
 'use client'
 
 import * as React from 'react'
-import Image from 'next/image'
-import { useTranslations } from 'next-intl'
-import { ChevronDown, ChevronUp, Sparkles } from 'lucide-react'
+import Image from '@/lib/image'
+import { Sparkles } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import type { ChatInputFile, AttachmentConfig } from './chat-input'
 import { ChatContainer } from './chat-container'
 import { ChatInput } from './chat-input'
 import { PendingAskUserForm, type PendingAskUserFormProps } from './ask-user-form'
 import { RunInteractionPanel } from './run-interaction-panel'
-import { VariableForm } from './variable-form'
 import { PendingToolApprovalCard } from '@/components/tool-interactions'
 import type { PendingToolApproval } from '@/lib/chat/pending-approval'
 import type { ChatMessage, ChatPreviewPayload, MessagePart } from './types'
-import type { RunVariableDefinition } from '@/lib/utils/extract-variables'
 type PreviewCanvasProps = {
   preview: ChatPreviewPayload
   onClose: () => void
@@ -147,55 +143,13 @@ export interface AgentChatSurfaceProps {
   /** Re-read the run after an approval/interaction changes its state. */
   onRefreshRun?: () => void | Promise<void>
 
-  variables?: RunVariableDefinition[]
-  variableValues?: Record<string, unknown>
-  onVariablesChange?: (values: Record<string, unknown>) => void
-  onVariableAssetIdsChange?: (variableName: string, assetIds: string | string[] | null) => void
-  variableFieldErrors?: Record<string, string>
-  variablesOpen?: boolean
-  onVariablesOpenChange?: (open: boolean) => void
-  variableTitle?: string
   poweredByText?: string | null
-}
-
-function isFilledRequiredVariable(variable: RunVariableDefinition, value: unknown): boolean {
-  if (variable.type === 'checkbox') return true
-
-  if (variable.type === 'array') {
-    if (Array.isArray(value)) return value.length > 0
-    if (typeof value === 'string' && value.trim()) {
-      try {
-        const parsed = JSON.parse(value)
-        return Array.isArray(parsed) && parsed.length > 0
-      } catch {
-        return false
-      }
-    }
-    return false
-  }
-
-  if (variable.type === 'object') {
-    if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
-      return Object.keys(value).length > 0
-    }
-    if (typeof value === 'string' && value.trim()) {
-      try {
-        const parsed = JSON.parse(value)
-        return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) && Object.keys(parsed).length > 0
-      } catch {
-        return false
-      }
-    }
-    return false
-  }
-
-  return value !== undefined && value !== null && value !== ''
 }
 
 /**
  * Shared message/composer shell for agent debug and preview pages.
  * Page-specific data loading and submission policies stay in the callers;
- * message rendering, pending ask_user placement, variables, and composer
+ * message rendering, pending ask_user placement, and composer
  * layout are maintained here in one place.
  */
 export function AgentChatSurface({
@@ -241,22 +195,8 @@ export function AgentChatSurface({
   runId,
   runInteractionsEnabled,
   onRefreshRun,
-  variables = [],
-  variableValues = {},
-  onVariablesChange,
-  onVariableAssetIdsChange,
-  variableFieldErrors,
-  variablesOpen = true,
-  onVariablesOpenChange,
-  variableTitle,
   poweredByText,
 }: AgentChatSurfaceProps) {
-  const tVars = useTranslations('chat.variables')
-  const hasVisibleVariables = variables.some((variable) => !variable.hidden)
-  const requiredVariables = variables.filter((variable) => !variable.hidden && variable.required)
-  const filledRequiredCount = requiredVariables.filter((variable) => (
-    isFilledRequiredVariable(variable, variableValues[variable.name])
-  )).length
   const hasPendingAskUser = Boolean(pendingAskUserToolCallId)
   const [preview, setPreview] = React.useState<ChatPreviewPayload | null>(null)
   const [PreviewCanvas, setPreviewCanvas] = React.useState<PreviewCanvasComponent | null>(null)
@@ -268,47 +208,6 @@ export function AgentChatSurface({
       .then(({ CodePreviewCanvas }) => setPreviewCanvas(() => CodePreviewCanvas))
       .catch(() => setPreview(null))
   }
-
-  const variablePanel = hasVisibleVariables && onVariablesChange ? (
-    <div className="mx-auto w-full max-w-3xl px-4">
-      <Collapsible open={variablesOpen} onOpenChange={onVariablesOpenChange}>
-        <div className="mx-auto w-[70%] overflow-hidden rounded-t-lg border border-b-0 bg-muted/30">
-          <CollapsibleTrigger className="flex w-full items-center justify-between px-2.5 py-1.5 text-xs transition-colors hover:bg-muted/50">
-            <span className="flex items-center gap-1.5 text-xs font-medium">
-              {variableTitle || tVars('title')}
-              {requiredVariables.length > 0 && (
-                <span className={cn(
-                  'rounded px-1 py-0.5 text-[10px]',
-                  filledRequiredCount === requiredVariables.length
-                    ? 'bg-green-100 text-green-700'
-                    : 'bg-orange-100 text-orange-700'
-                )}>
-                  {filledRequiredCount}/{requiredVariables.length}
-                </span>
-              )}
-            </span>
-            {variablesOpen ? (
-              <ChevronUp className="h-3.5 w-3.5 text-muted-foreground" />
-            ) : (
-              <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
-            )}
-          </CollapsibleTrigger>
-          <CollapsibleContent>
-            <div className="max-h-60 overflow-y-auto px-2.5 pb-2.5 pt-0.5 [scrollbar-width:thin]">
-              <VariableForm
-                variables={variables}
-                values={variableValues}
-                onChange={onVariablesChange}
-                onAssetIdsChange={onVariableAssetIdsChange}
-                fieldErrors={variableFieldErrors}
-                className="space-y-2"
-              />
-            </div>
-          </CollapsibleContent>
-        </div>
-      </Collapsible>
-    </div>
-  ) : null
 
   return (
     <div className={cn('relative flex min-h-0 flex-1 flex-col overflow-hidden', className)}>
@@ -352,9 +251,7 @@ export function AgentChatSurface({
             disabled={isStreaming}
             onSubmit={onSubmitAskUser}
           />
-        ) : (
-          variablePanel
-        )}
+        ) : null}
         <RunInteractionPanel
           runId={runId}
           enabled={runInteractionsEnabled ?? Boolean(runId)}

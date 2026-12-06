@@ -88,6 +88,14 @@ async def persist_tool_result(
     Every tool call gets exactly one result, including error payloads.
     Returns the next free round index.
     """
+    existing = await Message.filter(
+        conversation=conversation,
+        round_id=round_id,
+        role=MessageRole.TOOL,
+        tool_call_id=tool_call_id,
+    ).exists()
+    if existing:
+        return round_index
     await Message.create(
         conversation=conversation,
         role=MessageRole.TOOL,

@@ -2,8 +2,8 @@
 
 import * as React from 'react'
 import { ApiKeyHistoryFilter } from '@/components/api-key-history-filter'
-import { useParams, useRouter } from 'next/navigation'
-import { useTranslations, useLocale } from 'next-intl'
+import { useParams, useRouter } from '@/lib/navigation'
+import { useTranslations, useLocale } from '@/lib/i18n'
 import { useTeam } from '@/contexts/team-context'
 import { usePermissions } from '@/hooks/use-permissions'
 import {
@@ -23,7 +23,7 @@ import {
   X,
   Loader2 as LoaderIcon
 } from 'lucide-react'
-import Image from 'next/image'
+import Image from '@/lib/image'
 import { workflowsApi, type Workflow, type WorkflowRunListItem } from '@/lib/api/workflows'
 import { formatDateTime } from '@/lib/utils'
 import { Skeleton } from '@/components/ui/skeleton'

@@ -9,6 +9,23 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Idle Agent Chat checks for conversation or run changes without repeatedly downloading messages. Deploy the updated backend before the frontend.
+- The frontend no longer needs a Node.js server in production. Existing page URLs and the same-origin API are unchanged. Upgrade the frontend and backend images together; custom proxies must keep API requests separate from the page fallback.
+
+- Tool approvals are delivered as messages instead of a separate inbox page. Opening a
+gate notifies every approver — a high-priority notification-center entry bridged as an IM
+system card — where it can be approved or rejected in place, with a link to the paused run.
+Recipients come from the same predicate that authorizes the decision, so a notified user
+can always act; inactive users are skipped. A decided request keeps its message: the card
+reports the outcome, who decided and when, so the conversation stays the record of an
+approval that was acted on. A gate still waiting on other approvers shows the decider's
+vote plus "waiting for other approvers" while the remaining cards stay actionable, and
+cards display the current result from the approval record when their message page loads.
+The separate `/app/approvals` inbox page and its "Approvals" navigation entry are removed; `GET /api/v1/tool-approvals` stays available as the API and documented
+fallback.
+
 ### Added
 
 - Colsland documents support `@agent` mentions: selecting an agent inserts a reference only, and clicking **Run** immediately uses the text in that block as the instruction for a durable agent task on a frozen snapshot of the current document. The agent reads the document through server-authorized, budgeted read-only tools; its result block displays the answer and the initiating user, along with task status and controls.

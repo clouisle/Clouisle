@@ -1,7 +1,7 @@
 'use client'
 
-import { useParams } from 'next/navigation'
-import { useTranslations } from 'next-intl'
+import { useParams } from '@/lib/navigation'
+import { useTranslations } from '@/lib/i18n'
 import { AssetPreviewPanel } from '@/app/colsland/_components/asset-preview-panel'
 import { useWorkspace } from '@/app/colsland/_components/workspace-context'
 import { findProjectAsset } from '@/lib/colsland-tree'

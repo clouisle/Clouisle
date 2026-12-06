@@ -4,7 +4,7 @@ import * as React from 'react'
 import { Handle, Position, NodeResizeControl } from '@xyflow/react'
 import { RefreshCw, LogOut } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 
 // 迭代类型
 export type IteratorType = 'array' | 'object'

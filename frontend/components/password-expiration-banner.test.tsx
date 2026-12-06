@@ -7,7 +7,7 @@ import { PasswordExpirationBanner } from './password-expiration-banner'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string, values?: { days?: number }) => values?.days == null ? key : `${key}:${values.days}`,
 }))
 

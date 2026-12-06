@@ -23,8 +23,8 @@ Object.defineProperty(globalThis, 'window', {
   },
 })
 
-mock.module('next-intl', () => ({ useTranslations: () => translate, useLocale: () => 'en' }))
-mock.module('next/navigation', () => ({ useRouter: () => router }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => translate, useLocale: () => 'en' }))
+mock.module('@/lib/navigation', () => ({ useRouter: () => router }))
 mock.module('sonner', () => ({ toast: { success: toastSuccess, error: toastError } }))
 mock.module('@/contexts/team-context', () => ({ useTeam: () => ({ currentTeam: { id: 'team-1', role: 'admin' } }) }))
 mock.module('@/hooks/use-permissions', () => ({ usePermissions: () => ({ user: { id: 'user-1' } }) }))
@@ -50,6 +50,7 @@ mock.module('lucide-react', () => Object.fromEntries([
   'AlertTriangle', 'Eye', 'Download', 'X', 'Expand', 'ZoomIn', 'ZoomOut', 'ShieldAlert',
   'ChevronDown', 'ChevronDownIcon', 'ChevronUp', 'ChevronUpIcon', 'PanelLeft', 'CheckIcon',
   'ChevronRightIcon', 'CircleIcon', 'Maximize', 'Minimize', 'Pause', 'Play', 'Volume2', 'VolumeX', 'CircleMinus', 'CirclePlus',
+  'FileAudio', 'FileCode', 'FileIcon', 'FileImage', 'FileType', 'FileVideo', 'Link',
 ].map(name => [name, name])))
 
 interface HookSlot { value?: unknown; deps?: readonly unknown[]; cleanup?: () => void }

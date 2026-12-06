@@ -1,10 +1,12 @@
-import Link from 'next/link'
-import { getTranslations } from 'next-intl/server'
+'use client'
+
+import Link from '@/lib/link'
+import { useTranslations } from '@/lib/i18n'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { RegisterForm } from './_components'
 
-export default async function RegisterPage() {
-  const t = await getTranslations('auth')
+export default function RegisterPage() {
+  const t = useTranslations('auth')
 
   return (
     <Card className="bg-transparent shadow-none ring-0">

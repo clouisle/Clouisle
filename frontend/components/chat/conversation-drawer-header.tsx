@@ -1,6 +1,6 @@
 'use client'
 
-import { useLocale, useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from '@/lib/i18n'
 import { Clock, User, Zap } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'

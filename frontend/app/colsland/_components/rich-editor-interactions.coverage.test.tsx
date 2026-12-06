@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, mock, spyOn, test } from 'bun:t
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
 import React, { act, useEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { NextIntlClientProvider } from 'next-intl'
+import { NextIntlClientProvider } from '@/lib/i18n'
 import platformMessages from '@/i18n/en/platform.json'
 
 // The Base UI menu portal cannot mount inside happy-dom; a passthrough keeps

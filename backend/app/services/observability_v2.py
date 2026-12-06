@@ -993,6 +993,7 @@ async def run_detail(source: str, run_id: UUID) -> dict[str, Any] | None:
     row = await ObservabilityRun.get_or_none(id=run_id, source=source)
     if row is None:
         return None
+    error_message = await _run_error_message(source, run_id)
     end = utcnow()
     start = row.submitted_at or end
     spans = [
@@ -1167,7 +1168,10 @@ async def run_detail(source: str, run_id: UUID) -> dict[str, Any] | None:
                     }
                 )
     return {
-        "run": run_summary,
+        "run": {
+            **run_summary,
+            "error_message": error_message or run_summary.get("error_message"),
+        },
         "spans": spans,
         "trajectory": trajectory,
         "trace": {
@@ -1178,6 +1182,34 @@ async def run_detail(source: str, run_id: UUID) -> dict[str, Any] | None:
         },
         "meta": _meta_for(start, end, len(spans)),
     }
+
+
+async def _run_error_message(source: str, run_id: UUID) -> str | None:
+    """Best-effort terminal error text for the run detail header."""
+    from app.services.error_messages import sanitize_error_detail
+
+    try:
+        if source == "agent":
+            message = await (
+                AgentRun.filter(id=run_id)
+                .first()
+                .values_list("error_message", flat=True)
+            )
+            return sanitize_error_detail(message)
+        if source == "workflow":
+            from app.models.workflow import WorkflowRun
+
+            message = await (
+                WorkflowRun.filter(id=run_id)
+                .first()
+                .values_list("error_message", flat=True)
+            )
+            return sanitize_error_detail(message)
+    except Exception:
+        logger.warning(
+            "Failed to load error message for %s run %s", source, run_id, exc_info=True
+        )
+    return None
 
 
 async def _dependencies_snapshot(

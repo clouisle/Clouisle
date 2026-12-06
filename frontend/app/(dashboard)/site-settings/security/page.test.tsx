@@ -54,7 +54,7 @@ const settings = {
   sandbox_network_allowlist: ['pypi.org', 'files.pythonhosted.org'],
 }
 
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('sonner', () => ({ toast: { success, error: failure } }))
 mock.module('lucide-react', () => ({ Loader2: () => null }))
 mock.module('@/components/ui/card', () => ({

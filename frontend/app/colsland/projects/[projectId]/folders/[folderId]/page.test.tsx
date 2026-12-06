@@ -14,11 +14,11 @@ let workspace: {
   loading: boolean
 }
 
-mock.module('next/navigation', () => ({
+mock.module('@/lib/navigation', () => ({
   useParams: () => params,
   useRouter: () => ({ push }),
 }))
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string) => key,
 }))
 mock.module('@/app/colsland/_components/workspace-context', () => ({

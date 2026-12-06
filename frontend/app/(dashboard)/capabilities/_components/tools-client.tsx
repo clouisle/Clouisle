@@ -1,9 +1,9 @@
 'use client'
 
 import * as React from 'react'
-import Image from 'next/image'
-import { useTranslations } from 'next-intl'
-import { useRouter } from 'next/navigation'
+import Image from '@/lib/image'
+import { useTranslations } from '@/lib/i18n'
+import { useRouter } from '@/lib/navigation'
 import {
     Plus,
     Search,

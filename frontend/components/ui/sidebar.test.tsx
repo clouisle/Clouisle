@@ -32,7 +32,7 @@ mock.module('react', () => ({
   useMemo: (factory: () => unknown) => factory(),
   useEffect: (effect: () => void | (() => void)) => effect(),
 }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('@base-ui/react/merge-props', () => ({ mergeProps: (...props: Record<string, unknown>[]) => Object.assign({}, ...props) }))
 mock.module('@base-ui/react/use-render', () => ({
   useRender: ({ defaultTagName, props, render, state }: Record<string, unknown>) => jsx(render ?? defaultTagName, { ...props as Record<string, unknown>, ...Object.fromEntries(Object.entries(state as Record<string, unknown>).map(([key, value]) => [`data-${key}`, value])) }),

@@ -36,12 +36,12 @@ mock.module('react', () => ({
   },
 }))
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useLocale: () => 'en',
   useTranslations: () => (key: string, values?: Record<string, unknown>) =>
     values ? `${key}:${Object.values(values).join(',')}` : key,
 }))
-mock.module('next/navigation', () => ({ useRouter: () => ({ push }) }))
+mock.module('@/lib/navigation', () => ({ useRouter: () => ({ push }) }))
 mock.module('sonner', () => ({ toast: { success: toastSuccess, error: toastError } }))
 mock.module('@/lib/api', () => ({ knowledgeBasesApi: { uploadDocument } }))
 mock.module('@/lib/api/site-settings', () => ({ siteSettingsApi: { getPublic } }))
@@ -63,6 +63,13 @@ mock.module('@/components/ui/progress', () => ({ Progress: 'progress' }))
 mock.module('lucide-react', () => ({
   Upload: 'upload-icon',
   FileText: 'file-icon',
+  FileType: 'file-type-icon',
+  FileAudio: 'file-audio-icon',
+  FileCode: 'file-code-icon',
+  FileIcon: 'file-generic-icon',
+  FileImage: 'file-image-icon',
+  FileVideo: 'file-video-icon',
+  Link: 'link-icon',
   X: 'x-icon',
   Loader2: 'loader-icon',
 }))

@@ -14,7 +14,7 @@ import type { TeamMember } from '@/lib/api/teams'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string) => key,
 }))
 

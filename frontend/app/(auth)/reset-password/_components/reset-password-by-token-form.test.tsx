@@ -20,8 +20,8 @@ mock.module('react', () => ({
     return [state[index], setState] as const
   },
 }))
-mock.module('next/navigation', () => ({ useRouter: () => ({ push }) }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => `auth.${key}` }))
+mock.module('@/lib/navigation', () => ({ useRouter: () => ({ push }) }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => `auth.${key}` }))
 mock.module('sonner', () => ({ toast: { success: toastSuccess } }))
 mock.module('@/lib/api', () => ({
   ApiError: class ApiError extends Error {

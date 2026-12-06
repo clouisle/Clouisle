@@ -11,7 +11,7 @@ mock.module('sonner', () => ({
   },
 }))
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: (ns: string) => (key: string, values?: Record<string, unknown>) => {
     if (values) return `${ns}.${key}:${JSON.stringify(values)}`
     return `${ns}.${key}`

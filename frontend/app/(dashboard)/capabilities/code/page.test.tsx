@@ -25,11 +25,11 @@ class ApiError extends Error {
   }
 }
 
-mock.module('next/navigation', () => ({
+mock.module('@/lib/navigation', () => ({
   useRouter: () => router,
   useSearchParams: () => ({ get: (key: string) => query[key] }),
 }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string, values?: Record<string, unknown>) => values ? `${key}:${JSON.stringify(values)}` : key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string, values?: Record<string, unknown>) => values ? `${key}:${JSON.stringify(values)}` : key }))
 mock.module('sonner', () => ({ toast: { error: toastError, success: toastSuccess } }))
 mock.module('@/lib/api', () => ({
   ApiError,

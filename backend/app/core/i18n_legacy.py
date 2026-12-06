@@ -15,6 +15,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Too many failed login attempts. Account has been locked.",
         "zh": "登录失败次数过多，账户已被锁定。",
     },
+    "active_alert_not_found": {"en": "Active alert not found", "zh": "活动告警未找到"},
     "agent_access_denied": {
         "en": "You don't have access to this agent",
         "zh": "您无权访问此智能体",
@@ -53,10 +54,6 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "agent_not_found": {"en": "Agent not found", "zh": "智能体未找到"},
     "agent_not_published": {"en": "Agent is not published", "zh": "智能体未发布"},
     "agent_published": {"en": "Agent published successfully", "zh": "智能体发布成功"},
-    "agent_tool_access_denied": {
-        "en": "You cannot access the Agent's tool ‘{tool_name}’. Ask its owner or team administrator for access.",
-        "zh": "你无权使用 Agent 的工具“{tool_name}”。请联系工具所有者或团队管理员开通权限。",
-    },
     "agent_run_auth_error": {
         "en": "The AI model service could not be authenticated right now. Please contact your administrator to check the model configuration.",
         "zh": "当前 AI 模型服务鉴权失败，暂时无法回复。请联系管理员检查模型配置。",
@@ -109,6 +106,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Sorry, the execution worker was interrupted before finishing. Please try regenerating.",
         "zh": "抱歉，后台执行节点在完成前意外中断，请尝试重新生成。",
     },
+    "agent_tool_access_denied": {
+        "en": "You cannot access the Agent's tool ‘{tool_name}’. Ask its owner or team administrator for access.",
+        "zh": "你无权使用 Agent 的工具“{tool_name}”。请联系工具所有者或团队管理员开通权限。",
+    },
     "agent_tool_connection_access_denied": {
         "en": "You cannot use the connection configured for tool ‘{tool_name}’. Ask the Agent owner to review its connection settings.",
         "zh": "你无权使用工具“{tool_name}”配置的连接。请联系 Agent 所有者检查连接设置。",
@@ -130,6 +131,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "zh": "智能体已取消发布",
     },
     "agent_updated": {"en": "Agent updated successfully", "zh": "智能体更新成功"},
+    "alert_rule_not_found": {"en": "Alert rule not found", "zh": "告警规则未找到"},
     "all_chunks_failed_to_embed": {
         "en": "All chunks failed to embed: {error}",
         "zh": "所有分块嵌入失败：{error}",
@@ -795,6 +797,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Cannot change the owner's role",
         "zh": "不能更改所有者角色",
     },
+    "cannot_chat_with_self": {
+        "en": "You cannot start a chat with yourself.",
+        "zh": "无法与自己发起聊天。",
+    },
     "cannot_deactivate_superuser": {
         "en": "Cannot deactivate superuser",
         "zh": "不能禁用超级管理员",
@@ -1160,6 +1166,11 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Document reprocessing started",
         "zh": "文档重新处理已开始",
     },
+    "document_tool_attach_block": {"en": "Attach document asset", "zh": "添加文档资源"},
+    "document_tool_outline": {"en": "Document outline", "zh": "文档大纲"},
+    "document_tool_read_block": {"en": "Read document block", "zh": "读取文档块"},
+    "document_tool_read_section": {"en": "Read document section", "zh": "读取文档章节"},
+    "document_tool_search": {"en": "Search document", "zh": "搜索文档"},
     "document_updated": {"en": "Document updated successfully", "zh": "文档更新成功"},
     "document_uploaded": {"en": "Document uploaded successfully", "zh": "文档上传成功"},
     "duplicate_input_parameter_names": {
@@ -1234,6 +1245,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Email sending rate limit exceeded. Please try again later.",
         "zh": "邮件发送频率超限，请稍后再试",
     },
+    "email_recipient_greeting": {"en": "Hi {name},", "zh": "您好，{name}，"},
     "email_required": {
         "en": "Email is required for SSO registration",
         "zh": "SSO 注册需要邮箱地址",
@@ -1700,6 +1712,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "zh": "不支持的文档类型。支持：PDF、DOCX、TXT、MD、HTML、CSV、XLSX、JSON",
     },
     "invalid_file_type": {"en": "Invalid file type", "zh": "不支持的文件类型"},
+    "invalid_input": {
+        "en": "Provide a user ID, username, or email address.",
+        "zh": "请提供用户 ID、用户名或邮箱地址。",
+    },
     "invalid_kling_api_key": {
         "en": "Invalid Kling API key",
         "zh": "无效的 Kling API Key",
@@ -2369,6 +2385,23 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "API Key expiring soon",
         "zh": "API 密钥即将过期",
     },
+    "notify_document_mention_content": {
+        "en": "You were mentioned in a document.\n\nOpen the document to view the conversation.",
+        "zh": "有人在文档中提到了您。\n\n打开文档查看相关内容。",
+    },
+    "notify_document_mention_detail": {
+        "en": "{actor} mentioned you in “{document}”:\n\n“{excerpt}”\n\nOpen the document to view it.",
+        "zh": "{actor} 在《{document}》中提到了您：\n\n“{excerpt}”\n\n打开文档查看相关内容。",
+    },
+    "notify_document_mention_someone": {"en": "Someone", "zh": "有人"},
+    "notify_document_mention_title": {
+        "en": "New document mention",
+        "zh": "新的文档提及",
+    },
+    "notify_document_mention_where": {
+        "en": "{actor} mentioned you in “{document}”.\n\nOpen the document to view it.",
+        "zh": "{actor} 在《{document}》中提到了您。\n\n打开文档查看相关内容。",
+    },
     "notify_kb_batch_failed_content": {
         "en": "Batch document processing in knowledge base **{kb_name}** failed for all {count} document(s).",
         "zh": "知识库 **{kb_name}** 中的批量文档处理均失败，共 {count} 个文档未能完成索引。",
@@ -2738,6 +2771,14 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "zh": "Pika 触发速率限制",
     },
     "pika_request_timeout": {"en": "Pika request timeout", "zh": "Pika 请求超时"},
+    "private_kb_cannot_be_shared": {
+        "en": "Private knowledge bases cannot be shared.",
+        "zh": "私有知识库无法共享。",
+    },
+    "private_tool_cannot_be_shared": {
+        "en": "Private tools cannot be shared.",
+        "zh": "私有工具无法共享。",
+    },
     "profile_updated": {"en": "Profile updated successfully", "zh": "个人资料更新成功"},
     "project_access_denied": {
         "en": "You don't have access to this project",
@@ -2752,13 +2793,22 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Project agent not found",
         "zh": "项目智能体未找到",
     },
+    "project_agent_removed": {"en": "Project agent removed", "zh": "项目智能体已移除"},
     "project_agent_snapshot_too_large": {
         "en": "This document is too large to send to an agent as one fixed snapshot",
         "zh": "该文档过大，无法作为固定快照发送给智能体",
     },
+    "project_agent_task_conflict": {
+        "en": "This operation id was already used with different task content",
+        "zh": "该操作 ID 已被用于不同的任务内容",
+    },
     "project_agent_task_lease_lost": {
         "en": "The recovery lease for this result block is no longer yours",
         "zh": "该结果块的恢复租约已不属于你",
+    },
+    "project_agent_task_not_found": {
+        "en": "Document agent task not found",
+        "zh": "文档智能体任务未找到",
     },
     "project_agent_task_result_duplicate": {
         "en": "The document contains more than one result block for this agent task",
@@ -2768,40 +2818,15 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "The document does not contain this agent result block yet",
         "zh": "文档中尚不存在该智能体结果块",
     },
-    "project_agent_task_conflict": {
-        "en": "This operation id was already used with different task content",
-        "zh": "该操作 ID 已被用于不同的任务内容",
-    },
-    "project_agent_task_not_found": {
-        "en": "Document agent task not found",
-        "zh": "文档智能体任务未找到",
-    },
-    "project_agent_removed": {"en": "Project agent removed", "zh": "项目智能体已移除"},
     "project_asset_deleted": {"en": "Asset moved to trash", "zh": "文件已移入回收站"},
     "project_asset_not_found": {"en": "Asset not found", "zh": "资产未找到"},
     "project_asset_purged": {"en": "Asset permanently deleted", "zh": "文件已永久删除"},
     "project_asset_restored": {"en": "Asset restored", "zh": "文件已恢复"},
     "project_created": {"en": "Project created successfully", "zh": "项目创建成功"},
     "project_deleted": {"en": "Project deleted successfully", "zh": "项目删除成功"},
-    "project_document_not_ready": {
-        "en": "Document collaboration is starting. Retry in a moment.",
-        "zh": "文档协作正在初始化，请稍后重试",
-    },
-    "project_version_not_found": {
-        "en": "Document version not found",
-        "zh": "文档版本未找到",
-    },
-    "project_history_invalid": {
-        "en": "Invalid document history request",
-        "zh": "文档历史请求无效",
-    },
-    "project_history_archive_unavailable": {
-        "en": "Document history archive is unavailable; no events were omitted",
-        "zh": "文档历史归档暂不可用，未省略任何记录",
-    },
-    "project_history_session_not_found": {
-        "en": "Editing session not found or not owned by the current user",
-        "zh": "编辑会话不存在或不属于当前用户",
+    "project_document_conflict": {
+        "en": "The document snapshot contains agent task blocks that cannot be verified",
+        "zh": "文档快照包含无法验证的智能体任务块",
     },
     "project_document_created": {"en": "Document created", "zh": "文档已创建"},
     "project_document_deleted": {
@@ -2809,23 +2834,15 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "zh": "文档已移入回收站",
     },
     "project_document_not_found": {"en": "Document not found", "zh": "文档未找到"},
+    "project_document_not_ready": {
+        "en": "Document collaboration is starting. Retry in a moment.",
+        "zh": "文档协作正在初始化，请稍后重试",
+    },
     "project_document_purged": {
         "en": "Document permanently deleted",
         "zh": "文档已永久删除",
     },
     "project_document_restored": {"en": "Document restored", "zh": "文档已恢复"},
-    "project_mention_notification_not_found": {
-        "en": "Mention notification not found",
-        "zh": "提及通知未找到",
-    },
-    "project_mention_notification_not_durable": {
-        "en": "Mention notification is not durable yet",
-        "zh": "提及通知尚未持久化",
-    },
-    "project_document_conflict": {
-        "en": "The document snapshot contains agent task blocks that cannot be verified",
-        "zh": "文档快照包含无法验证的智能体任务块",
-    },
     "project_document_too_large": {
         "en": "Document content is too large",
         "zh": "文档内容过大",
@@ -2856,6 +2873,18 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     },
     "project_folder_restored": {"en": "Folder restored", "zh": "文件夹已恢复"},
     "project_folder_updated": {"en": "Folder updated", "zh": "文件夹已更新"},
+    "project_history_archive_unavailable": {
+        "en": "Document history archive is unavailable; no events were omitted",
+        "zh": "文档历史归档暂不可用，未省略任何记录",
+    },
+    "project_history_invalid": {
+        "en": "Invalid document history request",
+        "zh": "文档历史请求无效",
+    },
+    "project_history_session_not_found": {
+        "en": "Editing session not found or not owned by the current user",
+        "zh": "编辑会话不存在或不属于当前用户",
+    },
     "project_last_owner_required": {
         "en": "A project must keep at least one owner",
         "zh": "项目至少需要保留一名所有者",
@@ -2874,16 +2903,20 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Project member role updated",
         "zh": "项目成员角色已更新",
     },
+    "project_mention_notification_not_durable": {
+        "en": "Mention notification is not durable yet",
+        "zh": "提及通知尚未持久化",
+    },
+    "project_mention_notification_not_found": {
+        "en": "Mention notification not found",
+        "zh": "提及通知未找到",
+    },
     "project_not_found": {"en": "Project not found", "zh": "项目未找到"},
     "project_updated": {"en": "Project updated successfully", "zh": "项目更新成功"},
-    "todo_not_found": {"en": "Todo not found", "zh": "待办未找到"},
-    "todo_access_denied": {
-        "en": "You don't have access to this todo",
-        "zh": "您无权访问此待办",
+    "project_version_not_found": {
+        "en": "Document version not found",
+        "zh": "文档版本未找到",
     },
-    "todo_created": {"en": "Todo created successfully", "zh": "待办创建成功"},
-    "todo_updated": {"en": "Todo updated successfully", "zh": "待办更新成功"},
-    "todo_deleted": {"en": "Todo deleted successfully", "zh": "待办删除成功"},
     "query_parameter_required": {
         "en": "Query parameter is required",
         "zh": "缺少 query 参数",
@@ -3495,6 +3528,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Tavily API key not configured. Please configure it in tool settings.",
         "zh": "未配置 Tavily API Key，请在工具设置中完成配置。",
     },
+    "team_access_denied": {
+        "en": "Both users must be members of the team to start a chat.",
+        "zh": "聊天双方都必须是该团队的成员。",
+    },
     "team_admin_required": {
         "en": "Team owner or admin permission required",
         "zh": "需要团队所有者或管理员权限",
@@ -3587,6 +3624,14 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Test Webhook notification sent successfully",
         "zh": "测试 Webhook 通知发送成功",
     },
+    "todo_access_denied": {
+        "en": "You don't have access to this todo",
+        "zh": "您无权访问此待办",
+    },
+    "todo_created": {"en": "Todo created successfully", "zh": "待办创建成功"},
+    "todo_deleted": {"en": "Todo deleted successfully", "zh": "待办删除成功"},
+    "todo_not_found": {"en": "Todo not found", "zh": "待办未找到"},
+    "todo_updated": {"en": "Todo updated successfully", "zh": "待办更新成功"},
     "token_expired": {"en": "Token expired", "zh": "令牌已过期"},
     "token_revoked": {"en": "Token has been revoked", "zh": "令牌已被撤销"},
     "too_many_files": {"en": "Too many files uploaded", "zh": "上传文件数量过多"},
@@ -3723,6 +3768,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "tool_created": {"en": "Tool created successfully", "zh": "工具创建成功"},
     "tool_deleted": {"en": "Tool deleted successfully", "zh": "工具删除成功"},
     "tool_duplicated": {"en": "Tool duplicated successfully", "zh": "工具复制成功"},
+    "tool_entrypoint_invalid": {
+        "en": "The tool entry point is invalid or incomplete.",
+        "zh": "工具入口无效或不完整。",
+    },
     "tool_execute_error": {
         "en": "Tool execution failed: {error}",
         "zh": "工具执行失败：{error}",
@@ -3757,8 +3806,16 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "The approved tool parameters could not be read",
         "zh": "无法读取已批准的工具参数",
     },
+    "tool_execution_timeout": {
+        "en": "Tool execution timed out.",
+        "zh": "工具执行超时。",
+    },
     "tool_get_memory_subgraph": {"en": "Get Memory Subgraph", "zh": "获取记忆关系图"},
     "tool_knowledge_search": {"en": "Knowledge Search", "zh": "知识库搜索"},
+    "tool_name_ambiguous": {
+        "en": "Multiple tools share this name; pass team_id to disambiguate",
+        "zh": "多个工具使用相同名称，请传入 team_id 以区分",
+    },
     "tool_name_exists": {
         "en": "Tool with this name already exists",
         "zh": "该工具名称已存在",
@@ -3833,6 +3890,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "The connection changed since authorization started; try again",
         "zh": "连接在授权开始后已变更，请重试",
     },
+    "tool_payload_not_recorded": {
+        "en": "Tool payload not recorded",
+        "zh": "未记录工具载荷",
+    },
     "tool_search_memory": {"en": "Search Memory", "zh": "搜索记忆"},
     "tool_secret_inline_not_allowed": {
         "en": "Secret values are not accepted in tool definitions: {fields}. Declare a connection field and store the secret in a connection, then reference it as {{{{field}}}}.",
@@ -3885,6 +3946,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "totp_verification_success": {
         "en": "Two-factor authentication verified successfully",
         "zh": "双因素认证验证成功",
+    },
+    "trajectory_entry_not_found": {
+        "en": "Trajectory entry not found",
+        "zh": "轨迹记录未找到",
     },
     "truncation_marker": {
         "en": "...[content truncated]...",
@@ -3991,6 +4056,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Video generation failed. Please try again.",
         "zh": "视频生成失败，请重试。",
     },
+    "video_generation_not_enabled_for_agent": {
+        "en": "Video generation is not enabled for this agent",
+        "zh": "当前智能体未启用视频生成",
+    },
     "video_generation_output_unavailable": {
         "en": "The generated video could not be added to this project.",
         "zh": "生成的视频无法添加到当前项目。",
@@ -3998,10 +4067,6 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "video_generation_pending_expired": {
         "en": "Video generation timed out before it finished.",
         "zh": "视频生成超时，未能完成。",
-    },
-    "video_generation_not_enabled_for_agent": {
-        "en": "Video generation is not enabled for this agent",
-        "zh": "当前智能体未启用视频生成",
     },
     "video_generation_started": {
         "en": "Video generation started. Task {task_id} is {status}. Prompt: {prompt}",

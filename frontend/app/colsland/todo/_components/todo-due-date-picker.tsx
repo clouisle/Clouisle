@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { enUS, zhCN } from 'date-fns/locale'
 import { CalendarIcon } from 'lucide-react'
-import { useLocale, useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from '@/lib/i18n'
 import { Button } from '@/components/ui/button'
 import { Calendar } from '@/components/ui/calendar'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'

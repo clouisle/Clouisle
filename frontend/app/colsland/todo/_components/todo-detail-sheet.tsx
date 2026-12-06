@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { useLocale, useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from '@/lib/i18n'
 import { ChevronDown, Clock, Plus, Trash2, UserRound, X } from 'lucide-react'
 
 import {
@@ -47,7 +47,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
-import dynamic from 'next/dynamic'
+import dynamic from '@/lib/dynamic'
 import { cn, formatDateTime } from '@/lib/utils'
 import { TodoOptionLabel, TodoStatusDot } from './todo-option-label'
 import { TodoDueDatePicker } from './todo-due-date-picker'

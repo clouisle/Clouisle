@@ -1,7 +1,7 @@
 'use client';
 
 import { memo, useCallback, useState, useMemo } from 'react';
-import { useTranslations } from 'next-intl';
+import { useTranslations } from '@/lib/i18n';
 import { ChevronDown, ChevronRight, FileText, Link2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { SourceUrlPart, SourceDocumentPart, ChatPreviewPayload } from '../types';

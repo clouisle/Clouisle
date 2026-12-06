@@ -8,12 +8,12 @@ const getStats = mock(async () => ({ total_conversations: 12, active_users: 3 })
 const getWorkflowRunStats = mock(async () => ({ total_runs: 5 }))
 const consoleError = mock(() => {})
 
-mock.module('next/navigation', () => ({
+mock.module('@/lib/navigation', () => ({
   useRouter: () => ({ replace }),
   usePathname: () => '/dashboard/activities',
   useSearchParams: () => searchParamsValue,
 }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('lucide-react', () => ({
   Activity: () => null,
   MessageSquare: () => null,

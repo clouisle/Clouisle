@@ -8,7 +8,7 @@ Clouisle uses a modern, scalable architecture with clear separation between fron
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│                         Frontend (Next.js 16)                    │
+│                      Frontend (React SPA)                       │
 │  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────────────┐ │
 │  │  Admin   │  │  Platform│  │   Chat   │  │  Auth (SSO/Login)│ │
 │  │Dashboard │  │   UI     │  │Interface │  │                  │ │
@@ -40,15 +40,15 @@ Clouisle uses a modern, scalable architecture with clear separation between fron
 
 ### Frontend Layer
 
-**Framework**: Next.js 16 with App Router
-- **Development/build tooling**: Bun 1.0+
-- **Production runtime**: Node.js 22 running the Next.js standalone server (`node server.js`)
+**Framework**: React with React Router
+- **Development/build tooling**: Vite and Bun
+- **Production runtime**: Nginx serves static files; no Node.js server is required
 - **Language**: TypeScript
 - **State Management**: React hooks + Context API
 - **API Client**: Axios with custom interceptors
 
 **Key Features**:
-- Server-side rendering (SSR) for optimal performance
+- Client-side routing with deep links; FastAPI supplies chat preview metadata
 - Multiple route groups for different user experiences
 - Real-time updates via Server-Sent Events (SSE)
 - Internationalization (i18n) support
@@ -96,11 +96,9 @@ Clouisle uses a modern, scalable architecture with clear separation between fron
 #### 1. User Request Flow
 
 ```
-Browser → (optional external reverse proxy / Ingress) → Next.js SSR (node server.js) → API Request → FastAPI Backend
-                                                              ↓
-                                                         PostgreSQL
-                                                              ↓
-                                                         Response
+Browser → Nginx → static files and client-side routing
+        → same-origin /api/* → FastAPI → PostgreSQL
+        → /chat/<id> → FastAPI adds generic chat preview metadata to the static HTML shell
 ```
 
 #### 2. Chat Request Flow & Asynchronous AgentRun Lifecycle
@@ -171,7 +169,7 @@ Trigger Event / User Input ──► FastAPI (POST /workflows/{id}/runs) ──�
 ### Horizontal Scaling
 
 **Frontend**:
-- Stateless Next.js standalone instances
+- Stateless Nginx instances serving static files
 - Can scale to multiple replicas
 - Load balancer distributes traffic
 
@@ -313,7 +311,7 @@ The worker consumes the `default`, `agent`, `knowledge`, and `workflow` queues; 
 - Error stack traces
 
 **Access Logs**:
-- Next.js standalone server logs (frontend; the container runs `node server.js` and does **not** include Nginx — `deploy/nginx/default.conf` is an optional external reverse-proxy example, not part of the image)
+- Web server access logs (frontend; the static bundle is served by the deployment's reverse proxy or static host)
 - Gunicorn access logs (backend; production mode runs Gunicorn + `uvicorn.workers.UvicornWorker` via `python main.py server --no-reload`). API and worker startup validate the schema and bootstrap it automatically only when required tables are missing, serialized by a PostgreSQL advisory lock; normal starts execute no DDL.
 - API endpoint usage
 

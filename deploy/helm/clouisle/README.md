@@ -78,7 +78,9 @@ helm upgrade --install clouisle deploy/helm/clouisle \
 | `images.sandboxWorker.repository` | `registry.cn-shanghai.aliyuncs.com/clouisle/clouisle-sandbox-worker` | Sandbox worker image |
 | `images.frontend.repository` | `registry.cn-shanghai.aliyuncs.com/clouisle/clouisle-frontend` | Frontend image |
 | `config.FRONTEND_URL` | empty | Browser-visible origin (including scheme). Set before first startup for public Ingress; seeds `site_url`. |
+| `config.FRONTEND_INTERNAL_URL` | `http://frontend:3000` | Internal gateway URL FastAPI fetches for `/chat/<id>` share metadata. |
 | `config.API_BASE_URL` | `http://api:8000` | Internal API URL |
+| `frontend.backendInternalUrl` | `http://api.<namespace>.svc.cluster.local:8000` | Upstream rendered into the frontend Nginx config at container start. Set this for an external API or frontend-only install. |
 | `config.API_INTERNAL_BASE_URL` | Inherits `config.API_BASE_URL` | Worker-to-API internal upload gateway URL |
 | `config.SANDBOX_ARTIFACT_UPLOAD_BASE_URL` | Inherits `config.API_BASE_URL` | Internal artifact upload API URL |
 | `secrets.create` | `true` | Create a Secret from values |

@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { toast } from 'sonner'
 import { Eye, EyeOff, Loader2, CheckCircle2, XCircle, Zap, Check } from 'lucide-react'
 
@@ -1799,23 +1799,23 @@ export function ModelDialog({
                       <SelectValue>{stabilityStylePreset || t('selectStabilityStylePreset')}</SelectValue>
                     </SelectTrigger>
                     <SelectContent side="bottom" alignItemWithTrigger={false}>
-                      <SelectItem value="3d-model">3D Model</SelectItem>
-                      <SelectItem value="analog-film">Analog Film</SelectItem>
-                      <SelectItem value="anime">Anime</SelectItem>
-                      <SelectItem value="cinematic">Cinematic</SelectItem>
-                      <SelectItem value="comic-book">Comic Book</SelectItem>
-                      <SelectItem value="digital-art">Digital Art</SelectItem>
-                      <SelectItem value="enhance">Enhance</SelectItem>
-                      <SelectItem value="fantasy-art">Fantasy Art</SelectItem>
-                      <SelectItem value="isometric">Isometric</SelectItem>
-                      <SelectItem value="line-art">Line Art</SelectItem>
-                      <SelectItem value="low-poly">Low Poly</SelectItem>
-                      <SelectItem value="modeling-compound">Modeling Compound</SelectItem>
-                      <SelectItem value="neon-punk">Neon Punk</SelectItem>
-                      <SelectItem value="origami">Origami</SelectItem>
-                      <SelectItem value="photographic">Photographic</SelectItem>
-                      <SelectItem value="pixel-art">Pixel Art</SelectItem>
-                      <SelectItem value="tile-texture">Tile Texture</SelectItem>
+                      <SelectItem value="3d-model">{t('stylePresets.3dModel')}</SelectItem>
+                      <SelectItem value="analog-film">{t('stylePresets.analogFilm')}</SelectItem>
+                      <SelectItem value="anime">{t('stylePresets.anime')}</SelectItem>
+                      <SelectItem value="cinematic">{t('stylePresets.cinematic')}</SelectItem>
+                      <SelectItem value="comic-book">{t('stylePresets.comicBook')}</SelectItem>
+                      <SelectItem value="digital-art">{t('stylePresets.digitalArt')}</SelectItem>
+                      <SelectItem value="enhance">{t('stylePresets.enhance')}</SelectItem>
+                      <SelectItem value="fantasy-art">{t('stylePresets.fantasyArt')}</SelectItem>
+                      <SelectItem value="isometric">{t('stylePresets.isometric')}</SelectItem>
+                      <SelectItem value="line-art">{t('stylePresets.lineArt')}</SelectItem>
+                      <SelectItem value="low-poly">{t('stylePresets.lowPoly')}</SelectItem>
+                      <SelectItem value="modeling-compound">{t('stylePresets.modelingCompound')}</SelectItem>
+                      <SelectItem value="neon-punk">{t('stylePresets.neonPunk')}</SelectItem>
+                      <SelectItem value="origami">{t('stylePresets.origami')}</SelectItem>
+                      <SelectItem value="photographic">{t('stylePresets.photographic')}</SelectItem>
+                      <SelectItem value="pixel-art">{t('stylePresets.pixelArt')}</SelectItem>
+                      <SelectItem value="tile-texture">{t('stylePresets.tileTexture')}</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -1908,12 +1908,12 @@ export function ModelDialog({
                     <SelectValue>{defaultVoice || t('selectVoice')}</SelectValue>
                   </SelectTrigger>
                   <SelectContent side="bottom" alignItemWithTrigger={false}>
-                    <SelectItem value="alloy">Alloy</SelectItem>
-                    <SelectItem value="echo">Echo</SelectItem>
-                    <SelectItem value="fable">Fable</SelectItem>
-                    <SelectItem value="onyx">Onyx</SelectItem>
-                    <SelectItem value="nova">Nova</SelectItem>
-                    <SelectItem value="shimmer">Shimmer</SelectItem>
+                    <SelectItem value="alloy">{t('voices.alloy')}</SelectItem>
+                    <SelectItem value="echo">{t('voices.echo')}</SelectItem>
+                    <SelectItem value="fable">{t('voices.fable')}</SelectItem>
+                    <SelectItem value="onyx">{t('voices.onyx')}</SelectItem>
+                    <SelectItem value="nova">{t('voices.nova')}</SelectItem>
+                    <SelectItem value="shimmer">{t('voices.shimmer')}</SelectItem>
                   </SelectContent>
                 </Select>
               )}
@@ -2017,7 +2017,7 @@ export function ModelDialog({
           <SectionTitle>{t('inferenceParams')}</SectionTitle>
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label htmlFor="temperature">Temperature</Label>
+              <Label htmlFor="temperature">{t('temperature')}</Label>
               <Input
                 id="temperature"
                 step="0.1"
@@ -2029,7 +2029,7 @@ export function ModelDialog({
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="topP">Top P</Label>
+              <Label htmlFor="topP">{t('topP')}</Label>
               <Input
                 id="topP"
                 step="0.1"
@@ -2041,7 +2041,7 @@ export function ModelDialog({
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="frequencyPenalty">Frequency Penalty</Label>
+              <Label htmlFor="frequencyPenalty">{t('frequencyPenalty')}</Label>
               <Input
                 id="frequencyPenalty"
                 step="0.1"
@@ -2053,7 +2053,7 @@ export function ModelDialog({
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="presencePenalty">Presence Penalty</Label>
+              <Label htmlFor="presencePenalty">{t('presencePenalty')}</Label>
               <Input
                 id="presencePenalty"
                 step="0.1"

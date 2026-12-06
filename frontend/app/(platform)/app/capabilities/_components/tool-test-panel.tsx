@@ -1,8 +1,8 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import Image from 'next/image'
-import { useTranslations } from 'next-intl'
+import Image from '@/lib/image'
+import { useTranslations } from '@/lib/i18n'
 import { Tool, ToolParameter, toolsApi, ToolExecuteRequest, ToolExecuteResponse, McpToolInfo, SandboxArtifactConfig } from '@/lib/api'
 import { toolMcpApi } from '@/lib/api/tool-mcp'
 import {

@@ -9,8 +9,8 @@ import {
   type EventData,
   type Controls,
 } from 'react-joyride'
-import { usePathname, useRouter, useSearchParams } from 'next/navigation'
-import { useTranslations } from 'next-intl'
+import { usePathname, useRouter, useSearchParams } from '@/lib/navigation'
+import { useTranslations } from '@/lib/i18n'
 import { Button } from '@/components/ui/button'
 import { useTeam } from '@/contexts/team-context'
 import { useOnboarding, type OnboardingTourId } from './onboarding-provider'

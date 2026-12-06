@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-02T05:55:36.081Z
+// GENERATED — 2026-12-06T15:03:54.681Z
 // Source: i18n/en/platform.json
 export type PlatformMessages = {
   platform: {
@@ -426,7 +426,6 @@ export type PlatformMessages = {
     }
     profile: {
       title: string
-      teamsDescription: string
     }
     apiKeys: string
     admin: string
@@ -437,18 +436,13 @@ export type PlatformMessages = {
     aboutDescription: string
     aboutVersion: string
     aboutBuildDate: string
-    aboutFramework: string
     aboutDocs: string
     aboutRights: string
-    aboutLatest: string
-    aboutCheckingVersion: string
-    aboutNewVersion: string
     aboutChangelog: string
     aboutGitHub: string
     aboutWebsite: string
     teams: string
     manageTeams: string
-    teamSettings: string
     manageCurrentTeam: string
     noTeams: string
     noTeam: {
@@ -472,7 +466,6 @@ export type PlatformMessages = {
     home: {
       title: string
       welcome: string
-      welcomeDefault: string
       greetingEarlyMorning: string
       greetingEarlyMorningDefault: string
       greetingEarlyMorningDesc: string
@@ -496,7 +489,6 @@ export type PlatformMessages = {
       greetingFridayDesc: string
       description: string
       viewAll: string
-      createNew: string
       stats: {
         agents: string
         workflows: string
@@ -514,8 +506,6 @@ export type PlatformMessages = {
         scope: string
         scopePersonal: string
         scopeTeam: string
-        scopePersonalDesc: string
-        scopeTeamDesc: string
       }
       charts: {
         conversations: string
@@ -551,14 +541,6 @@ export type PlatformMessages = {
       }
       noRecentItems: string
       createFirst: string
-      quickStart: string
-      quickStartDescription: string
-      activityOverview: string
-      activityDescription: string
-      resourceDistribution: string
-      resourceDistributionDesc: string
-      resourceComposition: string
-      resourceCompositionDesc: string
       usageTrend: string
       usageTrendDesc: string
       resourceOverview: string
@@ -588,7 +570,6 @@ export type PlatformMessages = {
       description: string
       createApp: string
       noApps: string
-      createAppHint: string
       createFirstApp: string
     }
     kb: {
@@ -597,12 +578,10 @@ export type PlatformMessages = {
       createKb: string
       noKbs: string
       createKbHint: string
-      createFirstKb: string
       share: {
         title: string
         description: string
         selectTeam: string
-        selectTeamPlaceholder: string
         permission: string
         permissions: {
           readOnly: string
@@ -614,16 +593,13 @@ export type PlatformMessages = {
         noAvailableTeams: string
         sharedBy: string
         shareSuccess: string
-        shareFailed: string
         unshareSuccess: string
-        unshareFailed: string
         loadFailed: string
         confirmUnshare: string
         confirmUnshareDesc: string
         unshareButton: string
         sharedBadge: string
         sharedFrom: string
-        sharedWithCount: string
       }
       shareAction: string
       shared: string
@@ -664,8 +640,6 @@ export type PlatformMessages = {
       toolCreated: string
       toolUpdated: string
       toolDeleted: string
-      configSaved: string
-      configSaveFailed: string
       selectTeam: string
       visibility: string
       visibilityHint: string
@@ -697,7 +671,6 @@ export type PlatformMessages = {
       form: {
         createTitle: string
         editTitle: string
-        createDescription: string
         editDescription: string
         basicInfo: string
         name: string
@@ -711,18 +684,14 @@ export type PlatformMessages = {
         category: string
         enabled: string
         httpConfig: string
-        httpMethod: string
         url: string
         urlRequired: string
         urlHint: string
         timeout: string
         advancedSettings: string
         headers: string
-        headersHint: string
         bodyTemplate: string
         bodyTemplateHint: string
-        responsePath: string
-        responsePathHint: string
         credentials: string
         credentialsHint: string
         parameters: string
@@ -809,7 +778,6 @@ export type PlatformMessages = {
         noToolsAvailable: string
         noToolsFound: string
         toolsLoaded: string
-        fetchToolsFailed: string
         commandRequired: string
         urlRequired: string
         serverNamePlaceholder: string
@@ -828,7 +796,6 @@ export type PlatformMessages = {
         pendingApproval: string
         executionId: string
         resume: string
-        openApprovals: string
         resumeFailed: string
         loadFailed: string
         selectConnectionBeforeLoad: string
@@ -932,7 +899,6 @@ export type PlatformMessages = {
         title: string
         description: string
         selectTeam: string
-        selectTeamPlaceholder: string
         permission: string
         permissions: {
           readOnly: string
@@ -946,16 +912,13 @@ export type PlatformMessages = {
         noAvailableTeams: string
         sharedBy: string
         shareSuccess: string
-        shareFailed: string
         unshareSuccess: string
-        unshareFailed: string
         loadFailed: string
         confirmUnshare: string
         confirmUnshareDesc: string
         unshareButton: string
         sharedBadge: string
         sharedFrom: string
-        sharedWithCount: string
       }
     }
     skills: {
@@ -1001,8 +964,6 @@ export type PlatformMessages = {
       updatedAt: string
       actions: string
       view: string
-      includedSkills: string
-      includedSkillsDescription: string
       details: string
       parameters: string
       noParameters: string
@@ -1052,6 +1013,7 @@ export type PlatformMessages = {
           executionExtensionDeprecated: string
         }
       }
+      unknownError: string
     }
     models: {
       title: string
@@ -1059,7 +1021,6 @@ export type PlatformMessages = {
       createModel: string
       noModels: string
       createModelHint: string
-      createFirstModel: string
     }
     agents: {
       title: string

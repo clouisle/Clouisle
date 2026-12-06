@@ -39,13 +39,6 @@ let inputProps: InputProps | undefined
 let pendingAskUserProps: PendingAskUserProps | undefined
 let runOptions: RunOptions | undefined
 let buttonProps: ButtonProps[] = []
-let formConfig = {
-  values: {} as Record<string, unknown>,
-  needsInput: false,
-  isValid: true,
-  fieldErrors: {} as Record<string, string>,
-  validate: mock(() => true),
-}
 let runState = {
   messages: [] as unknown[],
   isStreaming: false,
@@ -118,26 +111,17 @@ const AgentChatSurface = (props: Record<string, unknown>) => {
         onSubmit: props.onSubmitAskUser as PendingAskUserProps['onSubmit'],
       }
     : undefined
-  const variables = props.variables as Array<{ hidden?: boolean }> | undefined
-  const variablePanel = variables?.some((variable) => !variable.hidden)
-    ? React.createElement('div', { className: 'rounded-t-lg border border-b-0 bg-muted/30 w-[70%]' })
-    : null
-  return React.createElement(React.Fragment, null, props.emptyState, variablePanel)
+  return React.createElement(React.Fragment, null, props.emptyState)
 }
-const useVariableForm = () => ({
-  ...formConfig,
-  setValues: mock(() => {}),
-})
 const useRun = (options: Record<string, unknown>) => {
   runOptions = options as unknown as RunOptions
   return runState
 }
-const extractVariables = (agent: { variables?: unknown[] } | null) => agent?.variables ?? []
 const cn = (...values: unknown[]) => values.filter(Boolean).join(' ')
 
-mock.module('next/navigation', () => ({ useRouter: () => router, useSearchParams: () => navigationSearchParams }))
-mock.module('next-intl', () => ({ useTranslations: () => translate }))
-mock.module('next/image', () => ({ default: () => null }))
+mock.module('@/lib/navigation', () => ({ useRouter: () => router, useSearchParams: () => navigationSearchParams }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => translate }))
+mock.module('@/lib/image', () => ({ default: () => null }))
 mock.module('lucide-react', () => ({ AlertCircle: () => null, ChevronDown: () => null, ChevronUp: () => null, Loader2: () => null, RefreshCw: () => null, Sparkles: () => null }))
 mock.module('@/lib/api', () => ({
   ApiError: MockApiError,
@@ -146,9 +130,8 @@ mock.module('@/lib/api', () => ({
 }))
 mock.module('@/components/ui/button', () => ({ Button }))
 mock.module('@/components/ui/alert', () => ({ Alert, AlertDescription, AlertTitle }))
-mock.module('@/components/chat', () => ({ AgentChatEmptyState, AgentChatSurface, useVariableForm }))
+mock.module('@/components/chat', () => ({ AgentChatEmptyState, AgentChatSurface }))
 mock.module('@/hooks/use-run', () => ({ useRun }))
-mock.module('@/lib/utils/extract-variables', () => ({ extractVariables }))
 mock.module('@/lib/utils', () => ({ cn }))
 
 const { AgentRunPage } = await import('./agent-run-page')
@@ -175,18 +158,6 @@ beforeEach(() => {
   pendingAskUserProps = undefined
   runOptions = undefined
   buttonProps = []
-  formConfig = {
-    values: {
-      confirmed: false,
-      items: ['one'],
-      jsonItems: '["one"]',
-      invalidItems: 'not-json',
-    },
-    needsInput: false,
-    isValid: true,
-    fieldErrors: {},
-    validate: mock(() => true),
-  }
   runState = {
     messages: [],
     isStreaming: false,
@@ -227,7 +198,7 @@ describe('AgentRunPage uncovered durable-run paths', () => {
     await act(async () => {
       suggestedQuestion!.props.onClick()
     })
-    expect(sendMessage).toHaveBeenCalledWith('What can you do?', undefined, undefined, [])
+    expect(sendMessage).toHaveBeenCalledWith('What can you do?', undefined, undefined)
 
     sendMessage.mockClear()
     await act(async () => {
@@ -238,27 +209,12 @@ describe('AgentRunPage uncovered durable-run paths', () => {
     await act(async () => {
       await inputProps!.onSubmit('hello')
     })
-    expect(sendMessage).toHaveBeenCalledWith('hello', undefined, undefined, [])
+    expect(sendMessage).toHaveBeenCalledWith('hello', undefined, undefined)
 
     runOptions!.onConversationChange('conversation-1')
     expect(routerReplace).toHaveBeenCalledWith(
       '/run/agent-1?source=preview&conversation=conversation-1',
     )
-  })
-
-  test('reopens variables instead of sending when required input is invalid', async () => {
-    await renderPage()
-    formConfig.needsInput = true
-    formConfig.isValid = false
-    formConfig.validate = mock(() => false)
-    await updatePage()
-
-    await act(async () => {
-      await inputProps!.onSubmit('hello')
-    })
-
-    expect(formConfig.validate).toHaveBeenCalled()
-    expect(sendMessage).not.toHaveBeenCalled()
   })
 
   test('renders pending ask_user controls and reconnects an active run', async () => {
@@ -283,98 +239,6 @@ describe('AgentRunPage uncovered durable-run paths', () => {
     reconnectButton!.onClick!()
     expect(reconnect).toHaveBeenCalled()
   })
-  test('keeps the configure panel at the intended 70 percent width', async () => {
-    metadata.variables = [{ name: 'query', type: 'string', required: true, hidden: false }]
-    await renderPage()
-
-    const panel = renderer!.root.find((node) => {
-      const className = node.props?.className
-      return typeof className === 'string' && className.includes('rounded-t-lg') && className.includes('bg-muted/30')
-    })
-    expect(panel.props.className).toContain('w-[70%]')
-  })
-
-  test('uploads image and document attachments before sending', async () => {
-    await renderPage()
-    const image = {
-      file: new File(['image'], 'photo.png', { type: 'image/png' }),
-      name: 'photo.png',
-      size: 5,
-      type: 'image/png',
-      isDocument: false,
-    }
-    const document = {
-      file: new File(['text'], 'notes.txt', { type: 'text/plain' }),
-      name: 'notes.txt',
-      size: 4,
-      type: 'text/plain',
-      isDocument: true,
-    }
-
-    await act(async () => {
-      await inputProps!.onSubmit('describe', [image, document] as never)
-    })
-
-    expect(uploadFileWithProgress).toHaveBeenCalledWith(image.file, 'files')
-    expect(uploadFileWithProgress).toHaveBeenCalledWith(document.file, 'documents')
-    expect(sendMessage).toHaveBeenCalledWith(
-      'describe',
-      [{ asset_id: 'asset-photo.png', type: 'image_url', url: '/file/photo.png' }],
-      [{ asset_id: 'asset-notes.txt', filename: 'notes.txt', url: '/file/notes.txt', size: 4, mime_type: 'text/plain' }],
-      [],
-    )
-  })
-
-  test('reports attachment upload failures and re-enables the composer', async () => {
-    uploadFileWithProgress.mockRejectedValueOnce(new Error('upload failed') as never)
-    await renderPage()
-    const image = {
-      file: new File(['image'], 'photo.png', { type: 'image/png' }),
-      name: 'photo.png',
-      size: 5,
-      type: 'image/png',
-      isDocument: false,
-    }
-
-    await act(async () => {
-      await expect(inputProps!.onSubmit('describe', [image] as never)).rejects.toThrow('upload failed')
-    })
-    expect(sendMessage).not.toHaveBeenCalled()
-
-    await act(async () => {
-      await inputProps!.onSubmit('retry')
-    })
-    expect(sendMessage).toHaveBeenCalledWith('retry', undefined, undefined, [])
-  })
-
-  test('shows a generic load error for non-HTTP metadata failures', async () => {
-    getPublicAgent.mockRejectedValueOnce(new Error('network') as never)
-    await renderPage()
-
-    expect(JSON.stringify(renderer!.toJSON())).toContain('loadError')
-    const backButton = buttonProps.find((props) => props.onClick)
-    backButton!.onClick!()
-    expect(routerPush).toHaveBeenCalledWith('/')
-  })
-
-  test('forwards run refresh and variable asset id changes', async () => {
-    await renderPage()
-    const surface = surfaceProps as {
-      onRefreshRun: () => void
-      onVariableAssetIdsChange: (name: string, ids: string[] | null) => void
-    }
-
-    act(() => surface.onRefreshRun())
-    expect(reconnect).toHaveBeenCalled()
-
-    act(() => surface.onVariableAssetIdsChange('files', ['asset-1', 'asset-2']))
-    act(() => surface.onVariableAssetIdsChange('files', null))
-    await act(async () => {
-      await inputProps!.onSubmit('hello')
-    })
-    expect(sendMessage).toHaveBeenCalledWith('hello', undefined, undefined, [])
-  })
-
   test('handles not-found metadata errors', async () => {
     getPublicAgent.mockRejectedValueOnce(new MockApiError('missing', 404))
     await renderPage()

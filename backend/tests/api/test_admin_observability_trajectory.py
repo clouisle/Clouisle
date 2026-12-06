@@ -112,4 +112,5 @@ def test_missing_or_unrecorded_trajectory_entry_returns_not_found(
             f"/api/v1/admin/observability/runs/workflow/{uuid4()}/trajectory/{uuid4()}"
         )
     assert response.status_code == 404
-    assert response.json()["detail"] == "Trajectory entry not found"
+    assert response.json()["code"] == 4000
+    assert response.json()["msg"] == "Trajectory entry not found"

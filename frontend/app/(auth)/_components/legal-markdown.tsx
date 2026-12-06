@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import dynamic from 'next/dynamic'
+import dynamic from '@/lib/dynamic'
 import { DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useTheme } from 'next-themes'
 

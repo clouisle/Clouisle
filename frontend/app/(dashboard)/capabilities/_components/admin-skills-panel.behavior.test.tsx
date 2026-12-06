@@ -7,11 +7,11 @@ const toastSuccess = mock(() => {})
 let query = ''
 const setQuery = mock((value: string) => { query = value })
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: (namespace: string) => (key: string, values?: Record<string, unknown>) =>
     `${namespace}.${key}${values ? JSON.stringify(values) : ''}`,
 }))
-mock.module('next/link', () => ({
+mock.module('@/lib/link', () => ({
   default: ({ href, children, ...props }: React.ComponentProps<'a'>) => <a href={href} {...props}>{children}</a>,
 }))
 mock.module('lucide-react', () => ({

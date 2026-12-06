@@ -1,8 +1,9 @@
 'use client'
 
 import * as React from 'react'
-import { useLocale, useTranslations } from 'next-intl'
-import { useRouter } from 'next/navigation'
+import { FileTypeIcon } from '@/components/file-type-icon'
+import { useLocale, useTranslations } from '@/lib/i18n'
+import { useRouter } from '@/lib/navigation'
 import { toast } from 'sonner'
 import {
   ArrowLeft,
@@ -614,9 +615,9 @@ export function DocumentsPreviewClient({ knowledgeBaseId, documentIds }: Documen
   ).length
   const activeDocument = documentsState[activeDocId]?.document ?? null
   const loadActiveOriginalFile = React.useCallback(() => {
-    if (!activeDocId) return Promise.reject(new Error('Document is not selected'))
+    if (!activeDocId) return Promise.reject(new Error(t('documentNotSelected')))
     return adminKnowledgeBasesApi.getDocumentFile(knowledgeBaseId, activeDocId)
-  }, [knowledgeBaseId, activeDocId])
+  }, [knowledgeBaseId, activeDocId, t])
 
   const validDocuments = Object.entries(documentsState).filter(([, state]) => state.document)
 
@@ -697,7 +698,11 @@ export function DocumentsPreviewClient({ knowledgeBaseId, documentIds }: Documen
                     : "border-transparent hover:bg-muted/50"
                 )}
               >
-                <FileText className="h-4 w-4" />
+                <FileTypeIcon
+                  filename={state.document?.name ?? ''}
+                  fileType={state.document?.doc_type}
+                  className="h-4 w-4"
+                />
                 <span className="max-w-32 truncate text-sm">{state.document?.name}</span>
                 {state.previewStats && (
                   <Badge variant="secondary" className="ml-1">

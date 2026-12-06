@@ -8,11 +8,18 @@ export const API_BASE_URL = '/api/v1'
 export const UPLOAD_API_PATH = `${API_BASE_URL}/upload`
 export const UPLOAD_FILES_PATH = `${UPLOAD_API_PATH}/files/`
 
+interface FrontendBuildEnv {
+  VITE_APP_VERSION?: string
+  VITE_BUILD_DATE?: string
+}
+
+const buildEnv = (import.meta as ImportMeta & { env?: FrontendBuildEnv }).env ?? {}
+
 // 应用版本
-export const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION || '0.0.0-dev'
+export const APP_VERSION = buildEnv.VITE_APP_VERSION || '0.0.0-dev'
 
 // 构建日期
-export const BUILD_DATE = process.env.NEXT_PUBLIC_BUILD_DATE || 'dev'
+export const BUILD_DATE = buildEnv.VITE_BUILD_DATE || 'dev'
 
 // 应用名称
 export const APP_NAME = 'Clouisle'

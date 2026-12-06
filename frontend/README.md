@@ -1,16 +1,17 @@
 # Clouisle Frontend
 
-Clouisle frontend is built with **Next.js 16 (App Router)**, **React 19**, **TypeScript**, **Tailwind CSS**, and **shadcn/ui**.
+Clouisle frontend is a **static single-page application** built with **Vite 7**, **React 19**, **React Router 7**, **TypeScript**, **Tailwind CSS**, and **shadcn/ui**. It no longer requires a Node.js runtime in production: `bun run build` emits `frontend/dist`, which the frontend gateway serves while proxying `/api/*` to FastAPI.
 
 ---
 
 ## 🛠️ Tech Stack & Architecture
 
-- **Framework**: Next.js 16 (App Router, Standalone output)
+- **Build & dev server**: Vite 7 (`vite`, `vite preview`)
+- **Routing**: React Router 7 (`app/routes.tsx`); page modules are lazy-loaded per route
 - **Runtime & Package Manager**: Bun
-- **UI Components & Styling**: Tailwind CSS, Radix UI primitives, Lucide Icons, Lucide React
+- **UI Components & Styling**: Tailwind CSS, Radix UI primitives, Lucide Icons
 - **Flow & Canvas Editor**: React Flow / `@xyflow/react` (Workflow Graph Builder)
-- **Internationalization**: `next-intl` with lexical-scope linting (`bun run i18n:lint`, `bun run i18n:check`)
+- **Internationalization**: `use-intl` (the standalone next-intl core) with the existing en/zh catalogs and lexical-scope linting (`bun run i18n:lint`, `bun run i18n:check`)
 - **State & Data Fetching**: Axios with unified response/toast error interceptor, SWR / React Hooks
 - **Testing**: Bun test with isolated DOM mocking and strict LCOV code coverage gate
 
@@ -26,9 +27,19 @@ bun install
 
 ### 2. Configure Environment
 
-Copy `.env.example` or create `.env.local`:
+The Vite config reads the repository root `.env` (`envDir: ..`) so local
+development uses the same `BACKEND_INTERNAL_URL` as Compose and Helm.
 
 ```bash
+# Backend used by the Vite /api proxy (default http://localhost:8000)
+BACKEND_INTERNAL_URL=http://localhost:8000
+
+# Optional: extra dev hostnames (comma-separated)
+DEV_ALLOWED_ORIGINS=
+
+# Optional: exposed to the browser as import.meta.env.VITE_*
+VITE_APP_VERSION=0.1.0
+VITE_BUILD_DATE=2026-02-08
 ```
 
 ### 3. Start Development Server
@@ -37,7 +48,9 @@ Copy `.env.example` or create `.env.local`:
 bun dev
 ```
 
-The application will be available at [http://localhost:3000](http://localhost:3000).
+The application is served at [http://localhost:3000](http://localhost:3000). The
+port is strict because OAuth callbacks expect it. `/api/*` is proxied to
+`BACKEND_INTERNAL_URL`; SSE responses stream through unmodified.
 
 ---
 
@@ -45,7 +58,11 @@ The application will be available at [http://localhost:3000](http://localhost:30
 
 ```
 frontend/
-├── app/                  # Next.js App Router route groups
+├── index.html            # Static HTML shell (share-metadata markers)
+├── main.tsx              # Browser entry: providers + RouterProvider
+├── app/                  # Route components and layouts (React Router)
+│   ├── routes.tsx        # Route table (lazy page modules)
+│   ├── router.tsx        # createBrowserRouter
 │   ├── (auth)/           # Authentication: login, register, reset-password, totp-setup, sso-callback
 │   ├── (chat)/           # Real-time streaming chat & run execution views
 │   ├── (dashboard)/      # Admin dashboard: users, roles, permissions, audit-logs, site-settings, observability
@@ -55,8 +72,10 @@ frontend/
 ├── contexts/             # Global React contexts (Auth, Team, Theme)
 ├── hooks/                # Custom React hooks
 ├── i18n/                 # Bilingual dictionary catalogs (en, zh)
-├── lib/                  # Utilities, API client interceptors, and workflow helpers
-└── scripts/              # i18n check and linting automation scripts
+├── lib/                  # Utilities, API client interceptors, router/i18n adapters
+├── public/               # Static assets served as-is (embed.js, fonts, pdfium)
+├── scripts/              # i18n, coverage and license automation scripts
+└── dist/                 # Production build output (generated)
 ```
 
 ---
@@ -65,11 +84,10 @@ frontend/
 
 ```bash
 # Type check
-bun x tsc --noEmit
+bun run typecheck
 
-# Lint & Format
+# Lint
 bun run lint
-bun run format:check
 
 # Internationalization validation
 bun run i18n:lint

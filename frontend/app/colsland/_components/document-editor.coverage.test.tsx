@@ -57,11 +57,11 @@ let richEditorProps: Record<string, unknown> = {}
 let presenceProps: Record<string, unknown> = {}
 let panelProps: Record<string, unknown> = {}
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string, values?: Record<string, unknown>) =>
     values ? `${key}:${JSON.stringify(values)}` : key,
 }))
-mock.module('next/navigation', () => ({
+mock.module('@/lib/navigation', () => ({
   useRouter: () => ({ push: routerPush }),
   useSearchParams: () => searchParams,
 }))

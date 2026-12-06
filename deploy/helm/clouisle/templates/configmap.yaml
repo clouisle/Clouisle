@@ -22,6 +22,8 @@ data:
   API_INTERNAL_BASE_URL: {{ .Values.config.API_INTERNAL_BASE_URL | quote }}
   SANDBOX_ARTIFACT_UPLOAD_BASE_URL: {{ .Values.config.SANDBOX_ARTIFACT_UPLOAD_BASE_URL | quote }}
   FRONTEND_URL: {{ .Values.config.FRONTEND_URL | quote }}
+  # Internal URL FastAPI uses to read the static SPA shell for /chat/<id>.
+  FRONTEND_INTERNAL_URL: {{ .Values.config.FRONTEND_INTERNAL_URL | quote }}
   BACKEND_CORS_ORIGINS: {{ .Values.config.BACKEND_CORS_ORIGINS | quote }}
   {{ if .Values.postgresql.enabled }}
   POSTGRES_SERVER: "postgres"

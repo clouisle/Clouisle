@@ -14,7 +14,7 @@ mock.module('react', () => ({
 const element = (type: string) => ({ children, ...props }: { children?: ReactNode }) =>
   jsx(type, { ...props, children })
 
-mock.module('next/image', () => ({ default: element('image') }))
+mock.module('@/lib/image', () => ({ default: element('image') }))
 mock.module('@/components/example', () => ({
   Example: element('example'),
   ExampleWrapper: element('example-wrapper'),

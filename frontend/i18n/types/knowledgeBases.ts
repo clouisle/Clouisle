@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-02T05:55:36.080Z
+// GENERATED — 2026-12-06T15:03:54.677Z
 // Source: i18n/en/knowledgeBases.json
 export type KnowledgeBasesMessages = {
   knowledgeBases: {
@@ -29,7 +29,6 @@ export type KnowledgeBasesMessages = {
     embeddingModelHint: string
     embeddingModelCannotChange: string
     noEmbeddingModels: string
-    currentModels: string
     rerankModel: string
     selectRerankModel: string
     rerankModelHint: string
@@ -85,7 +84,6 @@ export type KnowledgeBasesMessages = {
     bulkDeleted: string
     totalDocuments: string
     totalChunks: string
-    totalSize: string
     totalTokens: string
     processingStatus: string
     uploadDocument: string
@@ -136,7 +134,6 @@ export type KnowledgeBasesMessages = {
     previewOriginalPermissionDenied: string
     previewOriginalUnauthorized: string
     previewOriginalTooLarge: string
-    previewOriginalDownload: string
     previewOriginalClose: string
     previewOriginalSheet: string
     previewOriginalRowsLimited: string
@@ -151,7 +148,6 @@ export type KnowledgeBasesMessages = {
     viewSourceUrl: string
     downloadStarted: string
     downloadFailed: string
-    documentReprocessing: string
     viewChunks: string
     documentChunks: string
     totalChunksCount: string
@@ -194,9 +190,6 @@ export type KnowledgeBasesMessages = {
     processStartedSingle: string
     processFailed: string
     processHint: string
-    documentsToProcess: string
-    configureChunking: string
-    configureChunkingDescription: string
     documentPending: string
     documentPendingDescription: string
     documentProcessingTitle: string
@@ -214,18 +207,13 @@ export type KnowledgeBasesMessages = {
     previewStats: string
     exitPreview: string
     noPreviewChunks: string
-    batchProcess: string
     bulkQuickProcess: string
     bulkRetryFailedChunks: string
-    batchProcessTitle: string
-    batchProcessDescription: string
     previewAll: string
     batchPreviewGenerated: string
     startProcessingAll: string
-    totalStats: string
     noPreviewYet: string
     clickPreviewHint: string
-    andMoreChunks: string
     previewFailed: string
     error: string
     batchPreviewTitle: string
@@ -276,9 +264,6 @@ export type KnowledgeBasesMessages = {
     savePreset: string
     applyToProduction: string
     applyPresetConfirm: string
-    searchError: string
-    searchPartialError: string
-    searchSideError: string
     retrievalErrorRequest: string
     retrievalErrorConfigurationMismatch: string
     retrievalErrorProviderAuthentication: string
@@ -301,14 +286,9 @@ export type KnowledgeBasesMessages = {
     retrievalError_lexical_recall_unknown: string
     retrievalError_fusion_unknown: string
     presetUpdateError: string
-    searchTestHint: string
-    searchTestDescription: string
     searching: string
     noResults: string
-    noResultsHint: string
-    searchResultsCount: string
     similarity: string
-    originalScore: string
     rerankScore: string
     rerankReason: string
     rerankNotConfigured: string
@@ -335,13 +315,12 @@ export type KnowledgeBasesMessages = {
     retryChunkStarted: string
     chunkErrorMessage: string
     retryStarted: string
-    chunkStatusEmbedded: string
     chunkStatusFailed: string
     chunkStatusPending: string
-    failedChunksCount: string
     chars: string
     overlapChars: string
     applyPresetSuccess: string
     hybridWeightsRequired: string
+    documentNotSelected: string
   }
 }

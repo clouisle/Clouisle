@@ -9,7 +9,7 @@ const toastError = mock()
 const variableForm = function VariableForm() {}
 
 const tFn = (key: string) => key
-mock.module('next-intl', () => ({ useTranslations: () => tFn, useLocale: () => 'en' }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => tFn, useLocale: () => 'en' }))
 mock.module('lucide-react', () => ({
   Check: () => null,
   CirclePause: () => null,

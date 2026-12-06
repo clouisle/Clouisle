@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { usePathname, useRouter, useSearchParams } from 'next/navigation'
+import { usePathname, useRouter, useSearchParams } from '@/lib/navigation'
 import { authApi } from '@/lib/api'
 
 function getLoginUrl(pathname: string | null, searchParams: URLSearchParams): string {

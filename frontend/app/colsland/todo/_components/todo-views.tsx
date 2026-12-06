@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { useLocale, useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from '@/lib/i18n'
 import { SubtaskProgress, TodoPersonAvatar, TodoProjectLogo } from './todo-metadata'
 import {
   ArrowDown,

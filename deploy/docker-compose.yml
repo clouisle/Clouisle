@@ -68,6 +68,7 @@ services:
     env_file: .env
     environment:
       API_BASE_URL: http://api:8000
+      FRONTEND_INTERNAL_URL: http://frontend:3000
       POSTGRES_SERVER: db
       REDIS_HOST: redis
       QDRANT_URL: http://qdrant:6333
@@ -180,8 +181,17 @@ services:
   frontend:
     image: registry.cn-shanghai.aliyuncs.com/clouisle/clouisle-frontend:latest
     restart: unless-stopped
+    environment:
+      # Rendered into the Nginx config at container start.
+      BACKEND_INTERNAL_URL: http://api:8000
     ports:
       - "3000:3000"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
     depends_on:
       api:
         condition: service_started

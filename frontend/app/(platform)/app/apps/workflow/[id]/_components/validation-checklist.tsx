@@ -3,7 +3,7 @@
 import * as React from 'react'
 import { X, AlertTriangle, XCircle, ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { ValidationIssue, getNodeTypeColor } from './workflow-validator'
 import {
   Bot,

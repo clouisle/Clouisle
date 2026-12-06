@@ -29,6 +29,8 @@ config:
   SANDBOX_ARTIFACT_UPLOAD_BASE_URL: ""
   # Set the browser-visible origin before first startup when using a public hostname.
   FRONTEND_URL: ""
+  # Internal gateway URL FastAPI fetches for /chat/<id> share metadata.
+  FRONTEND_INTERNAL_URL: "http://frontend:3000"
   BACKEND_CORS_ORIGINS: '["http://localhost:3000"]'
   POSTGRES_USER: postgres
   POSTGRES_DB: clouisle
@@ -172,17 +174,22 @@ frontend:
   enabled: true
   replicas: 2
   containerPort: 3000
+  # Rendered into the Nginx config at container start. Empty defaults to
+  # http://api.<release-namespace>.svc.cluster.local:8000 (nginx resolver does
+  # not apply Kubernetes search domains). Point at an external API origin for
+  # frontend-only installs or a differently named Service.
+  backendInternalUrl: ""
   service:
     type: ClusterIP
     port: 3000
   env: {}
   probes:
     readiness:
-      path: /
+      path: /healthz
       initialDelaySeconds: 5
       periodSeconds: 10
     liveness:
-      path: /
+      path: /healthz
       initialDelaySeconds: 10
       periodSeconds: 30
   resources:

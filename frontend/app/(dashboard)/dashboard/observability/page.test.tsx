@@ -41,8 +41,8 @@ Object.assign(globalThis, {
   document: { visibilityState: 'visible', addEventListener: () => {}, removeEventListener: () => {} },
 })
 
-mock.module('next-intl', () => ({ useLocale: () => instanceLocale ?? 'en', useTranslations: () => translate }))
-mock.module('next/navigation', () => ({ usePathname: () => '/dashboard/observability', useRouter: () => ({ replace, push }), useSearchParams: () => params }))
+mock.module('@/lib/i18n', () => ({ useLocale: () => instanceLocale ?? 'en', useTranslations: () => translate }))
+mock.module('@/lib/navigation', () => ({ usePathname: () => '/dashboard/observability', useRouter: () => ({ replace, push }), useSearchParams: () => params }))
 mock.module('lucide-react', () => {
   const Icon = () => null
   return { Activity: Icon, AlertTriangle: Icon, Bell: Icon, Boxes: Icon, CalendarIcon: Icon, Check: Icon, CheckCircle2: Icon, ChevronDown: Icon, ChevronRight: Icon, Clock3: Icon, Coins: Icon, Database: Icon, ExternalLink: Icon, Gauge: Icon, RefreshCw: Icon, Search: Icon, Server: Icon, Workflow: Icon }

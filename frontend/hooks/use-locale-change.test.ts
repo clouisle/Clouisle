@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, spyOn } from 'bun:test'
-import * as navigation from 'next/navigation'
+import * as navigation from '@/lib/navigation'
 import { usersApi } from '@/lib/api'
 import { useLocaleChange } from './use-locale-change'
 

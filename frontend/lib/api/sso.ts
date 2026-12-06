@@ -55,7 +55,6 @@ export const ssoApi = {
   initiateLogin: (providerName: string, redirect?: string) => {
     const params = redirect ? `?redirect=${encodeURIComponent(redirect)}` : ''
     // External backend SSO entrypoint (absolute API_BASE_URL), not an internal route.
-    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     window.location.href = `${API_BASE_URL}/sso/login/${providerName}${params}`
   },
 

@@ -56,9 +56,7 @@
       "readUpdated": "Read status updated",
       "created": "Notification created",
       "deleted": "Notification deleted",
-      "bulkDeleted": "{count} notifications deleted",
-      "approvalSubmitted": "Approval submitted",
-      "approvalFailed": "Failed to submit approval. It may already be handled."
+      "bulkDeleted": "{count} notifications deleted"
     },
     "inline": {
       "approve": "Approve",
@@ -117,7 +115,6 @@
       "submit": "Create",
       "delete": "Delete",
       "detail": "Detail",
-      "confirmDeleteTitle": "Delete notification?",
       "confirmDeleteDesc": "This action cannot be undone.",
       "viewDetail": "View Details",
       "selectedCount": "{count} selected",
@@ -125,7 +122,6 @@
       "confirmBulkDeleteTitle": "Delete selected notifications?",
       "confirmBulkDeleteDesc": "You are about to delete {count} notifications. This action cannot be undone.",
       "selectTeam": "Select team",
-      "selectScope": "Select scope",
       "notifyChannels": "External Notification Channels",
       "channelEmail": "Email",
       "channelWebhook": "Webhook",

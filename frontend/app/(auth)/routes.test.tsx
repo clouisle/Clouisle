@@ -9,16 +9,33 @@ const navigation = {
   searchParams: new URLSearchParams(),
 }
 const t = (key: string) => key
-const getTranslations = mock(async () => t)
-const fetchMock = mock()
+let siteSettings = {
+  site_name: 'Clouisle',
+  site_description: '',
+  site_icon: '',
+  theme_branding_display: 'full',
+  auth_page_layout: 'centered',
+  icp_record_number: '',
+  icp_record_url: '',
+  terms_enabled: false,
+  terms_url: '',
+  terms_text: '',
+  privacy_enabled: false,
+  privacy_url: '',
+  privacy_text: '',
+}
+let siteSettingsLoading = false
 
-mock.module('next/navigation', () => ({
+mock.module('@/lib/navigation', () => ({
   useRouter: () => navigation,
   useSearchParams: () => navigation.searchParams,
 }))
-mock.module('next-intl', () => ({ useTranslations: () => t, useLocale: () => 'en' }))
-mock.module('next-intl/server', () => ({ getTranslations }))
-mock.module('next/link', () => ({ default: ({ children, ...props }: any) => ({ type: 'a', props: { ...props, children } }) }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => t, useLocale: () => 'en' }))
+mock.module('@/contexts/site-settings-context', () => ({
+  useSiteSettings: () => ({ settings: siteSettings, loading: siteSettingsLoading, refresh: mock(async () => {}) }),
+}))
+mock.module('@/lib/link', () => ({ default: ({ children, ...props }: any) => ({ type: 'a', props: { ...props, children } }) }))
+mock.module('react-router-dom', () => ({ Outlet: () => null }))
 mock.module('react', () => ({
   useEffect: (effect: () => void) => effect(),
   useMemo: (value: () => unknown) => value(),
@@ -51,7 +68,6 @@ mock.module('@/lib/api', () => ({
   authApi: { getCurrentUser: mock(async () => ({ locale: 'en' })), verifyEmailByToken: mock(async () => {}) },
   usersApi: { updateProfile: mock(async () => {}) },
 }))
-mock.module('@/lib/api/server-url', () => ({ getServerApiBaseUrl: () => 'http://api.test' }))
 mock.module(path.join(authRoot, '_components/auth-layout-shell.tsx'), () => ({
   AuthLayoutShell: (props: any) => ({ type: 'auth-layout-shell', props }),
 }))
@@ -68,8 +84,6 @@ for (const component of [
     component.includes('reset') ? 'ResetPasswordByTokenForm' : 'LoginForm'
   mock.module(path.join(authRoot, component), () => ({ [name]: (props: any) => ({ type: name, props }) }))
 }
-
-globalThis.fetch = fetchMock as typeof fetch
 
 function collectText(node: any): string[] {
   if (typeof node === 'string') return [node]
@@ -94,25 +108,24 @@ function resetRouteState(params = '') {
 
 describe('auth route wrappers', () => {
   test('loads public branding into the split auth layout', async () => {
-    fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ data: { site_name: 'Acme', auth_page_layout: 'split', terms_enabled: true } }) })
+    siteSettings = { ...siteSettings, site_name: 'Acme', auth_page_layout: 'split', terms_enabled: true }
     const { default: AuthLayout } = await import('./layout')
 
-    const result = await AuthLayout({ children: 'route content' }) as any
+    const result = AuthLayout({ children: 'route content' }) as any
 
-    expect(fetchMock).toHaveBeenCalledWith('http://api.test/site-settings/public', expect.objectContaining({ cache: 'no-store' }))
     expect(result.type).toBe('auth-layout-shell')
     expect(result.props).toMatchObject({
       layout: 'split', previewImageAlt: 'previewImageAlt', brandingSettings: { site_name: 'Acme' }, children: 'route content',
     })
   })
 
-  test('falls back to centered branding when public settings fail', async () => {
-    fetchMock.mockResolvedValueOnce({ ok: false, status: 503 })
+  test('defers the shell until public settings load', async () => {
+    siteSettings = { ...siteSettings, site_name: 'Clouisle', auth_page_layout: 'centered' }
+    siteSettingsLoading = true
     const { default: AuthLayout } = await import('./layout')
 
-    const result = await AuthLayout({ children: null }) as any
-
-    expect(result.props).toMatchObject({ layout: 'centered', brandingSettings: { site_name: 'Clouisle' } })
+    expect(AuthLayout({ children: null })).toBeNull()
+    siteSettingsLoading = false
   })
 
   test('renders server auth pages with their scoped form and navigation contracts', async () => {

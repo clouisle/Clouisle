@@ -102,6 +102,15 @@ def test_context_and_style_helpers_cover_empty_and_populated_boundaries():
         == "Professional and formal"
     )
     assert prompt_generator.get_focus_description("missing", "zh") == "任务与对话平衡"
+    assert prompt_generator.get_task_type_description("support", "en").startswith(
+        "Customer support"
+    )
+    assert prompt_generator.get_task_type_description("missing", "zh").startswith(
+        "通用型"
+    )
+    assert prompt_generator.get_verbosity_description("missing", "zh").startswith(
+        "标准"
+    )
     assert prompt_generator.build_style_requirements(None, "en") == ""
     assert (
         prompt_generator.build_style_requirements(
@@ -188,6 +197,9 @@ async def test_generate_prompt_streams_content_and_audits(monkeypatch, audit_log
     assert "Answer questions" in generated_prompt
     assert "Agent Name: Helper" in generated_prompt
     assert "Friendly and approachable" in generated_prompt
+    assert "Task type: General" in generated_prompt
+    assert "Detail level: Standard" in generated_prompt
+    assert "Generated Prompt Standard" in generated_prompt
     audit_log.assert_awaited_once_with(
         user=user,
         action="generate_prompt",

@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { useTranslations, useLocale } from 'next-intl'
+import { useTranslations, useLocale } from '@/lib/i18n'
 import { Plus, Trash2, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Search, X, Mail, MessageSquareText, CheckCircle2, XCircle, Loader2, Clock, Eye, MoreHorizontal } from 'lucide-react'
 import { notificationsApi, type NotificationItem } from '@/lib/api/admin/notifications'
 import type { NotificationLevel, NotificationScope, NotificationDelivery } from '@/lib/api/notifications'

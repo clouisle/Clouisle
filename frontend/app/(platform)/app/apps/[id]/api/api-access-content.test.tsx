@@ -78,7 +78,7 @@ const messages: Record<string, string> = {
   'common.copiedToClipboard': 'Copied',
 }
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: (namespace: string) => (key: string) => messages[`${namespace}.${key}`] ?? key,
 }))
 

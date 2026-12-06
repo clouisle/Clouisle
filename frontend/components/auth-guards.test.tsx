@@ -1,10 +1,6 @@
-import { afterEach, describe, expect, mock, spyOn, test } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test'
 import React from 'react'
-import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime'
-import {
-  PathnameContext,
-  SearchParamsContext,
-} from 'next/dist/shared/lib/hooks-client-context.shared-runtime'
+import * as navigation from '@/lib/navigation'
 import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
 
 import * as permissionsHook from '@/hooks/use-permissions'
@@ -29,22 +25,24 @@ const router = {
   replace: mock(() => {}),
   prefetch: mock(() => Promise.resolve()),
 }
+let currentPathname = '/dashboard'
+let currentSearch = ''
 
 async function render(component: React.ReactNode, pathname = '/dashboard', search = '') {
   let renderer: ReactTestRenderer
+  currentPathname = pathname
+  currentSearch = search
   await act(async () => {
-    renderer = create(
-      <AppRouterContext.Provider value={router}>
-        <PathnameContext.Provider value={pathname}>
-          <SearchParamsContext.Provider value={new URLSearchParams(search)}>
-            {component}
-          </SearchParamsContext.Provider>
-        </PathnameContext.Provider>
-      </AppRouterContext.Provider>,
-    )
+    renderer = create(component)
   })
   return renderer!
 }
+
+beforeEach(() => {
+  spyOn(navigation, 'useRouter').mockReturnValue(router as never)
+  spyOn(navigation, 'usePathname').mockImplementation(() => currentPathname)
+  spyOn(navigation, 'useSearchParams').mockImplementation(() => new URLSearchParams(currentSearch))
+})
 
 function permissionsState(
   granted: string[] = [],

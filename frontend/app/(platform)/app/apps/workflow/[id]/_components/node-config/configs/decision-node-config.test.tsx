@@ -59,7 +59,7 @@ mock.module('react', () => ({
 }))
 mock.module('react/jsx-runtime', () => ({ jsx, jsxs: jsx, Fragment: Symbol.for('react.fragment') }))
 mock.module('react/jsx-dev-runtime', () => ({ jsxDEV: jsx, Fragment: Symbol.for('react.fragment') }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => translations[key] || key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => translations[key] || key }))
 mock.module('lucide-react', () => ({ AlertCircle: Component, ChevronDown: Component, Loader2: Component, Plus: Component, Search: Component, Trash2: Component, Variable: Component }))
 for (const [path, names] of [
   ['@/components/ui/button', ['Button']],

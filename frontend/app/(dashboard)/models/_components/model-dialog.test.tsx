@@ -32,7 +32,7 @@ const translation = (namespace: string) => Object.assign(
   (key: string) => namespace === 'common' ? `common.${key}` : key,
   { has: () => true },
 )
-mock.module('next-intl', () => ({ useTranslations: translation }))
+mock.module('@/lib/i18n', () => ({ useTranslations: translation }))
 mock.module('sonner', () => ({ toast: { success: toastSuccess, error: toastError } }))
 mock.module('@/lib/api/admin/models', () => ({
   modelsApi: { createModel, updateModel, testModelConfig, discoverModels },

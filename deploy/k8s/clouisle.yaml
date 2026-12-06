@@ -40,6 +40,8 @@ data:
   SANDBOX_FILESYSTEM_ISOLATION_BINARY: "/usr/bin/bwrap"
   # Set to the browser-visible origin (including scheme) before applying.
   FRONTEND_URL: ""
+  # Internal gateway URL FastAPI fetches for /chat/<id> share metadata.
+  FRONTEND_INTERNAL_URL: "http://frontend:3000"
   POSTGRES_SERVER: "postgres"
   POSTGRES_PORT: "5432"
   POSTGRES_USER: "postgres"
@@ -771,15 +773,19 @@ spec:
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 3000
+          env:
+            # Rendered into the Nginx config at container start.
+            - name: BACKEND_INTERNAL_URL
+              value: "http://api.clouisle.svc.cluster.local:8000"
           readinessProbe:
             httpGet:
-              path: /
+              path: /healthz
               port: 3000
             initialDelaySeconds: 5
             periodSeconds: 10
           livenessProbe:
             httpGet:
-              path: /
+              path: /healthz
               port: 3000
             initialDelaySeconds: 10
             periodSeconds: 30

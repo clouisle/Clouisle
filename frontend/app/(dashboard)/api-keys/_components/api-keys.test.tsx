@@ -19,7 +19,7 @@ mock.module('@/lib/api', () => ({
   workflowsApi,
 }))
 mock.module('sonner', () => ({ toast }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('@/lib/validation', () => ({
   clearValidationError: (errors: Record<string, string>, field: string) => {
     const rest = { ...errors }

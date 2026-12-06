@@ -9,6 +9,7 @@ RUN pip install --no-cache-dir uv
 
 WORKDIR /app
 COPY backend/pyproject.toml backend/uv.lock ./
+COPY backend/packages/clouisle-harness ./packages/clouisle-harness
 RUN uv sync --frozen --no-dev --no-editable
 
 # ---- Runtime ----

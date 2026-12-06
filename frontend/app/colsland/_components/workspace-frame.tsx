@@ -1,9 +1,9 @@
 'use client'
 
 import * as React from 'react'
-import Link from 'next/link'
-import { usePathname } from 'next/navigation'
-import { useTranslations } from 'next-intl'
+import Link from '@/lib/link'
+import { usePathname } from '@/lib/navigation'
+import { useTranslations } from '@/lib/i18n'
 import { useOptionalColslandTransition } from '@/components/layout/colsland-transition'
 import { MessageCenterLauncher } from '@/components/im/message-center-launcher'
 import { PanelLeftOpen } from 'lucide-react'

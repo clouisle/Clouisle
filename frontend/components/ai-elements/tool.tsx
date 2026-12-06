@@ -15,7 +15,7 @@ import {
   TraceTitle,
 } from "@/components/ui/trace";
 import type { ToolUIPart } from "ai";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "@/lib/i18n";
 import { CheckCircleIcon, CircleIcon, ClockIcon, WrenchIcon, XCircleIcon } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { createContext, isValidElement, useCallback, useContext, useId, useMemo, useState } from "react";

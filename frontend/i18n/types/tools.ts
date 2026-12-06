@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-02T05:55:36.083Z
+// GENERATED — 2026-12-06T15:03:54.685Z
 // Source: i18n/en/tools.json
 export type ToolsMessages = {
   tools: {
@@ -14,8 +14,6 @@ export type ToolsMessages = {
     createTool: string
     editTool: string
     deleteTool: string
-    createToolDescription: string
-    editToolDescription: string
     searchPlaceholder: string
     noTools: string
     toolsSelected: string
@@ -23,7 +21,6 @@ export type ToolsMessages = {
     pageInfo: string
     toolCreated: string
     toolUpdated: string
-    configSaved: string
     toolDeleted: string
     toolEnabled: string
     toolDisabled: string
@@ -124,8 +121,6 @@ export type ToolsMessages = {
     visibilityHint: string
     visibilityPrivate: string
     visibilityTeam: string
-    visibilityPrivateDesc: string
-    visibilityTeamDesc: string
     enabled: string
     disabled: string
     enable: string
@@ -138,7 +133,6 @@ export type ToolsMessages = {
     timeout: string
     headers: string
     bodyTemplate: string
-    responsePath: string
     credentials: string
     namePlaceholder: string
     displayNamePlaceholder: string
@@ -149,7 +143,6 @@ export type ToolsMessages = {
       get_current_time: string
       format_datetime: string
       web_search: string
-      websearch: string
       parse_file: string
       markitdown: string
       fetch_webpage: string
@@ -183,9 +176,7 @@ export type ToolsMessages = {
       invalidJson: string
       nameHint: string
       urlHint: string
-      headersHint: string
       bodyTemplateHint: string
-      responsePathHint: string
       credentialsHint: string
     }
     httpDialog: {
@@ -237,7 +228,6 @@ export type ToolsMessages = {
       noToolsAvailable: string
       noToolsFound: string
       toolsLoaded: string
-      fetchToolsFailed: string
       commandRequired: string
       urlRequired: string
       serverNamePlaceholder: string
@@ -271,6 +261,7 @@ export type ToolsMessages = {
       outputResult: string
       noOutput: string
       defaultDescription: string
+      defaultInputDescription: string
       runtime: string
       pythonPackages: string
       pythonPackagesPlaceholder: string
@@ -319,10 +310,8 @@ export type ToolsMessages = {
     }
     error: {
       loadFailed: string
-      loadToolsFailed: string
       loadToolDetailFailed: string
       saveFailed: string
-      deleteFailed: string
       unknownToolType: string
       cannotDeleteBuiltin: string
       cannotShareBuiltin: string
@@ -614,5 +603,7 @@ export type ToolsMessages = {
         failed: string
       }
     }
+    parameterKey: string
+    parameterValue: string
   }
 }

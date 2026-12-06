@@ -1,8 +1,8 @@
 'use client'
 
 import * as React from 'react'
-import { useSearchParams, useRouter } from 'next/navigation'
-import { useTranslations } from 'next-intl'
+import { useSearchParams, useRouter } from '@/lib/navigation'
+import { useTranslations } from '@/lib/i18n'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { authApi, ApiError } from '@/lib/api'

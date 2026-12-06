@@ -423,8 +423,7 @@
       "historyLoadFailed": "Status history could not be loaded."
     },
     "profile": {
-      "title": "Profile",
-      "teamsDescription": "You have joined {count} teams"
+      "title": "Profile"
     },
     "apiKeys": "API Keys",
     "admin": "Admin Panel",
@@ -435,18 +434,13 @@
     "aboutDescription": "All-in-one AI application development platform",
     "aboutVersion": "Version",
     "aboutBuildDate": "Build Date",
-    "aboutFramework": "Framework",
     "aboutDocs": "Docs",
     "aboutRights": "All rights reserved",
-    "aboutLatest": "You're up to date",
-    "aboutCheckingVersion": "Checking for updates...",
-    "aboutNewVersion": "New version {version} available",
     "aboutChangelog": "Changelog",
     "aboutGitHub": "GitHub",
     "aboutWebsite": "Official Website",
     "teams": "Teams",
     "manageTeams": "Manage All Teams (Admin)",
-    "teamSettings": "Team Settings",
     "manageCurrentTeam": "Manage Current Team",
     "noTeams": "No teams",
     "noTeam": {
@@ -470,7 +464,6 @@
     "home": {
       "title": "Dashboard",
       "welcome": "Welcome back, {name}",
-      "welcomeDefault": "Welcome to Clouisle",
       "greetingEarlyMorning": "Good early morning, {name}",
       "greetingEarlyMorningDefault": "Good early morning",
       "greetingEarlyMorningDesc": "May your new day be filled with energy and clarity",
@@ -494,7 +487,6 @@
       "greetingFridayDesc": "Great work this week! Enjoy your well-deserved weekend",
       "description": "Manage your AI applications, knowledge bases, capabilities, and models",
       "viewAll": "View All",
-      "createNew": "Create New",
       "stats": {
         "agents": "Agents",
         "workflows": "Workflows",
@@ -511,9 +503,7 @@
         "tokens": "Tokens",
         "scope": "Scope",
         "scopePersonal": "My Usage",
-        "scopeTeam": "Team Overview",
-        "scopePersonalDesc": "Usage metrics for your account only",
-        "scopeTeamDesc": "Aggregated usage across the entire team"
+        "scopeTeam": "Team Overview"
       },
       "charts": {
         "conversations": "Conversations",
@@ -549,14 +539,6 @@
       },
       "noRecentItems": "No recent items yet",
       "createFirst": "Create Your First App",
-      "quickStart": "Quick Start",
-      "quickStartDescription": "Choose a feature to get started",
-      "activityOverview": "Activity Overview",
-      "activityDescription": "Track your team's resource usage",
-      "resourceDistribution": "Resource Distribution",
-      "resourceDistributionDesc": "Overview of your team's resources",
-      "resourceComposition": "Resource Composition",
-      "resourceCompositionDesc": "Breakdown of resource types",
       "usageTrend": "Usage Trend",
       "usageTrendDesc": "Daily conversation and token consumption over the last 7 days",
       "resourceOverview": "Resources",
@@ -586,7 +568,6 @@
       "description": "Create and manage your AI applications",
       "createApp": "Create App",
       "noApps": "No apps yet",
-      "createAppHint": "Create your first AI application to get started",
       "createFirstApp": "Create First App"
     },
     "kb": {
@@ -595,12 +576,10 @@
       "createKb": "Create Knowledge Base",
       "noKbs": "No knowledge bases yet",
       "createKbHint": "Create a knowledge base to store and retrieve information",
-      "createFirstKb": "Create First Knowledge Base",
       "share": {
         "title": "Share",
         "description": "Share \"{kbName}\" with other teams",
         "selectTeam": "Select Team",
-        "selectTeamPlaceholder": "Choose a team to share with",
         "permission": "Permission Level",
         "permissions": {
           "readOnly": "Read Only",
@@ -612,16 +591,13 @@
         "noAvailableTeams": "No other teams available to share with",
         "sharedBy": "Shared by {name}",
         "shareSuccess": "Knowledge base shared successfully",
-        "shareFailed": "Failed to share knowledge base",
         "unshareSuccess": "Sharing revoked successfully",
-        "unshareFailed": "Failed to revoke sharing",
         "loadFailed": "Failed to load shares",
         "confirmUnshare": "Revoke Sharing",
         "confirmUnshareDesc": "Are you sure you want to revoke sharing with \"{teamName}\"?",
         "unshareButton": "Revoke",
         "sharedBadge": "Shared",
-        "sharedFrom": "From {teamName}",
-        "sharedWithCount": "Shared with {count, plural, one {# team} other {# teams}}"
+        "sharedFrom": "From {teamName}"
       },
       "shareAction": "Share",
       "shared": "Shared",
@@ -662,8 +638,6 @@
       "toolCreated": "Tool created successfully",
       "toolUpdated": "Tool updated successfully",
       "toolDeleted": "Tool deleted successfully",
-      "configSaved": "Configuration saved successfully",
-      "configSaveFailed": "Failed to save configuration",
       "selectTeam": "Select Team",
       "visibility": "Visibility",
       "visibilityHint": "Controls whether other members of this team can see and use this tool.",
@@ -695,7 +669,6 @@
       "form": {
         "createTitle": "Create Tool",
         "editTitle": "Edit Tool",
-        "createDescription": "Create a new custom tool",
         "editDescription": "Modify tool configuration",
         "basicInfo": "Basic Information",
         "name": "Name",
@@ -709,18 +682,14 @@
         "category": "Category",
         "enabled": "Enabled",
         "httpConfig": "HTTP Configuration",
-        "httpMethod": "Method",
         "url": "URL",
         "urlRequired": "URL is required",
         "urlHint": "Supports '{{variable}}' placeholders",
         "timeout": "Timeout (s)",
         "advancedSettings": "Advanced Settings",
         "headers": "Headers",
-        "headersHint": "JSON format, supports '{{variable}}' placeholders",
         "bodyTemplate": "Body Template",
         "bodyTemplateHint": "JSON format, for POST/PUT/PATCH requests",
-        "responsePath": "Response Path",
-        "responsePathHint": "Extract specific field from JSON response, e.g. data.result",
         "credentials": "Credentials",
         "credentialsHint": "JSON format, stored securely",
         "parameters": "Parameters",
@@ -807,7 +776,6 @@
         "noToolsAvailable": "No tools available",
         "noToolsFound": "No tools found on this server",
         "toolsLoaded": "Loaded {count} tools",
-        "fetchToolsFailed": "Failed to fetch tools, please check the configuration",
         "commandRequired": "Please enter a command",
         "urlRequired": "Please enter server URL",
         "serverNamePlaceholder": "my_mcp_server",
@@ -826,7 +794,6 @@
         "pendingApproval": "This call is waiting for approval. It will not run again automatically.",
         "executionId": "Execution {id}",
         "resume": "Resume after approval",
-        "openApprovals": "Open approvals",
         "resumeFailed": "The tool call could not be resumed. A completed or rejected request is never re-run.",
         "loadFailed": "Could not list MCP tools for this saved connection.",
         "selectConnectionBeforeLoad": "Select a connection to load the MCP tool list.",
@@ -930,7 +897,6 @@
         "title": "Share",
         "description": "Share \"{toolName}\" with other teams",
         "selectTeam": "Select Team",
-        "selectTeamPlaceholder": "Choose a team to share with",
         "permission": "Permission Level",
         "permissions": {
           "readOnly": "Read Only",
@@ -944,16 +910,13 @@
         "noAvailableTeams": "No other teams available to share with",
         "sharedBy": "Shared by {name}",
         "shareSuccess": "Tool shared successfully",
-        "shareFailed": "Failed to share tool",
         "unshareSuccess": "Sharing revoked successfully",
-        "unshareFailed": "Failed to revoke sharing",
         "loadFailed": "Failed to load shares",
         "confirmUnshare": "Revoke Sharing",
         "confirmUnshareDesc": "Are you sure you want to revoke sharing with \"{teamName}\"?",
         "unshareButton": "Revoke",
         "sharedBadge": "Shared",
-        "sharedFrom": "From {teamName}",
-        "sharedWithCount": "Shared with {count, plural, one {# team} other {# teams}}"
+        "sharedFrom": "From {teamName}"
       }
     },
     "skills": {
@@ -999,8 +962,6 @@
       "updatedAt": "Updated At",
       "actions": "Actions",
       "view": "View",
-      "includedSkills": "Included skills",
-      "includedSkillsDescription": "Skills exposed by this package and the descriptions Agents see before using them.",
       "details": "Details",
       "parameters": "Parameters",
       "noParameters": "No parameters",
@@ -1049,15 +1010,15 @@
           "directoryNameMismatch": "Skill name does not match its directory name",
           "executionExtensionDeprecated": "x-clouisle.execution is ignored: bundled scripts run through the sandbox tools"
         }
-      }
+      },
+      "unknownError": "Unknown error"
     },
     "models": {
       "title": "Model Management",
       "description": "Configure and manage AI models",
       "createModel": "Add Model",
       "noModels": "No models yet",
-      "createModelHint": "Add AI models to power your applications",
-      "createFirstModel": "Add First Model"
+      "createModelHint": "Add AI models to power your applications"
     },
     "agents": {
       "title": "AI Agents",

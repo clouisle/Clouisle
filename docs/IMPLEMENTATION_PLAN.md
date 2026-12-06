@@ -164,6 +164,29 @@
   - [x] 6. Move Colsland to independent authenticated route with persistent cross-layout transition — See `docs/plan/colsland-standalone.md`.
 
 
+- **agent-prompt-generator-options-standard** — Completed. Improve the Agent orchestration prompt generator's options and output standard. See `docs/plan/agent-prompt-generator-options-standard.md`.
+  - [x] 1. Add task type, detail level and the generated-prompt standard
+  - [x] 2. Rework the dialog options
+  - [x] 3. Documentation, tests and static verification
+
+- **clouisle-harness** — In progress. Extract the agent harness into an independently installable `clouisle-harness` package used by the production worker, with native model/tool/context/checkpoint plugin contracts and a standalone CLI. See `docs/plan/clouisle-harness.md`.
+  - [x] 1. Lock production wait/resume behavior with a cutover fixture
+  - [x] 2. Extract the state machine, product adapter, packaging and coverage
+  - [x] 3. Deliver the CLI, default components and installable plugins
+  - [x] 4. Wire the Terminal-Bench 2.0 subset and the offline report pipeline
+  - [ ] Before release: run the staged subset with Harbor on an isolated VM and real credentials
+
+- **chat-idle-state** — [Plan](plan/chat-idle-state.md)
+  - [x] Add a credential-scoped conversation state read without loading messages
+  - [x] Switch idle chat to state checks and verify history recovery
+
+- **static-frontend** — [Plan](plan/static-frontend.md)
+  - [x] Replace the Next.js runtime with a static SPA without changing public routes
+  - [x] Preserve chat preview metadata, iframe behavior, and same-origin API routing
+  - [x] Switch deployment artifacts for Compose, Helm, and Kubernetes
+  - [x] Verify static build, route inventory, and focused regressions
+  - [ ] Before release: verify end-to-end feature parity in a browser
+
 - **YUN-174 — Remove per-workflow access policy** — Implementation complete. [Plan](plan/yun-174-workflow-team-access.md)
   - [x] 1. Remove backend policy checks and add database compatibility handling
   - [x] 2. Remove the workflow permissions page and frontend policy client

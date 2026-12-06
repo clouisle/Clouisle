@@ -10,7 +10,7 @@ const onOpenChange = mock();
 const onSuccess = mock();
 let validationErrors: Record<string, string> = {};
 
-mock.module("next-intl", () => ({
+mock.module("@/lib/i18n", () => ({
   useTranslations: () => (key: string) => key,
 }));
 mock.module("@/lib/api/admin/notifications", () => ({

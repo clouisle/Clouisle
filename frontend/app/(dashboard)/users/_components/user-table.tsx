@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { useLocale, useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from '@/lib/i18n'
 import { MoreHorizontal, Pencil, Trash2, UserCheck, UserX, Link as LinkIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { usersApi, type User } from '@/lib/api/admin/users'

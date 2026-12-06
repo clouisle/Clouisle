@@ -15,8 +15,8 @@ const router = {
   prefetch: mock(() => Promise.resolve()),
 }
 
-mock.module('next/navigation', () => ({ useRouter: () => router }))
-mock.module('next-intl', () => ({
+mock.module('@/lib/navigation', () => ({ useRouter: () => router }))
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string) => `label:${key}`,
 }))
 

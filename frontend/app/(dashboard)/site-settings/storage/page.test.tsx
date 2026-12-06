@@ -21,7 +21,7 @@ const getAll = mock(() => Promise.resolve({ ...settings }))
 const bulkUpdate = mock(() => Promise.resolve())
 let canUpdate = true
 
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('sonner', () => ({ toast: { success: mock(() => {}), error: mock(() => {}) } }))
 mock.module('lucide-react', () => ({
   Loader2: () => null,

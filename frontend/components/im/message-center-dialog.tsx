@@ -1,8 +1,8 @@
 'use client'
 
 import * as React from 'react'
-import { useTranslations } from 'next-intl'
-import { useRouter } from 'next/navigation'
+import { useTranslations } from '@/lib/i18n'
+import { useRouter } from '@/lib/navigation'
 import { imApi, type ImConversation, type ImMessage, type ImSearchResult } from '@/lib/api'
 import { useTeam } from '@/contexts/team-context'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'

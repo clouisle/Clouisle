@@ -5,7 +5,7 @@ const component = function Component() {}
 mock.module('react/jsx-runtime', () => ({ jsx, jsxs: jsx, Fragment: Symbol.for('react.fragment') }))
 mock.module('react/jsx-dev-runtime', () => ({ jsxDEV: jsx, Fragment: Symbol.for('react.fragment') }))
 const translate = Object.assign((key: string) => `memories.${key}`, { has: (key: string) => key.endsWith('.person') || key.endsWith('.knows') })
-mock.module('next-intl', () => ({ useTranslations: () => translate }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => translate }))
 mock.module('@/components/ui/checkbox', () => ({ Checkbox: component }))
 mock.module('@/components/ui/separator', () => ({ Separator: component }))
 

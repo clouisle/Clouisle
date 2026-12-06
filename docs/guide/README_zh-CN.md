@@ -12,7 +12,7 @@
 <p align="center">
 <img src="https://img.shields.io/badge/Python-3.13-blue?logo=python&logoColor=white" />
 <img src="https://img.shields.io/badge/FastAPI-0.135-009688?logo=fastapi&logoColor=white" />
-<img src="https://img.shields.io/badge/Next.js-16-black?logo=next.js&logoColor=white" />
+<img src="https://img.shields.io/badge/Frontend-Vite-646CFF?logo=vite&logoColor=white" />
 <img src="https://img.shields.io/badge/Bun-1.0-orange?logo=bun&logoColor=white" />
 <img src="https://img.shields.io/badge/License-GPLv3-blue.svg" />
 <a href="https://github.com/clouisle/Clouisle/actions/workflows/ci.yml">
@@ -309,7 +309,7 @@ curl -fsSL https://raw.githubusercontent.com/clouisle/Clouisle/main/deploy/insta
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│                         前端 (Next.js 16)                        │
+│                         前端 (React SPA)                         │
 │  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────────────┐ │
 │  │  管理后台 │  │  用户平台 │  │   聊天   │  │  认证 (SSO/登录) │ │
 │  └──────────┘  └──────────┘  └──────────┘  └──────────────────┘ │
@@ -346,8 +346,8 @@ curl -fsSL https://raw.githubusercontent.com/clouisle/Clouisle/main/deploy/insta
 - LLM 框架：LangChain
 
 **前端**
-- 框架：Next.js 16 (App Router)
-- 生产运行时：Node.js standalone；Bun 用于前端依赖管理、开发和构建
+- 框架：React 与 React Router；开发和构建使用 Vite 与 Bun
+- 生产环境：Nginx 提供静态文件，不运行 Node.js
 - UI：shadcn/ui + Tailwind CSS
 - 语言：TypeScript
 
@@ -439,7 +439,7 @@ Clouisle 采用 [GPL v3](../../LICENSE) 许可证开源。
 
 ## 致谢
 
-Clouisle 基于许多优秀的开源项目构建——从后端的 FastAPI、LangChain，到前端的 Next.js、shadcn/ui，再到 PostgreSQL、Redis、Qdrant 等基础设施支柱。
+Clouisle 基于许多优秀的开源项目构建——从后端的 FastAPI、LangChain，到前端的 React、Vite、shadcn/ui，再到 PostgreSQL、Redis、Qdrant 等基础设施支柱。
 
 查看 [ACKNOWLEDGMENTS.md](../../ACKNOWLEDGMENTS.md) 获取完整列表。
 

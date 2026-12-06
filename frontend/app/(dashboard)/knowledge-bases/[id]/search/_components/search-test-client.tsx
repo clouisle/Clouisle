@@ -3,7 +3,7 @@
 import { adminKnowledgeBasesApi } from '@/lib/api/knowledge-bases'
 import { RetrievalLab } from '@/components/knowledge-bases/retrieval-lab'
 import { usePermissions } from '@/hooks/use-permissions'
-import { useRouter } from 'next/navigation'
+import { useRouter } from '@/lib/navigation'
 
 export function SearchTestClient({ knowledgeBaseId }: { knowledgeBaseId: string }) {
   const { hasPermission } = usePermissions()

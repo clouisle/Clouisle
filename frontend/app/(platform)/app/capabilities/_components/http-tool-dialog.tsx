@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect, useMemo } from 'react'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { Loader2, Plus, Trash2, ChevronDown } from 'lucide-react'
 import {
   Dialog,

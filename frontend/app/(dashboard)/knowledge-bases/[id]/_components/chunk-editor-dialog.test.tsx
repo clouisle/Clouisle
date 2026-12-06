@@ -36,7 +36,7 @@ const ui = {
   TooltipTrigger: 'tooltip-trigger',
 }
 
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('sonner', () => ({ toast: { success: toastSuccess } }))
 mock.module('@/lib/api', () => ({
   adminKnowledgeBasesApi: {

@@ -1511,8 +1511,18 @@ async def _build_non_stream_run_response(run: _AgentRunModel) -> dict:
                 msg_key="model_quota_exceeded",
                 status_code=429,
             )
+        error_message = getattr(run, "error_message", None)
+        from app.services.error_messages import resolve_user_visible_error
+
         raise BusinessError(
             code=ResponseCode.UNKNOWN_ERROR,
+            msg=(
+                resolve_user_visible_error(
+                    error_message, fallback_key="llm_processing_failed"
+                )
+                if error_message
+                else None
+            ),
             msg_key="llm_processing_failed",
             status_code=500,
         )
@@ -2529,6 +2539,8 @@ async def _load_owned_run(
 
 
 def _run_to_out(run: _AgentRunModel) -> RunOut:
+    from app.services.error_messages import sanitize_error_detail
+
     return RunOut(
         id=run.id,
         agent_id=run.agent_id,
@@ -2542,7 +2554,7 @@ def _run_to_out(run: _AgentRunModel) -> RunOut:
         canonical_message_id=run.canonical_message_id,
         active_round_id=run.active_round_id,
         error_code=run.error_code,
-        error_message=run.error_message,
+        error_message=sanitize_error_detail(run.error_message),
         started_at=run.started_at.isoformat() if run.started_at else None,
         finished_at=run.finished_at.isoformat() if run.finished_at else None,
     )

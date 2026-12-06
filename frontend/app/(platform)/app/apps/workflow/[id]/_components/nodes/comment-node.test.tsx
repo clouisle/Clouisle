@@ -19,7 +19,7 @@ mock.module('react', () => ({
   useCallback: <T,>(callback: T) => callback,
 }))
 mock.module('@xyflow/react', () => ({ NodeResizer: element, useReactFlow: () => ({ setNodes }) }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('streamdown', () => ({ Streamdown: element }))
 mock.module('@/lib/utils', () => ({ cn: (...values: string[]) => values.filter(Boolean).join(' ') }))
 

@@ -6,7 +6,10 @@ const push = mock(() => {});
 const router = { push };
 const getAgent = mock(() => Promise.resolve({ id: "agent-1", name: "Support" }));
 
-mock.module("next/navigation", () => ({ useRouter: () => router }));
+mock.module("@/lib/navigation", () => ({
+  useRouter: () => router,
+  useParams: () => ({ id: "agent-1" }),
+}));
 mock.module("@/lib/api", () => ({ agentsApi: { getAgent } }));
 mock.module("@/components/ui/skeleton", () => ({
   Skeleton: (props: React.ComponentProps<"div">) => <div {...props} />,
@@ -33,7 +36,7 @@ afterEach(() => {
 
 async function render() {
   await act(async () => {
-    renderer = create(<ApiAccessPage params={Promise.resolve({ id: "agent-1" })} />);
+    renderer = create(<ApiAccessPage />);
     await Promise.resolve();
     await Promise.resolve();
   });

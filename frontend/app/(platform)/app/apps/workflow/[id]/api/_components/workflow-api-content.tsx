@@ -2,7 +2,7 @@
 
 import { API_BASE_URL, UPLOAD_FILES_PATH } from '@/lib/constants'
 import * as React from 'react'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { ExternalLink, Key, AlertCircle } from 'lucide-react'
 import { ApiDocCodeBlock as CodeBlock } from '@/components/api-doc-code-block'
 import { Badge } from '@/components/ui/badge'

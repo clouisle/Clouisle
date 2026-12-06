@@ -1,8 +1,8 @@
 'use client'
 
 import * as React from 'react'
-import { useRouter } from 'next/navigation'
-import { useTranslations } from 'next-intl'
+import { useParams, useRouter } from '@/lib/navigation'
+import { useTranslations } from '@/lib/i18n'
 import { useTeam } from '@/contexts/team-context'
 import { usePermissions } from '@/hooks/use-permissions'
 import {
@@ -60,10 +60,6 @@ import {
 } from 'recharts'
 import { CHART_AXIS_COLOR, CHART_COLOR_ORDER, CHART_GRID_COLOR, CHART_HOVER_CURSOR, CHART_SURFACE_COLORS } from '@/lib/chart-theme'
 import { cn } from '@/lib/utils'
-
-interface MonitorPageProps {
-  params: Promise<{ id: string }>
-}
 
 // Format large numbers
 function formatNumber(num: number): string {
@@ -137,9 +133,10 @@ function StatCard({ title, value, icon, description, trend, className, color = '
   )
 }
 
-export default function MonitorPage({ params }: MonitorPageProps) {
+export default function MonitorPage() {
   const t = useTranslations('agents.monitor')
   const router = useRouter()
+  const { id: agentId = '' } = useParams<{ id: string }>()
   const { currentTeam, isLoading: isTeamLoading } = useTeam()
   const { user, loading: isUserLoading } = usePermissions()
   const [agent, setAgent] = React.useState<Agent | null>(null)
@@ -271,21 +268,14 @@ export default function MonitorPage({ params }: MonitorPageProps) {
       : head
   }, [toolUsage, otherLabel])
 
-  // Unwrap params
-  const [resolvedParams, setResolvedParams] = React.useState<{ id: string } | null>(null)
-
-  React.useEffect(() => {
-    params.then(setResolvedParams)
-  }, [params])
-
   // Fetch agent data
   const fetchAgent = React.useCallback(async () => {
-    if (!resolvedParams) return
+    if (!agentId) return
     if (isUserLoading || isTeamLoading) return
 
     try {
       setIsLoading(true)
-      const data = await agentsApi.getAgent(resolvedParams.id)
+      const data = await agentsApi.getAgent(agentId)
       const isTeamAdmin = Boolean(
         user?.is_superuser || currentTeam?.role === 'owner' || currentTeam?.role === 'admin'
       )
@@ -300,18 +290,18 @@ export default function MonitorPage({ params }: MonitorPageProps) {
     } finally {
       setIsLoading(false)
     }
-  }, [resolvedParams, user, currentTeam, isUserLoading, isTeamLoading, router])
+  }, [agentId, user, currentTeam, isUserLoading, isTeamLoading, router])
 
   // Fetch stats data
   const fetchStats = React.useCallback(async () => {
-    if (!resolvedParams) return
+    if (!agentId) return
 
     try {
       setIsLoadingStats(true)
       const [statsData, trendsData, toolUsageData] = await Promise.all([
-        agentStatsApi.getStats(resolvedParams.id, period),
-        agentStatsApi.getTrends(resolvedParams.id, period),
-        agentStatsApi.getToolUsage(resolvedParams.id, period),
+        agentStatsApi.getStats(agentId, period),
+        agentStatsApi.getTrends(agentId, period),
+        agentStatsApi.getToolUsage(agentId, period),
       ])
       setStats(statsData)
       setTrends(trendsData)
@@ -321,7 +311,7 @@ export default function MonitorPage({ params }: MonitorPageProps) {
     } finally {
       setIsLoadingStats(false)
     }
-  }, [resolvedParams, period])
+  }, [agentId, period])
 
   React.useEffect(() => {
     fetchAgent()

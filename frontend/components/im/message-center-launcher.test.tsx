@@ -5,6 +5,8 @@ import { MessageCenterLauncher } from './message-center-launcher'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
+// react-test-renderer does not install a DOM; the launcher subscribes to a
+// window event, so the test supplies the two listener APIs it uses.
 const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
 Object.defineProperty(globalThis, 'window', {
   configurable: true,
@@ -18,11 +20,11 @@ afterAll(() => {
   else Reflect.deleteProperty(globalThis, 'window')
 })
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string) => key,
   useLocale: () => 'zh',
 }))
-mock.module('next/navigation', () => ({
+mock.module('@/lib/navigation', () => ({
   useRouter: () => ({ push: mock(() => {}), replace: mock(() => {}) }),
 }))
 const element = ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => (

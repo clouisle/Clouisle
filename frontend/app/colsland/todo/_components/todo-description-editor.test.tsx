@@ -21,7 +21,7 @@ const editor = {
   blocksToMarkdownLossy,
 }
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string) => `todo.${key}`,
   useLocale: () => locale,
 }))

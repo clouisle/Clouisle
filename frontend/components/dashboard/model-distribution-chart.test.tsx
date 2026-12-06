@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 let labelLineValue: unknown
 let pieData: Array<{ model: string; count?: number; percentage: number }> = []
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string) => key,
 }))
 

@@ -41,8 +41,8 @@ Clouisle 使用 **3 个 Docker 镜像**，运行为 **5 个应用服务** + **3 
 ```
                          ┌─────────────────────────────────────────────┐
                          │              Frontend Container             │
-  Browser ──────────────►│  Next.js standalone (node server.js, :3000) │
-                         │    └── /api/*  ──► Next rewrites → api:8000 │
+  Browser ──────────────►│  Nginx + 静态 React 应用 (:3000)            │
+                         │    └── /api/* 和 /chat/<id> → api:8000     │
                          └──────────────────┬──────────────────────────┘
                                             │
                          ┌──────────────────▼──────────────────────────┐
@@ -59,13 +59,13 @@ Clouisle 使用 **3 个 Docker 镜像**，运行为 **5 个应用服务** + **3 
                                                        (scheduler)
 ```
 
-frontend 容器直接运行 Next.js standalone 服务（`node server.js`，端口 3000），**不包含 Nginx**；API 请求通过 Next.js rewrites（`/api/:path*`）转发到后端。`deploy/nginx/default.conf` 是可选的外部 Nginx 示例，不属于前端镜像。
+frontend 容器在 3000 端口运行 Nginx：静态文件直接返回，`/api/*` 转发给 FastAPI，`/chat/<id>` 也交给 FastAPI 生成分享预览。页面路由由浏览器处理，不需要 Node.js 服务。
 
 | 镜像 | 服务 | 说明 |
 |------|------|------|
 | `clouisle-backend` | api, worker, beat | Python 3.13：API 服务、Celery worker、Celery beat |
 | `clouisle-sandbox-worker` | sandbox-worker | 沙箱任务执行和产物上传 |
-| `clouisle-frontend` | frontend | Next.js standalone（SSR） |
+| `clouisle-frontend` | frontend | Nginx 与静态 React 应用 |
 
 后端镜像被 3 个服务复用，沙箱使用独立镜像，通过启动命令区分：
 
@@ -108,7 +108,7 @@ docker build -f deploy/dockerfiles/backend.Dockerfile -t clouisle-backend:latest
 # Sandbox worker image
 docker build -f deploy/dockerfiles/sandbox-worker.Dockerfile -t clouisle-sandbox-worker:latest .
 
-# Frontend image (Next.js standalone)
+# 前端镜像（Nginx 与静态 React 应用）
 docker build -f deploy/dockerfiles/frontend.Dockerfile -t clouisle-frontend:latest .
 ```
 
@@ -306,7 +306,7 @@ volumes:
 
 | 服务 | 主机端口 | 容器端口 | 用途 |
 |------|----------|----------|------|
-| frontend | 3000 | 3000 | Web UI（Next.js standalone） |
+| frontend | 3000 | 3000 | 静态网页与网关 |
 | backend | 8000 | 8000 | API（Gunicorn） |
 | db | 5432 | 5432 | PostgreSQL |
 | redis | 6379 | 6379 | Redis |
@@ -690,16 +690,16 @@ kubectl -n clouisle top pods
 ```
 Browser
   │
-  ├── Page requests (HTML/SSR) ──► Node.js SSR（frontend 容器，:3000）
+  ├── 页面请求 ──► Nginx（:3000）──► 静态文件 / 浏览器路由
   │
-  └── API requests (/api/*) ──► Next rewrites（frontend 容器）──► Backend Gunicorn (:8000)
+  └── /api/* 和 /chat/<id> ──► Nginx（:3000）──► FastAPI（:8000）
 ```
 
-frontend 容器运行 Next.js standalone 服务（`node server.js`），监听 3000 端口。SSR 和 `/api/*` 代理使用镜像构建时配置的同一个内部地址（`BACKEND_INTERNAL_URL`，默认 `http://api:8000`）。如需更改，请重建镜像，不要在容器运行时覆盖。
+访问 `/chat/<id>` 时，FastAPI 从 `FRONTEND_INTERNAL_URL`（默认 `http://frontend:3000`）读取静态 HTML 入口。智能体信息需要登录才能查看，因此匿名分享预览仍显示通用信息。升级和回滚时请配套更换前后端镜像。
 
 ### Header 转发
 
-可选的 Nginx 示例（`deploy/nginx/default.conf`）是 sidecar 布局，并非 frontend 镜像本身：它监听 3000 端口，将 `/api/` 代理到 `http://api:8000`，其余请求代理到 `http://127.0.0.1:3001` 上的 Next.js 服务（frontend 镜像本身在 3000 端口运行 `node server.js`，不含 Nginx）。它在 `/api/*` 请求中向后端转发以下 Header：
+前端镜像自带 Nginx 网关。它在 `/api/*` 请求中向后端转发以下 Header：
 
 | Header | 值 | 用途 |
 |--------|----|------|
@@ -719,10 +719,10 @@ Gunicorn 配置了 `--forwarded-allow-ips *` 以信任这些代理头。
 如果在 frontend 容器前再加一层反向代理（Nginx、Caddy、Traefik、云 LB），请确保链路为：
 
 ```
-External Proxy → frontend 容器（node server.js，:3000）→ Next rewrites → Backend Gunicorn (:8000)
+外部反向代理 → 前端 Nginx（:3000）→ FastAPI（:8000，处理 API 和聊天页 HTML）
 ```
 
-外部代理必须正确设置 `X-Real-IP` 和 `X-Forwarded-For`。若外部代理直接代理 `/api/*` 到后端，则需转发同样的 Header 集合（`deploy/nginx/default.conf` 示例展示了完整集合）。
+外部代理必须正确设置 `X-Real-IP` 和 `X-Forwarded-For`。如果它把 `/api/*` 直接转发给 FastAPI，请转发同样的 Header，并对 SSE 禁用响应缓冲。`/embed/*` 仍交给前端，不要额外添加禁止 iframe 嵌入的 Header。
 
 ---
 

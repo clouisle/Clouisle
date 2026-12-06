@@ -8,6 +8,7 @@ This section contains backend engineering conventions and implementation guides.
 - [Migrations and init data](migrations-and-init-data.md)
 - [Audit logging](audit-logging.md)
 - [Celery and async jobs](celery-and-async-jobs.md)
+- [Agent harness package](harness-package.md)
 
 ## Related docs
 

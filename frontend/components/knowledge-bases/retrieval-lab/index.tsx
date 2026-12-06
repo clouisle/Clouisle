@@ -1,8 +1,8 @@
 'use client'
 
 import * as React from 'react'
-import dynamic from 'next/dynamic'
-import { useTranslations } from 'next-intl'
+import dynamic from '@/lib/dynamic'
+import { useTranslations } from '@/lib/i18n'
 import { useTheme } from 'next-themes'
 import { toast } from 'sonner'
 import { ArrowLeft, ChevronDown, ChevronUp, FileText, HelpCircle, Loader2, Search, Send, Settings2, X } from 'lucide-react'

@@ -10,7 +10,7 @@ const parseStream = mock(async function* () {
 const toastSuccess = mock(() => {})
 const toastError = mock(() => {})
 
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('sonner', () => ({ toast: { success: toastSuccess, error: toastError } }))
 mock.module('@/lib/api', () => ({
   ApiError: class ApiError extends Error { isValidationError() { return false } },
@@ -87,7 +87,14 @@ describe('prompt generate dialog Issue #255 callbacks', () => {
 
     expect(generate).toHaveBeenCalledWith(expect.objectContaining({
       description: 'Build an agent', language: 'en',
-      style: { tone: 'friendly', focus: 'conversational', include_cot: true, include_constraints: false },
+      style: {
+        tone: 'friendly',
+        focus: 'conversational',
+        task_type: 'general',
+        verbosity: 'standard',
+        include_cot: true,
+        include_constraints: false,
+      },
     }))
     await act(async () => button(renderer, 'copy').props.onClick())
     expect(writeText).toHaveBeenCalledWith('Generated prompt')
@@ -157,4 +164,5 @@ describe('prompt generate dialog Issue #255 callbacks', () => {
     expect(renderer.root.findAllByType('button').some((candidate) => candidate.findAll((node) => node.children.includes('regenerate')).length > 0)).toBe(true)
     expect(renderer.root.findAllByType('button').some((candidate) => candidate.findAll((node) => node.children.includes('apply')).length > 0)).toBe(true)
   })
+
 })

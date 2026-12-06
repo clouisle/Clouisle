@@ -135,7 +135,6 @@ export interface MemoryConfig {
 }
 
 export interface ContextCompressionConfig {
-  enabled: boolean
   summary_max_tokens: number
   emit_sse_events: boolean
 }
@@ -507,6 +506,11 @@ export interface ConversationWithMessages extends Conversation {
   messages: Message[]
 }
 
+export interface ConversationState {
+  updated_at: string
+  active_run_id: string | null
+}
+
 // ============ Chat Types ============
 
 export interface WorkflowAssetRef {
@@ -856,6 +860,9 @@ export const agentsApi = {
   getConversation: async (conversationId: string): Promise<ConversationWithMessages> => {
     return api.get<ConversationWithMessages>(`/agents/conversations/${conversationId}`)
   },
+
+  getConversationState: (conversationId: string): Promise<ConversationState> =>
+    api.get(`/agents/conversations/${conversationId}/state`, { silent: true, skipAuthRedirect: true }),
 
   /**
    * 更新对话

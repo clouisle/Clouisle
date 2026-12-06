@@ -30,8 +30,8 @@ class FakeEventSource {
 
 Object.assign(globalThis, { fetch: fetchMock, EventSource: FakeEventSource })
 
-mock.module('next-intl', () => ({ useLocale: () => 'en', useTranslations: () => (key: string) => key }))
-mock.module('next/link', () => ({
+mock.module('@/lib/i18n', () => ({ useLocale: () => 'en', useTranslations: () => (key: string) => key }))
+mock.module('@/lib/link', () => ({
   default: ({ children, ...props }: React.ComponentProps<'a'>) => <a {...props}>{children}</a>,
 }))
 const Icon = (props: React.ComponentProps<'svg'>) => <svg {...props} />
@@ -143,7 +143,7 @@ describe('ApiPlayground', () => {
       body: JSON.stringify(generated),
     })
     expect(eventSources[0].url).toBe('/api/v1/workflows/runs/run-1/stream')
-    expect(text()).toContain('Run ID:  run-1')
+    expect(text()).toContain('apiPlayground.runIdLabel: run-1')
     expect(output()).toContain('running')
     expect(output()).toContain('apiPlayground.workflowStarted')
   })

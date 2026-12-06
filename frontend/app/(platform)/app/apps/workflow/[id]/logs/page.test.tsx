@@ -50,14 +50,14 @@ const run = {
 }
 const pageOne = { items: [run], total: 21, page: 1, page_size: 20, pages: 2 }
 
-mock.module('next/navigation', () => ({ useParams: () => ({ id: workflow.id }), useRouter: () => router }))
-mock.module('next-intl', () => ({
+mock.module('@/lib/navigation', () => ({ useParams: () => ({ id: workflow.id }), useRouter: () => router }))
+mock.module('@/lib/i18n', () => ({
   useLocale: () => 'en',
   useTranslations: () => (key: string, values?: Record<string, unknown>) => values ? `${key}:${JSON.stringify(values)}` : key,
 }))
 mock.module('@/lib/api/workflows', () => ({ workflowsApi: { getWorkflow, getWorkflowRuns } }))
 mock.module('@/hooks/use-debounce', () => ({ useDebounce: (value: string) => value }))
-mock.module('next/image', () => ({ default: (props: Record<string, unknown>) => <img alt="" {...props} /> }))
+mock.module('@/lib/image', () => ({ default: (props: Record<string, unknown>) => <img alt="" {...props} /> }))
 const icon = (name: string) => {
   const Icon = (props: Record<string, unknown>) => <i data-icon={name} {...props} />
   Icon.displayName = name

@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, mock, spyOn, test } from 'bun:t
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
 import React, { act, useEffect, useRef, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { NextIntlClientProvider } from 'next-intl'
+import { NextIntlClientProvider } from '@/lib/i18n'
 import * as Y from 'yjs'
 import { Awareness } from 'y-protocols/awareness'
 import type { BlockNoteEditor } from '@blocknote/core'

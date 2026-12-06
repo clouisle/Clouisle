@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import { createPortal } from 'react-dom'
-import { useLocale, useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from '@/lib/i18n'
 import { useTheme } from 'next-themes'
 import type { Block, BlockNoteEditor, PartialBlock } from '@blocknote/core'
 import type { VersionStorage, VersioningController } from '@blocknote/core/extensions'
@@ -317,7 +317,9 @@ interface AttributionRun {
 }
 
 /** Zero-width/whitespace nodes between two marks are visually no gap. */
-const INVISIBLE_RUN_GAP = /[\s\u200b\u200c\u200d\ufeff]/g
+// U+200D (zero-width joiner) is alternated rather than grouped inside the
+// class: ESLint's no-misleading-character-class flags that joined sequence.
+const INVISIBLE_RUN_GAP = /(?:\s|[\u200B\u200C]|\u200D|\uFEFF)/g
 
 function attributionRunTouches(run: AttributionRun, mark: HTMLElement): boolean {
   if (run.anchor.contains(mark) || run.end.contains(mark)) return true
@@ -2204,7 +2206,7 @@ export function RichEditor({
         HISTORY_ATTRIBUTION_MARK_SELECTOR,
       )
       for (const mark of marks) {
-        let authors: unknown = null
+        let authors: unknown
         try {
           authors = JSON.parse(mark.dataset.userIds ?? '[]')
         } catch {
@@ -2271,7 +2273,7 @@ export function RichEditor({
       const target = event.target as HTMLElement | null
       const rowItem =
         target?.closest<HTMLElement>('[data-media-row-item="true"]') ?? null
-      let media: EditorContextMenuState['media'] = null
+      let media: EditorContextMenuState['media']
       let embedUrl = ''
       if (rowItem) {
         media = {

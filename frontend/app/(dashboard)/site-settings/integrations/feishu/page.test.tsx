@@ -17,8 +17,8 @@ let tabProps: { config: FeishuConfig; integration: Integration | null; canUpdate
 let knowledgeRenders = 0
 let tabState = { value: '', onValueChange: (value: string) => { void value } }
 
-mock.module('next/link', () => ({ default: ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => <a {...props}>{children}</a> }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/link', () => ({ default: ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => <a {...props}>{children}</a> }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('@/hooks/use-permissions', () => ({ usePermissions: () => ({ user: { is_superuser: isSuperuser, is_active: true } }) }))
 mock.module('@/components/permission-guard', () => ({ useCanPerform: () => ({ canPerform: (permission: string) => Boolean(permissions[permission]) }) }))
 mock.module('@/lib/api/admin/integrations', () => ({

@@ -287,7 +287,7 @@ async def test_update_agent_persists_remaining_fields(monkeypatch):
         enable_user_input_request=True,
         enable_memory=True,
         memory_config={"max_memories_per_retrieval": 4},
-        context_compression_config={"enabled": True},
+        context_compression_config={},
         enable_image_generation=True,
         image_generation_config={"size": "1024x1024"},
         enable_video_generation=True,

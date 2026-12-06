@@ -19,11 +19,11 @@ const completeLink = mock(async () => {})
 const toastError = mock(() => {})
 let searchParams = new URLSearchParams()
 
-mock.module('next/navigation', () => ({
+mock.module('@/lib/navigation', () => ({
   useRouter: () => ({ push }),
   useSearchParams: () => searchParams,
 }))
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useLocale: () => 'en',
   useTranslations: () => (key: string) => key,
 }))

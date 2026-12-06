@@ -1,7 +1,7 @@
 import { describe, expect, it, mock } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string) => ({
     'models.tokenTrend': 'Token trend',
     'models.tokenTrendDesc': 'Token usage over time',

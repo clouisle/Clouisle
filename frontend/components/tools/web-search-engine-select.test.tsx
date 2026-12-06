@@ -22,7 +22,7 @@ const labels: Record<string, string> = {
   'config.save': 'Save',
   'config.cancel': 'Cancel',
 }
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => labels[key] || key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => labels[key] || key }))
 // ToolSelector's ToolDisplayItem reads the active team to resolve tool
 // connections. The dropdown flow under test does not use connections, but
 // the hook still has to resolve, so supply a realistic team context.

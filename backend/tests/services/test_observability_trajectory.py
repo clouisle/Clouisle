@@ -31,7 +31,7 @@ from app.models.workflow import (
     WorkflowRun,
 )
 from app.services import agent_round
-from app.services.agent_loop import AgentLoop, AgentLoopContext, ContextTurn
+from app.services.harness_runtime import AgentLoop, AgentLoopContext, ContextTurn
 from app.services.observability_trajectory import (
     MAX_ENTRY_BYTES,
     entry_payload,

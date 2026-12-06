@@ -163,7 +163,7 @@ async def test_load_tools_only_exposes_tool_to_the_next_model_turn(monkeypatch):
 @pytest.mark.asyncio
 async def test_rebuilt_worker_discovery_uses_persisted_response_snapshot(monkeypatch):
     from app.services import agent_round, agent_run_store
-    from app.services.agent_loop import AgentLoop, AgentLoopContext, ContextTurn
+    from app.services.harness_runtime import AgentLoop, AgentLoopContext, ContextTurn
     from app.llm.types import (
         ChatResponse,
         FinishReason,

@@ -13,10 +13,10 @@ const decideExecution = mock(async () => ({ decision: { id: 'd-1' }, execution_s
 mock.module('sonner', () => ({
   toast: { success: mock(), error: mock() },
 }))
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string, values?: Record<string, string>) => values ? `${key}:${Object.values(values).join(',')}` : key,
 }))
-mock.module('next/link', () => ({
+mock.module('@/lib/link', () => ({
   default: ({ href, children }: React.PropsWithChildren<{ href: string }>) => <a href={href}>{children}</a>,
 }))
 mock.module('lucide-react', () => ({

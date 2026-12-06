@@ -10,7 +10,7 @@ const toolsApi = {
 }
 const toast = { success: mock() }
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string) => key,
 }))
 mock.module('sonner', () => ({ toast }))

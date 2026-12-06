@@ -250,10 +250,14 @@ async def test_execute_http_tool_covers_credentials_text_and_response_paths():
     ("error", "message"),
     [
         (httpx.TimeoutException("late"), "request_timeout"),
+        (
+            httpx.LocalProtocolError("Illegal header value b'opaque-example\\n'"),
+            "tool_execution_failed",
+        ),
         (RuntimeError("boom"), "tool_execution_failed"),
     ],
 )
-async def test_execute_http_tool_handles_request_errors(error, message):
+async def test_execute_http_tool_handles_request_errors(error, message, caplog):
     with (
         patch(
             "app.llm.tools.executors._validate_external_http_url",
@@ -263,6 +267,10 @@ async def test_execute_http_tool_handles_request_errors(error, message):
     ):
         result = await execute_http_tool({"url": "https://example.com"}, {})
     assert result == {"success": False, "error": t(message)}
+    if isinstance(error, httpx.LocalProtocolError):
+        assert "LocalProtocolError" in caplog.text
+        assert "in execute_http_tool" in caplog.text
+        assert "opaque-example" not in caplog.text
 
 
 def test_format_http_result_for_llm_covers_success_and_error_defaults():

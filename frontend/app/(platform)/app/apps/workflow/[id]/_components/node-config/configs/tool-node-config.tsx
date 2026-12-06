@@ -1,8 +1,8 @@
 'use client'
 
 import * as React from 'react'
-import Image from 'next/image'
-import { useTranslations } from 'next-intl'
+import Image from '@/lib/image'
+import { useTranslations } from '@/lib/i18n'
 import { Trash2, Search, ChevronDown, Wrench, Check, AlertCircle, Loader2, Clock3, Calculator, Globe, FolderOpen, Code2, Link, ChartColumn } from 'lucide-react'
 import { renderToolIcon } from '@/components/tools/tool-icons'
 import { Button } from '@/components/ui/button'

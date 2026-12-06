@@ -6,12 +6,12 @@ const toastError = mock(() => {})
 const toastSuccess = mock(() => {})
 const currentTeam = { id: 'team-1' }
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: (namespace: string) => (key: string, values?: Record<string, unknown>) =>
     `${namespace}.${key}${values ? JSON.stringify(values) : ''}`,
 }))
 
-mock.module('next/link', () => ({
+mock.module('@/lib/link', () => ({
   default: ({ href, children, ...props }: React.ComponentProps<'a'>) => <a href={href} {...props}>{children}</a>,
 }))
 
@@ -189,7 +189,7 @@ describe('SkillsPanel', () => {
       .filter((item) => text(item.props.children).includes('platform.skills.import.scan')).at(-1)!.props.onClick())
 
     expect(previewGit).toHaveBeenCalledWith({ team_id: 'team-1', repo_url: 'https://github.com/acme/skills.git', ref: null }, { silent: true })
-    expect(toastError).toHaveBeenCalledWith('Unknown error')
+    expect(toastError).toHaveBeenCalledWith('platform.skills.unknownError')
     expect(JSON.stringify(renderer.toJSON())).not.toContain('platform.skills.import.previewTitle')
   })
 

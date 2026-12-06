@@ -12,14 +12,14 @@ const toolsApi = {
   test: mock(async () => ({ success: true, result: { ok: true } })),
 }
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => Object.assign(
     (key: string, values?: Record<string, unknown>) => `${key}${values ? `:${Object.values(values).join(',')}` : ''}`,
     { has: () => true }
   ),
 }))
 
-mock.module('next/image', () => ({
+mock.module('@/lib/image', () => ({
   default: ({ alt = '', src = '' }: { alt?: string; src?: string }) => <img alt={alt} src={src} />,
 }))
 

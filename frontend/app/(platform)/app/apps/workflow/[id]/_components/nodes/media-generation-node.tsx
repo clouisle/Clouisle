@@ -3,7 +3,7 @@
 import * as React from 'react'
 import { Handle, Position } from '@xyflow/react'
 import { Image as ImageIcon, Loader2, Video, XCircle } from 'lucide-react'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { ImageLightbox, VideoLightbox, useLightbox } from '@/components/chat/image-lightbox'
 import { cn } from '@/lib/utils'
 import type { NodeTrace } from '../node-output-renderer'
@@ -147,7 +147,7 @@ export function MediaGenerationNode({ selected, data }: MediaGenerationNodeProps
           type="button"
           className="nodrag nopan mt-2 flex aspect-video w-full items-center justify-center overflow-hidden rounded-xl border bg-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           onClick={() => setVideoLightboxOpen(true)}
-          aria-label="Open generated video"
+          aria-label={t('openVideoLabel')}
         >
           <video
             src={videoUrl}

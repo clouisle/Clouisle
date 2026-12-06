@@ -58,7 +58,7 @@ kubectl logs -f deployment/worker
 ### Access Logs
 
 - Gunicorn access logs (api)
-- The frontend container runs `node server.js` directly; nginx is not part of the deployment. If you need reverse-proxy access logs, run nginx externally in front of the frontend.
+- The frontend container runs Nginx. Inspect its access and error logs with `docker compose logs frontend` or `kubectl logs deployment/frontend`.
 
 ## Integration with Monitoring Tools
 

@@ -12,17 +12,20 @@ const toastError = mock()
 const open = mock()
 let permissions = new Set<string>()
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useLocale: () => 'en',
   useTranslations: () => (key: string, values?: Record<string, unknown>) =>
     values ? `${key}:${Object.values(values).join(',')}` : key,
 }))
-mock.module('next/navigation', () => ({ useRouter: () => ({ push }) }))
+mock.module('@/lib/navigation', () => ({ useRouter: () => ({ push }) }))
 mock.module('sonner', () => ({ toast: { success: toastSuccess, error: toastError } }))
 mock.module('@/lib/api', () => ({
   adminKnowledgeBasesApi: { getDocuments, deleteDocument, processDocument, retryFailedChunks, downloadDocument },
 }))
-mock.module('@/lib/utils', () => ({ formatDateTime: (value: string) => `date:${value}` }))
+mock.module('@/lib/utils', () => ({
+  formatDateTime: (value: string) => `date:${value}`,
+  cn: (...values: unknown[]) => values.filter(Boolean).join(' '),
+}))
 mock.module('@/components/permission-guard', () => ({
   useCanPerform: () => ({ canPerform: (permission: string) => permissions.has(permission) }),
 }))
@@ -58,6 +61,8 @@ mock.module('@/components/ui/data-table-faceted-filter', () => ({ DataTableFacet
 mock.module('lucide-react', () => ({
   MoreHorizontal: 'MoreHorizontal', Trash2: 'Trash2', RefreshCw: 'RefreshCw', Eye: 'Eye',
   FileText: 'FileText', FileType: 'FileType', Link: 'Link', CheckCircle: 'CheckCircle',
+  FileAudio: 'FileAudio', FileCode: 'FileCode', FileIcon: 'FileIcon',
+  FileImage: 'FileImage', FileVideo: 'FileVideo',
   XCircle: 'XCircle', Loader2: 'Loader2', Clock: 'Clock', ChevronLeft: 'ChevronLeft',
   ChevronRight: 'ChevronRight', ChevronsLeft: 'ChevronsLeft', ChevronsRight: 'ChevronsRight',
   Search: 'Search', X: 'X', Settings2: 'Settings2', Play: 'Play', Download: 'Download',

@@ -1,8 +1,8 @@
 'use client'
 
 import * as React from 'react'
-import { useParams, useRouter } from 'next/navigation'
-import { useTranslations } from 'next-intl'
+import { useParams, useRouter } from '@/lib/navigation'
+import { useTranslations } from '@/lib/i18n'
 import { toast } from 'sonner'
 import {
   ReactFlow,
@@ -50,7 +50,7 @@ import {
   Code,
   GraduationCap,
 } from 'lucide-react'
-import Image from 'next/image'
+import Image from '@/lib/image'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import {

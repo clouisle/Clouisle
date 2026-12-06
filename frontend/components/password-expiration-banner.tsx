@@ -1,12 +1,12 @@
 'use client'
 
 import * as React from 'react'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { usersApi, type PasswordStatus } from '@/lib/api'
 import { AlertCircle, X } from 'lucide-react'
-import Link from 'next/link'
+import Link from '@/lib/link'
 
 export function PasswordExpirationBanner() {
   const t = useTranslations('auth')

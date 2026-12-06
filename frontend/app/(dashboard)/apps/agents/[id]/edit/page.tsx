@@ -1,14 +1,13 @@
+'use client'
+
 import { RoutePermissionGuard } from '@/components/auth/permission-guard'
 import { Header } from '@/components/layout/header'
 import { AdminAgentEditClient } from '../../../_components/admin-agent-edit-client'
 import { AdminAppEditProviders } from '../../../_components/admin-app-edit-providers'
+import { useParams } from '@/lib/navigation'
 
-export default async function AdminAgentEditPage({
-  params,
-}: {
-  params: Promise<{ id: string }>
-}) {
-  const { id } = await params
+export default function AdminAgentEditPage() {
+  const { id = '' } = useParams<{ id: string }>()
 
   return (
     <RoutePermissionGuard>

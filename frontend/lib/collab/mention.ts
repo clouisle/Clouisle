@@ -428,7 +428,7 @@ export function installMentionDelivery(
       return
     }
     if (decoding.peekVarUint(decoder) === MENTION_ACK_SUBTYPE) {
-      let ack: MentionAck | null = null
+      let ack: MentionAck | null
       try {
         ack = readMentionAck(decoder)
       } catch {

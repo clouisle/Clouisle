@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { Loader2, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { memoriesApi, type MemoryEntity } from '@/lib/api/admin/memories'
@@ -243,7 +243,7 @@ export function EntityDialog({ entity, open, onOpenChange, onSuccess }: EntityDi
               />
               <FieldError>{fieldErrors.properties}</FieldError>
               <p className="text-xs text-muted-foreground">
-                JSON format
+                {t('jsonFormat')}
               </p>
             </div>
 

@@ -23,7 +23,6 @@
     "back": "Back",
     "next": "Next",
     "submit": "Submit",
-    "close": "Close",
     "menu": "Menu",
     "yes": "Yes",
     "no": "No",
@@ -202,6 +201,12 @@
       "columnName": "Column {index}",
       "extraColumnName": "Extra {index}",
       "openCsvActions": "Open CSV actions"
-    }
+    },
+    "uploaded": "Uploaded",
+    "close": "Close",
+    "more": "More",
+    "previousSlide": "Previous slide",
+    "nextSlide": "Next slide",
+    "copyCode": "Copy code"
   }
 }

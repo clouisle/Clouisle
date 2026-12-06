@@ -20,7 +20,7 @@ const toastSuccess = mock(() => {})
 const toastError = mock(() => {})
 const consoleError = mock(() => {})
 
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('sonner', () => ({ toast: { success: toastSuccess, error: toastError } }))
 mock.module('lucide-react', () => ({ Loader2: () => null, Brain: () => null }))
 mock.module('@/components/ui/card', () => ({

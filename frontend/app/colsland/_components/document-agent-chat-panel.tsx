@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { Crosshair, Loader2, X } from 'lucide-react'
 
 import { ConversationMessageList } from '@/components/chat/conversation-message-list'

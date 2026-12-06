@@ -35,7 +35,7 @@ let permissions: Record<string, true> = {}
 let dialogProps: { open: boolean; provider: Integration | null; types: IntegrationType[]; onClose: (success?: boolean) => void } | null = null
 
 mock.module('sonner', () => ({ toast: { success: toastSuccess, error: toastError } }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('@/components/ui/card', () => ({
   Card: ({ children, ...props }: React.PropsWithChildren) => <section {...props}>{children}</section>,
   CardContent: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
@@ -64,7 +64,7 @@ mock.module('@/components/ui/alert-dialog', () => ({
 }))
 mock.module('@/lib/api/admin/integrations', () => ({ integrationsApi: { list, types, getEmail, getWebhook, getFeishuConfig, updateEmail, updateWebhook, updateFeishuConfig, update, delete: remove, testConnection } }))
 mock.module('@/components/permission-guard', () => ({ useCanPerform: () => ({ canPerform: (permission: string) => Boolean(permissions[permission]) }) }))
-mock.module('next/navigation', () => ({ useRouter: () => ({ push }) }))
+mock.module('@/lib/navigation', () => ({ useRouter: () => ({ push }) }))
 mock.module('./_components/login-integration-dialog', () => ({ LoginIntegrationDialog: (props: NonNullable<typeof dialogProps>) => { dialogProps = props; return props.open ? <div data-login-editor={props.provider?.id || 'new'} /> : null } }))
 
 const { default: SiteSettingsIntegrationsPage } = await import('./page')

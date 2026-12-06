@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { useTranslations } from 'next-intl'
+import { useTranslations } from '@/lib/i18n'
 import { toast } from 'sonner'
 import { permissionsApi, type Permission } from '@/lib/api/admin/roles'
 import { normalizeValidationErrors, clearValidationError, getValidationSummaryEntries,

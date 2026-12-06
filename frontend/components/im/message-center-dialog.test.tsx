@@ -16,12 +16,12 @@ function nodeText(node: unknown): string {
   return Array.isArray(children) ? children.map(nodeText).join('') : ''
 }
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string) => key,
   useLocale: () => 'zh',
 }))
 const routerPush = mock(() => {})
-mock.module('next/navigation', () => ({
+mock.module('@/lib/navigation', () => ({
   useRouter: () => ({ push: routerPush, replace: mock(() => {}) }),
 }))
 const element = ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => (

@@ -4,7 +4,7 @@ import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { FilePreviewPanel } from './file-preview-panel'
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string) => key,
 }))
 mock.module('mermaid', () => ({
@@ -31,6 +31,9 @@ Object.assign(globalThis, {
   HTMLElement: window.HTMLElement,
   Node: window.Node,
   Event: window.Event,
+  // CSV rendering mounts synchronously through the local dynamic shim, and its
+  // dark-theme subscription observes the document element.
+  MutationObserver: window.MutationObserver,
   ResizeObserver: ResizeObserverStub,
 })
 ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true

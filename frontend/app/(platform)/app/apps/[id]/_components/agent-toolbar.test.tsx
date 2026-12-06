@@ -4,8 +4,8 @@ const jsx = (type: unknown, props: Record<string, unknown>) => ({ type, props })
 
 mock.module('react/jsx-runtime', () => ({ jsx, jsxs: jsx, Fragment: Symbol.for('react.fragment') }))
 mock.module('react/jsx-dev-runtime', () => ({ jsxDEV: jsx, Fragment: Symbol.for('react.fragment') }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
-mock.module('next/link', () => ({ default: 'Link' }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/link', () => ({ default: 'Link' }))
 mock.module('lucide-react', () => ({
   Settings: 'Settings', ChevronDown: 'ChevronDown', MessageSquare: 'MessageSquare',
   Save: 'Save', Loader2: 'Loader2', PanelLeftClose: 'PanelLeftClose',

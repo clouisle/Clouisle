@@ -11,7 +11,7 @@ Object.assign(globalThis, {
   window: { open, location: { origin: 'https://app.example.test' } },
 })
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string) => key,
 }))
 mock.module('lucide-react', () => ({

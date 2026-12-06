@@ -9,7 +9,7 @@ import pytest_asyncio
 from tortoise.context import TortoiseContext
 
 from app.llm.types import ChatResponse, FinishReason, FunctionCall, ToolCall, Usage
-from app.services.agent_loop import AgentLoop, AgentLoopContext, ContextTurn
+from app.services.harness_runtime import AgentLoop, AgentLoopContext, ContextTurn
 from app.services.observability_payload import load_tool_payload
 
 

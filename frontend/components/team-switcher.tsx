@@ -1,8 +1,8 @@
 'use client'
 
 import * as React from 'react'
-import { useTranslations } from 'next-intl'
-import Link from 'next/link'
+import { useTranslations } from '@/lib/i18n'
+import Link from '@/lib/link'
 import { Check, ChevronsUpDown, Users, Settings } from 'lucide-react'
 import { useTeam } from '@/contexts/team-context'
 import { usePermissions } from '@/hooks/use-permissions'

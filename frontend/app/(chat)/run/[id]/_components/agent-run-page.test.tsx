@@ -25,9 +25,9 @@ mock.module('react/jsx-runtime', () => ({
   jsxs: (type: unknown, props: Record<string, unknown> = {}) => ({ type, props }),
   Fragment: Symbol.for('react.fragment'),
 }))
-mock.module('next/navigation', () => ({ useRouter: () => ({ push: mock(() => {}), replace: mock(() => {}) }), useSearchParams: () => ({ get: () => null }) }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
-mock.module('next/image', () => ({ default: () => null }))
+mock.module('@/lib/navigation', () => ({ useRouter: () => ({ push: mock(() => {}), replace: mock(() => {}) }), useSearchParams: () => ({ get: () => null }) }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/image', () => ({ default: () => null }))
 mock.module('lucide-react', () => ({ AlertCircle: () => null, ChevronDown: () => null, ChevronUp: () => null, Loader2: () => null, RefreshCw: () => null, Sparkles: () => null }))
 const MockApiError = class extends Error {
   code = 0
@@ -93,27 +93,6 @@ describe('AgentRunPage', () => {
     effects.forEach((e) => e())
     expect(tree).toBeDefined()
     expect(JSON.stringify(tree)).toContain('Acme Inc')
-  })
-
-  test('opens variables panel when required variables are missing on send', async () => {
-    mock.module('@/components/chat', () => ({
-      ChatContainer: (p: Record<string, unknown>) => ({ type: 'chat-container', props: p }),
-      ChatInput: (p: Record<string, unknown>) => ({ type: 'chat-input', props: p }),
-      VariableForm: (p: Record<string, unknown>) => ({ type: 'variable-form', props: p }),
-      useVariableForm: () => ({ values: {}, setValues: mock(() => {}), needsInput: true, fieldErrors: {}, validate: () => false }),
-    }))
-    const { AgentRunPage: Reloaded } = await import('./agent-run-page')
-    stateIndex = 0
-    effectIndex = 0
-    states.length = 0
-    states[0] = { ...metadata, variables: [{ name: 'query', type: 'string', required: true, hidden: false }] }
-    states[1] = false
-    states[2] = null
-    states[3] = ''
-    states[4] = false
-    const tree = Reloaded({ id: 'agent-1' })
-    effects.forEach((e) => e())
-    expect(tree).toBeDefined()
   })
 
   test('sends a suggested question through the empty state', async () => {

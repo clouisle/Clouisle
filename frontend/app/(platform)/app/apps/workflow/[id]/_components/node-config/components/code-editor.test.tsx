@@ -34,7 +34,7 @@ mock.module('react/jsx-runtime', () => ({ jsx, jsxs: jsx, Fragment: Symbol.for('
 mock.module('react/jsx-dev-runtime', () => ({ jsxDEV: jsx, Fragment: Symbol.for('react.fragment') }))
 mock.module('@monaco-editor/react', () => ({ default: editor }))
 mock.module('next-themes', () => ({ useTheme: () => ({ resolvedTheme: 'dark' }) }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('lucide-react', () => ({ Copy: component, Check: component, Maximize2: component, X: component, HelpCircle: component }))
 mock.module('@/components/ui/button', () => ({ Button: component }))
 mock.module('@/components/ui/select', () => ({ Select: component, SelectContent: component, SelectItem: component, SelectTrigger: component, SelectValue: component }))

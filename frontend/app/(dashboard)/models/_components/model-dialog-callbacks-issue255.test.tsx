@@ -36,7 +36,7 @@ mock.module('react', () => ({
   useMemo: <T,>(factory: () => T) => factory(),
   useEffect: (effect: () => void) => effects.push(effect),
 }))
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => Object.assign(
     (key: string) => key,
     { has: (key: string) => !key.endsWith('.custom') },

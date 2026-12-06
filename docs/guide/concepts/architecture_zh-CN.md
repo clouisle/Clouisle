@@ -8,7 +8,7 @@ Clouisle 采用现代化、可扩展的架构，前端、后端和基础设施�
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│                         前端 (Next.js 16)                        │
+│                         前端 (React SPA)                         │
 │  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────────────┐ │
 │  │  管理后台 │  │  用户平台 │  │   聊天   │  │  认证 (SSO/登录) │ │
 │  └──────────┘  └──────────┘  └──────────┘  └──────────────────┘ │
@@ -39,15 +39,15 @@ Clouisle 采用现代化、可扩展的架构，前端、后端和基础设施�
 
 ### 前端层
 
-**框架**: Next.js 16 with App Router
-- **开发/构建工具**: Bun 1.0+
-- **生产运行时**: Node.js 22 运行 Next.js standalone 服务器（`node server.js`）
+**框架**: React 与 React Router
+- **开发/构建工具**: Vite 与 Bun
+- **生产运行时**: Nginx 提供静态文件，不需要 Node.js 服务
 - **语言**: TypeScript
 - **状态管理**: React hooks + Context API
 - **API 客户端**: Axios with custom interceptors
 
 **主要特性**:
-- 服务端渲染 (SSR) 以获得最佳性能
+- 浏览器负责路由，支持直接打开深层链接；FastAPI 提供聊天分享预览
 - 多个路由组用于不同的用户体验
 - 通过服务器发送事件 (SSE) 实现实时更新
 - 国际化 (i18n) 支持
@@ -95,11 +95,9 @@ Clouisle 采用现代化、可扩展的架构，前端、后端和基础设施�
 #### 1. 用户请求流程
 
 ```
-浏览器 → （可选外部反向代理 / Ingress）→ Next.js SSR（node server.js）→ API 请求 → FastAPI 后端
-                                                      ↓
-                                                 PostgreSQL
-                                                      ↓
-                                                   响应
+浏览器 → Nginx → 静态文件与浏览器路由
+      → 同源 /api/* → FastAPI → PostgreSQL
+      → /chat/<id> → FastAPI 将通用的聊天预览信息加入静态 HTML 入口
 ```
 
 #### 2. 聊天请求流程（带 RAG）
@@ -148,7 +146,7 @@ Agent 使用 `off`、`auto` 或 `agentic` 选择 RAG 行为。知识库检索另
 ### 水平扩展
 
 **前端**:
-- 无状态 Next.js standalone 实例
+- 提供静态文件的无状态 Nginx 实例
 - 可扩展到多个副本
 - 负载均衡器分配流量
 
@@ -294,7 +292,7 @@ Worker 消费 `default`、`agent`、`knowledge` 和 `workflow` 队列；持久�
 - 错误堆栈跟踪
 
 **访问日志**:
-- Next.js standalone 服务器日志（前端；容器只运行 `node server.js`，**不含 Nginx** —— `deploy/nginx/default.conf` 是可选的外部反向代理示例，不在镜像内）
+- Web 服务器访问日志（前端；静态产物由部署的反向代理或静态托管服务提供）
 - Gunicorn 访问日志（后端；生产模式通过 `python main.py server --no-reload` 运行 Gunicorn + `uvicorn.workers.UvicornWorker`）。API 与 worker 启动时校验 schema，仅在缺少所需表时自动执行引导，并由 PostgreSQL advisory lock 串行化；正常启动不执行 DDL。
 - API 端点使用情况
 

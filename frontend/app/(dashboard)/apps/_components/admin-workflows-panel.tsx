@@ -1,9 +1,9 @@
 'use client'
 
-import Image from 'next/image'
-import Link from 'next/link'
+import Image from '@/lib/image'
+import Link from '@/lib/link'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useLocale, useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from '@/lib/i18n'
 import { Copy, Download, FileEdit, Loader2, MoreHorizontal, Plus, Search, Send, Trash2, Upload, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
@@ -46,7 +46,7 @@ import { formatDateTime } from '@/lib/utils'
 function getErrorMessage(error: unknown) {
   if (error instanceof ApiError) return error.message
   if (error instanceof Error) return error.message
-  return 'Unknown error'
+  return ''
 }
 
 function AppIcon({ icon, name }: { icon?: string | null; name: string }) {
@@ -102,7 +102,7 @@ export function AdminWorkflowsPanel() {
         const data = await adminTeamsApi.getTeams(1, 100, undefined, { silent: true })
         setTeams(data.items)
       } catch (error) {
-        toast.error(getErrorMessage(error))
+        toast.error(getErrorMessage(error) || t('unknownError'))
       }
     }
     void loadTeams()
@@ -133,7 +133,7 @@ export function AdminWorkflowsPanel() {
       setTeamOptions(filterOptions.teams)
       setCreatorOptions(filterOptions.creators)
     } catch (error) {
-      toast.error(getErrorMessage(error))
+      toast.error(getErrorMessage(error) || t('unknownError'))
     } finally {
       setLoading(false)
     }
@@ -188,7 +188,7 @@ export function AdminWorkflowsPanel() {
       toast.success(t(successKey))
       await loadWorkflows()
     } catch (error) {
-      toast.error(getErrorMessage(error))
+      toast.error(getErrorMessage(error) || t('unknownError'))
     }
   }
 
@@ -197,7 +197,7 @@ export function AdminWorkflowsPanel() {
       const { blob, filename } = await adminPackagesApi.export('workflow', workflow.id, { silent: true })
       downloadBlob(blob, filename)
     } catch (error) {
-      toast.error(getErrorMessage(error))
+      toast.error(getErrorMessage(error) || t('unknownError'))
     }
   }
 

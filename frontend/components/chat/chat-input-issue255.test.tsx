@@ -6,7 +6,7 @@ import type { ChatInputFile } from './chat-input'
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string, values?: Record<string, unknown>) => (
     values ? `${key}:${JSON.stringify(values)}` : key
   ),
@@ -64,7 +64,7 @@ describe('ChatInput attachment interactions', () => {
     const input = tree.root.findByType('input')
     act(() => { input.props.onChange({ target: { files: [attachment('large.txt', 'text/plain', 3)] } }) })
     expect(onFilesChange).not.toHaveBeenCalled()
-    expect(tree.root.findByProps({ className: 'mb-2 text-xs text-destructive' }).children.join('')).toContain('fileTooLarge')
+    expect(tree.root.findAllByType('p').some((node) => node.children.join('').includes('fileTooLarge'))).toBe(true)
 
     act(() => { input.props.onChange({ target: { files: [attachment('photo.png', 'image/png')] } }) })
     const added = onFilesChange.mock.calls[0][0] as ChatInputFile[]

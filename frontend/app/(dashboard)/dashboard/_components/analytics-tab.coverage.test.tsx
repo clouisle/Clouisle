@@ -21,7 +21,7 @@ Object.assign(globalThis, {
   cancelAnimationFrame,
 })
 
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('lucide-react', () => ({
   Workflow: () => null,
   TrendingUp: () => null,

@@ -35,12 +35,12 @@ mock.module('react/jsx-runtime', () => ({
 }))
 const replace = mock(() => {})
 const push = mock(() => {})
-mock.module('next/navigation', () => ({
+mock.module('@/lib/navigation', () => ({
   useRouter: () => ({ push, replace }),
   useSearchParams: () => new URLSearchParams(),
 }))
-mock.module('next/image', () => ({ default: () => null }))
-mock.module('next-intl', () => ({ useLocale: () => 'en', useTranslations: () => (key: string) => key }))
+mock.module('@/lib/image', () => ({ default: () => null }))
+mock.module('@/lib/i18n', () => ({ useLocale: () => 'en', useTranslations: () => (key: string) => key }))
 mock.module('lucide-react', () => Object.fromEntries(
   ['AlertCircle', 'CheckCircle2', 'ChevronDown', 'Circle', 'GitBranch', 'Loader2', 'PanelLeft', 'PanelLeftClose', 'Play', 'RotateCcw', 'SkipForward', 'Square', 'SquarePlay', 'XCircle'].map((name) => [name, () => null]),
 ))

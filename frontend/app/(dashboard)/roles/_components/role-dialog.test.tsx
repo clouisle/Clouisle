@@ -42,7 +42,7 @@ const jsx = (type: unknown, props: Record<string, unknown>) => ({ type, props })
 const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: Symbol('fragment') }
 mock.module('react/jsx-runtime', () => jsxRuntime)
 mock.module('react/jsx-dev-runtime', () => jsxRuntime)
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('sonner', () => ({ toast }))
 mock.module('@/lib/api/admin/roles', () => ({ rolesApi, permissionsApi }))
 mock.module('@/lib/validation', () => ({

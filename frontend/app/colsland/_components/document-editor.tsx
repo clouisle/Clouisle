@@ -1,8 +1,8 @@
 'use client'
 
 import * as React from 'react'
-import { useRouter, useSearchParams } from 'next/navigation'
-import { useTranslations } from 'next-intl'
+import { useRouter, useSearchParams } from '@/lib/navigation'
+import { useTranslations } from '@/lib/i18n'
 import { AlertTriangle, Check, History, Loader2 } from 'lucide-react'
 import type { BlockNoteEditor } from '@blocknote/core'
 import { toast } from 'sonner'

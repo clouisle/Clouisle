@@ -8,8 +8,8 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 let params: Record<string, string | string[]> = {}
 let workspace: { fileTree: FileTree | null; loading: boolean }
 
-mock.module('next/navigation', () => ({ useParams: () => params }))
-mock.module('next-intl', () => ({
+mock.module('@/lib/navigation', () => ({ useParams: () => params }))
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string) => `label:${key}`,
 }))
 mock.module('@/app/colsland/_components/workspace-context', () => ({

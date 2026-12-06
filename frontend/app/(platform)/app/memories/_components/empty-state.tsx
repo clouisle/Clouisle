@@ -1,8 +1,8 @@
 'use client'
 
 import { Brain } from 'lucide-react'
-import { useRouter } from 'next/navigation'
-import { useTranslations } from 'next-intl'
+import { useRouter } from '@/lib/navigation'
+import { useTranslations } from '@/lib/i18n'
 
 import { Button } from '@/components/ui/button'
 

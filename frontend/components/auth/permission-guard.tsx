@@ -2,7 +2,7 @@
 
 import { usePermissions } from '@/hooks/use-permissions'
 import { canAccessRoute } from '@/lib/route-permissions'
-import { usePathname, useRouter } from 'next/navigation'
+import { usePathname, useRouter } from '@/lib/navigation'
 import { useEffect } from 'react'
 
 interface PermissionGuardProps {

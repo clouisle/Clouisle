@@ -8,7 +8,7 @@ Clouisle uses **3 Docker images** that run as **5 application services**:
 |-------|------------|-------------|
 | `clouisle-backend` | `api`, `worker`, `beat` | FastAPI API server, general Celery worker, and Celery beat scheduler |
 | `clouisle-sandbox-worker` | `sandbox-worker` | Sandbox task execution and artifact collection |
-| `clouisle-frontend` | `frontend` | Next.js standalone server running with `node server.js` |
+| `clouisle-frontend` | `frontend` | Static React app served by Nginx |
 
 WeChat polling tasks run on the `default` queue consumed by the ordinary `worker`; they share its configured Celery concurrency slots with other default-queue tasks. This requires no additional worker process or queue. Existing `WECHAT_POLL_BATCH_SIZE`, `WECHAT_POLL_CONCURRENCY`, and `WECHAT_POLL_MAX_BATCHES` settings still bound the polling work.
 
@@ -18,12 +18,12 @@ The API service is named `api` in deployment files. Older docs and scripts may r
 
 ### Request Routing
 
-The frontend container serves the Next.js standalone app on port 3000. It does not include Nginx. In production, route traffic with an external reverse proxy or Ingress:
+The frontend container serves the static app on port 3000. Nginx forwards `/api/*` and `/chat/<agent-id>` to FastAPI. Anonymous chat links keep the generic preview, so they never expose Agent details. All other page URLs, including deep links, load the browser app. If using an external reverse proxy or Ingress:
 
 - `/api/*` → `api:8000`
 - `/` → `frontend:3000`
 
-`deploy/nginx/default.conf` is an optional external Nginx example, not part of the current frontend image.
+Keep the frontend and backend images on the same release. Leave `/chat/<agent-id>` routed to the frontend gateway unless the external proxy also routes it to FastAPI. FastAPI reads the static HTML shell from the frontend service at `FRONTEND_INTERNAL_URL` (default `http://frontend:3000`).
 
 ---
 
@@ -92,7 +92,7 @@ Compose pulls the published `latest` images listed above by default.
 
 | Service | Port | Description |
 |---------|------|-------------|
-| `frontend` | 3000 | Next.js standalone server |
+| `frontend` | 3000 | Nginx static frontend and same-origin proxy |
 | `api` | 8000 | FastAPI API server |
 | `worker` | — | Celery worker for `default,agent,knowledge,workflow` queues; WeChat polling uses `default` and shares worker slots |
 | `sandbox-worker` | — | Celery worker for stateless `sandbox` tasks and its own session-affinity queue |

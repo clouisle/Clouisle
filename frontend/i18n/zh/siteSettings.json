@@ -174,7 +174,9 @@
       "feishuButtonText": "登录按钮文案",
       "feishuButtonTextDesc": "显示在飞书登录按钮上的文案，留空则使用默认文案。",
       "callbackUrl": "重定向地址",
-      "callbackUrlDesc": "请把该地址登记为身份源的重定向地址；未在身份源侧允许前，登录回调会被拒绝。"
+      "callbackUrlDesc": "请把该地址登记为身份源的重定向地址；未在身份源侧允许前，登录回调会被拒绝。",
+      "collapseDepartment": "收起部门",
+      "expandDepartment": "展开部门"
     },
     "autoNotifications": {
       "tab": "自动通知",
@@ -328,7 +330,6 @@
     "siteUrl": "站点 URL",
     "siteBranding": "站点品牌",
     "siteBrandingDescription": "自定义站点的视觉标识",
-    "siteIcon": "站点图标",
     "siteIconDescription": "用于浏览器标签页和侧边栏显示",
     "uploadIcon": "上传图标",
     "siteIconHint": "推荐尺寸：64x64 像素，支持 PNG、SVG 格式",
@@ -638,6 +639,7 @@
     "objectStorageAccessKey": "访问密钥",
     "objectStorageSecretKey": "密钥",
     "objectStorageSecure": "端点未包含协议时使用 HTTPS",
-    "objectStorageForcePathStyle": "使用路径风格地址"
+    "objectStorageForcePathStyle": "使用路径风格地址",
+    "siteIcon": "站点图标"
   }
 }

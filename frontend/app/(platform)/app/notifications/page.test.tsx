@@ -3,7 +3,7 @@ import * as React from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 
 const replace = mock(() => {});
-mock.module("next/navigation", () => ({
+mock.module("@/lib/navigation", () => ({
   useRouter: () => ({ replace }),
 }));
 

@@ -15,6 +15,11 @@ class Settings(BaseSettings):
     # Seeds the public site_url setting; not used at runtime.
     FRONTEND_URL: str = "http://localhost:3000"
 
+    # Internal frontend origin used to read the static SPA shell for per-Agent
+    # share metadata at ``/chat/{agent_id}``. Server-to-server only; browsers
+    # keep using the public site URL.
+    FRONTEND_INTERNAL_URL: str = "http://frontend:3000"
+
     # Timezone
     TIMEZONE: str = "Asia/Shanghai"
 

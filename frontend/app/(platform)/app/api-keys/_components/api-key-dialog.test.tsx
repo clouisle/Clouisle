@@ -10,7 +10,7 @@ const success = mock();
 const onOpenChange = mock();
 const onSuccess = mock();
 
-mock.module("next-intl", () => ({
+mock.module("@/lib/i18n", () => ({
   useTranslations: () => (key: string) => key,
 }));
 mock.module("sonner", () => ({ toast: { success } }));

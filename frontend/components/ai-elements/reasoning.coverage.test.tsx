@@ -19,6 +19,10 @@ mock.module('@/components/ui/trace', () => ({
   TraceTitle: ({ children }: React.PropsWithChildren) => <span>{children}</span>,
   TraceDescription: ({ children }: React.PropsWithChildren) => <span>{children}</span>,
 }))
+mock.module('@/lib/i18n', () => ({
+  useTranslations: () => (key: string, values?: Record<string, unknown>) =>
+    values ? `${key}:${JSON.stringify(values)}` : key,
+}))
 mock.module('streamdown', () => ({
   Streamdown: ({ children, components }: { children: React.ReactNode, components?: { p?: typeof paragraphRenderer } }) => {
     paragraphRenderer = components?.p

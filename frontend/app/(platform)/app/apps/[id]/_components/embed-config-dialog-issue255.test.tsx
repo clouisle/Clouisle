@@ -23,11 +23,11 @@ const component = (name: string) => Object.assign(
   { displayName: name }
 )
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string, values?: { value?: string }) =>
     values?.value ? `${key}:${values.value}` : key,
 }))
-mock.module('next/link', () => ({ default: component('mock-link') }))
+mock.module('@/lib/link', () => ({ default: component('mock-link') }))
 mock.module('sonner', () => ({ toast: { success } }))
 mock.module('lucide-react', () => ({ Copy: component('mock-copy'), Check: component('mock-check') }))
 mock.module('@/lib/api', () => ({

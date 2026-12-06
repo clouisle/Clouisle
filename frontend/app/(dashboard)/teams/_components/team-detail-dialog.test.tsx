@@ -15,7 +15,7 @@ const usersApi = { getUsers: mock() }
 const toast = { success: mock() }
 let permissions = new Set<string>()
 const currentUser: { id: string; is_superuser?: boolean } | null = { id: 'owner-1', is_superuser: false }
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string, values?: Record<string, unknown>) => values ? `${key}:${JSON.stringify(values)}` : key,
 }))
 mock.module('sonner', () => ({ toast }))

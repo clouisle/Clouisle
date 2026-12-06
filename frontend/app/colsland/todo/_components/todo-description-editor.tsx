@@ -5,7 +5,7 @@ import type { BlockNoteEditor } from '@blocknote/core'
 import { en, zh } from '@blocknote/core/locales'
 import { BlockNoteView } from '@blocknote/mantine'
 import { useCreateBlockNote } from '@blocknote/react'
-import { useLocale, useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from '@/lib/i18n'
 import { useTheme } from 'next-themes'
 import '@blocknote/mantine/style.css'
 

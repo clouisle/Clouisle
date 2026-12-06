@@ -1,5 +1,7 @@
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, mock, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
+
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 
 import { Avatar, AvatarFallback } from './avatar'
 import {
@@ -66,7 +68,7 @@ describe('simple UI primitive semantics', () => {
     expect(html).toContain('aria-current="page"')
     expect(html).toContain('aria-hidden="true"')
     expect(html).toContain('→')
-    expect(html).toContain('More')
+    expect(html).toContain('more')
   })
 
   test('exposes radio, switch, and toggle state semantics', () => {

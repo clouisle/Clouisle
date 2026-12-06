@@ -23,7 +23,7 @@ mock.module('react', () => ({
 }))
 mock.module('react/jsx-runtime', () => ({ jsx, jsxs: jsx, Fragment: Symbol.for('react.fragment') }))
 mock.module('react/jsx-dev-runtime', () => ({ jsxDEV: jsx, Fragment: Symbol.for('react.fragment') }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('lucide-react', () => ({ Bot: element, CirclePause: element, GitBranch: element, Workflow: element, Wrench: element, Code: element, X: element, RefreshCw: element, Infinity: element, LogOut: element, FileText: element, Combine: element, Variable: element, Braces: element, Link: element, Tags: element, MessageSquareText: element, Sparkles: element, Database: element, Images: element }))
 mock.module('@/lib/utils', () => ({ cn: (...values: unknown[]) => values.filter(Boolean).join(' ') }))
 

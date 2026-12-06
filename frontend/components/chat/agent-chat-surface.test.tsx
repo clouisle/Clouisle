@@ -8,14 +8,13 @@ import type { ChatMessage, ChatPreviewPayload } from './types'
 const chatContainerProps: Array<Record<string, unknown>> = []
 const chatInputProps: Array<Record<string, unknown>> = []
 const pendingAskUserProps: Array<Record<string, unknown>> = []
-const variableFormProps: Array<Record<string, unknown>> = []
 const pendingApprovalProps: Array<Record<string, unknown>> = []
 const interactionPanelProps: Array<Record<string, unknown>> = []
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string) => key,
 }))
-mock.module('next/image', () => ({
+mock.module('@/lib/image', () => ({
   default: ({ alt }: { alt: string }) => <img alt={alt} />,
 }))
 mock.module('lucide-react', () => ({
@@ -55,12 +54,6 @@ mock.module('./ask-user-form', () => ({
     return <aside data-pending-ask-user />
   },
 }))
-mock.module('./variable-form', () => ({
-  VariableForm: (props: Record<string, unknown>) => {
-    variableFormProps.push(props)
-    return <div data-variable-form />
-  },
-}))
 mock.module('@/components/tool-interactions', () => ({
   PendingToolApprovalCard: (props: Record<string, unknown>) => {
     pendingApprovalProps.push(props)
@@ -86,14 +79,11 @@ const { AgentChatEmptyState, AgentChatSurface } = await import('./agent-chat-sur
 
 const messages: ChatMessage[] = [{ id: 'assistant-1', role: 'assistant', parts: [] }]
 const onSubmit = mock(() => Promise.resolve())
-const onVariablesChange = mock(() => {})
-const onVariableAssetIdsChange = mock(() => {})
 
 function renderSurface(overrides: Record<string, unknown> = {}) {
   chatContainerProps.length = 0
   chatInputProps.length = 0
   pendingAskUserProps.length = 0
-  variableFormProps.length = 0
   pendingApprovalProps.length = 0
   interactionPanelProps.length = 0
   return renderToStaticMarkup(
@@ -102,36 +92,23 @@ function renderSurface(overrides: Record<string, unknown> = {}) {
       inputValue="draft"
       onInputChange={mock(() => {})}
       onSubmit={onSubmit}
-      variables={[{ name: 'query', type: 'string', required: true, hidden: false }] as never}
-      variableValues={{ query: 'value' }}
-      onVariablesChange={onVariablesChange}
-      onVariableAssetIdsChange={onVariableAssetIdsChange}
       {...overrides}
     />,
   )
 }
 
 describe('AgentChatSurface', () => {
-  test('preserves the intended 70 percent configure-panel width', () => {
+  test('renders the shared shell and composer', () => {
     const html = renderSurface()
 
     expect(chatContainerProps[0].messages).toBe(messages)
     expect(chatContainerProps[0].className).toContain('flex-1')
     expect(chatInputProps[0].value).toBe('draft')
     expect(chatInputProps[0].onSubmit).toBe(onSubmit)
-    expect(variableFormProps[0].onChange).toBe(onVariablesChange)
-    expect(variableFormProps[0].onAssetIdsChange).toBe(onVariableAssetIdsChange)
-    ;(variableFormProps[0].onAssetIdsChange as (name: string, ids: string[]) => void)('documents', ['asset-one'])
-    expect(onVariableAssetIdsChange).toHaveBeenCalledWith('documents', ['asset-one'])
-    expect(html).toContain('max-w-3xl')
-    expect(html).toContain('w-full')
-    expect(html).toContain('w-[70%]')
-    expect(html).toContain('max-h-60')
-    expect(html).toContain('overflow-y-auto')
-    expect(html).not.toContain('w-full overflow-hidden rounded-t-lg')
+    expect(html).not.toContain('data-variable-form')
   })
 
-  test('prioritizes the pending ask_user form over variables', () => {
+  test('prioritizes the pending ask_user form over the composer', () => {
     renderSurface({
       pendingAskUserToolCallId: 'call-1',
       onSubmitAskUser: mock(() => Promise.resolve()),
@@ -143,7 +120,6 @@ describe('AgentChatSurface', () => {
       pendingToolCallId: 'call-1',
       disabled: true,
     })
-    expect(variableFormProps).toHaveLength(0)
   })
   test('keeps the run active while approval or ask_user is waiting', () => {
     renderSurface({ isWaiting: true, inputDisabled: true, onStop: mock() })
@@ -170,7 +146,6 @@ describe('AgentChatSurface', () => {
       onRefreshRun,
     })
     expect(pendingAskUserProps).toHaveLength(0)
-    expect(variableFormProps).toHaveLength(0)
     expect(chatInputProps[0].disabled).toBe(true)
     expect(interactionPanelProps[0]).toMatchObject({
       runId: 'run-1',

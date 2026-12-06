@@ -250,6 +250,9 @@ async def test_activate_branch_includes_noncanonical_round_steps(monkeypatch):
         ),
     )
     db = object()
+    monkeypatch.setattr(
+        branching.Conversation, "filter", MagicMock(return_value=Query())
+    )
 
     await branching.activate_conversation_branch(
         conversation_id, [canonical], using_db=db

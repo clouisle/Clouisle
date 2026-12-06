@@ -4,7 +4,7 @@ import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
 import { feishuAgentApi, type FeishuAgentPreference } from '@/lib/api/feishu-agent'
 
 const translate = (key: string) => key
-mock.module('next-intl', () => ({ useTranslations: () => translate }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => translate }))
 mock.module('lucide-react', () => ({ HelpCircle: () => null, Loader2: () => null, RefreshCw: () => null }))
 mock.module('@/components/ui/button', () => ({ Button: (props: React.ButtonHTMLAttributes<HTMLButtonElement>) => <button {...props} /> }))
 mock.module('@/components/ui/label', () => ({ Label: (props: React.LabelHTMLAttributes<HTMLLabelElement>) => <label {...props} /> }))

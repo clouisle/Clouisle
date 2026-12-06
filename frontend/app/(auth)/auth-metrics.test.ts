@@ -1,11 +1,11 @@
 import { describe, expect, it, mock } from 'bun:test'
 
-mock.module('next/navigation', () => ({
+mock.module('@/lib/navigation', () => ({
   useRouter: () => ({ push: mock() }),
   useSearchParams: () => new URLSearchParams(),
 }))
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useLocale: () => 'en',
   useTranslations: () => (key: string) => `auth.${key}`,
 }))

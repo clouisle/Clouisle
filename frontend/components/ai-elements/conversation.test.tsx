@@ -1,6 +1,6 @@
 import { describe, expect, mock, test } from 'bun:test'
 import { createElement } from 'react'
-import { NextIntlClientProvider } from 'next-intl'
+import { NextIntlClientProvider } from '@/lib/i18n'
 import { renderToStaticMarkup } from 'react-dom/server'
 import {
   Conversation,
@@ -66,12 +66,18 @@ describe('Conversation', () => {
   })
 
   test('renders default empty-state guidance and allows custom content', () => {
-    const fallback = renderToStaticMarkup(createElement(ConversationEmptyState))
+    const fallback = renderToStaticMarkup(
+      createElement(NextIntlClientProvider, null, createElement(ConversationEmptyState)),
+    )
     const custom = renderToStaticMarkup(
       createElement(
-        ConversationEmptyState,
-        { title: 'Ignored fallback', description: 'Ignored description' },
-        createElement('p', null, 'Ask your first question'),
+        NextIntlClientProvider,
+        null,
+        createElement(
+          ConversationEmptyState,
+          { title: 'Ignored fallback', description: 'Ignored description' },
+          createElement('p', null, 'Ask your first question'),
+        ),
       ),
     )
 

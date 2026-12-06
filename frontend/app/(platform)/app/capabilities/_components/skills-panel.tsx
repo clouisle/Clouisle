@@ -1,8 +1,8 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import Link from 'next/link'
-import { useTranslations } from 'next-intl'
+import Link from '@/lib/link'
+import { useTranslations } from '@/lib/i18n'
 import { AlertCircle, CheckCircle2, FileArchive, GitBranch, Loader2, PackageOpen, RefreshCw, Upload } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
@@ -61,7 +61,7 @@ function getPreviewGroupKey(item: SkillPreviewItem) {
 function getErrorMessage(error: unknown) {
   if (error instanceof ApiError) return error.message
   if (error instanceof Error) return error.message
-  return 'Unknown error'
+  return ''
 }
 
 function PreviewSkillSummary({ item }: { item: SkillPreviewItem }) {
@@ -154,7 +154,7 @@ export function SkillsPanel() {
       )
       setSkills([...response.system, ...response.team])
     } catch (error) {
-      toast.error(getErrorMessage(error))
+      toast.error(getErrorMessage(error) || t('unknownError'))
     } finally {
       setLoading(false)
     }
@@ -214,7 +214,7 @@ export function SkillsPanel() {
     try {
       applyPreview(await skillsApi.previewZip(currentTeam.id, zipFile, { silent: true }))
     } catch (error) {
-      toast.error(getErrorMessage(error))
+      toast.error(getErrorMessage(error) || t('unknownError'))
     } finally {
       setPreviewLoading(false)
     }
@@ -231,7 +231,7 @@ export function SkillsPanel() {
         ref: gitRef.trim() || null,
       }, { silent: true }))
     } catch (error) {
-      toast.error(getErrorMessage(error))
+      toast.error(getErrorMessage(error) || t('unknownError'))
     } finally {
       setPreviewLoading(false)
     }
@@ -280,7 +280,7 @@ export function SkillsPanel() {
         await loadSkills()
       }
     } catch (error) {
-      toast.error(getErrorMessage(error))
+      toast.error(getErrorMessage(error) || t('unknownError'))
     } finally {
       setInstallLoading(false)
     }

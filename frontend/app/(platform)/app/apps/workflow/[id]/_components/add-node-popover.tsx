@@ -1,8 +1,8 @@
 'use client'
 
 import * as React from 'react'
-import { useTranslations } from 'next-intl'
-import { Bot, CirclePause, GitBranch, Workflow, Wrench, Code, X, RefreshCw, Infinity, LogOut, FileText, Combine, Variable, Braces, Link, Tags, MessageSquareText, Sparkles, Database, Images } from 'lucide-react'
+import { useTranslations } from '@/lib/i18n'
+import { Bot, CirclePause, GitBranch, Workflow, Wrench, Code, X, RefreshCw, Infinity as InfinityIcon, LogOut, FileText, Combine, Variable, Braces, Link, Tags, MessageSquareText, Sparkles, Database, Images } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 interface AddNodePopoverProps {
@@ -24,7 +24,7 @@ const nodeDefinitions: Record<string, { icon: React.ElementType; color: string }
   question_classifier: { icon: Tags, color: 'bg-violet-500' },
   decision: { icon: GitBranch, color: 'bg-violet-500' },
   iteration: { icon: RefreshCw, color: 'bg-cyan-500' },
-  loop: { icon: Infinity, color: 'bg-cyan-500' },
+  loop: { icon: InfinityIcon, color: 'bg-cyan-500' },
   iteration_exit: { icon: LogOut, color: 'bg-orange-500' },
   loop_exit: { icon: LogOut, color: 'bg-orange-500' },
   code: { icon: Code, color: 'bg-blue-500' },

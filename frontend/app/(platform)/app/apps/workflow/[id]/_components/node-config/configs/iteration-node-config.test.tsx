@@ -5,7 +5,7 @@ const component = function Component() {}
 mock.module('react', () => ({ default: { useMemo: (factory: () => unknown) => factory() }, useMemo: (factory: () => unknown) => factory() }))
 mock.module('react/jsx-runtime', () => ({ jsx, jsxs: jsx, Fragment: Symbol.for('react.fragment') }))
 mock.module('react/jsx-dev-runtime', () => ({ jsxDEV: jsx, Fragment: Symbol.for('react.fragment') }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('lucide-react', () => ({ Search: component, AlertCircle: component }))
 for (const [path, names] of [
   ['@/components/ui/input', ['Input']], ['@/components/ui/label', ['Label']], ['@/components/ui/switch', ['Switch']],

@@ -28,7 +28,7 @@ def test_safe_eval_rejects_unsafe_or_unsupported_expressions(expression):
 
 
 @pytest.mark.anyio
-async def test_calculate_normalizes_float_results_and_hides_failures():
+async def test_calculate_normalizes_float_results_and_surfaces_failures():
     assert await calculate("0.1 + 0.2") == {
         "expression": "0.1 + 0.2",
         "result": 0.3,
@@ -38,8 +38,7 @@ async def test_calculate_normalizes_float_results_and_hides_failures():
     failure = await calculate("1 / 0")
     assert failure["expression"] == "1 / 0"
     assert failure["success"] is False
-    assert failure["error"]
-    assert "division" not in failure["error"].lower()
+    assert "division by zero" in failure["error"].lower()
 
 
 @pytest.mark.anyio

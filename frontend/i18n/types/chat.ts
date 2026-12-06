@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-02T05:55:36.078Z
+// GENERATED — 2026-12-06T15:03:54.673Z
 // Source: i18n/en/chat.json
 export type ChatMessages = {
   chat: {
@@ -33,11 +33,6 @@ export type ChatMessages = {
       thinkingDefault: string
       thoughtDefault: string
       thinkingActive: string
-      thinkingCompleted: string
-      toolCallExecuting: string
-      toolCallCompleted: string
-      toolCallFailed: string
-      taskAction: string
       actionReadingFile: string
       actionEditingFile: string
       actionBrowsingDir: string
@@ -54,6 +49,10 @@ export type ChatMessages = {
       actionSendingTool: string
       actionCreatingTool: string
       actionRequestingTool: string
+      workedFor: string
+      durationSeconds: string
+      durationMinutes: string
+      durationMinutesSeconds: string
     }
     tool: {
       running: string
@@ -75,7 +74,6 @@ export type ChatMessages = {
       sources: string
       usedSources: string
       document: string
-      documentDefault: string
       url: string
       opensInNewTab: string
       page: string
@@ -83,7 +81,6 @@ export type ChatMessages = {
       segmentCount: string
       showMoreSources: string
       showMoreSegments: string
-      loadingSources: string
       contentTruncated: string
       close: string
       relevance: string
@@ -104,7 +101,6 @@ export type ChatMessages = {
       startChat: string
       selectPlaceholder: string
       fillRequired: string
-      fileInputNotSupported: string
       arrayPlaceholder: string
       objectPlaceholder: string
       selectFile: string
@@ -129,7 +125,6 @@ export type ChatMessages = {
       maxFilesReached: string
       dropFiles: string
       steeringQueued: string
-      followUpQueued: string
       attachmentsDisabledDuringRun: string
     }
     message: {
@@ -194,19 +189,38 @@ export type ChatMessages = {
       speed: string
       cachedTokens: string
       cacheCreationTokens: string
-      mermaidDiagram: string
-      mermaidCode: string
       mermaidZoomIn: string
       mermaidZoomOut: string
       mermaidFitToView: string
-      mermaidEnterFullscreen: string
-      mermaidExitFullscreen: string
       mermaidDownload: string
       mermaidDownloadLabel: string
-      mermaidEnterFullscreenLabel: string
-      mermaidExitFullscreenLabel: string
       mermaidRendering: string
       mermaidError: string
+      mermaidDiagram: string
+      mermaidDiagramTypes: {
+        flowchart: string
+        sequence: string
+        class: string
+        state: string
+        er: string
+        gantt: string
+        pie: string
+        journey: string
+        mindmap: string
+        timeline: string
+        gitgraph: string
+        quadrant: string
+        requirement: string
+        sankey: string
+        xychart: string
+        block: string
+        packet: string
+        architecture: string
+        kanban: string
+        treemap: string
+        radar: string
+        c4: string
+      }
       codePreview: string
       codeSource: string
       openCodePreview: string
@@ -237,16 +251,8 @@ export type ChatMessages = {
       runStatusQueued: string
       runStatusWaiting: string
       runStatusStopping: string
-      runStatusCompleting: string
-      runStatusCompleted: string
-      runStatusStopped: string
-      runStatusFailed: string
-      runStatusInterrupted: string
-      queuedInputLabel: string
       queuedSteering: string
       queuedFollowUp: string
-      committedSteering: string
-      committedFollowUp: string
       userGuidance: string
       userGuidancePending: string
       attachmentsDisabledDuringRun: string
@@ -261,6 +267,17 @@ export type ChatMessages = {
         submit: string
         submitting: string
       }
+      noMessages: string
+      startConversation: string
+      thoughtForSeconds: string
+      removeAttachment: string
+      previousBranch: string
+      nextBranch: string
+      mermaidRenderFailed: string
+      uploadedImage: string
+      thoughtForSecondsWithDuration: string
+      attachment: string
+      codeBlockText: string
     }
     lightbox: {
       zoomOut: string
@@ -272,5 +289,6 @@ export type ChatMessages = {
       showPrompt: string
       hidePrompt: string
     }
+    attachmentsDisabled: string
   }
 }

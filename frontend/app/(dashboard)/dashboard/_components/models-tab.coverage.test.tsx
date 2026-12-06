@@ -21,7 +21,7 @@ Object.assign(globalThis, {
   cancelAnimationFrame,
 })
 
-mock.module('next-intl', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('lucide-react', () => ({ Coins: () => null, MessageSquare: () => null }))
 mock.module('@/components/ui/card', () => ({
   Card: ({ children }: React.PropsWithChildren) => <div>{children}</div>,

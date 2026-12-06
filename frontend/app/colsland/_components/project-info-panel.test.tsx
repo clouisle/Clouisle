@@ -6,10 +6,10 @@ import type { ProjectDetail } from '@/lib/api'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string) => key,
 }))
-mock.module('next/link', () => ({
+mock.module('@/lib/link', () => ({
   default: ({
     href,
     children,

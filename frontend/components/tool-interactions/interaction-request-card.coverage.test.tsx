@@ -3,7 +3,7 @@ import { afterEach, describe, expect, mock, test } from 'bun:test'
 import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
 import type { RunInteraction, RunInteractionResponseInput } from '@/lib/api'
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string, values?: Record<string, unknown>) =>
     values?.field ? `${key}:${String(values.field)}` : key,
 }))

@@ -122,7 +122,7 @@ helm version
         │                           │
 ┌───────▼────────┐         ┌────────▼───────┐
 │   Frontend     │         │      API       │
-│   (Next.js)    │         │    (FastAPI)   │
+│   (Nginx)      │         │    (FastAPI)   │
 │   Deployment   │         │   Deployment   │
 │   2 replicas   │         │   2 replicas   │
 └────────────────┘         └────────────────┘
@@ -645,7 +645,7 @@ spec:
             periodSeconds: 30
 ```
 
-The frontend runs the Next.js standalone server (`node server.js`). The frontend image uses the same Docker build argument for its internal SSR and proxy targets, defaulting to `http://api:8000`. Do not override `BACKEND_INTERNAL_URL` at runtime. Browser `/api` traffic does not rely on that rewrite: the Ingress routes `/api` to the `api` Service (:8000) and `/` to the `frontend` Service (:3000).
+The frontend runs Nginx and serves the static app. The Ingress routes `/api` to the `api` Service (:8000) and `/` to the `frontend` Service (:3000). The frontend gateway forwards `/chat/<id>` to FastAPI for share metadata. FastAPI reads its HTML shell from `FRONTEND_INTERNAL_URL` (default `http://frontend:3000`). Upgrade both images together.
 
 ## Worker and Beat Deployments
 

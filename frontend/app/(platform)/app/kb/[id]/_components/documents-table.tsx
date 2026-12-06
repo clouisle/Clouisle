@@ -2,16 +2,14 @@
 
 import * as React from 'react'
 import { FeishuDocumentSource, isFeishuManaged } from '@/components/knowledge-bases/feishu-document-source'
-import { useLocale, useTranslations } from 'next-intl'
-import { useRouter } from 'next/navigation'
+import { FileTypeIcon } from '@/components/file-type-icon'
+import { useLocale, useTranslations } from '@/lib/i18n'
+import { useRouter } from '@/lib/navigation'
 import {
   MoreHorizontal,
   Trash2,
   RefreshCw,
   Eye,
-  FileText,
-  FileType,
-  Link,
   CheckCircle,
   XCircle,
   Loader2,
@@ -71,21 +69,6 @@ interface DocumentsTableProps {
   refreshTrigger: number
   onRefresh: () => void
   readOnly?: boolean
-}
-
-// 文档类型图标映射
-const docTypeIcons: Record<string, React.ReactNode> = {
-  pdf: <FileType className="h-4 w-4 text-red-500" />,
-  docx: <FileType className="h-4 w-4 text-blue-500" />,
-  doc: <FileType className="h-4 w-4 text-blue-500" />,
-  txt: <FileText className="h-4 w-4 text-gray-500" />,
-  markdown: <FileText className="h-4 w-4 text-gray-500" />,
-  html: <FileType className="h-4 w-4 text-orange-500" />,
-  csv: <FileType className="h-4 w-4 text-green-500" />,
-  xlsx: <FileType className="h-4 w-4 text-green-600" />,
-  xls: <FileType className="h-4 w-4 text-green-600" />,
-  json: <FileType className="h-4 w-4 text-yellow-500" />,
-  url: <Link className="h-4 w-4 text-purple-500" />,
 }
 
 const BULK_ACTION_CONCURRENCY = 3
@@ -656,7 +639,11 @@ export function DocumentsTable({ knowledgeBaseId, refreshTrigger, onRefresh, rea
                   )}
                   <TableCell>
                     <div className="flex min-w-0 items-center gap-2">
-                      {docTypeIcons[doc.doc_type] || <FileText className="h-4 w-4 shrink-0" />}
+                      <FileTypeIcon
+                        filename={doc.name}
+                        fileType={doc.doc_type}
+                        className="h-4 w-4 shrink-0"
+                      />
                       <Tooltip>
                         <TooltipTrigger render={<span />} className="font-medium truncate max-w-50 cursor-default">
                           {doc.name}

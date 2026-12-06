@@ -813,7 +813,6 @@ async def test_finalize_reraises_unexpected_summary_business_error(monkeypatch):
         ),
         compression=_compression(),
         compression_config={"enabled": True, "summary_max_tokens": 100},
-        compression_enabled=False,
         trigger_budget=50,
         current_user_index=2,
         tail_start_index=1,
@@ -1218,7 +1217,7 @@ def _approval_payload(run):
 
 def _prepare_worker_round(monkeypatch, *, run=None, result=None, loop_callback=None):
     from app.services import agent_run_worker as worker
-    from app.services.agent_loop import AgentLoopContext
+    from app.services.harness_runtime import AgentLoopContext
 
     run = run or _round_run()
     result = result or _round_result()

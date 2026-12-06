@@ -7,7 +7,6 @@
     "login": "登录",
     "loginRequired": "请登录后继续",
     "loginHint": "登录后即可与此应用对话",
-    "loginToChat": "登录后开始对话...",
     "startConversation": "开始对话",
     "typePlaceholder": "输入任何问题...",
     "cancelled": "(已取消)",

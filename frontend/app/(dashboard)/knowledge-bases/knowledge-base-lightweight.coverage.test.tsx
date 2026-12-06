@@ -18,7 +18,7 @@ mock.module('sonner', () => ({
   toast: { success: toastSuccess },
 }))
 
-mock.module('next-intl', () => ({
+mock.module('@/lib/i18n', () => ({
   useTranslations: (namespace: string) => (key: string, values?: { name?: string }) => {
     const messages: Record<string, string> = {
       'knowledgeBases.confirmDelete': 'Delete knowledge base?',
@@ -62,6 +62,9 @@ mock.module('./[id]/search/_components/search-test-client', () => ({
     <main data-knowledge-base-id={knowledgeBaseId} />
   ),
 }))
+
+let searchRouteId = 'kb-search'
+mock.module('@/lib/navigation', () => ({ useParams: () => ({ id: searchRouteId }) }))
 
 const { DeleteKnowledgeBaseDialog } = await import('./_components/delete-knowledge-base-dialog')
 const { default: KnowledgeBasesPage } = await import('./page')
@@ -149,7 +152,8 @@ describe('lightweight knowledge-base UI', () => {
   })
 
   test('forwards the resolved route id to the search client', async () => {
-    const page = await SearchTestPage({ params: Promise.resolve({ id: 'kb-search' }) })
+    searchRouteId = 'kb-search'
+    const page = await SearchTestPage()
     let renderer!: ReactTestRenderer
     act(() => { renderer = create(page) })
     renderers.push(renderer)

@@ -22,7 +22,7 @@ mock.module('react', () => ({
 }))
 mock.module('react/jsx-runtime', () => ({ jsx, jsxs: jsx, Fragment: Symbol.for('react.fragment') }))
 mock.module('react/jsx-dev-runtime', () => ({ jsxDEV: jsx, Fragment: Symbol.for('react.fragment') }))
-mock.module('next-intl', () => ({ useTranslations: () => (key: string, values?: { count?: number; name?: string }) => values?.count === undefined && values?.name === undefined ? key : `${key}:${values.count ?? values.name}` }))
+mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string, values?: { count?: number; name?: string }) => values?.count === undefined && values?.name === undefined ? key : `${key}:${values.count ?? values.name}` }))
 mock.module('lucide-react', () => ({ Pencil: component, Plus: component, Trash2: component }))
 for (const [path, names] of [
   ['@/components/ui/button', ['Button']],

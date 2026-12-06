@@ -1,9 +1,9 @@
 'use client'
 
 import * as React from 'react'
-import Link from 'next/link'
-import { useRouter } from 'next/navigation'
-import { useTranslations } from 'next-intl'
+import Link from '@/lib/link'
+import { useRouter } from '@/lib/navigation'
+import { useTranslations } from '@/lib/i18n'
 import { ClipboardList, FileText, FolderKanban, Plus } from 'lucide-react'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { useTeam } from '@/contexts/team-context'

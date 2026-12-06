@@ -17,6 +17,7 @@ from app.llm.errors import ContextLengthError
 from app.llm.types import FunctionCall, Message, MessageRole, ToolCall
 from app.schemas.response import BusinessError
 from app.services import chat_context, context_checkpoint
+from clouisle_harness.context import TokenBudget
 from app.services.context_checkpoint import (
     LoadedCheckpoint,
     ToolResultSource,
@@ -227,7 +228,7 @@ def _plan(
         ),
         messages=list(messages),
         protected_indexes=set(),
-        token_budget=chat_context.TokenBudget(
+        token_budget=TokenBudget(
             context_limit=input_budget + 5_000,
             output_reserve=4_000,
             safety_margin=1_000,
@@ -239,8 +240,7 @@ def _plan(
             after_tokens=10_000,
             input_budget=input_budget,
         ),
-        compression_config={"enabled": True, "summary_max_tokens": 1000},
-        compression_enabled=True,
+        compression_config={"summary_max_tokens": 1000},
         trigger_budget=trigger_budget,
         current_user_index=current_user_index,
         tail_start_index=current_user_index,
@@ -608,7 +608,7 @@ async def test_finalize_creates_semantic_checkpoint_for_covered_groups(monkeypat
     assert "outcome=failed" in view["c0"]
     assert f"ref=tr1:{ROUND}:c0" in view["c0"]
     assert f"ref=tr1:{ROUND}:c1" in view["c0"]
-    assert view["c1"].startswith("[Earlier tool result omitted")
+    assert 'Retained fields: {"success":false}' in view["c1"]
     assert view["c2"] == contents["c2"]
     assert view["c3"] == contents["c3"]
 
@@ -914,6 +914,59 @@ async def test_no_semantic_host_is_rechecked_each_iteration_without_cache(monkey
 
 
 @pytest.mark.anyio
+async def test_reused_summary_tail_fit_keeps_exact_evidence():
+    evidence = '{"archive_key":"archive-731"}'
+    current = Message(role=MessageRole.USER, content="Continue the archive.")
+    summary = Message(
+        role=MessageRole.USER,
+        content=(
+            f"{chat_context._HISTORICAL_SUMMARY_CONTEXT}\n\n"
+            + "Historical prose. " * 50
+            + chat_context._TOOL_EVIDENCE_TRAILER
+            + evidence
+        ),
+    )
+    initial = [
+        Message(role=MessageRole.SYSTEM, content="Archive agent"),
+        summary,
+        current,
+    ]
+    budget = chat_context._estimate_message_tokens(initial, None, None) - 12
+    plan = _plan(initial, [], current_user_index=2, input_budget=budget)
+
+    prepared = await plan.finalize()
+
+    assert prepared.compression.after_tokens <= budget
+    assert evidence in prepared.messages[1].content
+    assert prepared.messages[1].content != summary.content
+    assert prepared.messages[2] == current
+
+
+@pytest.mark.anyio
+async def test_compaction_preserves_deepseek_reasoning_and_tool_protocol(
+    monkeypatch,
+):
+    messages, meta, _ = _build_view(
+        [("done", "large result " * 1200), ("pending", "unused")]
+    )
+    messages.pop()
+    meta.pop()
+    messages[2].reasoning_content = "Completed tool reasoning."
+    messages[4].reasoning_content = "Pending tool reasoning."
+    _patch_checkpoint_io(monkeypatch, loaded=None, versions={})
+
+    plan = _plan(messages, meta, input_budget=512)
+    plan.provider = "deepseek"
+    prepared = await plan.finalize()
+
+    assert prepared.compression.after_tokens <= 512
+    assert prepared.messages[2] == messages[2]
+    assert prepared.messages[3].tool_call_id == messages[3].tool_call_id
+    assert "read_tool_result" in prepared.messages[3].content
+    assert prepared.messages[4] == messages[4]
+
+
+@pytest.mark.anyio
 async def test_budget_improvement_allows_summary_after_precheck_skip(monkeypatch):
     exchanges = [(f"c{i}", _large_result(f"r{i}")) for i in range(4)]
     messages, meta, contents = _build_view(exchanges)
@@ -1190,25 +1243,6 @@ async def test_no_durable_round_keeps_summary_request_local(monkeypatch):
     assert diagnostics["mode"] == "semantic"
     assert diagnostics["persisted"] == "not_persisted"
     assert diagnostics["reason"] == "no_durable_run"
-
-
-@pytest.mark.anyio
-async def test_disabled_compression_skips_summary_and_checkpoint(monkeypatch):
-    exchanges = [(f"c{i}", _large_result(f"r{i}")) for i in range(4)]
-    messages, meta, _contents = _build_view(exchanges)
-    monkeypatch.setattr(chat_context, "_estimate_message_tokens", _estimate)
-
-    async def forbidden(**_kwargs):
-        raise AssertionError("no summarizer/checkpoint IO when compression is disabled")
-
-    monkeypatch.setattr(chat_context, "_summarize_context", forbidden)
-    monkeypatch.setattr(context_checkpoint, "load_round_checkpoint", forbidden)
-    monkeypatch.setattr(context_checkpoint, "save_round_checkpoint", forbidden)
-    plan = _plan(messages, meta)
-    plan.compression_enabled = False
-    prepared = await plan.finalize()
-    assert [m.content for m in prepared.messages] == [m.content for m in messages]
-    assert prepared.compression.active_round_checkpoint is None
 
 
 @pytest.mark.anyio

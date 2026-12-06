@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-02T05:55:36.072Z
+// GENERATED — 2026-12-06T15:03:54.656Z
 // Source: i18n/en/activities.json
 export type ActivitiesMessages = {
   activities: {
@@ -54,7 +54,6 @@ export type ActivitiesMessages = {
       outputs: string
       nodeExecutions: string
       errorInfo: string
-      noError: string
       noOutputs: string
       executedNodes: string
       failedNodes: string
@@ -69,7 +68,6 @@ export type ActivitiesMessages = {
       deleteSuccess: string
       deleteSelected: string
       loadFailed: string
-      deleteFailed: string
       noNodeExecutions: string
     }
     searchPlaceholder: string

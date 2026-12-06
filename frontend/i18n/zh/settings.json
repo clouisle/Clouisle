@@ -90,7 +90,6 @@
         "waiting": "等待你的回答"
       },
       "variablesRequired": "必填",
-      "variablesOptional": "选填",
       "variablePlaceholder": "请输入取值",
       "variableNumberInvalid": "请输入数字",
       "variableOptionInvalid": "请选择可用选项之一",
