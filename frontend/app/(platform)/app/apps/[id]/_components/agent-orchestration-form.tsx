@@ -147,11 +147,6 @@ const DEFAULT_VIDEO_GENERATION_CONFIG: VideoGenerationConfig = {
 
 const DEFAULT_MEDIA_MODEL_VALUE = '__default__'
 
-const toolOptionKey = (tool: Tool) =>
-  tool.type === 'builtin'
-    ? `builtin:${tool.name}`
-    : `${tool.type}:${tool.id || tool.name}`
-
 function getMediaModelOptionLabel(teamModel: TeamModel) {
   return teamModel?.model?.name ?? ''
 }
@@ -432,32 +427,6 @@ export function AgentOrchestrationForm({
     )
   }
 
-  const selectedToolKeys = React.useMemo(
-    () =>
-      toolsConfig.map((config) => {
-        if (config.type === 'builtin') return `builtin:${config.name}`
-        if (config.type === 'custom') return `custom:${config.tool_id}`
-        if (config.type === 'mcp') return `mcp:${config.server_id}`
-        return `skill:${config.skill_id}`
-      }),
-    [toolsConfig]
-  )
-
-  const recommendableTools = React.useMemo(
-    () =>
-      availableTools
-        .filter((tool) => tool.is_enabled)
-        .map((tool) => ({
-          key: toolOptionKey(tool),
-          name: tool.name,
-          display_name: tool.display_name,
-          description: tool.description,
-          type: tool.type,
-          category: tool.category,
-        })),
-    [availableTools]
-  )
-
   return (
     <div className="space-y-3">
       {/* Prompt Generate Dialog */}
@@ -469,14 +438,6 @@ export function AgentOrchestrationForm({
           setSystemPrompt(generatedPrompt)
         }}
         language={locale as 'en' | 'zh'}
-        availableTools={recommendableTools}
-        selectedToolKeys={selectedToolKeys}
-        onAddTool={(recommended) => {
-          const tool = availableTools.find(
-            (item) => toolOptionKey(item) === recommended.key
-          )
-          if (tool) handleAddTool(tool)
-        }}
       />
 
       {/* Prompt Section - Always expanded, highlighted */}

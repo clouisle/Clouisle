@@ -3,7 +3,6 @@ import React from 'react'
 import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
 
 const generate = mock(async () => ({}) as Response)
-const recommendTools = mock(async () => ({ tools: [] as Array<Record<string, string>> }))
 const parseStream = mock(async function* () {
   yield { type: 'content_delta', data: { delta: 'Generated ' } }
   yield { type: 'content_delta', data: { delta: 'prompt' } }
@@ -15,7 +14,7 @@ mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }
 mock.module('sonner', () => ({ toast: { success: toastSuccess, error: toastError } }))
 mock.module('@/lib/api', () => ({
   ApiError: class ApiError extends Error { isValidationError() { return false } },
-  promptsApi: { generate, recommendTools },
+  promptsApi: { generate },
   parsePromptSSEStream: parseStream,
 }))
 mock.module('@/components/ui/dialog', () => ({
@@ -58,7 +57,6 @@ function describePrompt(renderer: ReactTestRenderer, value: string) {
 
 afterEach(() => {
   generate.mockClear()
-  recommendTools.mockClear()
   parseStream.mockReset()
   parseStream.mockImplementation(async function* () {
     yield { type: 'content_delta', data: { delta: 'Generated ' } }
@@ -167,38 +165,4 @@ describe('prompt generate dialog Issue #255 callbacks', () => {
     expect(renderer.root.findAllByType('button').some((candidate) => candidate.findAll((node) => node.children.includes('apply')).length > 0)).toBe(true)
   })
 
-  test('renders recommended tools and forwards the add action', async () => {
-    recommendTools.mockImplementationOnce(async () => ({
-      tools: [{ key: 'builtin:web_search', reason: 'Needs current facts' }],
-    }))
-    const onAddTool = mock(() => {})
-    const availableTools = [
-      {
-        key: 'builtin:web_search',
-        name: 'web_search',
-        display_name: 'Web Search',
-        description: 'Search the web',
-        type: 'builtin',
-        category: 'search',
-      },
-    ]
-    const renderer = render({
-      availableTools,
-      selectedToolKeys: [],
-      onAddTool,
-    })
-    describePrompt(renderer, 'Answer with fresh facts')
-
-    await act(async () => button(renderer, 'generate').props.onClick())
-    await act(async () => { await Promise.resolve() })
-
-    expect(recommendTools).toHaveBeenCalledWith(expect.objectContaining({
-      description: 'Answer with fresh facts',
-      available_tools: availableTools,
-      language: 'zh',
-    }))
-    expect(renderer.root.findAll((node) => node.children.includes('Needs current facts'))).toHaveLength(1)
-    await act(async () => button(renderer, 'addTool').props.onClick())
-    expect(onAddTool).toHaveBeenCalledWith(availableTools[0])
-  })
 })

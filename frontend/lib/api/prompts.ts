@@ -67,31 +67,6 @@ export interface PromptOptimizeRequest {
   feedback: string
 }
 
-export interface PromptRecommendableTool {
-  key: string
-  name: string
-  display_name?: string | null
-  description?: string | null
-  type: string
-  category?: string | null
-}
-
-export interface PromptToolRecommendation {
-  key: string
-  reason: string
-}
-
-export interface PromptRecommendToolsRequest {
-  description: string
-  generated_prompt?: string | null
-  available_tools: PromptRecommendableTool[]
-  language?: 'zh' | 'en'
-}
-
-export interface PromptRecommendToolsResponse {
-  tools: PromptToolRecommendation[]
-}
-
 // SSE Event Types
 export type PromptSSEEventType = 'start' | 'content_delta' | 'complete' | 'error'
 
@@ -211,21 +186,5 @@ export const promptsApi = {
     }
 
     return response
-  },
-
-  /**
-   * Recommend available tools for the described Agent.
-   *
-   * Recommendations are advisory and never block generation; the caller still
-   * adds a tool through the normal Agent update path.
-   */
-  recommendTools: async (
-    request: PromptRecommendToolsRequest
-  ): Promise<PromptRecommendToolsResponse> => {
-    return api.post<PromptRecommendToolsResponse>(
-      '/prompts/recommend-tools',
-      request,
-      { silent: true }
-    )
   },
 }

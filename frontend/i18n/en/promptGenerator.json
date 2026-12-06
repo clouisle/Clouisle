@@ -43,9 +43,6 @@
       "includeConstraints": "Constraints",
       "includeConstraintsDesc": "Include safety boundaries and behavior limits"
     },
-    "recommendedTools": "Recommended Tools",
-    "recommending": "Finding relevant tools...",
-    "addTool": "Add",
     "resultLabel": "Generated Result",
     "generate": "Generate Prompt",
     "generating": "Generating...",

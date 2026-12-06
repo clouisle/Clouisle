@@ -1,6 +1,6 @@
 # Prompt Generator API
 
-The Prompt Generator API provides AI-powered endpoints for generating and optimizing system prompts for Agents and Workflows based on target capabilities, tools, knowledge bases, and behavioral style constraints, plus advisory tool recommendations from a caller-supplied catalog.
+The Prompt Generator API provides AI-powered streaming endpoints for generating and optimizing system prompts for Agents and Workflows based on target capabilities, tools, knowledge bases, and behavioral style constraints.
 
 **Base URL**: `/api/v1/prompts`
 
@@ -11,7 +11,6 @@ The Prompt Generator API provides AI-powered endpoints for generating and optimi
 | Method | Path | Description |
 |---|---|---|
 | `POST` | `/api/v1/prompts/generate` | Generate a new structured system prompt via streaming SSE |
-| `POST` | `/api/v1/prompts/recommend-tools` | Recommend available tools for the described Agent |
 | `POST` | `/api/v1/prompts/optimize` | Optimize and refine an existing system prompt via streaming SSE |
 
 ---
@@ -91,60 +90,7 @@ Streams the generated prompt as SSE events: `start` (`{"model": "..."}`), `conte
 
 ---
 
-## 2. Recommend Tools
-
-Recommend up to five relevant tools the caller has not configured yet. The result is advisory: unknown keys are dropped, and adding a tool still requires a normal Agent update.
-
-```http
-POST /api/v1/prompts/recommend-tools HTTP/1.1
-Authorization: Bearer <token>
-Content-Type: application/json
-
-{
-  "description": "A customer support specialist who troubleshoots billing issues",
-  "generated_prompt": "You are a billing support specialist...",
-  "language": "zh",
-  "available_tools": [
-    {
-      "key": "builtin:web_search",
-      "name": "web_search",
-      "display_name": "Web Search",
-      "description": "Search the web for current information",
-      "type": "builtin",
-      "category": "search"
-    }
-  ]
-}
-```
-
-### Request Fields
-
-| Field | Type | Required | Description |
-|---|---|---|---|
-| `description` | string | Yes | Agent requirements (1–4000 characters) |
-| `generated_prompt` | string | No | Generated prompt for extra context; truncated for the model |
-| `available_tools` | array | No | Catalog capped at 60 entries: `key`, `name`, optional `display_name`, `description`, `type`, `category` |
-| `language` | string | No | Reason language (`zh` or `en`, default `zh`) |
-
-### Response (`200 OK`, `application/json`)
-
-```json
-{
-  "code": 0,
-  "data": {
-    "tools": [
-      {"key": "builtin:web_search", "reason": "Needs current information and sources"}
-    ]
-  },
-  "msg": "success"
-}
-```
-
-The enabled global default chat model is used. If no model is available, the provider fails, or the model returns malformed JSON, the endpoint returns `{"tools": []}`; prompt generation is never blocked. Keys that are absent from the submitted catalog, duplicates, empty reasons and entries beyond five are discarded.
-
----
-
-## 3. Optimize Existing Prompt
+## 2. Optimize Existing Prompt
 
 Refine an existing prompt for clarity, conciseness, instruction-following adherence, and tool use accuracy. Unlike `/generate` (which takes a JSON body), this endpoint takes both inputs as **query parameters**.
 

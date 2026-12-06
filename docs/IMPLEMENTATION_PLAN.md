@@ -2,12 +2,10 @@
 
 ## Active
 
-- **agent-prompt-generator-options-tools** — Completed. Improve the Agent orchestration prompt generator's options and output standard, and recommend available tools. See `docs/plan/agent-prompt-generator-options-tools.md`.
+- **agent-prompt-generator-options-standard** — Completed. Improve the Agent orchestration prompt generator's options and output standard. See `docs/plan/agent-prompt-generator-options-standard.md`.
   - [x] 1. Add task type, detail level and the generated-prompt standard
-  - [x] 2. Add the recommend-tools endpoint with validated output
-  - [x] 3. Rework the dialog options and recommendation UI
-  - [x] 4. Wire recommendations into the orchestration form
-  - [x] 5. Documentation, tests and static verification
+  - [x] 2. Rework the dialog options
+  - [x] 3. Documentation, tests and static verification
 
 - **clouisle-harness** — In progress. Extract the agent harness into an independently installable `clouisle-harness` package used by the production worker, with native model/tool/context/checkpoint plugin contracts and a standalone CLI. See `docs/plan/clouisle-harness.md`.
   - [x] 1. Lock production wait/resume behavior with a cutover fixture

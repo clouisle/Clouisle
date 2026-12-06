@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-06T07:01:40.620Z
+// GENERATED — 2026-12-06T07:08:38.964Z
 // Source: i18n/en/promptGenerator.json
 export type PromptGeneratorMessages = {
   promptGenerator: {
@@ -45,9 +45,6 @@ export type PromptGeneratorMessages = {
       includeConstraints: string
       includeConstraintsDesc: string
     }
-    recommendedTools: string
-    recommending: string
-    addTool: string
     resultLabel: string
     generate: string
     generating: string

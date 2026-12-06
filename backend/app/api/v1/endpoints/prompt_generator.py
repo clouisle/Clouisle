@@ -5,7 +5,6 @@ Provides streaming SSE response for generating agent system prompts.
 
 import json
 import logging
-from typing import Any
 
 from fastapi import APIRouter, Depends, Request
 
@@ -18,9 +17,7 @@ from app.llm.errors import InsufficientQuotaError
 from app.models.user import User
 from app.models.model import Model
 from app.schemas.response import (
-    Response,
     ResponseCode,
-    success,
 )
 from app.services.audit_log import AuditLogService
 
@@ -92,39 +89,6 @@ class PromptGenerateRequest(BaseModel):
     )
     style: PromptStyle | None = Field(None, description="Generation style options")
     language: str = Field("zh", description="Output language: zh or en")
-
-
-class PromptToolCatalogItem(BaseModel):
-    """One tool the caller can offer for recommendation."""
-
-    key: str = Field(..., max_length=200)
-    name: str = Field(..., max_length=200)
-    display_name: str | None = Field(None, max_length=200)
-    description: str | None = Field(None, max_length=1000)
-    type: str = Field(..., max_length=50)
-    category: str | None = Field(None, max_length=100)
-
-
-class PromptRecommendToolsRequest(BaseModel):
-    """Request body for tool recommendation."""
-
-    description: str = Field(..., min_length=1, max_length=4000)
-    generated_prompt: str | None = Field(None, max_length=20000)
-    available_tools: list[PromptToolCatalogItem] = Field(default_factory=list)
-    language: str = Field("zh", description="Reason language: zh or en")
-
-
-class PromptToolRecommendation(BaseModel):
-    """One validated recommendation."""
-
-    key: str
-    reason: str
-
-
-class PromptRecommendToolsResponse(BaseModel):
-    """Recommendation response payload."""
-
-    tools: list[PromptToolRecommendation]
 
 
 class SSEEventType:
@@ -483,122 +447,6 @@ def build_style_requirements(style: PromptStyle | None, language: str) -> str:
     return "\n".join(requirements) if requirements else ""
 
 
-RECOMMEND_TOOLS_MAX = 5
-RECOMMEND_TOOLS_CATALOG_MAX = 60
-RECOMMEND_TOOL_DESCRIPTION_CHARS = 240
-RECOMMEND_TOOL_REASON_CHARS = 200
-
-
-def _render_recommend_catalog(
-    tools: list[PromptToolCatalogItem],
-) -> str:
-    """Render a compact, bounded tool catalog for the recommendation model."""
-    items = []
-    for tool in tools[:RECOMMEND_TOOLS_CATALOG_MAX]:
-        description = (tool.description or "").strip()
-        if len(description) > RECOMMEND_TOOL_DESCRIPTION_CHARS:
-            description = description[:RECOMMEND_TOOL_DESCRIPTION_CHARS].rstrip()
-        items.append(
-            {
-                "key": tool.key,
-                "name": tool.name,
-                "display_name": tool.display_name,
-                "description": description or None,
-                "type": tool.type,
-                "category": tool.category,
-            }
-        )
-    return json.dumps(items, ensure_ascii=False, separators=(",", ":"))
-
-
-def build_recommend_tools_prompt(
-    body: PromptRecommendToolsRequest, catalog_json: str
-) -> str:
-    """Build the bilingual tool recommendation prompt."""
-    generated = (body.generated_prompt or "").strip()
-    if len(generated) > 4000:
-        generated = generated[:4000]
-    if body.language == "zh":
-        generated_block = (
-            f"\n## 已生成的系统提示词（仅供参考）\n{generated}\n" if generated else ""
-        )
-        return f"""你是 AI Agent 的工具配置顾问。请根据用户对 Agent 的需求和可用工具目录，选出最多 {RECOMMEND_TOOLS_MAX} 个最相关、但尚未配置的工具。
-只推荐目录中真实存在的工具，不得编造 key、名称或能力。如果不确定是否有帮助，不要推荐。
-只输出严格 JSON，不要代码块或解释：{{"tools":[{{"key":"目录中的 key","reason":"一句话说明为什么需要它"}}]}}
-如果没有合适的工具，输出 {{"tools":[]}}。
-
-## 用户需求
-{body.description}
-{generated_block}
-## 可用工具目录
-{catalog_json}
-"""
-
-    generated_block = (
-        f"\n## Generated system prompt (reference only)\n{generated}\n"
-        if generated
-        else ""
-    )
-    return f"""You are an AI Agent tool configuration advisor. Based on the agent requirements and the available tool catalog, choose at most {RECOMMEND_TOOLS_MAX} relevant tools that are not configured yet.
-Recommend only tools that exist in the catalog. Never invent keys, names or capabilities. If unsure a tool helps, do not recommend it.
-Return strict JSON only, with no code fence or explanation: {{"tools":[{{"key":"catalog key","reason":"one sentence explaining why it is needed"}}]}}
-If no tool fits, return {{"tools":[]}}.
-
-## Agent requirements
-{body.description}
-{generated_block}
-## Available tool catalog
-{catalog_json}
-"""
-
-
-def parse_tool_recommendations(
-    raw: str, allowed_keys: set[str]
-) -> list[PromptToolRecommendation]:
-    """Parse and validate model JSON, dropping unknown or malformed entries."""
-    text = (raw or "").strip()
-    if text.startswith("```"):
-        lines = text.splitlines()
-        if len(lines) >= 2:
-            lines = lines[1:]
-        if lines and lines[-1].strip().startswith("```"):
-            lines = lines[:-1]
-        text = "\n".join(lines).strip()
-    start = text.find("{")
-    end = text.rfind("}")
-    if start < 0 or end <= start:
-        return []
-    try:
-        payload = json.loads(text[start : end + 1])
-    except (TypeError, ValueError):
-        return []
-    items = payload.get("tools") if isinstance(payload, dict) else payload
-    if not isinstance(items, list):
-        return []
-
-    recommendations: list[PromptToolRecommendation] = []
-    seen: set[str] = set()
-    for item in items:
-        if len(recommendations) >= RECOMMEND_TOOLS_MAX:
-            break
-        if not isinstance(item, dict):
-            continue
-        key = item.get("key")
-        if not isinstance(key, str) or key not in allowed_keys or key in seen:
-            continue
-        reason = item.get("reason")
-        if not isinstance(reason, str) or not reason.strip():
-            continue
-        seen.add(key)
-        recommendations.append(
-            PromptToolRecommendation(
-                key=key,
-                reason=reason.strip()[:RECOMMEND_TOOL_REASON_CHARS],
-            )
-        )
-    return recommendations
-
-
 # ============ Endpoints ============
 
 
@@ -706,68 +554,6 @@ async def generate_prompt(
             "X-Accel-Buffering": "no",
         },
     )
-
-
-@router.post("/recommend-tools", response_model=Response[PromptRecommendToolsResponse])
-async def recommend_tools(
-    request: Request,
-    body: PromptRecommendToolsRequest,
-    current_user: User = Depends(deps.get_current_active_user),
-) -> Any:
-    """Recommend available tools for the described Agent.
-
-    Recommendations are advisory: unknown keys are dropped, the caller must
-    still add a tool through the normal Agent update path, and any model or
-    parsing failure returns an empty list instead of blocking generation.
-    """
-    catalog = body.available_tools[:RECOMMEND_TOOLS_CATALOG_MAX]
-    await AuditLogService.log(
-        user=current_user,
-        action="recommend_prompt_tools",
-        resource_type="prompt",
-        resource_id=None,
-        resource_name=None,
-        operation="read",
-        status="success",
-        request=request,
-        metadata={
-            "language": body.language,
-            "catalog_size": len(catalog),
-            "has_generated_prompt": bool(body.generated_prompt),
-        },
-    )
-
-    if not catalog:
-        return success(data={"tools": []})
-
-    default_model = await Model.filter(
-        model_type="chat",
-        is_default=True,
-        is_enabled=True,
-    ).first()
-    if not default_model:
-        logger.warning("No default chat model available for prompt tool recommendation")
-        return success(data={"tools": []})
-
-    recommendations: list[PromptToolRecommendation] = []
-    try:
-        from app.llm.adapters.chat.factory import create_chat_model
-        from langchain_core.messages import HumanMessage
-
-        catalog_json = _render_recommend_catalog(catalog)
-        prompt = build_recommend_tools_prompt(body, catalog_json)
-        chat_model = create_chat_model(default_model)
-        chunks: list[str] = []
-        async for chunk in chat_model.astream([HumanMessage(content=prompt)]):
-            if hasattr(chunk, "content") and chunk.content:
-                chunks.append(chunk.content)
-        recommendations = parse_tool_recommendations(
-            "".join(chunks), {tool.key for tool in catalog}
-        )
-    except Exception as exc:
-        logger.exception("Error recommending prompt tools: %s", exc)
-
-    return success(data={"tools": [item.model_dump() for item in recommendations]})
 
 
 @router.post("/optimize")

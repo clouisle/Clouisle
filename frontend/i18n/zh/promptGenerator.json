@@ -43,9 +43,6 @@
       "includeConstraints": "行为约束",
       "includeConstraintsDesc": "包含安全边界和行为限制"
     },
-    "recommendedTools": "推荐工具",
-    "recommending": "正在匹配可用工具...",
-    "addTool": "添加",
     "resultLabel": "生成结果",
     "generate": "生成提示词",
     "generating": "生成中...",
