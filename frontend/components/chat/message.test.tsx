@@ -1708,6 +1708,22 @@ describe('message behavior', () => {
     expect(onOpenCodePreview).toHaveBeenCalledWith(expect.objectContaining({ kind: 'mermaid' }))
   })
 
+  test('uses a fence title for mermaid and other code blocks', async () => {
+    const mermaid = render(<Message
+      message={{ id: 'mermaid-fence-title', role: 'assistant', parts: [{ type: 'text', text: '```mermaid title="Publish flow"\nflowchart TD\n  A-->B\n```', state: 'done' }] }}
+      onOpenCodePreview={mock(() => {})}
+    />)
+    await act(async () => {})
+    expect(mermaid.textContent).toContain('Publish flow')
+
+    const code = render(<Message
+      message={{ id: 'code-fence-title', role: 'assistant', parts: [{ type: 'text', text: '```tsx title="App.tsx"\nexport const App = () => null\n```', state: 'done' }] }}
+      onOpenCodePreview={mock(() => {})}
+    />)
+    await act(async () => {})
+    expect(code.querySelector('[data-chat-code-title]')?.textContent).toBe('App.tsx')
+  })
+
   test('loads authenticated markdown images and blocks unsafe sources', async () => {
     render(<Message message={{ id: 'image-renderer', role: 'assistant', parts: [{ type: 'text', text: 'image' }] }} />)
     const components = lastStreamdownProps.components as { img: React.ComponentType<React.ComponentProps<'img'>> }

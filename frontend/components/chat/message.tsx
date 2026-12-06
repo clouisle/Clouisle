@@ -19,6 +19,7 @@ import { ImageLightbox, useLightbox } from './image-lightbox'
 import { AuthenticatedImage, AuthenticatedVideo } from './authenticated-media'
 import { getAuthenticatedApiAssetUrl, useAuthenticatedAssetUrl } from './authenticated-asset'
 import { MERMAID_DIAGRAM_TYPES, normalizeMermaidType, parseMermaidTitle } from '@/lib/mermaid-title'
+import { getFenceLabel, parseFenceInfo } from '@/lib/code-fence'
 import {
   Popover,
   PopoverTrigger,
@@ -209,6 +210,7 @@ function isMcpInvocationPart(part: MessagePart): part is McpToolCallPart | ToolC
 
 type ParsedCodeFence = {
   language: string
+  title: string | null
   code: string
 }
 
@@ -367,9 +369,10 @@ function parseCodeFence(content: string): ParsedCodeFence | null {
     return null
   }
 
-  const language = info.trim().split(/\s+/)[0]?.toLowerCase() ?? ''
+  const { language, title } = parseFenceInfo(info)
   return {
     language,
+    title,
     code: code.replace(/\r\n?/g, '\n'),
   }
 }
@@ -425,15 +428,24 @@ function PreviewableCodeBlock({
     }
 
     const syncToolbar = () => {
-      setHeader(block.querySelector<HTMLDivElement>('[data-streamdown="code-block-header"]'))
+      const nextHeader = block.querySelector<HTMLDivElement>('[data-streamdown="code-block-header"]')
+      setHeader(nextHeader)
       setToolbar(block.querySelector<HTMLDivElement>('[data-streamdown="code-block-actions"]'))
+
+      // Streamdown renders the raw fence token; replace it with a readable
+      // label so `tsx`/`py` read as TSX/Python in the header.
+      const labelNode = nextHeader?.querySelector<HTMLSpanElement>('span')
+      const label = getFenceLabel(parsedFence.language)
+      if (labelNode && label && labelNode.textContent !== label) {
+        labelNode.textContent = label
+      }
     }
 
     syncToolbar()
     const observer = new MutationObserver(syncToolbar)
     observer.observe(block, { childList: true, subtree: true })
     return () => observer.disconnect()
-  }, [content])
+  }, [content, parsedFence.language])
 
   const previewButton = (
     <button
@@ -450,6 +462,8 @@ function PreviewableCodeBlock({
       <span>{t('openCodePreview')}</span>
     </button>
   )
+
+  const titleLabel = parsedFence.title
 
   return (
     <div ref={blockRef}>
@@ -469,15 +483,29 @@ function PreviewableCodeBlock({
             header,
           )
           : null}
+      {titleLabel && header
+        ? ReactDOM.createPortal(
+          <span
+            className="order-first ml-1 max-w-[60%] truncate font-sans text-xs font-medium normal-case text-foreground"
+            data-chat-code-title
+            title={titleLabel}
+          >
+            {titleLabel}
+          </span>,
+          header,
+        )
+        : null}
     </div>
   )
 }
 
 function InlineMermaidBlock({
   code,
+  fenceTitle,
   onOpenCodePreview,
 }: {
   code: string
+  fenceTitle?: string | null
   onOpenCodePreview: (payload: CodePreviewPayload) => void
 }) {
   const t = useTranslations('chat.message')
@@ -487,7 +515,7 @@ function InlineMermaidBlock({
     typeKey && MERMAID_DIAGRAM_TYPES[typeKey]
       ? t(`mermaidDiagramTypes.${typeKey}`)
       : type
-  const label = title || typeLabel || t('mermaidDiagram')
+  const label = fenceTitle || title || typeLabel || t('mermaidDiagram')
   const openPreview = () =>
     onOpenCodePreview({
       id: `mermaid:${code.length}:${code.slice(0, 32)}`,
@@ -511,7 +539,7 @@ function InlineMermaidBlock({
         <span className="truncate text-xs font-medium">
           {label}
         </span>
-        {title && typeLabel && (
+        {(fenceTitle || title) && typeLabel && (
           <span className="shrink-0 text-xs text-muted-foreground/70">
             · {typeLabel}
           </span>
@@ -2030,6 +2058,7 @@ function PreviewableMarkdownBlock({
     return (
       <InlineMermaidBlock
         code={parsedFence.code}
+        fenceTitle={parsedFence.title}
         onOpenCodePreview={onOpenCodePreview}
       />
     )
