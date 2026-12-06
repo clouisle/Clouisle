@@ -50,6 +50,7 @@ mock.module('lucide-react', () => Object.fromEntries([
   'AlertTriangle', 'Eye', 'Download', 'X', 'Expand', 'ZoomIn', 'ZoomOut', 'ShieldAlert',
   'ChevronDown', 'ChevronDownIcon', 'ChevronUp', 'ChevronUpIcon', 'PanelLeft', 'CheckIcon',
   'ChevronRightIcon', 'CircleIcon',
+  'FileAudio', 'FileCode', 'FileIcon', 'FileImage', 'FileType', 'FileVideo', 'Link',
 ].map(name => [name, name])))
 
 interface HookSlot { value?: unknown; deps?: readonly unknown[]; cleanup?: () => void }

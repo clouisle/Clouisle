@@ -88,7 +88,7 @@ mock.module('@/components/ui/switch', () => ({
   }),
 }))
 
-const icons = ['ArrowLeft', 'Play', 'FileText', 'Loader2', 'Settings2', 'Eye', 'AlertTriangle', 'CheckCircle2', 'X', 'Pencil', 'Check', 'Trash2', 'Plus', 'Download', 'Expand', 'ZoomIn', 'ZoomOut']
+const icons = ['ArrowLeft', 'Play', 'FileText', 'FileType', 'FileAudio', 'FileCode', 'FileIcon', 'FileImage', 'FileVideo', 'Link', 'Loader2', 'Settings2', 'Eye', 'AlertTriangle', 'CheckCircle2', 'X', 'Pencil', 'Check', 'Trash2', 'Plus', 'Download', 'Expand', 'ZoomIn', 'ZoomOut']
 mock.module('lucide-react', () => Object.fromEntries(icons.map(name => [name, (props: Record<string, unknown>) => ({
   type: 'svg',
   props: { ...props, 'data-icon': name },

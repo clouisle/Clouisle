@@ -84,7 +84,10 @@ mock.module('@/lib/i18n', () => ({
 mock.module('@/lib/navigation', () => ({ useRouter: () => ({ push: mock(() => {}) }) }))
 mock.module('sonner', () => ({ toast: { success: mock(() => {}), error: mock(() => {}) } }))
 mock.module('@/components/permission-guard', () => ({ useCanPerform: () => ({ canPerform: () => true }) }))
-mock.module('@/lib/utils', () => ({ formatDate: () => 'date' }))
+mock.module('@/lib/utils', () => ({
+  formatDate: () => 'date',
+  cn: (...values: unknown[]) => values.filter(Boolean).join(' '),
+}))
 mock.module('@/components/knowledge-bases/feishu-document-source', () => ({
   isFeishuManaged: () => false,
   FeishuDocumentSource: () => null,
@@ -100,6 +103,7 @@ mock.module('@/lib/api', () => ({
 }))
 mock.module('lucide-react', () => Object.fromEntries([
   'MoreHorizontal', 'Trash2', 'RefreshCw', 'Eye', 'FileText', 'FileType', 'Link',
+  'FileAudio', 'FileCode', 'FileIcon', 'FileImage', 'FileVideo',
   'CheckCircle', 'XCircle', 'Loader2', 'Clock', 'Search', 'X', 'Settings2', 'Play',
   'Download', 'ExternalLink', 'RotateCcw',
 ].map((name) => [name, () => null])))

@@ -2,6 +2,7 @@
 
 import * as React from 'react'
 import { FeishuDocumentSource, isFeishuManaged } from '@/components/knowledge-bases/feishu-document-source'
+import { FileTypeIcon } from '@/components/file-type-icon'
 import { useLocale, useTranslations } from '@/lib/i18n'
 import { useRouter } from '@/lib/navigation'
 import { toast } from 'sonner'
@@ -541,7 +542,11 @@ export function DocumentDetailClient({ knowledgeBaseId, documentId }: DocumentDe
           </Button>
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <FileText className="h-5 w-5 text-muted-foreground shrink-0" />
+              <FileTypeIcon
+                filename={document.name}
+                fileType={document.doc_type}
+                className="h-5 w-5 shrink-0"
+              />
               <Tooltip>
                 <TooltipTrigger render={<h1 />} className="text-xl font-semibold truncate cursor-default">
                   {document.name}

@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Chat renders selected attachments at the top of the composer and gives the text field its own full-width row, with the attachment and send controls below.
+- Chat attachment chips, knowledge-base document lists, document headers and preview tabs now share the same file-type icon logic, so icons match by file type everywhere.
 - Agent context compression is always on and is no longer an Agent editor option: the whole compression section and `context_compression_config.enabled` are gone, and legacy stored `enabled: false` values are ignored. API callers can still tune the summary token budget and compression-progress events.
 - Agent image and video generation failures now surface the sanitized provider cause with `provider`, `model`, `status` and error `code` instead of a bare "Unknown error", so a wrong base URL or an unavailable model can be diagnosed from the chat surface without server logs.
 - Built-in, custom HTTP, workflow tool, sandbox and run failures use the same sanitized error policy: typed provider details keep their context, safe causes are shown, and secrets, stack traces and unbounded payloads still fall back to a localized message. Persisted tool results, durable run status and non-stream Agent responses carry the same detail.

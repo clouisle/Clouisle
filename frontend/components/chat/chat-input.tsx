@@ -3,6 +3,7 @@
 import { useState, useRef, useCallback, KeyboardEvent } from 'react';
 import { useTranslations } from '@/lib/i18n';
 import { Textarea } from '@/components/ui/textarea';
+import { FileTypeIcon } from '@/components/file-type-icon';
 import {
   Tooltip,
   TooltipContent,
@@ -12,7 +13,6 @@ import {
   Plus,
   StopCircle,
   X,
-  FileIcon,
   ArrowUp,
 } from 'lucide-react';
 import { GENERAL_UPLOAD_MAX_FILE_SIZE_BYTES } from '@/lib/constants';
@@ -658,7 +658,11 @@ function DocumentPreview({ file, onRemove }: FilePreviewProps) {
           style={{ width: `${progress}%` }}
         />
       )}
-      <FileIcon className="h-3.5 w-3.5 text-muted-foreground shrink-0 z-10" />
+      <FileTypeIcon
+        filename={file.name}
+        mimeType={file.type}
+        className="h-3.5 w-3.5 shrink-0 z-10"
+      />
       <span className="truncate max-w-24 z-10">{file.name}</span>
       <span className="text-muted-foreground z-10">
         {isUploading ? `${Math.round(progress)}%` : formatSize(file.size)}

@@ -3,7 +3,8 @@
 import * as React from 'react'
 import { useTranslations } from '@/lib/i18n'
 import { useRouter } from '@/lib/navigation'
-import { Upload, FileText, X, Loader2 } from 'lucide-react'
+import { Upload, X, Loader2 } from 'lucide-react'
+import { FileTypeIcon } from '@/components/file-type-icon'
 import { toast } from 'sonner'
 import { knowledgeBasesApi, type Document } from '@/lib/api'
 import { Button } from '@/components/ui/button'
@@ -245,7 +246,11 @@ export function UploadDocumentDialog({
                   className="flex items-center justify-between p-2 rounded-lg border bg-muted/50"
                 >
                   <div className="flex items-center gap-2 min-w-0">
-                    <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
+                    <FileTypeIcon
+                      filename={file.name}
+                      mimeType={file.type}
+                      className="h-4 w-4 shrink-0"
+                    />
                     <span className="text-sm truncate">{file.name}</span>
                     <span className="text-xs text-muted-foreground shrink-0">
                       ({formatSize(file.size)})

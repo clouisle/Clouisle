@@ -14,14 +14,16 @@ import type { ComponentType } from 'react'
 export interface FileTypeIconProps {
   filename: string
   mimeType?: string
+  /** Explicit file type (e.g. a document `doc_type`); wins over the filename extension. */
+  fileType?: string
   className?: string
 }
 
 type IconComponent = ComponentType<{ className?: string }>
 
-/** Render the same file-type icon used for artifacts and uploaded attachments. */
-export function FileTypeIcon({ filename, mimeType, className }: FileTypeIconProps) {
-  const extension = filename.toLowerCase().split('.').pop()
+/** Render the same file-type icon used for artifacts, uploads and document lists. */
+export function FileTypeIcon({ filename, mimeType, fileType, className }: FileTypeIconProps) {
+  const extension = (fileType ?? filename).toLowerCase().split('.').pop()
   const normalizedMimeType = mimeType?.toLowerCase() ?? ''
   const renderIcon = (Icon: IconComponent, color = 'text-muted-foreground') => (
     <Icon className={cn(className ?? 'h-5 w-5', color)} />

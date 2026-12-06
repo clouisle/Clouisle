@@ -62,6 +62,13 @@ mock.module('@/components/ui/progress', () => ({ Progress: 'progress' }))
 mock.module('lucide-react', () => ({
   Upload: 'upload-icon',
   FileText: 'file-icon',
+  FileType: 'file-type-icon',
+  FileAudio: 'file-audio-icon',
+  FileCode: 'file-code-icon',
+  FileIcon: 'file-generic-icon',
+  FileImage: 'file-image-icon',
+  FileVideo: 'file-video-icon',
+  Link: 'link-icon',
   X: 'x-icon',
   Loader2: 'loader-icon',
 }))
