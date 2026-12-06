@@ -275,9 +275,10 @@ def _safe_arguments(arguments: str | dict | None) -> dict[str, Any]:
     if isinstance(arguments, dict):
         return arguments
     try:
-        return json.loads(arguments)
+        parsed = json.loads(arguments)
     except (json.JSONDecodeError, TypeError):
         return {}
+    return parsed if isinstance(parsed, dict) else {}
 
 
 def _tool_call_arguments(arguments: str | dict | None) -> dict[str, Any]:
@@ -1469,7 +1470,7 @@ class _ProductHost:
             }
         assert ctx.round_id is not None
         tool_index = self.state.next_round_index()
-        await agent_round.persist_tool_result(
+        next_index = await agent_round.persist_tool_result(
             conversation=ctx.conversation,
             content=record.get("persist_result") or record["display_result"],
             tool_call_id=record["id"],
@@ -1479,6 +1480,8 @@ class _ProductHost:
             iteration_index=iteration,
             branch_parent_id=ctx.step_branch_parent_id,
         )
+        if next_index == tool_index:
+            return
         self._append_history(
             role="tool",
             content=record["llm_result"],

@@ -571,14 +571,21 @@ class _Engine:
     async def _persist_tool_result(self, record: _Record, *, iteration: int) -> None:
         if record.result is None:
             return
-        self.history.append(
-            Message(
-                role="tool",
-                content=record.result.model_content,
-                name=record.call.name or None,
-                tool_call_id=record.call.id,
+        if not (
+            record.call.id
+            and any(
+                m.role == "tool" and m.tool_call_id == record.call.id
+                for m in self.history
             )
-        )
+        ):
+            self.history.append(
+                Message(
+                    role="tool",
+                    content=record.result.model_content,
+                    name=record.call.name or None,
+                    tool_call_id=record.call.id,
+                )
+            )
         if self.host is not None:
             await self.host.persist_tool_result(
                 record.call.id,
@@ -1112,6 +1119,11 @@ class _Engine:
                 "Deadline recovery persistence timed out after %.1fs",
                 DEADLINE_RECOVERY_GRACE_SECONDS,
             )
+        except Exception:
+            logger.warning(
+                "Deadline recovery persistence failed; preserving deadline result",
+                exc_info=True,
+            )
 
     async def _flush_records(
         self, records: Sequence[_Record], *, iteration: int
@@ -1214,6 +1226,7 @@ class _Engine:
                             batch_records.append(result)
                             continue
                         result = self._skipped(call, "concurrent_tool_pause_superseded")
+                    batch_records.append(result)
                     resolved_records.append(result)
                 emitted_ids: set[int] = set()
                 step_persisted_ids: set[int] = set()
@@ -1223,7 +1236,6 @@ class _Engine:
                         await self._emit_result(result, iteration=iteration)
                         emitted_ids.add(id(result))
                         records.append(result)
-                        batch_records.append(result)
                         self._started_calls.discard(result.call.id)
                         if per_tool:
                             await self._persist_assistant_step(

@@ -100,10 +100,18 @@ pid_out=$!
 { head -c "$cap" > "$tmp/err.cap"; cat >/dev/null; } < "$tmp/err" &
 pid_err=$!
 timed_out=0
-set -m
-sh -c "$cmd" > "$tmp/out" 2> "$tmp/err" &
-cmd_pid=$!
-set +m
+if command -v setsid >/dev/null 2>&1; then
+  setsid sh -c "$cmd" > "$tmp/out" 2> "$tmp/err" &
+  cmd_pid=$!
+elif command -v python3 >/dev/null 2>&1; then
+  python3 -c 'import os, sys; os.setsid(); os.execvp("sh", ["sh", "-c", sys.argv[1]])' "$cmd" > "$tmp/out" 2> "$tmp/err" &
+  cmd_pid=$!
+else
+  set -m
+  sh -c "$cmd" > "$tmp/out" 2> "$tmp/err" &
+  cmd_pid=$!
+  set +m
+fi
 (
   sleep "$timeout_sec" &
   spid=$!

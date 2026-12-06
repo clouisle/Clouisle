@@ -469,27 +469,35 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(late_file.exists())
 
             # Fallback watchdog stays active while a child holds stdout open,
-            # and terminates that descendant before returning.
-            held_open = await fb_provider.execute(
-                ToolCall(
-                    id="c4",
-                    name="run_command",
-                    arguments=json.dumps(
-                        {
-                            "command": (
-                                f"/bin/sleep 4 & echo $! > {held_pid_file}; exit 0"
-                            )
-                        }
+            # and terminates that descendant before returning (child sleeps well
+            # past the outer timeout so it cannot exit naturally).
+            try:
+                held_open = await fb_provider.execute(
+                    ToolCall(
+                        id="c4",
+                        name="run_command",
+                        arguments=json.dumps(
+                            {
+                                "command": (
+                                    f"/bin/sleep 30 & echo $! > {held_pid_file}; exit 0"
+                                )
+                            }
+                        ),
                     ),
-                ),
-                ToolContext(
-                    run_id="r",
-                    call_index=5,
-                    deadline_at=__import__("time").time() + 1.0,
-                ),
-            )
-            self.assertTrue(held_open.is_error)
-            await _assert_pid_exited(held_pid_file)
+                    ToolContext(
+                        run_id="r",
+                        call_index=5,
+                        deadline_at=__import__("time").time() + 1.0,
+                    ),
+                )
+                self.assertTrue(held_open.is_error)
+                await _assert_pid_exited(held_pid_file)
+            finally:
+                if held_pid_file.exists():
+                    try:
+                        os.kill(int(held_pid_file.read_text().strip()), 9)
+                    except (ProcessLookupError, ValueError, OSError):
+                        pass
 
 
 class _GitRepo:

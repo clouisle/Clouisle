@@ -486,6 +486,7 @@ class FileCheckpointStore:
                 src_dir_fd=dir_fd,
                 dst_dir_fd=dir_fd,
             )
+            os.fsync(dir_fd)
             return True
 
 

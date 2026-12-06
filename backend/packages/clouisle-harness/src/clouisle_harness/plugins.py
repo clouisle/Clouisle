@@ -136,17 +136,14 @@ _NON_SECRET_EXACT_KEYS = frozenset(
         "stop_token",
     }
 )
-_NON_SECRET_KEY_SUFFIXES = (
-    "_bos_token",
-    "_budget_token",
-    "_context_token",
-    "_eos_token",
-    "_input_token",
-    "_max_token",
-    "_min_token",
-    "_output_token",
-    "_pad_token",
-    "_stop_token",
+_AUTH_MAPPING_CREDENTIAL_KEYS = frozenset(
+    {
+        "credential",
+        "credentials",
+        "header",
+        "key",
+        "value",
+    }
 )
 
 
@@ -160,19 +157,21 @@ def _is_secret_key(
     *,
     extra_secret_keys: frozenset[str] = frozenset(),
     extra_non_secret_keys: frozenset[str] = frozenset(),
+    in_authorization: bool = False,
 ) -> bool:
     normalized = _normalize_key_name(key)
     if normalized in extra_secret_keys or key.lower() in extra_secret_keys:
         return True
     if normalized in extra_non_secret_keys or key.lower() in extra_non_secret_keys:
         return False
-    # Structured `authorization` tables (e.g. policy maps) are recursed into so
-    # policy changes remain visible while nested credential fields stay redacted.
+    # Structured `authorization` tables (e.g. policy maps or scheme/value dicts)
+    # are recursed into so policy fields stay visible while credential fields
+    # (including `value`, `credentials`, `token`, etc.) are redacted.
     if normalized == "authorization" and isinstance(item, Mapping):
         return False
-    if normalized in _NON_SECRET_EXACT_KEYS or normalized.endswith(
-        _NON_SECRET_KEY_SUFFIXES
-    ):
+    if in_authorization and normalized in _AUTH_MAPPING_CREDENTIAL_KEYS:
+        return True
+    if normalized in _NON_SECRET_EXACT_KEYS:
         return False
     return normalized in _SECRET_EXACT_KEYS or normalized.endswith(_SECRET_KEY_SUFFIXES)
 
@@ -182,6 +181,7 @@ def _non_secret_config(
     *,
     extra_secret_keys: frozenset[str] = frozenset(),
     extra_non_secret_keys: frozenset[str] = frozenset(),
+    in_authorization: bool = False,
 ) -> Any:
     if isinstance(value, Mapping):
         return {
@@ -189,6 +189,8 @@ def _non_secret_config(
                 item,
                 extra_secret_keys=extra_secret_keys,
                 extra_non_secret_keys=extra_non_secret_keys,
+                in_authorization=in_authorization
+                or _normalize_key_name(str(key)) == "authorization",
             )
             for key, item in value.items()
             if not _is_secret_key(
@@ -196,6 +198,7 @@ def _non_secret_config(
                 item,
                 extra_secret_keys=extra_secret_keys,
                 extra_non_secret_keys=extra_non_secret_keys,
+                in_authorization=in_authorization,
             )
         }
     if isinstance(value, (list, tuple)):
@@ -204,6 +207,7 @@ def _non_secret_config(
                 item,
                 extra_secret_keys=extra_secret_keys,
                 extra_non_secret_keys=extra_non_secret_keys,
+                in_authorization=in_authorization,
             )
             for item in value
         ]

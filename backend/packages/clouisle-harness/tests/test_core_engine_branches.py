@@ -1032,8 +1032,34 @@ class StreamStopDetailTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(res_sl.status, RunStatus.COMPLETED)
         self.assertFalse(fallback_called)
 
-        # 4. Error-only stream fails with HarnessError without calling complete(),
-        # and emits tool_call_truncated for any announced tool calls before raising.
+        # 4a. Pure ERROR-only stream (no emitted_any) fails with HarnessError without calling complete().
+        pure_error_fallback = False
+
+        class _PureErrorStreamModel:
+            async def stream(self, _request):
+                yield ModelChunk(finish_reason=FinishReason.ERROR)
+
+            async def complete(self, _request):
+                nonlocal pure_error_fallback
+                pure_error_fallback = True
+                return ModelReply(content="unexpected", finish_reason=FinishReason.STOP)
+
+        with self.assertRaises(HarnessError):
+            await Harness(
+                _PureErrorStreamModel(),
+                [tools],
+                BudgetedContextStrategy(),
+            ).run(
+                RunRequest(
+                    run_id="stream-pure-error-only",
+                    messages=[user("go")],
+                    limits=RunLimits(max_iterations=2),
+                    streaming=True,
+                )
+            )
+        self.assertFalse(pure_error_fallback)
+
+        # 4b. Stream with announced tool call followed by ERROR emits tool_call_truncated before raising.
         error_fallback = False
         error_events: list[RunEvent] = []
 

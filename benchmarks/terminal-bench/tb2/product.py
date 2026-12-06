@@ -130,7 +130,12 @@ class ClouisleAgent(BaseAgent):
         )
         deadline = started + max(self.timeout_seconds - margin, 1.0)
         try:
-            await self._drive(instruction, deadline, metadata, context)
+            if time.monotonic() >= deadline:
+                metadata["poll_deadline_exceeded"] = True
+                metadata["submission_skipped_deadline"] = True
+                metadata["run_status"] = "deadline_before_submission"
+            else:
+                await self._drive(instruction, deadline, metadata, context)
         finally:
             if bridge_server is not None:
                 quiescent = await bridge_server.close()

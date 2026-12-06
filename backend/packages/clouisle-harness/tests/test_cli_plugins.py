@@ -760,15 +760,38 @@ name = "mem"
             ),
         )
 
-        # Legacy `*_token` keys like `service_token` remain redacted while
-        # known non-secret token limits like `max_token` stay in fingerprint.
+        # Legacy `*_token` keys like `service_token` and `service_context_token`
+        # remain redacted while exact non-secret keys like `max_token` stay in fingerprint.
         self.assertEqual(
-            config_fingerprint({"service_token": "s1", "max_token": 100}),
-            config_fingerprint({"service_token": "s2", "max_token": 100}),
+            config_fingerprint(
+                {
+                    "service_token": "s1",
+                    "service_context_token": "ctx-1",
+                    "max_token": 100,
+                }
+            ),
+            config_fingerprint(
+                {
+                    "service_token": "s2",
+                    "service_context_token": "ctx-2",
+                    "max_token": 100,
+                }
+            ),
         )
         self.assertNotEqual(
             config_fingerprint({"service_token": "s1", "max_token": 100}),
             config_fingerprint({"service_token": "s1", "max_token": 200}),
+        )
+
+        # Structured `authorization = {"scheme": "Bearer", "value": "..."}` redacts
+        # `value` while preserving `scheme` / policy fields.
+        self.assertEqual(
+            config_fingerprint({"authorization": {"scheme": "Bearer", "value": "v1"}}),
+            config_fingerprint({"authorization": {"scheme": "Bearer", "value": "v2"}}),
+        )
+        self.assertNotEqual(
+            config_fingerprint({"authorization": {"scheme": "Bearer", "value": "v1"}}),
+            config_fingerprint({"authorization": {"scheme": "Basic", "value": "v1"}}),
         )
 
     def test_file_checkpoint_store_syncs_directory_on_save(self) -> None:

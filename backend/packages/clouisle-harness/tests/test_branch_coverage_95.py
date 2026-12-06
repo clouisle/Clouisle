@@ -341,10 +341,13 @@ class RuntimeAndLocalToolBranchTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(res_dot.is_error)
         self.assertEqual(_normalize_relative(".", allow_root=True), [])
 
-        # _require_root_fd when closed
-        provider._root_fd = -1
-        with self.assertRaises(Exception):
-            provider._require_root_fd()
+        # Closed provider returns a diagnosable tool error via execute().
+        provider.close()
+        res_closed = await provider.execute(
+            _call("2b", "read_file", json.dumps({"path": "grow.txt"})), ctx
+        )
+        self.assertTrue(res_closed.is_error)
+        self.assertIn("workspace provider is closed", res_closed.model_content)
         provider = LocalWorkspaceProvider(ws)
 
         # _resolve_target non-ELOOP OSError on directory open
@@ -377,17 +380,20 @@ class RuntimeAndLocalToolBranchTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(res_lnk.is_error)
 
         small_provider = LocalWorkspaceProvider(ws, max_file_bytes=4)
-        f.write_text("123456")
-        with mock.patch(
-            "os.fstat",
-            side_effect=lambda fd: SimpleNamespace(
-                st_mode=stat.S_IFREG | 0o600, st_size=2
-            ),
-        ):
+        f.write_text("12")
+
+        def _grow_after_stat(path, flags, *args, **kwargs):
+            fd = real_open(path, flags, *args, **kwargs)
+            if path == "grow.txt":
+                f.write_text("123456")
+            return fd
+
+        with mock.patch("os.open", side_effect=_grow_after_stat):
             res_grow = await small_provider.execute(
                 _call("5", "read_file", json.dumps({"path": "grow.txt"})), ctx
             )
             self.assertTrue(res_grow.is_error)
+            self.assertIn("file grew above", res_grow.model_content)
         _ = real_fstat
 
         # _write_file: stage dir open failure (stage_fd < 0), stage not dir, stage wrong uid
@@ -561,9 +567,9 @@ class ContextAndEngineBranchTests(unittest.IsolatedAsyncioTestCase):
             messages=[
                 Message(role="system", content="s"),
                 Message(
-                    role="assistant", content="a" * 50, tool_calls=(_call("t0", "fn"),)
+                    role="assistant", content="a" * 100, tool_calls=(_call("t0", "fn"),)
                 ),
-                Message(role="tool", content="r" * 50, tool_call_id="t0", name="fn"),
+                Message(role="tool", content="r" * 100, tool_call_id="t0", name="fn"),
                 _user("final"),
             ],
             tools=[],
@@ -574,6 +580,11 @@ class ContextAndEngineBranchTests(unittest.IsolatedAsyncioTestCase):
         )
         prepared = await (await strategy.prepare(fit_req)).finalize()
         self.assertEqual(prepared.messages[-1].content, "final")
+        self.assertTrue(
+            any("omitted" in (m.content or "").lower() for m in prepared.messages)
+        )
+        self.assertFalse(any(m.tool_call_id == "t0" for m in prepared.messages))
+        self.assertFalse(any(m.tool_calls for m in prepared.messages))
 
     async def test_engine_helper_and_edge_branches(self) -> None:
         # safe_arguments empty and MappingProxyType
