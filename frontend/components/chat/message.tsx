@@ -3,7 +3,8 @@
 import * as React from 'react'
 import * as ReactDOM from 'react-dom'
 import { useLocale, useTranslations } from '@/lib/i18n'
-import { Copy, Check, ThumbsUp, ThumbsDown, RefreshCw, Loader2, SearchIcon, SparklesIcon, ChevronLeft, ChevronRight, AlertCircle, AlertTriangle, Timer, Brain, Square, Eye, Volume2, Pencil, MessageSquare, BookOpen, Terminal, FileText, FilePen, FolderOpen, Calculator, ImageIcon, Download, Globe, Workflow } from 'lucide-react'
+import { ThinkingLoader } from '@/components/ai-elements/thinking-loader'
+import { Copy, Check, ThumbsUp, ThumbsDown, RefreshCw, SearchIcon, SparklesIcon, ChevronLeft, ChevronRight, AlertCircle, AlertTriangle, Timer, Brain, Square, Eye, Volume2, Pencil, MessageSquare, BookOpen, Terminal, FileText, FilePen, FolderOpen, Calculator, ImageIcon, Download, Globe, Workflow } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { getToolProgressPercent } from '@/lib/utils/tool-progress'
 import {
@@ -1817,7 +1818,7 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
             </div>
           ) : isLoadingMessage ? (
             <div className="flex items-center gap-2 text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin" />
+              <ThinkingLoader className="size-7" />
               <span className="text-sm">{loadingLabel ?? t('thinking')}</span>
             </div>
           ) : (
