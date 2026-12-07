@@ -797,6 +797,31 @@ function AgentChat({
   const displayIcon = agent.icon || agent.avatar_url
   const isIconUrl = Boolean(displayIcon && (displayIcon.startsWith('http') || displayIcon.startsWith('/')))
 
+  const displayMessages = (() => {
+    if (!embedMode) return messages
+    const retryMessage = t('chatError')
+    return messages.map((message) => {
+      if (message.role !== 'assistant') return message
+      const isError = Boolean(message.metadata?.isError)
+      const hasTruncation = message.parts.some((part) => part.type === 'truncated')
+      if (!isError && !hasTruncation) return message
+      return {
+        ...message,
+        parts: message.parts.flatMap((part) => {
+          if (part.type === 'truncated') return isError ? [] : [{ type: 'text' as const, text: retryMessage }]
+          if (isError && part.type === 'text' && part.text.trim() === message.metadata?.errorMessage?.toString().trim()) return []
+          return [part]
+        }),
+        metadata: isError ? {
+          ...message.metadata,
+          errorMessage: retryMessage,
+          errorCode: undefined,
+          errorDetail: undefined,
+        } : message.metadata,
+      }
+    })
+  })()
+
   // Embed config gating
   const embedCfg = (agent.embed_config ?? {}) as Record<string, unknown>
   const showHeader = !embedMode || embedCfg.show_header !== false
@@ -1155,7 +1180,7 @@ function AgentChat({
           ) : (
             /* Messages using ChatContainer */
             <ChatContainer
-              messages={messages}
+              messages={displayMessages}
               isStreaming={isStreaming || runStatus === 'waiting'}
               isLoading={chatLoading}
               loadingLabel={runStatus === 'queued' ? tChatMessage('runStatusQueued') : runStatus === 'waiting' ? tChatMessage('runStatusWaiting') : runStatus === 'stopping' ? tChatMessage('runStatusStopping') : undefined}
