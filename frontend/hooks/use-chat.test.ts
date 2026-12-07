@@ -489,6 +489,44 @@ describe('useChat', () => {
       })
     }
   })
+  it('replaces the previous version when reconnecting to a regeneration', async () => {
+    const storage = new Map<string, string>([
+      ['clouisle:agent-run:agent-1:conversation-1', JSON.stringify({ runId: 'run-1', lastSequence: 0 })],
+    ])
+    const originalWindow = globalThis.window
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: { sessionStorage: {
+        getItem: (key: string) => storage.get(key) ?? null,
+        setItem: (key: string, value: string) => storage.set(key, value),
+        removeItem: (key: string) => storage.delete(key),
+      } },
+    })
+    try {
+      getRunStatus.mockResolvedValue({
+        id: 'run-1', agent_id: 'agent-1', conversation_id: 'conversation-1',
+        mode: 'regenerate', status: 'running', source_message_id: 'version-3',
+        canonical_message_id: 'version-4',
+      })
+      options = { agentId: 'agent-1', conversationId: 'conversation-1', initialMessages: [
+        { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'hello' }] },
+        { id: 'version-3', role: 'assistant', parts: [{ type: 'text', text: 'old answer' }], versionNumber: 3, versionCount: 4 },
+      ] }
+      stateSlots = []
+      refSlots = []
+      renderHookHarness()
+      result.reconnect()
+      for (let i = 0; i < 5; i += 1) await flush()
+      renderHookHarness()
+      const assistants = result.messages.filter((message) => message.role === 'assistant')
+      expect(assistants).toHaveLength(1)
+      expect(assistants[0].id).toBe('version-4')
+      expect(assistants[0].parts).not.toContainEqual({ type: 'text', text: 'old answer' })
+    } finally {
+      result.reset()
+      Object.defineProperty(globalThis, 'window', { configurable: true, value: originalWindow })
+    }
+  })
   it('continues streaming incoming events on reconnected session', async () => {
     const storage = new Map<string, string>([
       ['clouisle:agent-run:agent-1:conversation-1', JSON.stringify({ runId: 'run-1', lastSequence: 0 })],

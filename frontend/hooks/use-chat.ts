@@ -402,8 +402,11 @@ export function useChat(options: UseChatOptions): UseChatReturn {
     scheduledStreamingFlushRef.current = { id, type: 'timeout' }
   }, [renderSession])
 
-  const ensureSession = useCallback((messageId: string | null, runIdForSession?: string) => {
+  const ensureSession = useCallback((messageId: string | null, runIdForSession?: string, regeneratedSourceId?: string | null) => {
     const existingMessage = messageId ? messagesRef.current.find((message) => message.id === messageId) : undefined
+    const regeneratedSource = !existingMessage && regeneratedSourceId
+      ? messagesRef.current.find((message) => message.id === regeneratedSourceId && message.role === 'assistant')
+      : undefined
     const lastMessage = messagesRef.current[messagesRef.current.length - 1]
     const adoptablePlaceholderId = !existingMessage
       && runIdForSession
@@ -455,6 +458,18 @@ export function useChat(options: UseChatOptions): UseChatReturn {
     }
     setMessages((previous) => {
       if (!previous.some((message) => message.id === effectiveDisplayId)) {
+        if (regeneratedSource) {
+          return previous.map((message) => message.id === regeneratedSource.id
+            ? {
+                ...message,
+                id: effectiveDisplayId,
+                parts: [],
+                versionNumber: undefined,
+                versionCount: undefined,
+                metadata: { isLoading: true, isManuallyStopped: false },
+              }
+            : message)
+        }
         return [...previous, {
           id: effectiveDisplayId,
           role: 'assistant',
@@ -1153,7 +1168,8 @@ export function useChat(options: UseChatOptions): UseChatReturn {
       if (!isCurrentReconnect()) return
       const session = ensureSession(
         current.canonical_message_id ?? `assistant-run-${stored.runId}`,
-        stored.runId
+        stored.runId,
+        current.mode === 'regenerate' ? current.source_message_id : undefined,
       )
       if (!session || !isCurrentReconnect()) return
 
