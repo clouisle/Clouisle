@@ -3,7 +3,9 @@
 import * as React from 'react'
 import * as ReactDOM from 'react-dom'
 import { useLocale, useTranslations } from '@/lib/i18n'
-import { Copy, Check, ThumbsUp, ThumbsDown, RefreshCw, Loader2, SearchIcon, SparklesIcon, ChevronLeft, ChevronRight, AlertCircle, AlertTriangle, Timer, Brain, Square, Eye, Volume2, Pencil, MessageSquare, BookOpen, Terminal, FileText, FilePen, FolderOpen, Calculator, ImageIcon, Download, Globe, Workflow } from 'lucide-react'
+import { ThinkingLoader } from '@/components/ai-elements/thinking-loader'
+import { TraceIcon, TraceLine, TraceTitle } from '@/components/ui/trace'
+import { Copy, Check, ThumbsUp, ThumbsDown, RefreshCw, SearchIcon, SparklesIcon, ChevronLeft, ChevronRight, AlertCircle, AlertTriangle, Timer, Brain, Square, Eye, Volume2, Pencil, MessageSquare, BookOpen, Terminal, FileText, FilePen, FolderOpen, Calculator, ImageIcon, Download, Globe, Workflow } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { getToolProgressPercent } from '@/lib/utils/tool-progress'
 import {
@@ -1203,26 +1205,14 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
         )
       }
 
-      if (isTruncatedPart(part)) {
-        return (
-          <div
-            key={index}
-            className="flex items-start gap-2 mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-800 dark:border-amber-800/50 dark:bg-amber-950/30 dark:text-amber-200"
-          >
-            <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span>{t('outputTruncated')}</span>
-          </div>
-        )
-      }
-
-      if (isIterationCapReachedPart(part)) {
+      if (isIterationCapReachedPart(part) || isTruncatedPart(part)) {
         return (
           <div
             key={index}
             className="flex items-start gap-2 mt-3 rounded-lg border border-orange-200 bg-orange-50 px-3 py-2.5 text-sm text-orange-800 dark:border-orange-800/50 dark:bg-orange-950/30 dark:text-orange-200"
           >
             <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span>{t('iterationCapReached')}</span>
+            <span>{t(isTruncatedPart(part) ? 'outputTruncated' : 'iterationCapReached')}</span>
           </div>
         )
       }
@@ -1304,6 +1294,7 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
     const visibleContentEntries = React.useMemo(() => {
       return otherPartEntries.filter(({ part }) => {
         if (isFilePart(part)) return false
+        if (isTruncatedPart(part) && isErroredMessage) return false
         if (isErroredMessage && !showPreservedErrorNote && streamErrorMessage && isTextPart(part)) {
           return part.text.trim() !== streamErrorMessage.trim()
         }
@@ -1335,6 +1326,8 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
       || otherParts.some(part => (
         isReasoningPart(part)
         || isUserInstructionPart(part)
+        || isIterationCapReachedPart(part)
+        || isTruncatedPart(part)
         || (isTaskPart(part) && part.taskType !== 'thinking' && part.taskType !== 'generating')
         || (!hideToolCalls && (
           isToolCallPart(part)
@@ -1393,6 +1386,16 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
     }, [reasoningParts])
 
 
+    const formatThoughtDuration = React.useCallback((durationMs: number) => {
+      const totalSeconds = Math.max(1, Math.ceil(durationMs / 1000))
+      const minutes = Math.floor(totalSeconds / 60)
+      const seconds = totalSeconds % 60
+      return minutes === 0
+        ? tReasoning('durationSeconds', { seconds })
+        : seconds === 0
+          ? tReasoning('durationMinutes', { minutes })
+          : tReasoning('durationMinutesSeconds', { minutes, seconds })
+    }, [tReasoning])
     const chainOfThoughtTitle = React.useMemo(() => {
       if (hasActiveThoughtActivity) {
         if (activeHeaderToolActions.length === 1) {
@@ -1427,25 +1430,16 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
         return hasReasoning || !hasToolActivity ? tReasoning('thinkingDefault') : tTask('executingTools')
       }
       if (timing?.duration_ms != null) {
-        const totalSeconds = Math.max(1, Math.ceil(timing.duration_ms / 1000))
-        const minutes = Math.floor(totalSeconds / 60)
-        const seconds = totalSeconds % 60
-        const duration = minutes === 0
-          ? tReasoning('durationSeconds', { seconds })
-          : seconds === 0
-            ? tReasoning('durationMinutes', { minutes })
-            : tReasoning('durationMinutesSeconds', { minutes, seconds })
-        return tReasoning('workedFor', { duration })
+        return tReasoning('workedFor', { duration: formatThoughtDuration(timing.duration_ms) })
       }
       if (totalReasoningDuration !== null) {
-        const seconds = Math.max(1, Math.ceil(totalReasoningDuration / 1000))
-        return tReasoning('thoughtFor', { seconds })
+        return tReasoning('thoughtForDuration', { duration: formatThoughtDuration(totalReasoningDuration) })
       }
       if (!hasReasoning && hasToolActivity) {
         return tTask('toolsExecuted', { count: toolActivityCount })
       }
       return tReasoning('thought')
-    }, [activeHeaderToolActions, hasActiveMcpCall, hasActiveThoughtActivity, hasReasoning, hasTextContent, hasToolActivity, isStreaming, tReasoning, tTask, timing, toolActivityCount, totalReasoningDuration])
+    }, [activeHeaderToolActions, formatThoughtDuration, hasActiveMcpCall, hasActiveThoughtActivity, hasReasoning, hasTextContent, hasToolActivity, isStreaming, tReasoning, tTask, timing, toolActivityCount, totalReasoningDuration])
     // Convert task state to step status
     const getStepStatus = React.useCallback((state: TaskPart['state']) => {
       switch (state) {
@@ -1709,7 +1703,9 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
               icon={Brain}
               label={part.state === 'streaming'
                 ? tReasoning('thinking')
-                : tReasoning('thoughtFor', { seconds: part.duration ? Math.ceil(part.duration / 1000) : 0 })}
+                : part.duration != null
+                  ? tReasoning('thoughtForDuration', { duration: formatThoughtDuration(part.duration) })
+                  : tReasoning('thought')}
               status={part.state === 'streaming' ? 'active' : 'complete'}
             >
               {part.text && (
@@ -1726,6 +1722,7 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
     }, [
       allSources,
       getStepStatus,
+      formatThoughtDuration,
       getToolDisplayName,
       getTaskTitle,
       getToolCallLabel,
@@ -1816,10 +1813,12 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
               </div>
             </div>
           ) : isLoadingMessage ? (
-            <div className="flex items-center gap-2 text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              <span className="text-sm">{loadingLabel ?? t('thinking')}</span>
-            </div>
+            <TraceLine>
+              <TraceIcon className="size-7">
+                <ThinkingLoader className="size-7" />
+              </TraceIcon>
+              <TraceTitle>{loadingLabel ?? t('thinking')}</TraceTitle>
+            </TraceLine>
           ) : (
             renderVisibleContent()
           )}

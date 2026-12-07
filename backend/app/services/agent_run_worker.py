@@ -622,6 +622,7 @@ async def _rebuild_context(
         tool_api_key_id=_payload_api_key_id(payload),
         max_iterations=None,
         iteration_offset=int(payload.get("iteration_offset", 0)),
+        initial_output_truncated=bool(payload.get("output_truncated", False)),
         streaming=is_streaming,
         collect_dependency_metrics=True,
         observability_run_id=UUID(payload["run_id"]),
@@ -1618,6 +1619,9 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
             resume_payload["first_round_index"] = int(interaction["round_index"]) + 1
             resume_payload["created_message_count"] = loop_context.created_message_count
             resume_payload["iteration_offset"] = int(interaction["iteration_index"])
+            resume_payload["output_truncated"] = bool(
+                interaction.get("output_truncated", False)
+            )
             discovery = getattr(loop_context, "tool_discovery", None)
             if discovery is not None:
                 resume_payload["discovered_tools"] = discovery.loaded_names
@@ -1803,6 +1807,11 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
             run,
             AgentRunStatus.COMPLETED,
             allowed_statuses=(AgentRunStatus.COMPLETING,),
+            # Truncation is not a failure, but it must not look like a clean
+            # completion in the run list / inspector.
+            error_code="output_truncated"
+            if getattr(result, "output_truncated", False)
+            else None,
         )
         if completed is None:
             raise LookupError("run not found")
@@ -1994,6 +2003,7 @@ async def _finalize_completed(
     canonical.duration_ms = result.duration_ms
     canonical.first_token_ms = result.first_token_ms
     canonical.is_manually_stopped = False
+    canonical.is_output_truncated = bool(getattr(result, "output_truncated", False))
     canonical.round_status = round_status
     canonical.round_index = result.final_round_index
     canonical.token_usage = token_usage
@@ -2049,6 +2059,7 @@ async def _finalize_stopped(
     canonical.content = result.full_content
     canonical.reasoning_content = result.full_reasoning or None  # type: ignore[assignment]
     canonical.is_manually_stopped = True
+    canonical.is_output_truncated = False
     canonical.round_status = MessageRoundStatus.MANUALLY_STOPPED
     await canonical.save()
     await stream.publish("message_end", {"usage": {}})
@@ -2139,5 +2150,6 @@ async def _finalize_failed(
                 "total_input": result.aggregate_total_input_tokens,
             }
     canonical.is_manually_stopped = False
+    canonical.is_output_truncated = False
     canonical.round_status = MessageRoundStatus.ERROR
     await canonical.save()

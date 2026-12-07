@@ -20,6 +20,7 @@ from app.core import feishu_agent_migration
 from app.core import init_data
 from app.core import integration_delivery_migration
 from app.core import integration_migration
+from app.core import message_output_truncated_migration
 from app.core import runtime_schema
 from app.core import sso_link_migration
 from app.core import tool_approval_caller_migration
@@ -116,6 +117,7 @@ _EXTERNAL_STEPS = (
     (feishu_agent_migration, "migrate_feishu_agent_selection", None),
     (integration_delivery_migration, "migrate_integration_deliveries", None),
     (web_search_migration, "migrate_site_web_search", None),
+    (message_output_truncated_migration, "init_message_output_truncated", None),
 )
 
 

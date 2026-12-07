@@ -344,6 +344,7 @@ class _Engine:
         estimate_tokens: Callable[[Sequence[Message], Sequence[ToolSpec]], int],
         save_checkpoint: bool,
         last_event_time: float | None = None,
+        output_truncated: bool = False,
     ) -> None:
         self.run_id = run_id
         self.limits = limits
@@ -380,6 +381,7 @@ class _Engine:
         self.first_token_ms: int | None = None
         self.terminal_content = ""
         self.terminal_reasoning = ""
+        self.output_truncated = output_truncated
         self.checkpoint: Checkpoint | None = None
         self.waiting = False
         self.max_iterations_reached = False
@@ -1361,6 +1363,7 @@ class _Engine:
             visible_tool_names=tuple(self._resume_visible_names or self._visible_names),
             plugin_ids=self.plugin_ids,
             tool_routes=tool_routes,
+            output_truncated=self.output_truncated,
         )
         self.checkpoint = checkpoint
         if self.host is not None:
@@ -1609,6 +1612,7 @@ class _Engine:
                         if turn.reasoning and not turn.content:
                             self._emit(EVENT_REASONING_END, {}, iteration=iteration)
                         if chunk.finish_reason == FinishReason.LENGTH:
+                            self.output_truncated = True
                             self._emit(EVENT_OUTPUT_TRUNCATED, {}, iteration=iteration)
                         if turn.usage is None:
                             continue
@@ -1671,6 +1675,8 @@ class _Engine:
                 )
                 used_fallback = True
                 _apply_reply(turn, reply, emit=self._emit, iteration=iteration)
+                if turn.finish_reason == FinishReason.LENGTH.value:
+                    self.output_truncated = True
                 if (
                     reply.stop_details
                     and reply.stop_details.reason == StopReason.PAUSE_TURN
@@ -1688,6 +1694,8 @@ class _Engine:
                 on_retry=on_retry,
             )
             _apply_reply(turn, reply, emit=self._emit, iteration=iteration)
+            if turn.finish_reason == FinishReason.LENGTH.value:
+                self.output_truncated = True
             if (
                 reply.stop_details
                 and reply.stop_details.reason == StopReason.PAUSE_TURN
@@ -1845,6 +1853,7 @@ class _Engine:
             status=status,
             content=self.terminal_content,
             reasoning_content=self.terminal_reasoning,
+            output_truncated=self.output_truncated,
             usage=self.usage,
             duration_ms=self.duration_ms,
             first_token_ms=self.first_token_ms,
@@ -1857,6 +1866,7 @@ class _Engine:
             status=RunStatus.STOPPED,
             content=self.terminal_content,
             reasoning_content=self.terminal_reasoning,
+            output_truncated=self.output_truncated,
             usage=self.usage,
             duration_ms=self._elapsed_ms(),
             first_token_ms=self.first_token_ms,
@@ -2115,6 +2125,7 @@ class Harness:
         visible_names: Sequence[str] | None = None
         tool_routes: Mapping[str, int] | None = None
         iteration = 0
+        output_truncated = False
         if resume is not None:
             lock = self._resume_locks.setdefault(request.run_id, asyncio.Lock())
             async with lock:
@@ -2132,6 +2143,7 @@ class Harness:
                 visible_names = tuple(checkpoint.visible_tool_names)
                 tool_routes = dict(checkpoint.tool_routes)
                 iteration = checkpoint.iteration
+                output_truncated = checkpoint.output_truncated
                 self._pending_checkpoints.pop(request.run_id, None)
 
         engine = _Engine(
@@ -2152,6 +2164,7 @@ class Harness:
             checkpoint_store=self.checkpoint_store,
             estimate_tokens=self.estimate_tokens,
             save_checkpoint=True,
+            output_truncated=output_truncated,
         )
         result = await engine.execute()
         if result.status == RunStatus.WAITING and result.checkpoint is not None:

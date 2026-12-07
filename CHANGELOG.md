@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Theme selection uses a small local provider instead of `next-themes`: the static app applies the stored or system theme from a bootstrap script before first paint, so the client no longer warns about an unexecutable `<script>` and the page does not flash the wrong theme.
 - The Agent prompt editor no longer offers the `{{query}}` system variable or placeholder hint, and generated prompts stop recommending template placeholders: the current user message is always sent as its own turn. Saved prompts that contain `{{query}}` now keep the literal placeholder and should be edited to remove it.
+- The outer chain-of-thought header uses the animated circuit-draw logo instead of the brain icon; the icon is cropped to its drawing bounds so it reads clearly at trace-icon size, and it stops animating under `prefers-reduced-motion`.
 - The collapsed thought-process header now reports the total worked duration after a run finishes, in seconds or minutes and seconds for long tasks, instead of only the reasoning time.
 - Agent orchestration no longer exposes the custom Variables section: the editor, prompt-editor variable creation, and the saved payload field are removed, and the runtime variable drawer is gone from the public chat page, agent preview, and run pages. Existing stored definitions are left untouched but are no longer collected from users.
 - Chat renders selected attachments at the top of the composer and gives the text field its own full-width row, with the attachment and send controls below.
@@ -74,6 +75,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A round that ended at the maximum output tokens is recorded as `output_truncated` and the completed run is marked with `error_code=output_truncated` in observability instead of looking like a clean completion. Chat no longer renders the truncation banner, so a truncated round shows only its partial content.
 - The Colsland home and project workspace routes render their pages again: both React Router layouts now render the matched child through `<Outlet />` instead of returning a Next.js-style `children` prop that React Router never provides, which left `/colsland` and project routes blank.
 - Document Agent tool traces now show localized semantic names for the document snapshot tools (`document_outline`, `document_search`, `document_read_block`, `document_read_section`, `document_attach_block`) instead of their raw identifiers, matching the builtin, asset and custom tool labels; conversations persisted before this change are localized in the client as well.
 - The Document Agent chat panel now renders its conversation with the same read-only message list used by the Agent logs and activity history drawers, instead of the live chat container's scroll scale and streaming affordances; the panel cannot continue the conversation, so every read-only conversation view now shares one implementation.

@@ -26,6 +26,7 @@
     "reasoning": {
       "thinking": "Thinking",
       "thoughtFor": "Thought for {seconds}s",
+      "thoughtForDuration": "Thought for {duration}",
       "thought": "Thought process",
       "processing": "Reasoning...",
       "thinkingDefault": "Thinking...",

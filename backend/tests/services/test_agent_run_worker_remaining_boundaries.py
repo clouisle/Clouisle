@@ -42,6 +42,7 @@ async def test_finalize_completed_activates_existing_branch_and_sets_missing_tit
         full_content="completed answer",
         full_reasoning=None,
         max_iterations_reached=False,
+        output_truncated=False,
         aggregate_input_tokens=3,
         aggregate_output_tokens=5,
         aggregate_cache_read_tokens=0,
@@ -141,6 +142,7 @@ async def test_finalize_completed_falls_back_to_direct_canonical_branch(monkeypa
         full_content="",
         full_reasoning="",
         max_iterations_reached=True,
+        output_truncated=False,
         aggregate_input_tokens=1,
         aggregate_output_tokens=1,
         aggregate_cache_read_tokens=0,
@@ -651,6 +653,7 @@ async def test_run_agent_round_records_first_token_progress_and_dependency_metri
                 created_message_count=2,
                 final_round_index=1,
                 max_iterations_reached=False,
+                output_truncated=False,
             )
 
         async def run(self):
@@ -793,6 +796,205 @@ async def test_run_agent_round_records_first_token_progress_and_dependency_metri
 
 
 @pytest.mark.asyncio
+async def test_run_agent_round_output_truncated_sets_error_code_with_completed_message_status(
+    monkeypatch,
+):
+    from app.models.agent import MessageRoundStatus
+    from app.models.agent_run import AgentRunStatus
+    from app.services import agent_run_worker
+
+    round_id = uuid4()
+    conversation = SimpleNamespace(
+        id=uuid4(), user_id=uuid4(), title="T", message_count=0, token_usage=0
+    )
+    agent = SimpleNamespace(
+        id=uuid4(),
+        team_id=uuid4(),
+        rag_mode=None,
+        message_count=0,
+        total_tokens=0,
+        enable_memory=False,
+    )
+    user_msg = SimpleNamespace(
+        id=uuid4(), round_id=round_id, rag_context=None, content="hi"
+    )
+    canonical = SimpleNamespace(
+        id=uuid4(),
+        conversation_id=conversation.id,
+        branch_parent_id=user_msg.id,
+        content="",
+        reasoning_content=None,
+        model_used=None,
+        duration_ms=0,
+        first_token_ms=None,
+        is_manually_stopped=False,
+        round_status=None,
+        round_index=0,
+        token_usage=None,
+        save=AsyncMock(),
+    )
+    run = SimpleNamespace(
+        id=uuid4(),
+        agent_id=agent.id,
+        conversation_id=conversation.id,
+        user_id=conversation.user_id,
+        status=AgentRunStatus.RUNNING,
+        active_round_id=round_id,
+        canonical_message_id=canonical.id,
+        first_token_ms=None,
+        message_started_at=None,
+        save=AsyncMock(),
+    )
+    transitions: list[tuple[AgentRunStatus, str | None]] = []
+
+    async def _transition(run_obj, _expected, status, **kwargs):
+        run_obj.status = status
+        transitions.append((status, kwargs.get("error_code")))
+        return run_obj
+
+    async def _heartbeat(_run_id, _conversation_id, stop):
+        await stop.wait()
+
+    class _TruncatedLoop:
+        def __init__(self):
+            self.result = SimpleNamespace(
+                waiting_for_user=False,
+                deadline_exceeded=False,
+                manually_stopped=False,
+                full_content="partial truncated answer",
+                full_reasoning=None,
+                aggregate_input_tokens=1,
+                aggregate_output_tokens=10,
+                aggregate_cache_read_tokens=0,
+                aggregate_cache_creation_tokens=0,
+                aggregate_total_input_tokens=1,
+                duration_ms=5,
+                first_token_ms=2,
+                dependency_metrics=[],
+                dependency_metrics_truncated=False,
+                created_message_count=2,
+                final_round_index=1,
+                max_iterations_reached=False,
+                output_truncated=True,
+            )
+
+        async def run(self):
+            if False:
+                yield None
+
+    async def _rebuild_context(_payload, *, agent, conversation, event_queue):
+        context = SimpleNamespace(
+            agent=agent,
+            conversation=conversation,
+            user=SimpleNamespace(id=conversation.user_id),
+            model_used="model",
+            sandbox_session_id=None,
+            round_id=round_id,
+            deadline_seconds=None,
+            global_timeout=120.0,
+            working_history_override=None,
+            initial_output_truncated=False,
+        )
+        return context, user_msg, _TruncatedLoop()
+
+    monkeypatch.setattr(
+        agent_run_worker.agent_run_store, "get_run", AsyncMock(return_value=run)
+    )
+    monkeypatch.setattr(
+        agent_run_worker.Agent, "get_or_none", AsyncMock(return_value=agent)
+    )
+    monkeypatch.setattr(
+        agent_run_worker.Conversation,
+        "get_or_none",
+        AsyncMock(return_value=conversation),
+    )
+    monkeypatch.setattr(
+        agent_run_worker.Conversation,
+        "filter",
+        lambda **_kwargs: SimpleNamespace(update=AsyncMock()),
+    )
+    monkeypatch.setattr(
+        agent_run_worker.Agent,
+        "filter",
+        lambda **_kwargs: SimpleNamespace(update=AsyncMock()),
+    )
+    monkeypatch.setattr(
+        agent_run_worker.Message, "get_or_none", AsyncMock(return_value=canonical)
+    )
+    monkeypatch.setattr(
+        "app.services.message_branching.get_prefix_path_before",
+        AsyncMock(return_value=[]),
+    )
+    monkeypatch.setattr(
+        "app.services.message_branching.activate_conversation_branch", AsyncMock()
+    )
+    monkeypatch.setattr(agent_run_worker, "_rebuild_context", _rebuild_context)
+    monkeypatch.setattr(
+        agent_run_worker,
+        "AgentRunStream",
+        lambda _run_id: SimpleNamespace(seed_sequence=AsyncMock(), publish=AsyncMock()),
+    )
+    monkeypatch.setattr(
+        agent_run_worker.agent_run_store,
+        "acquire_run_lock",
+        AsyncMock(return_value=True),
+    )
+    monkeypatch.setattr(
+        agent_run_worker.agent_run_store, "release_run_lock", AsyncMock()
+    )
+    monkeypatch.setattr(
+        agent_run_worker.agent_run_store, "heartbeat_run_lock", _heartbeat
+    )
+    monkeypatch.setattr(
+        agent_run_worker.agent_run_store,
+        "has_pending_inputs",
+        AsyncMock(return_value=False),
+    )
+    monkeypatch.setattr(
+        agent_run_worker.agent_run_store,
+        "consume_next_input",
+        AsyncMock(return_value=None),
+    )
+    monkeypatch.setattr(
+        agent_run_worker.agent_run_store, "drop_pending_inputs", AsyncMock()
+    )
+    monkeypatch.setattr(
+        agent_run_worker.agent_run_store, "transition_run_if_status", _transition
+    )
+    monkeypatch.setattr(
+        agent_run_worker.agent_run_store,
+        "record_observability_progress",
+        lambda *_a, **_kw: None,
+    )
+    monkeypatch.setattr(agent_run_worker, "record_dependency_metrics", AsyncMock())
+    monkeypatch.setattr(
+        agent_run_worker,
+        "sandbox_gateway",
+        SimpleNamespace(begin_round=AsyncMock(), finish_round=AsyncMock()),
+    )
+    monkeypatch.setattr(
+        "app.tasks.memory.schedule_background_memory_extraction",
+        AsyncMock(return_value=True),
+    )
+
+    output = await agent_run_worker.run_agent_round(
+        {
+            "run_id": str(run.id),
+            "agent_id": str(run.agent_id),
+            "conversation_id": str(run.conversation_id),
+        }
+    )
+
+    assert output == {
+        "status": AgentRunStatus.COMPLETED.value,
+        "message_id": str(canonical.id),
+    }
+    assert transitions[-1] == (AgentRunStatus.COMPLETED, "output_truncated")
+    assert canonical.round_status == MessageRoundStatus.COMPLETED
+    assert canonical.is_output_truncated is True
+
+
+@pytest.mark.asyncio
 async def test_run_agent_round_consumed_inputs_persist_step_message_and_history(
     monkeypatch,
 ):
@@ -878,6 +1080,7 @@ async def test_run_agent_round_consumed_inputs_persist_step_message_and_history(
                 deadline_exceeded=False,
                 manually_stopped=False,
                 max_iterations_reached=False,
+                output_truncated=False,
                 full_content="answer",
                 full_reasoning=None,
                 aggregate_input_tokens=0,
@@ -1098,6 +1301,7 @@ async def test_run_agent_round_stop_requested_callback_detects_pending_stop_inpu
                 deadline_exceeded=False,
                 manually_stopped=False,
                 max_iterations_reached=False,
+                output_truncated=False,
                 full_content="answer",
                 full_reasoning=None,
                 aggregate_input_tokens=0,
@@ -1263,6 +1467,7 @@ async def test_run_agent_round_waiting_without_pending_interaction_raises(monkey
                 deadline_exceeded=False,
                 manually_stopped=False,
                 max_iterations_reached=False,
+                output_truncated=False,
                 full_content="",
                 full_reasoning=None,
                 aggregate_input_tokens=0,
@@ -1662,3 +1867,25 @@ async def test_rebuild_context_fails_closed_on_retired_cipher_key(monkeypatch):
 
     assert isinstance(excinfo.value, ToolSecretError)
     assert "retired-key-id" in str(excinfo.value)
+
+
+@pytest.mark.asyncio
+async def test_rebuild_context_restores_initial_output_truncated(monkeypatch):
+    """Paused truncated state carries back into the resumed harness context."""
+    from app.services import agent_run_worker
+
+    agent = _resume_agent()
+    conversation = SimpleNamespace(id=uuid4(), user_id=uuid4())
+    user_msg = SimpleNamespace(id=uuid4(), rag_context=None, content="q")
+    _patch_resume_rebuild(monkeypatch, user_msg=user_msg)
+
+    payload = _resume_payload(user_msg, output_truncated=True)
+
+    loop_context, _loaded, _loop = await agent_run_worker._rebuild_context(
+        payload,
+        agent=agent,
+        conversation=conversation,
+        event_queue=asyncio.Queue(),
+    )
+
+    assert loop_context.initial_output_truncated is True

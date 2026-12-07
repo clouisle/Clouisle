@@ -798,6 +798,22 @@ describe('PublicChatPage', () => {
     expect(output()).toContain('Page one 0')
   })
 
+  test('uses a retry notice for embedded truncation and errors only', async () => {
+    chatState.messages = [
+      { id: 'truncated', role: 'assistant', parts: [{ type: 'text', text: 'Partial answer' }, { type: 'truncated' }] },
+      { id: 'failed', role: 'assistant', parts: [{ type: 'truncated' }], metadata: { isError: true, errorMessage: 'provider secret', errorCode: 500 } },
+    ]
+    act(() => {
+      renderer = create(<MemoryRouter><PublicChatPage embedMode agentId="agent-1" /></MemoryRouter>, { createNodeMock: () => ({}) })
+    })
+    await flush()
+    const shown = chatContainerProps.messages as typeof chatState.messages
+    expect(shown[0].parts).toEqual([{ type: 'text', text: 'Partial answer' }, { type: 'text', text: 'embedRetryMessage' }])
+    expect(shown[1].parts).toEqual([])
+    expect(shown[1].metadata).toMatchObject({ isError: true, errorMessage: 'embedRetryMessage', errorCode: undefined })
+    expect(chatState.messages[0].parts).toContainEqual({ type: 'truncated' })
+  })
+
   test('loads the configured embed greeting and closes bubble mode on request', async () => {
     const onClose = mock()
     getPublicAgent.mockResolvedValueOnce({

@@ -26,6 +26,7 @@
     "reasoning": {
       "thinking": "思考中",
       "thoughtFor": "思考了 {seconds} 秒",
+      "thoughtForDuration": "思考了 {duration}",
       "thought": "思考过程",
       "processing": "推理中...",
       "thinkingDefault": "思考中...",

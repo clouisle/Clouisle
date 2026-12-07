@@ -11,6 +11,7 @@
     "typePlaceholder": "Ask anything...",
     "cancelled": "(cancelled)",
     "chatError": "An error occurred. Please try again.",
+    "embedRetryMessage": "Something went wrong. Please try again later.",
     "ragContext": "References",
     "newChat": "New Chat",
     "conversationHistory": "Conversation History",

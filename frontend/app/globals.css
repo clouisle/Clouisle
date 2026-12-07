@@ -510,3 +510,109 @@ html[lang^="zh"] [data-streamdown="table-wrapper"]::before {
 @media (prefers-reduced-motion: reduce) {
   .colsland-positioner, .colsland-orb, .colsland-orb *, .colsland-ripple, .colsland-ripple::before, .colsland-ripple::after { animation: none !important; transition: none !important; }
 }
+
+/* Circuit-draw thinking loader (components/ai-elements/thinking-loader.tsx) */
+.thinking-loader {
+  --tl-dur: calc(2.8s / var(--tl-speed, 0.5));
+  color: var(--tl-color, var(--foreground));
+  overflow: visible;
+  display: block;
+}
+.thinking-loader .core,
+.thinking-loader .diag-branch,
+.thinking-loader .node-circle,
+.thinking-loader .blade,
+.thinking-loader .circuit-line,
+.thinking-loader .triangle {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 4.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.thinking-loader .dot {
+  fill: currentColor;
+  stroke: none;
+}
+.thinking-loader .node-circle,
+.thinking-loader .dot {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.thinking-loader .core,
+.thinking-loader .diag-branch {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: thinking-loader-draw-main var(--tl-dur) cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+.thinking-loader .blade,
+.thinking-loader .circuit-line,
+.thinking-loader .triangle {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: thinking-loader-draw-sub var(--tl-dur) cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+.thinking-loader .node-circle {
+  opacity: 0;
+  transform: scale(0.2);
+  animation: thinking-loader-node-pop var(--tl-dur) cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
+}
+.thinking-loader .dot-1 { opacity: 0; animation: thinking-loader-dot-1 var(--tl-dur) ease-in-out infinite; }
+.thinking-loader .dot-2 { opacity: 0; animation: thinking-loader-dot-2 var(--tl-dur) ease-in-out infinite; }
+
+.thinking-loader.is-static .core,
+.thinking-loader.is-static .diag-branch,
+.thinking-loader.is-static .blade,
+.thinking-loader.is-static .circuit-line,
+.thinking-loader.is-static .triangle {
+  animation: none;
+  stroke-dashoffset: 0;
+  opacity: 1;
+}
+.thinking-loader.is-static .node-circle,
+.thinking-loader.is-static .dot { animation: none; opacity: 1; transform: none; }
+
+@keyframes thinking-loader-draw-main {
+  0% { stroke-dashoffset: 100; opacity: 1; }
+  30%, 82% { stroke-dashoffset: 0; opacity: 1; }
+  95%, 100% { stroke-dashoffset: 0; opacity: 0; }
+}
+@keyframes thinking-loader-draw-sub {
+  0%, 16% { stroke-dashoffset: 100; opacity: 1; }
+  48%, 82% { stroke-dashoffset: 0; opacity: 1; }
+  95%, 100% { stroke-dashoffset: 0; opacity: 0; }
+}
+@keyframes thinking-loader-node-pop {
+  0%, 34% { opacity: 0; transform: scale(0.2); }
+  50% { opacity: 1; transform: scale(1.22); }
+  58%, 82% { opacity: 1; transform: scale(1); }
+  95%, 100% { opacity: 0; transform: scale(0.8); }
+}
+@keyframes thinking-loader-dot-1 {
+  0%, 48% { opacity: 0; transform: scale(0.5); }
+  56% { opacity: 1; transform: scale(1.25); }
+  64% { opacity: 0.4; transform: scale(1); }
+  72%, 82% { opacity: 1; transform: scale(1); }
+  95%, 100% { opacity: 0; transform: scale(0.6); }
+}
+@keyframes thinking-loader-dot-2 {
+  0%, 56% { opacity: 0; transform: scale(0.5); }
+  64% { opacity: 1; transform: scale(1.25); }
+  72% { opacity: 0.4; transform: scale(1); }
+  80%, 85% { opacity: 1; transform: scale(1); }
+  95%, 100% { opacity: 0; transform: scale(0.6); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thinking-loader .core,
+  .thinking-loader .diag-branch,
+  .thinking-loader .blade,
+  .thinking-loader .circuit-line,
+  .thinking-loader .triangle {
+    animation: none;
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  .thinking-loader .node-circle,
+  .thinking-loader .dot { animation: none; opacity: 1; transform: none; }
+}

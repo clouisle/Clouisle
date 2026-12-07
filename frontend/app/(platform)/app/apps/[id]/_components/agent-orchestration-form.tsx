@@ -210,6 +210,8 @@ export function AgentOrchestrationForm({
   const [imageGenerationConfig, setImageGenerationConfig] = React.useState<ImageGenerationConfig>(
     agent.image_generation_config || DEFAULT_IMAGE_GENERATION_CONFIG
   )
+  const [imageWidthDraft, setImageWidthDraft] = React.useState<string | null>(null)
+  const [imageHeightDraft, setImageHeightDraft] = React.useState<string | null>(null)
   const [enableVideoGeneration, setEnableVideoGeneration] = React.useState(
     agent.enable_video_generation || false
   )
@@ -251,6 +253,8 @@ export function AgentOrchestrationForm({
     setImageGenerationConfig(
       agent.image_generation_config || DEFAULT_IMAGE_GENERATION_CONFIG
     )
+    setImageWidthDraft(null)
+    setImageHeightDraft(null)
     setEnableVideoGeneration(agent.enable_video_generation || false)
     setVideoGenerationConfig(
       agent.video_generation_config || DEFAULT_VIDEO_GENERATION_CONFIG
@@ -791,13 +795,19 @@ export function AgentOrchestrationForm({
                   <Label className="text-xs">{t('imageGeneration.defaultWidth')}</Label>
                   <Input
                     type="number"
-                    value={imageGenerationConfig.default_width}
+                    value={imageWidthDraft ?? imageGenerationConfig.default_width}
                     onChange={(e) => {
-                      const value = parseInt(e.target.value) || 1024
-                      setImageGenerationConfig({
-                        ...imageGenerationConfig,
-                        default_width: Math.min(Math.max(value, 256), 4096),
-                      })
+                      const draft = e.target.value
+                      setImageWidthDraft(draft)
+                      const value = Number(draft)
+                      if (draft !== '' && Number.isInteger(value) && value >= 256 && value <= 4096) {
+                        setImageGenerationConfig((current) => ({ ...current, default_width: value }))
+                      }
+                    }}
+                    onBlur={() => {
+                      const value = imageWidthDraft === null || imageWidthDraft === '' ? imageGenerationConfig.default_width : Math.trunc(Number(imageWidthDraft))
+                      setImageGenerationConfig((current) => ({ ...current, default_width: Math.min(Math.max(value, 256), 4096) }))
+                      setImageWidthDraft(null)
                     }}
                     className="h-8 text-sm bg-background"
                     min={256}
@@ -809,13 +819,19 @@ export function AgentOrchestrationForm({
                   <Label className="text-xs">{t('imageGeneration.defaultHeight')}</Label>
                   <Input
                     type="number"
-                    value={imageGenerationConfig.default_height}
+                    value={imageHeightDraft ?? imageGenerationConfig.default_height}
                     onChange={(e) => {
-                      const value = parseInt(e.target.value) || 1024
-                      setImageGenerationConfig({
-                        ...imageGenerationConfig,
-                        default_height: Math.min(Math.max(value, 256), 4096),
-                      })
+                      const draft = e.target.value
+                      setImageHeightDraft(draft)
+                      const value = Number(draft)
+                      if (draft !== '' && Number.isInteger(value) && value >= 256 && value <= 4096) {
+                        setImageGenerationConfig((current) => ({ ...current, default_height: value }))
+                      }
+                    }}
+                    onBlur={() => {
+                      const value = imageHeightDraft === null || imageHeightDraft === '' ? imageGenerationConfig.default_height : Math.trunc(Number(imageHeightDraft))
+                      setImageGenerationConfig((current) => ({ ...current, default_height: Math.min(Math.max(value, 256), 4096) }))
+                      setImageHeightDraft(null)
                     }}
                     className="h-8 text-sm bg-background"
                     min={256}

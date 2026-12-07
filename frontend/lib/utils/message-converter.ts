@@ -96,7 +96,7 @@ export interface BackendMessage {
   duration_ms?: number | null
   first_token_ms?: number | null
   is_manually_stopped?: boolean | null
-  round_status?: 'completed' | 'max_iterations_reached' | 'manually_stopped' | 'error' | null
+  round_status?: 'completed' | 'output_truncated' | 'max_iterations_reached' | 'manually_stopped' | 'error' | null
   /** Associated AgentRun ID when recorded for this canonical assistant message. */
   run_id?: string | null
   /** Terminal failure error code/type persisted with the failed run. */
@@ -123,6 +123,12 @@ function appendIterationCapReachedPart(parts: MessagePart[]): MessagePart[] {
   return parts.some((part) => part.type === 'iteration-cap-reached')
     ? parts
     : [...parts, { type: 'iteration-cap-reached' }]
+}
+
+function appendTruncatedPart(parts: MessagePart[]): MessagePart[] {
+  return parts.some((part) => part.type === 'truncated')
+    ? parts
+    : [...parts, { type: 'truncated' }]
 }
 
 /**
@@ -249,6 +255,7 @@ export function convertBackendMessage(message: BackendMessage): ChatMessage | nu
     (message.compression_events && message.compression_events.length > 0) ||
     (message.steps && message.steps.length > 0) ||
     message.is_manually_stopped ||
+    message.round_status === 'output_truncated' ||
     message.round_status === 'error'
   )
 
@@ -425,6 +432,9 @@ export function convertBackendMessage(message: BackendMessage): ChatMessage | nu
   }
 
   let finalParts = parts
+  if (message.role === 'assistant' && message.round_status === 'output_truncated') {
+    finalParts = appendTruncatedPart(finalParts)
+  }
   if (message.role === 'assistant' && message.round_status === 'max_iterations_reached') {
     finalParts = appendIterationCapReachedPart(finalParts)
   }

@@ -21,6 +21,9 @@ class _Query:
     def order_by(self, *_args):
         return self
 
+    async def values(self, *_fields):
+        return self.rows
+
     async def all(self):
         return self.rows
 
@@ -266,11 +269,13 @@ async def test_version_output_and_stats_cover_full_lifecycle_payload():
     ]
     agent = SimpleNamespace(id=uuid4(), team=SimpleNamespace(id=uuid4()))
     message_filter = MagicMock(return_value=_Query(count=1))
+    run_filter = MagicMock(return_value=_Query(rows=[]))
     agent_filter = MagicMock(return_value=_Query())
     team_filter = MagicMock(return_value=_Query())
 
     with (
         patch.object(chat.Message, "filter", message_filter),
+        patch.object(chat._AgentRunModel, "filter", run_filter),
         patch.object(
             chat, "get_message_versions", AsyncMock(return_value=versions)
         ) as get_versions,
@@ -290,3 +295,125 @@ async def test_version_output_and_stats_cover_full_lifecycle_payload():
     message_filter.assert_called_once_with(parent_id=parent_id)
     agent_filter.assert_called_once_with(id=agent.id)
     team_filter.assert_called_once_with(id=agent.team.id)
+
+
+@pytest.mark.anyio
+async def test_output_truncated_completed_runs_map_to_output_truncated_in_responses():
+    round_id = uuid4()
+    message = _message(
+        round_id=round_id,
+        round_role=MessageRoundRole.ASSISTANT_FINAL,
+        round_status=MessageRoundStatus.COMPLETED,
+    )
+    runs = [
+        {
+            "canonical_message_id": message.id,
+            "active_round_id": round_id,
+            "compression_events": None,
+            "status": AgentRunStatus.COMPLETED,
+            "error_code": "output_truncated",
+            "error_message": None,
+            "finished_at": "2026-01-03T00:00:00+00:00",
+        }
+    ]
+    message_out = MagicMock()
+    message_out.model_validate.return_value = SimpleNamespace(
+        model_dump=lambda: {"id": message.id, "round_status": "completed"}
+    )
+
+    with (
+        patch.object(chat, "build_round_steps_map", AsyncMock(return_value={})),
+        patch.object(
+            chat._AgentRunModel,
+            "filter",
+            return_value=MagicMock(
+                annotate=MagicMock(
+                    return_value=SimpleNamespace(values=AsyncMock(return_value=runs))
+                )
+            ),
+        ),
+        patch.object(chat, "MessageOut", message_out),
+    ):
+        payloads = await chat.build_message_round_payloads([message])
+
+    assert payloads == [
+        {"id": message.id, "round_status": "output_truncated", "steps": None}
+    ]
+
+    with (
+        patch.object(chat, "get_version_count", AsyncMock(return_value=1)),
+        patch.object(
+            chat._AgentRunModel,
+            "filter",
+            return_value=_Query(
+                rows=[
+                    {
+                        "status": AgentRunStatus.COMPLETED,
+                        "error_code": "output_truncated",
+                    }
+                ]
+            ),
+        ),
+    ):
+        version_out = await chat.build_message_out_with_versions(message)
+    assert version_out.round_status == "output_truncated"
+
+    run = SimpleNamespace(
+        id=uuid4(),
+        conversation_id=message.conversation_id,
+        status=AgentRunStatus.COMPLETED,
+        error_code="output_truncated",
+        canonical_message_id=message.id,
+    )
+    with patch.object(chat.Message, "get_or_none", AsyncMock(return_value=message)):
+        non_stream_res = await chat._build_non_stream_run_response(run)
+    assert non_stream_res["data"].message.round_status == "output_truncated"
+
+
+@pytest.mark.anyio
+async def test_output_truncated_message_flag_survives_agent_deletion():
+    round_id = uuid4()
+    message = _message(
+        round_id=round_id,
+        round_role=MessageRoundRole.ASSISTANT_FINAL,
+        round_status=MessageRoundStatus.COMPLETED,
+    )
+    message.is_output_truncated = True
+    message_out = MagicMock()
+    message_out.model_validate.return_value = SimpleNamespace(
+        model_dump=lambda: {"id": message.id, "round_status": "completed"}
+    )
+
+    with (
+        patch.object(chat, "build_round_steps_map", AsyncMock(return_value={})),
+        patch.object(
+            chat._AgentRunModel,
+            "filter",
+            return_value=MagicMock(
+                annotate=MagicMock(
+                    return_value=SimpleNamespace(values=AsyncMock(return_value=[]))
+                )
+            ),
+        ),
+        patch.object(chat, "MessageOut", message_out),
+    ):
+        payloads = await chat.build_message_round_payloads([message])
+
+    assert payloads == [
+        {"id": message.id, "round_status": "output_truncated", "steps": None}
+    ]
+
+    with patch.object(chat, "get_version_count", AsyncMock(return_value=1)):
+        version_out = await chat.build_message_out_with_versions(message)
+    assert version_out.round_status == "output_truncated"
+
+    run = SimpleNamespace(
+        id=uuid4(),
+        conversation_id=message.conversation_id,
+        status=AgentRunStatus.COMPLETED,
+        error_code=None,
+        canonical_message_id=message.id,
+    )
+    with patch.object(chat.Message, "get_or_none", AsyncMock(return_value=message)):
+        non_stream_res = await chat._build_non_stream_run_response(run)
+    assert non_stream_res["data"].message.round_status == "output_truncated"

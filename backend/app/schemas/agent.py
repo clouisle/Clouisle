@@ -55,15 +55,6 @@ class MessageRoundRole:
     TOOL_RESULT = "tool_result"
 
 
-class MessageRoundStatus:
-    """Round terminal status constants"""
-
-    COMPLETED = "completed"
-    MAX_ITERATIONS_REACHED = "max_iterations_reached"
-    MANUALLY_STOPPED = "manually_stopped"
-    ERROR = "error"
-
-
 # ============ Shared Schemas ============
 
 
@@ -1061,6 +1052,8 @@ class RunOut(BaseModel):
     status: str
     source_message_id: UUID | None = None
     canonical_message_id: UUID | None = None
+    canonical_version_number: int | None = None
+    canonical_version_count: int | None = None
     active_round_id: UUID | None = None
     error_code: str | None = None
     error_message: str | None = None

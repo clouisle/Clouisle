@@ -192,6 +192,7 @@ class AgentLoopContext:
     user_locale: str | None = None
     max_iterations: int | None = None
     iteration_offset: int = 0
+    initial_output_truncated: bool = False
     tool_entrypoint: str | None = None
     tool_entrypoint_id: str | None = None
     tool_api_key_id: UUID | None = None
@@ -228,6 +229,7 @@ class AgentLoopResult:
 
     full_content: str = ""
     full_reasoning: str = ""
+    output_truncated: bool = False
     max_iterations_reached: bool = False
     deadline_exceeded: bool = False
     manually_stopped: bool = False
@@ -1565,6 +1567,7 @@ class _ProductHost:
                 else None
             ),
             remaining_tool_calls=remaining,
+            output_truncated=checkpoint.output_truncated,
         )
 
     # -- inputs / stop / heartbeat ------------------------------------
@@ -2114,6 +2117,7 @@ class AgentLoop:
             estimate_tokens=self._estimate_tokens,
             save_checkpoint=False,
             last_event_time=self.context.initial_last_event_time,
+            output_truncated=ctx.initial_output_truncated,
         )
         core: RunResult | None = None
         try:
@@ -2135,6 +2139,7 @@ class AgentLoop:
         # a replaced list would drop metrics collected through that reference.
         self.result.full_content = core.content
         self.result.full_reasoning = core.reasoning_content
+        self.result.output_truncated = getattr(core, "output_truncated", False)
         self.result.max_iterations_reached = core.status == RunStatus.ITERATION_LIMIT
         self.result.deadline_exceeded = core.status == RunStatus.DEADLINE_EXCEEDED
         self.result.manually_stopped = core.status == RunStatus.STOPPED

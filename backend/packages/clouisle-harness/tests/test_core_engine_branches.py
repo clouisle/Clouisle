@@ -28,6 +28,7 @@ from clouisle_harness import (
     RunRequest,
     RunStatus,
     StaticContextStrategy,
+    StopDetails,
     StopReason,
     ToolCall,
     ToolPause,
@@ -960,6 +961,7 @@ class StreamStopDetailTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(res_ns.status, RunStatus.COMPLETED)
         self.assertEqual(res_ns.content, "partial")
+        self.assertTrue(res_ns.output_truncated)
         self.assertEqual(tools.calls, [])
         self.assertTrue(any(e.type == EVENT_OUTPUT_TRUNCATED for e in events))
 
@@ -1723,6 +1725,66 @@ class StreamStopDetailTests(unittest.IsolatedAsyncioTestCase):
         # Usage accounting must see the reduced retry request, not the original 8k-char history.
         total_chars = sum(len(m.content or "") for m in accounted_messages[0])
         self.assertLess(total_chars, 500)
+
+    async def test_output_truncated_survives_durable_pause_and_resume(self) -> None:
+        tools = RecordingTools(
+            ["ask_user"],
+            _pause_tool_fn("ask_user"),
+        )
+        replies = [
+            ModelReply(
+                content="truncated first",
+                finish_reason=FinishReason.LENGTH,
+                stop_details=StopDetails(reason=StopReason.PAUSE_TURN),
+                usage=Usage(prompt_tokens=1, completion_tokens=1),
+            ),
+            ModelReply(
+                content="",
+                tool_calls=[call("q1", "ask_user", {"q": "ok?"})],
+                finish_reason=FinishReason.TOOL_CALLS,
+                usage=Usage(prompt_tokens=1, completion_tokens=1),
+            ),
+            ModelReply(
+                content="final answer",
+                finish_reason=FinishReason.STOP,
+                usage=Usage(prompt_tokens=1, completion_tokens=1),
+            ),
+        ]
+        harness = Harness(
+            ScriptedModel(replies),
+            [tools],
+            BudgetedContextStrategy(),
+        )
+        paused = await harness.run(
+            RunRequest(
+                run_id="truncate-pause-resume",
+                messages=[user("go")],
+                limits=RunLimits(max_iterations=5),
+                streaming=False,
+            )
+        )
+        self.assertEqual(paused.status, RunStatus.WAITING)
+        self.assertTrue(paused.output_truncated)
+        self.assertIsNotNone(paused.checkpoint)
+        assert paused.checkpoint is not None
+        self.assertTrue(paused.checkpoint.output_truncated)
+
+        resumed = await harness.run(
+            RunRequest(
+                run_id="truncate-pause-resume",
+                messages=[user("go")],
+                limits=RunLimits(max_iterations=5),
+                streaming=False,
+            ),
+            resume=ResumeInput(
+                tool_call_id="q1",
+                result=ToolResult("yes"),
+                checkpoint=paused.checkpoint,
+            ),
+        )
+        self.assertEqual(resumed.status, RunStatus.COMPLETED)
+        self.assertEqual(resumed.content, "final answer")
+        self.assertTrue(resumed.output_truncated)
 
 
 def _pause_tool_fn(name: str):

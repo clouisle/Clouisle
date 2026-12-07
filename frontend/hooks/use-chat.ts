@@ -17,7 +17,6 @@ import {
   type SSEContentDelta,
   type SSERagContext,
   type SSEMessageEnd,
-  type SSEIterationCapReached,
   type SSEToolCall,
   type SSEToolProgress,
   type SSEToolResult,
@@ -403,8 +402,16 @@ export function useChat(options: UseChatOptions): UseChatReturn {
     scheduledStreamingFlushRef.current = { id, type: 'timeout' }
   }, [renderSession])
 
-  const ensureSession = useCallback((messageId: string | null, runIdForSession?: string) => {
+  const ensureSession = useCallback((
+    messageId: string | null,
+    runIdForSession?: string,
+    regeneratedSourceId?: string | null,
+    canonicalVersion?: { versionNumber?: number | null; versionCount?: number | null },
+  ) => {
     const existingMessage = messageId ? messagesRef.current.find((message) => message.id === messageId) : undefined
+    const regeneratedSource = !existingMessage && regeneratedSourceId
+      ? messagesRef.current.find((message) => message.id === regeneratedSourceId && message.role === 'assistant')
+      : undefined
     const lastMessage = messagesRef.current[messagesRef.current.length - 1]
     const adoptablePlaceholderId = !existingMessage
       && runIdForSession
@@ -415,6 +422,8 @@ export function useChat(options: UseChatOptions): UseChatReturn {
 
     const adoptedMessage = adoptablePlaceholderId ? lastMessage : existingMessage
     const effectiveDisplayId = adoptablePlaceholderId ?? messageId
+    const resolvedVersionNumber = adoptedMessage?.versionNumber ?? canonicalVersion?.versionNumber
+    const resolvedVersionCount = adoptedMessage?.versionCount ?? canonicalVersion?.versionCount
     const sessionConversationId = activeRunConversationRef.current ?? conversationIdRef.current
 
     if (runIdForSession) {
@@ -428,6 +437,8 @@ export function useChat(options: UseChatOptions): UseChatReturn {
         if (messageId && existing.backendMessageId !== messageId) {
           existing.backendMessageId = messageId
         }
+        if (resolvedVersionNumber != null) existing.versionNumber = resolvedVersionNumber
+        if (resolvedVersionCount != null) existing.versionCount = resolvedVersionCount
         if (adoptedMessage && existing.state.segments.length === 0 && adoptedMessage.parts.length > 0) {
           existing.state = createAssistantStreamStateFromParts(adoptedMessage.parts)
         }
@@ -446,8 +457,8 @@ export function useChat(options: UseChatOptions): UseChatReturn {
       keepDisplayIdOnStart: Boolean(adoptablePlaceholderId),
       reloadAfterTerminal: true,
       state: adoptedMessage ? createAssistantStreamStateFromParts(adoptedMessage.parts) : createAssistantStreamState(),
-      versionNumber: adoptedMessage?.versionNumber ?? 1,
-      versionCount: adoptedMessage?.versionCount ?? 1,
+      versionNumber: resolvedVersionNumber ?? 1,
+      versionCount: resolvedVersionCount ?? 1,
       receivedTerminalEvent: false,
       receivedMessageEnd: false,
       endNotified: false,
@@ -456,17 +467,36 @@ export function useChat(options: UseChatOptions): UseChatReturn {
     }
     setMessages((previous) => {
       if (!previous.some((message) => message.id === effectiveDisplayId)) {
+        if (regeneratedSource) {
+          return previous.map((message) => message.id === regeneratedSource.id
+            ? {
+                ...message,
+                id: effectiveDisplayId,
+                parts: [],
+                versionNumber: resolvedVersionNumber ?? undefined,
+                versionCount: resolvedVersionCount ?? undefined,
+                metadata: { isLoading: true, isManuallyStopped: false },
+              }
+            : message)
+        }
         return [...previous, {
           id: effectiveDisplayId,
           role: 'assistant',
           parts: [],
+          ...(resolvedVersionNumber != null ? { versionNumber: resolvedVersionNumber } : {}),
+          ...(resolvedVersionCount != null ? { versionCount: resolvedVersionCount } : {}),
           createdAt: new Date(),
           metadata: { isLoading: true, isManuallyStopped: false },
         }]
       }
       return previous.map((message) => (
         message.id === effectiveDisplayId
-          ? { ...message, metadata: { ...message.metadata, isLoading: true, isManuallyStopped: false } }
+          ? {
+              ...message,
+              ...(resolvedVersionNumber != null ? { versionNumber: resolvedVersionNumber } : {}),
+              ...(resolvedVersionCount != null ? { versionCount: resolvedVersionCount } : {}),
+              metadata: { ...message.metadata, isLoading: true, isManuallyStopped: false },
+            }
           : message
       ))
     })
@@ -822,8 +852,14 @@ export function useChat(options: UseChatOptions): UseChatReturn {
         edited_message_id?: string
         edited_version_number?: number
         edited_version_count?: number
+        version_number?: number
+        version_count?: number
       }
       if (!session) return
+      const startVersionNumber = typeof startData.version_number === 'number' ? startData.version_number : undefined
+      const startVersionCount = typeof startData.version_count === 'number' ? startData.version_count : undefined
+      if (startVersionNumber !== undefined) session.versionNumber = startVersionNumber
+      if (startVersionCount !== undefined) session.versionCount = startVersionCount
       const nextConversationId = startData.conversation_id
       if (nextConversationId) {
         session.conversationId = nextConversationId
@@ -863,14 +899,34 @@ export function useChat(options: UseChatOptions): UseChatReturn {
                     id: nextMessageId,
                     role: 'assistant',
                     parts: [],
+                    ...(startVersionNumber !== undefined ? { versionNumber: startVersionNumber } : {}),
+                    ...(startVersionCount !== undefined ? { versionCount: startVersionCount } : {}),
                     createdAt: new Date(),
                     metadata: { isLoading: true, isManuallyStopped: false },
                   }]
             }
             return previous.map((message) => (
-              message.id === previousMessageId ? { ...message, id: nextMessageId } : message
+              message.id === previousMessageId
+                ? {
+                    ...message,
+                    id: nextMessageId,
+                    ...(startVersionNumber !== undefined ? { versionNumber: startVersionNumber } : {}),
+                    ...(startVersionCount !== undefined ? { versionCount: startVersionCount } : {}),
+                  }
+                : message
             ))
           })
+        } else if ((startVersionNumber !== undefined || startVersionCount !== undefined) && session.displayMessageId) {
+          const targetDisplayId = session.displayMessageId
+          setMessages((previous) => previous.map((message) => (
+            message.id === targetDisplayId
+              ? {
+                  ...message,
+                  ...(startVersionNumber !== undefined ? { versionNumber: startVersionNumber } : {}),
+                  ...(startVersionCount !== undefined ? { versionCount: startVersionCount } : {}),
+                }
+              : message
+          )))
         }
       }
       syncStreamingState(session)
@@ -1132,7 +1188,15 @@ export function useChat(options: UseChatOptions): UseChatReturn {
         }
         if (!isCurrentReconnect()) return
         if (current.status === 'failed') {
-          const failedSession = ensureSession(current.canonical_message_id ?? `assistant-run-${stored.runId}`, stored.runId)
+          const failedSession = ensureSession(
+            current.canonical_message_id ?? `assistant-run-${stored.runId}`,
+            stored.runId,
+            current.mode === 'regenerate' ? current.source_message_id : undefined,
+            {
+              versionNumber: current.canonical_version_number,
+              versionCount: current.canonical_version_count,
+            },
+          )
           if (failedSession) {
             const chatError: ChatError = { message: current.error_message || 'Run failed' }
             markAssistantError(failedSession, chatError)
@@ -1154,7 +1218,12 @@ export function useChat(options: UseChatOptions): UseChatReturn {
       if (!isCurrentReconnect()) return
       const session = ensureSession(
         current.canonical_message_id ?? `assistant-run-${stored.runId}`,
-        stored.runId
+        stored.runId,
+        current.mode === 'regenerate' ? current.source_message_id : undefined,
+        {
+          versionNumber: current.canonical_version_number,
+          versionCount: current.canonical_version_count,
+        },
       )
       if (!session || !isCurrentReconnect()) return
 
@@ -2531,9 +2600,9 @@ function applyAssistantStreamEvent(
       return true
 
     case 'iteration_cap_reached': {
-      const data = event.data as SSEIterationCapReached
+      // The marker renders the localized notice; pushing the server text too
+      // showed it twice once the round's content also carried it.
       state.segments.push({ type: 'iteration-cap-reached' })
-      if (data.content) state.segments.push({ type: 'text', text: data.content })
       return true
     }
 

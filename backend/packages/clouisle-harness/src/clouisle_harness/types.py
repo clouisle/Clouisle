@@ -348,6 +348,7 @@ class Checkpoint:
     visible_tool_names: Sequence[str] = ()
     plugin_ids: Sequence[str] = ()
     tool_routes: Mapping[str, int] = field(default_factory=dict)
+    output_truncated: bool = False
 
     @property
     def pending_tool_call_id(self) -> str:
@@ -374,6 +375,7 @@ class RunResult:
     duration_ms: int = 0
     first_token_ms: int | None = None
     checkpoint: Checkpoint | None = None
+    output_truncated: bool = False
 
 
 @dataclass(slots=True, frozen=True)
