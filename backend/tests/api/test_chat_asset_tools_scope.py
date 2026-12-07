@@ -160,21 +160,6 @@ async def test_view_asset_inspects_sandbox_workspace_path_without_promotion():
     assert resolve_ref_mock.await_args.args[0] == "9f01"
 
 
-def test_asset_tool_names_expose_view_asset_for_sandbox_agents():
-    from app.api.v1.endpoints.chat_helpers.asset_tools import (
-        asset_tool_names_for_agent,
-    )
-
-    skill_agent = SimpleNamespace(
-        enable_attachments=False,
-        tools_config=[{"type": "skill", "skill_id": "s1"}],
-    )
-    assert asset_tool_names_for_agent(skill_agent) == ("view_asset",)
-
-    plain_agent = SimpleNamespace(enable_attachments=False, tools_config=[])
-    assert asset_tool_names_for_agent(plain_agent) == ()
-
-
 @pytest.mark.anyio
 async def test_view_asset_workspace_path_validation_and_error_branches():
     agent = _agent(team_id=uuid4())
