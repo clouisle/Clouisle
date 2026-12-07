@@ -1183,6 +1183,7 @@ def _round_result(**values):
         "deadline_exceeded": False,
         "manually_stopped": False,
         "max_iterations_reached": False,
+        "output_truncated": False,
         "full_content": "answer",
         "full_reasoning": None,
         "aggregate_input_tokens": 0,

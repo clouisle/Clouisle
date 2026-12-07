@@ -411,7 +411,7 @@ export interface AgentRunEventOut {
 
 export type MessageRole = 'system' | 'user' | 'assistant' | 'tool'
 export type MessageRoundRole = 'user_input' | 'assistant_final' | 'assistant_step' | 'tool_result'
-export type MessageRoundStatus = 'completed' | 'max_iterations_reached' | 'manually_stopped' | 'error'
+export type MessageRoundStatus = 'completed' | 'output_truncated' | 'max_iterations_reached' | 'manually_stopped' | 'error'
 
 export interface MessageRoundStep {
   id: string

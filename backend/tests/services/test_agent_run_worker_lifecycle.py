@@ -451,6 +451,7 @@ async def test_finalize_stopped_sets_manual_stop_fields(monkeypatch):
         full_reasoning="reasoning",
         maximum_tokens_reached=False,
         max_iterations_reached=False,
+        output_truncated=False,
     )
     stream = SimpleNamespace(publish=AsyncMock())
 
@@ -1283,6 +1284,7 @@ def _round_result(**values):
         "deadline_exceeded": False,
         "manually_stopped": False,
         "max_iterations_reached": False,
+        "output_truncated": False,
         "full_content": "answer",
         "full_reasoning": None,
         "aggregate_input_tokens": 0,

@@ -900,6 +900,7 @@ def get_round_terminal_status(
     completed: bool,
     manually_stopped: bool = False,
     max_iterations_reached: bool = False,
+    output_truncated: bool = False,
     errored: bool = False,
 ) -> MessageRoundStatus:
     if manually_stopped:
@@ -908,6 +909,8 @@ def get_round_terminal_status(
         return MessageRoundStatus.MAX_ITERATIONS_REACHED
     if errored:
         return MessageRoundStatus.ERROR
+    if output_truncated:
+        return MessageRoundStatus.OUTPUT_TRUNCATED
     if completed:
         return MessageRoundStatus.COMPLETED
     return MessageRoundStatus.ERROR

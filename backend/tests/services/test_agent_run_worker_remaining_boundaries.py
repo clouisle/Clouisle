@@ -42,6 +42,7 @@ async def test_finalize_completed_activates_existing_branch_and_sets_missing_tit
         full_content="completed answer",
         full_reasoning=None,
         max_iterations_reached=False,
+        output_truncated=False,
         aggregate_input_tokens=3,
         aggregate_output_tokens=5,
         aggregate_cache_read_tokens=0,
@@ -141,6 +142,7 @@ async def test_finalize_completed_falls_back_to_direct_canonical_branch(monkeypa
         full_content="",
         full_reasoning="",
         max_iterations_reached=True,
+        output_truncated=False,
         aggregate_input_tokens=1,
         aggregate_output_tokens=1,
         aggregate_cache_read_tokens=0,
@@ -651,6 +653,7 @@ async def test_run_agent_round_records_first_token_progress_and_dependency_metri
                 created_message_count=2,
                 final_round_index=1,
                 max_iterations_reached=False,
+                output_truncated=False,
             )
 
         async def run(self):
@@ -878,6 +881,7 @@ async def test_run_agent_round_consumed_inputs_persist_step_message_and_history(
                 deadline_exceeded=False,
                 manually_stopped=False,
                 max_iterations_reached=False,
+                output_truncated=False,
                 full_content="answer",
                 full_reasoning=None,
                 aggregate_input_tokens=0,
@@ -1098,6 +1102,7 @@ async def test_run_agent_round_stop_requested_callback_detects_pending_stop_inpu
                 deadline_exceeded=False,
                 manually_stopped=False,
                 max_iterations_reached=False,
+                output_truncated=False,
                 full_content="answer",
                 full_reasoning=None,
                 aggregate_input_tokens=0,
@@ -1263,6 +1268,7 @@ async def test_run_agent_round_waiting_without_pending_interaction_raises(monkey
                 deadline_exceeded=False,
                 manually_stopped=False,
                 max_iterations_reached=False,
+                output_truncated=False,
                 full_content="",
                 full_reasoning=None,
                 aggregate_input_tokens=0,

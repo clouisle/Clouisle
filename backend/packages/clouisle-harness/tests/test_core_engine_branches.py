@@ -960,6 +960,7 @@ class StreamStopDetailTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(res_ns.status, RunStatus.COMPLETED)
         self.assertEqual(res_ns.content, "partial")
+        self.assertTrue(res_ns.output_truncated)
         self.assertEqual(tools.calls, [])
         self.assertTrue(any(e.type == EVENT_OUTPUT_TRUNCATED for e in events))
 

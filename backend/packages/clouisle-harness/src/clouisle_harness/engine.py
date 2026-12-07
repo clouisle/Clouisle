@@ -380,6 +380,7 @@ class _Engine:
         self.first_token_ms: int | None = None
         self.terminal_content = ""
         self.terminal_reasoning = ""
+        self.output_truncated = False
         self.checkpoint: Checkpoint | None = None
         self.waiting = False
         self.max_iterations_reached = False
@@ -1609,6 +1610,7 @@ class _Engine:
                         if turn.reasoning and not turn.content:
                             self._emit(EVENT_REASONING_END, {}, iteration=iteration)
                         if chunk.finish_reason == FinishReason.LENGTH:
+                            self.output_truncated = True
                             self._emit(EVENT_OUTPUT_TRUNCATED, {}, iteration=iteration)
                         if turn.usage is None:
                             continue
@@ -1671,6 +1673,8 @@ class _Engine:
                 )
                 used_fallback = True
                 _apply_reply(turn, reply, emit=self._emit, iteration=iteration)
+                if turn.finish_reason == FinishReason.LENGTH.value:
+                    self.output_truncated = True
                 if (
                     reply.stop_details
                     and reply.stop_details.reason == StopReason.PAUSE_TURN
@@ -1688,6 +1692,8 @@ class _Engine:
                 on_retry=on_retry,
             )
             _apply_reply(turn, reply, emit=self._emit, iteration=iteration)
+            if turn.finish_reason == FinishReason.LENGTH.value:
+                self.output_truncated = True
             if (
                 reply.stop_details
                 and reply.stop_details.reason == StopReason.PAUSE_TURN
@@ -1845,6 +1851,7 @@ class _Engine:
             status=status,
             content=self.terminal_content,
             reasoning_content=self.terminal_reasoning,
+            output_truncated=self.output_truncated,
             usage=self.usage,
             duration_ms=self.duration_ms,
             first_token_ms=self.first_token_ms,
@@ -1857,6 +1864,7 @@ class _Engine:
             status=RunStatus.STOPPED,
             content=self.terminal_content,
             reasoning_content=self.terminal_reasoning,
+            output_truncated=self.output_truncated,
             usage=self.usage,
             duration_ms=self._elapsed_ms(),
             first_token_ms=self.first_token_ms,
