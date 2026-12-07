@@ -277,6 +277,22 @@ describe('AgentOrchestrationForm', () => {
     expect(onUpdate.mock.calls.at(-1)?.[0].tools_config).not.toContainEqual({ type: 'mcp', server_id: 'mcp-1' })
   })
 
+  test('allows replacing both image dimensions without publishing empty drafts', () => {
+    const enabledAgent = { ...agent, enable_image_generation: true } as never
+    const onUpdate = mock(() => undefined)
+    let tree = render(onUpdate, enabledAgent).tree
+    for (const index of [0, 1]) {
+      let inputs = find(tree, Input).filter((node) => node.props.min === 256 && node.props.max === 4096)
+      change(inputs[index], '')
+      tree = render(onUpdate, enabledAgent).tree
+      inputs = find(tree, Input).filter((node) => node.props.min === 256 && node.props.max === 4096)
+      expect(inputs[index].props.value).toBe('')
+      change(inputs[index], '512')
+      tree = render(onUpdate, enabledAgent).tree
+    }
+    expect(onUpdate.mock.calls.at(-1)?.[0].image_generation_config).toEqual(expect.objectContaining({ default_width: 512, default_height: 512 }))
+  })
+
   test('clamps enabled capability inputs', () => {
     const enabledAgent = {
       ...agent,
@@ -295,6 +311,8 @@ describe('AgentOrchestrationForm', () => {
     ;(byBounds(256, 4096).props.onChange as (event: { target: { value: string } }) => void)({ target: { value: '100' } })
     ;(byBounds(500, 30000).props.onChange as (event: { target: { value: string } }) => void)({ target: { value: '99999' } })
 
+    const updatedTree = render(onUpdate, enabledAgent).tree
+    ;(find(updatedTree, Input).find((node) => node.props.min === 256 && node.props.max === 4096)!.props.onBlur as () => void)()
     render(onUpdate, enabledAgent)
 
     expect(onUpdate).toHaveBeenLastCalledWith(expect.objectContaining({
@@ -360,6 +378,8 @@ describe('AgentOrchestrationForm', () => {
     choose('missing-video', '__default__')
     choose('16:9', '9:16')
     enter(256, 4096, '9999', 1)
+    ;(input(256, 4096, 1).props.onBlur as () => void)()
+    tree = render(onUpdate, enabledAgent).tree
     enter(1, 10, '-5')
     expect(onUpdate.mock.calls.at(-1)?.[0].image_generation_config).toEqual(expect.objectContaining({ default_model_ref: 'image-1', default_height: 4096, max_images: 1 }))
     enter(1, 30, '99')
