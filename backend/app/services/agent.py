@@ -802,9 +802,29 @@ class AgentService:
         from app.api.v1.endpoints.chat_helpers.asset_tools import (
             asset_tool_names_for_agent,
             build_asset_tools,
+            model_supports_multimodal_input,
         )
 
-        asset_tool_names = asset_tool_names_for_agent(agent)
+        supports_multimodal = True
+        if getattr(agent, "enable_attachments", False):
+            try:
+                model_id = await self._resolve_model_id(agent)
+                if agent.team_id:
+                    (
+                        model_config,
+                        _team_model,
+                    ) = await model_manager.resolve_team_chat_model(
+                        str(agent.team_id), model_id=model_id
+                    )
+                else:
+                    model_config = await model_manager._get_model_config(model_id)
+                supports_multimodal = model_supports_multimodal_input(model_config)
+            except Exception:
+                supports_multimodal = True
+
+        asset_tool_names = asset_tool_names_for_agent(
+            agent, supports_multimodal=supports_multimodal
+        )
         if asset_tool_names:
             tools.extend(
                 ToolDefinition.model_validate(schema)

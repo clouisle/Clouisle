@@ -37,10 +37,27 @@ def asset_tool_display_names(user_locale: str | None = None) -> dict[str, str]:
     }
 
 
-def asset_tool_names_for_agent(agent: object) -> tuple[str, ...]:
+def model_supports_multimodal_input(model_config: object | None) -> bool:
+    """Return True when the model accepts any non-text native input modality."""
+    if model_config is None:
+        return True
+    from app.llm.capabilities import get_effective_input_capabilities
+    from app.llm.types import ContentType
+
+    capabilities = get_effective_input_capabilities(model_config)
+    return any(modality != ContentType.TEXT for modality in capabilities.modalities)
+
+
+def asset_tool_names_for_agent(
+    agent: object,
+    *,
+    supports_multimodal: bool = True,
+) -> tuple[str, ...]:
     """Keep persisted web documents readable even without file uploads."""
     if getattr(agent, "enable_attachments", False):
-        return ASSET_TOOL_NAMES
+        if supports_multimodal:
+            return ASSET_TOOL_NAMES
+        return tuple(name for name in ASSET_TOOL_NAMES if name != "view_asset")
     configured = getattr(agent, "tools_config", None) or []
     if any(
         isinstance(config, dict)

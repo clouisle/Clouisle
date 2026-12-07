@@ -160,6 +160,40 @@ async def test_view_asset_inspects_sandbox_workspace_path_without_promotion():
     assert resolve_ref_mock.await_args.args[0] == "9f01"
 
 
+def test_asset_tool_names_omit_view_asset_for_text_only_models():
+    from app.api.v1.endpoints.chat_helpers.asset_tools import (
+        asset_tool_names_for_agent,
+        model_supports_multimodal_input,
+    )
+
+    text_only_model = SimpleNamespace(
+        provider="openai",
+        model_id="gpt-text-only",
+        model_type="chat",
+        capabilities={"input_modalities": ["text"]},
+    )
+    vision_model = SimpleNamespace(
+        provider="openai",
+        model_id="gpt-4o",
+        model_type="chat",
+        capabilities={"input_modalities": ["text", "image"]},
+    )
+    assert model_supports_multimodal_input(None) is True
+    assert model_supports_multimodal_input(text_only_model) is False
+    assert model_supports_multimodal_input(vision_model) is True
+
+    agent = SimpleNamespace(enable_attachments=True, tools_config=[])
+    assert "view_asset" in asset_tool_names_for_agent(
+        agent, supports_multimodal=model_supports_multimodal_input(vision_model)
+    )
+    text_only_tools = asset_tool_names_for_agent(
+        agent, supports_multimodal=model_supports_multimodal_input(text_only_model)
+    )
+    assert "view_asset" not in text_only_tools
+    assert "read_asset" in text_only_tools
+    assert "search_asset" in text_only_tools
+
+
 @pytest.mark.anyio
 async def test_view_asset_workspace_path_validation_and_error_branches():
     agent = _agent(team_id=uuid4())

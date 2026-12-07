@@ -101,6 +101,7 @@ from app.api.v1.endpoints.chat_helpers.asset_tools import (
     asset_tool_display_names,
     build_asset_tools,
     asset_tool_names_for_agent,
+    model_supports_multimodal_input,
 )
 from app.api.v1.endpoints.chat_helpers.model_utils import get_model_capabilities
 from app.api.v1.endpoints.chat_rag import (
@@ -1115,7 +1116,19 @@ Examples of when to search:
                 }
             )
 
-    enabled_asset_tools = asset_tool_names_for_agent(agent)
+    supports_multimodal = True
+    if getattr(agent, "enable_attachments", False):
+        try:
+            chat_model = await resolve_agent_chat_model(agent)
+            supports_multimodal = model_supports_multimodal_input(
+                getattr(chat_model, "model", None)
+            )
+        except Exception:
+            supports_multimodal = True
+
+    enabled_asset_tools = asset_tool_names_for_agent(
+        agent, supports_multimodal=supports_multimodal
+    )
     for asset_tool in build_asset_tools():
         if asset_tool["function"]["name"] in enabled_asset_tools:
             append_openai_tool(asset_tool)
@@ -1290,7 +1303,19 @@ async def get_tool_display_names(
 
     tools_config = list(agent.tools_config or [])
 
-    enabled_asset_tools = asset_tool_names_for_agent(agent)
+    supports_multimodal = True
+    if getattr(agent, "enable_attachments", False):
+        try:
+            chat_model = await resolve_agent_chat_model(agent)
+            supports_multimodal = model_supports_multimodal_input(
+                getattr(chat_model, "model", None)
+            )
+        except Exception:
+            supports_multimodal = True
+
+    enabled_asset_tools = asset_tool_names_for_agent(
+        agent, supports_multimodal=supports_multimodal
+    )
     display_names.update(
         {
             name: label
