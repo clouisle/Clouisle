@@ -129,8 +129,12 @@ async def test_view_asset_inspects_sandbox_workspace_path_without_promotion():
     )
 
     with (
-        patch("app.services.sandbox.gateway.sandbox_gateway.submit_and_wait", submit_mock),
-        patch("app.services.asset_access.resolve_authorized_asset_ref", resolve_ref_mock),
+        patch(
+            "app.services.sandbox.gateway.sandbox_gateway.submit_and_wait", submit_mock
+        ),
+        patch(
+            "app.services.asset_access.resolve_authorized_asset_ref", resolve_ref_mock
+        ),
         patch(
             "app.api.v1.endpoints.chat_helpers.model_utils.resolve_agent_chat_model",
             resolve_model_mock,
