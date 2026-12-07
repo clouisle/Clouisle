@@ -1119,6 +1119,10 @@ Examples of when to search:
     supports_multimodal = True
     if getattr(agent, "enable_attachments", False):
         try:
+            from app.api.v1.endpoints.chat_helpers.model_utils import (
+                resolve_agent_chat_model,
+            )
+
             chat_model = await resolve_agent_chat_model(agent)
             supports_multimodal = model_supports_multimodal_input(
                 getattr(chat_model, "model", None)
@@ -1306,6 +1310,10 @@ async def get_tool_display_names(
     supports_multimodal = True
     if getattr(agent, "enable_attachments", False):
         try:
+            from app.api.v1.endpoints.chat_helpers.model_utils import (
+                resolve_agent_chat_model,
+            )
+
             chat_model = await resolve_agent_chat_model(agent)
             supports_multimodal = model_supports_multimodal_input(
                 getattr(chat_model, "model", None)
