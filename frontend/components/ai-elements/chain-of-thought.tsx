@@ -14,14 +14,14 @@ import {
 } from "@/components/ui/trace";
 import { cn } from "@/lib/utils";
 import {
-  BrainIcon,
   CheckCircleIcon,
   CircleIcon,
   Loader2Icon,
   type LucideIcon,
 } from "lucide-react";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps, ComponentType, ReactNode } from "react";
 import { createContext, memo, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import { ThinkingLoader } from "./thinking-loader";
 
 // Chain of Thought Context
 type ChainOfThoughtContextValue = {
@@ -122,14 +122,14 @@ ChainOfThought.displayName = "ChainOfThought";
 // Header with collapsible trigger
 export type ChainOfThoughtHeaderProps = ComponentProps<"button"> & {
   title?: string;
-  icon?: LucideIcon;
+  icon?: ComponentType<{ className?: string }>;
 };
 
 export const ChainOfThoughtHeader = memo(
   ({
     className,
     title,
-    icon: Icon = BrainIcon,
+    icon: Icon = ThinkingLoader,
     children,
     ...props
   }: ChainOfThoughtHeaderProps) => {
@@ -147,7 +147,9 @@ export const ChainOfThoughtHeader = memo(
         {...props}
       >
         <TraceLine status={isStreaming ? "running" : undefined}>
-          <TraceIcon><Icon /></TraceIcon>
+          <TraceIcon className="size-8">
+            <Icon className="size-8" />
+          </TraceIcon>
           <TraceTitle>{children ?? title ?? (isStreaming ? t('thinkingDefault') : t('thoughtDefault'))}</TraceTitle>
         </TraceLine>
       </TraceCollapsibleTrigger>
