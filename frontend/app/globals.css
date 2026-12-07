@@ -514,7 +514,7 @@ html[lang^="zh"] [data-streamdown="table-wrapper"]::before {
 /* Circuit-draw thinking loader (components/ai-elements/thinking-loader.tsx) */
 .thinking-loader {
   --tl-dur: calc(2.8s / var(--tl-speed, 0.5));
-  color: var(--tl-color, #10b981);
+  color: var(--tl-color, var(--foreground));
   overflow: visible;
   display: block;
 }
