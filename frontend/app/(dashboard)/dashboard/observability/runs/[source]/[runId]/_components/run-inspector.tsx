@@ -324,7 +324,12 @@ function RunOverview({
         {trace.truncated && <p className="mt-1">{t('runInspector.trace.truncated')}</p>}
       </div>
       {hasErrorInfo && (
-        <div role="alert" className="space-y-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">
+        <div
+          role="alert"
+          className={isFailed(run.status)
+            ? "space-y-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm"
+            : "space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3 text-sm text-amber-800 dark:text-amber-200"}
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <strong>{t('runInspector.trace.error')}:</strong>{' '}

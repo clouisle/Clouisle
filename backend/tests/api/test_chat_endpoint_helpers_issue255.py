@@ -148,6 +148,10 @@ def test_format_llm_error_prefers_provider_payload_message(monkeypatch):
             {"completed": True, "max_iterations_reached": True},
             MessageRoundStatus.MAX_ITERATIONS_REACHED,
         ),
+        (
+            {"completed": True, "output_truncated": True},
+            MessageRoundStatus.OUTPUT_TRUNCATED,
+        ),
         ({"completed": True, "errored": True}, MessageRoundStatus.ERROR),
     ],
 )

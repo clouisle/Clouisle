@@ -370,6 +370,7 @@ class RunResult:
     status: RunStatus
     content: str = ""
     reasoning_content: str = ""
+    output_truncated: bool = False
     usage: Usage = field(default_factory=Usage)
     duration_ms: int = 0
     first_token_ms: int | None = None

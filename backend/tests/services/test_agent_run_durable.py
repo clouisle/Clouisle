@@ -567,6 +567,7 @@ async def test_finalize_completed_sets_initial_conversation_title(monkeypatch):
         full_content="answer",
         full_reasoning="",
         max_iterations_reached=False,
+        output_truncated=False,
         aggregate_input_tokens=3,
         aggregate_output_tokens=4,
         aggregate_cache_read_tokens=0,
