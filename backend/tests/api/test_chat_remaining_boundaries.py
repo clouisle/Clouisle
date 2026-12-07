@@ -616,6 +616,46 @@ async def test_get_run_status_serializes_run_without_timestamps(monkeypatch):
 
 
 @pytest.mark.anyio
+async def test_get_run_status_includes_canonical_version_metadata(monkeypatch):
+    from app.models.agent_run import AgentRunMode, AgentRunStatus
+
+    run_id = uuid4()
+    agent_id = uuid4()
+    conversation_id = uuid4()
+    canonical_id = uuid4()
+    run = SimpleNamespace(
+        id=run_id,
+        agent_id=agent_id,
+        conversation_id=conversation_id,
+        mode=AgentRunMode.REGENERATE,
+        status=AgentRunStatus.RUNNING,
+        source_message_id=uuid4(),
+        canonical_message_id=canonical_id,
+        active_round_id=None,
+        error_code=None,
+        error_message=None,
+        started_at=None,
+        finished_at=None,
+        pending_tool_call_id=None,
+        pending_tool_name=None,
+        pending_tool_input=None,
+    )
+    current_user = _run_route_stubs(monkeypatch, run)
+    canonical = SimpleNamespace(id=canonical_id, version_number=5)
+    monkeypatch.setattr(chat.Message, "get_or_none", AsyncMock(return_value=canonical))
+    monkeypatch.setattr(chat, "get_version_count", AsyncMock(return_value=5))
+
+    result = await chat.get_run_status(
+        agent_id, run_id, auth_result=(current_user, None)
+    )
+
+    data = result["data"]
+    assert data.canonical_message_id == canonical_id
+    assert data.canonical_version_number == 5
+    assert data.canonical_version_count == 5
+
+
+@pytest.mark.anyio
 async def test_stream_chat_run_requires_owner_scoped_run(monkeypatch):
     from fastapi.responses import StreamingResponse
 

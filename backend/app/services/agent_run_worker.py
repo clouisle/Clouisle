@@ -2003,6 +2003,7 @@ async def _finalize_completed(
     canonical.duration_ms = result.duration_ms
     canonical.first_token_ms = result.first_token_ms
     canonical.is_manually_stopped = False
+    canonical.is_output_truncated = bool(getattr(result, "output_truncated", False))
     canonical.round_status = round_status
     canonical.round_index = result.final_round_index
     canonical.token_usage = token_usage
@@ -2058,6 +2059,7 @@ async def _finalize_stopped(
     canonical.content = result.full_content
     canonical.reasoning_content = result.full_reasoning or None  # type: ignore[assignment]
     canonical.is_manually_stopped = True
+    canonical.is_output_truncated = False
     canonical.round_status = MessageRoundStatus.MANUALLY_STOPPED
     await canonical.save()
     await stream.publish("message_end", {"usage": {}})
@@ -2148,5 +2150,6 @@ async def _finalize_failed(
                 "total_input": result.aggregate_total_input_tokens,
             }
     canonical.is_manually_stopped = False
+    canonical.is_output_truncated = False
     canonical.round_status = MessageRoundStatus.ERROR
     await canonical.save()

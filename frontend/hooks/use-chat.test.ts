@@ -507,6 +507,7 @@ describe('useChat', () => {
         id: 'run-1', agent_id: 'agent-1', conversation_id: 'conversation-1',
         mode: 'regenerate', status: 'running', source_message_id: 'version-3',
         canonical_message_id: 'version-4',
+        canonical_version_number: 5, canonical_version_count: 5,
       })
       options = { agentId: 'agent-1', conversationId: 'conversation-1', initialMessages: [
         { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'hello' }] },
@@ -522,14 +523,60 @@ describe('useChat', () => {
       expect(assistants).toHaveLength(1)
       expect(assistants[0].id).toBe('version-4')
       expect(assistants[0].parts).not.toContainEqual({ type: 'text', text: 'old answer' })
-      expect(assistants[0].versionNumber).toBe(3)
-      expect(assistants[0].versionCount).toBe(4)
+      expect(assistants[0].versionNumber).toBe(5)
+      expect(assistants[0].versionCount).toBe(5)
     } finally {
       result.reset()
       Object.defineProperty(globalThis, 'window', { configurable: true, value: originalWindow })
     }
   })
-  it('preserves version metadata when a reconnected regeneration fails', async () => {
+  it('preserves canonical version metadata when a reconnected regeneration fails', async () => {
+    const storage = new Map<string, string>([
+      ['clouisle:agent-run:agent-1:conversation-1', JSON.stringify({ runId: 'run-1', lastSequence: 0 })],
+    ])
+    const originalWindow = globalThis.window
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: { sessionStorage: {
+        getItem: (key: string) => storage.get(key) ?? null,
+        setItem: (key: string, value: string) => storage.set(key, value),
+        removeItem: (key: string) => storage.delete(key),
+      } },
+    })
+    try {
+      getRunStatus.mockResolvedValue({
+        id: 'run-1', agent_id: 'agent-1', conversation_id: 'conversation-1',
+        mode: 'regenerate', status: 'running', source_message_id: 'version-3',
+        canonical_message_id: 'version-4',
+        canonical_version_number: 5, canonical_version_count: 5,
+      })
+      streamEvents = [
+        { event: 'error', data: { msg: 'Provider error' } },
+        { event: 'run_end', data: { status: 'failed', msg: 'Provider error' } },
+      ]
+      streamRun.mockImplementation(() => ({ stream: Promise.resolve(new Response()), abort: mock() }))
+      options = { agentId: 'agent-1', conversationId: 'conversation-1', initialMessages: [
+        { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'hello' }] },
+        { id: 'version-3', role: 'assistant', parts: [{ type: 'text', text: 'old answer' }], versionNumber: 3, versionCount: 4 },
+      ] }
+      stateSlots = []
+      refSlots = []
+      renderHookHarness()
+      result.reconnect()
+      for (let i = 0; i < 6; i += 1) await flush()
+      renderHookHarness()
+      const assistants = result.messages.filter((message) => message.role === 'assistant')
+      expect(assistants).toHaveLength(1)
+      expect(assistants[0].id).toBe('version-4')
+      expect(assistants[0].metadata?.isError).toBe(true)
+      expect(assistants[0].versionNumber).toBe(5)
+      expect(assistants[0].versionCount).toBe(5)
+    } finally {
+      result.reset()
+      Object.defineProperty(globalThis, 'window', { configurable: true, value: originalWindow })
+    }
+  })
+  it('does not copy source version counts onto a new canonical message before message_start', async () => {
     const storage = new Map<string, string>([
       ['clouisle:agent-run:agent-1:conversation-1', JSON.stringify({ runId: 'run-1', lastSequence: 0 })],
     ])
@@ -566,7 +613,59 @@ describe('useChat', () => {
       const assistants = result.messages.filter((message) => message.role === 'assistant')
       expect(assistants).toHaveLength(1)
       expect(assistants[0].id).toBe('version-4')
-      expect(assistants[0].metadata?.isError).toBe(true)
+      expect(assistants[0].versionNumber).toBeUndefined()
+      expect(assistants[0].versionCount).toBeUndefined()
+    } finally {
+      result.reset()
+      Object.defineProperty(globalThis, 'window', { configurable: true, value: originalWindow })
+    }
+  })
+  it('updates version metadata from replayed message_start and preserves source versions for in-place retry', async () => {
+    const storage = new Map<string, string>([
+      ['clouisle:agent-run:agent-1:conversation-1', JSON.stringify({ runId: 'run-1', lastSequence: 0 })],
+    ])
+    const originalWindow = globalThis.window
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: { sessionStorage: {
+        getItem: (key: string) => storage.get(key) ?? null,
+        setItem: (key: string, value: string) => storage.set(key, value),
+        removeItem: (key: string) => storage.delete(key),
+      } },
+    })
+    try {
+      getRunStatus.mockResolvedValue({
+        id: 'run-1', agent_id: 'agent-1', conversation_id: 'conversation-1',
+        mode: 'regenerate', status: 'running', source_message_id: 'version-3',
+        canonical_message_id: 'version-3',
+      })
+      streamEvents = [
+        {
+          event: 'message_start',
+          data: {
+            conversation_id: 'conversation-1',
+            message_id: 'version-3',
+            version_number: 3,
+            version_count: 4,
+          },
+        },
+        { event: 'error', data: { msg: 'Provider error' } },
+        { event: 'run_end', data: { status: 'failed', msg: 'Provider error' } },
+      ]
+      streamRun.mockImplementation(() => ({ stream: Promise.resolve(new Response()), abort: mock() }))
+      options = { agentId: 'agent-1', conversationId: 'conversation-1', initialMessages: [
+        { id: 'u1', role: 'user', parts: [{ type: 'text', text: 'hello' }] },
+        { id: 'version-3', role: 'assistant', parts: [{ type: 'text', text: 'errored answer' }], versionNumber: 3, versionCount: 4 },
+      ] }
+      stateSlots = []
+      refSlots = []
+      renderHookHarness()
+      result.reconnect()
+      for (let i = 0; i < 6; i += 1) await flush()
+      renderHookHarness()
+      const assistants = result.messages.filter((message) => message.role === 'assistant')
+      expect(assistants).toHaveLength(1)
+      expect(assistants[0].id).toBe('version-3')
       expect(assistants[0].versionNumber).toBe(3)
       expect(assistants[0].versionCount).toBe(4)
     } finally {

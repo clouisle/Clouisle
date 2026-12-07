@@ -491,6 +491,10 @@ class Message(models.Model):
     is_manually_stopped = fields.BooleanField(
         default=False, description="Whether generation was manually stopped"
     )
+    is_output_truncated = fields.BooleanField(
+        default=False,
+        description="Whether assistant output was truncated by token limit",
+    )
 
     # RAG context (for user messages that triggered retrieval)
     rag_context: list | None = fields.JSONField(

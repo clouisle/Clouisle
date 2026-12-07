@@ -991,6 +991,7 @@ async def test_run_agent_round_output_truncated_sets_error_code_with_completed_m
     }
     assert transitions[-1] == (AgentRunStatus.COMPLETED, "output_truncated")
     assert canonical.round_status == MessageRoundStatus.COMPLETED
+    assert canonical.is_output_truncated is True
 
 
 @pytest.mark.asyncio

@@ -1052,6 +1052,8 @@ class RunOut(BaseModel):
     status: str
     source_message_id: UUID | None = None
     canonical_message_id: UUID | None = None
+    canonical_version_number: int | None = None
+    canonical_version_count: int | None = None
     active_round_id: UUID | None = None
     error_code: str | None = None
     error_message: str | None = None

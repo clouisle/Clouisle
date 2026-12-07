@@ -368,3 +368,52 @@ async def test_output_truncated_completed_runs_map_to_output_truncated_in_respon
     with patch.object(chat.Message, "get_or_none", AsyncMock(return_value=message)):
         non_stream_res = await chat._build_non_stream_run_response(run)
     assert non_stream_res["data"].message.round_status == "output_truncated"
+
+
+@pytest.mark.anyio
+async def test_output_truncated_message_flag_survives_agent_deletion():
+    round_id = uuid4()
+    message = _message(
+        round_id=round_id,
+        round_role=MessageRoundRole.ASSISTANT_FINAL,
+        round_status=MessageRoundStatus.COMPLETED,
+    )
+    message.is_output_truncated = True
+    message_out = MagicMock()
+    message_out.model_validate.return_value = SimpleNamespace(
+        model_dump=lambda: {"id": message.id, "round_status": "completed"}
+    )
+
+    with (
+        patch.object(chat, "build_round_steps_map", AsyncMock(return_value={})),
+        patch.object(
+            chat._AgentRunModel,
+            "filter",
+            return_value=MagicMock(
+                annotate=MagicMock(
+                    return_value=SimpleNamespace(values=AsyncMock(return_value=[]))
+                )
+            ),
+        ),
+        patch.object(chat, "MessageOut", message_out),
+    ):
+        payloads = await chat.build_message_round_payloads([message])
+
+    assert payloads == [
+        {"id": message.id, "round_status": "output_truncated", "steps": None}
+    ]
+
+    with patch.object(chat, "get_version_count", AsyncMock(return_value=1)):
+        version_out = await chat.build_message_out_with_versions(message)
+    assert version_out.round_status == "output_truncated"
+
+    run = SimpleNamespace(
+        id=uuid4(),
+        conversation_id=message.conversation_id,
+        status=AgentRunStatus.COMPLETED,
+        error_code=None,
+        canonical_message_id=message.id,
+    )
+    with patch.object(chat.Message, "get_or_none", AsyncMock(return_value=message)):
+        non_stream_res = await chat._build_non_stream_run_response(run)
+    assert non_stream_res["data"].message.round_status == "output_truncated"

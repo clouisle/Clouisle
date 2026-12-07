@@ -332,3 +332,63 @@ async def test_init_agent_run_error_detail_postgres_path(monkeypatch):
     await migration.init_agent_run_error_detail()
     assert len(executed) == 1
     assert "ADD COLUMN IF NOT EXISTS error_detail TEXT" in executed[0]
+
+
+@pytest.mark.asyncio
+async def test_init_message_output_truncated_migrates_legacy_sqlite_table():
+    from tortoise import Tortoise
+
+    from app.core.message_output_truncated_migration import (
+        init_message_output_truncated,
+    )
+
+    await Tortoise.init(db_url="sqlite://:memory:", modules={"models": ["app.models"]})
+    try:
+        conn = Tortoise.get_connection("default")
+        # Absent table must be a safe no-op before schema generation.
+        await init_message_output_truncated()
+
+        await conn.execute_query(
+            "CREATE TABLE messages (id TEXT PRIMARY KEY, content TEXT, is_manually_stopped INTEGER NOT NULL DEFAULT 0)"
+        )
+        await init_message_output_truncated()
+        # Running a second time must be a safe no-op.
+        await init_message_output_truncated()
+
+        cols = await conn.execute_query_dict('PRAGMA table_info("messages")')
+        assert any(col["name"] == "is_output_truncated" for col in cols)
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.asyncio
+async def test_init_message_output_truncated_postgres_path(monkeypatch):
+    from app.core import message_output_truncated_migration as migration
+
+    executed: list[str] = []
+    tables_result: list[dict[str, str]] = []
+
+    class _FakePostgresConn:
+        capabilities = SimpleNamespace(dialect="postgres")
+
+        async def execute_query(self, sql: str):
+            return len(tables_result), tables_result
+
+    async def _exec(_conn, sql: str):
+        executed.append(sql)
+
+    monkeypatch.setattr(
+        migration.Tortoise, "get_connection", lambda _name: _FakePostgresConn()
+    )
+    monkeypatch.setattr(migration, "execute_startup_migration_query", _exec)
+
+    await migration.init_message_output_truncated()
+    assert executed == []
+
+    tables_result = [{"table_name": "messages"}]
+    await migration.init_message_output_truncated()
+    assert len(executed) == 1
+    assert (
+        "ADD COLUMN IF NOT EXISTS is_output_truncated BOOLEAN NOT NULL DEFAULT FALSE"
+        in executed[0]
+    )

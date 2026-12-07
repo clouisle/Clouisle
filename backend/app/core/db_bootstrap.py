@@ -438,6 +438,12 @@ async def run_bootstrap_steps() -> None:
 
     await init_agent_run_error_detail()
 
+    from app.core.message_output_truncated_migration import (
+        init_message_output_truncated,
+    )
+
+    await init_message_output_truncated()
+
     # Retired designated-user/team-role approval gates can never become caller
     # confirmation or an implicit allow. Preserve every policy and historical
     # row, but cancel unstarted executions atomically so an old gate cannot

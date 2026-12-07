@@ -372,6 +372,8 @@ export interface AgentRunStatusOut {
   status: AgentRunStatus
   source_message_id?: string | null
   canonical_message_id?: string | null
+  canonical_version_number?: number | null
+  canonical_version_count?: number | null
   active_round_id?: string | null
   error_code?: string | null
   error_message?: string | null

@@ -794,13 +794,21 @@ async def build_message_round_payloads(
                 msg_data["compression_events"] = events_by_message[str(msg_id)]
         if msg_id is not None and str(msg_id) in run_id_by_message:
             msg_data["run_id"] = run_id_by_message[str(msg_id)]
-        if msg_id is not None and str(msg_id) in latest_outcome_by_message:
-            _, latest_status, latest_error_code = latest_outcome_by_message[str(msg_id)]
+        if getattr(message, "round_status", None) == MessageRoundStatus.COMPLETED:
+            is_truncated = bool(getattr(message, "is_output_truncated", False))
             if (
-                getattr(message, "round_status", None) == MessageRoundStatus.COMPLETED
-                and latest_status == AgentRunStatus.COMPLETED.value
-                and latest_error_code == "output_truncated"
+                not is_truncated
+                and msg_id is not None
+                and str(msg_id) in latest_outcome_by_message
             ):
+                _, latest_status, latest_error_code = latest_outcome_by_message[
+                    str(msg_id)
+                ]
+                is_truncated = (
+                    latest_status == AgentRunStatus.COMPLETED.value
+                    and latest_error_code == "output_truncated"
+                )
+            if is_truncated:
                 msg_data["round_status"] = "output_truncated"
         if (
             getattr(message, "round_status", None) == MessageRoundStatus.ERROR
@@ -1563,10 +1571,12 @@ async def _build_non_stream_run_response(run: _AgentRunModel) -> dict:
         )
     usage = _run_usage(assistant_message)
     message_out = MessageOut.model_validate(assistant_message)
-    if (
-        getattr(run, "status", None) == AgentRunStatus.COMPLETED
-        and getattr(run, "error_code", None) == "output_truncated"
-        and message_out.round_status == MessageRoundStatus.COMPLETED.value
+    if message_out.round_status == MessageRoundStatus.COMPLETED.value and (
+        bool(getattr(assistant_message, "is_output_truncated", False))
+        or (
+            getattr(run, "status", None) == AgentRunStatus.COMPLETED
+            and getattr(run, "error_code", None) == "output_truncated"
+        )
     ):
         message_out = message_out.model_copy(
             update={"round_status": "output_truncated"}
@@ -1724,6 +1734,8 @@ async def _resolve_effective_round_status(message: Message) -> str | None:
     round_status = getattr(message, "round_status", None)
     if round_status != MessageRoundStatus.COMPLETED:
         return round_status.value if round_status else None
+    if bool(getattr(message, "is_output_truncated", False)):
+        return "output_truncated"
     msg_id = getattr(message, "id", None)
     if (
         msg_id is None
@@ -2262,7 +2274,7 @@ async def get_run_status(
     current_user, api_key = _split_run_auth(auth_result)
     await deps.check_api_key_agent_access(api_key, agent_id)
     run = await _load_owned_run(agent_id, run_id, current_user, api_key=api_key)
-    return success(data=_run_to_out(run))
+    return success(data=await _build_run_out(run))
 
 
 @router.get(
@@ -2614,6 +2626,17 @@ def _run_to_out(run: _AgentRunModel) -> RunOut:
     )
 
 
+async def _build_run_out(run: _AgentRunModel) -> Any:
+    out = _run_to_out(run)
+    canonical_id = getattr(out, "canonical_message_id", None)
+    if isinstance(out, RunOut) and canonical_id is not None:
+        canonical = await Message.get_or_none(id=canonical_id)
+        if canonical is not None:
+            out.canonical_version_number = getattr(canonical, "version_number", None)
+            out.canonical_version_count = await get_version_count(canonical)
+    return out
+
+
 @router.post("/{agent_id}/messages/{message_id}/regenerate")
 async def regenerate_message(
     agent_id: UUID,
@@ -2693,6 +2716,7 @@ async def regenerate_message(
         message.duration_ms = None
         message.first_token_ms = None
         message.round_status = None
+        message.is_output_truncated = False
         message.round_id = round_id
         message.round_index = 0
         message.created_at = now_utc()
