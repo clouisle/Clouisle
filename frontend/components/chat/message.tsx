@@ -1205,18 +1205,18 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
         )
       }
 
-      if (isIterationCapReachedPart(part)) {
+      if (isIterationCapReachedPart(part) || isTruncatedPart(part)) {
         return (
           <div
             key={index}
             className="flex items-start gap-2 mt-3 rounded-lg border border-orange-200 bg-orange-50 px-3 py-2.5 text-sm text-orange-800 dark:border-orange-800/50 dark:bg-orange-950/30 dark:text-orange-200"
           >
             <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span>{t('iterationCapReached')}</span>
+            <span>{t(isTruncatedPart(part) ? 'outputTruncated' : 'iterationCapReached')}</span>
           </div>
         )
       }
-      if (isStoppedPart(part) || isTaskPart(part) || isReasoningPart(part) || isTruncatedPart(part) || isUserInstructionPart(part)) {
+      if (isStoppedPart(part) || isTaskPart(part) || isReasoningPart(part) || isUserInstructionPart(part)) {
         return null
       }
 
@@ -1294,6 +1294,7 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
     const visibleContentEntries = React.useMemo(() => {
       return otherPartEntries.filter(({ part }) => {
         if (isFilePart(part)) return false
+        if (isTruncatedPart(part) && isErroredMessage) return false
         if (isErroredMessage && !showPreservedErrorNote && streamErrorMessage && isTextPart(part)) {
           return part.text.trim() !== streamErrorMessage.trim()
         }
@@ -1301,9 +1302,7 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
       })
     }, [isErroredMessage, otherPartEntries, showPreservedErrorNote, streamErrorMessage])
     const hasVisibleTimelineContent = visibleContentEntries.some(({ part }) => {
-      // Boundary markers are not content; a round that only produced one must
-      // still be treated as having no visible output.
-      if (isStoppedPart(part) || isTruncatedPart(part)) return false
+      if (isStoppedPart(part)) return false
       if (isReasoningPart(part)) return !hideReasoning
       if (isTaskPart(part)) return !hideReasoning
       if (isToolCallPart(part) || isMcpToolCallPart(part)) return !hideToolCalls

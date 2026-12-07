@@ -249,6 +249,7 @@ export function convertBackendMessage(message: BackendMessage): ChatMessage | nu
     (message.compression_events && message.compression_events.length > 0) ||
     (message.steps && message.steps.length > 0) ||
     message.is_manually_stopped ||
+    message.round_status === 'output_truncated' ||
     message.round_status === 'error'
   )
 
@@ -425,6 +426,9 @@ export function convertBackendMessage(message: BackendMessage): ChatMessage | nu
   }
 
   let finalParts = parts
+  if (message.role === 'assistant' && message.round_status === 'output_truncated') {
+    finalParts = [...finalParts, { type: 'truncated' }]
+  }
   if (message.role === 'assistant' && message.round_status === 'max_iterations_reached') {
     finalParts = appendIterationCapReachedPart(finalParts)
   }

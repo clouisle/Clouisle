@@ -530,7 +530,17 @@ describe('message behavior', () => {
     expect(html).toContain('alt="Uploaded chart"')
     expect(html).toContain('chat.message.videoProcessing')
     expect(html).toContain('chat.message.progress')
+    expect(html.match(/chat\.message\.outputTruncated/g)?.length).toBe(1)
+  })
+
+  test('shows the error instead of a second truncation notice on failure', () => {
+    const html = renderToStaticMarkup(<Message message={{
+      id: 'truncated-error', role: 'assistant',
+      parts: [{ type: 'truncated' }],
+      metadata: { isError: true, errorMessage: 'Request failed' },
+    }} />)
     expect(html).not.toContain('chat.message.outputTruncated')
+    expect(html).toContain('Request failed')
   })
 
   test('hides inline citations and sources while preserving answer and tool output', () => {

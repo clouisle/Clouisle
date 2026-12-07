@@ -39,6 +39,11 @@ describe('message converter', () => {
     ])
   })
 
+  it('restores truncation even when the round has no answer or reasoning', () => {
+    const converted = convertBackendMessage(message({ content: '', round_status: 'output_truncated' }))
+    expect(converted?.parts).toEqual([{ type: 'truncated' }])
+  })
+
   it('converts assistant reasoning, status, and metadata', () => {
     const converted = convertBackendMessage(message({
       content: 'Partial answer',
