@@ -1,4 +1,4 @@
-import { api } from '../client'
+import { api, type ApiCallOptions } from '../client'
 import type { PageData } from '../users'
 import type { Team, TeamCreateInput, TeamUpdateInput } from '../teams'
 
@@ -6,10 +6,10 @@ export const teamsApi = {
   /**
    * 获取所有团队（管理员）
    */
-  getTeams: async (page: number = 1, pageSize: number = 50, search?: string): Promise<PageData<Team>> => {
+  getTeams: async (page: number = 1, pageSize: number = 50, search?: string, options?: ApiCallOptions): Promise<PageData<Team>> => {
     let url = `/admin/teams?page=${page}&page_size=${pageSize}`
     if (search) url += `&search=${encodeURIComponent(search)}`
-    return api.get<PageData<Team>>(url)
+    return api.get<PageData<Team>>(url, options)
   },
 
   /**

@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-02T08:57:05.390Z
+// GENERATED — 2026-12-06T15:03:54.678Z
 // Source: i18n/en/models.json
 export type ModelsMessages = {
   models: {
@@ -262,6 +262,35 @@ export type ModelsMessages = {
       audio_generation: string
       text_to_image: string
       text_to_video: string
+    }
+    temperature: string
+    topP: string
+    stylePresets: {
+      "3dModel": string
+      analogFilm: string
+      anime: string
+      cinematic: string
+      comicBook: string
+      digitalArt: string
+      enhance: string
+      fantasyArt: string
+      isometric: string
+      lineArt: string
+      lowPoly: string
+      modelingCompound: string
+      neonPunk: string
+      origami: string
+      photographic: string
+      pixelArt: string
+      tileTexture: string
+    }
+    voices: {
+      alloy: string
+      echo: string
+      fable: string
+      onyx: string
+      nova: string
+      shimmer: string
     }
   }
 }

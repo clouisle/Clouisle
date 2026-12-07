@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-02T08:57:05.393Z
+// GENERATED — 2026-12-06T15:03:54.686Z
 // Source: i18n/en/workflow.json
 export type WorkflowMessages = {
   workflow: {
@@ -267,6 +267,8 @@ export type WorkflowMessages = {
       workflowFailed: string
       nodeSkipped: string
       nodeOutput: string
+      runIdLabel: string
+      noRunId: string
     }
     editor: {
       zoomIn: string
@@ -581,6 +583,7 @@ export type WorkflowMessages = {
       pauseLoadError: string
       pauseSubmitError: string
       pauseWaiting: string
+      nodeLabel: string
     }
     varTypes: {
       text: string
@@ -1314,5 +1317,7 @@ export type WorkflowMessages = {
       clickToConfigure: string
     }
     webhookNote4: string
+    iconLabel: string
+    openVideoLabel: string
   }
 }

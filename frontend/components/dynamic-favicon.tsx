@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { useTheme } from 'next-themes'
+import { useTheme } from '@/lib/theme'
 import { useSiteSettings } from '@/contexts/site-settings-context'
 
 export function DynamicFavicon() {

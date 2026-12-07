@@ -28,6 +28,14 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Agent context is required",
         "zh": "需要智能体上下文",
     },
+    "agent_context_required_for_knowledge_search": {
+        "en": "Agent context required for knowledge_search",
+        "zh": "knowledge_search 需要 Agent 上下文",
+    },
+    "agent_context_required_for_mcp_tool": {
+        "en": "Agent context required for MCP tool",
+        "zh": "MCP 工具需要 Agent 上下文",
+    },
     "agent_context_required_for_skill": {
         "en": "Agent context is required for skill execution",
         "zh": "执行技能需要智能体上下文",
@@ -46,6 +54,58 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "agent_not_found": {"en": "Agent not found", "zh": "智能体未找到"},
     "agent_not_published": {"en": "Agent is not published", "zh": "智能体未发布"},
     "agent_published": {"en": "Agent published successfully", "zh": "智能体发布成功"},
+    "agent_run_auth_error": {
+        "en": "The AI model service could not be authenticated right now. Please contact your administrator to check the model configuration.",
+        "zh": "当前 AI 模型服务鉴权失败，暂时无法回复。请联系管理员检查模型配置。",
+    },
+    "agent_run_connection_error": {
+        "en": "Sorry, I couldn't reach the AI service right now. Please try again in a moment.",
+        "zh": "抱歉，当前连接 AI 服务出现异常，暂时无法完成回复。请稍后重试。",
+    },
+    "agent_run_content_filter": {
+        "en": "Sorry, this request or response triggered safety filters. Please adjust your prompt and try again.",
+        "zh": "抱歉，本次请求或生成内容触发了安全策略限制，请调整内容后重试。",
+    },
+    "agent_run_context_lost": {
+        "en": "Sorry, this conversation or agent is no longer available. Please start a new conversation.",
+        "zh": "抱歉，当前对话或智能体已不可用，请开启新的对话重试。",
+    },
+    "agent_run_enqueue_failed": {
+        "en": "Sorry, the request could not be queued right now. Please try again in a moment.",
+        "zh": "抱歉，当前任务暂时无法排队执行，请稍后重试。",
+    },
+    "agent_run_lock_busy": {
+        "en": "Another reply is already in progress for this conversation. Please wait a moment and try again.",
+        "zh": "当前对话已有正在处理的回复，请稍候再试。",
+    },
+    "agent_run_model_unavailable": {
+        "en": "Sorry, the configured AI model is currently unavailable. Please contact your administrator.",
+        "zh": "抱歉，当前智能体关联的模型暂不可用，请联系管理员检查模型配置。",
+    },
+    "agent_run_quota_error": {
+        "en": "Sorry, the available model quota has been exceeded. Please contact your administrator.",
+        "zh": "抱歉，当前可用模型配额不足，暂时无法继续回复，请联系管理员处理。",
+    },
+    "agent_run_rate_limit_error": {
+        "en": "The AI service is currently busy due to rate limits. Please wait a moment and try again.",
+        "zh": "当前请求较为集中，AI 服务暂时限流，请稍等片刻后重试。",
+    },
+    "agent_run_service_unavailable": {
+        "en": "Sorry, the agent encountered a temporary issue and couldn't complete this response. Please try again later.",
+        "zh": "抱歉，智能体服务暂时遇到异常，无法完成本次回复，请稍后重试。",
+    },
+    "agent_run_task_crashed": {
+        "en": "Sorry, the agent run ended unexpectedly. Please try again in a moment.",
+        "zh": "抱歉，智能体运行意外中断，请稍后重试。",
+    },
+    "agent_run_timeout_error": {
+        "en": "Sorry, the response timed out while the service was busy. Please try again or simplify your request.",
+        "zh": "抱歉，本次回复生成超时，服务当前较忙，请稍后重试或简化请求。",
+    },
+    "agent_run_worker_lost": {
+        "en": "Sorry, the execution worker was interrupted before finishing. Please try regenerating.",
+        "zh": "抱歉，后台执行节点在完成前意外中断，请尝试重新生成。",
+    },
     "agent_tool_access_denied": {
         "en": "You cannot access the Agent's tool ‘{tool_name}’. Ask its owner or team administrator for access.",
         "zh": "你无权使用 Agent 的工具“{tool_name}”。请联系工具所有者或团队管理员开通权限。",
@@ -140,6 +200,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "zh": "审批策略无效",
     },
     "archive_failed": {"en": "Archive failed", "zh": "归档失败"},
+    "archive_task_completed": {
+        "en": "Archive completed successfully",
+        "zh": "归档完成",
+    },
     "archive_task_started": {
         "en": "Archive task started successfully",
         "zh": "归档任务已启动",
@@ -226,8 +290,183 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "zh": "开始读取的起始行号（从 1 开始）。",
     },
     "asset_tool_view": {"en": "View Attachment", "zh": "读取多模态附件"},
+    "audit_log_activate_user": {"en": "Activate user", "zh": "激活用户"},
+    "audit_log_admin_disable_totp": {
+        "en": "Admin disable user 2FA",
+        "zh": "管理员禁用用户双因素认证",
+    },
+    "audit_log_agent_create_memory_entity": {
+        "en": "Agent created memory entity",
+        "zh": "Agent 创建记忆实体",
+    },
+    "audit_log_agent_create_memory_relation": {
+        "en": "Agent created memory relation",
+        "zh": "Agent 创建记忆关系",
+    },
+    "audit_log_agent_update_memory_entity": {
+        "en": "Agent updated memory entity",
+        "zh": "Agent 更新记忆实体",
+    },
+    "audit_log_bulk_force_password_change": {
+        "en": "Bulk force password change",
+        "zh": "批量强制修改密码",
+    },
+    "audit_log_change_password": {"en": "Change password", "zh": "修改密码"},
+    "audit_log_collect_wechat_content": {
+        "en": "Collect WeChat knowledge content",
+        "zh": "采集微信知识内容",
+    },
+    "audit_log_connect_wechat_binding": {
+        "en": "Authorize WeChat connection",
+        "zh": "授权微信连接",
+    },
+    "audit_log_create_agent": {"en": "Create agent", "zh": "创建 Agent"},
+    "audit_log_create_api_key": {"en": "Create API key", "zh": "创建 API 密钥"},
+    "audit_log_create_feishu_knowledge_source": {
+        "en": "Create Feishu knowledge synchronization source",
+        "zh": "创建飞书知识库同步源",
+    },
+    "audit_log_create_integration": {"en": "Create integration", "zh": "创建集成"},
+    "audit_log_create_kb": {"en": "Create knowledge base", "zh": "创建知识库"},
+    "audit_log_create_model": {
+        "en": "Create model configuration",
+        "zh": "创建模型配置",
+    },
+    "audit_log_create_permission": {"en": "Create permission", "zh": "创建权限"},
+    "audit_log_create_role": {"en": "Create role", "zh": "创建角色"},
+    "audit_log_create_sso_provider": {
+        "en": "Create SSO provider",
+        "zh": "创建 SSO 提供商",
+    },
+    "audit_log_create_team": {"en": "Create team", "zh": "创建团队"},
+    "audit_log_create_tool": {"en": "Create tool", "zh": "创建工具"},
+    "audit_log_create_user": {"en": "Create user", "zh": "创建用户"},
+    "audit_log_create_workflow": {"en": "Create workflow", "zh": "创建工作流"},
+    "audit_log_deactivate_user": {"en": "Deactivate user", "zh": "停用用户"},
+    "audit_log_delete_agent": {"en": "Delete agent", "zh": "删除 Agent"},
+    "audit_log_delete_api_key": {"en": "Delete API key", "zh": "删除 API 密钥"},
+    "audit_log_delete_feishu_knowledge_source": {
+        "en": "Delete Feishu knowledge synchronization source",
+        "zh": "删除飞书知识库同步源",
+    },
+    "audit_log_delete_integration": {"en": "Delete integration", "zh": "删除集成"},
+    "audit_log_delete_kb": {"en": "Delete knowledge base", "zh": "删除知识库"},
+    "audit_log_delete_memory_entity": {
+        "en": "Delete memory entity",
+        "zh": "删除记忆实体",
+    },
+    "audit_log_delete_memory_relation": {
+        "en": "Delete memory relation",
+        "zh": "删除记忆关系",
+    },
+    "audit_log_delete_message": {"en": "Delete message", "zh": "删除消息"},
+    "audit_log_delete_model": {
+        "en": "Delete model configuration",
+        "zh": "删除模型配置",
+    },
+    "audit_log_delete_permission": {"en": "Delete permission", "zh": "删除权限"},
+    "audit_log_delete_role": {"en": "Delete role", "zh": "删除角色"},
+    "audit_log_delete_sso_provider": {
+        "en": "Delete SSO provider",
+        "zh": "删除 SSO 提供商",
+    },
+    "audit_log_delete_team": {"en": "Delete team", "zh": "删除团队"},
+    "audit_log_delete_tool": {"en": "Delete tool", "zh": "删除工具"},
     "audit_log_delete_user": {"en": "Delete user", "zh": "删除用户"},
+    "audit_log_delete_workflow": {"en": "Delete workflow", "zh": "删除工作流"},
+    "audit_log_disable_totp": {
+        "en": "Disable two-factor authentication",
+        "zh": "禁用双因素认证",
+    },
+    "audit_log_disconnect_wechat_binding": {
+        "en": "Disconnect WeChat connection",
+        "zh": "断开微信连接",
+    },
+    "audit_log_enable_totp": {
+        "en": "Enable two-factor authentication",
+        "zh": "启用双因素认证",
+    },
+    "audit_log_exempt_password_expiration": {
+        "en": "Exempt from password expiration",
+        "zh": "豁免密码过期",
+    },
+    "audit_log_force_password_change": {
+        "en": "Force password change",
+        "zh": "强制修改密码",
+    },
+    "audit_log_login_failed": {"en": "Login failed", "zh": "登录失败"},
+    "audit_log_login_success": {"en": "Login successful", "zh": "登录成功"},
+    "audit_log_logout": {"en": "Logout", "zh": "登出"},
     "audit_log_not_found": {"en": "Audit log not found", "zh": "审计日志未找到"},
+    "audit_log_publish_agent": {"en": "Publish agent", "zh": "发布 Agent"},
+    "audit_log_regenerate_backup_codes": {
+        "en": "Regenerate backup codes",
+        "zh": "重新生成备份码",
+    },
+    "audit_log_register": {"en": "User registration", "zh": "用户注册"},
+    "audit_log_reset_password": {"en": "Reset password", "zh": "重置密码"},
+    "audit_log_reset_password_expiration": {
+        "en": "Reset password expiration",
+        "zh": "重置密码过期时间",
+    },
+    "audit_log_sso_login_failed": {"en": "SSO login failed", "zh": "SSO 登录失败"},
+    "audit_log_sso_login_success": {"en": "SSO login", "zh": "SSO 登录"},
+    "audit_log_sync_feishu_knowledge_source": {
+        "en": "Synchronize Feishu knowledge source",
+        "zh": "执行飞书知识库同步",
+    },
+    "audit_log_test_integration_failed": {
+        "en": "Integration configuration check failed",
+        "zh": "集成配置检查失败",
+    },
+    "audit_log_unpublish_agent": {"en": "Unpublish agent", "zh": "取消发布 Agent"},
+    "audit_log_update_agent": {"en": "Update agent", "zh": "更新 Agent"},
+    "audit_log_update_auto_notification_config": {
+        "en": "Update auto notification config",
+        "zh": "更新自动通知配置",
+    },
+    "audit_log_update_feishu_knowledge_source": {
+        "en": "Update Feishu knowledge synchronization source",
+        "zh": "更新飞书知识库同步源",
+    },
+    "audit_log_update_integration": {"en": "Update integration", "zh": "更新集成"},
+    "audit_log_update_kb": {"en": "Update knowledge base", "zh": "更新知识库"},
+    "audit_log_update_memory_entity": {
+        "en": "Update memory entity",
+        "zh": "更新记忆实体",
+    },
+    "audit_log_update_model": {
+        "en": "Update model configuration",
+        "zh": "更新模型配置",
+    },
+    "audit_log_update_permission": {"en": "Update permission", "zh": "更新权限"},
+    "audit_log_update_role": {"en": "Update role", "zh": "更新角色"},
+    "audit_log_update_settings": {"en": "Update site settings", "zh": "更新站点设置"},
+    "audit_log_update_sso_provider": {
+        "en": "Update SSO provider",
+        "zh": "更新 SSO 提供商",
+    },
+    "audit_log_update_team": {"en": "Update team", "zh": "更新团队"},
+    "audit_log_update_tool": {"en": "Update tool", "zh": "更新工具"},
+    "audit_log_update_user": {"en": "Update user", "zh": "更新用户"},
+    "audit_log_update_wechat_binding": {
+        "en": "Update WeChat collection settings",
+        "zh": "修改微信采集配置",
+    },
+    "audit_log_update_workflow": {"en": "Update workflow", "zh": "更新工作流"},
+    "audit_log_use_backup_code": {"en": "Use backup code", "zh": "使用备份码"},
+    "audit_log_verify_totp_failed": {
+        "en": "Verify TOTP code (failed)",
+        "zh": "验证 TOTP 码（失败）",
+    },
+    "audit_log_verify_totp_success": {
+        "en": "Verify TOTP code (success)",
+        "zh": "验证 TOTP 码（成功）",
+    },
+    "backup_code_used": {
+        "en": "Backup code used. {remaining} codes remaining.",
+        "zh": "备份码已使用，剩余 {remaining} 个。",
+    },
     "backup_codes_regenerated": {
         "en": "Backup codes regenerated successfully",
         "zh": "备份码已重新生成",
@@ -650,6 +889,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Applied a context summary before the next model call",
         "zh": "已在下一次模型调用前应用上下文摘要",
     },
+    "chat_file_upload_instruction": {
+        "en": "[The user uploaded the following files, please use the markitdown tool to parse the file content:]",
+        "zh": "[用户上传了以下文件，请使用 markitdown 工具解析文件内容:]",
+    },
     "chat_max_iterations_reached": {
         "en": "Reached the maximum tool-call iterations for this round.",
         "zh": "本轮已达到最大工具调用轮次。",
@@ -798,6 +1041,15 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Custom image provider requires base_url",
         "zh": "自定义图像供应商需要配置 base_url",
     },
+    "custom_parser_failed_placeholder": {
+        "en": "[Custom parser failed]",
+        "zh": "[自定义解析器失败]",
+    },
+    "custom_parser_filename": {"en": "Parser error", "zh": "解析错误"},
+    "custom_tool_not_found": {
+        "en": "Custom tool '{tool_name}' not found",
+        "zh": "未找到自定义工具“{tool_name}”",
+    },
     "dashscope_api_error": {"en": "DashScope API error", "zh": "DashScope API 错误"},
     "dashscope_endpoint_not_found": {
         "en": "DashScope endpoint not found",
@@ -822,6 +1074,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "dashscope_task_polling_timed_out": {
         "en": "DashScope task polling timed out",
         "zh": "DashScope 任务轮询超时",
+    },
+    "database_connection_failed": {
+        "en": "Database connection failed",
+        "zh": "数据库连接失败",
     },
     "database_engine_unsupported": {
         "en": "This database engine is not supported by the builtin database tools",
@@ -882,6 +1138,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Failed to process document",
         "zh": "文档处理失败",
     },
+    "document_processed": {
+        "en": "Document processed successfully",
+        "zh": "文档处理成功",
+    },
     "document_processing": {
         "en": "Document is currently being processed",
         "zh": "文档正在处理中",
@@ -906,6 +1166,11 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Document reprocessing started",
         "zh": "文档重新处理已开始",
     },
+    "document_tool_attach_block": {"en": "Attach document asset", "zh": "添加文档资源"},
+    "document_tool_outline": {"en": "Document outline", "zh": "文档大纲"},
+    "document_tool_read_block": {"en": "Read document block", "zh": "读取文档块"},
+    "document_tool_read_section": {"en": "Read document section", "zh": "读取文档章节"},
+    "document_tool_search": {"en": "Search document", "zh": "搜索文档"},
     "document_updated": {"en": "Document updated successfully", "zh": "文档更新成功"},
     "document_uploaded": {"en": "Document uploaded successfully", "zh": "文档上传成功"},
     "duplicate_input_parameter_names": {
@@ -1085,6 +1350,14 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "feishu_agent_channel_disabled": {
         "en": "The Feishu channel is no longer active. Open the conversation in the web app.",
         "zh": "飞书通道已停用，请在网页应用中查看对话。",
+    },
+    "feishu_agent_chat_agent_unavailable": {
+        "en": "This agent is not available for Feishu agent chat. Choose a published agent on an active team that you can access.",
+        "zh": "该智能体不可用于飞书智能体对话。请选择您可访问的、属于有效团队的已发布智能体。",
+    },
+    "feishu_agent_chat_agent_unpublished": {
+        "en": "Only published agents can answer Feishu messages. Publish the agent first.",
+        "zh": "只有已发布的智能体才能回复飞书消息，请先发布该智能体。",
     },
     "feishu_agent_file_too_large": {
         "en": "The attachment exceeds the Agent's size limit.",
@@ -1280,6 +1553,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "file_name_required": {"en": "File name is required", "zh": "文件名不能为空"},
     "file_not_found": {"en": "File not found", "zh": "文件不存在"},
     "file_parse_error": {"en": "Failed to parse file", "zh": "文件解析失败"},
+    "file_parse_failed_placeholder": {
+        "en": "[File parsing failed]",
+        "zh": "[文件解析失败]",
+    },
     "file_parsed": {"en": "File parsed successfully", "zh": "文件解析成功"},
     "file_required": {"en": "File is required", "zh": "请上传文件"},
     "file_too_large": {"en": "File too large", "zh": "文件过大"},
@@ -1322,6 +1599,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "im_attachment_mismatch": {
         "en": "The retried message references a different attachment",
         "zh": "重试消息引用的附件与首次发送不一致",
+    },
+    "image_generation_exceeds_agent_limit": {
+        "en": "Image generation request exceeds the agent limit ({max_images})",
+        "zh": "图片生成请求超出当前智能体限制（{max_images}）",
     },
     "image_generation_failed": {
         "en": "Image generation failed: {error}",
@@ -1376,6 +1657,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Incorrect email or password",
         "zh": "邮箱或密码错误",
     },
+    "insufficient_permission": {
+        "en": "Insufficient permission to access this tool",
+        "zh": "权限不足，无法访问此工具",
+    },
     "insufficient_privileges": {"en": "Insufficient privileges", "zh": "权限不足"},
     "integration_builtin_cannot_delete": {
         "en": "Builtin integrations cannot be deleted",
@@ -1418,6 +1703,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Invalid DashScope API key",
         "zh": "无效的 DashScope API Key",
     },
+    "invalid_document_cursor": {
+        "en": "Invalid or stale document cursor",
+        "zh": "文档游标无效或已过期",
+    },
     "invalid_document_type": {
         "en": "Invalid document type. Supported: PDF, DOCX, TXT, MD, HTML, CSV, XLSX, JSON",
         "zh": "不支持的文档类型。支持：PDF、DOCX、TXT、MD、HTML、CSV、XLSX、JSON",
@@ -1432,6 +1721,14 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "zh": "无效的 Kling API Key",
     },
     "invalid_luma_api_key": {"en": "Invalid Luma API key", "zh": "无效的 Luma API Key"},
+    "invalid_mcp_tool_name": {
+        "en": "Invalid MCP tool name",
+        "zh": "无效的 MCP 工具名称",
+    },
+    "invalid_mcp_tool_name_format": {
+        "en": "Invalid MCP tool name format: {tool_name}",
+        "zh": "无效的 MCP 工具名称格式：{tool_name}",
+    },
     "invalid_minimax_api_key": {
         "en": "Invalid MiniMax API key",
         "zh": "无效的 MiniMax API Key",
@@ -1504,6 +1801,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "kb_name_exists": {
         "en": "Knowledge base with this name already exists in the team",
         "zh": "该团队中已存在同名知识库",
+    },
+    "kb_no_results": {
+        "en": "No relevant information found in the knowledge base.",
+        "zh": "知识库中未找到相关信息。",
     },
     "kb_not_found": {"en": "Knowledge base not found", "zh": "知识库未找到"},
     "kb_share_not_found": {
@@ -1615,6 +1916,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "mcp_tool_missing_configuration": {
         "en": "MCP tool has no configuration: {tool_name}",
         "zh": "MCP 工具缺少配置：{tool_name}",
+    },
+    "mcp_tool_not_found": {
+        "en": "MCP tool not found: {server_name}",
+        "zh": "未找到 MCP 工具：{server_name}",
     },
     "media_provider_not_allowed_for_agent": {
         "en": "Provider '{provider}' is not allowed for this agent",
@@ -1732,9 +2037,25 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Target entity '{entity_name}' not found",
         "zh": "未找到目标实体“{entity_name}”",
     },
+    "memory_tool_create_entity_requires_name_and_entity_type": {
+        "en": "name and entity_type are required for create_memory_entity",
+        "zh": "create_memory_entity 需要 name 和 entity_type 参数",
+    },
+    "memory_tool_create_relation_requires_fields": {
+        "en": "source_entity_name, target_entity_name, and relation_type are required for create_memory_relation",
+        "zh": "create_memory_relation 需要 source_entity_name、target_entity_name 和 relation_type 参数",
+    },
     "memory_tool_execution_failed": {
         "en": "Memory tool execution failed",
         "zh": "Memory 工具执行失败",
+    },
+    "memory_tool_search_requires_query": {
+        "en": "query is required for search_memory",
+        "zh": "search_memory 需要 query 参数",
+    },
+    "memory_tool_update_entity_requires_entity_name": {
+        "en": "entity_name is required for update_memory_entity",
+        "zh": "update_memory_entity 需要 entity_name 参数",
     },
     "message_content_required": {
         "en": "Message content is required",
@@ -1806,6 +2127,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "missing_user_id": {
         "en": "Missing user ID from SSO provider",
         "zh": "SSO 提供商未返回用户 ID",
+    },
+    "model_already_exists": {
+        "en": "Model with this provider and model ID already exists",
+        "zh": "该供应商的模型 ID 已存在",
     },
     "model_api_key_required": {
         "en": "API key is required to test connection",
@@ -1910,6 +2235,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "model_test_model_not_accessible": {
         "en": "Model not found or not accessible",
         "zh": "模型未找到或不可访问",
+    },
+    "model_test_pending": {
+        "en": "Connection test pending implementation",
+        "zh": "连接测试功能待实现",
     },
     "model_test_provider_error_details": {
         "en": "Provider error: {error}. Check the provider configuration and request parameters.",
@@ -2055,6 +2384,23 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "notify_apikey_expiring_title": {
         "en": "API Key expiring soon",
         "zh": "API 密钥即将过期",
+    },
+    "notify_document_mention_content": {
+        "en": "You were mentioned in a document.\n\nOpen the document to view the conversation.",
+        "zh": "有人在文档中提到了您。\n\n打开文档查看相关内容。",
+    },
+    "notify_document_mention_detail": {
+        "en": "{actor} mentioned you in “{document}”:\n\n“{excerpt}”\n\nOpen the document to view it.",
+        "zh": "{actor} 在《{document}》中提到了您：\n\n“{excerpt}”\n\n打开文档查看相关内容。",
+    },
+    "notify_document_mention_someone": {"en": "Someone", "zh": "有人"},
+    "notify_document_mention_title": {
+        "en": "New document mention",
+        "zh": "新的文档提及",
+    },
+    "notify_document_mention_where": {
+        "en": "{actor} mentioned you in “{document}”.\n\nOpen the document to view it.",
+        "zh": "{actor} 在《{document}》中提到了您。\n\n打开文档查看相关内容。",
     },
     "notify_kb_batch_failed_content": {
         "en": "Batch document processing in knowledge base **{kb_name}** failed for all {count} document(s).",
@@ -2228,6 +2574,14 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Workflow input requested",
         "zh": "工作流待输入",
     },
+    "notify_workflow_pause_pending_content": {
+        "en": "Workflow **{workflow_name}** is waiting for input at node **{node_name}**.",
+        "zh": "工作流 **{workflow_name}** 在节点 **{node_name}** 等待处理。",
+    },
+    "notify_workflow_pause_pending_title": {
+        "en": "Workflow waiting for review",
+        "zh": "工作流等待处理",
+    },
     "notify_workflow_run_failed_content": {
         "en": "Workflow **{workflow_name}** has failed. Error: {error}",
         "zh": "工作流 **{workflow_name}** 运行失败。错误：{error}",
@@ -2324,6 +2678,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "password_expired": {
         "en": "Your password has expired. Please change your password to continue.",
         "zh": "您的密码已过期，请修改密码后继续。",
+    },
+    "password_expiring_soon": {
+        "en": "Your password will expire in {days} days. Please change it soon.",
+        "zh": "您的密码将在 {days} 天后过期，请尽快修改。",
     },
     "password_login_disabled": {
         "en": "Password login is disabled. Please use SSO to sign in.",
@@ -2422,6 +2780,143 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "zh": "私有工具无法共享。",
     },
     "profile_updated": {"en": "Profile updated successfully", "zh": "个人资料更新成功"},
+    "project_access_denied": {
+        "en": "You don't have access to this project",
+        "zh": "您无权访问此项目",
+    },
+    "project_agent_added": {"en": "Project agents updated", "zh": "项目智能体已更新"},
+    "project_agent_not_available": {
+        "en": "This agent is not available in the project team",
+        "zh": "该智能体在当前团队中不可用",
+    },
+    "project_agent_not_found": {
+        "en": "Project agent not found",
+        "zh": "项目智能体未找到",
+    },
+    "project_agent_removed": {"en": "Project agent removed", "zh": "项目智能体已移除"},
+    "project_agent_snapshot_too_large": {
+        "en": "This document is too large to send to an agent as one fixed snapshot",
+        "zh": "该文档过大，无法作为固定快照发送给智能体",
+    },
+    "project_agent_task_conflict": {
+        "en": "This operation id was already used with different task content",
+        "zh": "该操作 ID 已被用于不同的任务内容",
+    },
+    "project_agent_task_lease_lost": {
+        "en": "The recovery lease for this result block is no longer yours",
+        "zh": "该结果块的恢复租约已不属于你",
+    },
+    "project_agent_task_not_found": {
+        "en": "Document agent task not found",
+        "zh": "文档智能体任务未找到",
+    },
+    "project_agent_task_result_duplicate": {
+        "en": "The document contains more than one result block for this agent task",
+        "zh": "文档中存在多个属于该智能体任务的结果块",
+    },
+    "project_agent_task_result_missing": {
+        "en": "The document does not contain this agent result block yet",
+        "zh": "文档中尚不存在该智能体结果块",
+    },
+    "project_asset_deleted": {"en": "Asset moved to trash", "zh": "文件已移入回收站"},
+    "project_asset_not_found": {"en": "Asset not found", "zh": "资产未找到"},
+    "project_asset_purged": {"en": "Asset permanently deleted", "zh": "文件已永久删除"},
+    "project_asset_restored": {"en": "Asset restored", "zh": "文件已恢复"},
+    "project_created": {"en": "Project created successfully", "zh": "项目创建成功"},
+    "project_deleted": {"en": "Project deleted successfully", "zh": "项目删除成功"},
+    "project_document_conflict": {
+        "en": "The document snapshot contains agent task blocks that cannot be verified",
+        "zh": "文档快照包含无法验证的智能体任务块",
+    },
+    "project_document_created": {"en": "Document created", "zh": "文档已创建"},
+    "project_document_deleted": {
+        "en": "Document moved to trash",
+        "zh": "文档已移入回收站",
+    },
+    "project_document_not_found": {"en": "Document not found", "zh": "文档未找到"},
+    "project_document_not_ready": {
+        "en": "Document collaboration is starting. Retry in a moment.",
+        "zh": "文档协作正在初始化，请稍后重试",
+    },
+    "project_document_purged": {
+        "en": "Document permanently deleted",
+        "zh": "文档已永久删除",
+    },
+    "project_document_restored": {"en": "Document restored", "zh": "文档已恢复"},
+    "project_document_too_large": {
+        "en": "Document content is too large",
+        "zh": "文档内容过大",
+    },
+    "project_document_updated": {"en": "Document saved", "zh": "文档已保存"},
+    "project_folder_created": {"en": "Folder created", "zh": "文件夹已创建"},
+    "project_folder_deleted": {
+        "en": "Folder moved to trash",
+        "zh": "文件夹已移入回收站",
+    },
+    "project_folder_depth_exceeded": {
+        "en": "Folder depth limit exceeded",
+        "zh": "文件夹层级超出限制",
+    },
+    "project_folder_move_invalid": {
+        "en": "Cannot move a folder into itself or one of its descendants",
+        "zh": "不能把文件夹移动到自身或其子文件夹下",
+    },
+    "project_folder_name_exists": {
+        "en": "A folder with this name already exists",
+        "zh": "同级已存在同名文件夹",
+    },
+    "project_folder_not_empty": {"en": "Folder is not empty", "zh": "文件夹不为空"},
+    "project_folder_not_found": {"en": "Folder not found", "zh": "文件夹未找到"},
+    "project_folder_purged": {
+        "en": "Folder permanently deleted",
+        "zh": "文件夹已永久删除",
+    },
+    "project_folder_restored": {"en": "Folder restored", "zh": "文件夹已恢复"},
+    "project_folder_updated": {"en": "Folder updated", "zh": "文件夹已更新"},
+    "project_history_archive_unavailable": {
+        "en": "Document history archive is unavailable; no events were omitted",
+        "zh": "文档历史归档暂不可用，未省略任何记录",
+    },
+    "project_history_invalid": {
+        "en": "Invalid document history request",
+        "zh": "文档历史请求无效",
+    },
+    "project_history_session_not_found": {
+        "en": "Editing session not found or not owned by the current user",
+        "zh": "编辑会话不存在或不属于当前用户",
+    },
+    "project_last_owner_required": {
+        "en": "A project must keep at least one owner",
+        "zh": "项目至少需要保留一名所有者",
+    },
+    "project_member_added": {"en": "Project members updated", "zh": "项目成员已更新"},
+    "project_member_not_found": {
+        "en": "Project member not found",
+        "zh": "项目成员未找到",
+    },
+    "project_member_not_in_team": {
+        "en": "User is not a member of the project team",
+        "zh": "该用户不是当前团队成员",
+    },
+    "project_member_removed": {"en": "Project member removed", "zh": "项目成员已移除"},
+    "project_member_updated": {
+        "en": "Project member role updated",
+        "zh": "项目成员角色已更新",
+    },
+    "project_mention_notification_not_durable": {
+        "en": "Mention notification is not durable yet",
+        "zh": "提及通知尚未持久化",
+    },
+    "project_mention_notification_not_found": {
+        "en": "Mention notification not found",
+        "zh": "提及通知未找到",
+    },
+    "project_not_found": {"en": "Project not found", "zh": "项目未找到"},
+    "project_updated": {"en": "Project updated successfully", "zh": "项目更新成功"},
+    "project_version_not_found": {
+        "en": "Document version not found",
+        "zh": "文档版本未找到",
+    },
     "query_parameter_required": {
         "en": "Query parameter is required",
         "zh": "缺少 query 参数",
@@ -2510,6 +3005,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "run_interaction_invalid_response": {
         "en": "The interaction response is invalid",
         "zh": "交互响应无效",
+    },
+    "run_interaction_model_quota_exceeded": {
+        "en": "The model quota for this sampling request is exhausted",
+        "zh": "该采样请求的模型额度已用尽",
     },
     "run_interaction_not_found": {
         "en": "Interaction request not found",
@@ -2661,6 +3160,20 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Skill Clouisle extension is invalid",
         "zh": "Skill 的 Clouisle 扩展无效",
     },
+    "skill_command_template_invalid": {
+        "en": "Skill command template is invalid",
+        "zh": "技能命令模板无效",
+    },
+    "skill_command_template_required": {
+        "en": "Skill command template is required",
+        "zh": "技能命令模板不能为空",
+    },
+    "skill_command_template_variable_missing": {
+        "en": "Skill command template variable is missing: {variable}",
+        "zh": "技能命令模板变量缺失：{variable}",
+    },
+    "skill_command_too_long": {"en": "Skill command is too long", "zh": "技能命令过长"},
+    "skill_created": {"en": "Skill created successfully", "zh": "技能创建成功"},
     "skill_deleted": {"en": "Skill deleted successfully", "zh": "技能删除成功"},
     "skill_description_required": {
         "en": "Skill description is required",
@@ -2670,15 +3183,40 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Skill description must be at most 1024 characters",
         "zh": "Skill 描述不能超过 1024 个字符",
     },
+    "skill_disabled": {"en": "Skill is disabled", "zh": "技能已禁用"},
     "skill_duplicate_name_in_source": {
         "en": "Duplicate Skill name found in the same source",
         "zh": "同一来源中存在重复的 Skill 名称",
+    },
+    "skill_execution_artifact_path_invalid": {
+        "en": "Skill execution artifact path is invalid",
+        "zh": "Skill 执行产物路径无效",
+    },
+    "skill_execution_artifacts_invalid": {
+        "en": "Skill execution artifacts are invalid",
+        "zh": "Skill 执行产物配置无效",
+    },
+    "skill_execution_config_invalid": {
+        "en": "Skill execution config is invalid",
+        "zh": "Skill 执行配置无效",
     },
     "skill_execution_extension_deprecated": {
         "en": "x-clouisle.execution is ignored: bundled scripts run through the sandbox tools",
         "zh": "已忽略 x-clouisle.execution：捆绑脚本由沙箱工具执行",
     },
     "skill_execution_failed": {"en": "Skill execution failed", "zh": "技能执行失败"},
+    "skill_execution_invalid": {
+        "en": "Skill execution config is invalid",
+        "zh": "Skill 执行配置无效",
+    },
+    "skill_execution_limits_invalid": {
+        "en": "Skill execution limits are invalid",
+        "zh": "Skill 执行限制无效",
+    },
+    "skill_execution_mode_invalid": {
+        "en": "Skill execution mode is invalid",
+        "zh": "Skill 执行模式无效",
+    },
     "skill_frontmatter_invalid": {
         "en": "Skill frontmatter is invalid",
         "zh": "Skill frontmatter 无效",
@@ -2729,6 +3267,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "zh": "技能输入 Schema 无效",
     },
     "skill_invalid_name": {"en": "Skill name is invalid", "zh": "技能名称无效"},
+    "skill_invalid_spec": {
+        "en": "Skill runtime spec is invalid",
+        "zh": "技能运行规格无效",
+    },
     "skill_md_must_be_utf8": {
         "en": "SKILL.md must be UTF-8 encoded",
         "zh": "SKILL.md 必须使用 UTF-8 编码",
@@ -2773,6 +3315,14 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Skill package path is invalid",
         "zh": "Skill 包路径无效",
     },
+    "skill_package_payload_invalid": {
+        "en": "Skill package payload is invalid",
+        "zh": "Skill 包载荷无效",
+    },
+    "skill_package_payload_missing": {
+        "en": "Skill package payload is missing",
+        "zh": "缺少 Skill 包载荷",
+    },
     "skill_package_symlink_not_allowed": {
         "en": "Symlinks are not allowed in Skill packages",
         "zh": "Skill 包内不允许符号链接",
@@ -2788,6 +3338,42 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "skill_referenced_by_agent": {
         "en": "This skill is still used by an agent",
         "zh": "该技能仍被智能体使用",
+    },
+    "skill_script_execution_not_ready": {
+        "en": "Script Skill execution is not available yet",
+        "zh": "脚本模式 Skill 执行尚不可用",
+    },
+    "skill_script_not_found": {
+        "en": "Declared Skill script was not found",
+        "zh": "未找到声明的 Skill 脚本",
+    },
+    "skill_script_path_invalid": {
+        "en": "Skill script path is invalid",
+        "zh": "Skill 脚本路径无效",
+    },
+    "skill_script_required": {
+        "en": "Script mode requires a script path",
+        "zh": "脚本模式必须声明脚本路径",
+    },
+    "skill_script_runtime_invalid": {
+        "en": "Skill script runtime is invalid",
+        "zh": "Skill 脚本运行时无效",
+    },
+    "skill_script_runtime_required": {
+        "en": "Script mode requires a runtime",
+        "zh": "脚本模式必须声明运行时",
+    },
+    "skill_shell_not_allowed": {
+        "en": "Shell execution is not allowed for skills",
+        "zh": "技能不允许使用 Shell 执行",
+    },
+    "skill_spec_name_mismatch": {
+        "en": "Skill runtime spec name must match the skill name",
+        "zh": "技能运行规格名称必须与技能名称一致",
+    },
+    "skill_subdir_invalid": {
+        "en": "Skill source subdirectory is invalid",
+        "zh": "Skill 来源子目录无效",
     },
     "skill_system_admin_required": {
         "en": "Only system administrators can manage system skills",
@@ -2870,6 +3456,18 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "sso_missing_saml_response": {
         "en": "Missing SAML response",
         "zh": "缺少 SAMLResponse",
+    },
+    "sso_provider_config_error": {
+        "en": "Provider configuration error: {error}",
+        "zh": "SSO 提供商配置错误：{error}",
+    },
+    "sso_provider_config_error_generic": {
+        "en": "Provider configuration is invalid",
+        "zh": "SSO 提供商配置无效",
+    },
+    "sso_provider_config_valid": {
+        "en": "Provider configuration is valid",
+        "zh": "SSO 提供商配置有效",
     },
     "sso_provider_name_exists": {
         "en": "SSO provider name already exists",
@@ -3026,6 +3624,14 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Test Webhook notification sent successfully",
         "zh": "测试 Webhook 通知发送成功",
     },
+    "todo_access_denied": {
+        "en": "You don't have access to this todo",
+        "zh": "您无权访问此待办",
+    },
+    "todo_created": {"en": "Todo created successfully", "zh": "待办创建成功"},
+    "todo_deleted": {"en": "Todo deleted successfully", "zh": "待办删除成功"},
+    "todo_not_found": {"en": "Todo not found", "zh": "待办未找到"},
+    "todo_updated": {"en": "Todo updated successfully", "zh": "待办更新成功"},
     "token_expired": {"en": "Token expired", "zh": "令牌已过期"},
     "token_revoked": {"en": "Token has been revoked", "zh": "令牌已被撤销"},
     "too_many_files": {"en": "Too many files uploaded", "zh": "上传文件数量过多"},
@@ -3065,6 +3671,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Invalid approval input",
         "zh": "审批输入无效",
     },
+    "tool_approval_inside_container": {
+        "en": "Tool approval is not supported inside an iteration or loop; the call was not executed",
+        "zh": "迭代或循环内部不支持工具审批，未执行该调用",
+    },
     "tool_approval_not_authorized": {
         "en": "You are not an approver for this request",
         "zh": "您不是此请求的审批人",
@@ -3096,6 +3706,26 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "tool_code_not_defined": {
         "en": "No code defined for this tool",
         "zh": "该工具未定义代码",
+    },
+    "tool_config_already_exists": {
+        "en": "Tool configuration already exists",
+        "zh": "工具配置已存在",
+    },
+    "tool_config_created": {
+        "en": "Tool configuration created successfully",
+        "zh": "工具配置创建成功",
+    },
+    "tool_config_deleted": {
+        "en": "Tool configuration deleted successfully",
+        "zh": "工具配置删除成功",
+    },
+    "tool_config_not_found": {
+        "en": "Tool configuration not found",
+        "zh": "工具配置不存在",
+    },
+    "tool_config_updated": {
+        "en": "Tool configuration updated successfully",
+        "zh": "工具配置更新成功",
     },
     "tool_connection_access_denied": {
         "en": "You do not have permission to use this connection",
@@ -3142,6 +3772,11 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "The tool entry point is invalid or incomplete.",
         "zh": "工具入口无效或不完整。",
     },
+    "tool_execute_error": {
+        "en": "Tool execution failed: {error}",
+        "zh": "工具执行失败：{error}",
+    },
+    "tool_execute_success": {"en": "Tool executed successfully", "zh": "工具执行成功"},
     "tool_execution_access_denied": {
         "en": "You do not have permission to access this tool execution",
         "zh": "您没有权限访问此工具执行记录",
@@ -3189,6 +3824,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Tool name must start with a letter and contain only letters, numbers, and underscores",
         "zh": "工具名称必须以字母开头，且只能包含字母、数字和下划线",
     },
+    "tool_name_required": {"en": "Tool name is required", "zh": "工具名称不能为空"},
     "tool_not_found": {"en": "Tool not found", "zh": "工具未找到"},
     "tool_oauth_callback_failed": {
         "en": "OAuth authorization failed",
@@ -3344,6 +3980,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Unsupported SSO protocol",
         "zh": "不支持的 SSO 协议",
     },
+    "unsupported_tool_type": {"en": "Unsupported tool type", "zh": "不支持的工具类型"},
     "user_activated": {"en": "User activated successfully", "zh": "用户激活成功"},
     "user_already_active": {"en": "User is already active", "zh": "用户已经是激活状态"},
     "user_already_inactive": {
@@ -3351,6 +3988,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "zh": "用户已经是禁用状态",
     },
     "user_context_required": {"en": "User context is required", "zh": "需要用户上下文"},
+    "user_context_required_for_memory_tools": {
+        "en": "User context required for memory tools",
+        "zh": "记忆工具需要用户上下文",
+    },
     "user_created": {"en": "User created successfully", "zh": "用户创建成功"},
     "user_deactivated": {"en": "User deactivated successfully", "zh": "用户已禁用"},
     "user_deleted": {"en": "User deleted successfully", "zh": "用户删除成功"},
@@ -3411,9 +4052,21 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Video generation failed: {error}",
         "zh": "视频生成失败：{error}",
     },
+    "video_generation_failed_safe": {
+        "en": "Video generation failed. Please try again.",
+        "zh": "视频生成失败，请重试。",
+    },
     "video_generation_not_enabled_for_agent": {
         "en": "Video generation is not enabled for this agent",
         "zh": "当前智能体未启用视频生成",
+    },
+    "video_generation_output_unavailable": {
+        "en": "The generated video could not be added to this project.",
+        "zh": "生成的视频无法添加到当前项目。",
+    },
+    "video_generation_pending_expired": {
+        "en": "Video generation timed out before it finished.",
+        "zh": "视频生成超时，未能完成。",
     },
     "video_generation_started": {
         "en": "Video generation started. Task {task_id} is {status}. Prompt: {prompt}",
@@ -3532,6 +4185,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Changing the SearXNG instance requires replacing or clearing its saved bearer token",
         "zh": "修改 SearXNG 实例地址时，必须明确替换或清除已保存的 Bearer Token",
     },
+    "web_search_site_managed": {
+        "en": "Web search is managed through the dedicated site administrator configuration",
+        "zh": "网页搜索由站点管理员在专用配置入口集中管理",
+    },
     "web_search_unsupported_engine": {
         "en": "Unsupported search engine: {search_engine}",
         "zh": "不支持的搜索引擎：{search_engine}",
@@ -3565,6 +4222,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "wechat_agent_answer_required": {
         "en": "This question still needs an answer: {question}",
         "zh": "这个问题还需要回答：{question}",
+    },
+    "wechat_agent_answer_skipped": {
+        "en": "Questions skipped.",
+        "zh": "已跳过这些问题。",
     },
     "wechat_agent_attachments_disabled": {
         "en": "This Agent does not accept file attachments.",
@@ -3622,6 +4283,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "The Agent finished without producing a visible reply.",
         "zh": "Agent 已完成，但没有产生可见回复。",
     },
+    "wechat_agent_purpose_inactive": {
+        "en": "This connection is not currently using the Agent application.",
+        "zh": "该连接当前未启用 Agent 应用用途。",
+    },
     "wechat_agent_questions_partial": {
         "en": "Answered {done} of {total} questions. Send the remaining answer, or /skip to skip.",
         "zh": "已回答 {done}/{total} 个问题，请继续回答，或发送 /跳过（/skip）跳过。",
@@ -3639,6 +4304,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "wechat_agent_too_many_files": {
         "en": "There are too many attachments in one message.",
         "zh": "单条消息的附件数量超过限制。",
+    },
+    "wechat_agent_unknown_command": {
+        "en": "Unknown command. Send /help to see available commands.",
+        "zh": "未知命令，发送 /帮助（/help）查看可用命令。",
     },
     "wechat_agent_use_current": {
         "en": "Already using {agent}. Your conversation and settings are unchanged.",
@@ -3716,6 +4385,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Content extraction completed but indexing failed. Check the knowledge base embedding configuration.",
         "zh": "内容已提取，但索引失败，请检查知识库的嵌入模型配置。",
     },
+    "wechat_item_completed": {"en": "Indexed", "zh": "已索引"},
+    "wechat_item_duplicate": {"en": "Already collected", "zh": "已收录"},
+    "wechat_item_error": {"en": "Failed", "zh": "失败"},
+    "wechat_item_pending": {"en": "Processing", "zh": "处理中"},
     "wechat_kb_inactive": {
         "en": "The knowledge base is not active. Choose another target.",
         "zh": "知识库未启用，请选择其他目标。",
@@ -3915,6 +4588,26 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Workflow runs fetched successfully",
         "zh": "工作流运行记录获取成功",
     },
+    "workflow_template_access_denied": {
+        "en": "You do not have permission to access this workflow template",
+        "zh": "您没有权限访问此工作流模板",
+    },
+    "workflow_template_delete_failed": {
+        "en": "Failed to delete workflow template",
+        "zh": "删除工作流模板失败",
+    },
+    "workflow_template_instantiate_failed": {
+        "en": "Failed to instantiate workflow template",
+        "zh": "实例化工作流模板失败",
+    },
+    "workflow_template_not_found": {
+        "en": "Workflow template not found",
+        "zh": "工作流模板未找到",
+    },
+    "workflow_template_rating_failed": {
+        "en": "Failed to submit workflow template rating",
+        "zh": "提交工作流模板评分失败",
+    },
     "workflow_triggered": {
         "en": "Workflow triggered successfully",
         "zh": "工作流触发成功",
@@ -3927,6 +4620,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "workflow_validation_failed_with_errors": {
         "en": "Workflow validation failed: {errors}",
         "zh": "工作流校验失败：{errors}",
+    },
+    "workflow_validation_no_answer_node": {
+        "en": "No answer (output) node found",
+        "zh": "未找到输出（answer）节点",
     },
     "workflow_validation_no_start_node": {
         "en": "No start node found",

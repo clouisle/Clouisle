@@ -1,0 +1,539 @@
+/**
+ * Media rendering for documents and previews.
+ *
+ * Imported by media-view.tsx so image/video/audio blocks, media rows and the
+ * file preview panel all get these styles without loading the editor CSS.
+ */
+
+.colsland-media-note {
+  display: flex;
+  min-height: 64px;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  text-align: center;
+}
+
+.colsland-media-skeleton {
+  min-height: 64px;
+  border-radius: 8px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--muted) 70%, transparent),
+    var(--muted),
+    color-mix(in srgb, var(--muted) 70%, transparent)
+  );
+  background-size: 200% 100%;
+  animation: colsland-media-skeleton 1.4s ease-in-out infinite;
+}
+
+@keyframes colsland-media-skeleton {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.colsland-media-view {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 100%;
+}
+
+/* A manually sized block stays centered inside the editor column. */
+.colsland-media-sized {
+  margin-inline: auto;
+}
+
+/* Horizontal drag handle on the right edge; shown on hover/focus. */
+.colsland-media-resize {
+  position: absolute;
+  top: 50%;
+  right: -5px;
+  width: 10px;
+  height: 36px;
+  border-radius: 6px;
+  background: var(--border);
+  cursor: ew-resize;
+  opacity: 0.35;
+  transform: translateY(-50%);
+  transition: opacity 120ms ease;
+}
+
+.colsland-media-view:hover > .colsland-media-resize,
+.colsland-media-resize:active,
+.colsland-media-resize:focus-visible {
+  opacity: 1;
+}
+
+.colsland-media-surface {
+  position: relative;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--muted);
+}
+
+.colsland-media-element {
+  display: block;
+  width: 100%;
+  max-height: 480px;
+  background: #000;
+}
+
+.colsland-media-image-frame {
+  display: block;
+  overflow: hidden;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.colsland-media-image-frame img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.colsland-media-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  background: color-mix(in srgb, var(--background) 88%, transparent);
+}
+
+/* Video controls overlay the picture with a scrim, so they never look like a
+   white bar floating on the document background. */
+.colsland-media-video .colsland-media-controls {
+  position: absolute;
+  inset: auto 0 0 0;
+  z-index: 1;
+  padding: 6px 10px;
+  background: linear-gradient(transparent, rgb(0 0 0 / 0.55));
+}
+
+.colsland-media-video .colsland-media-control,
+.colsland-media-video .colsland-media-time {
+  color: #fff;
+}
+
+.colsland-media-video .colsland-media-control:hover {
+  background: rgb(255 255 255 / 0.16);
+}
+
+.colsland-media-video .colsland-media-progress {
+  background: rgb(255 255 255 / 0.3);
+}
+
+.colsland-media-video .colsland-media-progress-fill {
+  background: #fff;
+}
+
+.colsland-media-control {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  color: var(--foreground);
+}
+
+.colsland-media-control:hover {
+  background: var(--accent);
+}
+
+.colsland-media-control svg {
+  width: 15px;
+  height: 15px;
+}
+
+.colsland-media-progress {
+  position: relative;
+  flex: 1;
+  height: 4px;
+  min-width: 40px;
+  border-radius: 9999px;
+  background: var(--border);
+  cursor: pointer;
+}
+
+.colsland-media-progress:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.colsland-media-progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--primary);
+}
+
+.colsland-media-time {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+}
+
+.colsland-media-speed {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+}
+
+.colsland-media-rate {
+  min-width: 34px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.colsland-media-speed-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 4.5rem;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--background);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.18);
+}
+
+.colsland-media-speed-option {
+  padding: 3px 10px;
+  border-radius: 4px;
+  font-size: 12px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.colsland-media-speed-option:hover {
+  background: var(--accent);
+}
+
+.colsland-media-speed-option[aria-checked="true"] {
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.colsland-media-caption {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.colsland-media-caption-input {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  font-size: 12px;
+  color: var(--muted-foreground);
+  outline: none;
+}
+
+/* Fullscreen: the surface owns the screen, the video fills it, and the custom
+   controls float over the bottom edge instead of shrinking the picture. */
+.colsland-media-surface:fullscreen {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  background: #000;
+}
+
+.colsland-media-surface:fullscreen .colsland-media-element {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  object-fit: contain;
+}
+
+.colsland-media-surface:fullscreen .colsland-media-controls {
+  position: absolute;
+  inset: auto 0 0 0;
+  z-index: 1;
+  padding: 8px 12px;
+  background: linear-gradient(transparent, rgb(0 0 0 / 0.7));
+}
+
+.colsland-media-surface:fullscreen .colsland-media-control,
+.colsland-media-surface:fullscreen .colsland-media-time {
+  color: #fff;
+}
+
+.colsland-media-surface:fullscreen .colsland-media-control:hover {
+  background: rgb(255 255 255 / 0.16);
+}
+
+.colsland-media-surface:fullscreen .colsland-media-progress {
+  background: rgb(255 255 255 / 0.3);
+}
+
+.colsland-media-surface:fullscreen .colsland-media-progress-fill {
+  background: #fff;
+}
+
+.colsland-media-audio .colsland-media-surface {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+}
+
+/* An MP4 without a picture track is rendered as an audio card, so its media
+   element is hidden exactly like an audio element's. */
+.colsland-media-audio audio,
+.colsland-media-audio video {
+  display: none;
+}
+
+.colsland-media-audio-name {
+  overflow: hidden;
+  text-align: left;
+  font-size: 12px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.colsland-media-compact {
+  display: block;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--muted);
+  text-align: left;
+  font-size: 13px;
+}
+
+.colsland-media-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 4px 0;
+}
+
+.colsland-media-row-item {
+  position: relative;
+  display: flex;
+  flex: 0 0 160px;
+  max-width: 100%;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--muted);
+}
+
+.colsland-media-row-media {
+  width: 100%;
+  height: 100px;
+  overflow: hidden;
+  border-radius: 4px;
+}
+
+.colsland-media-row-media-view {
+  height: 100%;
+}
+
+.colsland-media-row-media img,
+.colsland-media-row-media video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Row chips are compact: one control row, no time labels. */
+.colsland-media-row-media .colsland-media-surface {
+  height: 100%;
+  border-radius: 0;
+}
+
+.colsland-media-row-media .colsland-media-controls {
+  position: absolute;
+  inset: auto 0 0 0;
+  gap: 4px;
+  padding: 2px 4px;
+}
+
+.colsland-media-row-media .colsland-media-time,
+.colsland-media-row-media .colsland-media-speed,
+.colsland-media-row-media .colsland-media-audio-name {
+  display: none;
+}
+
+.colsland-media-row-media .colsland-media-audio .colsland-media-surface {
+  justify-content: center;
+}
+
+.colsland-media-row-item-file {
+  /* Three cards per line: two 8px gaps are shared between the three. */
+  flex: 1 1 200px;
+  width: auto;
+  max-width: calc((100% - 16px) / 3);
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.colsland-media-row-file-card {
+  display: flex;
+  width: 100%;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--muted);
+  text-align: left;
+  transition: background-color 120ms ease;
+}
+
+.colsland-media-row-file-card:hover {
+  background: var(--accent);
+}
+
+.colsland-media-row-file-info {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.colsland-media-row-file-name {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.colsland-media-row-file-size {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+
+.colsland-media-row-file-icon {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+}
+
+.colsland-media-row-name {
+  overflow: hidden;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.colsland-media-row-remove {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: var(--background);
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.colsland-media-row-item:hover .colsland-media-row-remove,
+.colsland-media-row-remove:focus-visible {
+  opacity: 1;
+}
+
+
+/* Asset preview: the view owns the panel area instead of a fixed block size. */
+.colsland-media-preview-image img {
+  max-width: none;
+}
+
+.colsland-media-preview-image .colsland-media-image-frame {
+  cursor: default;
+}
+
+.colsland-media-preview-video.colsland-media-video {
+  height: 100%;
+}
+
+/* The audio card keeps the same width as an audio-file preview and is
+   centered by the preview wrapper. */
+.colsland-media-preview-video.colsland-media-audio {
+  width: 100%;
+  max-width: 36rem;
+  height: auto;
+  margin: 0 auto;
+}
+
+.colsland-media-preview-video.colsland-media-video .colsland-media-surface {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  height: 100%;
+  border-radius: 0;
+  background: #000;
+}
+
+.colsland-media-preview-video.colsland-media-video .colsland-media-element {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  max-height: none;
+}
+
+.colsland-media-preview-video.colsland-media-video .colsland-media-controls {
+  position: absolute;
+  inset: auto 0 0 0;
+  padding: 8px 12px;
+  background: linear-gradient(transparent, rgb(0 0 0 / 0.7));
+}
+
+.colsland-media-preview-video.colsland-media-video .colsland-media-control,
+.colsland-media-preview-video.colsland-media-video .colsland-media-time {
+  color: #fff;
+}
+
+.colsland-media-preview-video.colsland-media-video .colsland-media-control:hover {
+  background: rgb(255 255 255 / 0.16);
+}
+
+.colsland-media-preview-video.colsland-media-video .colsland-media-progress {
+  background: rgb(255 255 255 / 0.3);
+}
+
+.colsland-media-preview-video.colsland-media-video .colsland-media-progress-fill {
+  background: #fff;
+}
+
+/* Custom block colors keep a comfortable padding inside the tinted block. */
+.colsland-media-colored {
+  padding: 4px 6px;
+  border-radius: 8px;
+}

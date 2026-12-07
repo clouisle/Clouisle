@@ -11,7 +11,7 @@ import { NumberInput } from '@/components/ui/number-input'
 import { Label } from '@/components/ui/label'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Loader2, Archive, Database, FileText } from 'lucide-react'
+import { Loader2, Archive, Database, FileText, History } from 'lucide-react'
 import { FieldError } from '@/components/ui/field'
 import { siteSettingsApi } from '@/lib/api/admin/site-settings'
 import {
@@ -41,6 +41,8 @@ import {
 interface StorageSettings {
   audit_log_retention_days: number
   audit_log_archive_path: string
+  document_history_retention_days: number
+  document_history_archive_enabled: boolean
   kb_document_max_upload_size_mb: number
   upload_storage_backend: 'local' | 'object'
   object_storage_endpoint: string
@@ -67,6 +69,8 @@ export default function SiteSettingsStoragePage() {
   const [settings, setSettings] = React.useState<StorageSettings>({
     audit_log_retention_days: 365,
     audit_log_archive_path: '/var/log/clouisle/audit_archives',
+    document_history_retention_days: 365,
+    document_history_archive_enabled: true,
     kb_document_max_upload_size_mb: KNOWLEDGE_BASE_DOCUMENT_DEFAULT_MAX_UPLOAD_SIZE_MB,
     upload_storage_backend: 'local',
     object_storage_endpoint: '',
@@ -82,6 +86,7 @@ export default function SiteSettingsStoragePage() {
     () => getValidationSummaryEntries(fieldErrors, [
       'audit_log_retention_days',
       'audit_log_archive_path',
+      'document_history_retention_days',
       'kb_document_max_upload_size_mb',
       'upload_storage_backend',
       'object_storage_endpoint',
@@ -99,6 +104,8 @@ export default function SiteSettingsStoragePage() {
       setSettings({
         audit_log_retention_days: (data.audit_log_retention_days as number) ?? 365,
         audit_log_archive_path: (data.audit_log_archive_path as string) ?? '/var/log/clouisle/audit_archives',
+        document_history_retention_days: (data.document_history_retention_days as number) ?? 365,
+        document_history_archive_enabled: (data.document_history_archive_enabled as boolean) ?? true,
         kb_document_max_upload_size_mb: (data.kb_document_max_upload_size_mb as number)
           ?? KNOWLEDGE_BASE_DOCUMENT_DEFAULT_MAX_UPLOAD_SIZE_MB,
         upload_storage_backend: data.upload_storage_backend === 'object' || data.upload_storage_backend === 's3' ? 'object' : 'local',
@@ -154,6 +161,8 @@ export default function SiteSettingsStoragePage() {
       await siteSettingsApi.bulkUpdate({
         audit_log_retention_days: settings.audit_log_retention_days,
         audit_log_archive_path: settings.audit_log_archive_path,
+        document_history_retention_days: settings.document_history_retention_days,
+        document_history_archive_enabled: settings.document_history_archive_enabled,
         kb_document_max_upload_size_mb: settings.kb_document_max_upload_size_mb,
         upload_storage_backend: settings.upload_storage_backend,
         object_storage_endpoint: settings.object_storage_endpoint,
@@ -172,6 +181,8 @@ export default function SiteSettingsStoragePage() {
         kb_document_max_upload_size_mb: 'kb_document_max_upload_size_mb',
         'settings.audit_log_retention_days': 'audit_log_retention_days',
         'settings.audit_log_archive_path': 'audit_log_archive_path',
+        document_history_retention_days: 'document_history_retention_days',
+        'settings.document_history_retention_days': 'document_history_retention_days',
         'settings.kb_document_max_upload_size_mb': 'kb_document_max_upload_size_mb',
         'settings.upload_storage_backend': 'upload_storage_backend',
         'settings.object_storage_endpoint': 'object_storage_endpoint',
@@ -417,6 +428,48 @@ export default function SiteSettingsStoragePage() {
             />
             <FieldError>{fieldErrors.audit_log_archive_path}</FieldError>
             <p className="text-xs text-muted-foreground">{t('auditLogArchivePathHint')}</p>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <div className="flex items-center gap-2">
+            <History className="h-5 w-5" />
+            <CardTitle>{t('documentHistoryStorage')}</CardTitle>
+          </div>
+          <CardDescription>{t('documentHistoryStorageDescription')}</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="documentHistoryRetentionDays">{t('documentHistoryRetentionDays')}</Label>
+            <div className="flex items-center gap-2">
+              <NumberInput
+                id="documentHistoryRetentionDays"
+                value={settings.document_history_retention_days}
+                onChange={(value) => updateSetting('document_history_retention_days', value === '' ? 365 : value)}
+                min={30}
+                max={3650}
+                className="w-32"
+                disabled={!canUpdateSettings}
+                aria-invalid={!!fieldErrors.document_history_retention_days}
+              />
+              <span className="text-sm text-muted-foreground">{t('days')}</span>
+            </div>
+            <FieldError>{fieldErrors.document_history_retention_days}</FieldError>
+            <p className="text-xs text-muted-foreground">{t('documentHistoryRetentionDaysHint')}</p>
+          </div>
+          <div className="flex items-center justify-between gap-4 rounded-md border p-3">
+            <div className="space-y-1">
+              <Label htmlFor="documentHistoryArchiveEnabled">{t('documentHistoryArchiveEnabled')}</Label>
+              <p className="text-xs text-muted-foreground">{t('documentHistoryArchiveEnabledHint')}</p>
+            </div>
+            <Switch
+              id="documentHistoryArchiveEnabled"
+              checked={settings.document_history_archive_enabled}
+              onCheckedChange={(checked) => updateSetting('document_history_archive_enabled', checked)}
+              disabled={!canUpdateSettings}
+            />
           </div>
         </CardContent>
       </Card>

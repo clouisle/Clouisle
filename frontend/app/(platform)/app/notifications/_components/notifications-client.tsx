@@ -28,7 +28,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import dynamic from '@/lib/dynamic'
-import { useTheme } from 'next-themes'
+import { useTheme } from '@/lib/theme'
 import { useDebounce } from '@/hooks/use-debounce'
 import { useInfiniteScroll } from '@/hooks/use-infinite-scroll'
 import { getNotificationDisplayMeta, getPauseActionMeta, getToolApprovalActionMeta, type NotificationDisplayKind } from '@/lib/notifications/display'

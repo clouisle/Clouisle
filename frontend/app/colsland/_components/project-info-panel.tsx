@@ -1,0 +1,105 @@
+'use client'
+
+import * as React from 'react'
+import Link from '@/lib/link'
+import { useTranslations } from '@/lib/i18n'
+import { ArrowLeft, FolderKanban, PanelLeftClose, Settings2 } from 'lucide-react'
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { Button } from '@/components/ui/button'
+import { useSidebar } from '@/components/ui/sidebar'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { ProjectSettingsSheet } from './project-settings-sheet'
+import { useWorkspace } from './workspace-context'
+
+export function ProjectInfoPanel() {
+  const t = useTranslations('platform.colslandWorkspace')
+  const { toggleSidebar } = useSidebar()
+  const { project, canManage, loading } = useWorkspace()
+  const [settingsOpen, setSettingsOpen] = React.useState(false)
+
+  if (loading || !project) {
+    return <div className="h-24 shrink-0 animate-pulse border-b bg-muted/30" />
+  }
+
+  const counts = [
+    { label: t('documentsLabel'), value: project.document_count },
+    { label: t('filesCountLabel'), value: project.asset_count },
+    { label: t('membersLabel'), value: project.member_count },
+    { label: t('agentsLabel'), value: project.agent_count },
+  ]
+
+  return (
+    <>
+      <div className="shrink-0 space-y-3 border-b p-3">
+        <div className="flex items-start gap-2">
+          <Link
+            href="/colsland"
+            aria-label={t('allProjects')}
+            title={t('allProjects')}
+            className="group/logo relative grid size-8 shrink-0 place-items-center rounded-lg border bg-background transition hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            <Avatar className="size-full rounded-[inherit] transition group-hover/logo:opacity-0 group-focus-visible/logo:opacity-0">
+              {project.icon && /^(https?:\/\/|\/)/i.test(project.icon) && (
+                <AvatarImage src={project.icon} alt="" className="rounded-[inherit] object-cover" />
+              )}
+              <AvatarFallback className="rounded-[inherit] bg-transparent">
+                <FolderKanban className="size-4 text-muted-foreground" aria-hidden="true" />
+              </AvatarFallback>
+            </Avatar>
+            <ArrowLeft
+              className="absolute size-4 text-muted-foreground opacity-0 transition group-hover/logo:opacity-100 group-focus-visible/logo:opacity-100"
+              aria-hidden="true"
+            />
+          </Link>
+          <div className="min-w-0">
+            <h2 className="truncate text-sm font-semibold" title={project.name}>
+              {project.name}
+            </h2>
+            <p className="truncate text-[11px] text-muted-foreground">
+              {project.team.name}
+            </p>
+          </div>
+          <div className="ml-auto flex shrink-0 items-center gap-0.5">
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={t('projectSettings')}
+              title={t('projectSettings')}
+              disabled={!canManage}
+              onClick={() => setSettingsOpen(true)}
+            >
+              <Settings2 className="size-4" aria-hidden="true" />
+            </Button>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={t('collapseSidebar')}
+                    className="shrink-0"
+                    onClick={() => toggleSidebar()}
+                  >
+                    <PanelLeftClose className="size-4" aria-hidden="true" />
+                  </Button>
+                }
+              />
+              <TooltipContent>{t('collapseSidebar')}</TooltipContent>
+            </Tooltip>
+          </div>
+        </div>
+
+        <dl className="grid grid-cols-4 gap-1 text-center text-[10px]">
+          {counts.map(item => (
+            <div key={item.label} className="min-w-0 rounded-md border px-1 py-1.5">
+              <dd className="text-sm font-medium">{item.value}</dd>
+              <dt className="truncate text-muted-foreground">{item.label}</dt>
+            </div>
+          ))}
+        </dl>
+      </div>
+
+      <ProjectSettingsSheet open={settingsOpen} onOpenChange={setSettingsOpen} />
+    </>
+  )
+}

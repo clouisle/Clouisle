@@ -1,7 +1,15 @@
 'use client'
 
 import * as React from 'react'
-import { Expand, ZoomIn, ZoomOut } from 'lucide-react'
+import { CircleMinus, CirclePlus, Expand } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 
 export type PreviewZoomFitMode = 'contain' | 'width' | 'native'
 
@@ -9,6 +17,7 @@ export interface PreviewZoomLabels {
   zoomIn: string
   zoomOut: string
   fitToView: string
+  zoomLevel?: string
 }
 
 export interface PreviewZoomViewportProps {
@@ -29,6 +38,7 @@ const FIT_DEBOUNCE_MS = 150
 const DEFAULT_MIN_ZOOM = 0.25
 const DEFAULT_MAX_ZOOM = 4
 const DEFAULT_ZOOM_STEP = 0.1
+const ZOOM_OPTIONS = [25, 50, 75, 100, 125, 150, 175, 200, 300, 400] as const
 
 type Size = { width: number; height: number }
 type Pan = { x: number; y: number }
@@ -58,6 +68,7 @@ export function PreviewZoomViewport({
   zoomStep = DEFAULT_ZOOM_STEP,
 }: PreviewZoomViewportProps) {
   const [zoom, setZoom] = React.useState(1)
+  const [zoomMode, setZoomMode] = React.useState<'fit' | number>('fit')
   const [pan, setPan] = React.useState<Pan>({ x: 0, y: 0 })
   const [isDragging, setIsDragging] = React.useState(false)
   const viewportRef = React.useRef<HTMLDivElement>(null)
@@ -119,6 +130,7 @@ export function PreviewZoomViewport({
     const baseSize = getBaseContentSize()
     const nextPan = getPanForZoom(panRef.current, clampedZoom, baseSize)
     zoomRef.current = clampedZoom
+    setZoomMode(clampedZoom)
     setZoom(clampedZoom)
     setPanValue(nextPan)
   }, [getBaseContentSize, getPanForZoom, maxZoom, minZoom, setPanValue])
@@ -130,6 +142,7 @@ export function PreviewZoomViewport({
 
     if (fitMode === 'native') {
       hasUserAdjustedRef.current = false
+      setZoomMode('fit')
       zoomRef.current = 1
       setZoom(1)
       setPanValue({ x: 0, y: 0 })
@@ -157,6 +170,7 @@ export function PreviewZoomViewport({
 
     hasUserAdjustedRef.current = false
     zoomRef.current = clampedZoom
+    setZoomMode(clampedZoom)
     setZoom(clampedZoom)
     setPanValue(getPanForZoom({ x: 0, y: 0 }, clampedZoom, baseSize))
     setIsDragging(false)
@@ -164,6 +178,7 @@ export function PreviewZoomViewport({
 
   React.useEffect(() => {
     hasUserAdjustedRef.current = false
+    setZoomMode('fit')
     zoomRef.current = 1
     setZoom(1)
     setPanValue({ x: 0, y: 0 })
@@ -318,71 +333,106 @@ export function PreviewZoomViewport({
     !isDragging && 'transition-transform',
     contentClassName,
   ].filter(Boolean).join(' ')
+  const roundedZoom = Math.round(zoom * 100)
+  const zoomOptions = (ZOOM_OPTIONS as readonly number[]).includes(roundedZoom)
+    ? [...ZOOM_OPTIONS]
+    : [...ZOOM_OPTIONS, roundedZoom].sort((left, right) => left - right)
 
   return (
-    <div className={`relative h-full min-h-0 overflow-hidden bg-background ${className || ''}`} data-preview-zoom-viewport>
-      <div
-        ref={viewportRef}
-        className={`flex h-full min-h-0 items-start justify-start overflow-auto p-6 select-none ${isDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
-        data-preview-zoom-scroll-area
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
-      >
-        <div
-          ref={contentRef}
-          className={contentClass}
-          data-preview-zoom-content
-          style={{ transformOrigin: 'top left', transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}
-        >
-          {children}
-        </div>
-      </div>
+    <div className={`flex h-full min-h-0 flex-col overflow-hidden bg-background ${className || ''}`} data-preview-zoom-viewport>
       <div
         data-slot="file-preview-zoom-controls"
-        className="absolute right-4 top-4 z-10 flex items-center gap-1 rounded-md border bg-background p-1 shadow-sm"
+        className="flex min-h-12 items-center justify-end gap-1 border-b bg-background px-3 py-2"
       >
-        <button
+        <Button
           type="button"
+          variant="ghost"
+          size="icon-sm"
+          title={labels.zoomOut}
+          aria-label={labels.zoomOut}
+          disabled={zoom <= minZoom}
           onClick={() => {
             hasUserAdjustedRef.current = true
             setZoomValue(zoomRef.current - zoomStep)
           }}
-          disabled={zoom <= minZoom}
-          aria-label={labels.zoomOut}
-          title={labels.zoomOut}
-          className="inline-flex h-8 w-8 items-center justify-center rounded-md text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground disabled:pointer-events-none disabled:opacity-50"
         >
-          <ZoomOut className="h-4 w-4" />
-        </button>
-        <span className="min-w-12 px-1 text-center text-xs tabular-nums text-muted-foreground" aria-live="polite">
-          {Math.round(zoom * 100)}%
-        </span>
-        <button
+          <CircleMinus className="size-4" aria-hidden="true" />
+        </Button>
+        <Select
+          value={zoomMode === 'fit' ? 'fit' : String(roundedZoom)}
+          onValueChange={value => {
+            if (value === 'fit') {
+              applyFitToView()
+              return
+            }
+            hasUserAdjustedRef.current = true
+            setZoomValue(Number(value) / 100)
+          }}
+        >
+          <SelectTrigger
+            size="sm"
+            className="w-[104px] min-w-[104px]"
+            aria-label={labels.zoomLevel ?? 'Zoom level'}
+          >
+            <SelectValue>
+              {zoomMode === 'fit' ? labels.fitToView : `${roundedZoom}%`}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent align="end" alignItemWithTrigger={false}>
+            <SelectItem value="fit">{labels.fitToView}</SelectItem>
+            {zoomOptions.map(value => (
+              <SelectItem key={value} value={String(value)}>
+                {value}%
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Button
           type="button"
+          variant="ghost"
+          size="icon-sm"
+          title={labels.zoomIn}
+          aria-label={labels.zoomIn}
+          disabled={zoom >= maxZoom}
           onClick={() => {
             hasUserAdjustedRef.current = true
             setZoomValue(zoomRef.current + zoomStep)
           }}
-          disabled={zoom >= maxZoom}
-          aria-label={labels.zoomIn}
-          title={labels.zoomIn}
-          className="inline-flex h-8 w-8 items-center justify-center rounded-md text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground disabled:pointer-events-none disabled:opacity-50"
         >
-          <ZoomIn className="h-4 w-4" />
-        </button>
-        <button
+          <CirclePlus className="size-4" aria-hidden="true" />
+        </Button>
+        <Button
           type="button"
-          onClick={applyFitToView}
-          aria-label={labels.fitToView}
+          variant="ghost"
+          size="icon-sm"
           title={labels.fitToView}
-          className="inline-flex h-8 w-8 items-center justify-center rounded-md text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+          aria-label={labels.fitToView}
+          onClick={applyFitToView}
         >
-          <Expand className="h-4 w-4" />
-        </button>
+          <Expand className="size-4" aria-hidden="true" />
+        </Button>
       </div>
-      {isResizing && <div className="pointer-events-none absolute inset-0 bg-background/20" aria-hidden="true" />}
+      <div className="relative min-h-0 flex-1">
+        <div
+          ref={viewportRef}
+          className={`flex h-full min-h-0 items-start justify-start overflow-auto p-6 select-none ${isDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
+          data-preview-zoom-scroll-area
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
+        >
+          <div
+            ref={contentRef}
+            className={contentClass}
+            data-preview-zoom-content
+            style={{ transformOrigin: 'top left', transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}
+          >
+            {children}
+          </div>
+        </div>
+        {isResizing && <div className="pointer-events-none absolute inset-0 bg-background/20" aria-hidden="true" />}
+      </div>
     </div>
   )
 }

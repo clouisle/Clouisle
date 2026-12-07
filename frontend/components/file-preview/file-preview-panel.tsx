@@ -4,7 +4,7 @@ import { API_BASE_URL } from '@/lib/constants'
 import * as React from 'react'
 import type { IframeHTMLAttributes } from 'react'
 import dynamic from '@/lib/dynamic'
-import { useTheme } from 'next-themes'
+import { useTheme } from '@/lib/theme'
 import { useTranslations } from '@/lib/i18n'
 import { AlertTriangle, Download, Expand, ShieldAlert, ZoomIn, ZoomOut, X } from 'lucide-react'
 import { Streamdown } from 'streamdown'
@@ -12,6 +12,11 @@ import {
   createViewerLabels,
   ViewerI18nProvider,
 } from '@/components/extend/viewer-i18n'
+import {
+  AudioMediaView,
+  ImageMediaView,
+  VideoMediaView,
+} from '@/lib/collab/media-view'
 import { PreviewZoomViewport, type PreviewZoomFitMode } from './preview-zoom-viewport'
 import { getFilePreviewMode, type FilePreviewMode, type PreviewFile } from './file-preview-types'
 import { getMermaidRenderErrorMessage, renderMermaidSvg } from '@/lib/mermaid'
@@ -57,6 +62,7 @@ export interface FilePreviewLabels {
   zoomIn: string
   zoomOut: string
   fitToView: string
+  zoomLevel?: string
   toggleThumbnails?: string
   thumbnails?: string
   fitToWidth?: string
@@ -67,6 +73,8 @@ export interface FilePreviewPanelProps {
   file: PreviewFile
   labels?: Partial<FilePreviewLabels>
   loadFile?: () => Promise<Blob>
+  /** Direct media URL (e.g. a signed video URL) that should be streamed, not blob-loaded. */
+  streamUrl?: string
   locale?: string
   onClose?: () => void
   isResizing?: boolean
@@ -91,6 +99,7 @@ const DEFAULT_LABELS: FilePreviewLabels = {
   zoomIn: 'Zoom in',
   zoomOut: 'Zoom out',
   fitToView: 'Fit to view',
+  zoomLevel: 'Zoom level',
   toggleThumbnails: 'Toggle thumbnails',
   thumbnails: 'Thumbnails',
   fitToWidth: 'Fit to width',
@@ -196,8 +205,9 @@ function isTextMode(mode: FilePreviewMode): boolean {
 }
 function getZoomFitMode(mode: FilePreviewMode): PreviewZoomFitMode | null {
   switch (mode) {
+    // Video and audio players own the whole panel; scaling them would also
+    // magnify the custom controls and turn an audio-only MP4 into a giant card.
     case 'image':
-    case 'video':
       return 'contain'
     default:
       return null
@@ -247,6 +257,7 @@ export function FilePreviewPanel({
   file,
   labels,
   loadFile,
+  streamUrl,
   onClose,
   isResizing = false,
   maxPreviewBytes = DEFAULT_MAX_PREVIEW_BYTES,
@@ -296,6 +307,14 @@ export function FilePreviewPanel({
     setBlob(null)
     setPreviewUrl(null)
     setTextContent('')
+
+    if ((mode === 'video' || mode === 'audio') && streamUrl) {
+      setPreviewUrl(streamUrl)
+      setStatus('ready')
+      return () => {
+        cancelled = true
+      }
+    }
 
     if (mode === 'unsupported' && !loadFile) return
     if (mode !== 'unsupported' && !loadFile && file.size !== undefined && file.size > maxPreviewBytes) {
@@ -412,7 +431,7 @@ export function FilePreviewPanel({
       cancelled = true
       if (createdObjectUrl) URL.revokeObjectURL(createdObjectUrl)
     }
-  }, [file.filename, file.mimeType, file.size, file.url, loadFile, maxPreviewBytes, mode])
+  }, [file.filename, file.mimeType, file.size, file.url, loadFile, streamUrl, maxPreviewBytes, mode])
 
   const handleDownload = React.useCallback(() => {
     const loadedBlobUrl = !previewUrl && blob ? URL.createObjectURL(blob) : null
@@ -466,11 +485,39 @@ export function FilePreviewPanel({
       </div>
     )
   } else if (mode === 'image' && previewUrl) {
-    body = <img src={previewUrl} alt={file.filename} className="block max-w-none object-contain p-6" />
+    body = (
+      <ImageMediaView
+        url={file.url ?? ''}
+        assetId=""
+        name={file.filename}
+        src={previewUrl}
+        className="colsland-media-preview-image block max-w-none p-6"
+      />
+    )
   } else if (mode === 'video' && previewUrl) {
-    body = <video src={previewUrl} controls playsInline className="block max-w-none bg-black object-contain" />
+    body = (
+      <div className="flex h-full w-full items-center justify-center">
+        <VideoMediaView
+          url={file.url ?? ''}
+          assetId=""
+          name={file.filename}
+          src={previewUrl}
+          className="colsland-media-preview-video h-full w-full"
+        />
+      </div>
+    )
   } else if (mode === 'audio' && previewUrl) {
-    body = <div className="flex h-full items-center justify-center p-8"><audio src={previewUrl} controls className="w-full max-w-xl" /></div>
+    body = (
+      <div className="flex h-full items-center justify-center p-8">
+        <AudioMediaView
+          url={file.url ?? ''}
+          assetId=""
+          name={file.filename}
+          src={previewUrl}
+          className="w-full max-w-xl"
+        />
+      </div>
+    )
   } else if (mode === 'pdf' && previewUrl) {
     body = (
       <PdfPreview
@@ -542,9 +589,10 @@ export function FilePreviewPanel({
           fitKey={`${mode}:${file.url || file.filename}`}
           fitMode={zoomFitMode}
           labels={{
-            zoomIn: resolvedLabels.zoomIn,
-            zoomOut: resolvedLabels.zoomOut,
-            fitToView: resolvedLabels.fitToView,
+            zoomIn: labels?.zoomIn ?? viewerLabels.zoomIn,
+            zoomOut: labels?.zoomOut ?? viewerLabels.zoomOut,
+            fitToView: labels?.fitToView ?? viewerLabels.fitToView,
+            zoomLevel: labels?.zoomLevel ?? viewerLabels.zoomLevel,
           }}
         >
           {body}

@@ -101,6 +101,12 @@ mock.module('@/components/ui/alert-dialog', () => ({
 }))
 mock.module('@/components/ui/sheet', () => ({ Sheet: element('sheet'), SheetContent: element('sheet-content') }))
 mock.module('@/components/chat', () => ({ Message: element('chat-message') }))
+mock.module('@/components/chat/conversation-message-list', () => ({
+  ConversationMessageList: ({ messages }: { messages: Array<{ id: string }> }) => ({
+    type: 'conversation-message-list',
+    props: { children: messages.map((message) => ({ type: 'chat-message', props: { message } })) },
+  }),
+}))
 mock.module('@/components/chat/conversation-drawer-header', () => ({ ConversationDrawerHeader: element('conversation-drawer-header') }))
 mock.module('../_components/agent-sidebar', () => ({ AgentSidebar: element('agent-sidebar') }))
 mock.module('lucide-react', () => ({

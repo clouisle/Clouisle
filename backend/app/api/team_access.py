@@ -20,6 +20,7 @@ VIEWER_ALLOWED_PERMISSIONS = frozenset(
         "workflow:execute",
         "kb:read",
         "kb:test",
+        "project:read",
         "tool:read",
         "tool:execute",
         "skill:read",

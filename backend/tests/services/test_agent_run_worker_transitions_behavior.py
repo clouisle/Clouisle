@@ -945,16 +945,21 @@ async def test_steer_input_persist_failure_fails_the_run(monkeypatch):
 
     output = await run_agent_round(_round_payload(run))
 
+    from app.services.agent_run_errors import classify_and_format_agent_error
+
+    _, expected_message, _ = classify_and_format_agent_error(
+        RuntimeError("step write failed"), locale="en"
+    )
     assert output == {
         "status": AgentRunStatus.FAILED.value,
-        "error": "step write failed",
+        "error": expected_message,
     }
     failed = [
         call.args[1]
         for call in stream.publish.await_args_list
         if call.args and call.args[0] == "error"
     ]
-    assert failed == [{"code": "run_failed", "msg": "step write failed"}]
+    assert failed == [{"code": "run_failed", "msg": expected_message}]
 
 
 @pytest.mark.asyncio

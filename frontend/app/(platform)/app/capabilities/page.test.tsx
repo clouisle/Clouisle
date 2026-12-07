@@ -279,7 +279,7 @@ describe('CapabilitiesPage', () => {
 
     const clock = find(render(), (node) => node.type === 'article' && node.props.children === 'Clock')
     await (clock.props.onEdit as (tool: typeof materialized) => Promise<void>)(materialized)
-    expect(getById).toHaveBeenCalledWith('builtin-1')
+    expect(getById).toHaveBeenCalledWith('builtin-1', { silent: true })
     const dialog = find(render(), (node) => node.type === 'connection-dialog')
     expect(dialog.props.tool.name).toBe('clock')
 

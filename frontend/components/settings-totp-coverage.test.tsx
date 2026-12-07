@@ -39,7 +39,7 @@ mock.module('react', () => ({
   },
   useEffect: (effect: () => void | (() => void)) => effects.push(effect),
 }))
-mock.module('next-themes', () => ({ useTheme: () => ({ theme: 'system', setTheme }) }))
+mock.module('@/lib/theme', () => ({ useTheme: () => ({ theme: 'system', setTheme }) }))
 mock.module('@/lib/i18n', () => ({
   useLocale: () => 'en',
   useTranslations: () => (key: string, values?: Record<string, unknown>) => values?.days ? `${key}:${values.days}` : key,

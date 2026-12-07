@@ -103,6 +103,7 @@
         "quota_near_limit": "配额接近上限",
         "quota_exceeded": "配额超限",
         "user_mention": "@ 提及",
+        "colsland_document_mention": "协作文档提及",
         "user_assigned": "任务指派"
       },
       "createScope": "范围",
@@ -146,6 +147,13 @@
       "approvalCardTitle": "待处理审批",
       "approvalCardResolvedTitle": "审批已处理",
       "approvalCardOpenRun": "打开运行",
+      "documentMentionTitle": "文档提及",
+      "documentMentionActorSuffix": "在《{document}》中提到了您",
+      "documentMentionMentionedYou": "提到了您",
+      "documentMentionProject": "项目",
+      "documentMentionDocument": "文档",
+      "documentMentionContent": "提及内容",
+      "openMentionedDocument": "打开文档",
       "inputPlaceholder": "输入消息... (Enter 发送，Shift+Enter 换行)"
       ,
       "messagesMatched": "条相关聊天记录",

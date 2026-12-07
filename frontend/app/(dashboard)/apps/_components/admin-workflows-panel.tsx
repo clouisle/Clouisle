@@ -99,7 +99,7 @@ export function AdminWorkflowsPanel() {
   useEffect(() => {
     const loadTeams = async () => {
       try {
-        const data = await adminTeamsApi.getTeams(1, 100)
+        const data = await adminTeamsApi.getTeams(1, 100, undefined, { silent: true })
         setTeams(data.items)
       } catch (error) {
         toast.error(getErrorMessage(error) || t('unknownError'))
@@ -121,8 +121,8 @@ export function AdminWorkflowsPanel() {
           trigger_type: selectedTriggers.length > 0 ? selectedTriggers as AdminWorkflow['trigger_type'][] : undefined,
           team_id: selectedTeams.length > 0 ? selectedTeams : undefined,
           creator: selectedCreators.length > 0 ? selectedCreators : undefined,
-        }),
-        adminWorkflowsApi.getFilterOptions(),
+        }, { silent: true }),
+        adminWorkflowsApi.getFilterOptions({ silent: true }),
       ])
       setWorkflows(workflowsData.items)
       setSelectedWorkflows(new Set())
@@ -194,7 +194,7 @@ export function AdminWorkflowsPanel() {
 
   const handleExport = async (workflow: AdminWorkflow) => {
     try {
-      const { blob, filename } = await adminPackagesApi.export('workflow', workflow.id)
+      const { blob, filename } = await adminPackagesApi.export('workflow', workflow.id, { silent: true })
       downloadBlob(blob, filename)
     } catch (error) {
       toast.error(getErrorMessage(error) || t('unknownError'))
@@ -205,7 +205,7 @@ export function AdminWorkflowsPanel() {
     if (selectedWorkflowItems.length === 0) return
     if (!window.confirm(t('workflows.bulkDeleteConfirm', { count: selectedWorkflowItems.length }))) return
     await runAction(
-      () => Promise.all(selectedWorkflowItems.map((workflow) => adminWorkflowsApi.delete(workflow.id))),
+      () => Promise.all(selectedWorkflowItems.map((workflow) => adminWorkflowsApi.delete(workflow.id, { silent: true }))),
       'actions.deleted'
     )
   }
@@ -213,7 +213,7 @@ export function AdminWorkflowsPanel() {
   const handleBulkPublish = async (publish: boolean) => {
     if (selectedWorkflowItems.length === 0) return
     await runAction(
-      () => Promise.all(selectedWorkflowItems.map((workflow) => publish ? adminWorkflowsApi.publish(workflow.id) : adminWorkflowsApi.unpublish(workflow.id))),
+      () => Promise.all(selectedWorkflowItems.map((workflow) => publish ? adminWorkflowsApi.publish(workflow.id, { silent: true }) : adminWorkflowsApi.unpublish(workflow.id, { silent: true }))),
       publish ? 'actions.published' : 'actions.unpublished'
     )
   }
@@ -334,13 +334,13 @@ export function AdminWorkflowsPanel() {
                         } />
                       </PermissionGuard>
                       <PermissionGuard permission="admin:app:publish">
-                        <DropdownMenuItem onClick={() => runAction(() => workflow.status === 'published' ? adminWorkflowsApi.unpublish(workflow.id) : adminWorkflowsApi.publish(workflow.id), workflow.status === 'published' ? 'actions.unpublished' : 'actions.published')}>
+                        <DropdownMenuItem onClick={() => runAction(() => workflow.status === 'published' ? adminWorkflowsApi.unpublish(workflow.id, { silent: true }) : adminWorkflowsApi.publish(workflow.id, { silent: true }), workflow.status === 'published' ? 'actions.unpublished' : 'actions.published')}>
                           <Send className="h-4 w-4" />
                           {workflow.status === 'published' ? t('actions.unpublish') : t('actions.publish')}
                         </DropdownMenuItem>
                       </PermissionGuard>
                       <PermissionGuard permission="admin:app:duplicate">
-                        <DropdownMenuItem onClick={() => runAction(() => adminWorkflowsApi.duplicate(workflow.id), 'actions.duplicated')}>
+                        <DropdownMenuItem onClick={() => runAction(() => adminWorkflowsApi.duplicate(workflow.id, { silent: true }), 'actions.duplicated')}>
                           <Copy className="h-4 w-4" />
                           {t('actions.duplicate')}
                         </DropdownMenuItem>
@@ -356,7 +356,7 @@ export function AdminWorkflowsPanel() {
                           variant="destructive"
                           onClick={() => {
                             if (window.confirm(t('workflows.deleteConfirm', { name: workflow.name }))) {
-                              void runAction(() => adminWorkflowsApi.delete(workflow.id), 'actions.deleted')
+                              void runAction(() => adminWorkflowsApi.delete(workflow.id, { silent: true }), 'actions.deleted')
                             }
                           }}
                         >

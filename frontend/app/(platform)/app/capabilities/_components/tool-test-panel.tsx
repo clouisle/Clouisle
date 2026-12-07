@@ -113,7 +113,7 @@ export function ToolTestPanel({ tool, open, onOpenChange, teamId, api = toolsApi
       const outcome = await toolMcpApi.listTools(tool.id, {
         teamId: effectiveTeamId,
         ...connectionPayload,
-      })
+      }, { silent: true })
       if (outcome.status === 'pending_approval' && outcome.execution_id) {
         setMcpTools([])
         setSelectedMcpTool('')
@@ -283,7 +283,7 @@ export function ToolTestPanel({ tool, open, onOpenChange, teamId, api = toolsApi
         const outcome = await toolMcpApi.listTools(tool.id, {
           ...pending.params,
           execution_id: pending.executionId,
-        })
+        }, { silent: true })
         if (outcome.status === 'pending_approval' && outcome.execution_id) {
           setPending({ ...pending, executionId: outcome.execution_id })
         } else {

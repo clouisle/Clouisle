@@ -218,6 +218,21 @@ class AssetService:
                 msg_key="file_not_found",
                 status_code=404,
             )
+        from app.services.document_agent_assets import document_bound_ref_denied
+
+        if await document_bound_ref_denied(
+            scope_type=scope_type,
+            scope_id=scope_id,
+            ref=ref,
+            user_id=user_id,
+        ):
+            # Same not-found shape as an unknown ref: a revoked or foreign run
+            # must not learn whether the document ref ever existed.
+            raise BusinessError(
+                code=ResponseCode.NOT_FOUND,
+                msg_key="file_not_found",
+                status_code=404,
+            )
         return await self.get_authorized(
             binding.asset_id,
             team_id=team_id,

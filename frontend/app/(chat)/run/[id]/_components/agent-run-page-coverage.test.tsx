@@ -9,6 +9,7 @@ const stop = mock(() => {})
 const sendMessage = mock(async () => {})
 const submitAskUser = mock(async () => {})
 const getPublicAgent = mock(async () => metadata)
+const uploadFileWithProgress = mock(async (file: File) => ({ asset_id: `asset-${file.name}`, url: `/file/${file.name}`, size: file.size }))
 const translate = (key: string) => key
 const searchParams = new URLSearchParams('source=preview&conversation=existing')
 const navigationSearchParams = {
@@ -100,7 +101,9 @@ const AgentChatEmptyState = ({ suggestedQuestions = [], onSuggestedQuestion }: {
     onClick: () => onSuggestedQuestion(question),
   })))
 )
+let surfaceProps: Record<string, unknown> | undefined
 const AgentChatSurface = (props: Record<string, unknown>) => {
+  surfaceProps = props
   inputProps = { onSubmit: props.onSubmit as InputProps['onSubmit'] }
   pendingAskUserProps = props.pendingAskUserToolCallId
     ? {
@@ -123,7 +126,7 @@ mock.module('lucide-react', () => ({ AlertCircle: () => null, ChevronDown: () =>
 mock.module('@/lib/api', () => ({
   ApiError: MockApiError,
   publicAgentsApi: { getPublicAgent },
-  uploadApi: { uploadFileWithProgress: mock(async () => ({ url: '/file' })) },
+  uploadApi: { uploadFileWithProgress },
 }))
 mock.module('@/components/ui/button', () => ({ Button }))
 mock.module('@/components/ui/alert', () => ({ Alert, AlertDescription, AlertTitle }))
@@ -169,6 +172,7 @@ beforeEach(() => {
     reconnect,
   }
   getPublicAgent.mockReset()
+  uploadFileWithProgress.mockClear()
   getPublicAgent.mockResolvedValue(metadata)
   sendMessage.mockClear()
   submitAskUser.mockClear()

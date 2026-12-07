@@ -52,17 +52,21 @@ async def resolve_view_content(
     )
     if scope_type == AssetScopeType.CONVERSATION:
         from app.models.asset import MessageAsset
+        from app.services.document_agent_assets import is_document_bound_ref
 
-        links = MessageAsset.filter(
-            asset_id=asset.id, message__conversation_id=scope_id
-        )
-        if (
-            await links.exists()
-            and not await links.filter(message__is_active=True).exists()
+        if not await is_document_bound_ref(
+            scope_type=scope_type, scope_id=scope_id, ref=ref
         ):
-            raise InvalidRequestError(
-                "Asset is not available on the current conversation branch"
+            links = MessageAsset.filter(
+                asset_id=asset.id, message__conversation_id=scope_id
             )
+            if (
+                await links.exists()
+                and not await links.filter(message__is_active=True).exists()
+            ):
+                raise InvalidRequestError(
+                    "Asset is not available on the current conversation branch"
+                )
     raw_mime_type = asset.content_type.split(";", 1)[0].strip().lower()
     modality = (
         ContentType.IMAGE

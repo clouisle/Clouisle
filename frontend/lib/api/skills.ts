@@ -1,4 +1,4 @@
-import { api } from './client'
+import { api, type ApiCallOptions } from './client'
 import type { SandboxArtifactConfig, ToolCategory } from './tools'
 
 export type SkillSourceType = 'zip' | 'git' | 'manual_text' | 'legacy'
@@ -127,8 +127,8 @@ export interface SkillListParams {
 }
 
 export const skillsApi = {
-  list(params: SkillListParams): Promise<SkillListResponse> {
-    return api.get<SkillListResponse>('/skills', { params })
+  list(params: SkillListParams, options?: ApiCallOptions): Promise<SkillListResponse> {
+    return api.get<SkillListResponse>('/skills', { params, ...options })
   },
 
   get(id: string, teamId?: string): Promise<SkillDetail> {
@@ -137,21 +137,25 @@ export const skillsApi = {
     })
   },
 
-  previewZip(teamId: string, file: File): Promise<SkillImportPreviewResponse> {
+  previewZip(teamId: string, file: File, options?: ApiCallOptions): Promise<SkillImportPreviewResponse> {
     const formData = new FormData()
     formData.append('team_id', teamId)
     formData.append('file', file)
     return api.post<SkillImportPreviewResponse>('/skills/import/preview-zip', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
+      ...options,
     })
   },
 
-  previewGit(input: SkillImportPreviewGitInput): Promise<SkillImportPreviewResponse> {
-    return api.post<SkillImportPreviewResponse>('/skills/import/preview-git', input, { timeout: 180000 })
+  previewGit(input: SkillImportPreviewGitInput, options?: ApiCallOptions): Promise<SkillImportPreviewResponse> {
+    return api.post<SkillImportPreviewResponse>('/skills/import/preview-git', input, {
+      timeout: 180000,
+      ...options,
+    })
   },
 
-  install(sessionId: string, input: SkillImportInstallRequest): Promise<SkillImportInstallResponse> {
-    return api.post<SkillImportInstallResponse>(`/skills/import/${sessionId}/install`, input)
+  install(sessionId: string, input: SkillImportInstallRequest, options?: ApiCallOptions): Promise<SkillImportInstallResponse> {
+    return api.post<SkillImportInstallResponse>(`/skills/import/${sessionId}/install`, input, options)
   },
 
   update(id: string, input: SkillUpdateInput): Promise<SkillDetail> {

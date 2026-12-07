@@ -369,7 +369,7 @@ export function ToolsClient() {
         }
 
         try {
-            const detail = await adminToolsApi.getById(tool.id)
+            const detail = await adminToolsApi.getById(tool.id, { silent: true })
 
             if (detail.type === 'mcp') {
                 setEditingMcpTool(detail)

@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { useTheme } from 'next-themes'
+import { useTheme } from '@/lib/theme'
 import { useLocale, useTranslations } from '@/lib/i18n'
 import { Check } from 'lucide-react'
 

@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import { useTranslations } from '@/lib/i18n'
-import { useTheme } from 'next-themes'
+import { useTheme } from '@/lib/theme'
 import { toast } from 'sonner'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'

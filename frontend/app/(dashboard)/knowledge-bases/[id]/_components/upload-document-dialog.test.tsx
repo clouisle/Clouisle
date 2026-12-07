@@ -136,8 +136,8 @@ describe('UploadDocumentDialog', () => {
 
     await (uploadButton(tree).props.onClick as () => Promise<void>)()
 
-    expect(uploadDocument).toHaveBeenNthCalledWith(1, 'kb-1', first)
-    expect(uploadDocument).toHaveBeenNthCalledWith(2, 'kb-1', second)
+    expect(uploadDocument).toHaveBeenNthCalledWith(1, 'kb-1', first, { silent: true })
+    expect(uploadDocument).toHaveBeenNthCalledWith(2, 'kb-1', second, { silent: true })
     expect(toastSuccess).toHaveBeenCalledWith('uploadSuccess:2')
     expect(onOpenChange).toHaveBeenCalledWith(false)
     expect(onSuccess).toHaveBeenCalledTimes(1)

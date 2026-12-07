@@ -74,6 +74,7 @@ export interface ImSearchResult {
 export interface ImEventCallbacks {
   onNewMessage?: (message: ImMessage) => void
   onConversationRead?: (data: { conversation_id: string; last_read_seq: number }) => void
+  onReconnect?: () => void
   onError?: (err: unknown) => void
 }
 
@@ -83,8 +84,8 @@ export const imApi = {
     return api.get('/im/conversations', { params: { team_id: teamId } })
   },
 
-  createDirectConversation: async (teamId: string, targetUserId: string): Promise<ImConversation> => {
-    return api.post('/im/conversations/direct', { team_id: teamId, target_user_id: targetUserId })
+  createDirectConversation: async (teamId: string, targetUserId: string, options?: { silent?: boolean }): Promise<ImConversation> => {
+    return api.post('/im/conversations/direct', { team_id: teamId, target_user_id: targetUserId }, options)
   },
 
   getMessages: async (
@@ -137,6 +138,7 @@ export const imApi = {
   subscribeEvents: (callbacks: ImEventCallbacks): (() => void) => {
     const controller = new AbortController()
     let closed = false
+    let connected = false
 
     const connect = async () => {
       const url = `${api.getBaseUrl()}/im/events`
@@ -148,6 +150,8 @@ export const imApi = {
         if (!response.ok || !response.body) {
           throw new Error(`im_events_connect_failed:${response.status}`)
         }
+        if (connected) callbacks.onReconnect?.()
+        connected = true
         const reader = response.body.getReader()
         const decoder = new TextDecoder()
         let buffer = ''
@@ -185,10 +189,11 @@ export const imApi = {
           }
         }
       } catch (err) {
+        if (!closed && !controller.signal.aborted) callbacks.onError?.(err)
+      } finally {
         if (!closed && !controller.signal.aborted) {
-          callbacks.onError?.(err)
           setTimeout(() => {
-            if (!closed) connect()
+            if (!closed) void connect()
           }, 3000)
         }
       }

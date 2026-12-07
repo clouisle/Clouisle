@@ -126,6 +126,7 @@ async def test_detail_admin_skips_agent_scope_when_agent_is_deleted(monkeypatch)
         "messages": [],
         "user_id": str(item.user_id),
         "user_name": None,
+        "document_source": None,
     }
 
 

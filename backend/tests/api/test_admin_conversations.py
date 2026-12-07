@@ -195,6 +195,7 @@ async def test_list_conversations_applies_member_scope_and_filters():
                 "updated_at": item.updated_at,
                 "user_id": str(current_user.id),
                 "user_name": "owner",
+                "document_source": None,
             }
         ],
         "total": 1,
@@ -643,6 +644,7 @@ async def test_list_conversations_handles_empty_access_and_team_admin_filters():
         "updated_at": None,
         "user_id": None,
         "user_name": None,
+        "document_source": None,
     }
 
 

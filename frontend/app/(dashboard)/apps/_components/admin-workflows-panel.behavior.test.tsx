@@ -52,7 +52,7 @@ mock.module('@/lib/api/admin', () => ({
   adminWorkflowsApi: { listPage, getFilterOptions, publish, unpublish, delete: deleteWorkflow },
   teamsApi: { getTeams }, adminAgentsApi: { create: mock() },
 }))
-mock.module('@/lib/api/packages', () => ({ adminPackagesApi: { export: mock() }, downloadBlob: mock() }))
+mock.module('@/lib/api/packages', () => ({ packagesApi: { export: mock() }, adminPackagesApi: { export: mock() }, downloadBlob: mock() }))
 mock.module('@/components/packages/import-package-dialog', () => ({ ImportPackageDialog: () => null }))
 mock.module('@/app/(platform)/app/apps/_components/app-create-dialog', () => ({ AppCreateDialog: () => null }))
 
@@ -106,11 +106,11 @@ describe('AdminWorkflowsPanel behavior', () => {
     listPage.mockReturnValueOnce(promise)
     await act(async () => { renderer = create(<AdminWorkflowsPanel />); await Promise.resolve() })
     expect(JSON.stringify(renderer.toJSON())).toContain('animate-spin')
-    expect(getTeams).toHaveBeenCalledWith(1, 100)
+    expect(getTeams).toHaveBeenCalledWith(1, 100, undefined, { silent: true })
     await act(async () => resolve({ items: [workflow], total: 1, page: 1, page_size: 10 }))
     expect(text(renderer.toJSON())).toContain('Daily Flow')
     expect(getFilterOptions).toHaveBeenCalled()
-    expect(listPage).toHaveBeenCalledWith(expect.objectContaining({ page: 1, pageSize: 10 }))
+    expect(listPage).toHaveBeenCalledWith(expect.objectContaining({ page: 1, pageSize: 10 }), { silent: true })
   })
 
  test('applies search and faceted filters and paginates', async () => {
@@ -121,11 +121,11 @@ describe('AdminWorkflowsPanel behavior', () => {
     await waitForDebounce()
     const status = renderer.root.findAllByType('button').find((node) => node.props.title === 'common.status')!
     await act(async () => status.props.onSelectionChange(new Set(['draft'])))
-    expect(listPage).toHaveBeenLastCalledWith(expect.objectContaining({ search: 'daily', status: ['draft'] }))
+    expect(listPage).toHaveBeenLastCalledWith(expect.objectContaining({ search: 'daily', status: ['draft'] }), { silent: true })
     await act(async () => renderer.root.findByType('select').props.onValueChange('20'))
-    expect(listPage).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, pageSize: 20 }))
+    expect(listPage).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, pageSize: 20 }), { silent: true })
     await act(async () => renderer.root.findAllByType('button').find((node) => text(node.props.children).includes('apps.admin.pagination.next'))!.props.onClick())
-    expect(listPage).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2, pageSize: 20 }))
+    expect(listPage).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2, pageSize: 20 }), { silent: true })
   })
 
   test('collapses rapid search edits into a single page-one request after the debounce delay', async () => {
@@ -133,7 +133,7 @@ describe('AdminWorkflowsPanel behavior', () => {
     await render()
 
     await act(async () => renderer.root.findAllByType('button').find((node) => text(node.props.children).includes('apps.admin.pagination.next'))!.props.onClick())
-    expect(listPage).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2, search: undefined }))
+    expect(listPage).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2, search: undefined }), { silent: true })
     const callsAfterPaging = listPage.mock.calls.length
 
     const search = () => renderer.root.findAllByType('input').find((input) => input.props.placeholder === 'apps.admin.workflows.searchPlaceholder')!
@@ -148,7 +148,7 @@ describe('AdminWorkflowsPanel behavior', () => {
 
     await waitForDebounce()
     expect(listPage.mock.calls.length).toBe(callsAfterPaging + 1)
-    expect(listPage).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, search: 'dai' }))
+    expect(listPage).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, search: 'dai' }), { silent: true })
   })
 
   test('confirms bulk deletion and publishes selected workflows with visible outcomes', async () => {
@@ -158,8 +158,8 @@ describe('AdminWorkflowsPanel behavior', () => {
     await act(async () => { checks[1]!.props.onChange(); checks[2]!.props.onChange() })
     const publishButton = renderer.root.findAllByType('button').filter((node) => node.props.className === 'h-8 w-8' && node.props.onClick)[1]!
     await act(async () => publishButton.props.onClick())
-    expect(publish).toHaveBeenCalledWith('flow-1')
-    expect(publish).toHaveBeenCalledWith('flow-2')
+    expect(publish).toHaveBeenCalledWith('flow-1', { silent: true })
+    expect(publish).toHaveBeenCalledWith('flow-2', { silent: true })
     expect(toastSuccess).toHaveBeenCalledWith('apps.admin.actions.published')
 
     window.confirm = mock(() => false)
@@ -170,8 +170,8 @@ describe('AdminWorkflowsPanel behavior', () => {
     expect(deleteWorkflow).not.toHaveBeenCalled()
     window.confirm = mock(() => true)
     await act(async () => deleteButton.props.onClick())
-    expect(deleteWorkflow).toHaveBeenCalledWith('flow-1')
-    expect(deleteWorkflow).toHaveBeenCalledWith('flow-2')
+    expect(deleteWorkflow).toHaveBeenCalledWith('flow-1', { silent: true })
+    expect(deleteWorkflow).toHaveBeenCalledWith('flow-2', { silent: true })
     expect(toastSuccess).toHaveBeenCalledWith('apps.admin.actions.deleted')
   })
 

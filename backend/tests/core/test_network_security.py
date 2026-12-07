@@ -68,13 +68,14 @@ def test_validate_external_http_url_dns_resolution():
         assert exc_info.value.msg_key == "http_tool_url_host_not_allowed"
         assert exc_info.value.kwargs["host"] == "public-site.com"
         assert exc_info.value.kwargs["ip"] == "192.168.1.1"
-    # Resolved to public IP
+    # Resolved to public IP: the validated URL carries the checked addresses so
+    # callers can pin the connection to them.
     public_sock = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
     with patch("socket.getaddrinfo", return_value=public_sock):
-        assert (
-            validate_external_http_url("https://public-site.com")
-            == "https://public-site.com"
-        )
+        validated = validate_external_http_url("https://public-site.com")
+        assert validated == "https://public-site.com"
+        assert validated.host == "public-site.com"
+        assert validated.resolved_ips == ("93.184.216.34",)
 
 
 @pytest.mark.parametrize(

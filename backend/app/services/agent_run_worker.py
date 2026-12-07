@@ -146,6 +146,7 @@ def build_payload(
     tool_entrypoint: str | None = None,
     tool_entrypoint_id: str | None = None,
     api_key_id: UUID | None = None,
+    document_task_id: UUID | None = None,
 ) -> dict[str, Any]:
     """Serializable run payload: primitives + reloadable ids only."""
     return {
@@ -188,6 +189,9 @@ def build_payload(
         "tool_entrypoint": tool_entrypoint,
         "tool_entrypoint_id": tool_entrypoint_id,
         "api_key_id": str(api_key_id) if api_key_id else None,
+        # Trusted run scope persisted by the document task submitter. Models
+        # can never choose another document: the worker loads the task by id.
+        "document_task_id": str(document_task_id) if document_task_id else None,
     }
 
 
@@ -469,6 +473,15 @@ async def _rebuild_context(
     effective_locale = await resolve_language(payload.get("locale"))
     set_language(effective_locale)
     tool_display_names = await _load_tool_display_names(agent, effective_locale)
+    from app.services.document_agent import (
+        current_document_context,
+        document_tool_display_names,
+    )
+
+    # Snapshot tools exist only for a document run; label them like any other
+    # tool instead of letting the raw identifier leak into the persisted trace.
+    if current_document_context() is not None:
+        tool_display_names.update(document_tool_display_names(effective_locale))
     from app.models.asset import AssetScopeRef
 
     message_asset_links = (
@@ -741,8 +754,27 @@ async def _load_authorized_tools(
     """
     from app.services.tool_context import tool_identity_scope
 
+    from app.services.document_agent import (
+        DOCUMENT_TOOL_DEFINITIONS,
+        load_document_context,
+        set_document_context,
+    )
+
+    # A document task is the only way document snapshot tools become visible.
+    # The task id comes from the persisted payload, never from model input.
+    document_context = await load_document_context(payload)
+    set_document_context(document_context)
     with tool_identity_scope(_run_tool_identity(payload)):
         tools_openai = await _load_tools(agent, user_id=user_id)
+        if document_context is not None:
+            from app.api.v1.endpoints.chat_helpers.asset_tools import build_asset_tools
+
+            existing = {tool.get("function", {}).get("name") for tool in tools_openai}
+            for definition in [*DOCUMENT_TOOL_DEFINITIONS, *build_asset_tools()]:
+                name = definition["function"]["name"]
+                if name not in existing:
+                    tools_openai.append(definition)
+                    existing.add(name)
         if _history_override_has_tool_result_ref(
             payload.get("history_override")
         ) or _history_override_has_tool_result(payload.get("history_override")):
@@ -768,6 +800,11 @@ async def _load_authorized_tools(
             agent=agent,
             user_id=user_id,
         )
+        if document_context is not None:
+            # Snapshot tools must be visible from the first turn: the task
+            # prompt tells the model to read before answering. Discovery would
+            # otherwise hide them behind load_tool.
+            discovery = None
     return tools_openai, tools, discovery
 
 
@@ -831,11 +868,19 @@ def _bind_execute_tool_call(discovery: Any):
     authorization, connections and approval stay on exactly one boundary.
     """
     from app.api.v1.endpoints.chat_tools import execute_tool_call
+    from app.services.document_agent import (
+        DOCUMENT_TOOL_NAMES,
+        execute_document_tool,
+    )
 
     if discovery is None:
         return execute_tool_call
 
     async def execute_with_discovery(tool_name: str, arguments: Any, **kwargs: Any):
+        # Snapshot tools are authorized by the run-scoped task context, not by
+        # the agent's discovered catalog, so discovery must not hide them.
+        if tool_name in DOCUMENT_TOOL_NAMES:
+            return await execute_document_tool(tool_name, arguments)
         if discovery.handles(tool_name):
             return await discovery.execute(tool_name, arguments)
         if not discovery.is_visible(tool_name):
@@ -853,6 +898,7 @@ async def _transition_active_run(
     allowed_statuses: tuple[AgentRunStatus, ...],
     error_code: str | None = None,
     error_message: str | None = None,
+    error_detail: str | None = None,
 ) -> tuple[AgentRun | None, bool]:
     """Apply a terminal/intermediate transition without overwriting a winner."""
     current = run
@@ -865,6 +911,7 @@ async def _transition_active_run(
             status,
             error_code=error_code,
             error_message=error_message,
+            error_detail=error_detail,
         )
         if transitioned is not None:
             return transitioned, True
@@ -1172,12 +1219,15 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
     agent = await Agent.get_or_none(id=UUID(payload["agent_id"]))
     conversation = await Conversation.get_or_none(id=UUID(payload["conversation_id"]))
     if not agent or not conversation:
+        from app.services.agent_run_errors import friendly_context_lost_error
+
         failed, _ = await _transition_active_run(
             run,
             AgentRunStatus.FAILED,
             allowed_statuses=(AgentRunStatus.RUNNING, AgentRunStatus.STOPPING),
             error_code="context_lost",
-            error_message="Agent or conversation missing",
+            error_message=friendly_context_lost_error(locale=payload.get("locale")),
+            error_detail="Agent or conversation missing",
         )
         if failed is None:
             raise LookupError("run not found")
@@ -1208,12 +1258,16 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
             if transitioned:
                 await stream.publish("run_end", {"status": "stopped"})
             return {"status": AgentRunStatus.STOPPED.value}
+        from app.services.agent_run_errors import friendly_lock_busy_error
+
+        lock_busy_msg = friendly_lock_busy_error(locale=payload.get("locale"))
         failed, transitioned = await _transition_active_run(
             current,
             AgentRunStatus.FAILED,
             allowed_statuses=(AgentRunStatus.RUNNING,),
             error_code="lock_busy",
-            error_message="Another run is active for this conversation",
+            error_message=lock_busy_msg,
+            error_detail="Another run is active for this conversation",
         )
         if failed is None:
             raise LookupError("run not found")
@@ -1221,7 +1275,7 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
             return {"status": failed.status.value}
         await stream.publish(
             "error",
-            {"code": "lock_busy", "msg": "Another run is active for this conversation"},
+            {"code": "lock_busy", "msg": lock_busy_msg},
         )
         await stream.publish("run_end", {"status": "failed"})
         return {"status": AgentRunStatus.FAILED.value}
@@ -1262,6 +1316,8 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
             await sandbox_gateway.finish_round(sandbox_session_id, sandbox_round_id)
 
     loop: AgentLoop | None = None
+    loop_context: AgentLoopContext | None = None
+    canonical: Message | None = None
     persisted_dependency_metrics = 0
 
     async def _persist_dependency_metrics() -> None:
@@ -1739,6 +1795,10 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
             model_used=loop_context.model_used,
             locale=payload.get("locale"),
         )
+        if payload.get("document_task_id"):
+            from app.services.document_agent import store_document_task_result
+
+            await store_document_task_result(payload, canonical.id)
         completed, completed_claimed = await _transition_active_run(
             run,
             AgentRunStatus.COMPLETED,
@@ -1781,19 +1841,10 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
             logger.exception("Failed to checkpoint sandbox for agent run %s", run.id)
         await flush_queued_events()
         logger.exception("Agent run %s failed", run.id)
-        from app.core.i18n import t
-        from app.schemas.response import BusinessError
-        from app.llm.errors import AuthenticationError, ContextLengthError
-        from app.services.error_messages import tool_error_message
+        from app.services.agent_run_errors import classify_and_format_agent_error
 
-        error_message = (
-            t("context_budget_exceeded", lang=payload.get("locale"))
-            if isinstance(exc, ContextLengthError)
-            else t("model_test_invalid_api_key", lang=payload.get("locale"))
-            if isinstance(exc, AuthenticationError)
-            else t(exc.msg_key, lang=payload.get("locale"), **exc.kwargs)
-            if isinstance(exc, BusinessError) and exc.msg_key
-            else tool_error_message(exc, fallback_key="llm_processing_failed")
+        error_code, error_message, error_detail = classify_and_format_agent_error(
+            exc, locale=payload.get("locale")
         )
         failed, transitioned = await _transition_active_run(
             run,
@@ -1803,13 +1854,34 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
                 AgentRunStatus.STOPPING,
                 AgentRunStatus.COMPLETING,
             ),
-            error_code=type(exc).__name__,
+            error_code=error_code,
             error_message=error_message,
+            error_detail=error_detail,
         )
         if failed is None:
             raise LookupError("run not found") from exc
         if not transitioned:
             return {"status": failed.status.value, "error": error_message}
+        try:
+            failed_canonical = await _failure_canonical_message(
+                run=run,
+                payload=payload,
+                conversation=conversation,
+                canonical=canonical,
+            )
+            if failed_canonical is not None:
+                await _finalize_failed(
+                    failed_canonical,
+                    result=loop.result if loop is not None else None,
+                    model_used=(
+                        loop_context.model_used if loop_context is not None else None
+                    ),
+                    error_message=error_message,
+                )
+        except Exception:
+            # Error persistence is best-effort: the live client must still
+            # receive the failed run outcome.
+            logger.exception("Failed to persist error state for agent run %s", run.id)
         await stream.publish(
             "error",
             {"code": "run_failed", "msg": error_message},
@@ -1841,20 +1913,25 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
 
                         await dispatch_run(payload, deferred_resume_run)
                     except Exception as exc:
-                        from app.services.error_messages import tool_error_message
+                        from app.services.agent_run_errors import (
+                            build_error_detail,
+                            friendly_enqueue_error,
+                        )
 
                         logger.exception(
                             "Failed to dispatch post-park approval resume for run %s",
                             run.id,
+                        )
+                        resume_locale = (
+                            payload.get("locale") if isinstance(payload, dict) else None
                         )
                         await agent_run_store.transition_run_if_status(
                             deferred_resume_run,
                             AgentRunStatus.QUEUED,
                             AgentRunStatus.FAILED,
                             error_code="enqueue_failed",
-                            error_message=tool_error_message(
-                                exc, fallback_key="llm_processing_failed"
-                            ),
+                            error_message=friendly_enqueue_error(locale=resume_locale),
+                            error_detail=build_error_detail(exc),
                         )
 
 
@@ -1975,3 +2052,92 @@ async def _finalize_stopped(
     canonical.round_status = MessageRoundStatus.MANUALLY_STOPPED
     await canonical.save()
     await stream.publish("message_end", {"usage": {}})
+
+
+async def _failure_canonical_message(
+    *,
+    run: AgentRun,
+    payload: dict[str, Any],
+    conversation: Conversation | None,
+    canonical: Message | None,
+) -> Message | None:
+    """Resolve the assistant row that must carry a failed round.
+
+    Failures can happen before the worker created the placeholder (context
+    rebuild, model resolution, sandbox setup). The user message still exists,
+    so create the placeholder then to keep the error visible after a reload.
+    """
+    if canonical is not None:
+        return canonical
+    if run.canonical_message_id:
+        message = await Message.get_or_none(id=run.canonical_message_id)
+        if message is not None:
+            return message
+    raw_user_message_id = payload.get("user_message_id")
+    if not raw_user_message_id or conversation is None:
+        return None
+    try:
+        user_message = await Message.get_or_none(id=UUID(str(raw_user_message_id)))
+    except (TypeError, ValueError):
+        return None
+    if user_message is None:
+        return None
+    message = await _create_placeholder(conversation, user_message, run)
+    run.canonical_message_id = message.id
+    await run.save(update_fields=["canonical_message_id"])
+    return message
+
+
+async def _finalize_failed(
+    canonical: Message,
+    *,
+    result: AgentLoopResult | None,
+    model_used: str | None,
+    error_message: str,
+) -> None:
+    """Persist terminal error state so the failure survives a reload.
+
+    Partial text/reasoning produced before the failure stays visible. When the
+    round produced nothing at all, the error text becomes the message body so
+    the conversation still explains what happened.
+    """
+    from app.api.v1.endpoints.chat import round_has_persisted_trace
+
+    if getattr(canonical, "round_status", None) in (
+        MessageRoundStatus.COMPLETED,
+        MessageRoundStatus.MANUALLY_STOPPED,
+        MessageRoundStatus.MAX_ITERATIONS_REACHED,
+    ):
+        # A raced terminal winner already owns the final state.
+        return
+
+    content = result.full_content if result is not None else ""
+    reasoning = result.full_reasoning if result is not None else ""
+    has_progress = bool(content or reasoning)
+    if not has_progress and getattr(canonical, "round_id", None) is not None:
+        has_progress = await round_has_persisted_trace(canonical)
+
+    canonical.content = content if has_progress else (error_message or "")
+    canonical.reasoning_content = reasoning or None  # type: ignore[assignment]
+    if model_used:
+        canonical.model_used = model_used  # type: ignore[assignment]
+    if result is not None:
+        if result.duration_ms:
+            canonical.duration_ms = result.duration_ms
+        canonical.first_token_ms = result.first_token_ms
+        canonical.round_index = result.final_round_index
+        if (
+            result.aggregate_input_tokens
+            or result.aggregate_output_tokens
+            or result.aggregate_total_input_tokens
+        ):
+            canonical.token_usage = {
+                "prompt": result.aggregate_input_tokens,
+                "completion": result.aggregate_output_tokens,
+                "cache_read": result.aggregate_cache_read_tokens,
+                "cache_creation": result.aggregate_cache_creation_tokens,
+                "total_input": result.aggregate_total_input_tokens,
+            }
+    canonical.is_manually_stopped = False
+    canonical.round_status = MessageRoundStatus.ERROR
+    await canonical.save()

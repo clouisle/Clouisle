@@ -14,7 +14,7 @@ mock.module('react/jsx-dev-runtime', () => ({
   jsxDEV: jsx,
   Fragment: Symbol.for('react.fragment'),
 }))
-mock.module('next-themes', () => ({
+mock.module('@/lib/theme', () => ({
   useTheme: () => ({ theme, resolvedTheme }),
 }))
 mock.module('sonner', () => ({
@@ -34,6 +34,10 @@ test('uses the resolved system theme and preserves toaster options', () => {
   expect(tree.props.position).toBe('top-right')
   expect(tree.props.className).toBe('toaster group')
   expect(JSON.stringify(tree.props.toastOptions)).toContain('actionButton')
+  // Shallow JSX tree from the mocked runtime: props are untyped by design.
+  const toastOptions = tree.props.toastOptions as { style?: unknown }
+  // An inline surface would override sonner's rich error/warning colors.
+  expect(toastOptions.style).toBeUndefined()
 })
 
 test('uses explicit themes and re-exports toast', () => {

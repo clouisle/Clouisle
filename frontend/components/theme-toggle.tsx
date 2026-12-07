@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import { Moon, Sun, Monitor } from 'lucide-react'
-import { useTheme } from 'next-themes'
+import { useTheme } from '@/lib/theme'
 import { useTranslations } from '@/lib/i18n'
 
 import {

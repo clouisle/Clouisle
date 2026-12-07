@@ -23,6 +23,18 @@ async def fake_tx():
     yield
 
 
+def _stub_system_conversation_lock(monkeypatch: pytest.MonkeyPatch) -> None:
+    user_query = MagicMock()
+    user_query.using_db.return_value.select_for_update.return_value.get = AsyncMock()
+    monkeypatch.setattr(im_service.User, "filter", MagicMock(return_value=user_query))
+
+
+def _empty_system_conversation_query() -> MagicMock:
+    query = MagicMock(first=AsyncMock(return_value=None))
+    query.using_db.return_value = query
+    return query
+
+
 @pytest.fixture(autouse=True)
 def _stub_team_membership_guard(monkeypatch: pytest.MonkeyPatch) -> None:
     """These tests exercise other branches; the live membership guard is covered elsewhere."""
@@ -237,7 +249,10 @@ async def test_get_or_create_direct_conversation_branches() -> None:
 
 
 @pytest.mark.asyncio
-async def test_get_or_create_system_conversation_branches() -> None:
+async def test_get_or_create_system_conversation_branches(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _stub_system_conversation_lock(monkeypatch)
     team_id = uuid4()
     user_id = uuid4()
     mock_conv = MagicMock(id=uuid4(), type=ImConversationType.SYSTEM)
@@ -260,6 +275,7 @@ async def test_get_or_create_system_conversation_branches() -> None:
             "app.models.im.ImConversation.filter",
             side_effect=[
                 AsyncMock(first=AsyncMock(return_value=None)),
+                _empty_system_conversation_query(),
                 AsyncMock(first=AsyncMock(return_value=mock_conv)),
             ],
         ),
@@ -668,7 +684,8 @@ async def test_sync_legacy_notifications_for_user_full() -> None:
 
 
 @pytest.mark.asyncio
-async def test_im_service_residual_branches() -> None:
+async def test_im_service_residual_branches(monkeypatch: pytest.MonkeyPatch) -> None:
+    _stub_system_conversation_lock(monkeypatch)
     team_id = uuid4()
     u1, u2 = uuid4(), uuid4()
 
@@ -712,7 +729,7 @@ async def test_im_service_residual_branches() -> None:
         patch("app.services.im_service.in_transaction", fake_tx),
         patch(
             "app.models.im.ImConversation.filter",
-            return_value=AsyncMock(first=AsyncMock(return_value=None)),
+            return_value=_empty_system_conversation_query(),
         ),
         patch("app.models.im.ImConversation.create", return_value=mock_sys_conv),
         patch("app.models.im.ImConversationParticipant.create", new_callable=AsyncMock),
@@ -725,7 +742,7 @@ async def test_im_service_residual_branches() -> None:
         patch("app.services.im_service.in_transaction", fake_tx),
         patch(
             "app.models.im.ImConversation.filter",
-            return_value=AsyncMock(first=AsyncMock(return_value=None)),
+            return_value=_empty_system_conversation_query(),
         ),
         patch(
             "app.models.im.ImConversation.create",

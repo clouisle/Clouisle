@@ -160,7 +160,9 @@ clouisle-frontend-1      "/docker-entrypoint.…"              frontend         
 
 ### Initialize Database
 
-No migration step is required — Clouisle uses Tortoise ORM and creates/updates tables automatically at startup (there is no Alembic). No admin seeding is needed either: **the first registered user automatically becomes a superuser** (bypasses registration restrictions and is assigned the Super Admin role).
+There is no separate migration service or command. On startup, the API and Celery workers validate the schema; if required tables are missing (fresh volume or a new release), they apply schema compatibility migrations, create missing tables and seed default permissions/roles/settings automatically. Concurrent processes serialize on a PostgreSQL advisory lock, and normal restarts perform validation only with no DDL. There is no Alembic.
+
+No admin seeding is needed: **the first registered user automatically becomes a superuser** (bypasses registration restrictions and is assigned the Super Admin role).
 
 ### Access Application
 

@@ -15,7 +15,7 @@ const translate = Object.assign(
   { has: (key: string) => !key.startsWith('retrievalError_recall_') }
 )
 mock.module('@/lib/i18n', () => ({ useTranslations: () => translate }))
-mock.module('next-themes', () => ({ useTheme: () => ({ resolvedTheme: 'dark' }) }))
+mock.module('@/lib/theme', () => ({ useTheme: () => ({ resolvedTheme: 'dark' }) }))
 mock.module('@/lib/dynamic', () => ({ default: () => 'markdown-preview' }))
 mock.module('@/lib/utils', () => ({
   cn: (...values: unknown[]) => values.filter(Boolean).join(' '),

@@ -225,7 +225,7 @@ export default function CapabilitiesPage() {
     }
 
     try {
-      const detail = await toolsApi.getById(tool.id)
+      const detail = await toolsApi.getById(tool.id, { silent: true })
 
       if (detail.type === 'mcp') {
         setEditingMcpTool(detail)

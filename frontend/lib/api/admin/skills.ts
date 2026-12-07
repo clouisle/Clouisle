@@ -1,4 +1,4 @@
-import { api } from '../client'
+import { api, type ApiCallOptions } from '../client'
 import type { PageData } from '../users'
 import type { ToolFilterOption } from '../tools'
 import type {
@@ -41,7 +41,7 @@ export interface AdminSkillListParams {
 }
 
 export const adminSkillsApi = {
-  list: async (params: AdminSkillListParams = {}): Promise<PageData<AdminSkill>> => {
+  list: async (params: AdminSkillListParams = {}, options?: ApiCallOptions): Promise<PageData<AdminSkill>> => {
     const { page = 1, pageSize = 20, search, team_id, include_system, enabled, status, source_type, creator } = params
     const queryParams = new URLSearchParams()
     queryParams.append('page', String(page))
@@ -53,29 +53,33 @@ export const adminSkillsApi = {
     status?.forEach((value) => queryParams.append('status', value))
     source_type?.forEach((value) => queryParams.append('source_type', value))
     creator?.forEach((value) => queryParams.append('creator', value))
-    return api.get<PageData<AdminSkill>>(`/admin/skills?${queryParams.toString()}`)
+    return api.get<PageData<AdminSkill>>(`/admin/skills?${queryParams.toString()}`, options)
   },
 
-  getFilterOptions: async (): Promise<AdminSkillFilterOptions> =>
-    api.get<AdminSkillFilterOptions>('/admin/skills/filters'),
+  getFilterOptions: async (options?: ApiCallOptions): Promise<AdminSkillFilterOptions> =>
+    api.get<AdminSkillFilterOptions>('/admin/skills/filters', options),
 
   get: async (id: string): Promise<AdminSkillDetail> =>
     api.get<AdminSkillDetail>(`/admin/skills/${id}`),
 
-  previewZip: async (teamId: string | null, file: File): Promise<SkillImportPreviewResponse> => {
+  previewZip: async (teamId: string | null, file: File, options?: ApiCallOptions): Promise<SkillImportPreviewResponse> => {
     const formData = new FormData()
     if (teamId) formData.append('team_id', teamId)
     formData.append('file', file)
     return api.post<SkillImportPreviewResponse>('/admin/skills/import/preview-zip', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
+      ...options,
     })
   },
 
-  previewGit: async (input: SkillImportPreviewGitInput): Promise<SkillImportPreviewResponse> =>
-    api.post<SkillImportPreviewResponse>('/admin/skills/import/preview-git', input, { timeout: 180000 }),
+  previewGit: async (input: SkillImportPreviewGitInput, options?: ApiCallOptions): Promise<SkillImportPreviewResponse> =>
+    api.post<SkillImportPreviewResponse>('/admin/skills/import/preview-git', input, {
+      timeout: 180000,
+      ...options,
+    }),
 
-  install: async (sessionId: string, input: SkillImportInstallRequest): Promise<SkillImportInstallResponse> =>
-    api.post<SkillImportInstallResponse>(`/admin/skills/import/${sessionId}/install`, input),
+  install: async (sessionId: string, input: SkillImportInstallRequest, options?: ApiCallOptions): Promise<SkillImportInstallResponse> =>
+    api.post<SkillImportInstallResponse>(`/admin/skills/import/${sessionId}/install`, input, options),
 
   update: async (id: string, input: SkillUpdateInput): Promise<AdminSkillDetail> =>
     api.patch<AdminSkillDetail>(`/admin/skills/${id}`, input),

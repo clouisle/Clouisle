@@ -2,7 +2,7 @@
 
 import * as React from 'react'
 import dynamic from '@/lib/dynamic'
-import { useTheme } from 'next-themes'
+import { useTheme } from '@/lib/theme'
 import rehypeSanitize from 'rehype-sanitize'
 import { getAuthenticatedApiAssetUrl } from '@/components/chat/authenticated-asset'
 import { AuthenticatedImage } from '@/components/chat/authenticated-media'

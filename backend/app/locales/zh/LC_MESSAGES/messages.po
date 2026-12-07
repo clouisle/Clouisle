@@ -1,10 +1,18 @@
+
 msgid ""
 msgstr ""
-"Project-Id-Version: clouisle-backend\n"
+"Project-Id-Version:  clouisle-backend\n"
+"Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
+"POT-Creation-Date: 2026-12-06 23:25+0800\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh\n"
+"Language-Team: zh <LL@li.org>\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
 "MIME-Version: 1.0\n"
-"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.18.0\n"
 
 msgid "access_denied"
 msgstr "访问被拒绝"
@@ -66,8 +74,26 @@ msgstr "您无权访问此技能"
 msgid "skill_argument_validation_failed"
 msgstr "技能参数校验失败"
 
+msgid "skill_command_template_invalid"
+msgstr "技能命令模板无效"
+
+msgid "skill_command_template_required"
+msgstr "技能命令模板不能为空"
+
+msgid "skill_command_template_variable_missing"
+msgstr "技能命令模板变量缺失：{variable}"
+
+msgid "skill_command_too_long"
+msgstr "技能命令过长"
+
+msgid "skill_created"
+msgstr "技能创建成功"
+
 msgid "skill_deleted"
 msgstr "技能删除成功"
+
+msgid "skill_disabled"
+msgstr "技能已禁用"
 
 msgid "skill_execution_failed"
 msgstr "技能执行失败"
@@ -81,6 +107,9 @@ msgstr "技能输入 Schema 无效"
 msgid "skill_invalid_name"
 msgstr "技能名称无效"
 
+msgid "skill_invalid_spec"
+msgstr "技能运行规格无效"
+
 msgid "skill_name_exists"
 msgstr "该技能名称已存在"
 
@@ -92,6 +121,12 @@ msgstr "技能未找到"
 
 msgid "skill_referenced_by_agent"
 msgstr "该技能仍被智能体使用"
+
+msgid "skill_shell_not_allowed"
+msgstr "技能不允许使用 Shell 执行"
+
+msgid "skill_spec_name_mismatch"
+msgstr "技能运行规格名称必须与技能名称一致"
 
 msgid "skill_system_admin_required"
 msgstr "只有系统管理员可以管理系统技能"
@@ -107,6 +142,21 @@ msgstr "Skill 描述不能为空"
 
 msgid "skill_duplicate_name_in_source"
 msgstr "同一来源中存在重复的 Skill 名称"
+
+msgid "skill_execution_invalid"
+msgstr "Skill 执行配置无效"
+
+msgid "skill_execution_mode_invalid"
+msgstr "Skill 执行模式无效"
+
+msgid "skill_execution_limits_invalid"
+msgstr "Skill 执行限制无效"
+
+msgid "skill_execution_artifacts_invalid"
+msgstr "Skill 执行产物配置无效"
+
+msgid "skill_execution_artifact_path_invalid"
+msgstr "Skill 执行产物路径无效"
 
 msgid "skill_frontmatter_invalid"
 msgstr "Skill frontmatter 无效"
@@ -243,6 +293,36 @@ msgstr "Skill 包路径无效"
 msgid "skill_package_symlink_not_allowed"
 msgstr "Skill 包内不允许符号链接"
 
+msgid "skill_execution_config_invalid"
+msgstr "Skill 执行配置无效"
+
+msgid "skill_package_payload_invalid"
+msgstr "Skill 包载荷无效"
+
+msgid "skill_package_payload_missing"
+msgstr "缺少 Skill 包载荷"
+
+msgid "skill_script_execution_not_ready"
+msgstr "脚本模式 Skill 执行尚不可用"
+
+msgid "skill_script_not_found"
+msgstr "未找到声明的 Skill 脚本"
+
+msgid "skill_script_runtime_invalid"
+msgstr "Skill 脚本运行时无效"
+
+msgid "skill_script_runtime_required"
+msgstr "脚本模式必须声明运行时"
+
+msgid "skill_script_path_invalid"
+msgstr "Skill 脚本路径无效"
+
+msgid "skill_script_required"
+msgstr "脚本模式必须声明脚本路径"
+
+msgid "skill_subdir_invalid"
+msgstr "Skill 来源子目录无效"
+
 msgid "skill_zip_file_too_large"
 msgstr "Zip 包内存在过大的文件"
 
@@ -321,14 +401,209 @@ msgstr "API 密钥更新成功"
 msgid "archive_failed"
 msgstr "归档失败"
 
+msgid "archive_task_completed"
+msgstr "归档完成"
+
 msgid "archive_task_started"
 msgstr "归档任务已启动"
+
+msgid "audit_log_activate_user"
+msgstr "激活用户"
+
+msgid "audit_log_admin_disable_totp"
+msgstr "管理员禁用用户双因素认证"
+
+msgid "audit_log_agent_create_memory_entity"
+msgstr "Agent 创建记忆实体"
+
+msgid "audit_log_agent_create_memory_relation"
+msgstr "Agent 创建记忆关系"
+
+msgid "audit_log_agent_update_memory_entity"
+msgstr "Agent 更新记忆实体"
+
+msgid "audit_log_bulk_force_password_change"
+msgstr "批量强制修改密码"
+
+msgid "audit_log_change_password"
+msgstr "修改密码"
+
+msgid "audit_log_create_agent"
+msgstr "创建 Agent"
+
+msgid "audit_log_create_api_key"
+msgstr "创建 API 密钥"
+
+msgid "audit_log_create_kb"
+msgstr "创建知识库"
+
+msgid "audit_log_create_model"
+msgstr "创建模型配置"
+
+msgid "audit_log_create_permission"
+msgstr "创建权限"
+
+msgid "audit_log_create_role"
+msgstr "创建角色"
+
+msgid "audit_log_create_sso_provider"
+msgstr "创建 SSO 提供商"
+
+msgid "audit_log_create_team"
+msgstr "创建团队"
+
+msgid "audit_log_create_tool"
+msgstr "创建工具"
+
+msgid "audit_log_create_user"
+msgstr "创建用户"
+
+msgid "audit_log_create_workflow"
+msgstr "创建工作流"
+
+msgid "audit_log_deactivate_user"
+msgstr "停用用户"
+
+msgid "audit_log_delete_agent"
+msgstr "删除 Agent"
+
+msgid "audit_log_delete_message"
+msgstr "删除消息"
+
+msgid "audit_log_delete_api_key"
+msgstr "删除 API 密钥"
+
+msgid "audit_log_delete_kb"
+msgstr "删除知识库"
+
+msgid "audit_log_delete_memory_entity"
+msgstr "删除记忆实体"
+
+msgid "audit_log_delete_memory_relation"
+msgstr "删除记忆关系"
+
+msgid "audit_log_delete_model"
+msgstr "删除模型配置"
+
+msgid "audit_log_delete_permission"
+msgstr "删除权限"
+
+msgid "audit_log_delete_role"
+msgstr "删除角色"
+
+msgid "audit_log_delete_sso_provider"
+msgstr "删除 SSO 提供商"
+
+msgid "audit_log_delete_team"
+msgstr "删除团队"
+
+msgid "audit_log_delete_tool"
+msgstr "删除工具"
 
 msgid "audit_log_delete_user"
 msgstr "删除用户"
 
+msgid "audit_log_delete_workflow"
+msgstr "删除工作流"
+
+msgid "audit_log_disable_totp"
+msgstr "禁用双因素认证"
+
+msgid "audit_log_enable_totp"
+msgstr "启用双因素认证"
+
+msgid "audit_log_exempt_password_expiration"
+msgstr "豁免密码过期"
+
+msgid "audit_log_force_password_change"
+msgstr "强制修改密码"
+
+msgid "audit_log_login_failed"
+msgstr "登录失败"
+
+msgid "audit_log_login_success"
+msgstr "登录成功"
+
+msgid "audit_log_logout"
+msgstr "登出"
+
 msgid "audit_log_not_found"
 msgstr "审计日志未找到"
+
+msgid "audit_log_publish_agent"
+msgstr "发布 Agent"
+
+msgid "audit_log_regenerate_backup_codes"
+msgstr "重新生成备份码"
+
+msgid "audit_log_register"
+msgstr "用户注册"
+
+msgid "audit_log_reset_password"
+msgstr "重置密码"
+
+msgid "audit_log_reset_password_expiration"
+msgstr "重置密码过期时间"
+
+msgid "audit_log_sso_login_failed"
+msgstr "SSO 登录失败"
+
+msgid "audit_log_sso_login_success"
+msgstr "SSO 登录"
+
+msgid "audit_log_unpublish_agent"
+msgstr "取消发布 Agent"
+
+msgid "audit_log_update_agent"
+msgstr "更新 Agent"
+
+msgid "audit_log_update_auto_notification_config"
+msgstr "更新自动通知配置"
+
+msgid "audit_log_update_kb"
+msgstr "更新知识库"
+
+msgid "audit_log_update_memory_entity"
+msgstr "更新记忆实体"
+
+msgid "audit_log_update_model"
+msgstr "更新模型配置"
+
+msgid "audit_log_update_permission"
+msgstr "更新权限"
+
+msgid "audit_log_update_role"
+msgstr "更新角色"
+
+msgid "audit_log_update_settings"
+msgstr "更新站点设置"
+
+msgid "audit_log_update_sso_provider"
+msgstr "更新 SSO 提供商"
+
+msgid "audit_log_update_team"
+msgstr "更新团队"
+
+msgid "audit_log_update_tool"
+msgstr "更新工具"
+
+msgid "audit_log_update_user"
+msgstr "更新用户"
+
+msgid "audit_log_update_workflow"
+msgstr "更新工作流"
+
+msgid "audit_log_use_backup_code"
+msgstr "使用备份码"
+
+msgid "audit_log_verify_totp_failed"
+msgstr "验证 TOTP 码（失败）"
+
+msgid "audit_log_verify_totp_success"
+msgstr "验证 TOTP 码（成功）"
+
+msgid "backup_code_used"
+msgstr "备份码已使用，剩余 {remaining} 个。"
 
 msgid "backup_codes_regenerated"
 msgstr "备份码已重新生成"
@@ -387,6 +662,9 @@ msgstr "上一次 read_asset 或 search_asset 结果中的 next_cursor。"
 msgid "asset_page_range_required"
 msgstr "原生查看 PDF 需要显式指定页码范围；请使用 read_asset 或 search_asset 读取文档文本。"
 
+msgid "invalid_document_cursor"
+msgstr "文档游标无效或已过期"
+
 msgid "document_extraction_empty"
 msgstr "无法从该文档中提取文本。"
 
@@ -433,13 +711,22 @@ msgid "builtin_tool_artifact"
 msgstr "生成下载链接"
 
 msgid "builtin_tool_artifact_description"
-msgstr "收集 /workspace 中已验证的最终文件，返回最新下载链接和预览信息。如果 write、edit 或 bash 修改了已收集的文件，必须再次调用 artifact；旧链接是过期快照。最终回答只使用最新链接。"
+msgstr ""
+"收集 /workspace 中已验证的最终文件，返回最新下载链接和预览信息。如果 write、edit 或 bash 修改了已收集的文件，必须再次调用 "
+"artifact；旧链接是过期快照。最终回答只使用最新链接。"
 
 msgid "builtin_tool_bash"
 msgstr "执行命令"
 
 msgid "builtin_tool_bash_description"
-msgstr "在沙箱工作区中执行 Bash 命令，用于运行脚本、安装包、检查文件和调用 CLI 工具。沙箱工作区以真实的 /workspace 文件系统路径暴露；使用 /workspace 下的路径并将 cwd 设为 /workspace 或其子目录。Python 和 Node 脚本可使用绝对 /workspace 路径或相对于工作目录的路径。根目录 find 扫描被限制在 /workspace 范围内。安装 Python 包请运行 `python3 -m pip install <包名>` 或 `pip install <包名>`；pip 命令会自动归一化为 python3 -m pip。运行 Python 代码时，建议先用 write 工具编写脚本，再运行 `python3 /workspace/script.py`。也允许 `python3 -c \"print('ok')\"` 等内联检查。安装 Node 包请在工作区使用 `npm install <包名>`，然后用 `node /workspace/script.js` 或 `npm run <脚本>` 运行。如果缺少模块，请先安装而不是反复重试同一命令。"
+msgstr ""
+"在沙箱工作区中执行 Bash 命令，用于运行脚本、安装包、检查文件和调用 CLI 工具。沙箱工作区以真实的 /workspace 文件系统路径暴露；使用"
+" /workspace 下的路径并将 cwd 设为 /workspace 或其子目录。Python 和 Node 脚本可使用绝对 /workspace "
+"路径或相对于工作目录的路径。根目录 find 扫描被限制在 /workspace 范围内。安装 Python 包请运行 `python3 -m pip "
+"install <包名>` 或 `pip install <包名>`；pip 命令会自动归一化为 python3 -m pip。运行 Python "
+"代码时，建议先用 write 工具编写脚本，再运行 `python3 /workspace/script.py`。也允许 `python3 -c "
+"\"print('ok')\"` 等内联检查。安装 Node 包请在工作区使用 `npm install <包名>`，然后用 `node "
+"/workspace/script.js` 或 `npm run <脚本>` 运行。如果缺少模块，请先安装而不是反复重试同一命令。"
 
 msgid "builtin_tool_edit"
 msgstr "编辑文件"
@@ -460,7 +747,9 @@ msgid "builtin_tool_calculate"
 msgstr "数学计算"
 
 msgid "builtin_tool_calculate_description"
-msgstr "计算数学表达式。支持基本运算（+, -, *, /, //, %, **）和数学函数（sqrt, sin, cos, tan, log, exp, abs, round, min, max, floor, ceil）以及常量（pi, e）。"
+msgstr ""
+"计算数学表达式。支持基本运算（+, -, *, /, //, %, **）和数学函数（sqrt, sin, cos, tan, log, exp, "
+"abs, round, min, max, floor, ceil）以及常量（pi, e）。"
 
 msgid "builtin_tool_calculate_param_expression_description"
 msgstr "数学表达式，如 '2 + 3 * 4', 'sqrt(16)', 'sin(pi/2)'"
@@ -595,7 +884,10 @@ msgid "builtin_tool_markitdown"
 msgstr "MarkItDown 文件解析"
 
 msgid "builtin_tool_markitdown_description"
-msgstr "解析文件内容。将 PDF、Word、Excel、PPT 等文档转换为文本。当用户上传文件并希望你分析其内容时使用此工具。支持的格式：PDF、Word (.docx/.doc)、Excel (.xlsx/.xls)、PowerPoint (.pptx/.ppt)、文本文件 (.txt/.md/.csv/.json/.html/.xml)。"
+msgstr ""
+"解析文件内容。将 PDF、Word、Excel、PPT 等文档转换为文本。当用户上传文件并希望你分析其内容时使用此工具。支持的格式：PDF、Word "
+"(.docx/.doc)、Excel (.xlsx/.xls)、PowerPoint (.pptx/.ppt)、文本文件 "
+"(.txt/.md/.csv/.json/.html/.xml)。"
 
 msgid "builtin_tool_markitdown_param_files_url_description"
 msgstr "文件 URL 列表。每个 URL 指向一个需要解析的文件。"
@@ -610,7 +902,10 @@ msgid "builtin_tool_unit_convert"
 msgstr "单位转换"
 
 msgid "builtin_tool_unit_convert_description"
-msgstr "单位转换。支持长度（m, km, cm, mm, mi, yd, ft, in）、重量（kg, g, mg, lb, oz, t）、温度（c, f, k）、面积（m2, km2, ha, acre）、体积（l, ml, m3, gal）、时间（s, ms, min, h, d, wk）、数据（b, kb, mb, gb, tb）。"
+msgstr ""
+"单位转换。支持长度（m, km, cm, mm, mi, yd, ft, in）、重量（kg, g, mg, lb, oz, t）、温度（c, f, "
+"k）、面积（m2, km2, ha, acre）、体积（l, ml, m3, gal）、时间（s, ms, min, h, d, wk）、数据（b, "
+"kb, mb, gb, tb）。"
 
 msgid "builtin_tool_unit_convert_param_value_description"
 msgstr "要转换的数值"
@@ -640,7 +935,10 @@ msgid "builtin_tool_write_description"
 msgstr "在沙盒中创建 UTF-8 文本文件或替换其完整内容。对现有文件执行局部修改时，请先 read 再使用 edit。"
 
 msgid "builtin_tool_bash_param_command_description"
-msgstr "要执行的 Shell 命令。示例：`ls -la /workspace`、`python3 -m pip install python-docx`、`python3 /workspace/create_docx.py`、`npm install mammoth`、`node /workspace/convert.js`。引用 read/write 工具创建的文件时使用 /workspace 路径。"
+msgstr ""
+"要执行的 Shell 命令。示例：`ls -la /workspace`、`python3 -m pip install python-"
+"docx`、`python3 /workspace/create_docx.py`、`npm install mammoth`、`node "
+"/workspace/convert.js`。引用 read/write 工具创建的文件时使用 /workspace 路径。"
 
 msgid "builtin_tool_bash_param_timeout_description"
 msgstr "执行超时时间（秒）。对于包安装、构建或文档转换任务，请增加此值。"
@@ -663,15 +961,19 @@ msgstr "要检查的最后一行（包含该行）。省略时读取到文件末
 msgid "builtin_tool_read_param_search_description"
 msgstr "可选的区分大小写字面文本。仅返回指定范围内包含该文本的行。"
 
-
 msgid "builtin_tool_write_param_path_description"
-msgstr "要写入的文件路径。使用 /workspace/script.py、/workspace/output/result.txt 或相对路径；/workspace 外的路径会被拒绝。"
+msgstr ""
+"要写入的文件路径。使用 /workspace/script.py、/workspace/output/result.txt "
+"或相对路径；/workspace 外的路径会被拒绝。"
 
 msgid "builtin_tool_write_param_content_description"
 msgstr "要写入的完整 UTF-8 文本内容。仅需修改局部内容时请改用 edit。"
 
 msgid "builtin_tool_artifact_param_paths_description"
-msgstr "要收集用于下载的文件或目录。推荐使用对象格式如 [{\"path\":\"/workspace/output/report.docx\",\"description\":\"生成的报告\"}]。也接受字符串路径如 [\"output/report.docx\"]。"
+msgstr ""
+"要收集用于下载的文件或目录。推荐使用对象格式如 "
+"[{\"path\":\"/workspace/output/report.docx\",\"description\":\"生成的报告\"}]。也接受字符串路径如"
+" [\"output/report.docx\"]。"
 
 msgid "builtin_tool_artifact_param_max_size_mb_description"
 msgstr "每个收集的产物允许的最大大小（MB）。默认为 10。"
@@ -756,6 +1058,9 @@ msgstr "人机验证失败或已过期，请重试"
 
 msgid "captcha_required"
 msgstr "请完成人机验证"
+
+msgid "chat_file_upload_instruction"
+msgstr "[用户上传了以下文件，请使用 markitdown 工具解析文件内容:]"
 
 msgid "chat_max_iterations_reached"
 msgstr "本轮已达到最大工具调用轮次。"
@@ -856,6 +1161,9 @@ msgstr "文档不是待处理状态"
 msgid "document_process_failed"
 msgstr "文档处理失败"
 
+msgid "document_processed"
+msgstr "文档处理成功"
+
 msgid "document_processing"
 msgstr "文档正在处理中"
 
@@ -873,6 +1181,21 @@ msgstr "文档更新成功"
 
 msgid "document_uploaded"
 msgstr "文档上传成功"
+
+msgid "document_tool_attach_block"
+msgstr "添加文档资源"
+
+msgid "document_tool_outline"
+msgstr "文档大纲"
+
+msgid "document_tool_read_block"
+msgstr "读取文档块"
+
+msgid "document_tool_read_section"
+msgstr "读取文档章节"
+
+msgid "document_tool_search"
+msgstr "搜索文档"
 
 msgid "email_already_registered"
 msgstr "邮箱已被注册"
@@ -923,7 +1246,9 @@ msgid "email_view_details"
 msgstr "查看详情"
 
 msgid "email_code_body_text"
-msgstr "您的验证码是：{code}\n验证码 10 分钟内有效。"
+msgstr ""
+"您的验证码是：{code}\n"
+"验证码 10 分钟内有效。"
 
 msgid "email_code_subject"
 msgstr "【{site_name}】验证码"
@@ -941,7 +1266,10 @@ msgid "email_reset_button"
 msgstr "重置密码"
 
 msgid "email_reset_link_text"
-msgstr "或点击链接重置密码：\n{verify_url}\n\n"
+msgstr ""
+"或点击链接重置密码：\n"
+"{verify_url}\n"
+"\n"
 
 msgid "email_reset_password_heading"
 msgstr "重置密码"
@@ -986,7 +1314,10 @@ msgid "email_verify_button"
 msgstr "验证邮箱"
 
 msgid "email_verify_link_text"
-msgstr "或点击链接完成验证：\n{verify_url}\n\n"
+msgstr ""
+"或点击链接完成验证：\n"
+"{verify_url}\n"
+"\n"
 
 msgid "embed_api_key_required"
 msgstr "嵌入访问需要 API 密钥"
@@ -996,7 +1327,6 @@ msgstr "此域名不允许嵌入此资源"
 
 msgid "embed_not_enabled"
 msgstr "此资源未启用嵌入功能"
-
 
 msgid "file_deleted"
 msgstr "文件删除成功"
@@ -1019,6 +1349,9 @@ msgstr "文件不存在"
 msgid "file_parse_error"
 msgstr "文件解析失败"
 
+msgid "file_parse_failed_placeholder"
+msgstr "[文件解析失败]"
+
 msgid "file_parsed"
 msgstr "文件解析成功"
 
@@ -1030,9 +1363,9 @@ msgstr "文件过大"
 
 msgid "file_uploaded"
 msgstr "文件上传成功"
+
 msgid "invalid_notification_channels"
 msgstr "不支持的通知渠道：{channels}"
-
 
 msgid "files_parsed"
 msgstr "文件批量解析成功"
@@ -1055,9 +1388,14 @@ msgstr "请先启用飞书集成及其通知能力，再发送通知。"
 msgid "feishu_notification_not_configured"
 msgstr "请保存飞书 App ID 和 App Secret，并授予应用发送私聊消息的权限。"
 
+msgid "feishu_agent_chat_agent_unavailable"
+msgstr "该智能体不可用于飞书智能体对话。请选择您可访问的、属于有效团队的已发布智能体。"
+
+msgid "feishu_agent_chat_agent_unpublished"
+msgstr "只有已发布的智能体才能回复飞书消息，请先发布该智能体。"
+
 msgid "feishu_test_recipient_unavailable"
 msgstr "请选择已绑定飞书的启用用户。"
-
 
 msgid "force_password_change_required"
 msgstr "您需要先修改密码才能继续。"
@@ -1073,6 +1411,9 @@ msgstr "无效的工具参数"
 
 msgid "incorrect_email_or_password"
 msgstr "邮箱或密码错误"
+
+msgid "insufficient_permission"
+msgstr "权限不足，无法访问此工具"
 
 msgid "insufficient_privileges"
 msgstr "权限不足"
@@ -1119,11 +1460,14 @@ msgstr "知识库删除成功"
 msgid "kb_name_exists"
 msgstr "该团队中已存在同名知识库"
 
+msgid "kb_no_results"
+msgstr "知识库中未找到相关信息。"
+
 msgid "kb_not_found"
 msgstr "知识库未找到"
+
 msgid "kb_access_denied"
 msgstr "您无权访问此知识库"
-
 
 msgid "kb_updated"
 msgstr "知识库更新成功"
@@ -1235,6 +1579,7 @@ msgstr "未找到记忆。这可能是第一次对话，或者相关信息尚未
 
 msgid "memory_search_results_found"
 msgstr "找到 {count} 条相关记忆。"
+
 msgid "memory_subgraph_invalid_request"
 msgstr "无效的记忆图请求"
 
@@ -1255,6 +1600,9 @@ msgstr "消息未找到"
 
 msgid "missing_user_id"
 msgstr "SSO 提供商未返回用户 ID"
+
+msgid "model_already_exists"
+msgstr "该供应商的模型 ID 已存在"
 
 msgid "model_api_key_required"
 msgstr "测试连接需要 API Key"
@@ -1327,6 +1675,9 @@ msgstr "已设为默认模型"
 
 msgid "model_test_failed"
 msgstr "{provider}/{model}（{model_type}）连接测试失败：{error}"
+
+msgid "model_test_pending"
+msgstr "连接测试功能待实现"
 
 msgid "model_test_success"
 msgstr "连接测试成功"
@@ -1459,6 +1810,7 @@ msgstr "LLM"
 
 msgid "node_type_parameter_extractor"
 msgstr "参数提取"
+
 msgid "node_type_decision"
 msgstr "决策"
 
@@ -1559,7 +1911,35 @@ msgid "notify_kb_doc_failed_title"
 msgstr "文档索引失败"
 
 msgid "notify_kb_doc_indexed_content"
-msgstr "知识库 **{kb_name}** 中的文档 **{doc_name}** 已成功索引。分块数：{chunk_count}，Token 数：{token_count}。"
+msgstr ""
+"知识库 **{kb_name}** 中的文档 **{doc_name}** 已成功索引。分块数：{chunk_count}，Token "
+"数：{token_count}。"
+
+msgid "notify_document_mention_content"
+msgstr ""
+"有人在文档中提到了您。\n"
+"\n"
+"打开文档查看相关内容。"
+
+msgid "notify_document_mention_detail"
+msgstr ""
+"{actor} 在《{document}》中提到了您：\n"
+"\n"
+"“{excerpt}”\n"
+"\n"
+"打开文档查看相关内容。"
+
+msgid "notify_document_mention_where"
+msgstr ""
+"{actor} 在《{document}》中提到了您。\n"
+"\n"
+"打开文档查看相关内容。"
+
+msgid "notify_document_mention_someone"
+msgstr "有人"
+
+msgid "notify_document_mention_title"
+msgstr "新的文档提及"
 
 msgid "notify_kb_batch_indexed_content"
 msgstr "知识库 **{kb_name}** 中的批量文档已成功索引，共处理完成 {count} 个文档。"
@@ -1574,7 +1954,14 @@ msgid "notify_kb_doc_indexed_title"
 msgstr "文档索引成功"
 
 msgid "notify_login_anomaly_content"
-msgstr "检测到您的账户从异常位置或设备登录。\n\n- **IP 地址**: {ip_address}\n- **时间**: {login_time}\n- **设备信息**: {user_agent}\n\n如果这不是您本人的操作，请立即修改密码。"
+msgstr ""
+"检测到您的账户从异常位置或设备登录。\n"
+"\n"
+"- **IP 地址**: {ip_address}\n"
+"- **时间**: {login_time}\n"
+"- **设备信息**: {user_agent}\n"
+"\n"
+"如果这不是您本人的操作，请立即修改密码。"
 
 msgid "notify_login_anomaly_title"
 msgstr "检测到异常登录"
@@ -1693,6 +2080,12 @@ msgstr "工作流 **{workflow_name}** 已成功完成。耗时：{duration}ms，
 msgid "notify_workflow_run_success_title"
 msgstr "工作流运行完成"
 
+msgid "notify_workflow_pause_pending_title"
+msgstr "工作流等待处理"
+
+msgid "notify_workflow_pause_pending_content"
+msgstr "工作流 **{workflow_name}** 在节点 **{node_name}** 等待处理。"
+
 msgid "notify_tool_approval_pending_title"
 msgstr "工具待审批"
 
@@ -1725,6 +2118,9 @@ msgstr "密码修改成功"
 
 msgid "password_expired"
 msgstr "您的密码已过期，请修改密码后继续。"
+
+msgid "password_expiring_soon"
+msgstr "您的密码将在 {days} 天后过期，请尽快修改。"
 
 msgid "password_login_disabled"
 msgstr "密码登录已禁用。请使用 SSO 登录。"
@@ -1773,6 +2169,117 @@ msgstr "该权限代码已存在"
 
 msgid "profile_updated"
 msgstr "个人资料更新成功"
+
+msgid "project_access_denied"
+msgstr "您无权访问此项目"
+
+msgid "project_agent_added"
+msgstr "项目智能体已更新"
+
+msgid "project_agent_not_available"
+msgstr "该智能体在当前团队中不可用"
+
+msgid "project_agent_not_found"
+msgstr "项目智能体未找到"
+
+msgid "project_agent_removed"
+msgstr "项目智能体已移除"
+
+msgid "project_asset_deleted"
+msgstr "文件已移入回收站"
+
+msgid "project_asset_not_found"
+msgstr "资产未找到"
+
+msgid "project_created"
+msgstr "项目创建成功"
+
+msgid "project_deleted"
+msgstr "项目删除成功"
+
+msgid "project_document_not_ready"
+msgstr "文档协作正在初始化，请稍后重试"
+
+msgid "project_document_created"
+msgstr "文档已创建"
+
+msgid "project_document_deleted"
+msgstr "文档已移入回收站"
+
+msgid "project_document_not_found"
+msgstr "文档未找到"
+
+msgid "project_document_restored"
+msgstr "文档已恢复"
+
+msgid "project_document_too_large"
+msgstr "文档内容过大"
+
+msgid "project_document_updated"
+msgstr "文档已保存"
+
+msgid "project_folder_created"
+msgstr "文件夹已创建"
+
+msgid "project_folder_deleted"
+msgstr "文件夹已移入回收站"
+
+msgid "project_folder_depth_exceeded"
+msgstr "文件夹层级超出限制"
+
+msgid "project_folder_move_invalid"
+msgstr "不能把文件夹移动到自身或其子文件夹下"
+
+msgid "project_folder_name_exists"
+msgstr "同级已存在同名文件夹"
+
+msgid "project_folder_not_empty"
+msgstr "文件夹不为空"
+
+msgid "project_folder_not_found"
+msgstr "文件夹未找到"
+
+msgid "project_folder_updated"
+msgstr "文件夹已更新"
+
+msgid "project_last_owner_required"
+msgstr "项目至少需要保留一名所有者"
+
+msgid "project_member_added"
+msgstr "项目成员已更新"
+
+msgid "project_member_not_found"
+msgstr "项目成员未找到"
+
+msgid "project_member_not_in_team"
+msgstr "该用户不是当前团队成员"
+
+msgid "project_member_removed"
+msgstr "项目成员已移除"
+
+msgid "project_member_updated"
+msgstr "项目成员角色已更新"
+
+msgid "project_not_found"
+msgstr "项目未找到"
+
+msgid "project_updated"
+msgstr "项目更新成功"
+
+msgid "project_folder_restored"
+msgstr "文件夹已恢复"
+
+msgid "project_asset_restored"
+msgstr "文件已恢复"
+
+msgid "project_folder_purged"
+msgstr "文件夹已永久删除"
+
+msgid "project_asset_purged"
+msgstr "文件已永久删除"
+
+msgid "project_document_purged"
+msgstr "文档已永久删除"
 
 msgid "registration_disabled"
 msgstr "注册功能已关闭"
@@ -2083,7 +2590,6 @@ msgstr "由于在其他设备登录，您的会话已过期"
 msgid "setting_not_found"
 msgstr "设置 '{key}' 未找到"
 
-
 msgid "smtp_not_configured"
 msgstr "邮件服务未配置"
 
@@ -2110,6 +2616,15 @@ msgstr "提供商名称必须以小写字母开头，且只能包含小写字母
 
 msgid "sso_login_failed"
 msgstr "SSO 登录失败"
+
+msgid "sso_provider_config_error"
+msgstr "SSO 提供商配置错误：{error}"
+
+msgid "sso_provider_config_error_generic"
+msgstr "SSO 提供商配置无效"
+
+msgid "sso_provider_config_valid"
+msgstr "SSO 提供商配置有效"
 
 msgid "sso_missing_authorization_code"
 msgstr "缺少 authorization code"
@@ -2213,12 +2728,27 @@ msgstr "需要团队所有者权限"
 msgid "team_updated"
 msgstr "团队更新成功"
 
-
 msgid "test_email_body_html"
-msgstr "\n<!DOCTYPE html>\n<html>\n<head>\n    <meta charset=\"utf-8\">\n</head>\n<body style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;\">\n    <h2 style=\"color: #333;\">✅ SMTP 配置测试成功</h2>\n    <p>这是一封来自 <strong>{site_name}</strong> 的测试邮件。</p>\n    <p style=\"color: #666;\">如果您收到了这封邮件，说明 SMTP 配置正确。</p>\n</body>\n</html>\n"
+msgstr ""
+"\n"
+"<!DOCTYPE html>\n"
+"<html>\n"
+"<head>\n"
+"    <meta charset=\"utf-8\">\n"
+"</head>\n"
+"<body style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', "
+"Roboto, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;\">\n"
+"    <h2 style=\"color: #333;\">✅ SMTP 配置测试成功</h2>\n"
+"    <p>这是一封来自 <strong>{site_name}</strong> 的测试邮件。</p>\n"
+"    <p style=\"color: #666;\">如果您收到了这封邮件，说明 SMTP 配置正确。</p>\n"
+"</body>\n"
+"</html>\n"
 
 msgid "test_email_body_text"
-msgstr "这是一封来自 {site_name} 的测试邮件。\n\n如果您收到了这封邮件，说明 SMTP 配置正确。"
+msgstr ""
+"这是一封来自 {site_name} 的测试邮件。\n"
+"\n"
+"如果您收到了这封邮件，说明 SMTP 配置正确。"
 
 msgid "test_email_sent"
 msgstr "测试邮件发送成功"
@@ -2226,17 +2756,14 @@ msgstr "测试邮件发送成功"
 msgid "test_email_subject"
 msgstr "【{site_name}】测试邮件"
 
-
 msgid "test_notification_title"
 msgstr "【{site_name}】测试消息"
-
 
 msgid "test_webhook_content"
 msgstr "这是一条测试消息，如果您收到此消息，说明 Webhook 通知配置正确。"
 
 msgid "test_webhook_sent"
 msgstr "测试 Webhook 通知发送成功"
-
 
 msgid "token_expired"
 msgstr "令牌已过期"
@@ -2255,6 +2782,21 @@ msgstr "该工具未定义代码"
 
 msgid "tool_name_invalid_format"
 msgstr "工具名称必须以字母开头，且只能包含字母、数字和下划线"
+
+msgid "tool_config_already_exists"
+msgstr "工具配置已存在"
+
+msgid "tool_config_created"
+msgstr "工具配置创建成功"
+
+msgid "tool_config_deleted"
+msgstr "工具配置删除成功"
+
+msgid "tool_config_not_found"
+msgstr "工具配置不存在"
+
+msgid "tool_config_updated"
+msgstr "工具配置更新成功"
 
 msgid "tool_connection_access_denied"
 msgstr "你没有使用该连接的权限"
@@ -2282,11 +2824,6 @@ msgstr "另一个默认连接被同时选中，请刷新后重试"
 
 msgid "tool_connection_default_required"
 msgstr "该工具存在多个个人连接，请在连接设置中设定默认连接或显式选择连接"
-
-
-
-
-
 
 msgid "tool_connection_inactive"
 msgstr "该连接已撤销或需要重新认证，请在连接设置中重新连接"
@@ -2387,6 +2924,9 @@ msgstr "交互响应内容过大"
 msgid "run_interaction_sampling_failed"
 msgstr "模型无法完成采样请求"
 
+msgid "run_interaction_model_quota_exceeded"
+msgstr "该采样请求的模型额度已用尽"
+
 msgid "tool_create_memory_entity"
 msgstr "创建记忆实体"
 
@@ -2401,6 +2941,12 @@ msgstr "工具删除成功"
 
 msgid "tool_duplicated"
 msgstr "工具复制成功"
+
+msgid "tool_execute_error"
+msgstr "工具执行失败：{error}"
+
+msgid "tool_execute_success"
+msgstr "工具执行成功"
 
 msgid "tool_knowledge_search"
 msgstr "知识库搜索"
@@ -2422,6 +2968,7 @@ msgstr "工具定义不接受明文密钥：{fields}。请声明连接字段并�
 
 msgid "tool_search_memory"
 msgstr "搜索记忆"
+
 msgid "tool_get_memory_subgraph"
 msgstr "获取记忆关系图"
 
@@ -2455,8 +3002,40 @@ msgstr "更新记忆实体"
 msgid "tool_updated"
 msgstr "工具更新成功"
 
+msgid "tool_name_required"
+msgstr "工具名称不能为空"
+
+msgid "agent_context_required_for_knowledge_search"
+msgstr "knowledge_search 需要 Agent 上下文"
+
 msgid "query_parameter_required"
 msgstr "缺少 query 参数"
+
+msgid "user_context_required_for_memory_tools"
+msgstr "记忆工具需要用户上下文"
+
+msgid "memory_tool_create_entity_requires_name_and_entity_type"
+msgstr "create_memory_entity 需要 name 和 entity_type 参数"
+
+msgid "memory_tool_create_relation_requires_fields"
+msgstr ""
+"create_memory_relation 需要 source_entity_name、target_entity_name 和 "
+"relation_type 参数"
+
+msgid "memory_tool_update_entity_requires_entity_name"
+msgstr "update_memory_entity 需要 entity_name 参数"
+
+msgid "memory_tool_search_requires_query"
+msgstr "search_memory 需要 query 参数"
+
+msgid "invalid_mcp_tool_name_format"
+msgstr "无效的 MCP 工具名称格式：{tool_name}"
+
+msgid "agent_context_required_for_mcp_tool"
+msgstr "MCP 工具需要 Agent 上下文"
+
+msgid "mcp_tool_not_found"
+msgstr "未找到 MCP 工具：{server_name}"
 
 msgid "mcp_tool_missing_configuration"
 msgstr "MCP 工具缺少配置：{tool_name}"
@@ -2466,6 +3045,9 @@ msgstr "HTTP URL 缺少模板字段的值：{fields}"
 
 msgid "mcp_tool_execution_failed"
 msgstr "MCP 工具执行失败"
+
+msgid "custom_tool_not_found"
+msgstr "未找到自定义工具“{tool_name}”"
 
 msgid "custom_image_provider_requires_base_url"
 msgstr "自定义图像供应商需要配置 base_url"
@@ -2635,18 +3217,26 @@ msgstr "该工具需要审批，但当前执行上下文不支持审批，未执
 msgid "tool_execution_outcome_unknown"
 msgstr "工具调用结果未知，未自动重试"
 
+msgid "tool_approval_inside_container"
+msgstr "迭代或循环内部不支持工具审批，未执行该调用"
+
 msgid "http_tool_request_failed_status"
 msgstr "HTTP 请求失败，状态码：{status_code}"
 
 msgid "http_tool_url_invalid"
 msgstr "HTTP URL 无效"
+
 msgid "http_tool_url_host_not_allowed"
 msgstr "不允许访问该 HTTP URL 主机"
+
 msgid "http_tool_url_host_cannot_be_resolved"
 msgstr "无法解析 HTTP URL 主机"
 
 msgid "database_engine_unsupported"
 msgstr "内置数据库工具不支持该数据库引擎"
+
+msgid "database_connection_failed"
+msgstr "数据库连接失败"
 
 msgid "database_host_cannot_be_resolved"
 msgstr "无法解析数据库主机"
@@ -2662,6 +3252,12 @@ msgstr "代码工具执行失败"
 
 msgid "llm_processing_failed"
 msgstr "LLM 处理失败"
+
+msgid "custom_parser_failed_placeholder"
+msgstr "[自定义解析器失败]"
+
+msgid "custom_parser_filename"
+msgstr "解析错误"
 
 msgid "verification_code_invalid"
 msgstr "验证码无效"
@@ -2711,6 +3307,9 @@ msgstr "请选择有效的站点默认搜索服务"
 msgid "web_search_credentials_unreadable"
 msgstr "无法解密已保存的搜索凭证，请在站点配置中替换"
 
+msgid "web_search_site_managed"
+msgstr "网页搜索由站点管理员在专用配置入口集中管理"
+
 msgid "web_search_unsupported_engine"
 msgstr "不支持的搜索引擎：{search_engine}"
 
@@ -2728,6 +3327,7 @@ msgstr "HTTP 错误：{status_code}"
 
 msgid "fetch_webpage_unsupported_scheme"
 msgstr "不支持的 URL 协议，仅支持 HTTP/HTTPS 链接"
+
 msgid "unit_convert_unsupported_units"
 msgstr "无法在 {from_unit} 和 {to_unit} 之间转换"
 
@@ -2775,7 +3375,6 @@ msgstr "Webhook 令牌重新生成成功"
 
 msgid "webhook_trigger_disabled"
 msgstr "此工作流未启用 Webhook 触发"
-
 
 msgid "welcome_message"
 msgstr "欢迎使用 Clouisle API"
@@ -2909,11 +3508,29 @@ msgstr "未找到工作流版本差异"
 msgid "workflow_version_restored"
 msgstr "工作流版本恢复成功"
 
+msgid "workflow_template_access_denied"
+msgstr "您没有权限访问此工作流模板"
+
+msgid "workflow_template_delete_failed"
+msgstr "删除工作流模板失败"
+
+msgid "workflow_template_not_found"
+msgstr "工作流模板未找到"
+
+msgid "workflow_template_instantiate_failed"
+msgstr "实例化工作流模板失败"
+
+msgid "workflow_template_rating_failed"
+msgstr "提交工作流模板评分失败"
+
 msgid "media_provider_not_allowed_for_agent"
 msgstr "当前智能体不允许使用提供商“{provider}”"
 
 msgid "image_generation_not_enabled_for_agent"
 msgstr "当前智能体未启用图片生成"
+
+msgid "image_generation_exceeds_agent_limit"
+msgstr "图片生成请求超出当前智能体限制（{max_images}）"
 
 msgid "image_reference_images_disabled"
 msgstr "当前智能体已禁用参考图"
@@ -2937,7 +3554,9 @@ msgid "image_generation_failed"
 msgstr "图片生成失败：{error}"
 
 msgid "image_generation_succeeded"
-msgstr "图片生成成功。使用模型 {model} 生成了 {count} 张图片。提示词：{prompt}。生成的图片已由界面展示，最终回复中不要输出 Markdown 或 HTML 图片，也不要编造图片地址。"
+msgstr ""
+"图片生成成功。使用模型 {model} 生成了 {count} 张图片。提示词：{prompt}。生成的图片已由界面展示，最终回复中不要输出 "
+"Markdown 或 HTML 图片，也不要编造图片地址。"
 
 msgid "video_generation_not_enabled_for_agent"
 msgstr "当前智能体未启用视频生成"
@@ -2974,6 +3593,9 @@ msgstr "发现重复的输入参数名称：{names}"
 
 msgid "workflow_validation_no_start_node"
 msgstr "未找到开始节点"
+
+msgid "workflow_validation_no_answer_node"
+msgstr "未找到输出（answer）节点"
 
 msgid "workflow_validation_node_no_upstream"
 msgstr "节点 {node_id} 没有上游连接"
@@ -3038,6 +3660,12 @@ msgstr "创建通知失败"
 msgid "rag_search_failed"
 msgstr "知识库检索失败"
 
+msgid "invalid_mcp_tool_name"
+msgstr "无效的 MCP 工具名称"
+
+msgid "unsupported_tool_type"
+msgstr "不支持的工具类型"
+
 msgid "run_not_waiting_for_answers"
 msgstr "运行未处于等待用户输入状态"
 
@@ -3081,6 +3709,18 @@ msgid "integration_config_valid"
 msgstr "集成配置有效"
 
 msgid "integration_config_error_generic"
+msgstr "集成配置检查失败"
+
+msgid "audit_log_create_integration"
+msgstr "创建集成"
+
+msgid "audit_log_update_integration"
+msgstr "更新集成"
+
+msgid "audit_log_delete_integration"
+msgstr "删除集成"
+
+msgid "audit_log_test_integration_failed"
 msgstr "集成配置检查失败"
 
 msgid "feishu_document_source_managed"
@@ -3131,8 +3771,22 @@ msgstr "该飞书知识空间已连接到所选知识库。"
 msgid "feishu_knowledge_space_unavailable"
 msgstr "飞书应用无法访问所选知识空间，请检查应用的资源访问权限。"
 
+msgid "audit_log_create_feishu_knowledge_source"
+msgstr "创建飞书知识库同步源"
+
+msgid "audit_log_update_feishu_knowledge_source"
+msgstr "更新飞书知识库同步源"
+
+msgid "audit_log_sync_feishu_knowledge_source"
+msgstr "执行飞书知识库同步"
+
+msgid "audit_log_delete_feishu_knowledge_source"
+msgstr "删除飞书知识库同步源"
+
 msgid "feishu_knowledge_missing_api_permissions"
-msgstr "飞书应用缺少 API 权限（99991672）。当前失败接口要求的权限：{scopes}（以飞书权限页说明为准）。请在飞书开放平台 → 当前应用 → 权限管理申请这些权限，完成版本发布及管理员审批后重试。"
+msgstr ""
+"飞书应用缺少 API 权限（99991672）。当前失败接口要求的权限：{scopes}（以飞书权限页说明为准）。请在飞书开放平台 → 当前应用 → "
+"权限管理申请这些权限，完成版本发布及管理员审批后重试。"
 
 msgid "feishu_knowledge_required_scopes_unknown"
 msgstr "飞书未返回具体权限名称，请查看开放平台中对应接口的权限要求"
@@ -3212,11 +3866,35 @@ msgstr "目标知识库已无写权限，采集已停止，请在个人设置中
 msgid "wechat_reply_heading"
 msgstr "知识库采集：{name}"
 
+msgid "wechat_item_completed"
+msgstr "已索引"
+
+msgid "wechat_item_duplicate"
+msgstr "已收录"
+
+msgid "wechat_item_error"
+msgstr "失败"
+
+msgid "wechat_item_pending"
+msgstr "处理中"
+
 msgid "wechat_text_encoding"
 msgstr "文本文件需要使用 UTF-8 编码，请转换后再采集。"
 
 msgid "wechat_binary_content"
 msgstr "文件内容与声明的文档格式不符。"
+
+msgid "audit_log_connect_wechat_binding"
+msgstr "授权微信连接"
+
+msgid "audit_log_update_wechat_binding"
+msgstr "修改微信采集配置"
+
+msgid "audit_log_disconnect_wechat_binding"
+msgstr "断开微信连接"
+
+msgid "audit_log_collect_wechat_content"
+msgstr "采集微信知识内容"
 
 msgid "wechat_purpose_busy"
 msgstr "仍有任务在处理，请等待完成，或停止 Agent 任务后再切换用途。"
@@ -3251,9 +3929,10 @@ msgstr "微信回复上下文不可用，请在网页会话中查看结果。"
 msgid "wechat_agent_binding_disconnected"
 msgstr "微信连接已失效。"
 
-
 msgid "wechat_agent_help"
-msgstr "命令：/智能体（/agents）查看可用智能体；/使用 <编号>（/use <number>）在空闲时切换智能体；/新对话（/new）开始新对话；/停止（/stop）停止任务并取消排队消息；/状态（/status）查看状态；/帮助（/help）查看帮助；/跳过（/skip）跳过待答问题。"
+msgstr ""
+"命令：/智能体（/agents）查看可用智能体；/使用 <编号>（/use "
+"<number>）在空闲时切换智能体；/新对话（/new）开始新对话；/停止（/stop）停止任务并取消排队消息；/状态（/status）查看状态；/帮助（/help）查看帮助；/跳过（/skip）跳过待答问题。"
 
 msgid "wechat_agent_agents_header"
 msgstr "可用智能体："
@@ -3274,7 +3953,9 @@ msgid "wechat_agent_use_current"
 msgstr "正在使用 {agent}，会话与配置不变。"
 
 msgid "wechat_agent_use_selected"
-msgstr "已切换到 {agent}，后续新消息将使用该智能体，并保留它原有的会话。输入变量使用默认值，语音识别模型未配置，可在个人设置 → 微信 iLink 中调整。"
+msgstr ""
+"已切换到 {agent}，后续新消息将使用该智能体，并保留它原有的会话。输入变量使用默认值，语音识别模型未配置，可在个人设置 → 微信 iLink "
+"中调整。"
 
 msgid "wechat_agent_use_variables"
 msgstr "该智能体需要配置输入变量，请到个人设置 → 微信 iLink 中填写并保存。当前智能体未改变。"
@@ -3303,11 +3984,20 @@ msgstr "Agent 任务未完成，请打开对话查看详情。"
 msgid "wechat_agent_received"
 msgstr "🤔思考中..."
 
+msgid "wechat_agent_purpose_inactive"
+msgstr "该连接当前未启用 Agent 应用用途。"
+
 msgid "wechat_agent_config_missing"
 msgstr "该连接尚未配置 Agent。"
 
 msgid "wechat_agent_busy"
 msgstr "上一条消息仍在处理中，请等待完成。"
+
+msgid "wechat_agent_unknown_command"
+msgstr "未知命令，发送 /帮助（/help）查看可用命令。"
+
+msgid "wechat_agent_answer_skipped"
+msgstr "已跳过这些问题。"
 
 msgid "wechat_agent_no_output"
 msgstr "Agent 已完成，但没有产生可见回复。"
@@ -3349,7 +4039,9 @@ msgid "wechat_agent_media_failed"
 msgstr "未能从微信下载该附件，请重新发送。"
 
 msgid "feishu_agent_help"
-msgstr "命令：/智能体（/agents）查看可用智能体；/使用（/use）<编号> 切换智能体；/新对话（/new）开始新对话；/停止（/stop）停止任务并取消排队消息；/状态（/status）查看状态；/帮助（/help）查看帮助。"
+msgstr ""
+"命令：/智能体（/agents）查看可用智能体；/使用（/use）<编号> "
+"切换智能体；/新对话（/new）开始新对话；/停止（/stop）停止任务并取消排队消息；/状态（/status）查看状态；/帮助（/help）查看帮助。"
 
 msgid "feishu_agent_status"
 msgstr "智能体：{agent} — 状态：{status}"
@@ -3528,44 +4220,17 @@ msgstr "需要 OAuth 客户端密钥，请联系工具管理员配置"
 msgid "tool_oauth_pkce_unsupported"
 msgstr "OAuth 提供方不支持 PKCE S256"
 
-msgid "run_interaction_not_found"
-msgstr "交互请求不存在"
-
-msgid "run_interaction_access_denied"
-msgstr "你无权响应该交互请求"
-
-msgid "run_interaction_not_pending"
-msgstr "该交互请求已不处于待处理状态"
-
-msgid "run_interaction_expired"
-msgstr "该交互请求已过期"
-
-msgid "run_interaction_connection_lost"
-msgstr "MCP 连接已断开，该请求无法恢复"
-
-msgid "run_interaction_invalid_response"
-msgstr "交互响应无效"
-
-msgid "run_interaction_schema_invalid"
-msgstr "交互响应与请求的 schema 不匹配"
-
-msgid "run_interaction_secret_field_rejected"
-msgstr "不能通过交互表单收集敏感字段"
-
-msgid "run_interaction_url_not_allowed"
-msgstr "该交互 URL 不被允许"
-
-msgid "run_interaction_content_too_large"
-msgstr "交互响应内容过大"
-
-msgid "run_interaction_sampling_failed"
-msgstr "模型无法完成采样请求"
-
 msgid "run_interaction_idempotency_conflict"
 msgstr "该交互响应与之前的提交冲突"
 
 msgid "channel_approval_prompt"
-msgstr "需要确认工具调用\n操作：{operation}\n作用：{description}\n账号：{account}\n参数（已脱敏）：{parameters}\n请回复完整命令 /approve {code} 允许，或 /reject {code} 拒绝。直接回复“同意”或“拒绝”等普通文字不能作出决定。"
+msgstr ""
+"需要确认工具调用\n"
+"操作：{operation}\n"
+"作用：{description}\n"
+"账号：{account}\n"
+"参数（已脱敏）：{parameters}\n"
+"请回复完整命令 /approve {code} 允许，或 /reject {code} 拒绝。直接回复“同意”或“拒绝”等普通文字不能作出决定。"
 
 msgid "channel_approval_invalid"
 msgstr "该确认无效、已过期或已处理。"
@@ -3581,6 +4246,45 @@ msgstr "工具正在等待确认，请回复上方包含完整执行 UUID 的 /a
 
 msgid "channel_approval_unsupported"
 msgstr "此渠道暂不支持当前等待交互，可使用 /stop 停止运行。"
+
+msgid "agent_run_auth_error"
+msgstr "当前 AI 模型服务鉴权失败，暂时无法回复。请联系管理员检查模型配置。"
+
+msgid "agent_run_connection_error"
+msgstr "抱歉，当前连接 AI 服务出现异常，暂时无法完成回复。请稍后重试。"
+
+msgid "agent_run_content_filter"
+msgstr "抱歉，本次请求或生成内容触发了安全策略限制，请调整内容后重试。"
+
+msgid "agent_run_context_lost"
+msgstr "抱歉，当前对话或智能体已不可用，请开启新的对话重试。"
+
+msgid "agent_run_enqueue_failed"
+msgstr "抱歉，当前任务暂时无法排队执行，请稍后重试。"
+
+msgid "agent_run_lock_busy"
+msgstr "当前对话已有正在处理的回复，请稍候再试。"
+
+msgid "agent_run_model_unavailable"
+msgstr "抱歉，当前智能体关联的模型暂不可用，请联系管理员检查模型配置。"
+
+msgid "agent_run_quota_error"
+msgstr "抱歉，当前可用模型配额不足，暂时无法继续回复，请联系管理员处理。"
+
+msgid "agent_run_rate_limit_error"
+msgstr "当前请求较为集中，AI 服务暂时限流，请稍等片刻后重试。"
+
+msgid "agent_run_service_unavailable"
+msgstr "抱歉，智能体服务暂时遇到异常，无法完成本次回复，请稍后重试。"
+
+msgid "agent_run_task_crashed"
+msgstr "抱歉，智能体运行意外中断，请稍后重试。"
+
+msgid "agent_run_timeout_error"
+msgstr "抱歉，本次回复生成超时，服务当前较忙，请稍后重试或简化请求。"
+
+msgid "agent_run_worker_lost"
+msgstr "抱歉，后台执行节点在完成前意外中断，请尝试重新生成。"
 
 msgid "cannot_chat_with_self"
 msgstr "无法与自己发起聊天。"
@@ -3620,3 +4324,67 @@ msgstr "告警规则未找到"
 
 msgid "email_recipient_greeting"
 msgstr "您好，{name}，"
+
+msgid "project_agent_snapshot_too_large"
+msgstr "该文档过大，无法作为固定快照发送给智能体"
+
+msgid "project_agent_task_lease_lost"
+msgstr "该结果块的恢复租约已不属于你"
+
+msgid "project_agent_task_result_duplicate"
+msgstr "文档中存在多个属于该智能体任务的结果块"
+
+msgid "project_agent_task_result_missing"
+msgstr "文档中尚不存在该智能体结果块"
+
+msgid "project_agent_task_conflict"
+msgstr "该操作 ID 已被用于不同的任务内容"
+
+msgid "project_agent_task_not_found"
+msgstr "文档智能体任务未找到"
+
+msgid "project_version_not_found"
+msgstr "文档版本未找到"
+
+msgid "project_history_invalid"
+msgstr "文档历史请求无效"
+
+msgid "project_history_archive_unavailable"
+msgstr "文档历史归档暂不可用，未省略任何记录"
+
+msgid "project_history_session_not_found"
+msgstr "编辑会话不存在或不属于当前用户"
+
+msgid "project_mention_notification_not_found"
+msgstr "提及通知未找到"
+
+msgid "project_mention_notification_not_durable"
+msgstr "提及通知尚未持久化"
+
+msgid "project_document_conflict"
+msgstr "文档快照包含无法验证的智能体任务块"
+
+msgid "todo_not_found"
+msgstr "待办未找到"
+
+msgid "todo_access_denied"
+msgstr "您无权访问此待办"
+
+msgid "todo_created"
+msgstr "待办创建成功"
+
+msgid "todo_updated"
+msgstr "待办更新成功"
+
+msgid "todo_deleted"
+msgstr "待办删除成功"
+
+msgid "video_generation_failed_safe"
+msgstr "视频生成失败，请重试。"
+
+msgid "video_generation_output_unavailable"
+msgstr "生成的视频无法添加到当前项目。"
+
+msgid "video_generation_pending_expired"
+msgstr "视频生成超时，未能完成。"
+

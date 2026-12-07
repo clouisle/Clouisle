@@ -388,7 +388,12 @@
           "incomplete": "incomplete",
           "expired": "Trace spans have expired; missing payloads can no longer be recovered.",
           "truncated": "Trace data was truncated at the retention limit.",
-          "error": "Run error"
+          "error": "Run error",
+          "errorMessage": "User message",
+          "errorDetail": "Error detail",
+          "conversationId": "Conversation ID",
+          "copyDetail": "Copy detail",
+          "copiedDetail": "Copied"
         },
         "timeline": {
           "title": "Execution timeline",

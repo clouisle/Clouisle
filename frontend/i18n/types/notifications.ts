@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-02T08:57:05.390Z
+// GENERATED — 2026-12-06T15:03:54.679Z
 // Source: i18n/en/notifications.json
 export type NotificationsMessages = {
   notifications: {
@@ -105,6 +105,7 @@ export type NotificationsMessages = {
         quota_near_limit: string
         quota_exceeded: string
         user_mention: string
+        colsland_document_mention: string
         user_assigned: string
       }
       createScope: string
@@ -147,6 +148,13 @@ export type NotificationsMessages = {
       approvalCardTitle: string
       approvalCardResolvedTitle: string
       approvalCardOpenRun: string
+      documentMentionTitle: string
+      documentMentionActorSuffix: string
+      documentMentionMentionedYou: string
+      documentMentionProject: string
+      documentMentionDocument: string
+      documentMentionContent: string
+      openMentionedDocument: string
       inputPlaceholder: string
       messagesMatched: string
       sectionConversations: string

@@ -971,6 +971,10 @@ class SandboxArtifactTool:
                     else settings.SANDBOX_ARTIFACT_MAX_TOTAL_SIZE_MB
                 ),
             )
+            from app.services.document_agent_outputs import (
+                document_output_job_metadata,
+            )
+
             job = SandboxJob(
                 source=SandboxJobSource.TOOL,
                 language="python",
@@ -979,6 +983,9 @@ class SandboxArtifactTool:
                 limits=SandboxLimits(timeout_seconds=10, disk_mb=1024),
                 artifacts=artifact_specs,
                 artifact_limits=artifact_limits,
+                # Sandbox workers do not share this process's ContextVar, so
+                # the exact document run travels with the job.
+                metadata=document_output_job_metadata(),
             )
             result = await sandbox_gateway.submit_and_wait(
                 job,

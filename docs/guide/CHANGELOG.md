@@ -28,6 +28,14 @@ fallback.
 
 ### Added
 
+- Colsland documents support `@agent` mentions: selecting an agent inserts a reference only, and clicking **Run** immediately uses the text in that block as the instruction for a durable agent task on a frozen snapshot of the current document. The agent reads the document through server-authorized, budgeted read-only tools; its result block displays the answer and the initiating user, along with task status and controls.
+- Document agents can now open files and images that appear in the document: the model discovers media blocks, attaches a needed resource to the current run, then reads it with the existing attachment tools. Images reach vision-capable models as real image input; plain-text models fail explicitly. Attachment access is revalidated against the run, document, project, resource checksum and current user permissions, and is hidden from ordinary conversation history and downloads. No separate migration command is required: API startup validates the schema and bootstraps it automatically (serialized by an advisory lock) when required tables are missing; the added binding table is covered.
+- Document Agent mentions display the linked agent's current icon, including on existing mentions; unavailable images fall back to the agent initial.
+- Later document-agent runs can read completed Agent result blocks in the same document, including the answer, agent name and initiating user; results remain subject to the existing snapshot and reading limits.
+- Document and API agent invocations remain available in Agent orchestration history, but are excluded from the interactive Chat history. Document readers only see the final answer projection, without the initiator's messages, tool arguments or reasoning.
+- Document mention notifications now name the actor, the document title and a quoted excerpt of the paragraph around the mention, so the message center is readable without opening the document.
+- Message-center navigation: document mentions now render as compact user chips; hovering one opens a profile card whose **Message** action creates or opens the direct conversation in the project's team.
+- Colsland documents now support project-scoped inline `@mentions` with permission-filtered member search, durable notification delivery to the recipient's project-team system conversation, message-center team switching, a workspace message-center entry, and navigation to the selected mention after document sync. Clients that do not advertise inline-mention schema support are refused when the document contains mentions; legacy live sockets are closed before mention-bearing updates are applied or relayed. Publish mentions with a full stop-and-restart (see `docs/plan/colsland-document-mentions.md`).
 - Agent chat history is isolated per calling surface. One conversation belongs to
 exactly one surface: the platform Agent Chat (JWT) or one API key. A key can no longer
 read, continue or edit another key's history — even when both keys belong to the same
@@ -50,6 +58,22 @@ rules, so the feature only ever narrows access; a policy that no longer validate
 
 ### Changed
 
+- Document agent tasks are always available. Publish with a **full stop-and-restart**: stop every API/WebSocket worker and Celery worker, then start the new build. Do not use an incremental/rolling rollout — older builds lack the `agent_task_schema` gate and can still write `agentTask` blocks while sharing a document with a new worker. Remove Agent blocks before returning to an older build.
+
+- Database initialization is automatic. API and Celery worker startup validate the schema and, only when required tables are missing, run the idempotent bootstrap under a PostgreSQL advisory lock; normal restarts execute no DDL. Compose, Helm and Kubernetes no longer define a separate bootstrap service, hook Job or init container, and operators never run a migration command.
+
+- Tool approvals are delivered as messages instead of a separate inbox page. Opening a
+gate notifies every approver — a high-priority notification-center entry bridged as an IM
+system card — where it can be approved or rejected in place, with a link to the paused run.
+Recipients come from the same predicate that authorizes the decision, so a notified user
+can always act; inactive users are skipped. A decided request keeps its message: the card
+reports the outcome, who decided and when, so the conversation stays the record of an
+approval that was acted on. A gate still waiting on other approvers shows the decider's
+vote plus "waiting for other approvers" while the remaining cards stay actionable, and
+cards display the current result from the approval record when their message page loads.
+The separate `/app/approvals` inbox page and its "Approvals" navigation entry are removed; `GET /api/v1/tool-approvals` stays available as the API and documented
+fallback.
+
 - Webhook trigger submissions now also require the API key owner to have platform access to the workflow, matching the check that guards the returned run stream. A key whose owner cannot open that stream gets `403` instead of queuing a run nobody can follow. Webhook file uploads and API-key scope are unchanged.
 - Workflow tool calls no longer bypass tool approval: the tool's stored policy applies to
   them exactly as to Agent calls, and a legacy `user`/`team_role` audience now fails closed
@@ -62,6 +86,11 @@ rules, so the feature only ever narrows access; a policy that no longer validate
   its `api_key_id` column or, for pre-column rows, its worker payload. A run that names no key
   is no longer decidable by an explicit execution id, matching the key-scoped list, which
   already excluded it.
+
+### Fixed
+
+- Reconnect the message-center event stream when the server closes it cleanly, and refresh unread counts, conversations and the current message window after reconnection. Fix TypeScript errors in the document-mention editor and locale types.
+- Resend an unacknowledged document mention while the socket stays connected, so a dropped ACK no longer leaves the mention pending forever; a late attempt can no longer overwrite a delivered or failed mention event status.
 
 ### Removed
 

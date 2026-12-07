@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:
 import React from 'react'
 import { NextIntlClientProvider } from '@/lib/i18n'
 import * as navigation from '@/lib/navigation'
-import { ThemeProvider } from 'next-themes'
+import { ThemeProvider } from '@/lib/theme'
 import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
 
 import authMessages from '@/i18n/en/auth.json'

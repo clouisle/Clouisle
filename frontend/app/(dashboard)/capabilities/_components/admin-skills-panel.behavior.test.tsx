@@ -166,12 +166,12 @@ describe('AdminSkillsPanel', () => {
     const renderer = await render()
 
     expect(JSON.stringify(renderer.toJSON())).toContain('Reporter')
-    expect(adminSkillsApi.list).toHaveBeenLastCalledWith(expect.objectContaining({ search: 'old', include_system: true }))
+    expect(adminSkillsApi.list).toHaveBeenLastCalledWith(expect.objectContaining({ search: 'old', include_system: true }), { silent: true })
 
     act(() => renderer.root.findByProps({ placeholder: 'platform.skills.searchPlaceholder' }).props.onChange({ target: { value: 'next' } }))
     expect(setQuery).toHaveBeenCalledWith('next')
     act(() => button(renderer, 'common.status').props.onClick())
-    expect(adminSkillsApi.list).toHaveBeenLastCalledWith(expect.objectContaining({ status: ['enabled'] }))
+    expect(adminSkillsApi.list).toHaveBeenLastCalledWith(expect.objectContaining({ status: ['enabled'] }), { silent: true })
     act(() => button(renderer, 'common.reset').props.onClick())
     expect(setQuery).toHaveBeenCalledWith('')
   })
@@ -185,7 +185,7 @@ describe('AdminSkillsPanel', () => {
     const paging = () => renderer.root.findAllByType('button').filter((item) => item.props.className === 'h-8 w-8')
 
     await act(async () => { paging()[2]!.props.onClick() })
-    expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }))
+    expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }), { silent: true })
     const callsAfterPaging = list.mock.calls.length
 
     const search = () => renderer.root.findByProps({ placeholder: 'platform.skills.searchPlaceholder' })
@@ -200,7 +200,7 @@ describe('AdminSkillsPanel', () => {
 
     await waitForDebounce()
     expect(list.mock.calls.length).toBe(callsAfterPaging + 1)
-    expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, search: 'dai' }))
+    expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, search: 'dai' }), { silent: true })
   })
 
   test('previews git packages and installs the selected non-conflicting skill', async () => {
@@ -220,13 +220,13 @@ describe('AdminSkillsPanel', () => {
     act(() => renderer.root.findByProps({ placeholder: 'main' }).props.onChange({ target: { value: ' main ' } }))
     await act(async () => renderer.root.findAllByType('button').filter((item) => text(item.props.children).includes('platform.skills.import.scan')).at(-1)!.props.onClick())
 
-    expect(previewGit).toHaveBeenCalledWith({ team_id: null, repo_url: 'https://github.com/acme/skills.git', ref: 'main' })
+    expect(previewGit).toHaveBeenCalledWith({ team_id: null, repo_url: 'https://github.com/acme/skills.git', ref: 'main' }, { silent: true })
     expect(JSON.stringify(renderer.toJSON())).toContain('Alpha')
     expect(JSON.stringify(renderer.toJSON())).toContain('platform.skills.import.errors.invalidPackage')
 
     await act(async () => button(renderer, 'platform.skills.import.installSelected').props.onClick())
 
-    expect(install).toHaveBeenCalledWith('session-1', { items: [{ package_path: 'skills/a', action: 'install' }], is_enabled: true })
+    expect(install).toHaveBeenCalledWith('session-1', { items: [{ package_path: 'skills/a', action: 'install' }], is_enabled: true }, { silent: true })
     expect(toastSuccess).toHaveBeenCalledWith('platform.skills.import.installed')
   })
 
@@ -248,7 +248,7 @@ describe('AdminSkillsPanel', () => {
     await act(async () => renderer.root.findAllByType('button').filter((item) => text(item.props.children).includes('platform.skills.import.scan'))[0].props.onClick())
     await act(async () => button(renderer, 'platform.skills.import.installSelected').props.onClick())
 
-    expect(install).toHaveBeenCalledWith('zip-1', { items: [{ package_path: 'skills/zip', action: 'install' }], is_enabled: true })
+    expect(install).toHaveBeenCalledWith('zip-1', { items: [{ package_path: 'skills/zip', action: 'install' }], is_enabled: true }, { silent: true })
     expect(toastError).toHaveBeenCalledWith('failed')
   })
 })

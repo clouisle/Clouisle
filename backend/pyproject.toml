@@ -70,6 +70,7 @@ dependencies = [
     "lark-oapi==1.9.0",
     "pypdf>=6.21.4",
     "pypdfium2>=5.12.1",
+    "pycrdt-websocket>=0.16.8",
     "clouisle-harness==0.1.0",
 ]
 
@@ -101,6 +102,7 @@ dev = [
     "pytest-asyncio>=1.3.0",
     "pytest-cov>=7.0.0",
     "httpx2>=2.9.1",
+    "fakeredis>=2.40.0",
 ]
 
 [tool.pytest.ini_options]

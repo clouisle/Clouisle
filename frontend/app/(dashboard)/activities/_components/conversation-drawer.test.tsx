@@ -24,6 +24,9 @@ mock.module('@/components/ui/sheet', () => ({
   SheetContent: element('sheet-content'),
 }))
 mock.module('@/components/chat', () => ({ Message: element('message') }))
+mock.module('@/components/chat/conversation-message-list', () => ({
+  ConversationMessageList: element('conversation-message-list'),
+}))
 mock.module('@/components/chat/conversation-drawer-header', () => ({
   ConversationDrawerHeader: element('drawer-header'),
 }))
@@ -112,7 +115,7 @@ describe('ConversationDrawer', () => {
       totalTokens: 15,
       userName: 'Ada',
     })
-    expect(findAll(tree, 'message').map((item) => item.props.message)).toEqual(
+    expect(findAll(tree, 'conversation-message-list')[0].props.messages).toEqual(
       convertBackendMessages.mock.results[0].value,
     )
 
@@ -130,7 +133,7 @@ describe('ConversationDrawer', () => {
       onOpenChange: mock(),
     })
     expect(findAll(emptyTree, 'drawer-header')).toHaveLength(0)
-    expect(findAll(emptyTree, 'message')).toHaveLength(0)
+    expect(findAll(emptyTree, 'conversation-message-list')).toHaveLength(0)
 
     canPerform.mockReturnValue(false)
     const populatedTree = ConversationDrawer({

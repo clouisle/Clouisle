@@ -165,7 +165,7 @@ mock.module('@/lib/i18n', () => ({ useLocale: () => 'en', useTranslations: () =>
 mock.module('@/lib/navigation', () => ({ useRouter: () => ({ push }), useSearchParams: () => new URLSearchParams('tab=runs&period=24h') }))
 mock.module('lucide-react', () => {
   const Icon = () => null
-  return { AlertTriangle: Icon, ArrowLeft: Icon, Clock3: Icon, RefreshCw: Icon, Search: Icon }
+  return { AlertTriangle: Icon, ArrowLeft: Icon, Check: Icon, Clock3: Icon, Copy: Icon, RefreshCw: Icon, Search: Icon }
 })
 mock.module('@/components/ui/badge', () => ({ Badge: ({ children }: React.PropsWithChildren) => <span>{children}</span> }))
 mock.module('@/components/ui/button', () => ({ Button: ({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) => <button {...props}>{children}</button> }))
@@ -528,5 +528,28 @@ test('does not show a previous legacy tool result while a new call loads', async
   })
   await flush()
   expect(renderedText(renderer)).toContain('second legacy result')
+  act(() => renderer.unmount())
+})
+
+test('renders operator error detail, user message, and conversation id on failed runs', async () => {
+  getRun.mockImplementationOnce(async () => ({
+    run: {
+      ...run,
+      error_message: 'Sorry, I could not reach the AI service.',
+      error_detail: 'ProviderError: Connection error. | provider=openai | model=gpt-4o',
+      conversation_id: 'conv-999',
+    },
+    spans: [],
+    trajectory: [modelEntry],
+    trace: { complete: true, expired: false, truncated: false, recorded_count: 1 },
+    meta,
+  }))
+
+  const renderer = await render()
+  const content = renderedText(renderer)
+  expect(content).toContain('Sorry, I could not reach the AI service.')
+  expect(content).toContain('ProviderError: Connection error. | provider=openai | model=gpt-4o')
+  expect(content).toContain('conv-999')
+  expect(content).toContain('runInspector.trace.copyDetail')
   act(() => renderer.unmount())
 })

@@ -549,6 +549,27 @@ describe('message converter', () => {
     })
   })
 
+  it('prefers the persisted run error over partial content', () => {
+    const converted = convertBackendMessage(message({
+      content: 'Partial answer',
+      reasoning_content: 'Partial reasoning',
+      round_status: 'error',
+      run_id: 'run-42',
+      error_code: 'ProviderError',
+      error_message: 'Provider unavailable',
+      error_detail: 'ProviderError: Connection error.',
+    }))
+
+    expect(converted?.metadata).toMatchObject({
+      isError: true,
+      preservedPartialProgress: true,
+      runId: 'run-42',
+      errorCode: 'ProviderError',
+      errorMessage: 'Provider unavailable',
+      errorDetail: 'ProviderError: Connection error.',
+    })
+  })
+
   it('keeps empty failed assistant turns so the historical error diagnostic renders', () => {
     // A failure before content/reasoning/steps were persisted must not be
     // dropped: the UI renders the error banner from metadata alone.

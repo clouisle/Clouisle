@@ -182,6 +182,7 @@ def _transition_updates(
     updated_at: datetime,
     error_code: str | None = None,
     error_message: str | None = None,
+    error_detail: str | None = None,
 ) -> dict[str, Any]:
     updates: dict[str, Any] = {
         "status": status,
@@ -202,6 +203,8 @@ def _transition_updates(
         updates["error_code"] = error_code
     if error_message is not None:
         updates["error_message"] = error_message
+    if error_detail is not None:
+        updates["error_detail"] = error_detail
     return updates
 
 
@@ -217,6 +220,7 @@ async def transition_run_if_status(
     *,
     error_code: str | None = None,
     error_message: str | None = None,
+    error_detail: str | None = None,
 ) -> AgentRun | None:
     """Transition only if the database row still has ``expected_status``.
 
@@ -229,6 +233,7 @@ async def transition_run_if_status(
         updated_at=now_utc(),
         error_code=error_code,
         error_message=error_message,
+        error_detail=error_detail,
     )
     changed = await AgentRun.filter(id=run.id, status=expected_status).update(**updates)
     if changed != 1:
@@ -288,6 +293,7 @@ async def transition_run(
     *,
     error_code: str | None = None,
     error_message: str | None = None,
+    error_detail: str | None = None,
 ) -> AgentRun:
     expected_status = run.status.value
     updated_at = now_utc()
@@ -297,6 +303,7 @@ async def transition_run(
         updated_at=updated_at,
         error_code=error_code,
         error_message=error_message,
+        error_detail=error_detail,
     )
     _apply_transition_updates(run, updates)
     await run.save(update_fields=list(updates))
@@ -983,15 +990,24 @@ async def schedule_agent_run_approval_resume(
 
         await dispatch_run(payload, run)
     except Exception as exc:
-        from app.services.error_messages import tool_error_message
+        from app.services.agent_run_errors import (
+            build_error_detail,
+            friendly_enqueue_error,
+        )
 
         logger.exception("Failed to dispatch approval resume for run %s", run.id)
+        locale = (
+            payload.get("locale")
+            if isinstance(getattr(run, "worker_payload", None), dict)
+            else None
+        )
         await transition_run_if_status(
             run,
             AgentRunStatus.QUEUED,
             AgentRunStatus.FAILED,
             error_code="enqueue_failed",
-            error_message=tool_error_message(exc, fallback_key="llm_processing_failed"),
+            error_message=friendly_enqueue_error(locale=locale),
+            error_detail=build_error_detail(exc),
         )
         current = await AgentRun.get_or_none(id=run.id)
         return current
@@ -1152,12 +1168,20 @@ async def mark_expired_runs_interrupted(*, max_age_seconds: int = 120) -> int:
         if current == str(run.id):
             # still within lease; skip
             continue
+        from app.services.agent_run_errors import friendly_worker_loss_error
+
+        locale = (
+            run.worker_payload.get("locale")
+            if isinstance(getattr(run, "worker_payload", None), dict)
+            else None
+        )
         transitioned = await transition_run_if_status(
             run,
             run.status,
             AgentRunStatus.INTERRUPTED,
             error_code="worker_loss",
-            error_message="Run worker lost before completion",
+            error_message=friendly_worker_loss_error(locale=locale),
+            error_detail="Run worker lost before completion (lease expired)",
         )
         if transitioned is not None:
             marked += 1

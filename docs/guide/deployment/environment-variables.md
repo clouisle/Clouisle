@@ -358,6 +358,171 @@ REDIS_PORT=6379
 REDIS_PASSWORD=secure_password_here
 ```
 
+## Collaboration
+
+Colsland document collaboration runs inside the API workers. Rooms are synchronized between workers through Redis, so no separate service or port is required.
+
+These two document features are always available in this release; no environment variable enables or disables them.
+
+**Deployment requirement**: publish with a **full stop-and-restart** rather than a rolling update. Stop every API/WebSocket worker and Celery worker, then start the new build. This release does not negotiate editor schemas: every client is expected to render the current document schema (inline mentions and Agent blocks) and there is no per-document capability check. Reconnecting clients restore all state from the persisted update log. Before rolling back to a build that cannot represent those nodes, remove every `agentMention` / `agentTask` block from the affected documents. See `docs/plan/colsland-document-agents.md` and `docs/plan/colsland-document-mentions.md` for the drill results.
+
+#### COLLAB_MENTION_IDLE_SECONDS
+
+**Default**: `20`. Inactivity period before a committed mention becomes eligible for delivery. Block edits extend the deadline; leaving the block can release it sooner. The periodic delivery sweep runs every minute, so fallback delivery can occur later than this interval.
+
+#### COLLAB_MENTION_MAX_WAIT_SECONDS
+
+**Default**: `600`. Maximum time continuous editing can defer a mention notification.
+
+#### COLLAB_MENTION_BARRIER_TTL_SECONDS
+
+**Default**: `60`. Lifetime of the same-WebSocket persistence barrier used before an early release. Expired barriers must be obtained again.
+
+The delayed-delivery semantics require the schema bootstrap and **all API and Celery workers** to be upgraded before enabling mentions. Older workers can deliver an insertion-time excerpt even after a mention is deleted.
+
+#### COLLAB_TICKET_TTL_SECONDS
+
+**Description**: Lifetime of a document collaboration ticket (the JWT sent as the WebSocket subprotocol)
+
+**Required**: No
+
+**Default**: `120`
+
+**Example**:
+```bash
+COLLAB_TICKET_TTL_SECONDS=120
+```
+
+#### COLLAB_BOOTSTRAP_CLAIM_SECONDS
+
+**Description**: Lease granted to the first editor converting a legacy JSON snapshot into Yjs state. Other clients receive `409` until the lease is consumed, released or expires. Keep it short: a client that claims and then closes the tab recovers within this window.
+
+**Required**: No
+
+**Default**: `5`
+
+**Example**:
+```bash
+COLLAB_BOOTSTRAP_CLAIM_SECONDS=5
+```
+
+#### COLLAB_CHECKPOINT_EVERY_UPDATES
+
+**Description**: Number of new Yjs updates after which a replay checkpoint is written. Checkpoints are derived indexes; they never delete operation-log rows. Retention and archiving are configured in **Admin → Storage settings** (`document_history_retention_days`, `document_history_archive_enabled`).
+
+**Required**: No
+
+**Default**: `500`
+
+**Example**:
+```bash
+COLLAB_CHECKPOINT_EVERY_UPDATES=500
+```
+
+#### COLLAB_CHECKPOINT_INTERVAL_SECONDS
+
+**Description**: Maximum interval between replay checkpoints for an open room with new updates.
+
+**Required**: No
+
+**Default**: `300`
+
+**Example**:
+```bash
+COLLAB_CHECKPOINT_INTERVAL_SECONDS=300
+```
+
+#### COLLAB_MAX_UPDATE_BYTES
+
+**Description**: Largest single Yjs update accepted from a client. Larger messages close the socket with `4409`.
+
+**Required**: No
+
+**Default**: `1048576` (1 MiB)
+
+**Example**:
+```bash
+COLLAB_MAX_UPDATE_BYTES=1048576
+```
+
+#### COLLAB_MAX_AWARENESS_BYTES
+
+**Description**: Largest awareness (presence/cursor) message accepted from a client
+
+**Required**: No
+
+**Default**: `65536` (64 KiB)
+
+**Example**:
+```bash
+COLLAB_MAX_AWARENESS_BYTES=65536
+```
+
+#### COLLAB_MAX_STATE_BYTES
+
+**Description**: Largest total Yjs state for one document. A room that grows past this is closed and later connections are rejected with `4409`; the snapshot API keeps its own 8 MiB limit.
+
+**Required**: No
+
+**Default**: `8388608` (8 MiB)
+
+**Example**:
+```bash
+COLLAB_MAX_STATE_BYTES=8388608
+```
+
+#### COLLAB_AUTH_RECHECK_SECONDS
+
+**Description**: Interval at which open collaboration sockets re-check project access. Removed members and demoted roles are disconnected within this window.
+
+**Required**: No
+
+**Default**: `60`
+
+**Example**:
+```bash
+COLLAB_AUTH_RECHECK_SECONDS=60
+```
+
+#### COLLAB_DB_CONCURRENCY
+
+**Description**: Maximum concurrent collaboration database operations per API worker. Keeps document persistence from starving HTTP requests on the shared connection pool.
+
+**Required**: No
+
+**Default**: `2`
+
+**Example**:
+```bash
+COLLAB_DB_CONCURRENCY=2
+```
+
+#### COLLAB_MEDIA_URL_TTL_SECONDS
+
+**Description**: Lifetime of signed URLs minted for protected project media (`image/audio/video/file` blocks)
+
+**Required**: No
+
+**Default**: `1800`
+
+**Example**:
+```bash
+COLLAB_MEDIA_URL_TTL_SECONDS=1800
+```
+
+#### COLLAB_SEND_TIMEOUT_SECONDS
+
+**Description**: Per-client timeout when relaying awareness messages; a client that cannot accept a frame within this window is dropped.
+
+**Required**: No
+
+**Default**: `5`
+
+**Example**:
+```bash
+COLLAB_SEND_TIMEOUT_SECONDS=5
+```
+
 The Celery broker and result backend are derived from `REDIS_HOST`/`REDIS_PORT`/`REDIS_PASSWORD` (`redis://.../0` broker, `redis://.../1` backend) in `backend/app/core/celery.py`. There are no separate `REDIS_URL`/`CELERY_BROKER_URL`/`CELERY_RESULT_BACKEND` variables.
 
 ### Qdrant (Vector Database)

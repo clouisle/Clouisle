@@ -109,6 +109,18 @@ class MediaAssetService:
                 workflow_run_id=workflow_run_id,
             )
 
+        # A document run requires a project artifact. A provider-echoed URL is
+        # not a newly persisted output, so fail explicitly instead of letting
+        # the task complete without the generated media.
+        from app.services.document_agent_outputs import (
+            DocumentOutputPromotionError,
+            is_document_task_run,
+        )
+
+        if await is_document_task_run():
+            raise DocumentOutputPromotionError(
+                "generated media was not persisted as a project artifact"
+            )
         return self._strip_non_url_fields(content)
 
     async def _save_inline_media(
@@ -247,6 +259,7 @@ class MediaAssetService:
     ) -> ImageContent | VideoContent:
         from app.models.asset import AssetScopeType, AssetSource
         from app.services.asset import asset_service
+        from app.services.tool_context import current_run_id
 
         normalized = self._build_url_only_content(content, upload_info["url"])
         scope: tuple[AssetScopeType, UUID] | None = None
@@ -255,8 +268,18 @@ class MediaAssetService:
         elif conversation_id is not None:
             scope = (AssetScopeType.CONVERSATION, conversation_id)
         if scope is None:
+            from app.services.document_agent_outputs import (
+                DocumentOutputPromotionError,
+                is_document_task_run,
+            )
+
+            if await is_document_task_run():
+                raise DocumentOutputPromotionError(
+                    "generated media has no conversation scope"
+                )
             return normalized
 
+        run_id = current_run_id()
         asset = await asset_service.register_bytes(
             storage_key=upload_info["storage_key"],
             original_filename=upload_info["filename"],
@@ -272,6 +295,7 @@ class MediaAssetService:
                 "workflow_run_id": str(workflow_run_id)
                 if workflow_run_id is not None
                 else None,
+                "run_id": str(run_id) if run_id is not None else None,
             },
         )
 
@@ -279,6 +303,17 @@ class MediaAssetService:
             scope_type=scope[0],
             scope_id=scope[1],
             asset=asset,
+        )
+        # A document task requires this output in the project. Promotion
+        # failures propagate to the tool boundary instead of reporting a
+        # successful generation with a missing artifact.
+        from app.services.document_agent_outputs import promote_current_run_asset
+
+        await promote_current_run_asset(
+            asset,
+            origin_conversation_id=(
+                conversation_id if scope[0] == AssetScopeType.CONVERSATION else None
+            ),
         )
         payload = normalized.model_dump(mode="json")
         payload["asset_ref"] = binding.ref

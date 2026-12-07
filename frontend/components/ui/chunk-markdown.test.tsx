@@ -24,7 +24,7 @@ mock.module('@/lib/dynamic', () => ({
     return function MarkdownPreview() {}
   },
 }))
-mock.module('next-themes', () => ({
+mock.module('@/lib/theme', () => ({
   useTheme: () => ({ resolvedTheme: 'dark' }),
 }))
 mock.module('@/lib/utils', () => ({

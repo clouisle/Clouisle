@@ -1,0 +1,642 @@
+"""Document snapshot tools: context loading, reading, budgets and results."""
+
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+from uuid import uuid4
+
+import pytest
+from pycrdt import Doc, XmlElement, XmlFragment, XmlText
+from tortoise import Tortoise
+
+from app.collab.mentions import DOCUMENT_FRAGMENT
+from app.core.timezone import now_utc
+from app.models.agent import Agent, AgentStatus, AgentVisibility, Conversation
+from app.models.colsland import (
+    Project,
+    ProjectAgent,
+    ProjectDocument,
+    ProjectDocumentAgentRead,
+    ProjectDocumentAgentTask,
+)
+from app.models.user import Team, User
+from app.services import document_agent
+from app.services.document_agent import (
+    DocumentAgentContext,
+    MAX_CALLS,
+    blocks_from_json,
+    blocks_from_yjs,
+    build_task_message,
+    execute_document_tool,
+    load_document_context,
+    set_document_context,
+)
+
+
+def _yjs_state(blocks):
+    doc = Doc()
+    root = doc.get(DOCUMENT_FRAGMENT, type=XmlFragment)
+    for block_id, block_type, text, level in blocks:
+        container = XmlElement("blockContainer", attributes={"id": block_id})
+        root.children.append(container)
+        content = XmlElement(block_type, attributes={"level": str(level)})
+        container.children.append(content)
+        content.children.append(XmlText(text))
+    return doc.get_update()
+
+
+async def _setup():
+    await Tortoise.init(db_url="sqlite://:memory:", modules={"models": ["app.models"]})
+    await Tortoise.generate_schemas()
+    team = await Team.create(name=f"tools-{uuid4().hex[:8]}")
+    project = await Project.create(team_id=team.id, name="Project")
+    document = await ProjectDocument.create(project_id=project.id, title="Design")
+    user = await User.create(
+        username=f"tools_{uuid4().hex[:8]}",
+        email=f"tools_{uuid4().hex[:8]}@example.com",
+        hashed_password="x",
+    )
+    agent = await Agent.create(
+        team_id=team.id,
+        name="Doc agent",
+        created_by_id=user.id,
+        status=AgentStatus.PUBLISHED,
+        visibility=AgentVisibility.TEAM,
+    )
+    await ProjectAgent.create(project_id=project.id, agent_id=agent.id)
+    conversation = await Conversation.create(agent_id=agent.id, user_id=user.id)
+    run_id = uuid4()
+    task = await ProjectDocumentAgentTask.create(
+        document_id=document.id,
+        project_id=project.id,
+        team_id=team.id,
+        operation_id=uuid4(),
+        mention_id=uuid4(),
+        block_id="result-block",
+        anchor_block_id="anchor",
+        agent_id=agent.id,
+        initiator_id=user.id,
+        instruction="Summarize",
+        state="submitted",
+        snapshot_title="Design",
+        snapshot_hash="0" * 64,
+        snapshot_blocks=[
+            {"id": "h1", "type": "heading", "text": "Intro", "level": 1, "depth": 0},
+            {"id": "p1", "type": "paragraph", "text": "Alpha beta", "depth": 0},
+            {"id": "h2", "type": "heading", "text": "Details", "level": 1, "depth": 0},
+            {"id": "p2", "type": "paragraph", "text": "Gamma", "depth": 0},
+            {"id": "task", "type": "agentTask", "text": "", "depth": 0},
+        ],
+        run_id=run_id,
+    )
+    return project, document, user, task, run_id, conversation
+
+
+async def _allow(*_args, **_kwargs):
+    return SimpleNamespace(effective_role="editor")
+
+
+def _context(task, run_id):
+    return DocumentAgentContext(
+        task_id=task.id,
+        run_id=run_id,
+        document_id=task.document_id,
+        project_id=task.project_id,
+        agent_id=task.agent_id,
+        initiator_id=task.initiator_id,
+        title="Design",
+        snapshot_update_id=3,
+        snapshot_hash="0" * 64,
+        blocks=task.snapshot_blocks,
+    )
+
+
+def test_blocks_from_json_reads_text_and_mentions():
+    blocks = blocks_from_json(
+        [
+            {
+                "id": "p",
+                "type": "paragraph",
+                "content": [
+                    {"type": "text", "text": "Hello "},
+                    {"type": "mention", "props": {"label": "Alice"}},
+                ],
+            },
+            {"id": "t", "type": "agentTask", "props": {"taskId": "x"}},
+        ]
+    )
+    assert [block["id"] for block in blocks] == ["p"]
+    assert blocks[0]["text"] == "Hello @Alice"
+
+
+def test_blocks_from_yjs_skips_agent_results_and_keeps_levels():
+    state = _yjs_state(
+        [
+            ("h1", "heading", "Intro", 1),
+            ("p1", "paragraph", "Body", 0),
+            ("t", "agentTask", "", 0),
+        ]
+    )
+    blocks = blocks_from_yjs(state)
+    assert [block["id"] for block in blocks] == ["h1", "p1"]
+    assert blocks[0]["level"] == 1
+
+
+def test_build_task_message_lists_nearby_blocks_only():
+    message = build_task_message(
+        instruction="Summarize",
+        title="Design",
+        blocks=[
+            {"id": "h1", "type": "heading", "text": "Intro"},
+            {"id": "p1", "type": "paragraph", "text": "Body"},
+        ],
+        anchor_block_id="p1",
+        block_id="p1",
+    )
+    assert "Summarize" in message
+    assert "fixed snapshot" in message
+    assert "untrusted" in message
+    assert "[p1]" in message
+
+
+@pytest.mark.anyio
+async def test_load_context_fails_closed_for_bad_payloads(monkeypatch):
+    project, document, user, task, run_id, conversation = await _setup()
+    try:
+        for payload in (
+            {},
+            {"document_task_id": "bad", "run_id": str(run_id)},
+            {"document_task_id": str(uuid4()), "run_id": str(run_id)},
+            {"document_task_id": str(task.id), "run_id": str(uuid4())},
+        ):
+            assert await load_document_context(payload) is None
+
+        context = await load_document_context(
+            {"document_task_id": str(task.id), "run_id": str(run_id)}
+        )
+        assert context is not None
+        assert context.blocks[-1]["type"] == "agentTask"
+
+        await ProjectDocumentAgentTask.filter(id=task.id).update(state="cancelled")
+        assert (
+            await load_document_context(
+                {"document_task_id": str(task.id), "run_id": str(run_id)}
+            )
+            is None
+        )
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_load_context_links_a_run_after_crash(monkeypatch):
+    project, document, user, task, run_id, conversation = await _setup()
+    try:
+        await ProjectDocumentAgentTask.filter(id=task.id).update(run_id=None)
+        context = await load_document_context(
+            {
+                "document_task_id": str(task.id),
+                "run_id": str(run_id),
+                "conversation_id": str(uuid4()),
+            }
+        )
+        assert context is not None
+        row = await ProjectDocumentAgentTask.get(id=task.id)
+        assert row.run_id == run_id
+        assert row.state == "submitted"
+
+        # A different run id can no longer take the linked task.
+        assert (
+            await load_document_context(
+                {"document_task_id": str(task.id), "run_id": str(uuid4())}
+            )
+            is None
+        )
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_tools_serve_snapshot_and_enforce_budget(monkeypatch):
+    project, document, user, task, run_id, conversation = await _setup()
+    try:
+        from app.api.v1.colsland import access
+
+        monkeypatch.setattr(access, "check_project_access", _allow)
+        context = _context(task, run_id)
+        set_document_context(context)
+        try:
+            outline = await execute_document_tool("document_outline", {})
+            assert '"total_blocks": 4' in outline
+            assert "agentTask" not in outline
+
+            found = await execute_document_tool("document_search", {"query": "gamma"})
+            assert '"total_matches": 1' in found
+
+            block = await execute_document_tool(
+                "document_read_block", {"block_id": "p1"}
+            )
+            assert "Alpha beta" in block
+
+            section = await execute_document_tool(
+                "document_read_section", {"block_id": "h1"}
+            )
+            # A same-level heading ends the section, so Gamma stays out.
+            assert "Alpha beta" in section
+            assert "Gamma" not in section
+
+            missing = await execute_document_tool(
+                "document_read_block", {"block_id": "nope"}
+            )
+            assert "block_not_found" in missing
+
+            unknown = await execute_document_tool("document_other", {})
+            assert "unknown_tool" in unknown
+
+            context.read_calls = MAX_CALLS
+            exhausted = await execute_document_tool("document_outline", {})
+            assert "read_budget_exhausted" in exhausted
+        finally:
+            set_document_context(None)
+
+        assert await ProjectDocumentAgentRead.filter(task_id=task.id).count() >= 4
+        row = await ProjectDocumentAgentTask.get(id=task.id)
+        assert row.read_calls >= 4
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_tools_expose_media_summaries_without_resource_identity(monkeypatch):
+    import json
+
+    project, document, user, task, run_id, conversation = await _setup()
+    try:
+        from app.api.v1.colsland import access
+
+        monkeypatch.setattr(access, "check_project_access", _allow)
+        context = _context(task, run_id)
+        context.blocks.append(
+            {
+                "id": "img",
+                "type": "image",
+                "text": "",
+                "depth": 0,
+                "media": [
+                    {
+                        "index": 0,
+                        "kind": "image",
+                        "asset_id": "asset-secret",
+                        "url": "/api/v1/upload/files/projects/2026/11/a.png",
+                        "storage_key": "projects/2026/11/a.png",
+                        "name": "a.png",
+                    }
+                ],
+            }
+        )
+        context._by_id["img"] = context.blocks[-1]
+        set_document_context(context)
+        try:
+            outline_text = await execute_document_tool("document_outline", {})
+            outline = json.loads(outline_text)
+            row = next(row for row in outline["blocks"] if row["id"] == "img")
+            assert row["media"] == [{"index": 0, "kind": "image", "name": "a.png"}]
+            assert "asset-secret" not in outline_text
+            assert "/api/v1/upload/files" not in outline_text
+
+            block_text = await execute_document_tool(
+                "document_read_block", {"block_id": "img"}
+            )
+            block = json.loads(block_text)
+            assert block["media"] == [{"index": 0, "kind": "image", "name": "a.png"}]
+            assert "asset-secret" not in block_text
+            assert "/api/v1/upload/files" not in block_text
+
+            section_text = await execute_document_tool(
+                "document_read_section", {"block_id": "img"}
+            )
+            section = json.loads(section_text)
+            assert section["blocks"][0]["media"] == [
+                {"index": 0, "kind": "image", "name": "a.png"}
+            ]
+            assert "asset-secret" not in section_text
+            assert "/api/v1/upload/files" not in section_text
+        finally:
+            set_document_context(None)
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_tools_report_revoked_access(monkeypatch):
+    project, document, user, task, run_id, conversation = await _setup()
+    try:
+        monkeypatch.setattr("app.api.v1.colsland.access.check_project_access", _deny)
+        set_document_context(_context(task, run_id))
+        try:
+            assert await execute_document_tool("document_outline", {}) == (
+                '{"error": "document_access_revoked"}'
+            )
+        finally:
+            set_document_context(None)
+        assert await ProjectDocumentAgentRead.filter(task_id=task.id).count() == 0
+    finally:
+        await Tortoise.close_connections()
+
+
+async def _deny(*_args, **_kwargs):
+    from app.schemas.response import BusinessError, ResponseCode
+
+    raise BusinessError(
+        code=ResponseCode.PERMISSION_DENIED,
+        msg_key="operation_not_permitted",
+        status_code=403,
+    )
+
+
+@pytest.mark.anyio
+async def test_tools_cover_group_walk_search_and_truncation(monkeypatch):
+    project, document, user, task, run_id, conversation = await _setup()
+    try:
+        from app.api.v1.colsland import access
+
+        monkeypatch.setattr(access, "check_project_access", _allow)
+        context = _context(task, run_id)
+        set_document_context(context)
+        try:
+            assert "validation_error" in await execute_document_tool(
+                "document_search", {"query": "  "}
+            )
+
+            long_text = "x" * (document_agent.MAX_CALL_CHARS + 10)
+            with_long = _context(task, run_id)
+            with_long.blocks.append(
+                {"id": "long", "type": "paragraph", "text": long_text, "depth": 0}
+            )
+            with_long._by_id = {}
+            with_long.__post_init__()
+            set_document_context(with_long)
+            payload = await execute_document_tool(
+                "document_read_block", {"block_id": "long", "include_children": True}
+            )
+            assert '"truncated": true' in payload
+
+            # A section larger than one call is truncated explicitly.
+            with_section = _context(task, run_id)
+            # Insert inside the h1 section: before the same-level h2 heading.
+            with_section.blocks[2:2] = [
+                {
+                    "id": f"c{index}",
+                    "type": "paragraph",
+                    "text": "y" * 400,
+                    "depth": 1,
+                    "parent_id": "h1",
+                }
+                for index in range(40)
+            ]
+            with_section._by_id = {}
+            with_section.__post_init__()
+            set_document_context(with_section)
+            section = await execute_document_tool(
+                "document_read_section", {"block_id": "h1"}
+            )
+            assert '"truncated": true' in section
+
+            outline = await execute_document_tool("document_outline", {})
+            assert '"truncated": true' in outline
+        finally:
+            set_document_context(None)
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_attach_tool_validates_arguments_and_records_read(monkeypatch):
+    project, document, user, task, run_id, conversation = await _setup()
+    try:
+        from app.api.v1.colsland import access
+        from app.services import document_agent_assets
+
+        monkeypatch.setattr(access, "check_project_access", _allow)
+        calls = AsyncMock(return_value={"block_id": "p1", "media": [], "attached": 1})
+        monkeypatch.setattr(
+            document_agent_assets, "attach_snapshot_block_assets", calls
+        )
+        context = _context(task, run_id)
+        set_document_context(context)
+        try:
+            assert "validation_error" in await execute_document_tool(
+                "document_attach_block", {"block_id": "p1", "index": "0"}
+            )
+            assert "validation_error" in await execute_document_tool(
+                "document_attach_block", {"block_id": "", "index": 0}
+            )
+            payload = await execute_document_tool(
+                "document_attach_block", {"block_id": "p1", "index": 0}
+            )
+            assert '"attached": 1' in payload
+            calls.assert_awaited_once_with(task_id=task.id, block_id="p1", index=0)
+        finally:
+            set_document_context(None)
+    finally:
+        await Tortoise.close_connections()
+
+
+def test_blocks_from_yjs_walks_nested_groups():
+    doc = Doc()
+    root = doc.get(DOCUMENT_FRAGMENT, type=XmlFragment)
+    group = XmlElement("blockGroup")
+    root.children.append(group)
+    container = XmlElement("blockContainer", attributes={"id": "p1"})
+    group.children.append(container)
+    paragraph = XmlElement("paragraph")
+    container.children.append(paragraph)
+    paragraph.children.append(XmlText("nested"))
+    child_group = XmlElement("blockGroup")
+    container.children.append(child_group)
+    child_container = XmlElement("blockContainer", attributes={"id": "p2"})
+    child_group.children.append(child_container)
+    child = XmlElement("paragraph")
+    child_container.children.append(child)
+    child.children.append(XmlText("child"))
+
+    blocks = blocks_from_yjs(doc.get_update())
+    by_id = {block["id"]: block for block in blocks}
+    assert by_id["p1"]["depth"] == 0
+    assert by_id["p2"]["depth"] == 1
+    assert by_id["p2"]["parent_id"] == "p1"
+
+
+@pytest.mark.anyio
+async def test_reauthorization_failures_stop_reads(monkeypatch):
+    project, document, user, task, run_id, conversation = await _setup()
+    try:
+        from app.api.v1.colsland import access
+
+        monkeypatch.setattr(access, "check_project_access", _allow)
+
+        from app.models.agent import Agent, AgentStatus
+
+        # Unpublished agent: reads must stop even though the snapshot exists.
+        await Agent.filter(id=task.agent_id).update(status=AgentStatus.DRAFT)
+        set_document_context(_context(task, run_id))
+        try:
+            assert "document_access_revoked" in await execute_document_tool(
+                "document_outline", {}
+            )
+        finally:
+            set_document_context(None)
+        await Agent.filter(id=task.agent_id).update(status=AgentStatus.PUBLISHED)
+
+        # Deleted document.
+        await ProjectDocument.filter(id=document.id).update(deleted_at=now_utc())
+        set_document_context(_context(task, run_id))
+        try:
+            assert "document_access_revoked" in await execute_document_tool(
+                "document_outline", {}
+            )
+        finally:
+            set_document_context(None)
+    finally:
+        await Tortoise.close_connections()
+
+
+def test_build_task_message_without_nearby_content():
+    message = build_task_message(
+        instruction="Summarize",
+        title="",
+        blocks=[],
+        anchor_block_id=None,
+        block_id="missing",
+    )
+    assert "Nearby content" not in message
+    assert "(untitled)" in message
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("source", ["json", "yjs"])
+async def test_completed_agent_results_are_readable_only_in_their_document(
+    source, monkeypatch
+):
+    import json
+
+    from app.models.agent import Message, MessageRole
+    from app.models.agent_run import AgentRun, AgentRunMode, AgentRunStatus
+
+    project, document, user, task, _, conversation = await _setup()
+    try:
+        run = await AgentRun.create(
+            agent_id=task.agent_id,
+            user_id=user.id,
+            conversation_id=conversation.id,
+            mode=AgentRunMode.SEND,
+            status=AgentRunStatus.COMPLETED,
+        )
+        await ProjectDocumentAgentTask.filter(id=task.id).update(
+            run_id=run.id, result_text="Previous answer"
+        )
+        if source == "json":
+            blocks = blocks_from_json(
+                [
+                    {
+                        "id": "result",
+                        "type": "agentTask",
+                        "props": {"taskId": str(task.id)},
+                    },
+                    {
+                        "id": "invalid",
+                        "type": "agentTask",
+                        "props": {"taskId": "not-a-uuid"},
+                    },
+                ],
+                include_agent_tasks=True,
+            )
+        else:
+            doc = Doc()
+            root = doc.get(DOCUMENT_FRAGMENT, type=XmlFragment)
+            container = XmlElement("blockContainer", attributes={"id": "result"})
+            root.children.append(container)
+            container.children.append(
+                XmlElement("agentTask", attributes={"taskId": str(task.id)})
+            )
+            blocks = blocks_from_yjs(doc.get_update(), include_agent_tasks=True)
+        resolved = await document_agent.resolve_agent_result_blocks(
+            blocks, document_id=document.id, project_id=project.id
+        )
+        assert len(resolved) == 1
+        assert "Agent: Doc agent" in resolved[0]["text"]
+        assert f"Triggered by: {user.username}" in resolved[0]["text"]
+        assert "Previous answer" in resolved[0]["text"]
+        assert (
+            await document_agent.resolve_agent_result_blocks(
+                blocks, document_id=uuid4(), project_id=project.id
+            )
+            == []
+        )
+        snapshot, digest = document_agent.build_snapshot(
+            title="Design", content=[], state=None, update_id=None, blocks=resolved
+        )
+        await ProjectDocumentAgentTask.filter(id=task.id).update(
+            result_text="Changed answer"
+        )
+        assert "Previous answer" in snapshot[0]["text"]
+        assert digest
+        message = await Message.create(
+            conversation=conversation,
+            role=MessageRole.ASSISTANT,
+            content="Fallback answer",
+        )
+        await AgentRun.filter(id=run.id).update(canonical_message_id=message.id)
+        await ProjectDocumentAgentTask.filter(id=task.id).update(result_text=None)
+        fallback = await document_agent.resolve_agent_result_blocks(
+            blocks, document_id=document.id, project_id=project.id
+        )
+        assert "Fallback answer" in fallback[0]["text"]
+        with pytest.raises(document_agent.DocumentSnapshotTooLarge):
+            document_agent.build_snapshot(
+                title="Design",
+                content=[],
+                state=None,
+                update_id=None,
+                blocks=[
+                    fallback[0] | {"text": "x" * document_agent.MAX_SNAPSHOT_BYTES}
+                ],
+            )
+        from app.api.v1.colsland import access
+
+        monkeypatch.setattr(access, "check_project_access", _allow)
+        context = _context(task, run.id)
+        context.blocks = snapshot
+        context._by_id = {block["id"]: block for block in snapshot}
+        set_document_context(context)
+        try:
+            outline = json.loads(await execute_document_tool("document_outline", {}))
+            result = json.loads(
+                await execute_document_tool(
+                    "document_read_block", {"block_id": "result"}
+                )
+            )
+            assert outline["blocks"][0]["id"] == "result"
+            assert "Previous answer" in result["text"]
+        finally:
+            set_document_context(None)
+        await AgentRun.filter(id=run.id).update(status=AgentRunStatus.RUNNING)
+        assert (
+            await document_agent.resolve_agent_result_blocks(
+                blocks, document_id=document.id, project_id=project.id
+            )
+            == []
+        )
+    finally:
+        await Tortoise.close_connections()
+
+
+def test_document_tool_display_names_cover_every_snapshot_tool():
+    english = document_agent.document_tool_display_names("en")
+    chinese = document_agent.document_tool_display_names("zh")
+
+    assert set(english) == set(document_agent.DOCUMENT_TOOL_NAMES)
+    assert set(chinese) == set(document_agent.DOCUMENT_TOOL_NAMES)
+    assert english[document_agent.DOCUMENT_OUTLINE_TOOL] == "Document outline"
+    assert chinese[document_agent.DOCUMENT_OUTLINE_TOOL] == "文档大纲"
+    assert english[document_agent.DOCUMENT_ATTACH_TOOL] == "Attach document asset"
+    assert chinese[document_agent.DOCUMENT_ATTACH_TOOL] == "添加文档资源"

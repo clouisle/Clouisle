@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { useTheme } from 'next-themes'
+import { useTheme } from '@/lib/theme'
 import { useTranslations } from '@/lib/i18n'
 import { siteSettingsApi, type PublicSiteSettings } from '@/lib/api'
 import { KNOWLEDGE_BASE_DOCUMENT_DEFAULT_MAX_UPLOAD_SIZE_MB } from '@/lib/constants'
@@ -119,7 +119,7 @@ function PublicThemeApplicator({ settings }: { settings: PublicSiteSettings }) {
   } = settings
 
   // Only force the theme when the site admin explicitly sets a fixed mode (light/dark).
-  // When theme_mode is 'system', don't call setTheme at all — let next-themes manage
+  // When theme_mode is 'system', don't call setTheme at all — let the theme provider manage
   // the user's own preference from localStorage.
   React.useEffect(() => {
     if (shouldApplySiteThemeMode(theme_mode)) {

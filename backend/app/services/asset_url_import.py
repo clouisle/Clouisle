@@ -17,14 +17,24 @@ import mimetypes
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import unquote, unquote_to_bytes, urljoin, urlparse
+from typing import Any
+from urllib.parse import (
+    unquote,
+    unquote_to_bytes,
+    urljoin,
+    urlparse,
+    urlunparse,
+)
 from uuid import UUID
 
 import httpx
 
 from app.api.v1.endpoints.upload import save_generated_upload
 from app.core.config import settings
-from app.core.network_security import ensure_external_http_url_allowed
+from app.core.network_security import (
+    _ValidatedExternalUrl,
+    ensure_external_http_url_allowed,
+)
 from app.models.asset import Asset, AssetScopeType, AssetSource, AssetStatus
 from app.models.site_setting import SiteSetting
 from app.models.user import User
@@ -56,6 +66,45 @@ _DOWNLOAD_HEADERS = {
     "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
 }
 _REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
+
+
+def _pinned_external_request(
+    current: str,
+    validated: object,
+) -> tuple[str, dict[str, str], dict[str, Any]] | None:
+    """Build a request target pinned to the address the validator checked.
+
+    Resolving a hostname twice (once to validate it, once to connect) leaves a
+    DNS-rebinding window. The validator returns the addresses it accepted, so
+    the request connects to one of them directly. The original hostname stays in
+    the ``Host`` header and, for HTTPS, in the TLS ``sni_hostname`` extension, so
+    virtual hosting and certificate verification still target the real name.
+    """
+    if not isinstance(validated, _ValidatedExternalUrl) or not validated.resolved_ips:
+        return None
+    parsed = urlparse(current)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        return None
+    try:
+        port = parsed.port
+    except ValueError:
+        return None
+
+    ip = validated.resolved_ips[0]
+    netloc = f"[{ip}]" if ":" in ip else ip
+    if port is not None:
+        netloc = f"{netloc}:{port}"
+    request_url = urlunparse(
+        (parsed.scheme, netloc, parsed.path, parsed.params, parsed.query, "")
+    )
+
+    host = validated.host or parsed.hostname
+    default_port = 443 if parsed.scheme == "https" else 80
+    headers = {"Host": host if port in (None, default_port) else f"{host}:{port}"}
+    extensions: dict[str, Any] = (
+        {"sni_hostname": host} if parsed.scheme == "https" else {}
+    )
+    return request_url, headers, extensions
 
 
 @dataclass(frozen=True, slots=True)
@@ -234,8 +283,21 @@ async def fetch_external_url(
             headers=_DOWNLOAD_HEADERS,
         ) as client:
             for redirect_count in range(MAX_REDIRECTS + 1):
-                await ensure_external_http_url_allowed(current)
-                async with client.stream("GET", current) as response:
+                validated = await ensure_external_http_url_allowed(current)
+                request_target = current
+                request_options: dict[str, Any] = {}
+                pinned = _pinned_external_request(current, validated)
+                if pinned is not None:
+                    request_target, pinned_headers, extensions = pinned
+                    request_options["headers"] = {
+                        **_DOWNLOAD_HEADERS,
+                        **pinned_headers,
+                    }
+                    if extensions:
+                        request_options["extensions"] = extensions
+                async with client.stream(
+                    "GET", request_target, **request_options
+                ) as response:
                     if response.status_code in _REDIRECT_STATUSES:
                         location = response.headers.get("location")
                         if not location or redirect_count >= MAX_REDIRECTS:

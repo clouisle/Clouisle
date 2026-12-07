@@ -43,11 +43,18 @@ export default defineConfig([
     },
   },
   {
-    files: ['public/**/*.js'],
+    files: ['public/**/*.js', 'vendor/**/*.js'],
     languageOptions: {
       globals: {
         ...globals.browser,
       },
+    },
+  },
+  {
+    // Vendored MIT Grok Ball bundle: third-party source, kept verbatim.
+    files: ['vendor/**/*.js'],
+    rules: {
+      'no-undef': 'off',
     },
   },
   {

@@ -123,6 +123,9 @@ def start_server(
     Dev mode (reload=True): single-process uvicorn with hot-reload.
     Production mode (reload=False): Gunicorn with UvicornWorker for
     multi-process, graceful shutdown, and worker management.
+
+    Schema initialization happens automatically in the API lifespan, so no
+    pre-fork migration step is needed.
     """
     os.chdir(BACKEND_DIR)
 
@@ -169,7 +172,7 @@ def start_server(
             "--forwarded-allow-ips",
             "*",
         ]
-        subprocess.run(cmd)
+        raise SystemExit(subprocess.run(cmd).returncode)
 
 
 def start_worker(

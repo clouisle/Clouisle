@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import os
+import shutil
 import tempfile
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator
@@ -48,6 +50,20 @@ class UploadStorageBackend(ABC):
     @abstractmethod
     async def read(self, key: str) -> bytes:
         """Read key content."""
+
+    async def copy(
+        self,
+        source_key: str,
+        destination_key: str,
+        content_type: str | None = None,
+    ) -> None:
+        """Copy one stored object without exposing an object-storage SDK.
+
+        Backends override this to avoid loading the whole object into memory.
+        The default keeps custom backends working.
+        """
+        content = await self.read(source_key)
+        await self.save(destination_key, content, content_type=content_type)
 
     async def read_limited(self, key: str, max_bytes: int) -> bytes:
         """Read at most max_bytes plus one byte for an explicit overflow check."""
@@ -123,6 +139,18 @@ class LocalUploadStorage(UploadStorageBackend):
     async def read(self, key: str) -> bytes:
         async with aiofiles.open(self._path(key), "rb") as f:
             return await f.read()
+
+    async def copy(
+        self,
+        source_key: str,
+        destination_key: str,
+        content_type: str | None = None,
+    ) -> None:
+        """Copy the file without buffering generated videos in memory."""
+        source = self._path(source_key)
+        destination = self._path(destination_key)
+        os.makedirs(destination.parent, exist_ok=True)
+        await asyncio.to_thread(shutil.copyfile, source, destination)
 
     async def read_limited(self, key: str, max_bytes: int) -> bytes:
         async with aiofiles.open(self._path(key), "rb") as f:
@@ -263,6 +291,27 @@ class ObjectUploadStorage(UploadStorageBackend):
         async with self._client() as client:
             result = await client.get_object(Bucket=self.config.bucket, Key=key)
             return await result["Body"].read()
+
+    async def copy(
+        self,
+        source_key: str,
+        destination_key: str,
+        content_type: str | None = None,
+    ) -> None:
+        """Server-side copy so generated videos are never fully buffered."""
+        extra_args: dict[str, Any] = {}
+        if content_type:
+            extra_args = {
+                "ContentType": content_type,
+                "MetadataDirective": "REPLACE",
+            }
+        async with self._client() as client:
+            await client.copy_object(
+                Bucket=self.config.bucket,
+                Key=destination_key,
+                CopySource={"Bucket": self.config.bucket, "Key": source_key},
+                **extra_args,
+            )
 
     async def read_limited(self, key: str, max_bytes: int) -> bytes:
         async with self._client() as client:

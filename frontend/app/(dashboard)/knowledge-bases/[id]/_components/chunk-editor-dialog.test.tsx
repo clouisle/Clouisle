@@ -327,3 +327,98 @@ describe('ChunkEditorDialog', () => {
     expect(createChunk).toHaveBeenCalledWith('kb-1', 'doc-1', { content: 'newChunkPlaceholder' }, -1)
   })
 })
+
+function renderedButton(tree: ReactNode, icon: string): ReactElement<{ onClick?: () => void }> {
+  for (const element of elements(tree)) {
+    const render = element.props.render as ReactElement | undefined
+    const children = render?.props.children as ReactNode
+    const childList = Array.isArray(children) ? children : [children]
+    if (childList.some(child => Boolean(child) && typeof child === 'object' && (child as ReactElement).type === icon)) {
+      return render as ReactElement<{ onClick?: () => void }>
+    }
+  }
+  throw new Error(`Expected rendered ${icon} control was not found`)
+}
+
+describe('ChunkEditorDialog maintenance actions', () => {
+  test('deletes the selected chunk and refreshes the list', async () => {
+    const api = (await import('@/lib/api')).adminKnowledgeBasesApi as unknown as {
+      deleteChunk: ReturnType<typeof mock>
+      createChunk: ReturnType<typeof mock>
+      rechunkDocument: ReturnType<typeof mock>
+    }
+    api.deleteChunk.mockReset()
+    api.deleteChunk.mockResolvedValue(undefined)
+    getDocumentChunks.mockResolvedValue(page)
+    let tree = await flush()
+
+    renderedButton(tree, 'trash-icon').props.onClick()
+    tree = render()
+    const confirm = find(tree, element => element.type === 'alert-dialog-action')
+    confirm.props.onClick()
+    await Promise.resolve()
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(api.deleteChunk).toHaveBeenCalledWith('kb-1', 'doc-1', 'chunk-1')
+    expect(toastSuccess).toHaveBeenCalledWith('chunkDeleted')
+    expect(getDocumentChunks).toHaveBeenCalledTimes(2)
+  })
+
+  test('inserts a chunk after an existing chunk', async () => {
+    const api = (await import('@/lib/api')).adminKnowledgeBasesApi as unknown as {
+      createChunk: ReturnType<typeof mock>
+    }
+    api.createChunk.mockReset()
+    api.createChunk.mockResolvedValue(chunk)
+    getDocumentChunks.mockResolvedValue(page)
+    const tree = await flush()
+
+    renderedButton(tree, 'plus-icon').props.onClick()
+    await Promise.resolve()
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(api.createChunk).toHaveBeenCalledWith(
+      'kb-1',
+      'doc-1',
+      { content: 'newChunkPlaceholder' },
+      0,
+    )
+    expect(toastSuccess).toHaveBeenCalledWith('chunkCreated')
+  })
+
+  test('applies rechunk settings and closes the dialog', async () => {
+    const api = (await import('@/lib/api')).adminKnowledgeBasesApi as unknown as {
+      rechunkDocument: ReturnType<typeof mock>
+    }
+    api.rechunkDocument.mockReset()
+    api.rechunkDocument.mockResolvedValue(undefined)
+    getDocumentChunks.mockResolvedValue(page)
+    const onOpenChange = mock()
+    const onDocumentUpdated = mock()
+    let tree = await flush({ onOpenChange, onDocumentUpdated })
+
+    const chunkSize = find(tree, element => element.type === 'input' && element.props.id === 'chunk_size')
+    chunkSize.props.onChange({ target: { value: '500' } })
+    const overlap = find(tree, element => element.type === 'input' && element.props.id === 'chunk_overlap')
+    overlap.props.onChange({ target: { value: '50' } })
+    const separator = find(tree, element => element.type === 'input' && element.props.id === 'separator')
+    separator.props.onChange({ target: { value: '\n\n' } })
+
+    tree = render({ onOpenChange, onDocumentUpdated })
+    find(tree, element => element.type === 'button' && text(element).includes('applyRechunk')).props.onClick()
+    await Promise.resolve()
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(api.rechunkDocument).toHaveBeenCalledWith('kb-1', 'doc-1', {
+      chunk_size: 500,
+      chunk_overlap: 50,
+      separator: '\n\n',
+    })
+    expect(toastSuccess).toHaveBeenCalledWith('rechunkStarted')
+    expect(onDocumentUpdated).toHaveBeenCalled()
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+})

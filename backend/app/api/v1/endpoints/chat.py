@@ -66,6 +66,7 @@ from app.schemas.agent import (
     WorkflowAssetRef,
 )
 from app.models.agent_run import AgentRun as _AgentRunModel
+from app.models.agent_run import AgentRunStatus
 
 from app.schemas.response import (
     Response,
@@ -692,7 +693,11 @@ async def build_round_steps_map(
     return grouped
 
 
-async def build_message_round_payloads(messages: list[Message]) -> list[dict[str, Any]]:
+async def build_message_round_payloads(
+    messages: list[Message],
+    *,
+    include_error_detail: bool = False,
+) -> list[dict[str, Any]]:
     """Serialize canonical round messages with nested non-canonical step payloads."""
     steps_by_round = await build_round_steps_map(messages)
     final_rounds = {
@@ -702,12 +707,53 @@ async def build_message_round_payloads(messages: list[Message]) -> list[dict[str
         and message.round_role == MessageRoundRole.ASSISTANT_FINAL
     }
     events_by_message: dict[str, list[dict[str, Any]]] = {}
+    run_id_by_message: dict[str, str] = {}
+    failed_by_message: dict[str, tuple[str | None, str | None, str | None]] = {}
     if final_rounds:
         runs = await (
             _AgentRunModel.filter(canonical_message_id__in=list(final_rounds))
             .annotate(compression_events=F("worker_payload__compression_events"))
-            .values("canonical_message_id", "active_round_id", "compression_events")
+            .values(
+                "id",
+                "canonical_message_id",
+                "active_round_id",
+                "compression_events",
+                "status",
+                "error_code",
+                "error_message",
+                "error_detail",
+                "finished_at",
+            )
         )
+        latest_run: dict[str, tuple[str, str]] = {}
+        latest_failed: dict[str, tuple[str, str | None, str | None, str | None]] = {}
+        for run in runs:
+            msg_key = str(run["canonical_message_id"])
+            finished_at = str(run.get("finished_at") or "")
+            if run.get("id"):
+                prev_run = latest_run.get(msg_key)
+                if prev_run is None or finished_at >= prev_run[0]:
+                    latest_run[msg_key] = (finished_at, str(run["id"]))
+            run_status = getattr(run.get("status"), "value", run.get("status"))
+            run_error = run.get("error_message")
+            run_error_code = run.get("error_code")
+            run_error_detail = run.get("error_detail")
+            if run_status in {
+                AgentRunStatus.FAILED.value,
+                AgentRunStatus.INTERRUPTED.value,
+            } and (run_error or run_error_code or run_error_detail):
+                previous = latest_failed.get(msg_key)
+                if previous is None or finished_at >= previous[0]:
+                    latest_failed[msg_key] = (
+                        finished_at,
+                        str(run_error) if run_error else None,
+                        str(run_error_code) if run_error_code else None,
+                        str(run_error_detail) if run_error_detail else None,
+                    )
+        run_id_by_message = {key: value[1] for key, value in latest_run.items()}
+        failed_by_message = {
+            key: (value[1], value[2], value[3]) for key, value in latest_failed.items()
+        }
         for run in runs:
             compression_events = run.get("compression_events") or []
             if isinstance(compression_events, str):
@@ -733,10 +779,25 @@ async def build_message_round_payloads(messages: list[Message]) -> list[dict[str
         if message.round_id and not message.is_round_canonical:
             continue
         msg_data = MessageOut.model_validate(message).model_dump()
+        msg_id = getattr(message, "id", None)
         if message.round_id and message.round_role == MessageRoundRole.ASSISTANT_FINAL:
             msg_data["steps"] = steps_by_round.get(message.round_id)
-            if str(message.id) in events_by_message:
-                msg_data["compression_events"] = events_by_message[str(message.id)]
+            if msg_id is not None and str(msg_id) in events_by_message:
+                msg_data["compression_events"] = events_by_message[str(msg_id)]
+        if msg_id is not None and str(msg_id) in run_id_by_message:
+            msg_data["run_id"] = run_id_by_message[str(msg_id)]
+        if (
+            getattr(message, "round_status", None) == MessageRoundStatus.ERROR
+            and msg_id is not None
+            and str(msg_id) in failed_by_message
+        ):
+            run_error, run_error_code, run_error_detail = failed_by_message[str(msg_id)]
+            if run_error:
+                msg_data["error_message"] = run_error
+            if run_error_code:
+                msg_data["error_code"] = run_error_code
+            if include_error_detail and run_error_detail:
+                msg_data["error_detail"] = run_error_detail
         payloads.append(msg_data)
     return payloads
 
@@ -2044,15 +2105,19 @@ async def _enqueue_existing_message_run(
             await run.save(update_fields=["celery_task_id"])
     except Exception as exc:
         from app.models.agent_run import AgentRunStatus
+        from app.services.agent_run_errors import (
+            build_error_detail,
+            friendly_enqueue_error,
+        )
         from app.services.agent_run_store import transition_run_if_status
-        from app.services.error_messages import tool_error_message
 
         await transition_run_if_status(
             run,
             AgentRunStatus.QUEUED,
             AgentRunStatus.FAILED,
             error_code="enqueue_failed",
-            error_message=tool_error_message(exc, fallback_key="llm_processing_failed"),
+            error_message=friendly_enqueue_error(locale=payload.get("locale")),
+            error_detail=build_error_detail(exc),
         )
         raise
     return success(
@@ -2304,15 +2369,20 @@ async def post_run_answer(
             resumed.celery_task_id = task_id
             await resumed.save(update_fields=["celery_task_id"])
     except Exception as exc:
+        from app.services.agent_run_errors import (
+            build_error_detail,
+            friendly_enqueue_error,
+        )
         from app.services.agent_run_store import transition_run_if_status
-        from app.services.error_messages import tool_error_message
 
+        resume_locale = payload.get("locale") if isinstance(payload, dict) else None
         transitioned = await transition_run_if_status(
             resumed,
             AgentRunStatus.QUEUED,
             AgentRunStatus.FAILED,
             error_code="enqueue_failed",
-            error_message=tool_error_message(exc, fallback_key="llm_processing_failed"),
+            error_message=friendly_enqueue_error(locale=resume_locale),
+            error_detail=build_error_detail(exc),
         )
         if transitioned is not None:
             from app.services.agent_run_stream import AgentRunStream

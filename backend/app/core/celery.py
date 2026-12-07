@@ -65,6 +65,9 @@ celery_app = Celery(
         "app.tasks.tool_approval",
         "app.tasks.tool_oauth",
         "app.tasks.im",
+        "app.tasks.document_history",
+        "app.tasks.document_mentions",
+        "app.tasks.document_videos",
     ],
 )
 
@@ -118,10 +121,14 @@ celery_app.conf.task_routes = {
     "app.tasks.tool_approval.*": {"queue": "default"},
     "app.tasks.tool_oauth.*": {"queue": "default"},
     "app.tasks.im.*": {"queue": "default"},
+    "app.tasks.document_mentions.*": {"queue": "default"},
     "tasks.cleanup_expired_sandbox_sessions": {"queue": "sandbox"},
     "tasks.sweep_lost_agent_runs": {"queue": "default"},
+    "tasks.deliver_document_mention_notifications": {"queue": "default"},
+    "tasks.recover_pending_document_videos": {"queue": "default"},
     "tasks.expire_tool_approvals": {"queue": "default"},
     "tasks.archive_old_audit_logs": {"queue": "default"},
+    "tasks.archive_document_history": {"queue": "default"},
     "tasks.check_api_key_expiration": {"queue": "default"},
     "tasks.check_password_expiration": {"queue": "default"},
     "tasks.reset_daily_usage": {"queue": "default"},
@@ -156,6 +163,25 @@ celery_app.conf.beat_schedule = {
         "task": "tasks.cleanup_expired_sandbox_sessions",
         "schedule": crontab(minute="*/15"),
         "options": {"queue": "sandbox"},
+    },
+    "archive-document-history": {
+        "task": "tasks.archive_document_history",
+        "schedule": crontab(hour=3, minute=0),
+    },
+    # Turn committed document mentions into notifications/IM messages. The
+    # event row is the durable queue; a crashed worker's lease expires and the
+    # next run reclaims it.
+    "deliver-document-mention-notifications": {
+        "task": "tasks.deliver_document_mention_notifications",
+        "schedule": crontab(minute="*"),
+        "options": {"queue": "default"},
+    },
+    # Provider video tasks persisted before inline polling. The row lease and
+    # next_poll_at schedule make this safe with several beat/worker processes.
+    "recover-pending-document-videos": {
+        "task": "tasks.recover_pending_document_videos",
+        "schedule": crontab(minute="*"),
+        "options": {"queue": "default"},
     },
     # Detect AgentRuns whose worker died and mark them INTERRUPTED. The run
     # lease is 60s, so sweeping every 2 minutes bounds how long a crash stays
@@ -211,6 +237,12 @@ def init_tortoise(**kwargs):
             modules={"models": ["app.models"]},
             _enable_global_fallback=True,  # Enable global state for compatibility
         )
+        # A worker may be the first process on a fresh volume. Validate the
+        # schema and bootstrap it automatically (advisory-lock serialized)
+        # instead of requiring a separate deployment step.
+        from app.core.runtime_schema import ensure_runtime_schema
+
+        await ensure_runtime_schema()
 
     async def _recover_processing_documents():
         from datetime import datetime, timedelta, timezone
@@ -263,7 +295,13 @@ def init_tortoise(**kwargs):
 
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)
-    loop.run_until_complete(_init())
+    try:
+        loop.run_until_complete(_init())
+    except Exception as exc:
+        # Celery catches ordinary signal-handler exceptions and would otherwise
+        # let this worker consume tasks with an incompatible database schema.
+        logger.exception("Database initialization failed; stopping worker process")
+        raise SystemExit(1) from exc
     loop.run_until_complete(_recover_processing_documents())
     register_all_builtin_tools()
 

@@ -5,6 +5,7 @@ import { Bell } from 'lucide-react'
 import { useTranslations } from '@/lib/i18n'
 import { authApi, imApi, type User } from '@/lib/api'
 import { useTeam } from '@/contexts/team-context'
+import { useOpenConversationRequest } from '@/hooks/use-open-conversation'
 import { Button } from '@/components/ui/button'
 import { MessageCenterDialog } from './message-center-dialog'
 
@@ -19,6 +20,9 @@ export function MessageCenterLauncher() {
   const [user, setUser] = React.useState<User | null>(null)
   const [open, setOpen] = React.useState(false)
   const [unread, setUnread] = React.useState(0)
+  const openMessageCenter = React.useCallback(() => setOpen(true), [setOpen])
+  const { pendingConversationId, clearPendingConversation } =
+    useOpenConversationRequest(openMessageCenter)
 
   React.useEffect(() => {
     authApi
@@ -50,6 +54,7 @@ export function MessageCenterLauncher() {
     if (!user?.id) return
     void fetchUnread()
     const unsubscribe = imApi.subscribeEvents({
+      onReconnect: () => void fetchUnread(),
       onNewMessage: () => void fetchUnread(),
       onConversationRead: () => void fetchUnread(),
     })
@@ -79,7 +84,11 @@ export function MessageCenterLauncher() {
         open={open}
         onOpenChange={setOpen}
         currentUserId={user.id}
+        currentUserName={user.username}
+        currentUserAvatar={user.avatar_url}
         onUnreadUpdated={fetchUnread}
+        initialConversationId={pendingConversationId}
+        onInitialConversationHandled={clearPendingConversation}
       />
     </>
   )

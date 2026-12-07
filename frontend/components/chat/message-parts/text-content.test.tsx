@@ -85,3 +85,18 @@ describe("TextContent", () => {
     expect(children[1].props.className).toContain("animate-blink");
   });
 });
+
+test("keeps plain paragraphs as p elements", () => {
+  const tree = RenderTextContent({
+    part: { type: "text", text: "Plain paragraph" },
+  }) as Tree
+  const children = tree.props.children as Tree[]
+  const components = children[0].props.components as Record<
+    string,
+    (props: Record<string, unknown>) => ReactNode
+  >
+
+  const plain = components.p({ children: "Plain paragraph", node: { children: [] } }) as Tree
+  expect(plain.type).toBe("p")
+  expect(plain.props.children).toBe("Plain paragraph")
+})

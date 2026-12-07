@@ -21,7 +21,9 @@ describe('imApi', () => {
     expect(get).toHaveBeenCalledWith('/im/conversations', { params: { team_id: 'team-1' } })
 
     await imApi.createDirectConversation('team-1', 'user-2')
-    expect(post).toHaveBeenCalledWith('/im/conversations/direct', { team_id: 'team-1', target_user_id: 'user-2' })
+    expect(post).toHaveBeenCalledWith('/im/conversations/direct', { team_id: 'team-1', target_user_id: 'user-2' }, undefined)
+    await imApi.createDirectConversation('team-1', 'user-2', { silent: true })
+    expect(post).toHaveBeenLastCalledWith('/im/conversations/direct', { team_id: 'team-1', target_user_id: 'user-2' }, { silent: true })
 
     await imApi.getMessages('conv-1', { before_seq: 10, limit: 20 })
     expect(get).toHaveBeenCalledWith('/im/conversations/conv-1/messages', { params: { before_seq: 10, limit: 20 } })
@@ -74,5 +76,37 @@ describe('imApi', () => {
     expect(onNewMessage).toHaveBeenCalledWith({ id: 'msg-1' })
     expect(onConversationRead).toHaveBeenCalledWith({ conversation_id: 'c1', last_read_seq: 5 })
     fetchMock.mockRestore()
+  })
+
+  test('reconnects after a cleanly closed event stream', async () => {
+    const originalTimeout = globalThis.setTimeout
+    const timer = spyOn(globalThis, 'setTimeout').mockImplementation(((callback: TimerHandler, delay?: number) =>
+      originalTimeout(callback, delay === 3000 ? 0 : delay)) as typeof setTimeout)
+    const encoder = new TextEncoder()
+    let calls = 0
+    const fetchMock = spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      calls += 1
+      const stream = new ReadableStream({
+        start(controller) {
+          if (calls === 1) controller.close()
+          else controller.enqueue(encoder.encode('event: new_message\ndata: {"id":"after-reconnect"}\n\n'))
+        },
+      })
+      return new Response(stream)
+    })
+    const { promise, resolve } = Promise.withResolvers<void>()
+    const onReconnect = mock(() => {})
+    const onNewMessage = mock(() => resolve())
+    const unsubscribe = imApi.subscribeEvents({ onNewMessage, onReconnect })
+    try {
+      await promise
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+      expect(onNewMessage).toHaveBeenCalledWith({ id: 'after-reconnect' })
+      expect(onReconnect).toHaveBeenCalledTimes(1)
+    } finally {
+      unsubscribe()
+      fetchMock.mockRestore()
+      timer.mockRestore()
+    }
   })
 })

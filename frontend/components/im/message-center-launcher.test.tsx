@@ -1,13 +1,31 @@
-import { expect, mock, test } from 'bun:test'
+import { afterAll, expect, mock, test } from 'bun:test'
 import * as React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { MessageCenterLauncher } from './message-center-launcher'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
+// react-test-renderer does not install a DOM; the launcher subscribes to a
+// window event, so the test supplies the two listener APIs it uses.
+const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window')
+Object.defineProperty(globalThis, 'window', {
+  configurable: true,
+  value: {
+    addEventListener: mock(() => {}),
+    removeEventListener: mock(() => {}),
+  },
+})
+afterAll(() => {
+  if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow)
+  else Reflect.deleteProperty(globalThis, 'window')
+})
+
 mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string) => key,
   useLocale: () => 'zh',
+}))
+mock.module('@/lib/navigation', () => ({
+  useRouter: () => ({ push: mock(() => {}), replace: mock(() => {}) }),
 }))
 const element = ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => (
   <div {...props}>{children}</div>

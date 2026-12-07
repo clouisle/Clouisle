@@ -190,6 +190,14 @@ declare module 'axios' {
   }
 }
 
+/**
+ * Per-call behavior for API helpers whose callers surface failures themselves.
+ * `silent` suppresses the interceptor's generic error toast.
+ */
+export type ApiCallOptions = {
+  silent?: boolean
+}
+
 /** 创建 axios 实例 */
 const axiosInstance: AxiosInstance = axios.create({
   baseURL: API_BASE_URL,

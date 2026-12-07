@@ -235,26 +235,35 @@ class ModelManager:
     def _handle_error(self, e: Exception, provider: str, model: str) -> LLMError:
         """统一处理异常"""
         error_msg = str(e).lower()
+        status_code = getattr(e, "status_code", None)
+        if status_code is None:
+            response = getattr(e, "response", None)
+            status_code = getattr(response, "status_code", None)
+        extra_details: dict[str, Any] = {"original_error": type(e).__name__}
+        if status_code is not None:
+            extra_details["status_code"] = status_code
 
         # Check for OpenAI NotFoundError (404)
+        err: LLMError
         if (
             "notfounderror" in type(e).__name__.lower()
             or "404" in error_msg
             or "does not exist" in error_msg
             or "not found" in error_msg
         ):
-            return ModelNotFoundError(
+            err = ModelNotFoundError(
                 message=str(e),
                 model=model,
+                provider=provider,
             )
         elif (
-            getattr(e, "status_code", None) == 401
+            status_code == 401
             or "authenticationerror" in type(e).__name__.lower()
             or "authentication" in error_msg
             or "api key" in error_msg
             or "invalid_api_key" in error_msg
         ):
-            return AuthenticationError(
+            err = AuthenticationError(
                 message=str(e),
                 provider=provider,
                 model=model,
@@ -268,13 +277,13 @@ class ModelManager:
             or "402" in error_msg
             and "balance" in error_msg
         ):
-            return InsufficientQuotaError(
+            err = InsufficientQuotaError(
                 message=str(e),
                 provider=provider,
                 model=model,
             )
         elif "rate limit" in error_msg or "rate_limit" in error_msg:
-            return RateLimitError(
+            err = RateLimitError(
                 message=str(e),
                 provider=provider,
                 model=model,
@@ -282,23 +291,26 @@ class ModelManager:
         elif (
             "context length" in error_msg or "token" in error_msg and "max" in error_msg
         ):
-            return ContextLengthError(
+            err = ContextLengthError(
                 message=str(e),
                 provider=provider,
                 model=model,
             )
         elif "content filter" in error_msg or "safety" in error_msg:
-            return ContentFilterError(
+            err = ContentFilterError(
                 message=str(e),
                 provider=provider,
                 model=model,
             )
         else:
-            return ProviderError(
+            err = ProviderError(
                 message=str(e),
+                status_code=status_code if isinstance(status_code, int) else None,
                 provider=provider,
                 model=model,
             )
+        err.details.update(extra_details)
+        return err
 
     async def _get_team_model(
         self,
@@ -429,9 +441,13 @@ class ModelManager:
 
         try:
             return await adapter.chat(converted_messages, tools=tools, **kwargs)
+        except LLMError:
+            raise
         except Exception as e:
             logger.exception(f"Chat error: {e}")
-            raise self._handle_error(e, model_config.provider, model_config.model_id)
+            raise self._handle_error(
+                e, model_config.provider, model_config.model_id
+            ) from e
 
     async def chat_stream(
         self,
@@ -464,9 +480,13 @@ class ModelManager:
                 converted_messages, tools=tools, **kwargs
             ):
                 yield chunk
+        except LLMError:
+            raise
         except Exception as e:
             logger.exception(f"Chat stream error: {e}")
-            raise self._handle_error(e, model_config.provider, model_config.model_id)
+            raise self._handle_error(
+                e, model_config.provider, model_config.model_id
+            ) from e
 
     async def get_chat_model(self, model_id: str | None = None) -> BaseChatModel:
         """
@@ -772,6 +792,16 @@ class ModelManager:
             logger.exception(f"Video generation error: {e}")
             raise self._handle_error(e, model_config.provider, model_config.model_id)
 
+    async def resolve_video_model_id(self, model_id: str | None = None) -> str:
+        """Return the durable UUID of the video model that will run.
+
+        Callers that persist a pending provider task must pin this id: the
+        response's ``model`` field is provider-side metadata, and resolving a
+        default again later could select a different model.
+        """
+        model_config = await self._get_model_config(model_id, ModelType.TEXT_TO_VIDEO)
+        return str(model_config.id)
+
     async def get_video_status(
         self,
         task_id: str,
@@ -1019,9 +1049,13 @@ class ModelManager:
             )
 
             return result
+        except LLMError:
+            raise
         except Exception as e:
             logger.exception(f"Team chat error: {e}")
-            raise self._handle_error(e, model_config.provider, model_config.model_id)
+            raise self._handle_error(
+                e, model_config.provider, model_config.model_id
+            ) from e
 
     async def team_chat_stream(
         self,
@@ -1080,9 +1114,13 @@ class ModelManager:
 
             # 注意：用量记录需要由调用方在流结束后主动调用 record_stream_usage()
             # 因为如果调用方使用 break 提前退出，这里的代码不会执行
+        except LLMError:
+            raise
         except Exception as e:
             logger.exception(f"Team chat stream error: {e}")
-            raise self._handle_error(e, model_config.provider, model_config.model_id)
+            raise self._handle_error(
+                e, model_config.provider, model_config.model_id
+            ) from e
 
     async def record_stream_usage(
         self,

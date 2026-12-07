@@ -41,6 +41,7 @@ mock.module('@/lib/i18n', () => ({
   },
 }))
 mock.module('lucide-react', () => ({
+  AlertCircle: Icon,
   AlertTriangle: Icon,
   ArrowDown: Icon,
   ArrowUp: Icon,
@@ -84,6 +85,7 @@ mock.module('lucide-react', () => ({
 }))
 mock.module('@/lib/utils', () => ({ cn: (...classes: unknown[]) => classes.filter(Boolean).join(' ') }))
 mock.module('@/components/ui/popover', () => ({ Popover: ({ children }: { children: React.ReactNode }) => <>{children}</>, PopoverContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>, PopoverTrigger: ({ render }: { render: React.ReactNode }) => <>{render}</> }))
+mock.module('@/components/ui/tooltip', () => ({ Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>, TooltipContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>, TooltipTrigger: ({ render }: { render: React.ReactNode }) => <>{render}</> }))
 mock.module('@/components/ui/dialog', () => ({ Dialog: (props: { children: React.ReactNode }) => { lastDialogProps = props as unknown as Record<string, unknown>; return <>{props.children}</> }, DialogContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>, DialogHeader: ({ children }: { children: React.ReactNode }) => <div>{children}</div>, DialogTitle: ({ children }: { children: React.ReactNode }) => <h2>{children}</h2> }))
 mock.module('@/components/ui/button', () => ({ Button: ({ children, ...props }: React.ComponentProps<'button'>) => <button {...props}>{children}</button> }))
 const Textarea = React.forwardRef<HTMLTextAreaElement, React.ComponentProps<'textarea'>>(function Textarea({ onChange, ...props }, ref) {
@@ -105,7 +107,7 @@ mock.module('@/components/ai-elements/chain-of-thought', () => ({
   ChainOfThought: ({ children, isStreaming, open, onOpenChange }: { children: React.ReactNode; isStreaming?: boolean; open?: boolean; onOpenChange?: (open: boolean) => void }) => <div data-chat-thought-process="true" data-streaming={String(Boolean(isStreaming))} data-open={String(Boolean(open))}><button type="button" onClick={() => onOpenChange?.(!open)}>toggle reasoning</button>{children}</div>,
   ChainOfThoughtContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   ChainOfThoughtHeader: ({ title }: { title: string }) => <h3>{title}</h3>,
-  ChainOfThoughtStep: ({ children, label, description, status }: { children?: React.ReactNode; label: React.ReactNode; description?: React.ReactNode; status?: string }) => <div data-step-status={status}>{label}{description}{children}</div>,
+  ChainOfThoughtStep: ({ children, label, description, status, collapsible }: { children?: React.ReactNode; label: React.ReactNode; description?: React.ReactNode; status?: string; collapsible?: boolean }) => <div data-step-status={status} data-step-collapsible={String(Boolean(collapsible))}>{label}{description}{children}</div>,
 }))
 mock.module('@/components/ai-elements/tool', () => ({
   Tool: ({ children, defaultOpen, className }: { children: React.ReactNode; defaultOpen?: boolean; className?: string }) => <div data-chat-tool-node="true" data-tool-default-open={String(Boolean(defaultOpen))} className={className}>{children}</div>,
@@ -646,7 +648,7 @@ describe('message behavior', () => {
 
   test('renders the error code badge with the conversation id for diagnosability', () => {
     const markup = renderToStaticMarkup(<Message
-      message={{ id: 'error', role: 'assistant', metadata: { isError: true, errorMessage: 'Unknown error', errorCode: 1000 }, parts: [] }}
+      message={{ id: 'error', role: 'assistant', metadata: { isError: true, errorMessage: 'Unknown error', errorCode: 1000, runId: 'run-123', errorDetail: 'ProviderError: Connection error.' }, parts: [] }}
       conversationId="conv-123"
     />)
 
@@ -655,6 +657,33 @@ describe('message behavior', () => {
     expect(markup).toContain('1000')
     expect(markup).toContain('chat.message.conversationId')
     expect(markup).toContain('conv-123')
+    expect(markup).toContain('chat.message.runId')
+    expect(markup).toContain('run-123')
+    expect(markup).not.toContain('ProviderError: Connection error.')
+
+    const adminMarkup = renderToStaticMarkup(<Message
+      message={{ id: 'error', role: 'assistant', metadata: { isError: true, errorMessage: 'Friendly message', errorCode: 'ProviderError', runId: 'run-123', errorDetail: 'ProviderError: Connection error.' }, parts: [] }}
+      conversationId="conv-123"
+      showErrorDetail
+    />)
+
+    expect(adminMarkup).toContain('Friendly message')
+    expect(adminMarkup).toContain('ProviderError')
+    expect(adminMarkup).toContain('chat.message.errorDetail')
+    expect(adminMarkup).toContain('ProviderError: Connection error.')
+    expect(adminMarkup).toContain('chat.message.copyErrorDetail')
+
+    const legacyConnectionError = renderToStaticMarkup(<Message
+      message={{ id: 'error', role: 'assistant', metadata: { isError: true, errorMessage: 'Connection error.' }, parts: [{ type: 'text', text: 'Connection error.' }] }}
+      onRegenerate={() => {}}
+      showFeedback
+    />)
+    expect(legacyConnectionError).toContain('chat.message.connectionErrorFallback')
+    expect(legacyConnectionError).not.toContain('Connection error.')
+    expect(legacyConnectionError).toContain('chat.message.regenerate')
+    expect(legacyConnectionError).not.toContain('chat.message.listen')
+    expect(legacyConnectionError).not.toContain('chat.message.copy')
+    expect(legacyConnectionError).not.toContain('chat.message.helpful')
   })
 
   test('renders thought process nodes and maps task and tool states', () => {
@@ -685,6 +714,10 @@ describe('message behavior', () => {
     expect(container.textContent).toContain('chat.task.generating')
     expect(thought).not.toBeNull()
     expect(thought?.textContent).toContain('Inspecting evidence')
+    const reasoningStep = [...container.querySelectorAll('[data-step-collapsible]')]
+      .find((node) => node.textContent?.includes('Inspecting evidence'))
+    expect(reasoningStep?.getAttribute('data-step-collapsible')).toBe('true')
+    expect(reasoningStep?.querySelector('pre')?.className).toContain('max-h-64')
     expect(thought?.querySelector('h3')?.textContent).toBe('chat.reasoning.actionQueryingTool tool=Web search')
     expect([...container.querySelectorAll('[data-step-status]')].map((item) => item.getAttribute('data-step-status'))).toEqual(['complete', 'active', 'active', 'active', 'error', 'pending', 'error'])
     expect(container.querySelector('[data-streaming="true"]')).not.toBeNull()
@@ -744,6 +777,26 @@ describe('message behavior', () => {
     />)
     expect(embedded.querySelector('[data-chat-thought-process="true"]')).toBeNull()
     expect(embedded.querySelector('[data-chat-tool-node="true"]')).not.toBeNull()
+  })
+
+  test('localizes legacy persisted document tool names', () => {
+    const container = render(<Message
+      message={{
+        id: 'document-tools',
+        role: 'assistant',
+        parts: [
+          { type: 'tool-call', toolCallId: 'outline', toolName: 'document_outline', toolDisplayName: 'document_outline', input: {}, state: 'done' },
+          { type: 'tool-call', toolCallId: 'attach', toolName: 'document_attach_block', input: {}, state: 'done' },
+        ],
+      }}
+      chainOfThoughtOpen
+    />)
+
+    const trace = container.querySelector('[data-chat-thought-process="true"]')
+    expect(trace?.textContent).toContain('chat.message.documentOutlineTool')
+    expect(trace?.textContent).toContain('chat.message.documentAttachBlockTool')
+    expect(trace?.textContent).not.toContain('document_outline')
+    expect(trace?.textContent).not.toContain('document_attach_block')
   })
 
   test('groups an unpaired tool result in the execution trace', () => {

@@ -164,7 +164,7 @@ async def test_kb_visibility_migration_preserves_legacy_team_access(
 async def test_pause_request_migration_uses_mapped_node_execution_table(monkeypatch):
     conn = SimpleNamespace(
         capabilities=SimpleNamespace(dialect="postgres"),
-        execute_query=AsyncMock(),
+        execute_query=AsyncMock(return_value=(1, ["workflow_runs"])),
     )
     monkeypatch.setattr(init_data.Tortoise, "get_connection", lambda _name: conn)
 
@@ -299,18 +299,26 @@ async def test_workflow_tables_skip_creation_when_workflows_exist(
 async def test_workflow_tables_create_all_tables_and_indexes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    conn = SimpleNamespace(execute_query=AsyncMock(return_value=(0, [])))
+    conn = SimpleNamespace(
+        execute_query=AsyncMock(
+            side_effect=[
+                (0, []),  # workflows absent
+                (2, [{"table_name": "users"}, {"table_name": "teams"}]),
+                *[(0, [])] * 4,  # three CREATEs and the index script
+            ]
+        )
+    )
     monkeypatch.setattr(init_data.Tortoise, "get_connection", lambda _name: conn)
 
     await init_data.init_workflow_tables()
 
     queries = [awaited.args[0] for awaited in conn.execute_query.await_args_list]
-    assert len(queries) == 5
-    assert "CREATE TABLE IF NOT EXISTS workflows" in queries[1]
-    assert "CREATE TABLE IF NOT EXISTS workflow_runs" in queries[2]
-    assert "CREATE TABLE IF NOT EXISTS node_executions" in queries[3]
-    assert "CREATE INDEX IF NOT EXISTS idx_workflows_team_id" in queries[4]
-    assert "CREATE INDEX IF NOT EXISTS idx_node_executions_status" in queries[4]
+    assert len(queries) == 6
+    assert "CREATE TABLE IF NOT EXISTS workflows" in queries[2]
+    assert "CREATE TABLE IF NOT EXISTS workflow_runs" in queries[3]
+    assert "CREATE TABLE IF NOT EXISTS node_executions" in queries[4]
+    assert "CREATE INDEX IF NOT EXISTS idx_workflows_team_id" in queries[5]
+    assert "CREATE INDEX IF NOT EXISTS idx_node_executions_status" in queries[5]
 
 
 @pytest.mark.asyncio
@@ -403,7 +411,14 @@ async def test_workflow_tables_stop_after_database_failure(
 ) -> None:
     error = RuntimeError("cannot create workflow runs")
     conn = SimpleNamespace(
-        execute_query=AsyncMock(side_effect=[(0, []), (0, []), error])
+        execute_query=AsyncMock(
+            side_effect=[
+                (0, []),  # workflows absent
+                (2, [{"table_name": "users"}, {"table_name": "teams"}]),
+                (0, []),  # CREATE workflows
+                error,  # CREATE workflow_runs
+            ]
+        )
     )
     monkeypatch.setattr(init_data.Tortoise, "get_connection", lambda _name: conn)
 
@@ -411,7 +426,7 @@ async def test_workflow_tables_stop_after_database_failure(
         await init_data.init_workflow_tables()
 
     assert exc_info.value is error
-    assert conn.execute_query.await_count == 3
+    assert conn.execute_query.await_count == 4
     assert (
         "CREATE TABLE IF NOT EXISTS workflow_runs"
         in (conn.execute_query.await_args_list[-1].args[0])
@@ -419,10 +434,29 @@ async def test_workflow_tables_stop_after_database_failure(
 
 
 @pytest.mark.asyncio
-async def test_init_db_continues_after_optional_migration_failures(
+async def test_init_db_propagates_required_migration_failures(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    optional_names = [
+    """A failed migration aborts init_db so the revision is not recorded."""
+    failure = RuntimeError("locale migration failed")
+    monkeypatch.setattr(
+        init_data, "init_user_locale_field", AsyncMock(side_effect=failure)
+    )
+    downstream = AsyncMock()
+    monkeypatch.setattr(init_data, "init_agent_attachment_fields", downstream)
+
+    with pytest.raises(RuntimeError, match="locale migration failed") as exc_info:
+        await init_data.init_db()
+
+    assert exc_info.value is failure
+    downstream.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_init_db_fails_when_provider_display_name_migration_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for name in (
         "init_user_locale_field",
         "init_agent_attachment_fields",
         "init_agent_tools_credentials",
@@ -434,61 +468,6 @@ async def test_init_db_continues_after_optional_migration_failures(
         "init_kb_visibility_fields",
         "init_clouisle_import_sessions_table",
         "drop_obsolete_retrieval_evaluation_tables",
-    ]
-    for name in optional_names:
-        monkeypatch.setattr(
-            init_data, name, AsyncMock(side_effect=RuntimeError(f"{name} failed"))
-        )
-    monkeypatch.setattr(init_data, "init_model_provider_display_name", AsyncMock())
-    monkeypatch.setattr(init_data, "migrate_model_input_modalities", AsyncMock())
-
-    monkeypatch.setattr(init_data.SystemPermissions, "get_all_definitions", lambda: [])
-    monkeypatch.setattr(init_data.Permission, "get_or_create", AsyncMock())
-    monkeypatch.setattr(init_data.Permission, "get", AsyncMock(return_value=object()))
-    from app.core import integration_migration
-
-    monkeypatch.setattr(
-        integration_migration, "migrate_integration_permissions", AsyncMock()
-    )
-
-    roles = []
-
-    async def get_or_create_role(*, name: str, defaults: dict) -> tuple[object, bool]:
-        roles.append((name, defaults))
-        return SimpleNamespace(
-            id=name, permissions=SimpleNamespace(add=AsyncMock())
-        ), False
-
-    monkeypatch.setattr(init_data.Role, "get_or_create", get_or_create_role)
-    monkeypatch.setattr(init_data, "sync_role_permissions", AsyncMock())
-    monkeypatch.setattr(
-        init_data,
-        "migrate_team_admin_roles",
-        AsyncMock(side_effect=RuntimeError("required migration failed")),
-    )
-
-    with pytest.raises(RuntimeError, match="required migration failed"):
-        await init_data.init_db()
-
-    assert [name for name, _ in roles] == [
-        init_data.SUPER_ADMIN_ROLE,
-        "Admin",
-        "Member",
-        "Team Admin",
-        "Viewer",
-    ]
-
-
-@pytest.mark.asyncio
-async def test_init_db_fails_when_provider_display_name_migration_fails(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    for name in (
-        "init_user_locale_field",
-        "init_agent_attachment_fields",
-        "init_agent_tools_credentials",
-        "init_permission_is_system_field",
-        "drop_model_provider_uniqueness",
         "migrate_model_input_modalities",
     ):
         monkeypatch.setattr(init_data, name, AsyncMock())
@@ -768,7 +747,7 @@ async def test_agent_tools_credentials_migration_paths(
 
 
 @pytest.mark.asyncio
-async def test_agent_tools_credentials_propagates_add_failure_but_tolerates_backfill_failure(
+async def test_agent_tools_credentials_propagates_add_and_backfill_failures(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     conn = SimpleNamespace(
@@ -784,7 +763,8 @@ async def test_agent_tools_credentials_propagates_add_failure_but_tolerates_back
     conn.execute_query.side_effect = [(1, ["agents"]), (1, ["tools_credentials"])]
     execute.reset_mock()
     execute.side_effect = RuntimeError("cannot count")
-    await init_data.init_agent_tools_credentials()
+    with pytest.raises(RuntimeError, match="cannot count"):
+        await init_data.init_agent_tools_credentials()
     execute.assert_awaited_once()
 
 
@@ -837,7 +817,7 @@ async def test_agent_visibility_normalization_propagates_failure(
     ("existing", "expected_calls"),
     [
         (["clouisle_import_sessions"], 3),
-        ([], 5),
+        ([], 6),
     ],
 )
 async def test_clouisle_import_sessions_ensures_existing_or_creates_table(
@@ -845,9 +825,21 @@ async def test_clouisle_import_sessions_ensures_existing_or_creates_table(
     existing: list[str],
     expected_calls: int,
 ) -> None:
-    conn = SimpleNamespace(
-        execute_query=AsyncMock(return_value=(len(existing), existing))
-    )
+    if existing:
+        conn = SimpleNamespace(execute_query=AsyncMock(return_value=(1, existing)))
+    else:
+        conn = SimpleNamespace(
+            execute_query=AsyncMock(
+                side_effect=[
+                    (0, []),  # sessions table absent
+                    (2, [{"table_name": "users"}, {"table_name": "teams"}]),
+                    None,  # CREATE TABLE
+                    None,  # team index
+                    None,  # source index
+                    None,  # expires index
+                ]
+            )
+        )
     monkeypatch.setattr(init_data.Tortoise, "get_connection", lambda _name: conn)
 
     await init_data.init_clouisle_import_sessions_table()
@@ -858,10 +850,26 @@ async def test_clouisle_import_sessions_ensures_existing_or_creates_table(
         assert "ADD COLUMN IF NOT EXISTS source" in statements[1]
         assert "idx_clouisle_import_sessions_source_status" in statements[2]
     else:
-        assert "CREATE TABLE IF NOT EXISTS clouisle_import_sessions" in statements[1]
-        assert "idx_clouisle_import_sessions_team_status" in statements[2]
-        assert "idx_clouisle_import_sessions_source_status" in statements[3]
-        assert "idx_clouisle_import_sessions_expires_at" in statements[4]
+        assert "CREATE TABLE IF NOT EXISTS clouisle_import_sessions" in statements[2]
+        assert "idx_clouisle_import_sessions_team_status" in statements[3]
+        assert "idx_clouisle_import_sessions_source_status" in statements[4]
+        assert "idx_clouisle_import_sessions_expires_at" in statements[5]
+
+
+@pytest.mark.asyncio
+async def test_clouisle_import_sessions_defers_until_core_tables_exist(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    conn = SimpleNamespace(execute_query=AsyncMock(side_effect=[(0, []), (0, [])]))
+    monkeypatch.setattr(init_data.Tortoise, "get_connection", lambda _name: conn)
+
+    await init_data.init_clouisle_import_sessions_table()
+
+    assert conn.execute_query.await_count == 2
+    assert not any(
+        "CREATE TABLE" in awaited.args[0]
+        for awaited in conn.execute_query.await_args_list
+    )
 
 
 @pytest.mark.asyncio
@@ -869,17 +877,52 @@ async def test_clouisle_import_sessions_stops_after_schema_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     failure = RuntimeError("cannot create import table")
-    conn = SimpleNamespace(execute_query=AsyncMock(side_effect=[(0, []), failure]))
+    conn = SimpleNamespace(
+        execute_query=AsyncMock(
+            side_effect=[
+                (0, []),
+                (2, [{"table_name": "users"}, {"table_name": "teams"}]),
+                failure,
+            ]
+        )
+    )
     monkeypatch.setattr(init_data.Tortoise, "get_connection", lambda _name: conn)
 
     with pytest.raises(RuntimeError, match="cannot create import table"):
         await init_data.init_clouisle_import_sessions_table()
 
-    assert conn.execute_query.await_count == 2
+    assert conn.execute_query.await_count == 3
 
 
 @pytest.mark.asyncio
 async def test_skills_table_creates_schema_and_indexes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    conn = SimpleNamespace(
+        execute_query=AsyncMock(
+            side_effect=[
+                (2, [{"table_name": "users"}, {"table_name": "teams"}]),
+                None,
+                None,
+                None,
+                None,
+            ]
+        )
+    )
+    monkeypatch.setattr(init_data.Tortoise, "get_connection", lambda _name: conn)
+
+    await init_data.init_skills_table()
+
+    assert conn.execute_query.await_count == 5
+    statements = [awaited.args[0] for awaited in conn.execute_query.await_args_list]
+    assert "CREATE TABLE IF NOT EXISTS skills" in statements[1]
+    assert "ALTER TABLE skills" in statements[2]
+    assert "CREATE TABLE IF NOT EXISTS skill_import_sessions" in statements[3]
+    assert "idx_skill_import_sessions_expires_at" in statements[4]
+
+
+@pytest.mark.asyncio
+async def test_skills_table_defers_until_core_tables_exist(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     conn = SimpleNamespace(execute_query=AsyncMock(return_value=(0, [])))
@@ -887,12 +930,11 @@ async def test_skills_table_creates_schema_and_indexes(
 
     await init_data.init_skills_table()
 
-    assert conn.execute_query.await_count == 4
-    statements = [awaited.args[0] for awaited in conn.execute_query.await_args_list]
-    assert "CREATE TABLE IF NOT EXISTS skills" in statements[0]
-    assert "ALTER TABLE skills" in statements[1]
-    assert "CREATE TABLE IF NOT EXISTS skill_import_sessions" in statements[2]
-    assert "idx_skill_import_sessions_expires_at" in statements[3]
+    assert conn.execute_query.await_count == 1
+    assert not any(
+        "CREATE TABLE" in awaited.args[0]
+        for awaited in conn.execute_query.await_args_list
+    )
 
 
 @pytest.mark.asyncio
@@ -900,7 +942,14 @@ async def test_skills_table_propagates_schema_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     failure = RuntimeError("cannot alter skills")
-    conn = SimpleNamespace(execute_query=AsyncMock(side_effect=[(0, []), failure]))
+    conn = SimpleNamespace(
+        execute_query=AsyncMock(
+            side_effect=[
+                (2, [{"table_name": "users"}, {"table_name": "teams"}]),
+                failure,
+            ]
+        )
+    )
     monkeypatch.setattr(init_data.Tortoise, "get_connection", lambda _name: conn)
 
     with pytest.raises(RuntimeError, match="cannot alter skills"):
@@ -910,30 +959,18 @@ async def test_skills_table_propagates_schema_failure(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("existing", "expected_calls"),
-    [
-        (["tool_shares"], 1),
-        ([], 3),
-    ],
-)
-async def test_tool_shares_skips_existing_or_creates_schema(
+async def test_tool_shares_always_ensures_schema_and_indexes(
     monkeypatch: pytest.MonkeyPatch,
-    existing: list[str],
-    expected_calls: int,
 ) -> None:
-    conn = SimpleNamespace(
-        execute_query=AsyncMock(return_value=(len(existing), existing))
-    )
+    conn = SimpleNamespace(execute_query=AsyncMock(return_value=(0, [])))
     monkeypatch.setattr(init_data.Tortoise, "get_connection", lambda _name: conn)
 
     await init_data.init_tool_shares_table()
 
-    assert conn.execute_query.await_count == expected_calls
-    if not existing:
-        statements = [awaited.args[0] for awaited in conn.execute_query.await_args_list]
-        assert "CREATE TABLE IF NOT EXISTS tool_shares" in statements[1]
-        assert "idx_tool_shares_shared_by" in statements[2]
+    statements = [awaited.args[0] for awaited in conn.execute_query.await_args_list]
+    assert len(statements) == 2
+    assert "CREATE TABLE IF NOT EXISTS tool_shares" in statements[0]
+    assert "idx_tool_shares_shared_by" in statements[1]
 
 
 @pytest.mark.asyncio
@@ -954,12 +991,27 @@ async def test_tool_shares_stops_after_table_creation_failure(
 async def test_cascade_policy_migration_adds_missing_columns_and_resets_timeout(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    all_tables = [
+        {"table_name": name}
+        for name in (
+            "users",
+            "agents",
+            "workflows",
+            "tools",
+            "tool_shares",
+            "workflow_runs",
+            "conversations",
+            "teams",
+        )
+    ]
     conn = SimpleNamespace(
         execute_query=AsyncMock(
             side_effect=[
-                *[(0, [])] * 13,
-                *[(0, []), (0, [])] * 6,
-                (0, []),
+                (len(all_tables), all_tables),
+                (0, []),  # SET lock_timeout
+                *[(0, [])] * 6,  # one atomic DO block per FK pair
+                *[(0, []), (0, [])] * 6,  # column probes and ALTERs
+                (0, []),  # RESET lock_timeout
             ]
         )
     )
@@ -968,11 +1020,11 @@ async def test_cascade_policy_migration_adds_missing_columns_and_resets_timeout(
     await init_data.fix_cascade_delete_policies()
 
     statements = [awaited.args[0] for awaited in conn.execute_query.await_args_list]
-    assert len(statements) == 26
-    assert statements[0] == "SET lock_timeout = '2s'"
+    assert len(statements) == 21
+    assert statements[1] == "SET lock_timeout = '2s'"
     assert "ON DELETE SET NULL" in statements[2]
-    assert "ADD COLUMN is_deleted" in statements[14]
-    assert "ADD COLUMN total_conversations" in statements[24]
+    assert "ADD COLUMN is_deleted" in statements[9]
+    assert "ADD COLUMN total_conversations" in statements[19]
     assert statements[-1] == "RESET lock_timeout"
 
 
@@ -980,34 +1032,106 @@ async def test_cascade_policy_migration_adds_missing_columns_and_resets_timeout(
 async def test_cascade_policy_migration_skips_existing_columns(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    all_tables = [
+        {"table_name": name}
+        for name in (
+            "users",
+            "agents",
+            "workflows",
+            "tools",
+            "tool_shares",
+            "workflow_runs",
+            "conversations",
+            "teams",
+        )
+    ]
     conn = SimpleNamespace(
         execute_query=AsyncMock(
-            side_effect=[*[(0, [])] * 13, *[(1, ["existing"])] * 6, (0, [])]
+            side_effect=[
+                (len(all_tables), all_tables),
+                (0, []),  # SET lock_timeout
+                *[(0, [])] * 6,  # atomic DO blocks
+                *[(1, ["existing"])] * 6,
+                (0, []),  # RESET lock_timeout
+            ]
         )
     )
     monkeypatch.setattr(init_data.Tortoise, "get_connection", lambda _name: conn)
 
     await init_data.fix_cascade_delete_policies()
 
-    assert conn.execute_query.await_count == 20
+    assert conn.execute_query.await_count == 15
     assert conn.execute_query.await_args.args[0] == "RESET lock_timeout"
 
 
 @pytest.mark.asyncio
-async def test_cascade_policy_migration_tolerates_failure_and_resets_timeout(
+async def test_cascade_policy_migration_propagates_failure_and_resets_timeout(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    core_tables = [
+        {"table_name": "users"},
+        {"table_name": "agents"},
+    ]
     conn = SimpleNamespace(
         execute_query=AsyncMock(
-            side_effect=[(0, []), RuntimeError("cannot alter"), (0, [])]
+            side_effect=[
+                (len(core_tables), core_tables),
+                None,  # SET lock_timeout
+                RuntimeError("cannot alter"),  # atomic DO block
+                None,  # RESET lock_timeout
+            ]
+        )
+    )
+    monkeypatch.setattr(init_data.Tortoise, "get_connection", lambda _name: conn)
+
+    with pytest.raises(RuntimeError, match="cannot alter"):
+        await init_data.fix_cascade_delete_policies()
+
+    assert conn.execute_query.await_count == 4
+    assert conn.execute_query.await_args.args[0] == "RESET lock_timeout"
+
+
+@pytest.mark.asyncio
+async def test_cascade_policy_migration_skips_fresh_database(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    conn = SimpleNamespace(execute_query=AsyncMock(return_value=(0, [])))
+    monkeypatch.setattr(init_data.Tortoise, "get_connection", lambda _name: conn)
+
+    await init_data.fix_cascade_delete_policies()
+
+    assert conn.execute_query.await_count == 1
+    assert "information_schema.tables" in conn.execute_query.await_args.args[0]
+
+
+@pytest.mark.asyncio
+async def test_cascade_policy_migration_skips_absent_optional_tables(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    core_tables = [
+        {"table_name": "users"},
+        {"table_name": "agents"},
+    ]
+    conn = SimpleNamespace(
+        execute_query=AsyncMock(
+            side_effect=[
+                (len(core_tables), core_tables),
+                (0, []),  # SET lock_timeout
+                (0, []),  # atomic agents DO block
+                (0, []),  # agents total_tokens probe
+                (0, []),  # agents total_tokens ALTER
+                (0, []),  # RESET lock_timeout
+            ]
         )
     )
     monkeypatch.setattr(init_data.Tortoise, "get_connection", lambda _name: conn)
 
     await init_data.fix_cascade_delete_policies()
 
-    assert conn.execute_query.await_count == 3
-    assert conn.execute_query.await_args.args[0] == "RESET lock_timeout"
+    statements = [awaited.args[0] for awaited in conn.execute_query.await_args_list]
+    assert not any("ALTER TABLE workflows" in statement for statement in statements)
+    assert not any("ALTER TABLE tools" in statement for statement in statements)
+    assert any("ALTER TABLE agents" in statement for statement in statements)
 
 
 @pytest.mark.asyncio
@@ -1274,54 +1398,83 @@ async def test_memory_tables_existing_schema_migration_paths(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     for column_info, expected_calls in [
-        ([], 3),
-        ([{"data_type": "character varying"}], 3),
-        ([{"data_type": "uuid"}], 4),
+        ([], 11),
+        ([{"data_type": "character varying"}], 11),
+        ([{"data_type": "uuid"}], 12),
     ]:
-        conn = SimpleNamespace(
-            execute_query=AsyncMock(
-                side_effect=[
-                    (1, ["memory_entities"]),
-                    (len(column_info), column_info),
-                    (0, []),
-                    (0, []),
-                ]
-            )
-        )
+        side_effects: list[object] = [
+            (1, ["memory_entities"]),
+            (len(column_info), column_info),
+        ]
+        if column_info and column_info[0]["data_type"] == "uuid":
+            side_effects.append(None)  # ALTER COLUMN TYPE
+        side_effects.append(None)  # ADD COLUMN embedding_dimension
+        side_effects.append((1, [{"table_name": "users"}]))
+        side_effects.extend([(0, [])] * 7)
+        conn = SimpleNamespace(execute_query=AsyncMock(side_effect=side_effects))
         monkeypatch.setattr(init_data.Tortoise, "get_connection", lambda _name: conn)
 
         await init_data.init_memory_tables()
 
+        statements = [awaited.args[0] for awaited in conn.execute_query.await_args_list]
         assert conn.execute_query.await_count == expected_calls
-        if expected_calls == 4:
-            assert (
-                "ALTER COLUMN embedding_model_id TYPE VARCHAR"
-                in conn.execute_query.await_args_list[2].args[0]
-            )
+        if expected_calls == 12:
+            assert "ALTER COLUMN embedding_model_id TYPE VARCHAR" in statements[2]
+        # The full group is ensured even when memory_entities already exists, so
+        # a partially completed previous run retries relations and indexes.
+        assert any(
+            "CREATE TABLE IF NOT EXISTS memory_relations" in s for s in statements
+        )
+        assert any("idx_memory_entities_user_name" in s for s in statements)
     conn = SimpleNamespace(
         execute_query=AsyncMock(
             side_effect=[(1, ["memory_entities"]), RuntimeError("cannot inspect")]
         )
     )
     monkeypatch.setattr(init_data.Tortoise, "get_connection", lambda _name: conn)
-    await init_data.init_memory_tables()
+    with pytest.raises(RuntimeError, match="cannot inspect"):
+        await init_data.init_memory_tables()
 
 
 @pytest.mark.asyncio
 async def test_memory_tables_create_entities_relations_and_indexes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    conn = SimpleNamespace(execute_query=AsyncMock(return_value=(0, [])))
+    conn = SimpleNamespace(
+        execute_query=AsyncMock(
+            side_effect=[
+                (0, []),  # memory_entities absent
+                (1, [{"table_name": "users"}]),  # core tables generated
+                *[(0, [])] * 7,  # CREATE/INDEX statements
+            ]
+        )
+    )
     monkeypatch.setattr(init_data.Tortoise, "get_connection", lambda _name: conn)
 
     await init_data.init_memory_tables()
 
-    assert conn.execute_query.await_count == 8
+    assert conn.execute_query.await_count == 9
     statements = [awaited.args[0] for awaited in conn.execute_query.await_args_list]
-    assert "CREATE TABLE IF NOT EXISTS memory_entities" in statements[1]
-    assert "idx_memory_entities_user_name" in statements[3]
-    assert "CREATE TABLE IF NOT EXISTS memory_relations" in statements[4]
-    assert "idx_memory_relations_user_type" in statements[7]
+    assert "CREATE TABLE IF NOT EXISTS memory_entities" in statements[2]
+    assert "idx_memory_entities_user_name" in statements[4]
+    assert "CREATE TABLE IF NOT EXISTS memory_relations" in statements[5]
+    assert "idx_memory_relations_user_type" in statements[8]
+
+
+@pytest.mark.asyncio
+async def test_memory_tables_skip_creation_before_users_table(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    conn = SimpleNamespace(execute_query=AsyncMock(side_effect=[(0, []), (0, [])]))
+    monkeypatch.setattr(init_data.Tortoise, "get_connection", lambda _name: conn)
+
+    await init_data.init_memory_tables()
+
+    assert conn.execute_query.await_count == 2
+    assert not any(
+        "CREATE TABLE" in awaited.args[0]
+        for awaited in conn.execute_query.await_args_list
+    )
 
 
 @pytest.mark.asyncio
@@ -1480,10 +1633,17 @@ async def test_password_expiration_migration_paths(
     conn.execute_query.side_effect = [
         (1, ["users"]),
         (1, ["password_changed_at"]),
+        None,  # backfill UPDATE retried
         (1, ["password_history"]),
+        None,  # index ensured
     ]
     await init_data.init_password_expiration()
-    assert conn.execute_query.await_count == 3
+    assert conn.execute_query.await_count == 5
+    existing_statements = [
+        awaited.args[0] for awaited in conn.execute_query.await_args_list
+    ]
+    assert "SET password_changed_at = created_at" in existing_statements[2]
+    assert "idx_password_history_user_id" in existing_statements[4]
 
 
 @pytest.mark.asyncio
@@ -1536,10 +1696,11 @@ async def test_chunk_status_migration_paths(
     conn.execute_query.side_effect = [
         (1, ["document_chunks"]),
         (1, ["status"]),
+        None,  # unconditional SET DEFAULT retry
         (1, ["error_message"]),
     ]
     await init_data.init_chunk_status()
-    assert conn.execute_query.await_count == 3
+    assert conn.execute_query.await_count == 4
 
 
 @pytest.mark.asyncio
@@ -1706,11 +1867,9 @@ async def test_execute_ddl_falls_back_to_query_for_sqlite_connection() -> None:
 
 @pytest.mark.asyncio
 async def test_init_conversation_memory_watermark_column(monkeypatch):
-    conn = MagicMock()
+    conn = SimpleNamespace(execute_query=AsyncMock(return_value=(1, ["conversations"])))
     execute_mock = AsyncMock()
-    monkeypatch.setattr(
-        init_data.Tortoise, "get_connection", MagicMock(return_value=conn)
-    )
+    monkeypatch.setattr(init_data.Tortoise, "get_connection", lambda _: conn)
     monkeypatch.setattr(init_data, "execute_startup_migration_query", execute_mock)
 
     await init_data.init_conversation_memory_watermark_column()

@@ -104,9 +104,8 @@ export function NotificationDetailDialog({
 
   // 处理类型显示 - 将点号替换为下划线以匹配翻译键
   const getTypeLabel = (type: string) => {
-    const typeKey = type.replace(/\./g, '_')
-    const translated = t(`admin.typeOptions.${typeKey}`, { defaultValue: '' })
-    return translated || type
+    const key = `admin.typeOptions.${type.replace(/\./g, '_')}`
+    return t.has(key) ? t(key) : type
   }
 
   return (

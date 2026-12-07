@@ -6,7 +6,7 @@ const DropdownMenuItem = function DropdownMenuItem() {}
 
 mock.module('react/jsx-runtime', () => ({ jsx, jsxs: jsx, Fragment: Symbol.for('react.fragment') }))
 mock.module('react/jsx-dev-runtime', () => ({ jsxDEV: jsx, Fragment: Symbol.for('react.fragment') }))
-mock.module('next-themes', () => ({ useTheme: () => ({ setTheme }) }))
+mock.module('@/lib/theme', () => ({ useTheme: () => ({ setTheme }) }))
 mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('lucide-react', () => ({
   Moon: function Moon() {},

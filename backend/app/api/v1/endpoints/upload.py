@@ -19,7 +19,7 @@ from app.api import deps
 from app.core.config import settings
 from app.core.i18n import t
 from app.models.api_key import APIKey
-from app.models.asset import Asset, AssetScopeRef, AssetSource
+from app.models.asset import Asset, AssetScopeRef, AssetSource, AssetStatus
 
 from app.models.user import User
 from app.schemas.response import Response, ResponseCode, BusinessError, success
@@ -34,6 +34,7 @@ from app.services.asset_access import (
     authorize_protected_asset,
 )
 from app.services.audit_log import AuditLogService
+from app.services.media_signing import verify_media_signature
 from app.services.upload_storage import get_upload_storage_backend
 
 logger = logging.getLogger(__name__)
@@ -59,6 +60,25 @@ ALLOWED_IMAGE_TYPES = {
     "image/webp",
     "image/svg+xml",
     "image/x-icon",
+    "image/vnd.microsoft.icon",
+}
+ALLOWED_AUDIO_TYPES = {
+    "audio/mpeg",
+    "audio/mp3",
+    "audio/wav",
+    "audio/x-wav",
+    "audio/ogg",
+    "audio/webm",
+    "audio/mp4",
+    "audio/x-m4a",
+    "audio/flac",
+}
+ALLOWED_VIDEO_TYPES = {
+    "video/mp4",
+    "video/webm",
+    "video/quicktime",
+    "video/x-msvideo",
+    "video/x-matroska",
 }
 ALLOWED_DOCUMENT_TYPES = {
     "application/pdf",
@@ -72,6 +92,7 @@ ALLOWED_DOCUMENT_TYPES = {
     "application/vnd.ms-excel",
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "application/vnd.ms-powerpoint",
 }
 
 # 文件类型到扩展名映射
@@ -85,6 +106,17 @@ MIME_TO_EXT = {
     "video/mp4": ".mp4",
     "video/webm": ".webm",
     "video/quicktime": ".mov",
+    "video/x-msvideo": ".avi",
+    "video/x-matroska": ".mkv",
+    "audio/mpeg": ".mp3",
+    "audio/mp3": ".mp3",
+    "audio/wav": ".wav",
+    "audio/x-wav": ".wav",
+    "audio/ogg": ".ogg",
+    "audio/webm": ".weba",
+    "audio/mp4": ".m4a",
+    "audio/x-m4a": ".m4a",
+    "audio/flac": ".flac",
     "application/pdf": ".pdf",
     "text/plain": ".txt",
     "text/markdown": ".md",
@@ -96,6 +128,7 @@ MIME_TO_EXT = {
     "application/vnd.ms-excel": ".xls",
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
     "application/vnd.openxmlformats-officedocument.presentationml.presentation": ".pptx",
+    "application/vnd.ms-powerpoint": ".ppt",
 }
 
 UPLOAD_ROOT = Path(UPLOAD_DIR).resolve()
@@ -577,6 +610,8 @@ async def get_file(
     year: str,
     month: str,
     filename: str,
+    exp: int | None = Query(None),
+    sig: str | None = Query(None),
     authenticated: tuple[User, APIKey | None] | None = Depends(
         deps.get_current_user_or_api_key_optional
     ),
@@ -595,18 +630,28 @@ async def get_file(
             asset and await AssetScopeRef.filter(asset_id=asset.id).exists()
         )
     if is_protected:
-        if log_conversation_id is None:
-            await authorize_protected_asset(storage_key, authenticated=authenticated)
-        elif authenticated is None or authenticated[1] is not None:
-            raise BusinessError(
-                code=ResponseCode.UNAUTHORIZED,
-                msg_key="not_authenticated",
-                status_code=401,
-            )
-        else:
+        if log_conversation_id is not None:
+            if authenticated is None or authenticated[1] is not None:
+                raise BusinessError(
+                    code=ResponseCode.UNAUTHORIZED,
+                    msg_key="not_authenticated",
+                    status_code=401,
+                )
             await authorize_agent_log_asset(
                 storage_key, conversation_id=log_conversation_id, user=authenticated[0]
             )
+        elif verify_media_signature(storage_key, exp, sig):
+            asset = await Asset.filter(
+                storage_key=storage_key, status=AssetStatus.AVAILABLE
+            ).first()
+            if asset is None:
+                raise BusinessError(
+                    code=ResponseCode.NOT_FOUND,
+                    msg_key="file_not_found",
+                    status_code=404,
+                )
+        else:
+            await authorize_protected_asset(storage_key, authenticated=authenticated)
     storage = await _upload_storage()
 
     if not await storage.exists(storage_key):

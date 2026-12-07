@@ -66,7 +66,7 @@ describe('skillsApi requests', () => {
     await skillsApi.delete('skill-1')
     await skillsApi.test('skill-1', testInput)
 
-    expect(post).toHaveBeenNthCalledWith(1, '/skills/import/session-1/install', installInput)
+    expect(post).toHaveBeenNthCalledWith(1, '/skills/import/session-1/install', installInput, undefined)
     expect(patch).toHaveBeenCalledWith('/skills/skill-1', updateInput)
     expect(remove).toHaveBeenCalledWith('/skills/skill-1')
     expect(post).toHaveBeenNthCalledWith(2, '/skills/skill-1/test', testInput)

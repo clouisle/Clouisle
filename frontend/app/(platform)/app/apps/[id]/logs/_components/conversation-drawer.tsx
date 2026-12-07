@@ -6,7 +6,8 @@ import {
   Sheet,
   SheetContent,
 } from '@/components/ui/sheet'
-import { Message as ChatMessageItem, type ChatMessage } from '@/components/chat'
+import type { ChatMessage } from '@/components/chat'
+import { ConversationMessageList } from '@/components/chat/conversation-message-list'
 import { ConversationDrawerHeader } from '@/components/chat/conversation-drawer-header'
 import { convertBackendMessages, type BackendMessage } from '@/lib/utils/message-converter'
 import type { ConversationWithMessages } from '@/lib/api'
@@ -69,13 +70,11 @@ export function ConversationDrawer({
               conversationId={conversation.id}
             />
 
-            <div className="flex-1 overflow-y-auto">
-              <div className="p-6 space-y-6">
-                {chatMessages.map((message) => (
-                  <ChatMessageItem key={message.id} message={message} />
-                ))}
-              </div>
-            </div>
+            <ConversationMessageList
+              messages={chatMessages}
+              conversationId={conversation.id}
+              showErrorDetail
+            />
           </>
         ) : null}
       </SheetContent>
