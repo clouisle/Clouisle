@@ -357,6 +357,25 @@ async def test_init_message_output_truncated_migrates_legacy_sqlite_table():
 
         cols = await conn.execute_query_dict('PRAGMA table_info("messages")')
         assert any(col["name"] == "is_output_truncated" for col in cols)
+
+        await conn.execute_query(
+            'ALTER TABLE messages ADD COLUMN "round_status" TEXT NULL'
+        )
+        await conn.execute_query(
+            """
+            INSERT INTO messages (id, content, is_manually_stopped, round_status, is_output_truncated)
+            VALUES ('m1', 'partial', 0, 'output_truncated', 0),
+                   ('m2', 'ok', 0, 'completed', 0)
+            """
+        )
+        await init_message_output_truncated()
+        rows = await conn.execute_query_dict(
+            "SELECT id, round_status, is_output_truncated FROM messages ORDER BY id"
+        )
+        assert rows == [
+            {"id": "m1", "round_status": "completed", "is_output_truncated": 1},
+            {"id": "m2", "round_status": "completed", "is_output_truncated": 0},
+        ]
     finally:
         await Tortoise.close_connections()
 
@@ -365,8 +384,9 @@ async def test_init_message_output_truncated_migrates_legacy_sqlite_table():
 async def test_init_message_output_truncated_postgres_path(monkeypatch):
     from app.core import message_output_truncated_migration as migration
 
-    executed: list[str] = []
+    executed: list[tuple[str, float | None]] = []
     tables_result: list[dict[str, str]] = []
+    batch_counts = [5000, 3]
 
     class _FakePostgresConn:
         capabilities = SimpleNamespace(dialect="postgres")
@@ -374,8 +394,11 @@ async def test_init_message_output_truncated_postgres_path(monkeypatch):
         async def execute_query(self, sql: str):
             return len(tables_result), tables_result
 
-    async def _exec(_conn, sql: str):
-        executed.append(sql)
+    async def _exec(_conn, sql: str, timeout_seconds: float | None = None):
+        executed.append((sql, timeout_seconds))
+        if "WITH batch AS" in sql and batch_counts:
+            return batch_counts.pop(0), []
+        return 0, []
 
     monkeypatch.setattr(
         migration.Tortoise, "get_connection", lambda _name: _FakePostgresConn()
@@ -387,8 +410,13 @@ async def test_init_message_output_truncated_postgres_path(monkeypatch):
 
     tables_result = [{"table_name": "messages"}]
     await migration.init_message_output_truncated()
-    assert len(executed) == 1
+    assert len(executed) == 3
     assert (
         "ADD COLUMN IF NOT EXISTS is_output_truncated BOOLEAN NOT NULL DEFAULT FALSE"
-        in executed[0]
+        in executed[0][0]
     )
+    assert executed[0][1] is None
+    assert "WHERE round_status = 'output_truncated'" in executed[1][0]
+    assert executed[1][1] == 60.0
+    assert "WHERE round_status = 'output_truncated'" in executed[2][0]
+    assert executed[2][1] == 60.0

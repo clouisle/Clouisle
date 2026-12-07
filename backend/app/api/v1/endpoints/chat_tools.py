@@ -73,8 +73,17 @@ async def _execute_asset_tool(
     if not agent or (not user and workflow_run_id is None):
         return json.dumps({"error": t("agent_context_required")}, ensure_ascii=False)
     ref = arguments.get("ref")
-    if tool_name != "list_assets" and not isinstance(ref, str):
-        return json.dumps({"error": t("validation_error")}, ensure_ascii=False)
+    workspace_path = arguments.get("path") if tool_name == "view_asset" else None
+    has_workspace_path = (
+        tool_name == "view_asset"
+        and isinstance(workspace_path, str)
+        and bool(workspace_path.strip())
+    )
+    if tool_name != "list_assets":
+        if has_workspace_path and isinstance(ref, str) and ref.strip():
+            return json.dumps({"error": t("validation_error")}, ensure_ascii=False)
+        if not has_workspace_path and not isinstance(ref, str):
+            return json.dumps({"error": t("validation_error")}, ensure_ascii=False)
 
     if workflow_run_id is not None:
         try:
@@ -112,6 +121,67 @@ async def _execute_asset_tool(
             )
         except BusinessError:
             return json.dumps({"error": t("access_denied")}, ensure_ascii=False)
+
+    if has_workspace_path:
+        if not session_id:
+            return json.dumps(
+                {"error": t("sandbox_session_required")}, ensure_ascii=False
+            )
+        from app.core.config import settings
+        from app.llm.tools.sandbox_paths import normalize_workspace_path
+        from app.services.sandbox.gateway import sandbox_gateway
+        from app.services.sandbox.models import (
+            SandboxArtifactLimits,
+            SandboxArtifactSpec,
+            SandboxJob,
+            SandboxJobSource,
+            SandboxLimits,
+        )
+
+        try:
+            safe_path = normalize_workspace_path(str(workspace_path))
+        except ValueError:
+            return json.dumps({"error": t("validation_error")}, ensure_ascii=False)
+
+        inspect_job = SandboxJob(
+            source=SandboxJobSource.TOOL,
+            language="python",
+            code="return {'inspected': True}",
+            cwd="/workspace",
+            limits=SandboxLimits(timeout_seconds=10, disk_mb=1024),
+            artifacts=[SandboxArtifactSpec(path=safe_path)],
+            artifact_limits=SandboxArtifactLimits(
+                max_size_mb=float(settings.SANDBOX_ARTIFACT_MAX_FILE_SIZE_MB),
+                max_total_size_mb=float(settings.SANDBOX_ARTIFACT_MAX_TOTAL_SIZE_MB),
+            ),
+            # Deliberately omit document_output_job_metadata() so internal visual
+            # inspection never promotes temporary workspace files into project
+            # deliverables.
+            metadata={},
+        )
+        inspect_result = await sandbox_gateway.submit_and_wait(
+            inspect_job,
+            session_id=session_id,
+            agent_id=str(agent.id),
+            team_id=str(agent.team_id) if agent.team_id else None,
+            timeout_seconds=15,
+        )
+        if not inspect_result.success:
+            return json.dumps(
+                {"error": inspect_result.error or t("file_not_found")},
+                ensure_ascii=False,
+            )
+        inspected_ref = next(
+            (
+                getattr(item, "asset_ref", None)
+                for item in getattr(inspect_result, "artifacts", [])
+                if getattr(item, "asset_ref", None)
+            ),
+            None,
+        )
+        if not isinstance(inspected_ref, str) or not inspected_ref:
+            return json.dumps({"error": t("file_not_found")}, ensure_ascii=False)
+        ref = inspected_ref
 
     try:
         from app.services.asset_access import resolve_authorized_asset_ref

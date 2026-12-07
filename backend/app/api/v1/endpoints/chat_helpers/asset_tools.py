@@ -37,10 +37,27 @@ def asset_tool_display_names(user_locale: str | None = None) -> dict[str, str]:
     }
 
 
-def asset_tool_names_for_agent(agent: object) -> tuple[str, ...]:
+def model_supports_multimodal_input(model_config: object | None) -> bool:
+    """Return True when the model accepts any non-text native input modality."""
+    if model_config is None:
+        return True
+    from app.llm.capabilities import get_effective_input_capabilities
+    from app.llm.types import ContentType
+
+    capabilities = get_effective_input_capabilities(model_config)
+    return any(modality != ContentType.TEXT for modality in capabilities.modalities)
+
+
+def asset_tool_names_for_agent(
+    agent: object,
+    *,
+    supports_multimodal: bool = True,
+) -> tuple[str, ...]:
     """Keep persisted web documents readable even without file uploads."""
     if getattr(agent, "enable_attachments", False):
-        return ASSET_TOOL_NAMES
+        if supports_multimodal:
+            return ASSET_TOOL_NAMES
+        return tuple(name for name in ASSET_TOOL_NAMES if name != "view_asset")
     configured = getattr(agent, "tools_config", None) or []
     if any(
         isinstance(config, dict)
@@ -151,15 +168,27 @@ def build_asset_tools() -> list[dict]:
             "function": {
                 "name": "view_asset",
                 "description": (
-                    "View an authorized attachment as native multimodal model "
-                    "input when supported. PDFs require an explicit page "
-                    "selection; use read_asset or search_asset for document "
-                    "text instead of whole-file uploads."
+                    "View an authorized attachment or sandbox workspace file as native "
+                    "multimodal model input when supported. Pass `ref` for an existing "
+                    "attachment, or `path` (e.g. '/workspace/slide06.png') to visually "
+                    "inspect a sandbox file directly without collecting it as a "
+                    "user-facing artifact. PDFs require an explicit page selection; "
+                    "use read_asset or search_asset for document text instead of "
+                    "whole-file uploads."
                 ),
                 "parameters": {
                     "type": "object",
                     "properties": {
                         "ref": ref_property,
+                        "path": {
+                            "type": "string",
+                            "description": (
+                                "Sandbox workspace file path to inspect directly "
+                                "(e.g. '/workspace/slide06.png' or 'output/chart.png'). "
+                                "Use this for visual self-checks instead of calling the "
+                                "artifact tool."
+                            ),
+                        },
                         "extracted_text": {"type": "boolean", "default": False},
                         "selection": {
                             "type": "object",
@@ -171,7 +200,6 @@ def build_asset_tools() -> list[dict]:
                             },
                         },
                     },
-                    "required": ["ref"],
                 },
             },
         },

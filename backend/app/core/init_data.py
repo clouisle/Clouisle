@@ -107,11 +107,15 @@ async def init_model_endpoint_allowlist() -> None:
     )
 
 
-async def execute_startup_migration_query(conn, query: str):
+async def execute_startup_migration_query(
+    conn,
+    query: str,
+    timeout_seconds: float = STARTUP_MIGRATION_QUERY_TIMEOUT_SECONDS,
+):
     await conn.execute_query(f"SET lock_timeout = '{STARTUP_MIGRATION_LOCK_TIMEOUT}'")
     try:
         return await asyncio.wait_for(
-            conn.execute_query(query), timeout=STARTUP_MIGRATION_QUERY_TIMEOUT_SECONDS
+            conn.execute_query(query), timeout=timeout_seconds
         )
     finally:
         await conn.execute_query("RESET lock_timeout")

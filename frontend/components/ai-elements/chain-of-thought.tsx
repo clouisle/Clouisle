@@ -122,6 +122,7 @@ ChainOfThought.displayName = "ChainOfThought";
 // Header with collapsible trigger
 export type ChainOfThoughtHeaderProps = ComponentProps<"button"> & {
   title?: string;
+  description?: ReactNode;
   icon?: ComponentType<{ className?: string; active?: boolean }>;
 };
 
@@ -129,6 +130,7 @@ export const ChainOfThoughtHeader = memo(
   ({
     className,
     title,
+    description,
     icon: Icon = ThinkingLoader,
     children,
     ...props
@@ -151,6 +153,7 @@ export const ChainOfThoughtHeader = memo(
             <Icon className="size-7" active={isStreaming} />
           </TraceIcon>
           <TraceTitle>{children ?? title ?? (isStreaming ? t('thinkingDefault') : t('thoughtDefault'))}</TraceTitle>
+          {description ? <TraceDescription>{description}</TraceDescription> : null}
         </TraceLine>
       </TraceCollapsibleTrigger>
     );

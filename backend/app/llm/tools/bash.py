@@ -185,7 +185,9 @@ class BashSandboxTool:
         command: str,
         timeout: float = 30.0,
         cwd: str = "/workspace",
+        description: str | None = None,
     ) -> ToolExecutionResult:
+        del description
         runtime_workspace_root = await self._runtime_workspace_root()
         logical_cwd = self._normalize_logical_cwd(cwd, runtime_workspace_root)
         try:
@@ -394,6 +396,16 @@ def register_bash_tool() -> None:
                     "when referring to files created by read/write tools."
                 ),
                 required=True,
+            ),
+            ToolParameter(
+                name="description",
+                type="string",
+                description=(
+                    "Clear, concise 5-10 word description of what this command does "
+                    "for the user-facing activity log (e.g. 'List workspace files', "
+                    "'Run unit tests for auth')."
+                ),
+                required=False,
             ),
             ToolParameter(
                 name="timeout",

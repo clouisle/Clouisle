@@ -21,7 +21,10 @@ export default function dynamic<P extends Record<string, unknown>>(
 ) {
   const LazyComponent = React.lazy(async () => {
     const loaded = await loader()
-    return typeof loaded === 'function' ? { default: loaded } : loaded
+    if (loaded && typeof loaded === 'object' && 'default' in loaded) {
+      return loaded as { default: React.ComponentType<P> }
+    }
+    return { default: loaded as React.ComponentType<P> }
   })
 
   function DynamicComponent(props: P) {

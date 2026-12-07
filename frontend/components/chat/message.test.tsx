@@ -107,7 +107,12 @@ mock.module('@/components/ai-elements/message', () => ({
 mock.module('@/components/ai-elements/chain-of-thought', () => ({
   ChainOfThought: ({ children, isStreaming, open, onOpenChange }: { children: React.ReactNode; isStreaming?: boolean; open?: boolean; onOpenChange?: (open: boolean) => void }) => <div data-chat-thought-process="true" data-streaming={String(Boolean(isStreaming))} data-open={String(Boolean(open))}><button type="button" onClick={() => onOpenChange?.(!open)}>toggle reasoning</button>{children}</div>,
   ChainOfThoughtContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  ChainOfThoughtHeader: ({ title }: { title: string }) => <h3>{title}</h3>,
+  ChainOfThoughtHeader: ({ title, description }: { title: string; description?: React.ReactNode }) => (
+    <div data-thought-header="true">
+      <h3>{title}</h3>
+      {description ? <span data-thought-elapsed="true">{description}</span> : null}
+    </div>
+  ),
   ChainOfThoughtStep: ({ children, label, description, status, collapsible }: { children?: React.ReactNode; label: React.ReactNode; description?: React.ReactNode; status?: string; collapsible?: boolean }) => <div data-step-status={status} data-step-collapsible={String(Boolean(collapsible))}>{label}{description}{children}</div>,
 }))
 mock.module('@/components/ai-elements/tool', () => ({
@@ -722,15 +727,15 @@ describe('message behavior', () => {
     const thought = container.querySelector('[data-chat-thought-process="true"]')
     expect(container.textContent).toContain('chat.task.foundSources')
     expect(container.textContent).toContain('chat.task.compressingContext')
-    expect(container.textContent).toContain('chat.task.generating')
+    expect(container.textContent).not.toContain('chat.task.generating')
     expect(thought).not.toBeNull()
     expect(thought?.textContent).toContain('Inspecting evidence')
     const reasoningStep = [...container.querySelectorAll('[data-step-collapsible]')]
       .find((node) => node.textContent?.includes('Inspecting evidence'))
     expect(reasoningStep?.getAttribute('data-step-collapsible')).toBe('true')
     expect(reasoningStep?.querySelector('pre')?.className).toContain('max-h-64')
-    expect(thought?.querySelector('h3')?.textContent).toBe('chat.reasoning.actionQueryingTool tool=Web search')
-    expect([...container.querySelectorAll('[data-step-status]')].map((item) => item.getAttribute('data-step-status'))).toEqual(['complete', 'active', 'active', 'active', 'error', 'pending', 'error'])
+    expect(thought?.querySelector('h3')?.textContent).toBe('Web search: docs')
+    expect([...container.querySelectorAll('[data-step-status]')].map((item) => item.getAttribute('data-step-status'))).toEqual(['complete', 'active', 'active', 'active', 'error', 'pending'])
     expect(container.querySelector('[data-streaming="true"]')).not.toBeNull()
 
     act(() => button(container, 'toggle reasoning').click())
@@ -778,7 +783,7 @@ describe('message behavior', () => {
 
     const trace = container.querySelector('[data-chat-thought-process="true"]')
     expect(trace).not.toBeNull()
-    expect(trace?.querySelector('h3')?.textContent).toBe('chat.task.toolsExecuted count=1')
+    expect(trace?.querySelector('h3')?.textContent).toBe('chat.reasoning.summaryOtherActions count=1')
     expect(trace?.textContent).toContain('Weather lookup')
     expect(container.textContent).toContain('It is sunny.')
 
@@ -821,7 +826,7 @@ describe('message behavior', () => {
     />)
 
     const trace = container.querySelector('[data-chat-thought-process="true"]')
-    expect(trace?.querySelector('h3')?.textContent).toBe('chat.task.toolsExecuted count=1')
+    expect(trace?.querySelector('h3')?.textContent).toBe('chat.reasoning.summaryOtherActions count=1')
     expect(trace?.textContent).toContain('Inspect repository')
   })
 
@@ -871,7 +876,7 @@ describe('message behavior', () => {
     />)
     expect(completed).toContain('data-chat-thought-process="true"')
     expect(completed).toContain('Inspect repository')
-    expect(completed).toContain('chat.task.generating')
+    expect(completed).not.toContain('chat.task.generating')
 
     const failed = renderToStaticMarkup(<Message
       message={{
@@ -1008,7 +1013,7 @@ describe('message behavior', () => {
     />)
     expect(multiRoundExecuting).toContain('data-chat-thought-process="true"')
     expect(multiRoundExecuting).toContain('data-streaming="true"')
-    expect(multiRoundExecuting).toContain('<h3>chat.reasoning.actionSearchingWeb</h3>')
+    expect(multiRoundExecuting).toContain('<h3>chat.reasoning.stepSearchWeb query=latest</h3>')
     expect(multiRoundExecuting).not.toContain('<h3>chat.reasoning.thoughtFor')
   })
   test('keeps knowledge retrieval in the received thought-process order', () => {
@@ -1028,11 +1033,10 @@ describe('message behavior', () => {
     />)
 
     const steps = [...container.querySelectorAll('[data-step-status]')].map((step) => step.textContent ?? '')
-    expect(steps).toHaveLength(4)
+    expect(steps).toHaveLength(3)
     expect(steps[0]).toStartWith('chat.reasoning.thoughtForDuration duration=chat.reasoning.durationSeconds seconds=1')
-    expect(steps[1]).toStartWith('chat.message.toolCompleted name=Web search')
+    expect(steps[1]).toStartWith('chat.reasoning.stepSearchWeb query=docs')
     expect(steps[2]).toStartWith('chat.task.foundSources count=1')
-    expect(steps[3]).toStartWith('chat.task.generating')
   })
 
   test('renders user-instruction step in thought process timeline', () => {
@@ -1198,8 +1202,11 @@ describe('message behavior', () => {
     expect(firstReasoning).toBeGreaterThanOrEqual(0)
     expect(tool).toBeGreaterThan(firstReasoning)
     expect(secondReasoning).toBeGreaterThan(tool)
-    expect(html.indexOf('Answer A')).toBeGreaterThan(secondReasoning)
-    expect(html.indexOf('Answer B')).toBeGreaterThan(html.indexOf('Answer A'))
+    // Answer A precedes tool/secondReasoning, so it stays inside the trace as intermediate narration;
+    // Answer B follows the last activity and stays in the final reply below.
+    expect(html.indexOf('Answer A')).toBeGreaterThan(firstReasoning)
+    expect(html.indexOf('Answer A')).toBeLessThan(tool)
+    expect(html.indexOf('Answer B')).toBeGreaterThan(secondReasoning)
     expect(html.match(/Repeated thought/g)).toHaveLength(2)
     expect(html.match(/data-chat-thought-process="true"/g)).toHaveLength(1)
   })
@@ -1222,7 +1229,7 @@ describe('message behavior', () => {
     expect(thought).not.toBeNull()
     expect(thought?.textContent).toContain('Lookup')
     expect(thought?.textContent).not.toContain('Final answer')
-    expect(thought?.querySelector('h3')?.textContent).toBe('chat.reasoning.thoughtForDuration duration=chat.reasoning.durationSeconds seconds=1')
+    expect(thought?.querySelector('h3')?.textContent).toBe('chat.reasoning.summaryOtherActions count=1')
     expect(thought?.textContent).toContain('Lookup')
     expect(container.textContent).toContain('Final answer')
   })
@@ -1886,7 +1893,7 @@ describe('message behavior', () => {
     expect(html).toContain('chat.task.searchingKnowledge')
     expect(html).toContain('chat.task.compressingContext')
     expect(html).toContain('chat.task.compressingContext')
-    expect(html).toContain('chat.task.generating')
+    expect(html).not.toContain('chat.task.generating')
     expect(html).toContain('image failed')
     expect(html).toContain('video failed')
     expect(html).toContain('$')
@@ -2018,5 +2025,188 @@ describe('message behavior', () => {
     expect(regenerate).toBeTruthy()
     act(() => regenerate.click())
     expect(onRegenerate).toHaveBeenCalledTimes(1)
+  })
+
+  test('folds intermediate narration into the trace and renders semantic tool labels and summary header', async () => {
+    const writeText = mock(async (_text: string) => {})
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    })
+
+    const container = render(
+      <Message
+        chainOfThoughtOpen
+        message={{
+          id: 'semantic-trace-msg',
+          role: 'assistant',
+          metadata: { timing: { first_token_ms: 400, duration_ms: 12000, tokens_per_second: null } },
+          parts: [
+            { type: 'text', text: 'Let me inspect the repository first.', state: 'done' },
+            {
+              type: 'tool-call',
+              toolCallId: 'c1',
+              toolName: 'bash',
+              input: { command: 'rg kernel docs/', description: 'Searched for kernel version references' },
+              state: 'done',
+            },
+            { type: 'tool-result', toolCallId: 'c1', toolName: 'bash', output: 'ok' },
+            { type: 'text', text: 'Now reading the sandbox doc.', state: 'done' },
+            {
+              type: 'tool-call',
+              toolCallId: 'c2',
+              toolName: 'read',
+              input: { path: '/workspace/docs/code-sandbox.md', start_line: 140, end_line: 232 },
+              state: 'done',
+            },
+            { type: 'tool-result', toolCallId: 'c2', toolName: 'read', output: 'lines' },
+            {
+              type: 'tool-call',
+              toolCallId: 'c3',
+              toolName: 'bash',
+              input: { command: 'false', description: 'Verify broken check' },
+              state: 'error',
+            },
+            { type: 'tool-result', toolCallId: 'c3', toolName: 'bash', output: 'err', isError: true },
+            { type: 'text', text: 'Final concise answer.', state: 'done' },
+          ],
+        }}
+      />,
+    )
+
+    const trace = container.querySelector('[data-chat-thought-process="true"]')
+    expect(trace).not.toBeNull()
+    expect(trace?.querySelector('h3')?.textContent).toBe(
+      'chat.reasoning.summaryWithDuration summary=chat.reasoning.summaryRanCommands count=1chat.reasoning.summaryListSeparatorchat.reasoning.summaryReadFiles count=1 duration=chat.reasoning.durationSeconds seconds=12',
+    )
+
+    const narrations = [...(trace?.querySelectorAll('[data-trace-narration="true"]') ?? [])].map((n) => n.textContent)
+    expect(narrations).toEqual([
+      'Let me inspect the repository first.',
+      'Now reading the sandbox doc.',
+    ])
+    expect(trace?.textContent).toContain('Searched for kernel version references')
+    expect(trace?.textContent).toContain('chat.reasoning.stepReadFileRange file=code-sandbox.md start=140 end=232')
+    expect(trace?.textContent).toContain('chat.reasoning.stepFailedSuffix label=Verify broken check')
+    expect(trace?.textContent).not.toContain('Final concise answer.')
+
+    // Final body only contains the final reply, not intermediate narration.
+    const bodyTextWithoutTrace = (container.textContent ?? '').replace(trace?.textContent ?? '', '')
+    expect(bodyTextWithoutTrace).toContain('Final concise answer.')
+    expect(bodyTextWithoutTrace).not.toContain('Let me inspect the repository first.')
+    expect(bodyTextWithoutTrace).not.toContain('Now reading the sandbox doc.')
+
+    // Copy action copies only the clean final answer.
+    await act(async () => {
+      button(container, 'chat.message.copy').click()
+    })
+    expect(writeText).toHaveBeenCalledWith('Final concise answer.')
+  })
+
+  test('shows live elapsed duration on the outer trace header while processing and clears it on completion', () => {
+    const container = document.body.appendChild(document.createElement('div'))
+    const root = createRoot(container)
+    roots.push(root)
+    const startedAt = new Date(Date.now() - 4200)
+
+    act(() => {
+      root.render(
+        <Message
+          isStreaming
+          message={{
+            id: 'live-elapsed',
+            role: 'assistant',
+            createdAt: startedAt,
+            parts: [{ type: 'reasoning', text: 'Working...', state: 'streaming' }],
+          }}
+        />,
+      )
+    })
+
+    const elapsed = container.querySelector('[data-thought-elapsed="true"]')
+    expect(elapsed).not.toBeNull()
+    expect(elapsed?.textContent).toContain('chat.reasoning.durationSeconds seconds=')
+
+    act(() => {
+      root.render(
+        <Message
+          isStreaming={false}
+          message={{
+            id: 'live-elapsed',
+            role: 'assistant',
+            createdAt: startedAt,
+            metadata: { timing: { first_token_ms: 400, duration_ms: 5000, tokens_per_second: null } },
+            parts: [
+              { type: 'reasoning', text: 'Working...', state: 'done', duration: 5000 },
+              { type: 'text', text: 'Done.', state: 'done' },
+            ],
+          }}
+        />,
+      )
+    })
+
+    expect(container.querySelector('[data-thought-elapsed="true"]')).toBeNull()
+    expect(container.querySelector('h3')?.textContent).toBe(
+      'chat.reasoning.workedFor duration=chat.reasoning.durationSeconds seconds=5',
+    )
+  })
+
+  test('renders markdown anchor links with primary underline styling', () => {
+    render(
+      <Message
+        message={{
+          id: 'markdown-anchor',
+          role: 'assistant',
+          parts: [{ type: 'text', text: '下载：[Clouisle.pptx](/api/v1/upload/files/sandbox-artifacts/1/Clouisle.pptx)', state: 'done' }],
+        }}
+      />,
+    )
+    const Anchor = (lastStreamdownProps.components as {
+      a: React.ComponentType<React.ComponentProps<'a'>>
+    }).a
+    const html = renderToStaticMarkup(
+      <Anchor href="/api/v1/upload/files/sandbox-artifacts/1/Clouisle.pptx">
+        Clouisle.pptx
+      </Anchor>,
+    )
+    expect(html).toContain('text-primary')
+    expect(html).toContain('underline')
+    expect(html).toContain('Clouisle.pptx')
+  })
+
+  test('keeps preserved narration copyable after error and stops elapsed clock on terminal stopped state', () => {
+    const erroredContainer = render(
+      <Message
+        message={{
+          id: 'errored-with-narration',
+          role: 'assistant',
+          metadata: { isError: true, errorMessage: 'Boom', preservedPartialProgress: true },
+          parts: [
+            { type: 'text', text: 'Working on step 1.', state: 'done' },
+            { type: 'tool-call', toolCallId: 't1', toolName: 'bash', input: { command: 'ls' }, state: 'error' },
+          ],
+        }}
+      />,
+    )
+    const copyBtn = button(erroredContainer, 'chat.message.copy')
+    expect(copyBtn.disabled).toBe(false)
+
+    const stoppedContainer = render(
+      <Message
+        isStreaming={false}
+        message={{
+          id: 'stopped-pending-ask-user',
+          role: 'assistant',
+          createdAt: new Date(Date.now() - 3000),
+          metadata: { isStopped: true },
+          parts: [
+            { type: 'tool-call', toolCallId: 'ask-1', toolName: 'ask_user', input: { question: 'Continue?' }, state: 'pending' },
+            { type: 'stopped' },
+          ],
+        }}
+      />,
+    )
+    expect(stoppedContainer.querySelector('[data-thought-elapsed="true"]')).toBeNull()
+    expect(stoppedContainer.querySelector('[data-streaming="false"]')).not.toBeNull()
   })
 })

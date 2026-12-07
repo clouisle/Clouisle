@@ -54,6 +54,32 @@ export type ChatMessages = {
       durationSeconds: string
       durationMinutes: string
       durationMinutesSeconds: string
+      summaryRanCommands: string
+      summaryReadFiles: string
+      summaryEditedFiles: string
+      summaryBrowsedDirs: string
+      summarySearchedWeb: string
+      summarySearchedKb: string
+      summaryGeneratedMedia: string
+      summaryCollectedArtifacts: string
+      summaryOtherActions: string
+      summaryMoreActions: string
+      summaryListSeparator: string
+      summaryWithDuration: string
+      stepReadFile: string
+      stepViewFile: string
+      stepReadFileRange: string
+      stepReadFileFrom: string
+      stepSearchInFile: string
+      stepWriteFile: string
+      stepEditFile: string
+      stepListDir: string
+      stepRunCommand: string
+      stepSearchWeb: string
+      stepFetchUrl: string
+      stepSearchKb: string
+      stepCollectArtifact: string
+      stepFailedSuffix: string
     }
     tool: {
       running: string

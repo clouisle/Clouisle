@@ -36,6 +36,28 @@ export default defineConfig(({ mode }) => {
         '@': rootDir,
       },
     },
+    optimizeDeps: {
+      // These viewers load sibling Web Workers and WASM binaries via
+      // `new URL('./...', import.meta.url)`. Pre-bundling them into
+      // `node_modules/.vite/deps/` breaks those relative asset URLs in dev.
+      exclude: [
+        '@extend-ai/react-docx',
+        '@extend-ai/react-docx/internal',
+        '@extend-ai/react-pptx',
+        '@extend-ai/react-xlsx',
+        '@extend-ai/react-xlsx/internal',
+        '@extend-ai/react-xlsx/vanilla',
+      ],
+      // CJS dependencies imported by the excluded ESM viewer packages.
+      include: [
+        'react-dom/server',
+        'regl',
+        'utif',
+      ],
+    },
+    worker: {
+      format: 'es',
+    },
     server: {
       port: 3000,
       strictPort: true,

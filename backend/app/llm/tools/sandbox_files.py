@@ -1420,12 +1420,16 @@ def register_sandbox_file_tools() -> None:
     artifact_info = ToolInfo(
         name="artifact",
         description=(
-            "Collect existing files or directories from /workspace and return fresh Markdown "
-            "download links, preview metadata, and scoped Asset refs when available. Call this "
-            "only after verifying final user-facing files. If write, edit, or bash changes a "
-            "collected file, call artifact again because earlier URLs are stale snapshots. Include "
-            "the newest Markdown links in the final response body; use returned Asset refs with "
-            "the Asset tools when further processing is needed. Relative paths are from /workspace."
+            "Collect final user-facing deliverable files or directories from /workspace "
+            "and return fresh Markdown download links and preview metadata. Call this "
+            "ONLY for final deliverables intended for the user after verification is "
+            "complete. Do NOT call artifact for intermediate visual self-checks (such as "
+            "rendered PPT/PDF preview images); when view_asset is enabled, use "
+            "view_asset(path=...) directly to inspect sandbox images or PDFs without "
+            "exposing them as deliverables. If "
+            "write, edit, or bash changes a collected file, call artifact again because "
+            "earlier URLs are stale snapshots. Include the newest Markdown links in the "
+            "final response body. Relative paths are from /workspace."
         ),
         parameters=[
             ToolParameter(
