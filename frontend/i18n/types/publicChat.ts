@@ -13,6 +13,7 @@ export type PublicChatMessages = {
     typePlaceholder: string
     cancelled: string
     chatError: string
+    embedRetryMessage: string
     ragContext: string
     newChat: string
     conversationHistory: string

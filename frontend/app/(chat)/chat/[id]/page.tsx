@@ -799,7 +799,7 @@ function AgentChat({
 
   const displayMessages = (() => {
     if (!embedMode) return messages
-    const retryMessage = t('chatError')
+    const retryMessage = t('embedRetryMessage')
     return messages.map((message) => {
       if (message.role !== 'assistant') return message
       const isError = Boolean(message.metadata?.isError)

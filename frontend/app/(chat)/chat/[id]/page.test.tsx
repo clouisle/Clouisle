@@ -808,9 +808,9 @@ describe('PublicChatPage', () => {
     })
     await flush()
     const shown = chatContainerProps.messages as typeof chatState.messages
-    expect(shown[0].parts).toEqual([{ type: 'text', text: 'Partial answer' }, { type: 'text', text: 'chatError' }])
+    expect(shown[0].parts).toEqual([{ type: 'text', text: 'Partial answer' }, { type: 'text', text: 'embedRetryMessage' }])
     expect(shown[1].parts).toEqual([])
-    expect(shown[1].metadata).toMatchObject({ isError: true, errorMessage: 'chatError', errorCode: undefined })
+    expect(shown[1].metadata).toMatchObject({ isError: true, errorMessage: 'embedRetryMessage', errorCode: undefined })
     expect(chatState.messages[0].parts).toContainEqual({ type: 'truncated' })
   })
 

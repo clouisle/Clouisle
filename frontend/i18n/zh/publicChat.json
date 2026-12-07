@@ -11,6 +11,7 @@
     "typePlaceholder": "输入任何问题...",
     "cancelled": "(已取消)",
     "chatError": "发生错误，请重试。",
+    "embedRetryMessage": "遇到一点问题，请稍后重试",
     "ragContext": "参考来源",
     "newChat": "新对话",
     "conversationHistory": "对话历史",
