@@ -28,6 +28,7 @@ export type ChatMessages = {
     reasoning: {
       thinking: string
       thoughtFor: string
+      thoughtForDuration: string
       thought: string
       processing: string
       thinkingDefault: string

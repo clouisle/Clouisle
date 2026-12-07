@@ -1384,6 +1384,16 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
     }, [reasoningParts])
 
 
+    const formatThoughtDuration = React.useCallback((durationMs: number) => {
+      const totalSeconds = Math.max(1, Math.ceil(durationMs / 1000))
+      const minutes = Math.floor(totalSeconds / 60)
+      const seconds = totalSeconds % 60
+      return minutes === 0
+        ? tReasoning('durationSeconds', { seconds })
+        : seconds === 0
+          ? tReasoning('durationMinutes', { minutes })
+          : tReasoning('durationMinutesSeconds', { minutes, seconds })
+    }, [tReasoning])
     const chainOfThoughtTitle = React.useMemo(() => {
       if (hasActiveThoughtActivity) {
         if (activeHeaderToolActions.length === 1) {
@@ -1418,25 +1428,16 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
         return hasReasoning || !hasToolActivity ? tReasoning('thinkingDefault') : tTask('executingTools')
       }
       if (timing?.duration_ms != null) {
-        const totalSeconds = Math.max(1, Math.ceil(timing.duration_ms / 1000))
-        const minutes = Math.floor(totalSeconds / 60)
-        const seconds = totalSeconds % 60
-        const duration = minutes === 0
-          ? tReasoning('durationSeconds', { seconds })
-          : seconds === 0
-            ? tReasoning('durationMinutes', { minutes })
-            : tReasoning('durationMinutesSeconds', { minutes, seconds })
-        return tReasoning('workedFor', { duration })
+        return tReasoning('workedFor', { duration: formatThoughtDuration(timing.duration_ms) })
       }
       if (totalReasoningDuration !== null) {
-        const seconds = Math.max(1, Math.ceil(totalReasoningDuration / 1000))
-        return tReasoning('thoughtFor', { seconds })
+        return tReasoning('thoughtForDuration', { duration: formatThoughtDuration(totalReasoningDuration) })
       }
       if (!hasReasoning && hasToolActivity) {
         return tTask('toolsExecuted', { count: toolActivityCount })
       }
       return tReasoning('thought')
-    }, [activeHeaderToolActions, hasActiveMcpCall, hasActiveThoughtActivity, hasReasoning, hasTextContent, hasToolActivity, isStreaming, tReasoning, tTask, timing, toolActivityCount, totalReasoningDuration])
+    }, [activeHeaderToolActions, formatThoughtDuration, hasActiveMcpCall, hasActiveThoughtActivity, hasReasoning, hasTextContent, hasToolActivity, isStreaming, tReasoning, tTask, timing, toolActivityCount, totalReasoningDuration])
     // Convert task state to step status
     const getStepStatus = React.useCallback((state: TaskPart['state']) => {
       switch (state) {
@@ -1700,7 +1701,9 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
               icon={Brain}
               label={part.state === 'streaming'
                 ? tReasoning('thinking')
-                : tReasoning('thoughtFor', { seconds: part.duration ? Math.ceil(part.duration / 1000) : 0 })}
+                : part.duration != null
+                  ? tReasoning('thoughtForDuration', { duration: formatThoughtDuration(part.duration) })
+                  : tReasoning('thought')}
               status={part.state === 'streaming' ? 'active' : 'complete'}
             >
               {part.text && (
@@ -1717,6 +1720,7 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
     }, [
       allSources,
       getStepStatus,
+      formatThoughtDuration,
       getToolDisplayName,
       getTaskTitle,
       getToolCallLabel,

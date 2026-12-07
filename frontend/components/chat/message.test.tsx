@@ -896,8 +896,14 @@ describe('message behavior', () => {
         ],
       }}
     />)
-    expect(finalStep).toContain('chat.reasoning.thoughtFor seconds=2')
+    expect(finalStep).toContain('chat.reasoning.thoughtForDuration duration=chat.reasoning.durationSeconds seconds=2')
     expect(finalStep).not.toContain('chat.reasoning.thinkingDefault')
+
+    const longThought = renderToStaticMarkup(<Message message={{
+      id: 'long-thought', role: 'assistant',
+      parts: [{ type: 'reasoning', text: 'Plan', state: 'done', duration: 157000 }],
+    }} />)
+    expect(longThought).toContain('chat.reasoning.thoughtForDuration duration=chat.reasoning.durationMinutesSeconds minutes=2 seconds=37')
 
     const workedShort = renderToStaticMarkup(<Message
       message={{
@@ -1023,7 +1029,7 @@ describe('message behavior', () => {
 
     const steps = [...container.querySelectorAll('[data-step-status]')].map((step) => step.textContent ?? '')
     expect(steps).toHaveLength(4)
-    expect(steps[0]).toStartWith('chat.reasoning.thoughtFor seconds=1')
+    expect(steps[0]).toStartWith('chat.reasoning.thoughtForDuration duration=chat.reasoning.durationSeconds seconds=1')
     expect(steps[1]).toStartWith('chat.message.toolCompleted name=Web search')
     expect(steps[2]).toStartWith('chat.task.foundSources count=1')
     expect(steps[3]).toStartWith('chat.task.generating')
@@ -1216,7 +1222,7 @@ describe('message behavior', () => {
     expect(thought).not.toBeNull()
     expect(thought?.textContent).toContain('Lookup')
     expect(thought?.textContent).not.toContain('Final answer')
-    expect(thought?.querySelector('h3')?.textContent).toBe('chat.reasoning.thoughtFor seconds=1')
+    expect(thought?.querySelector('h3')?.textContent).toBe('chat.reasoning.thoughtForDuration duration=chat.reasoning.durationSeconds seconds=1')
     expect(thought?.textContent).toContain('Lookup')
     expect(container.textContent).toContain('Final answer')
   })
