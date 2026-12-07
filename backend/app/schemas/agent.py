@@ -55,15 +55,6 @@ class MessageRoundRole:
     TOOL_RESULT = "tool_result"
 
 
-class MessageRoundStatus:
-    """Round terminal status constants"""
-
-    COMPLETED = "completed"
-    MAX_ITERATIONS_REACHED = "max_iterations_reached"
-    MANUALLY_STOPPED = "manually_stopped"
-    ERROR = "error"
-
-
 # ============ Shared Schemas ============
 
 

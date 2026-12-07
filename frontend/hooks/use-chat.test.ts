@@ -1230,7 +1230,7 @@ describe('useChat', () => {
     expect(parts).toContainEqual(expect.objectContaining({ type: 'media-result' }))
     expect(parts).toContainEqual({ type: 'truncated' })
     expect(parts).toContainEqual({ type: 'iteration-cap-reached' })
-    expect(parts).toContainEqual({ type: 'text', text: 'Reached limit', state: 'done' })
+    expect(parts).not.toContainEqual({ type: 'text', text: 'Reached limit', state: 'done' })
   })
   it('preserves defined tool-call fields when a duplicate tool_call omits them', async () => {
     streamEvents = [

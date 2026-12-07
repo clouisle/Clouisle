@@ -1301,7 +1301,9 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
       })
     }, [isErroredMessage, otherPartEntries, showPreservedErrorNote, streamErrorMessage])
     const hasVisibleTimelineContent = visibleContentEntries.some(({ part }) => {
-      if (isStoppedPart(part)) return false
+      // Boundary markers are not content; a round that only produced one must
+      // still be treated as having no visible output.
+      if (isStoppedPart(part) || isTruncatedPart(part)) return false
       if (isReasoningPart(part)) return !hideReasoning
       if (isTaskPart(part)) return !hideReasoning
       if (isToolCallPart(part) || isMcpToolCallPart(part)) return !hideToolCalls

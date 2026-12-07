@@ -17,7 +17,6 @@ import {
   type SSEContentDelta,
   type SSERagContext,
   type SSEMessageEnd,
-  type SSEIterationCapReached,
   type SSEToolCall,
   type SSEToolProgress,
   type SSEToolResult,
@@ -2531,9 +2530,9 @@ function applyAssistantStreamEvent(
       return true
 
     case 'iteration_cap_reached': {
-      const data = event.data as SSEIterationCapReached
+      // The marker renders the localized notice; pushing the server text too
+      // showed it twice once the round's content also carried it.
       state.segments.push({ type: 'iteration-cap-reached' })
-      if (data.content) state.segments.push({ type: 'text', text: data.content })
       return true
     }
 
