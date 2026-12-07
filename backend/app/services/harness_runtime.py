@@ -2136,7 +2136,7 @@ class AgentLoop:
         # a replaced list would drop metrics collected through that reference.
         self.result.full_content = core.content
         self.result.full_reasoning = core.reasoning_content
-        self.result.output_truncated = core.output_truncated
+        self.result.output_truncated = getattr(core, "output_truncated", False)
         self.result.max_iterations_reached = core.status == RunStatus.ITERATION_LIMIT
         self.result.deadline_exceeded = core.status == RunStatus.DEADLINE_EXCEEDED
         self.result.manually_stopped = core.status == RunStatus.STOPPED

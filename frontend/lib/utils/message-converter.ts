@@ -119,10 +119,6 @@ function appendStoppedPart(parts: MessagePart[]): MessagePart[] {
   return parts.some((part) => part.type === 'stopped') ? parts : [...parts, { type: 'stopped' }]
 }
 
-function appendTruncatedPart(parts: MessagePart[]): MessagePart[] {
-  return parts.some((part) => part.type === 'truncated') ? parts : [...parts, { type: 'truncated' }]
-}
-
 function appendIterationCapReachedPart(parts: MessagePart[]): MessagePart[] {
   return parts.some((part) => part.type === 'iteration-cap-reached')
     ? parts
@@ -429,9 +425,6 @@ export function convertBackendMessage(message: BackendMessage): ChatMessage | nu
   }
 
   let finalParts = parts
-  if (message.role === 'assistant' && message.round_status === 'output_truncated') {
-    finalParts = appendTruncatedPart(finalParts)
-  }
   if (message.role === 'assistant' && message.round_status === 'max_iterations_reached') {
     finalParts = appendIterationCapReachedPart(finalParts)
   }

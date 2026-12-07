@@ -530,7 +530,7 @@ describe('message behavior', () => {
     expect(html).toContain('alt="Uploaded chart"')
     expect(html).toContain('chat.message.videoProcessing')
     expect(html).toContain('chat.message.progress')
-    expect(html).toContain('chat.message.outputTruncated')
+    expect(html).not.toContain('chat.message.outputTruncated')
   })
 
   test('hides inline citations and sources while preserving answer and tool output', () => {

@@ -1205,18 +1205,6 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
         )
       }
 
-      if (isTruncatedPart(part)) {
-        return (
-          <div
-            key={index}
-            className="flex items-start gap-2 mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-800 dark:border-amber-800/50 dark:bg-amber-950/30 dark:text-amber-200"
-          >
-            <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span>{t('outputTruncated')}</span>
-          </div>
-        )
-      }
-
       if (isIterationCapReachedPart(part)) {
         return (
           <div
@@ -1228,7 +1216,7 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
           </div>
         )
       }
-      if (isStoppedPart(part) || isTaskPart(part) || isReasoningPart(part) || isUserInstructionPart(part)) {
+      if (isStoppedPart(part) || isTaskPart(part) || isReasoningPart(part) || isTruncatedPart(part) || isUserInstructionPart(part)) {
         return null
       }
 

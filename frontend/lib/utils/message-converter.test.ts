@@ -63,16 +63,6 @@ describe('message converter', () => {
     })
   })
 
-  it('restores the truncation marker from the persisted round status', () => {
-    const converted = convertBackendMessage(message({
-      content: 'Partial answer',
-      round_status: 'output_truncated',
-    }))
-
-    expect(converted.parts).toContainEqual({ type: 'truncated' })
-    expect(converted.metadata).toMatchObject({ isError: false })
-  })
-
   it('reconstructs usage and timing metadata from persisted token fields', () => {
     const converted = convertBackendMessage(message({
       token_usage: { prompt: 120, completion: 45, cache_read: 30, cache_creation: 10, total_input: 40 },

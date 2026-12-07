@@ -1805,7 +1805,7 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
             allowed_statuses=(AgentRunStatus.COMPLETING,),
             # Truncation is not a failure, but it must not look like a clean
             # completion in the run list / inspector.
-            error_code="output_truncated" if result.output_truncated else None,
+            error_code="output_truncated" if getattr(result, "output_truncated", False) else None,
         )
         if completed is None:
             raise LookupError("run not found")
@@ -1983,7 +1983,7 @@ async def _finalize_completed(
     round_status = get_round_terminal_status(
         completed=not result.max_iterations_reached,
         max_iterations_reached=result.max_iterations_reached,
-        output_truncated=result.output_truncated,
+        output_truncated=getattr(result, "output_truncated", False),
     )
     token_usage = {
         "prompt": result.aggregate_input_tokens,
