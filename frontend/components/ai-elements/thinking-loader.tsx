@@ -7,6 +7,8 @@ import { cn } from '@/lib/utils'
 export interface ThinkingLoaderProps extends React.SVGProps<SVGSVGElement> {
   /** Animation speed multiplier; the base cycle is 2.8s at 0.5. */
   speed?: number
+  /** Animate while a trace is running; completed traces show the finished drawing. */
+  active?: boolean
 }
 
 /**
@@ -20,6 +22,7 @@ export interface ThinkingLoaderProps extends React.SVGProps<SVGSVGElement> {
 export function ThinkingLoader({
   className,
   speed = 0.5,
+  active = true,
   style,
   ...props
 }: ThinkingLoaderProps) {
@@ -28,7 +31,7 @@ export function ThinkingLoader({
   return (
     <svg
       {...props}
-      className={cn('thinking-loader', className)}
+      className={cn('thinking-loader', !active && 'is-static', className)}
       viewBox="36.5 36.5 127 127"
       fill="none"
       aria-hidden="true"

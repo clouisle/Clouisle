@@ -560,6 +560,18 @@ html[lang^="zh"] [data-streamdown="table-wrapper"]::before {
 .thinking-loader .dot-1 { opacity: 0; animation: thinking-loader-dot-1 var(--tl-dur) ease-in-out infinite; }
 .thinking-loader .dot-2 { opacity: 0; animation: thinking-loader-dot-2 var(--tl-dur) ease-in-out infinite; }
 
+.thinking-loader.is-static .core,
+.thinking-loader.is-static .diag-branch,
+.thinking-loader.is-static .blade,
+.thinking-loader.is-static .circuit-line,
+.thinking-loader.is-static .triangle {
+  animation: none;
+  stroke-dashoffset: 0;
+  opacity: 1;
+}
+.thinking-loader.is-static .node-circle,
+.thinking-loader.is-static .dot { animation: none; opacity: 1; transform: none; }
+
 @keyframes thinking-loader-draw-main {
   0% { stroke-dashoffset: 100; opacity: 1; }
   30%, 82% { stroke-dashoffset: 0; opacity: 1; }
