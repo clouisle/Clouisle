@@ -61,6 +61,7 @@ mock.module('lucide-react', () => ({
   Check: Icon,
   ChevronLeft: Icon,
   ChevronRight: Icon,
+  ChevronRightIcon: Icon,
   Copy: Icon,
   Eye: Icon,
   FileIcon: Icon,

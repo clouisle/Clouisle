@@ -4,6 +4,7 @@ import * as React from 'react'
 import * as ReactDOM from 'react-dom'
 import { useLocale, useTranslations } from '@/lib/i18n'
 import { ThinkingLoader } from '@/components/ai-elements/thinking-loader'
+import { TraceIcon, TraceLine, TraceTitle } from '@/components/ui/trace'
 import { Copy, Check, ThumbsUp, ThumbsDown, RefreshCw, SearchIcon, SparklesIcon, ChevronLeft, ChevronRight, AlertCircle, AlertTriangle, Timer, Brain, Square, Eye, Volume2, Pencil, MessageSquare, BookOpen, Terminal, FileText, FilePen, FolderOpen, Calculator, ImageIcon, Download, Globe, Workflow } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { getToolProgressPercent } from '@/lib/utils/tool-progress'
@@ -1817,10 +1818,12 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
               </div>
             </div>
           ) : isLoadingMessage ? (
-            <div className="flex items-center gap-2 text-muted-foreground">
-              <ThinkingLoader className="size-7" />
-              <span className="text-sm">{loadingLabel ?? t('thinking')}</span>
-            </div>
+            <TraceLine>
+              <TraceIcon className="size-7">
+                <ThinkingLoader className="size-7" />
+              </TraceIcon>
+              <TraceTitle>{loadingLabel ?? t('thinking')}</TraceTitle>
+            </TraceLine>
           ) : (
             renderVisibleContent()
           )}
