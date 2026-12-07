@@ -2150,4 +2150,27 @@ describe('message behavior', () => {
       'chat.reasoning.workedFor duration=chat.reasoning.durationSeconds seconds=5',
     )
   })
+
+  test('renders markdown anchor links with primary underline styling', () => {
+    render(
+      <Message
+        message={{
+          id: 'markdown-anchor',
+          role: 'assistant',
+          parts: [{ type: 'text', text: '下载：[Clouisle.pptx](/api/v1/upload/files/sandbox-artifacts/1/Clouisle.pptx)', state: 'done' }],
+        }}
+      />,
+    )
+    const Anchor = (lastStreamdownProps.components as {
+      a: React.ComponentType<React.ComponentProps<'a'>>
+    }).a
+    const html = renderToStaticMarkup(
+      <Anchor href="/api/v1/upload/files/sandbox-artifacts/1/Clouisle.pptx">
+        Clouisle.pptx
+      </Anchor>,
+    )
+    expect(html).toContain('text-primary')
+    expect(html).toContain('underline')
+    expect(html).toContain('Clouisle.pptx')
+  })
 })

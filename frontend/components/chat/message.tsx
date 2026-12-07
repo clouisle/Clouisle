@@ -2862,7 +2862,22 @@ export const TextWithCitations = React.memo(function TextWithCitations({
               })
             }
           : props.onClick
-        return <a href={href} {...props} onClick={onClick}>{children}</a>
+        const isExternal = Boolean(href && /^https?:\/\//i.test(href))
+        return (
+          <a
+            href={href}
+            {...props}
+            className={cn(
+              'wrap-anywhere font-medium text-primary underline underline-offset-4 transition-colors hover:text-primary/80',
+              props.className,
+            )}
+            target={props.target ?? (isExternal ? '_blank' : undefined)}
+            rel={props.rel ?? (isExternal ? 'noopener noreferrer' : undefined)}
+            onClick={onClick}
+          >
+            {children}
+          </a>
+        )
       }
       const encodedSourceId = href.slice(CITATION_HREF_PREFIX.length)
       const source = sources.find((candidate) => (
