@@ -209,6 +209,15 @@ describe('tool-action-utils', () => {
     }
     expect(getSemanticToolCallLabel(mcpTool, 'linear/list_issues', tMock)).toBe('linear/list_issues: auth bug')
 
+    const prefixedMcpTool: ToolCallPart = {
+      type: 'tool-call',
+      toolCallId: 'm2',
+      toolName: 'mcp_docs_read',
+      input: { path: '/workspace/README.md' },
+      state: 'done',
+    }
+    expect(getSemanticToolCallLabel(prefixedMcpTool, 'mcp_docs_read', tMock)).toBe('mcp_docs_read: /workspace/README.md')
+
     const askUser: ToolCallPart = {
       type: 'tool-call',
       toolCallId: 'u1',
@@ -230,6 +239,7 @@ describe('tool-action-utils', () => {
       { type: 'tool-call', toolCallId: '6', toolName: 'edit', input: { path: 'a.md' }, state: 'done' },
       { type: 'tool-call', toolCallId: '7', toolName: 'web_search', input: { q: 'x' }, state: 'done' },
       { type: 'tool-call', toolCallId: '8', toolName: 'artifact', input: { paths: ['out.pdf'] }, state: 'done' },
+      { type: 'tool-call', toolCallId: '9', toolName: 'read', input: { path: 'missing.md' }, state: 'error' },
     ]
     expect(summarizeCompletedTraceActions(parts, 0, tMock)).toBe(
       'Ran 3 commands, read 2 files, edited 1 files, and 3 more actions',

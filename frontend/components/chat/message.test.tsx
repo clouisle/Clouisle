@@ -889,7 +889,7 @@ describe('message behavior', () => {
       }}
     />)
     expect(failed).toContain('data-chat-thought-process="true"')
-    expect(failed).toContain('chat.reasoning.summaryOtherActions count=1')
+    expect(failed).toContain('chat.task.toolsExecuted count=1')
     expect(failed).toContain('Inspect repository')
     const finalStep = renderToStaticMarkup(<Message
       message={{
@@ -2077,7 +2077,7 @@ describe('message behavior', () => {
     const trace = container.querySelector('[data-chat-thought-process="true"]')
     expect(trace).not.toBeNull()
     expect(trace?.querySelector('h3')?.textContent).toBe(
-      'chat.reasoning.summaryWithDuration summary=chat.reasoning.summaryRanCommands count=2chat.reasoning.summaryListSeparatorchat.reasoning.summaryReadFiles count=1 duration=chat.reasoning.durationSeconds seconds=12',
+      'chat.reasoning.summaryWithDuration summary=chat.reasoning.summaryRanCommands count=1chat.reasoning.summaryListSeparatorchat.reasoning.summaryReadFiles count=1 duration=chat.reasoning.durationSeconds seconds=12',
     )
 
     const narrations = [...(trace?.querySelectorAll('[data-trace-narration="true"]') ?? [])].map((n) => n.textContent)
@@ -2172,5 +2172,41 @@ describe('message behavior', () => {
     expect(html).toContain('text-primary')
     expect(html).toContain('underline')
     expect(html).toContain('Clouisle.pptx')
+  })
+
+  test('keeps preserved narration copyable after error and stops elapsed clock on terminal stopped state', () => {
+    const erroredContainer = render(
+      <Message
+        message={{
+          id: 'errored-with-narration',
+          role: 'assistant',
+          metadata: { isError: true, errorMessage: 'Boom', preservedPartialProgress: true },
+          parts: [
+            { type: 'text', text: 'Working on step 1.', state: 'done' },
+            { type: 'tool-call', toolCallId: 't1', toolName: 'bash', input: { command: 'ls' }, state: 'error' },
+          ],
+        }}
+      />,
+    )
+    const copyBtn = button(erroredContainer, 'chat.message.copy')
+    expect(copyBtn.disabled).toBe(false)
+
+    const stoppedContainer = render(
+      <Message
+        isStreaming={false}
+        message={{
+          id: 'stopped-pending-ask-user',
+          role: 'assistant',
+          createdAt: new Date(Date.now() - 3000),
+          metadata: { isStopped: true },
+          parts: [
+            { type: 'tool-call', toolCallId: 'ask-1', toolName: 'ask_user', input: { question: 'Continue?' }, state: 'pending' },
+            { type: 'stopped' },
+          ],
+        }}
+      />,
+    )
+    expect(stoppedContainer.querySelector('[data-thought-elapsed="true"]')).toBeNull()
+    expect(stoppedContainer.querySelector('[data-streaming="false"]')).not.toBeNull()
   })
 })

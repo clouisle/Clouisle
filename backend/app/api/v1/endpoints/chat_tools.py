@@ -148,7 +148,7 @@ async def _execute_asset_tool(
             language="python",
             code="return {'inspected': True}",
             cwd="/workspace",
-            limits=SandboxLimits(timeout_seconds=10, disk_mb=512),
+            limits=SandboxLimits(timeout_seconds=10, disk_mb=1024),
             artifacts=[SandboxArtifactSpec(path=safe_path)],
             artifact_limits=SandboxArtifactLimits(
                 max_size_mb=float(settings.SANDBOX_ARTIFACT_MAX_FILE_SIZE_MB),

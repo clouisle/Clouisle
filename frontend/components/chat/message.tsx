@@ -1348,7 +1348,12 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
     const hasVisibleAssistantText = visibleContentEntries.some(
       ({ part }) => isTextPart(part) && Boolean(part.text.trim())
     )
-    const canListenOrCopy = !isErroredMessage || hasVisibleAssistantText
+    const hasCopyableText = textContent.length > 0
+    const canListenOrCopy = (
+      !isErroredMessage
+      || hasVisibleAssistantText
+      || (showPreservedErrorNote && hasCopyableText)
+    )
     const hasAssistantActions = (
       ((message.versionCount ?? 1) > 1 && Boolean(onSwitchVersion))
       || canListenOrCopy
@@ -1357,6 +1362,7 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
       || (showFeedback && canListenOrCopy)
     )
     const hasMessageContent = hasTextContent
+      || (!isErroredMessage && hasCopyableText)
       || otherParts.some(part => (
         isReasoningPart(part)
         || isUserInstructionPart(part)
@@ -1365,6 +1371,7 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
         || (isTaskPart(part) && part.taskType !== 'thinking' && part.taskType !== 'generating')
         || (!hideToolCalls && (
           isToolCallPart(part)
+          || isToolResultPart(part)
           || isMcpToolCallPart(part)
           || isMcpToolResultPart(part)
         ))
@@ -1401,9 +1408,13 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
         && (part.state === 'pending' || part.state === 'running')
       ))
     )
+    const isTerminalMessage = Boolean(
+      !isStreaming
+      && (isErroredMessage || isManuallyStoppedMessage || message.metadata?.isStopped),
+    )
     const isChainOfThoughtStreaming = Boolean(
-      hasActiveThoughtActivity
-      || (isStreaming && !hasTextContent)
+      !isTerminalMessage
+      && (hasActiveThoughtActivity || (isStreaming && !hasTextContent))
     )
     const streamingStartRef = React.useRef<number | null>(null)
     const [streamingElapsedMs, setStreamingElapsedMs] = React.useState<number | null>(null)

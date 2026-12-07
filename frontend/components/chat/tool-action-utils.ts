@@ -296,8 +296,9 @@ export function getSemanticToolCallLabel(
   const lowerName = rawName.toLowerCase().trim()
   if (lowerName === 'ask_user') return null
 
-  // MCP tools always keep their server/tool identifier visible in the step label.
-  if (isMcpToolCallPart(toolPart)) {
+  // MCP tools (both dedicated mcp-tool-call parts and mcp_-prefixed tool calls)
+  // always keep their server/tool identifier visible in the step label.
+  if (isMcpToolCallPart(toolPart) || lowerName.startsWith('mcp_')) {
     const detail = readShortString(input, ['query', 'q', 'keyword', 'path', 'url', 'table', 'title'])
     if (detail && detail.length <= 80 && !detail.includes('\n')) {
       return `${displayName}: ${truncateInline(detail, 48)}`
@@ -486,6 +487,7 @@ export function summarizeCompletedTraceActions(
   for (const part of parts) {
     if (isToolCallPart(part) || isMcpToolCallPart(part)) {
       if (part.toolName.toLowerCase().trim() === 'ask_user') continue
+      if (part.state !== 'done') continue
       const category = categorizeTool(
         part.toolName,
         part.input,

@@ -37,19 +37,37 @@ def asset_tool_display_names(user_locale: str | None = None) -> dict[str, str]:
     }
 
 
+_SANDBOX_CAPABLE_TOOLS = frozenset({"bash", "read", "edit", "write", "artifact"})
+
+
 def asset_tool_names_for_agent(agent: object) -> tuple[str, ...]:
-    """Keep persisted web documents readable even without file uploads."""
+    """Keep persisted web documents readable and sandbox files inspectable."""
     if getattr(agent, "enable_attachments", False):
         return ASSET_TOOL_NAMES
     configured = getattr(agent, "tools_config", None) or []
-    if any(
+    names: list[str] = []
+    has_web_docs = any(
         isinstance(config, dict)
         and config.get("type") == "builtin"
         and config.get("name") in {"fetch_webpage", "markitdown"}
         for config in configured
-    ):
-        return ("list_assets", "inspect_asset", "read_asset", "search_asset")
-    return ()
+    )
+    has_sandbox = any(
+        isinstance(config, dict)
+        and (
+            config.get("type") == "skill"
+            or (
+                config.get("type") == "builtin"
+                and config.get("name") in _SANDBOX_CAPABLE_TOOLS
+            )
+        )
+        for config in configured
+    )
+    if has_sandbox:
+        names.append("view_asset")
+    if has_web_docs:
+        names.extend(("list_assets", "inspect_asset", "read_asset", "search_asset"))
+    return tuple(names)
 
 
 def describe_attachment_references(items: list[object] | None) -> list[dict]:
