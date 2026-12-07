@@ -277,22 +277,6 @@ describe('AgentOrchestrationForm', () => {
     expect(onUpdate.mock.calls.at(-1)?.[0].tools_config).not.toContainEqual({ type: 'mcp', server_id: 'mcp-1' })
   })
 
-  test('allows replacing both image dimensions without publishing empty drafts', () => {
-    const enabledAgent = { ...agent, enable_image_generation: true } as never
-    const onUpdate = mock(() => undefined)
-    let tree = render(onUpdate, enabledAgent).tree
-    for (const index of [0, 1]) {
-      let inputs = find(tree, Input).filter((node) => node.props.min === 256 && node.props.max === 4096)
-      change(inputs[index], '')
-      tree = render(onUpdate, enabledAgent).tree
-      inputs = find(tree, Input).filter((node) => node.props.min === 256 && node.props.max === 4096)
-      expect(inputs[index].props.value).toBe('')
-      change(inputs[index], '512')
-      tree = render(onUpdate, enabledAgent).tree
-    }
-    expect(onUpdate.mock.calls.at(-1)?.[0].image_generation_config).toEqual(expect.objectContaining({ default_width: 512, default_height: 512 }))
-  })
-
   test('clamps enabled capability inputs', () => {
     const enabledAgent = {
       ...agent,

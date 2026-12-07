@@ -1326,6 +1326,8 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
       || otherParts.some(part => (
         isReasoningPart(part)
         || isUserInstructionPart(part)
+        || isIterationCapReachedPart(part)
+        || isTruncatedPart(part)
         || (isTaskPart(part) && part.taskType !== 'thinking' && part.taskType !== 'generating')
         || (!hideToolCalls && (
           isToolCallPart(part)

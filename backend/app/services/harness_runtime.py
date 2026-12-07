@@ -192,6 +192,7 @@ class AgentLoopContext:
     user_locale: str | None = None
     max_iterations: int | None = None
     iteration_offset: int = 0
+    initial_output_truncated: bool = False
     tool_entrypoint: str | None = None
     tool_entrypoint_id: str | None = None
     tool_api_key_id: UUID | None = None
@@ -1566,6 +1567,7 @@ class _ProductHost:
                 else None
             ),
             remaining_tool_calls=remaining,
+            output_truncated=checkpoint.output_truncated,
         )
 
     # -- inputs / stop / heartbeat ------------------------------------
@@ -2115,6 +2117,7 @@ class AgentLoop:
             estimate_tokens=self._estimate_tokens,
             save_checkpoint=False,
             last_event_time=self.context.initial_last_event_time,
+            output_truncated=ctx.initial_output_truncated,
         )
         core: RunResult | None = None
         try:

@@ -301,7 +301,6 @@ class MessageRoundStatus(str, Enum):
     """Terminal status for a completed assistant round."""
 
     COMPLETED = "completed"
-    OUTPUT_TRUNCATED = "output_truncated"
     MAX_ITERATIONS_REACHED = "max_iterations_reached"
     MANUALLY_STOPPED = "manually_stopped"
     ERROR = "error"

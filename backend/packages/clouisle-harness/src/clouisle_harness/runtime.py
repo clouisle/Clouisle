@@ -98,6 +98,7 @@ def checkpoint_to_dict(checkpoint: Checkpoint) -> dict[str, JsonValue]:
         ],
         "visible_tool_names": list(checkpoint.visible_tool_names),
         "plugin_ids": list(checkpoint.plugin_ids),
+        "output_truncated": checkpoint.output_truncated,
     }
     if checkpoint.tool_routes:
         payload["tool_routes"] = {
@@ -224,6 +225,9 @@ def checkpoint_from_dict(data: Mapping[str, Any]) -> Checkpoint:
             ):
                 raise CheckpointError("checkpoint tool_routes is invalid")
             tool_routes[key] = value
+    raw_output_truncated = data.get("output_truncated", False)
+    if not isinstance(raw_output_truncated, bool):
+        raise CheckpointError("checkpoint output_truncated is invalid")
     return Checkpoint(
         schema_version=schema_version,
         run_id=run_id,
@@ -235,6 +239,7 @@ def checkpoint_from_dict(data: Mapping[str, Any]) -> Checkpoint:
         visible_tool_names=tuple(names),
         plugin_ids=tuple(plugin_ids),
         tool_routes=tool_routes,
+        output_truncated=raw_output_truncated,
     )
 
 

@@ -125,6 +125,12 @@ function appendIterationCapReachedPart(parts: MessagePart[]): MessagePart[] {
     : [...parts, { type: 'iteration-cap-reached' }]
 }
 
+function appendTruncatedPart(parts: MessagePart[]): MessagePart[] {
+  return parts.some((part) => part.type === 'truncated')
+    ? parts
+    : [...parts, { type: 'truncated' }]
+}
+
 /**
  * Per-step reasoning duration. The backend never persisted duration_ms on
  * round step messages (it is always NULL), so fall back to wall-clock deltas:
@@ -427,7 +433,7 @@ export function convertBackendMessage(message: BackendMessage): ChatMessage | nu
 
   let finalParts = parts
   if (message.role === 'assistant' && message.round_status === 'output_truncated') {
-    finalParts = [...finalParts, { type: 'truncated' }]
+    finalParts = appendTruncatedPart(finalParts)
   }
   if (message.role === 'assistant' && message.round_status === 'max_iterations_reached') {
     finalParts = appendIterationCapReachedPart(finalParts)

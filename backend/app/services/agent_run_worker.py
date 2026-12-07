@@ -622,6 +622,7 @@ async def _rebuild_context(
         tool_api_key_id=_payload_api_key_id(payload),
         max_iterations=None,
         iteration_offset=int(payload.get("iteration_offset", 0)),
+        initial_output_truncated=bool(payload.get("output_truncated", False)),
         streaming=is_streaming,
         collect_dependency_metrics=True,
         observability_run_id=UUID(payload["run_id"]),
@@ -1618,6 +1619,9 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
             resume_payload["first_round_index"] = int(interaction["round_index"]) + 1
             resume_payload["created_message_count"] = loop_context.created_message_count
             resume_payload["iteration_offset"] = int(interaction["iteration_index"])
+            resume_payload["output_truncated"] = bool(
+                interaction.get("output_truncated", False)
+            )
             discovery = getattr(loop_context, "tool_discovery", None)
             if discovery is not None:
                 resume_payload["discovered_tools"] = discovery.loaded_names
@@ -1805,7 +1809,9 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
             allowed_statuses=(AgentRunStatus.COMPLETING,),
             # Truncation is not a failure, but it must not look like a clean
             # completion in the run list / inspector.
-            error_code="output_truncated" if getattr(result, "output_truncated", False) else None,
+            error_code="output_truncated"
+            if getattr(result, "output_truncated", False)
+            else None,
         )
         if completed is None:
             raise LookupError("run not found")
@@ -1983,7 +1989,6 @@ async def _finalize_completed(
     round_status = get_round_terminal_status(
         completed=not result.max_iterations_reached,
         max_iterations_reached=result.max_iterations_reached,
-        output_truncated=getattr(result, "output_truncated", False),
     )
     token_usage = {
         "prompt": result.aggregate_input_tokens,
@@ -2109,7 +2114,6 @@ async def _finalize_failed(
 
     if getattr(canonical, "round_status", None) in (
         MessageRoundStatus.COMPLETED,
-        MessageRoundStatus.OUTPUT_TRUNCATED,
         MessageRoundStatus.MANUALLY_STOPPED,
         MessageRoundStatus.MAX_ITERATIONS_REACHED,
     ):

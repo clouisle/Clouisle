@@ -2004,4 +2004,19 @@ describe('message behavior', () => {
     }
     expect(container.textContent).toContain('memo')
   })
+
+  test('renders truncated notice and regenerate action when an empty round is truncated', () => {
+    const onRegenerate = mock(() => {})
+    const container = render(
+      <Message
+        message={{ id: 'truncated-empty', role: 'assistant', parts: [{ type: 'truncated' }] }}
+        onRegenerate={onRegenerate}
+      />,
+    )
+    expect(container.textContent).toContain('chat.message.outputTruncated')
+    const regenerate = button(container, 'chat.message.regenerate')
+    expect(regenerate).toBeTruthy()
+    act(() => regenerate.click())
+    expect(onRegenerate).toHaveBeenCalledTimes(1)
+  })
 })

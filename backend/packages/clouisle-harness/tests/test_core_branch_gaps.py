@@ -72,12 +72,24 @@ class RuntimeCodecGapTests(unittest.IsolatedAsyncioTestCase):
             remaining_tool_calls=[ToolCall(id="q", name="n", arguments="{}")],
             visible_tool_names=["ask"],
             plugin_ids=["identity"],
+            output_truncated=True,
         )
         data = checkpoint_to_dict(checkpoint)
         restored = checkpoint_from_dict(data)
         self.assertEqual(restored.iteration, 3)
         self.assertEqual(restored.pending_tool_call.arguments, '{"a": 1}')
         self.assertEqual(restored.plugin_ids, ("identity",))
+        self.assertTrue(restored.output_truncated)
+
+        legacy_data = dict(data)
+        legacy_data.pop("output_truncated", None)
+        self.assertFalse(checkpoint_from_dict(legacy_data).output_truncated)
+
+        from clouisle_harness.errors import CheckpointError
+
+        bad_truncated = dict(data, output_truncated="yes")
+        with self.assertRaises(CheckpointError):
+            checkpoint_from_dict(bad_truncated)
 
     def test_invalid_tool_call_shapes(self) -> None:
         base = {

@@ -708,6 +708,7 @@ async def build_message_round_payloads(
     }
     events_by_message: dict[str, list[dict[str, Any]]] = {}
     run_id_by_message: dict[str, str] = {}
+    latest_outcome_by_message: dict[str, tuple[str, Any, Any]] = {}
     failed_by_message: dict[str, tuple[str | None, str | None, str | None]] = {}
     if final_rounds:
         runs = await (
@@ -738,6 +739,13 @@ async def build_message_round_payloads(
             run_error = run.get("error_message")
             run_error_code = run.get("error_code")
             run_error_detail = run.get("error_detail")
+            prev_outcome = latest_outcome_by_message.get(msg_key)
+            if prev_outcome is None or finished_at >= prev_outcome[0]:
+                latest_outcome_by_message[msg_key] = (
+                    finished_at,
+                    run_status,
+                    run_error_code,
+                )
             if run_status in {
                 AgentRunStatus.FAILED.value,
                 AgentRunStatus.INTERRUPTED.value,
@@ -786,6 +794,14 @@ async def build_message_round_payloads(
                 msg_data["compression_events"] = events_by_message[str(msg_id)]
         if msg_id is not None and str(msg_id) in run_id_by_message:
             msg_data["run_id"] = run_id_by_message[str(msg_id)]
+        if msg_id is not None and str(msg_id) in latest_outcome_by_message:
+            _, latest_status, latest_error_code = latest_outcome_by_message[str(msg_id)]
+            if (
+                getattr(message, "round_status", None) == MessageRoundStatus.COMPLETED
+                and latest_status == AgentRunStatus.COMPLETED.value
+                and latest_error_code == "output_truncated"
+            ):
+                msg_data["round_status"] = "output_truncated"
         if (
             getattr(message, "round_status", None) == MessageRoundStatus.ERROR
             and msg_id is not None
@@ -900,7 +916,6 @@ def get_round_terminal_status(
     completed: bool,
     manually_stopped: bool = False,
     max_iterations_reached: bool = False,
-    output_truncated: bool = False,
     errored: bool = False,
 ) -> MessageRoundStatus:
     if manually_stopped:
@@ -909,8 +924,6 @@ def get_round_terminal_status(
         return MessageRoundStatus.MAX_ITERATIONS_REACHED
     if errored:
         return MessageRoundStatus.ERROR
-    if output_truncated:
-        return MessageRoundStatus.OUTPUT_TRUNCATED
     if completed:
         return MessageRoundStatus.COMPLETED
     return MessageRoundStatus.ERROR
@@ -1549,10 +1562,19 @@ async def _build_non_stream_run_response(run: _AgentRunModel) -> dict:
             status_code=404,
         )
     usage = _run_usage(assistant_message)
+    message_out = MessageOut.model_validate(assistant_message)
+    if (
+        getattr(run, "status", None) == AgentRunStatus.COMPLETED
+        and getattr(run, "error_code", None) == "output_truncated"
+        and message_out.round_status == MessageRoundStatus.COMPLETED.value
+    ):
+        message_out = message_out.model_copy(
+            update={"round_status": "output_truncated"}
+        )
     return success(
         data=ChatResponse(
             conversation_id=run.conversation_id,
-            message=MessageOut.model_validate(assistant_message),
+            message=message_out,
             usage=usage,
         ),
         msg_key="chat_success",
@@ -1698,6 +1720,34 @@ async def get_version_count(message: Message) -> int:
     return count + 1  # +1 for the root message itself
 
 
+async def _resolve_effective_round_status(message: Message) -> str | None:
+    round_status = getattr(message, "round_status", None)
+    if round_status != MessageRoundStatus.COMPLETED:
+        return round_status.value if round_status else None
+    msg_id = getattr(message, "id", None)
+    if (
+        msg_id is None
+        or not getattr(message, "is_round_canonical", False)
+        or getattr(message, "round_role", None) != MessageRoundRole.ASSISTANT_FINAL
+    ):
+        return MessageRoundStatus.COMPLETED.value
+    latest_runs = (
+        await _AgentRunModel.filter(canonical_message_id=msg_id)
+        .order_by("-finished_at", "-created_at")
+        .values("status", "error_code")
+    )
+    if latest_runs:
+        run_status = getattr(
+            latest_runs[0].get("status"), "value", latest_runs[0].get("status")
+        )
+        if (
+            run_status == AgentRunStatus.COMPLETED.value
+            and latest_runs[0].get("error_code") == "output_truncated"
+        ):
+            return "output_truncated"
+    return MessageRoundStatus.COMPLETED.value
+
+
 async def build_message_out_with_versions(
     message: Message, include_versions: bool = False
 ) -> MessageOut:
@@ -1706,6 +1756,7 @@ async def build_message_out_with_versions(
     versions = None
     if include_versions:
         versions = await get_message_versions(message)
+    round_status = await _resolve_effective_round_status(message)
 
     return MessageOut(
         id=message.id,
@@ -1728,7 +1779,7 @@ async def build_message_out_with_versions(
         round_role=message.round_role.value if message.round_role else None,
         is_round_canonical=message.is_round_canonical,
         iteration_index=message.iteration_index,
-        round_status=message.round_status.value if message.round_status else None,
+        round_status=round_status,
         parent_id=message.parent_id,
         is_active=message.is_active,
         version_number=message.version_number,

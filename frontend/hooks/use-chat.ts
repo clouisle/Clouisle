@@ -448,8 +448,8 @@ export function useChat(options: UseChatOptions): UseChatReturn {
       keepDisplayIdOnStart: Boolean(adoptablePlaceholderId),
       reloadAfterTerminal: true,
       state: adoptedMessage ? createAssistantStreamStateFromParts(adoptedMessage.parts) : createAssistantStreamState(),
-      versionNumber: adoptedMessage?.versionNumber ?? 1,
-      versionCount: adoptedMessage?.versionCount ?? 1,
+      versionNumber: adoptedMessage?.versionNumber ?? regeneratedSource?.versionNumber ?? 1,
+      versionCount: adoptedMessage?.versionCount ?? regeneratedSource?.versionCount ?? 1,
       receivedTerminalEvent: false,
       receivedMessageEnd: false,
       endNotified: false,
@@ -464,8 +464,6 @@ export function useChat(options: UseChatOptions): UseChatReturn {
                 ...message,
                 id: effectiveDisplayId,
                 parts: [],
-                versionNumber: undefined,
-                versionCount: undefined,
                 metadata: { isLoading: true, isManuallyStopped: false },
               }
             : message)
