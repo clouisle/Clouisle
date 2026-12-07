@@ -147,8 +147,8 @@ export const ChainOfThoughtHeader = memo(
         {...props}
       >
         <TraceLine status={isStreaming ? "running" : undefined}>
-          <TraceIcon className="size-8">
-            <Icon className="size-8" />
+          <TraceIcon className="size-7">
+            <Icon className="size-7" />
           </TraceIcon>
           <TraceTitle>{children ?? title ?? (isStreaming ? t('thinkingDefault') : t('thoughtDefault'))}</TraceTitle>
         </TraceLine>
