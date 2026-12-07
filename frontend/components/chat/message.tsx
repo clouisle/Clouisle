@@ -5,7 +5,7 @@ import * as ReactDOM from 'react-dom'
 import { useLocale, useTranslations } from '@/lib/i18n'
 import { ThinkingLoader } from '@/components/ai-elements/thinking-loader'
 import { TraceIcon, TraceLine, TraceTitle } from '@/components/ui/trace'
-import { Copy, Check, ThumbsUp, ThumbsDown, RefreshCw, SearchIcon, SparklesIcon, ChevronLeft, ChevronRight, AlertCircle, AlertTriangle, Timer, Brain, Square, Eye, Volume2, Pencil, MessageSquare, BookOpen, Terminal, FileText, FilePen, FolderOpen, Calculator, ImageIcon, Download, Globe, Workflow } from 'lucide-react'
+import { Copy, Check, ThumbsUp, ThumbsDown, RefreshCw, SearchIcon, ChevronLeft, ChevronRight, AlertCircle, AlertTriangle, Timer, Brain, Square, Eye, Volume2, Pencil, MessageSquare, BookOpen, Terminal, FileText, FilePen, FolderOpen, Calculator, ImageIcon, Download, Globe, Workflow } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { getToolProgressPercent } from '@/lib/utils/tool-progress'
 import {
@@ -89,7 +89,13 @@ import {
   isUserInstructionPart,
 } from './types'
 import { renderToolIcon, TOOL_MARKS } from '@/components/tools/tool-icons'
-import { categorizeTool, getActiveToolActions } from './tool-action-utils'
+import {
+  categorizeTool,
+  findIntermediateTextPartIndexes,
+  getActiveToolActions,
+  getSemanticToolCallLabel,
+  summarizeCompletedTraceActions,
+} from './tool-action-utils'
 import { SourceContent } from './message-parts'
 import {
   getImageAssetUrl,
@@ -744,31 +750,55 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
       ))
     }, [allSources, otherParts])
     const iterationCapLabel = t('iterationCapReached').trim()
-    const taskParts = React.useMemo(() => otherParts.filter(isTaskPart), [otherParts])
+    const taskParts = React.useMemo(
+      () => otherParts.filter((part): part is TaskPart => (
+        isTaskPart(part) && part.taskType !== 'thinking' && part.taskType !== 'generating'
+      )),
+      [otherParts]
+    )
     const reasoningParts = React.useMemo(() => otherParts.filter(isReasoningPart), [otherParts])
     const toolCallParts = React.useMemo(
       () => otherParts.filter(part => isToolCallPart(part) || isMcpToolCallPart(part)),
       [otherParts]
     )
-    const textParts = React.useMemo(() => otherParts.filter(isTextPart), [otherParts])
     const hasReasoning = reasoningParts.length > 0
     const hasTasks = taskParts.length > 0
     const hasUserInstructions = otherParts.some(isUserInstructionPart)
+    const hasAnyToolPart = React.useMemo(
+      () => toolCallParts.length > 0 || otherParts.some(
+        (part) => isToolResultPart(part) || isMcpToolResultPart(part),
+      ),
+      [otherParts, toolCallParts.length],
+    )
+    const intermediateTextPartIndexes = React.useMemo(() => {
+      if (!isAssistant || hideReasoning) return new Set<number>()
+      if (!hasReasoning && !hasTasks && !hasUserInstructions && !(hasAnyToolPart && !hideToolCalls)) {
+        return new Set<number>()
+      }
+      return findIntermediateTextPartIndexes(otherPartEntries)
+    }, [hasAnyToolPart, hasReasoning, hasTasks, hasUserInstructions, hideReasoning, hideToolCalls, isAssistant, otherPartEntries])
 
-
-    // Get text content for copying
+    // Get text content for copying (prefer final reply; fall back to all text if only intermediate narration exists)
     const textContent = React.useMemo(() => {
-      const parts: string[] = []
-      for (const part of message.parts || []) {
+      const finalParts: string[] = []
+      const allTextParts: string[] = []
+      const rawParts = message.parts || []
+      for (let i = 0; i < rawParts.length; i += 1) {
+        const part = rawParts[i]
         if (
           isTextPart(part)
           && !(hasIterationCapMarker && part.text.trim() === iterationCapLabel)
         ) {
-          parts.push(stripCitationMarkers(part.text))
+          const cleaned = stripCitationMarkers(part.text)
+          allTextParts.push(cleaned)
+          if (!intermediateTextPartIndexes.has(i)) {
+            finalParts.push(cleaned)
+          }
         }
       }
-      return parts.join('\n').trim()
-    }, [hasIterationCapMarker, iterationCapLabel, message.parts])
+      const chosen = finalParts.some((text) => text.trim().length > 0) ? finalParts : allTextParts
+      return chosen.join('\n').trim()
+    }, [hasIterationCapMarker, intermediateTextPartIndexes, iterationCapLabel, message.parts])
 
     // Handle copy
     const handleCopy = async () => {
@@ -1051,8 +1081,8 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
         pairedToolResultIndexes: pairedResultIndexes,
       }
     }, [otherPartEntries])
-    const toolActivityCount = React.useMemo(() => {
-      let count = toolCallParts.length
+    const unpairedToolResultCount = React.useMemo(() => {
+      let count = 0
       for (const { part, index } of otherPartEntries) {
         if (
           (isToolResultPart(part) || isMcpToolResultPart(part))
@@ -1062,7 +1092,8 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
         }
       }
       return count
-    }, [otherPartEntries, pairedToolResultIndexes, toolCallParts])
+    }, [otherPartEntries, pairedToolResultIndexes])
+    const toolActivityCount = toolCallParts.length + unpairedToolResultCount
     const hasToolActivity = toolActivityCount > 0 && !hideToolCalls
     const hasChainOfThought = (
       hasReasoning
@@ -1292,15 +1323,16 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
     )
     const fileParts = React.useMemo(() => otherParts.filter(isFilePart), [otherParts])
     const visibleContentEntries = React.useMemo(() => {
-      return otherPartEntries.filter(({ part }) => {
+      return otherPartEntries.filter(({ part, index }) => {
         if (isFilePart(part)) return false
+        if (isTextPart(part) && intermediateTextPartIndexes.has(index)) return false
         if (isTruncatedPart(part) && isErroredMessage) return false
         if (isErroredMessage && !showPreservedErrorNote && streamErrorMessage && isTextPart(part)) {
           return part.text.trim() !== streamErrorMessage.trim()
         }
         return true
       })
-    }, [isErroredMessage, otherPartEntries, showPreservedErrorNote, streamErrorMessage])
+    }, [intermediateTextPartIndexes, isErroredMessage, otherPartEntries, showPreservedErrorNote, streamErrorMessage])
     const hasVisibleTimelineContent = visibleContentEntries.some(({ part }) => {
       if (isStoppedPart(part)) return false
       if (isReasoningPart(part)) return !hideReasoning
@@ -1310,7 +1342,9 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
       if (isTextPart(part)) return Boolean(part.text.trim())
       return true
     })
-    const hasTextContent = textParts.some(part => part.text.length > 0)
+    const hasTextContent = otherPartEntries.some(
+      ({ part, index }) => isTextPart(part) && !intermediateTextPartIndexes.has(index) && part.text.length > 0,
+    )
     const hasVisibleAssistantText = visibleContentEntries.some(
       ({ part }) => isTextPart(part) && Boolean(part.text.trim())
     )
@@ -1371,6 +1405,28 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
       hasActiveThoughtActivity
       || (isStreaming && !hasTextContent)
     )
+    const streamingStartRef = React.useRef<number | null>(null)
+    const [streamingElapsedMs, setStreamingElapsedMs] = React.useState<number | null>(null)
+
+    React.useEffect(() => {
+      if (!isChainOfThoughtStreaming) {
+        streamingStartRef.current = null
+        setStreamingElapsedMs(null)
+        return
+      }
+      const createdAtMs = message.createdAt ? new Date(message.createdAt).getTime() : NaN
+      const baseStart = Number.isFinite(createdAtMs) && createdAtMs <= Date.now()
+        ? createdAtMs
+        : (streamingStartRef.current ?? Date.now())
+      streamingStartRef.current = baseStart
+
+      const updateElapsed = () => {
+        setStreamingElapsedMs(Math.max(1000, Date.now() - baseStart))
+      }
+      updateElapsed()
+      const timer = window.setInterval(updateElapsed, 1000)
+      return () => window.clearInterval(timer)
+    }, [isChainOfThoughtStreaming, message.createdAt])
 
     // Compute total reasoning duration if available
     const totalReasoningDuration = React.useMemo(() => {
@@ -1396,10 +1452,39 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
           ? tReasoning('durationMinutes', { minutes })
           : tReasoning('durationMinutesSeconds', { minutes, seconds })
     }, [tReasoning])
+    const activeElapsedLabel = React.useMemo(() => {
+      if (!isChainOfThoughtStreaming || streamingElapsedMs == null) return undefined
+      return formatThoughtDuration(streamingElapsedMs)
+    }, [formatThoughtDuration, isChainOfThoughtStreaming, streamingElapsedMs])
+    const completedActionSummary = React.useMemo(() => {
+      if (hideToolCalls) return null
+      return summarizeCompletedTraceActions(otherParts, unpairedToolResultCount, tReasoning)
+    }, [hideToolCalls, otherParts, tReasoning, unpairedToolResultCount])
+
+    const activeSingleNonMcpToolPart = React.useMemo(() => {
+      const running = (message.parts || []).filter(
+        (part): part is ToolCallPart => (
+          isToolCallPart(part)
+          && !part.toolName.trim().toLowerCase().startsWith(MCP_TOOL_NAME_PREFIX)
+          && part.toolName.toLowerCase() !== 'ask_user'
+          && (part.state === 'running' || part.state === 'pending')
+        ),
+      )
+      return running.length === 1 ? running[0] : null
+    }, [message.parts])
+
     const chainOfThoughtTitle = React.useMemo(() => {
       if (hasActiveThoughtActivity) {
         if (activeHeaderToolActions.length === 1) {
           const action = activeHeaderToolActions[0]
+          if (activeSingleNonMcpToolPart) {
+            const semantic = getSemanticToolCallLabel(
+              activeSingleNonMcpToolPart,
+              action.displayName,
+              tReasoning,
+            )
+            if (semantic) return semantic
+          }
           switch (action.category) {
             case 'reading_file': return tReasoning('actionReadingFile')
             case 'editing_file': return tReasoning('actionEditingFile')
@@ -1429,6 +1514,15 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
       if (isStreaming && !hasTextContent) {
         return hasReasoning || !hasToolActivity ? tReasoning('thinkingDefault') : tTask('executingTools')
       }
+      if (completedActionSummary) {
+        if (timing?.duration_ms != null) {
+          return tReasoning('summaryWithDuration', {
+            summary: completedActionSummary,
+            duration: formatThoughtDuration(timing.duration_ms),
+          })
+        }
+        return completedActionSummary
+      }
       if (timing?.duration_ms != null) {
         return tReasoning('workedFor', { duration: formatThoughtDuration(timing.duration_ms) })
       }
@@ -1439,7 +1533,7 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
         return tTask('toolsExecuted', { count: toolActivityCount })
       }
       return tReasoning('thought')
-    }, [activeHeaderToolActions, formatThoughtDuration, hasActiveMcpCall, hasActiveThoughtActivity, hasReasoning, hasTextContent, hasToolActivity, isStreaming, tReasoning, tTask, timing, toolActivityCount, totalReasoningDuration])
+    }, [activeHeaderToolActions, activeSingleNonMcpToolPart, completedActionSummary, formatThoughtDuration, hasActiveMcpCall, hasActiveThoughtActivity, hasReasoning, hasTextContent, hasToolActivity, isStreaming, tReasoning, tTask, timing, toolActivityCount, totalReasoningDuration])
     // Convert task state to step status
     const getStepStatus = React.useCallback((state: TaskPart['state']) => {
       switch (state) {
@@ -1485,10 +1579,7 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
         if (compression?.stage === 'fallback') return tTask('condensingContext')
         return tTask('compressingContext')
       }
-      if (taskPart.taskType === 'generating') {
-        return tTask('generating')
-      }
-      // Thinking tasks do not have a separate visible step.
+      // Thinking and generating tasks do not have a separate visible step.
       return ''
     }, [tTask])
 
@@ -1502,7 +1593,7 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
       }
     }, [])
 
-    // Get tool call label with state
+    // Get tool call label with state (prefer semantic input-derived label)
     const getToolCallLabel = React.useCallback((toolPart: ToolCallPart | McpToolCallPart) => {
       const name = isToolCallPart(toolPart)
         ? getToolDisplayName(toolPart.toolName, toolPart.toolDisplayName)
@@ -1513,25 +1604,49 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
       if (isToolCallPart(toolPart) && toolPart.toolName === 'ask_user' && toolPart.state === 'done') {
         return t('askUserAnswered')
       }
+      const semantic = getSemanticToolCallLabel(toolPart, name, tReasoning)
+      if (semantic) {
+        return toolPart.state === 'error'
+          ? tReasoning('stepFailedSuffix', { label: semantic })
+          : semantic
+      }
       switch (toolPart.state) {
         case 'running': return t('toolRunning', { name })
         case 'done': return t('toolCompleted', { name })
         case 'error': return t('toolFailed', { name })
         default: return name
       }
-    }, [getToolDisplayName, t])
+    }, [getToolDisplayName, t, tReasoning])
 
     const renderOrdinaryPart = React.useCallback((part: MessagePart, index: number) => {
       if (isReasoningPart(part) || isTaskPart(part) || isUserInstructionPart(part)) {
         return null
       }
+      if (isTextPart(part) && intermediateTextPartIndexes.has(index)) {
+        return null
+      }
       return renderPart ? renderPart(part, index) : renderDefaultPart(part, index)
-    }, [renderDefaultPart, renderPart])
+    }, [intermediateTextPartIndexes, renderDefaultPart, renderPart])
     const buildChainOfThoughtSteps = React.useCallback(() => {
       const steps: React.ReactNode[] = []
 
 
       otherPartEntries.forEach(({ part, index }) => {
+        if (isTextPart(part) && intermediateTextPartIndexes.has(index)) {
+          const narration = stripCitationMarkers(part.text).trim()
+          if (narration) {
+            steps.push(
+              <div
+                key={`narration-${index}`}
+                data-trace-narration="true"
+                className="py-0.5 text-xs leading-relaxed text-muted-foreground/90 whitespace-pre-wrap break-words"
+              >
+                {narration}
+              </div>
+            )
+          }
+          return
+        }
         if (isTaskPart(part)) {
           if (part.taskType === 'rag') {
             const info = (part.info && typeof part.info === 'object') ? part.info as Record<string, unknown> : null
@@ -1608,15 +1723,6 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
                   </p>
                 )}
               </ChainOfThoughtStep>
-            )
-          } else if (part.taskType === 'generating') {
-            steps.push(
-              <ChainOfThoughtStep
-                key={`generating-${index}`}
-                icon={SparklesIcon}
-                label={getTaskTitle(part)}
-                status={getStepStatus(part.state)}
-              />
             )
           }
           return
@@ -1729,6 +1835,7 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
       getToolCallStepStatus,
       pairedToolResultIndexes,
       hideToolCalls,
+      intermediateTextPartIndexes,
       otherPartEntries,
       renderToolResultContent,
       t,
@@ -1768,7 +1875,10 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
               onOpenChange={onChainOfThoughtOpenChange}
               defaultOpen={false}
             >
-              <ChainOfThoughtHeader title={chainOfThoughtTitle} />
+              <ChainOfThoughtHeader
+                title={chainOfThoughtTitle}
+                description={activeElapsedLabel}
+              />
               <ChainOfThoughtContent>
                 {buildChainOfThoughtSteps()}
               </ChainOfThoughtContent>
@@ -1910,6 +2020,7 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
         )}
       </>
     ), [
+      activeElapsedLabel,
       citedSources,
       buildChainOfThoughtSteps,
       cancelEdit,

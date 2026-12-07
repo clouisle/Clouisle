@@ -273,3 +273,38 @@ async def test_bash_tool_allows_inline_python_execution():
 
     job = mock_submit.await_args.args[0]
     assert job.command == ["bash", "-c", "python3 -c 'print(1)'"]
+
+
+@pytest.mark.anyio
+async def test_bash_tool_accepts_optional_description_parameter():
+    from app.llm.tools.bash import register_bash_tool
+    from app.llm.tools.registry import tool_registry
+
+    register_bash_tool()
+    infos = tool_registry.get_sandbox_tool_infos(["bash"])
+    assert len(infos) == 1
+    param_names = {param.name for param in infos[0].parameters}
+    assert "description" in param_names
+
+    tool = BashSandboxTool(session_id="session-1", agent_id="agent-1", team_id="team-1")
+    with patch(
+        "app.llm.tools.bash.sandbox_gateway.submit_and_wait",
+        new=AsyncMock(
+            return_value=SimpleNamespace(
+                success=True,
+                stdout="ok\n",
+                stderr="",
+                metadata=SimpleNamespace(exit_code=0),
+                status=SimpleNamespace(value="completed"),
+                error=None,
+            )
+        ),
+    ) as mock_submit:
+        result = await tool.execute(
+            "ls -la /workspace",
+            description="List workspace files",
+        )
+
+    assert result.display_result["success"] is True
+    job = mock_submit.await_args.args[0]
+    assert job.command == ["bash", "-c", "ls -la /workspace"]

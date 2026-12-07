@@ -29,6 +29,15 @@ async def init_message_output_truncated() -> None:
                 'ALTER TABLE messages ADD COLUMN "is_output_truncated" INTEGER NOT NULL DEFAULT 0'
             )
             logger.info("Added messages.is_output_truncated")
+        if "round_status" in names:
+            await connection.execute_query(
+                """
+                UPDATE messages
+                SET round_status = 'completed',
+                    is_output_truncated = 1
+                WHERE round_status = 'output_truncated'
+                """
+            )
         return
 
     _, tables = await connection.execute_query(
@@ -45,6 +54,15 @@ async def init_message_output_truncated() -> None:
         """
         ALTER TABLE IF EXISTS messages
             ADD COLUMN IF NOT EXISTS is_output_truncated BOOLEAN NOT NULL DEFAULT FALSE
+        """,
+    )
+    await execute_startup_migration_query(
+        connection,
+        """
+        UPDATE messages
+        SET round_status = 'completed',
+            is_output_truncated = TRUE
+        WHERE round_status = 'output_truncated'
         """,
     )
 

@@ -151,15 +151,27 @@ def build_asset_tools() -> list[dict]:
             "function": {
                 "name": "view_asset",
                 "description": (
-                    "View an authorized attachment as native multimodal model "
-                    "input when supported. PDFs require an explicit page "
-                    "selection; use read_asset or search_asset for document "
-                    "text instead of whole-file uploads."
+                    "View an authorized attachment or sandbox workspace file as native "
+                    "multimodal model input when supported. Pass `ref` for an existing "
+                    "attachment, or `path` (e.g. '/workspace/slide06.png') to visually "
+                    "inspect a sandbox file directly without collecting it as a "
+                    "user-facing artifact. PDFs require an explicit page selection; "
+                    "use read_asset or search_asset for document text instead of "
+                    "whole-file uploads."
                 ),
                 "parameters": {
                     "type": "object",
                     "properties": {
                         "ref": ref_property,
+                        "path": {
+                            "type": "string",
+                            "description": (
+                                "Sandbox workspace file path to inspect directly "
+                                "(e.g. '/workspace/slide06.png' or 'output/chart.png'). "
+                                "Use this for visual self-checks instead of calling the "
+                                "artifact tool."
+                            ),
+                        },
                         "extracted_text": {"type": "boolean", "default": False},
                         "selection": {
                             "type": "object",
@@ -171,7 +183,6 @@ def build_asset_tools() -> list[dict]:
                             },
                         },
                     },
-                    "required": ["ref"],
                 },
             },
         },

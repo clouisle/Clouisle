@@ -357,6 +357,25 @@ async def test_init_message_output_truncated_migrates_legacy_sqlite_table():
 
         cols = await conn.execute_query_dict('PRAGMA table_info("messages")')
         assert any(col["name"] == "is_output_truncated" for col in cols)
+
+        await conn.execute_query(
+            'ALTER TABLE messages ADD COLUMN "round_status" TEXT NULL'
+        )
+        await conn.execute_query(
+            """
+            INSERT INTO messages (id, content, is_manually_stopped, round_status, is_output_truncated)
+            VALUES ('m1', 'partial', 0, 'output_truncated', 0),
+                   ('m2', 'ok', 0, 'completed', 0)
+            """
+        )
+        await init_message_output_truncated()
+        rows = await conn.execute_query_dict(
+            "SELECT id, round_status, is_output_truncated FROM messages ORDER BY id"
+        )
+        assert rows == [
+            {"id": "m1", "round_status": "completed", "is_output_truncated": 1},
+            {"id": "m2", "round_status": "completed", "is_output_truncated": 0},
+        ]
     finally:
         await Tortoise.close_connections()
 
@@ -387,8 +406,9 @@ async def test_init_message_output_truncated_postgres_path(monkeypatch):
 
     tables_result = [{"table_name": "messages"}]
     await migration.init_message_output_truncated()
-    assert len(executed) == 1
+    assert len(executed) == 2
     assert (
         "ADD COLUMN IF NOT EXISTS is_output_truncated BOOLEAN NOT NULL DEFAULT FALSE"
         in executed[0]
     )
+    assert "WHERE round_status = 'output_truncated'" in executed[1]

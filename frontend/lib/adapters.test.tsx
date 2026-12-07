@@ -109,6 +109,19 @@ describe('dynamic adapter', () => {
     await act(async () => { await Promise.resolve() })
     expect(view.root.findByType('span').children).toEqual(['loaded'])
   })
+
+  test('wraps forwardRef components returned directly by the loader', async () => {
+    const Forwarded = React.forwardRef<HTMLSpanElement, { label: string }>(
+      function Forwarded({ label }, ref) {
+        return <span ref={ref}>{label}</span>
+      },
+    )
+    const Lazy = dynamic(async () => Forwarded)
+    const view = render(<Lazy label="pdf" />)
+
+    await act(async () => { await Promise.resolve() })
+    expect(view.root.findByType('span').children).toEqual(['pdf'])
+  })
 })
 
 describe('document metadata', () => {
