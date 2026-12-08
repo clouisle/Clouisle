@@ -224,8 +224,6 @@ async def test_chat_builds_thinking_request_and_extracts_response(monkeypatch):
         "messages": [{"role": "user", "content": "hello"}],
         "max_tokens": 4096,
         "system": "system",
-        "temperature": 0.2,
-        "top_p": 0.8,
         "tools": [{"name": "lookup", "description": "", "input_schema": {}}],
         "thinking": {"type": "enabled", "budget_tokens": 2048},
         "extra_body": {"custom": True},

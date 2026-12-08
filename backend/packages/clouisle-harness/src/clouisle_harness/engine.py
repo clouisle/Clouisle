@@ -29,7 +29,7 @@ import logging
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import nullcontext
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from types import MappingProxyType
 from typing import Any, Protocol
@@ -407,6 +407,11 @@ class _Engine:
         self._visible_names: list[str] = list(self._resume_visible_names or ())
         self._started_calls: set[str] = set()
         self._streamed_calls: dict[str, ToolCall] = {}
+        # A resumed batch belongs to the model turn whose pause produced the
+        # checkpoint; its calls are already declared by that turn's
+        # provider-parts assistant step and must not be declared a second time.
+        self._resumed_batch = False
+        self._resume_pending_id: str | None = None
         self._first_token_time: float | None = None
         self._turn = _ModelTurn()
 
@@ -542,7 +547,12 @@ class _Engine:
         reasoning: str,
     ) -> None:
         named = [call for call in calls if call.name]
-        if named:
+        declared_by_parts = (
+            self.host is None
+            and self._resumed_batch
+            and self._declare_resumed_calls(named)
+        )
+        if named and not declared_by_parts:
             # One original model turn maps to exactly one provider replay
             # payload. Per-tool persistence writes several assistant steps for
             # that turn, so only the first step carries the parts; the history
@@ -598,6 +608,36 @@ class _Engine:
                 )
             if attach_provider_parts:
                 self._turn.provider_parts_persisted = True
+
+    def _declare_resumed_calls(self, calls: Sequence[ToolCall]) -> bool:
+        """Declare resumed calls on their original provider-parts step.
+
+        A paused batch was returned by one model turn. When that turn's
+        assistant step carries ``provider_parts``, adapters replay it verbatim,
+        so the resumed suffix must extend that same step instead of appending a
+        second assistant entry that declares the calls again. Returns whether
+        the calls were folded into an existing step.
+        """
+        pending_id = self._resume_pending_id
+        if not pending_id or not calls:
+            return False
+        for index in range(len(self.history) - 1, -1, -1):
+            entry = self.history[index]
+            if entry.role != "assistant" or not entry.provider_parts:
+                continue
+            declared = {call.id for call in entry.tool_calls or () if call.id}
+            if pending_id not in declared:
+                continue
+            merged = list(entry.tool_calls or ())
+            for call in calls:
+                if call.id and call.id in declared:
+                    continue
+                if call.id:
+                    declared.add(call.id)
+                merged.append(call)
+            self.history[index] = replace(entry, tool_calls=tuple(merged))
+            return True
+        return False
 
     async def _persist_tool_result(self, record: _Record, *, iteration: int) -> None:
         if record.result is None:
@@ -1766,6 +1806,10 @@ class _Engine:
                 not emitted_any
                 and not turn.content
                 and not turn.tool_calls
+                # A pause_turn carrying provider parts is a replayable
+                # assistant turn, not an empty stream: the fallback request
+                # cannot include it and would discard the saved parts.
+                and not (pause_turn_pending and turn.provider_parts)
                 and not client_disconnected
                 and turn.finish_reason
                 not in (
@@ -2073,11 +2117,20 @@ class _Engine:
             client_disconnected = False
             pause_turn_pending = False
             was_resume = resume_calls is not None
+            self._resumed_batch = was_resume
             if was_resume:
                 self._turn.tool_calls = list(resume_calls)
                 resume_calls = None
                 self._resume_calls = None
                 iteration -= 1
+                self._resume_pending_id = next(
+                    (
+                        message.tool_call_id
+                        for message in reversed(self.history)
+                        if message.role == "tool" and message.tool_call_id
+                    ),
+                    None,
+                )
             else:
                 assert prepared is not None
                 (

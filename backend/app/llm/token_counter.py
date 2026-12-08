@@ -22,6 +22,39 @@ IMAGE_TOKEN_ESTIMATE = 1024
 # not exposed by our adapters. Avoid tokenizing or counting Base64 payloads.
 NON_IMAGE_MEDIA_TOKEN_ESTIMATE = 4096
 
+# Provider-native replay parts (provider_parts) replace the normalized
+# content/reasoning/tool_calls payload for assistant messages, so they must be
+# counted instead of it and never in addition to it.
+_REPLAY_SUPERSEDED_MESSAGE_KEYS = frozenset(
+    {"content", "reasoning_content", "tool_calls"}
+)
+_IMAGE_PART_TYPES = frozenset({"image", "image_url", "input_image"})
+_NON_IMAGE_MEDIA_PART_TYPES = frozenset(
+    {
+        "input_audio",
+        "audio",
+        "video",
+        "file",
+        "input_file",
+        "document",
+        "media",
+    }
+)
+_INLINE_MEDIA_PART_KEYS = frozenset(
+    {"inline_data", "inlineData", "file_data", "fileData"}
+)
+_MEDIA_PAYLOAD_KEYS = frozenset(
+    {"data", "image_url", "inline_data", "inlineData", "file_data", "fileData", "source"}
+)
+
+# Shapes accepted by the replay gates in the native adapters. Historical
+# provider_parts carry no provider tag, so the shape (not the old provider) is
+# what decides whether the current adapter replays them.
+_ANTHROPIC_REPLAY_BLOCK_TYPES = frozenset(
+    {"text", "thinking", "redacted_thinking", "tool_use", "server_tool_use"}
+)
+_GEMINI_PART_PROVIDERS = frozenset({"google", "gemini"})
+
 # Mapping of model providers/families to tiktoken encodings
 MODEL_ENCODING_MAP = {
     # OpenAI models
@@ -135,6 +168,186 @@ def count_tool_definition_tokens(
     return count_tokens(_serialize_token_payload(tools), model_id, provider)
 
 
+def _looks_like_anthropic_parts(parts: list[Any]) -> bool:
+    """Mirror AnthropicAdapter's replay validation for signed native blocks."""
+    for part in parts:
+        if not isinstance(part, Mapping):
+            return False
+        block_type = part.get("type")
+        if block_type not in _ANTHROPIC_REPLAY_BLOCK_TYPES:
+            return False
+        if block_type == "text" and not isinstance(part.get("text"), str):
+            return False
+        if block_type == "thinking" and not part.get("signature"):
+            return False
+        if block_type == "redacted_thinking" and not part.get("data"):
+            return False
+        if block_type in {"tool_use", "server_tool_use"}:
+            if not part.get("id") or not part.get("name"):
+                return False
+            tool_input = part.get("input", {})
+            if tool_input is not None and not isinstance(tool_input, Mapping):
+                return False
+    return True
+
+
+def _looks_like_gemini_parts(parts: list[Any]) -> bool:
+    """GeminiAdapter replays only typeless Parts (Anthropic blocks carry type)."""
+    return all(isinstance(part, Mapping) and "type" not in part for part in parts)
+
+
+def _provider_parts_mode(message: dict, provider: str | None) -> str | None:
+    """Decide how provider_parts take part in this message's token budget.
+
+    Returns ``None`` when no provider gate applies (legacy counting),
+    ``"native"`` when the selected provider replays the parts,
+    ``"normalized"`` when it rebuilds from content/tool_calls instead, and
+    ``"conservative"`` when the provider is unknown.
+    """
+    parts = message.get("provider_parts")
+    if not isinstance(parts, list) or not parts:
+        return None
+    role = message.get("role")
+    if getattr(role, "value", role) != "assistant":
+        return None
+    provider_value = provider.value if hasattr(provider, "value") else provider
+    provider_value = str(provider_value).strip().lower() if provider_value else ""
+    if not provider_value:
+        # Unknown provider: neither branch may be assumed, so the caller uses
+        # the larger of the native and normalized estimates.
+        return "conservative"
+    if provider_value == "anthropic":
+        return "native" if _looks_like_anthropic_parts(parts) else "normalized"
+    if provider_value in _GEMINI_PART_PROVIDERS:
+        return "native" if _looks_like_gemini_parts(parts) else "normalized"
+    # OpenAI, Azure, DeepSeek, ... adapters never replay provider_parts.
+    return "normalized"
+
+
+def _provider_part_payload(part: Any) -> tuple[str | None, int]:
+    """Serialize a native part, replacing opaque media payloads with an estimate."""
+    if not isinstance(part, Mapping):
+        return None, 0
+    part_type = part.get("type")
+    if part_type in _IMAGE_PART_TYPES or "image_url" in part:
+        media_tokens = IMAGE_TOKEN_ESTIMATE
+    elif part_type in _NON_IMAGE_MEDIA_PART_TYPES or any(
+        key in part for key in _INLINE_MEDIA_PART_KEYS
+    ):
+        media_tokens = NON_IMAGE_MEDIA_TOKEN_ESTIMATE
+    else:
+        media_tokens = 0
+    if media_tokens:
+        part = {
+            key: value for key, value in part.items() if key not in _MEDIA_PAYLOAD_KEYS
+        }
+    payload = _serialize_token_payload([part]) if part else None
+    return payload, media_tokens
+
+
+def _count_provider_part_tokens(parts: list[Any], encoding: tiktoken.Encoding) -> int:
+    total = 0
+    for part in parts:
+        payload, media_tokens = _provider_part_payload(part)
+        total += media_tokens
+        if payload:
+            total += len(encoding.encode(payload))
+    return total
+
+
+def _count_message_payload_tokens(
+    message: dict,
+    encoding: tiktoken.Encoding,
+    include_tool_calls: bool,
+    *,
+    provider_parts_mode: str = "legacy",
+    skip_normalized: bool = False,
+) -> int:
+    total = 0
+    for key, value in message.items():
+        if value is None:
+            continue
+        if skip_normalized and key in _REPLAY_SUPERSEDED_MESSAGE_KEYS:
+            continue
+        if key == "provider_parts" and provider_parts_mode != "legacy":
+            if provider_parts_mode == "native":
+                total += _count_provider_part_tokens(value, encoding)
+            # Replaying adapters ignore provider_parts in normalized mode.
+            continue
+        if isinstance(value, str):
+            total += len(encoding.encode(value))
+        elif key == "tool_calls" and include_tool_calls and isinstance(value, list):
+            total += len(encoding.encode(_serialize_token_payload(value)))
+        elif isinstance(value, list):
+            # Handle content arrays (for vision). Image URLs/data URIs
+            # are not text tokens, but they still consume provider
+            # context budget and must not be silently omitted.
+            for item in value:
+                if not isinstance(item, dict):
+                    continue
+                item_type = item.get("type")
+                if item_type in {"image", "image_url", "input_image"}:
+                    total += IMAGE_TOKEN_ESTIMATE
+                elif item_type == "text":
+                    total += len(encoding.encode(item.get("text", "")))
+                elif item_type in {
+                    "input_audio",
+                    "audio",
+                    "video",
+                    "file",
+                    "input_file",
+                }:
+                    total += NON_IMAGE_MEDIA_TOKEN_ESTIMATE
+        if key == "name":
+            total += 1
+    return total
+
+
+def _fallback_message_text(
+    message: dict,
+    include_tool_calls: bool,
+    *,
+    provider_parts_mode: str = "legacy",
+) -> str:
+    """Character estimate for the payload the adapter actually sends."""
+    if provider_parts_mode == "native":
+        pieces: list[str] = []
+        for part in message.get("provider_parts") or ():
+            payload, media_tokens = _provider_part_payload(part)
+            if media_tokens:
+                pieces.append(" " * (media_tokens * 4))
+            if payload:
+                pieces.append(payload)
+        return "".join(pieces)
+
+    content = message.get("content", "")
+    if isinstance(content, str):
+        text = content
+    else:
+        pieces = []
+        if isinstance(content, list):
+            for item in content:
+                if not isinstance(item, dict):
+                    continue
+                item_type = item.get("type")
+                if item_type == "text":
+                    pieces.append(item.get("text", ""))
+                elif item_type in {"image", "image_url", "input_image"}:
+                    pieces.append(" " * (IMAGE_TOKEN_ESTIMATE * 4))
+                elif item_type in {
+                    "input_audio",
+                    "audio",
+                    "video",
+                    "file",
+                    "input_file",
+                }:
+                    pieces.append(" " * (NON_IMAGE_MEDIA_TOKEN_ESTIMATE * 4))
+        text = "".join(pieces)
+    if include_tool_calls and isinstance(message.get("tool_calls"), list):
+        text += _serialize_token_payload(message["tool_calls"])
+    return text
+
+
 def count_message_tokens(
     messages: list[dict],
     model_id: str | None = None,
@@ -145,6 +358,10 @@ def count_message_tokens(
     """Count chat-message tokens without fabricating a model identifier.
 
     A provider or generic encoding is used when no model identifier exists.
+    Assistant provider_parts only replace content/reasoning/tool_calls when the
+    selected provider's adapter replays them: Anthropic signed blocks and
+    typeless Gemini Parts. Other providers count the normalized payload. With
+    no provider, the larger of the two estimates is used.
     """
 
     try:
@@ -152,46 +369,46 @@ def count_message_tokens(
 
         # Approximate overhead for a generic chat-message envelope.
         tokens_per_message = 3  # <|start|>{role/name}\n{content}<|end|>\n
-        tokens_per_name = 1
 
         total_tokens = 0
         for message in messages:
             total_tokens += tokens_per_message
-            for key, value in message.items():
-                if value is None:
-                    continue
-                if isinstance(value, str):
-                    total_tokens += len(encoding.encode(value))
-                elif (
-                    key == "tool_calls"
-                    and include_tool_calls
-                    and isinstance(value, list)
-                ):
-                    total_tokens += len(
-                        encoding.encode(_serialize_token_payload(value))
-                    )
-                elif isinstance(value, list):
-                    # Handle content arrays (for vision). Image URLs/data URIs
-                    # are not text tokens, but they still consume provider
-                    # context budget and must not be silently omitted.
-                    for item in value:
-                        if not isinstance(item, dict):
-                            continue
-                        item_type = item.get("type")
-                        if item_type in {"image", "image_url", "input_image"}:
-                            total_tokens += IMAGE_TOKEN_ESTIMATE
-                        elif item_type == "text":
-                            total_tokens += len(encoding.encode(item.get("text", "")))
-                        elif item_type in {
-                            "input_audio",
-                            "audio",
-                            "video",
-                            "file",
-                            "input_file",
-                        }:
-                            total_tokens += NON_IMAGE_MEDIA_TOKEN_ESTIMATE
-                if key == "name":
-                    total_tokens += tokens_per_name
+            mode = _provider_parts_mode(message, provider)
+            if mode == "native":
+                total_tokens += _count_message_payload_tokens(
+                    message,
+                    encoding,
+                    include_tool_calls,
+                    provider_parts_mode="native",
+                    skip_normalized=True,
+                )
+            elif mode == "normalized":
+                total_tokens += _count_message_payload_tokens(
+                    message,
+                    encoding,
+                    include_tool_calls,
+                    provider_parts_mode="skip",
+                )
+            elif mode == "conservative":
+                total_tokens += max(
+                    _count_message_payload_tokens(
+                        message,
+                        encoding,
+                        include_tool_calls,
+                        provider_parts_mode="native",
+                        skip_normalized=True,
+                    ),
+                    _count_message_payload_tokens(
+                        message,
+                        encoding,
+                        include_tool_calls,
+                        provider_parts_mode="skip",
+                    ),
+                )
+            else:
+                total_tokens += _count_message_payload_tokens(
+                    message, encoding, include_tool_calls
+                )
 
         # Every reply is primed with <|start|>assistant<|message|>
         total_tokens += 3
@@ -202,28 +419,23 @@ def count_message_tokens(
         # Fallback: estimate from total content length
         total_content = ""
         for msg in messages:
-            content = msg.get("content", "")
-            if isinstance(content, str):
-                total_content += content
-            elif isinstance(content, list):
-                for item in content:
-                    if not isinstance(item, dict):
-                        continue
-                    item_type = item.get("type")
-                    if item_type == "text":
-                        total_content += item.get("text", "")
-                    elif item_type in {"image", "image_url", "input_image"}:
-                        total_content += " " * (IMAGE_TOKEN_ESTIMATE * 4)
-                    elif item_type in {
-                        "input_audio",
-                        "audio",
-                        "video",
-                        "file",
-                        "input_file",
-                    }:
-                        total_content += " " * (NON_IMAGE_MEDIA_TOKEN_ESTIMATE * 4)
-            if include_tool_calls and isinstance(msg.get("tool_calls"), list):
-                total_content += _serialize_token_payload(msg["tool_calls"])
+            mode = _provider_parts_mode(msg, provider)
+            if mode == "native":
+                total_content += _fallback_message_text(
+                    msg, include_tool_calls, provider_parts_mode="native"
+                )
+            elif mode == "conservative":
+                native_text = _fallback_message_text(
+                    msg, include_tool_calls, provider_parts_mode="native"
+                )
+                normalized_text = _fallback_message_text(msg, include_tool_calls)
+                total_content += (
+                    native_text
+                    if len(native_text) >= len(normalized_text)
+                    else normalized_text
+                )
+            else:
+                total_content += _fallback_message_text(msg, include_tool_calls)
         return max(len(total_content) // 4, 1)
 
 

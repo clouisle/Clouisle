@@ -4,7 +4,6 @@ from unittest.mock import AsyncMock, Mock, patch
 import pytest
 
 from app.llm.adapters.chat.anthropic_adapter import AnthropicAdapter
-from app.llm.errors import InvalidRequestError
 from app.llm.types import (
     ContentPart,
     ContentType,
@@ -244,8 +243,8 @@ async def test_chat_builds_structured_output_with_thinking():
         "additionalProperties": False,
     }
     assert request["thinking"] == {"type": "enabled", "budget_tokens": 2048}
-    assert request["temperature"] == 0.2
-    assert request["top_p"] == 0.8
+    assert "temperature" not in request
+    assert "top_p" not in request
     assert request["extra_body"] == {"service_tier": "standard"}
     assert result.content == '{"ok": true}'
     assert result.usage == Usage(
@@ -258,20 +257,31 @@ async def test_chat_builds_structured_output_with_thinking():
 
 
 @pytest.mark.anyio
-async def test_chat_rejects_generic_json_object_response_format():
+async def test_chat_json_object_mode_uses_instruction_without_schema():
     adapter = build_adapter()
-    client = fake_client()
+    response = SimpleNamespace(
+        id="response-1",
+        content=[SimpleNamespace(type="text", text='{"ok": true}')],
+        stop_reason="end_turn",
+        usage=SimpleNamespace(input_tokens=3, output_tokens=2),
+    )
+    client = fake_client(response=response)
 
-    with (
-        patch("anthropic.AsyncAnthropic", return_value=client),
-        pytest.raises(InvalidRequestError, match="json_schema"),
-    ):
-        await adapter.chat(
-            [Message(role=MessageRole.USER, content="Hi")],
+    with patch("anthropic.AsyncAnthropic", return_value=client):
+        result = await adapter.chat(
+            [
+                Message(role=MessageRole.SYSTEM, content="Be precise"),
+                Message(role=MessageRole.USER, content="Hi"),
+            ],
             response_format={"type": "json_object"},
         )
 
-    client.messages.create.assert_not_awaited()
+    request = client.messages.create.await_args.kwargs
+    assert "output_config" not in request
+    assert request["system"] == (
+        "Be precise\n\nRespond with a single valid JSON object and no other text."
+    )
+    assert result.content == '{"ok": true}'
     client.close.assert_awaited_once()
 
 
@@ -397,8 +407,8 @@ async def test_regular_stream_handles_text_thinking_tool_and_stop_events():
 
     request = client.messages.stream.call_args.kwargs
     assert request["thinking"] == {"type": "enabled", "budget_tokens": 1024}
-    assert request["temperature"] == 0.3
-    assert request["top_p"] == 0.7
+    assert "temperature" not in request
+    assert "top_p" not in request
     assert any(chunk.delta.content == "hello" for chunk in chunks)
     assert any(chunk.delta.reasoning_content == "reason" for chunk in chunks)
     final = chunks[-1]

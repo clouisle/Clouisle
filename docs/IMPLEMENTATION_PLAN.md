@@ -1,6 +1,12 @@
 # Implementation Plan
 
 ## Active
+- **pr-535-review** — Address protocol, replay and compression review findings. See [plan](plan/pr-535-review.md).
+  - [x] 1. Correct provider requests and stream completion
+  - [x] 2. Preserve tool replay across pauses and provider changes
+  - [x] 3. Correct compression accounting and summary failure handling
+  - [ ] 4. Verify focused regressions and close review threads
+
 - **anthropic-protocol** — Repair Claude Messages thinking and tool round trips. See [plan](plan/anthropic-protocol.md).
   - [x] 1. Preserve signed thinking and tool blocks across durable runs
   - [x] 2. Correct request configuration, stop reasons, structured output and usage

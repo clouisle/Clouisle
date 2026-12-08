@@ -748,6 +748,7 @@ def _merge_split_parallel_tool_steps(
 
         step_indexes: list[int] = []
         tool_indexes: list[int] = []
+        asset_indexes: list[int] = []
         call_ids: set[str] = set()
         scan = index
         while scan < len(messages):
@@ -763,6 +764,13 @@ def _merge_split_parallel_tool_steps(
                 and message.tool_call_id in call_ids
             ):
                 tool_indexes.append(scan)
+                scan += 1
+                continue
+            if (
+                message.role == MessageRole.USER
+                and meta[scan].get("source_role") == "asset_view"
+            ):
+                asset_indexes.append(scan)
                 scan += 1
                 continue
             break
@@ -811,6 +819,8 @@ def _merge_split_parallel_tool_steps(
             merged_protected.add(len(merged_messages) - 1)
         for tool_index in tool_indexes:
             emit(messages[tool_index], meta[tool_index], tool_index)
+        for asset_index in asset_indexes:
+            emit(messages[asset_index], meta[asset_index], asset_index)
         index = scan
 
     return merged_messages, merged_protected, merged_meta
@@ -1855,7 +1865,10 @@ async def _summarize_context(
             "New conversation transcript:\n"
             f"{transcript}"
         )
+    from app.services.context_checkpoint import format_compact_summary
+
     response = None
+    cleaned_summary = ""
     last_error: Exception | None = None
     for attempt in range(1, max(max_attempts, 1) + 1):
         try:
@@ -1881,7 +1894,8 @@ async def _summarize_context(
                 ),
                 timeout=timeout_seconds,
             )
-            if (response.content or "").strip():
+            cleaned_summary = format_compact_summary((response.content or "").strip())
+            if cleaned_summary:
                 break
             response = None
             last_error = ValueError("summarizer returned an empty response")
@@ -1924,11 +1938,8 @@ async def _summarize_context(
             else None,
         )
         raise BusinessError(msg_key="context_summarization_failed")
-    from app.services.context_checkpoint import format_compact_summary
-
-    cleaned_summary = format_compact_summary((response.content or "").strip())
     fitted, _ = truncate_text_to_tokens(
-        cleaned_summary or (response.content or "").strip(),
+        cleaned_summary,
         max_tokens=max_tokens,
         model_id=tokenizer_model_id or "",
         provider=provider,
@@ -2081,7 +2092,7 @@ def _apply_assistant_arg_compaction(
     for group in groups:
         assistant_idx = group["assistant_index"]
         assistant = result[assistant_idx]
-        if not assistant.tool_calls:
+        if not assistant.tool_calls or assistant.provider_parts:
             continue
         updated_calls, compacted_ids = compact_assistant_tool_calls(
             assistant.tool_calls, covered_call_ids=covered_call_ids
@@ -2165,6 +2176,7 @@ def _apply_time_based_microcompact(
         for index in range(1, current_user_index)
         if messages[index].role == MessageRole.ASSISTANT
         and messages[index].tool_calls
+        and not messages[index].provider_parts
         and (
             index >= len(meta)
             or not _matches_protected_round(
@@ -2252,7 +2264,7 @@ def _compact_tool_groups(
         assistant_idx = group["assistant_index"]
         assistant_msg = result[assistant_idx]
         compacted_arg_ids: set[str] = set()
-        if assistant_msg.tool_calls:
+        if assistant_msg.tool_calls and not assistant_msg.provider_parts:
             updated_calls, compacted_ids = compact_assistant_tool_calls(
                 assistant_msg.tool_calls
             )

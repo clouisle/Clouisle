@@ -190,6 +190,58 @@ def test_split_parallel_steps_replay_as_one_signed_gemini_model_turn():
     assert sum(1 for part in model_parts if part.get("thought_signature")) == 2
 
 
+def test_asset_replay_does_not_split_parallel_steps_but_real_user_does():
+    call1 = ToolCall(id="a", function=FunctionCall(name="view_asset", arguments="{}"))
+    call2 = ToolCall(id="b", function=FunctionCall(name="lookup", arguments="{}"))
+    def step(call):
+        return Message(role=MessageRole.ASSISTANT, tool_calls=[call])
+
+    def result(call):
+        return Message(role=MessageRole.TOOL, tool_call_id=call.id, content="ok")
+
+    messages = [
+        step(call1), result(call1), Message(role=MessageRole.USER, content="asset"),
+        step(call2), result(call2),
+    ]
+    step_meta = {"round_id": "r", "round_role": "assistant_step", "iteration_index": 1}
+    meta = [step_meta, {}, {"source_role": "asset_view"}, step_meta, {}]
+    merged, protected, _ = chat_context._merge_split_parallel_tool_steps(
+        messages, {2}, meta
+    )
+    assert [m.role for m in merged] == [
+        MessageRole.ASSISTANT, MessageRole.TOOL, MessageRole.TOOL, MessageRole.USER
+    ]
+    assert [call.id for call in merged[0].tool_calls] == ["a", "b"]
+    assert protected == {3}
+    meta[2] = {"source_role": "user"}
+    separated, _, _ = chat_context._merge_split_parallel_tool_steps(
+        messages, set(), meta
+    )
+    assert separated == messages
+
+
+def test_gemini_reconstructs_anthropic_history_after_provider_switch():
+    from app.llm.adapters.chat.gemini_adapter import GeminiAdapter
+
+    adapter = GeminiAdapter(SimpleNamespace(
+        provider="gemini", model_id="gemini-2.5-pro", api_key="test",
+        base_url=None, config={}, default_params={}, max_output_tokens=None,
+    ))
+    call = ToolCall(
+        id="call1", function=FunctionCall(name="lookup", arguments='{"q": "x"}')
+    )
+    messages = [
+        Message(
+            role=MessageRole.ASSISTANT, content="plan", tool_calls=[call],
+            provider_parts=[{"type": "tool_use", "id": "call1", "name": "lookup", "input": {"q": "x"}}],
+        ),
+        Message(role=MessageRole.TOOL, name="lookup", tool_call_id="call1", content="ok"),
+    ]
+    _, contents = adapter._convert_messages(messages)
+    assert contents[0]["parts"][1]["function_call"]["name"] == "lookup"
+    assert contents[1]["parts"][0]["function_response"]["name"] == "lookup"
+
+
 @pytest.mark.anyio
 async def test_model_builder_groups_paused_parallel_steps_for_replay(monkeypatch):
     round_id = str(uuid4())

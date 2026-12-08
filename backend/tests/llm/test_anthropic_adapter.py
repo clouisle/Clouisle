@@ -115,8 +115,6 @@ async def test_chat_builds_request_and_normalizes_mixed_response():
         "messages": [{"role": "user", "content": "Find docs"}],
         "max_tokens": 4096,
         "system": "Be concise",
-        "temperature": 0.2,
-        "top_p": 0.8,
         "tools": [
             {
                 "name": "lookup",
@@ -305,6 +303,7 @@ async def test_chat_stream_captures_usage_from_message_delta():
                 cache_creation_input_tokens=3,
             ),
         ),
+        SimpleNamespace(type="message_stop"),
     ]
     stream = AsyncStream(events)
     client = build_client(stream=stream)
@@ -347,6 +346,7 @@ async def test_chat_stream_captures_usage_from_message_start_and_delta():
             delta=SimpleNamespace(stop_reason="end_turn"),
             usage=SimpleNamespace(output_tokens=4),
         ),
+        SimpleNamespace(type="message_stop"),
     ]
     stream = AsyncStream(events)
     client = build_client(stream=stream)
@@ -388,6 +388,7 @@ async def test_chat_stream_emits_usage_without_terminal_delta():
             delta=None,
             usage=SimpleNamespace(output_tokens=4),
         ),
+        SimpleNamespace(type="message_stop"),
     ]
     stream = AsyncStream(events)
     client = build_client(stream=stream)
@@ -615,6 +616,7 @@ async def test_chat_stream_adds_cache_breakpoints():
             delta=SimpleNamespace(stop_reason="end_turn"),
             usage=SimpleNamespace(input_tokens=9, output_tokens=4),
         ),
+        SimpleNamespace(type="message_stop"),
     ]
     stream = AsyncStream(events)
     client = build_client(stream=stream)
@@ -1088,12 +1090,13 @@ def test_structured_output_transforms_nested_schema_without_mutation():
     assert "additionalProperties" not in schema
     assert "additionalProperties" not in schema["properties"]["items"]["items"]
 
-    with pytest.raises(InvalidRequestError, match="json_schema"):
-        build_adapter()._request_params(
-            [Message(role=MessageRole.USER, content="hi")],
-            None,
-            {"response_format": {"type": "json_object"}},
-        )
+    json_object_params = build_adapter()._request_params(
+        [Message(role=MessageRole.USER, content="hi")],
+        None,
+        {"response_format": {"type": "json_object"}},
+    )
+    assert "output_config" not in json_object_params
+    assert "JSON object" in json_object_params["system"]
 
 
 def test_system_messages_and_media_mime_are_preserved():
@@ -1178,3 +1181,241 @@ async def test_usage_includes_cache_and_nested_cache_creation():
         "cache_creation_tokens": 11,
         "total_input_tokens": 17,
     }
+
+
+@pytest.mark.anyio
+async def test_stream_without_message_stop_is_incomplete_even_with_stop_reason():
+    events = [
+        SimpleNamespace(
+            type="content_block_start",
+            content_block=SimpleNamespace(type="tool_use", id="call-1", name="lookup"),
+        ),
+        SimpleNamespace(
+            type="content_block_delta",
+            delta=SimpleNamespace(type="input_json_delta", partial_json='{"q":"x"}'),
+        ),
+        SimpleNamespace(type="content_block_stop"),
+        SimpleNamespace(
+            type="message_delta", delta=SimpleNamespace(stop_reason="tool_use")
+        ),
+    ]
+    client = build_client(stream=AsyncStream(events))
+
+    with patch("anthropic.AsyncAnthropic", return_value=client):
+        chunks = [
+            chunk
+            async for chunk in build_adapter().chat_stream(
+                [Message(role=MessageRole.USER, content="find")]
+            )
+        ]
+
+    assert all(chunk.finish_reason is None for chunk in chunks[:-1])
+    assert chunks[-1].finish_reason is FinishReason.ERROR
+    assert chunks[-1].stop_details.raw == "incomplete_stream"
+    assert chunks[-1].delta.tool_calls is None
+    assert chunks[-1].provider_parts is None
+
+    complete_events = [*events, SimpleNamespace(type="message_stop")]
+    client = build_client(stream=AsyncStream(complete_events))
+
+    with patch("anthropic.AsyncAnthropic", return_value=client):
+        chunks = [
+            chunk
+            async for chunk in build_adapter().chat_stream(
+                [Message(role=MessageRole.USER, content="find")]
+            )
+        ]
+
+    assert chunks[-1].finish_reason is FinishReason.TOOL_CALLS
+    assert chunks[-1].delta.tool_calls[0].id == "call-1"
+
+
+def test_sampling_parameters_are_dropped_while_thinking_is_active():
+    enabled = build_adapter(
+        temperature=0.2,
+        top_p=0.8,
+        thinking={"enabled": True, "budget_tokens": 2048},
+    )._request_params([Message(role=MessageRole.USER, content="hi")], None, {})
+    assert "temperature" not in enabled
+    assert "top_p" not in enabled
+    assert enabled["thinking"] == {"type": "enabled", "budget_tokens": 2048}
+
+    legacy = build_adapter(
+        temperature=0.2,
+        top_p=0.8,
+        thinking={"enabled": True, "budget_tokens": 2048},
+    )
+    legacy.model_config.model_id = "claude-haiku-4-5"
+    legacy_params = legacy._request_params(
+        [Message(role=MessageRole.USER, content="hi")], None, {}
+    )
+    assert "temperature" not in legacy_params
+    assert legacy_params["top_p"] == 0.95
+
+    adaptive = build_adapter(
+        temperature=0.2, top_p=0.8, thinking={"type": "adaptive"}
+    )
+    adaptive.model_config.model_id = "claude-opus-4-6"
+    adaptive_params = adaptive._request_params(
+        [Message(role=MessageRole.USER, content="hi")], None, {}
+    )
+    assert "temperature" not in adaptive_params
+    assert "top_p" not in adaptive_params
+
+    disabled = build_adapter(
+        temperature=0.2, top_p=0.8, thinking={"enabled": False}
+    )._request_params([Message(role=MessageRole.USER, content="hi")], None, {})
+    assert disabled["temperature"] == 0.2
+    assert disabled["top_p"] == 0.8
+
+    unspecified = build_adapter(
+        temperature=0.2, top_p=0.8
+    )._request_params([Message(role=MessageRole.USER, content="hi")], None, {})
+    assert unspecified["temperature"] == 0.2
+    assert unspecified["top_p"] == 0.8
+
+
+def test_json_object_mode_uses_instruction_instead_of_unrestricted_schema():
+    params = build_adapter()._request_params(
+        [
+            Message(role=MessageRole.SYSTEM, content="Be precise"),
+            Message(role=MessageRole.USER, content="hi"),
+        ],
+        None,
+        {"response_format": {"type": "json_object"}},
+    )
+
+    assert "output_config" not in params
+    assert params["system"] == (
+        "Be precise\n\nRespond with a single valid JSON object and no other text."
+    )
+
+    schema_params = build_adapter()._request_params(
+        [Message(role=MessageRole.USER, content="hi")],
+        None,
+        {
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {"schema": {"type": "object"}},
+            }
+        },
+    )
+    assert schema_params["output_config"]["format"]["type"] == "json_schema"
+
+
+def test_json_object_instruction_appends_after_cached_system_blocks():
+    params = build_adapter()._request_params(
+        [
+            Message(role=MessageRole.SYSTEM, content=LONG_TEXT),
+            Message(role=MessageRole.USER, content="hi"),
+        ],
+        None,
+        {"response_format": {"type": "json_object"}},
+    )
+
+    assert params["system"][0]["cache_control"] == {"type": "ephemeral"}
+    assert params["system"][-1] == {
+        "type": "text",
+        "text": "Respond with a single valid JSON object and no other text.",
+    }
+
+
+def _gemini_parts():
+    return [
+        {"text": "switched from Gemini"},
+        {"function_call": {"name": "lookup", "args": {"q": "x"}}},
+    ]
+
+
+def test_convert_messages_rebuilds_foreign_provider_parts_from_normalized_fields():
+    _, converted = build_adapter()._convert_messages(
+        [
+            Message(
+                role=MessageRole.ASSISTANT,
+                content="switched from Gemini",
+                reasoning_content="gemini thought",
+                provider_parts=_gemini_parts(),
+                tool_calls=[
+                    ToolCall(
+                        id="call-1",
+                        type="function",
+                        function=FunctionCall(name="lookup", arguments='{"q":"x"}'),
+                    )
+                ],
+            )
+        ]
+    )
+
+    assert converted == [
+        {
+            "role": "assistant",
+            "content": [
+                {"type": "text", "text": "switched from Gemini"},
+                {
+                    "type": "tool_use",
+                    "id": "call-1",
+                    "name": "lookup",
+                    "input": {"q": "x"},
+                },
+            ],
+        }
+    ]
+
+
+def test_convert_messages_drops_unsigned_anthropic_thinking_parts():
+    _, converted = build_adapter()._convert_messages(
+        [
+            Message(
+                role=MessageRole.ASSISTANT,
+                content="answer",
+                reasoning_content="unsigned thought",
+                provider_parts=[
+                    {"type": "thinking", "thinking": "unsigned thought"},
+                    {"type": "text", "text": "answer"},
+                ],
+            )
+        ]
+    )
+
+    assert converted == [
+        {"role": "assistant", "content": [{"type": "text", "text": "answer"}]}
+    ]
+
+
+def test_convert_messages_rejects_unsigned_tool_history_when_thinking_enabled():
+    adapter = build_adapter(thinking={"enabled": True, "budget_tokens": 2048})
+    with pytest.raises(InvalidRequestError, match="signed thinking provider_parts"):
+        adapter._convert_messages(
+            [
+                Message(
+                    role=MessageRole.ASSISTANT,
+                    content="answer",
+                    reasoning_content="gemini thought",
+                    provider_parts=_gemini_parts(),
+                    tool_calls=[
+                        ToolCall(
+                            id="call-1",
+                            type="function",
+                            function=FunctionCall(name="lookup", arguments="{}"),
+                        )
+                    ],
+                )
+            ]
+        )
+
+
+def test_convert_messages_replays_signed_native_parts_only():
+    signed = [
+        {"type": "thinking", "thinking": "reason", "signature": "sig-1"},
+        {"type": "text", "text": "answer"},
+    ]
+    _, converted = build_adapter()._convert_messages(
+        [
+            Message(
+                role=MessageRole.ASSISTANT,
+                content="normalized text is ignored",
+                provider_parts=signed,
+            )
+        ]
+    )
+    assert converted == [{"role": "assistant", "content": signed}]

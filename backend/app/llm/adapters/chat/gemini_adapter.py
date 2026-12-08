@@ -198,7 +198,11 @@ class GeminiAdapter(BaseChatAdapter):
             # ordered Parts verbatim; content/tool_calls remain for display
             # and execution but must not be reconstructed a second time.
             provider_parts = getattr(msg, "provider_parts", None)
-            if role_value == MessageRole.ASSISTANT.value and provider_parts:
+            if (
+                role_value == MessageRole.ASSISTANT.value
+                and provider_parts
+                and not any("type" in part for part in provider_parts)
+            ):
                 contents.append({"role": gemini_role, "parts": list(provider_parts)})
                 continue
 

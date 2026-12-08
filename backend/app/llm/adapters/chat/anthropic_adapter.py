@@ -40,6 +40,15 @@ _IMAGE_MEDIA_TYPES = {
 }
 _THINKING_DISPLAY_VALUES = {"summarized", "omitted"}
 _OUTPUT_EFFORTS = {"low", "medium", "high", "xhigh", "max"}
+# Anthropic content blocks that may be replayed verbatim on an assistant turn.
+# Foreign parts (for example Gemini ``function_call`` parts after a model
+# switch) are not in this set and must be rebuilt from normalized fields.
+_ANTHROPIC_REPLAY_BLOCK_TYPES = frozenset(
+    {"text", "thinking", "redacted_thinking", "tool_use", "server_tool_use"}
+)
+_JSON_OBJECT_INSTRUCTION = (
+    "Respond with a single valid JSON object and no other text."
+)
 
 
 def _field(obj: Any, name: str, default: Any = None) -> Any:
@@ -123,6 +132,52 @@ def _image_media_type(image_format: Any) -> str:
     return media_type
 
 
+def _replayable_provider_parts(parts: Any) -> list[dict[str, Any]] | None:
+    """Return parts only when they are signed Anthropic-native blocks.
+
+    ``provider_parts`` may have been produced by another provider before a
+    model switch. Replaying such parts to Claude is invalid, so callers fall
+    back to rebuilding the turn from normalized ``content``/``tool_calls``.
+    """
+    if not isinstance(parts, list) or not parts:
+        return None
+    replay: list[dict[str, Any]] = []
+    for part in parts:
+        if not isinstance(part, dict):
+            return None
+        block_type = part.get("type")
+        if (
+            not isinstance(block_type, str)
+            or block_type not in _ANTHROPIC_REPLAY_BLOCK_TYPES
+        ):
+            return None
+        if block_type == "text" and not isinstance(part.get("text"), str):
+            return None
+        if block_type == "thinking" and not part.get("signature"):
+            return None
+        if block_type == "redacted_thinking" and not part.get("data"):
+            return None
+        if block_type in {"tool_use", "server_tool_use"}:
+            if not part.get("id") or not part.get("name"):
+                return None
+            tool_input = part.get("input", {})
+            if not isinstance(tool_input, dict):
+                return None
+        replay.append(dict(part))
+    return replay
+
+
+def _append_system_text(system: Any, text: str) -> Any:
+    """Append an instruction without disturbing existing cached system blocks."""
+    if not system:
+        return text
+    if isinstance(system, str):
+        return f"{system}\n\n{text}"
+    if isinstance(system, list):
+        return [*system, {"type": "text", "text": text}]
+    return system
+
+
 class AnthropicAdapter(BaseChatAdapter):
     """
     Anthropic Claude Chat 适配器
@@ -158,14 +213,18 @@ class AnthropicAdapter(BaseChatAdapter):
 
             # 处理 assistant 消息
             if role_value == MessageRole.ASSISTANT.value:
-                # provider_parts 是供应商原生 content 数组的有序副本，必须原样
-                # 回放（签名 thinking / redacted_thinking / tool_use 顺序）。
-                provider_parts = getattr(msg, "provider_parts", None)
+                # provider_parts 是供应商原生 content 数组的有序副本，只有
+                # Anthropic 自己产生的签名块才能原样回放。切换模型后遗留的
+                # 其他供应商 Part（如 Gemini function_call）必须用 normalized
+                # 的 content/tool_calls 重建，否则 Claude 会拒绝请求。
+                provider_parts = _replayable_provider_parts(
+                    getattr(msg, "provider_parts", None)
+                )
                 if provider_parts:
                     anthropic_messages.append(
                         {
                             "role": "assistant",
-                            "content": [dict(part) for part in provider_parts],
+                            "content": provider_parts,
                         }
                     )
                     continue
@@ -719,13 +778,6 @@ class AnthropicAdapter(BaseChatAdapter):
             )
 
         format_type = response_format.get("type")
-        if format_type == "json_object":
-            raise InvalidRequestError(
-                message=(
-                    "Anthropic does not support response_format type "
-                    "'json_object'; use json_schema with an explicit schema"
-                )
-            )
         if format_type != "json_schema":
             raise InvalidRequestError(
                 message=f"Unsupported Anthropic response_format type: {format_type!r}"
@@ -783,22 +835,47 @@ class AnthropicAdapter(BaseChatAdapter):
         }
         if system_prompt:
             request_params["system"] = system_prompt
-        if self.temperature is not None:
-            request_params["temperature"] = self.temperature
-        if self.top_p is not None:
-            request_params["top_p"] = self.top_p
         if anthropic_tools:
             request_params["tools"] = anthropic_tools
 
         thinking_config, effort = self._thinking_request_config(
             kwargs, max_tokens
         )
+        # Anthropic rejects sampling parameters whenever extended/adaptive
+        # thinking is active (temperature always; top_p for adaptive). Older
+        # models still accept ``top_p`` in [0.95, 1] with ``type: enabled``.
+        thinking_type = (
+            thinking_config.get("type") if thinking_config is not None else None
+        )
+        if thinking_type not in {"enabled", "adaptive"}:
+            if self.temperature is not None:
+                request_params["temperature"] = self.temperature
+            if self.top_p is not None:
+                request_params["top_p"] = self.top_p
+        elif thinking_type == "enabled" and self.top_p is not None:
+            version = self._model_version(self.model_id)
+            if version is not None and version < (4, 6):
+                request_params["top_p"] = min(1.0, max(0.95, self.top_p))
         if thinking_config is not None:
             request_params["thinking"] = thinking_config
 
-        output_config = self._structured_output_config(
-            kwargs.get("response_format")
+        response_format = kwargs.get("response_format")
+        # Anthropic structured outputs cannot express an unrestricted object:
+        # the closest schema ({"type": "object"}) is transformed into
+        # ``{"properties": {}, "additionalProperties": false}`` and only
+        # admits ``{}``. Keep json_object mode usable for saved workflows by
+        # instructing the model instead of sending a misleading schema.
+        json_object_mode = (
+            isinstance(response_format, dict)
+            and response_format.get("type") == "json_object"
         )
+        if json_object_mode:
+            request_params["system"] = _append_system_text(
+                request_params.get("system"), _JSON_OBJECT_INSTRUCTION
+            )
+            output_config = None
+        else:
+            output_config = self._structured_output_config(response_format)
         if effort is not None:
             if output_config is None:
                 output_config = {"effort": effort}
@@ -1336,8 +1413,10 @@ class AnthropicAdapter(BaseChatAdapter):
                                 stop_details_raw = _field(
                                     delta, "stop_details"
                                 )
+                        continue
 
-                        if stop_reason is not None and not terminal_sent:
+                    if event_type == "message_stop":
+                        if not terminal_sent:
                             (
                                 finish_reason,
                                 stop_details,
@@ -1355,25 +1434,9 @@ class AnthropicAdapter(BaseChatAdapter):
                             )
                         continue
 
-                    if event_type == "message_stop":
-                        if not terminal_sent:
-                            (
-                                finish_reason,
-                                stop_details,
-                                final_tool_calls,
-                                final_provider_parts,
-                            ) = finalize(None, None, incomplete=True)
-                            terminal_sent = True
-                            yield self.create_stream_chunk(
-                                tool_calls=final_tool_calls,
-                                provider_parts=final_provider_parts,
-                                finish_reason=finish_reason,
-                                stop_details=stop_details,
-                                usage=stream_usage(),
-                                response_id=response_id,
-                            )
-                        continue
-
+            # A stream that ends without ``message_stop`` never delivered a
+            # complete response: keep it an error even if a stop reason was
+            # already seen, so callers cannot dispatch a truncated tool call.
             if not terminal_sent:
                 (
                     finish_reason,

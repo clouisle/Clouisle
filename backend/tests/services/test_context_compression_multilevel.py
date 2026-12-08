@@ -368,3 +368,19 @@ def test_time_based_microcompact_clears_only_after_idle_gap():
     assert "omitted" in out_stale[1].tool_calls[0].function.arguments
     # Newest tool result (index 4) kept verbatim.
     assert out_stale[4].content == big_output
+
+
+def test_signed_provider_arguments_are_not_falsely_compacted():
+    args = json.dumps({"path": "file.py", "content": "x" * 10000})
+    call = ToolCall(id="c1", function=FunctionCall(name="write", arguments=args))
+    parts = [
+        {"type": "thinking", "thinking": "plan", "signature": "sig"},
+        {"type": "tool_use", "id": "c1", "name": "write", "input": json.loads(args)},
+    ]
+    assistant = Message(role=MessageRole.ASSISTANT, tool_calls=[call], provider_parts=parts)
+    group = {"assistant_index": 0, "result_indexes": [1], "call_ids": ["c1"], "round_id": "r"}
+    messages = [assistant, Message(role=MessageRole.TOOL, name="write", tool_call_id="c1", content="ok")]
+    reduced, changed = chat_context._apply_assistant_arg_compaction(messages, [group], {"c1"})
+    assert not changed
+    assert reduced[0].tool_calls[0].function.arguments == args
+    assert reduced[0].provider_parts == parts
