@@ -377,6 +377,7 @@ class DeepSeekAdapter(BaseChatAdapter):
                         tool_call_starts=tool_call_starts,
                         finish_reason=finish_reason,
                         response_id=response_id,
+                        tool_call_delta=bool(raw_tool_calls),
                         stream_activity=bool(
                             raw_tool_calls
                             and not (
@@ -390,6 +391,7 @@ class DeepSeekAdapter(BaseChatAdapter):
                 elif raw_tool_calls:
                     yield self.create_stream_chunk(
                         response_id=response_id,
+                        tool_call_delta=True,
                         stream_activity=True,
                     )
         finally:

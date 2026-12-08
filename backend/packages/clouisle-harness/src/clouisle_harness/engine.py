@@ -1641,6 +1641,10 @@ class _Engine:
                             {"delta": chunk.content},
                             iteration=iteration,
                         )
+                    if chunk.tool_call_delta:
+                        emitted_any = True
+                        if state["first_token_clock"] is None:
+                            state["first_token_clock"] = time.monotonic()
                     if chunk.tool_calls:
                         emitted_any = True
                         if state["first_token_clock"] is None:

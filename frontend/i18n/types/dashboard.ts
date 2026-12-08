@@ -385,6 +385,7 @@ export type DashboardMessages = {
           tokens: string
           modelTime: string
           toolTime: string
+          partialDuration: string
         }
         trace: {
           summary: string

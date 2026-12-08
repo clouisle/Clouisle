@@ -291,23 +291,51 @@ function RunOverview({
     const parsed = new Date(value)
     return Number.isFinite(parsed.getTime()) ? parsed.toLocaleString(locale) : '—'
   }
-  const { modelCount, modelDurationMs, toolCount, toolDurationMs } = React.useMemo(() => {
+  const {
+    modelCount,
+    modelTimedCount,
+    modelDurationMs,
+    toolCount,
+    toolTimedCount,
+    toolDurationMs,
+  } = React.useMemo(() => {
     let mCount = 0
+    let mTimed = 0
     let mMs = 0
     let tCount = 0
+    let tTimed = 0
     let tMs = 0
     for (const entry of entries) {
-      const dur = entryDuration(entry) ?? 0
+      const dur = entryDuration(entry)
       if (entry.kind === 'model') {
         mCount += 1
-        mMs += dur
+        if (dur != null) {
+          mTimed += 1
+          mMs += dur
+        }
       } else if (entry.kind === 'tool' || entry.kind === 'retrieval') {
         tCount += 1
-        tMs += dur
+        if (dur != null) {
+          tTimed += 1
+          tMs += dur
+        }
       }
     }
-    return { modelCount: mCount, modelDurationMs: mMs, toolCount: tCount, toolDurationMs: tMs }
+    return {
+      modelCount: mCount,
+      modelTimedCount: mTimed,
+      modelDurationMs: mMs,
+      toolCount: tCount,
+      toolTimedCount: tTimed,
+      toolDurationMs: tMs,
+    }
   }, [entries])
+  const formatAggregateDuration = (durationMs: number, timed: number, total: number) => {
+    if (total === 0) return '—'
+    if (timed === 0) return `— (${total})`
+    if (timed < total) return t('runInspector.metrics.partialDuration', { duration: formatMs(durationMs), timed, total })
+    return `${formatMs(durationMs)} (${total})`
+  }
   const hasErrorInfo = Boolean(
     run.error_category || run.error_code || run.error_message || run.error_detail
   )
@@ -328,8 +356,8 @@ function RunOverview({
           <Metric label={t('runInspector.metrics.duration')} value={formatMs(run.total_duration_ms)} />
           <Metric label={t('runInspector.metrics.firstToken')} value={formatMs(run.first_token_ms)} />
           <Metric label={t('runInspector.metrics.tokens')} value={formatMetric(run.total_tokens)} />
-          <Metric label={t('runInspector.metrics.modelTime')} value={modelCount ? `${formatMs(modelDurationMs)} (${modelCount})` : '—'} />
-          <Metric label={t('runInspector.metrics.toolTime')} value={toolCount ? `${formatMs(toolDurationMs)} (${toolCount})` : '—'} />
+          <Metric label={t('runInspector.metrics.modelTime')} value={formatAggregateDuration(modelDurationMs, modelTimedCount, modelCount)} />
+          <Metric label={t('runInspector.metrics.toolTime')} value={formatAggregateDuration(toolDurationMs, toolTimedCount, toolCount)} />
           <Metric label={t('runInspector.metrics.team')} value={run.team_name ?? '—'} />
           <Metric label={t('runInspector.metrics.submitted')} value={when(run.submitted_at)} />
           <Metric label={t('runInspector.metrics.started')} value={when(run.started_at)} />

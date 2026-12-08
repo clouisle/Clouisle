@@ -417,6 +417,7 @@ class BaseChatAdapter(ABC):
         usage: Usage | None = None,
         response_id: str | None = None,
         stream_activity: bool = False,
+        tool_call_delta: bool = False,
     ) -> ChatStreamChunk:
         """
         创建流式响应块
@@ -441,6 +442,7 @@ class BaseChatAdapter(ABC):
                 reasoning_content=reasoning_content,
                 tool_calls=tool_calls,
                 tool_call_starts=tool_call_starts,
+                tool_call_delta=tool_call_delta,
                 stream_activity=stream_activity,
             ),
             finish_reason=finish_reason,

@@ -656,3 +656,119 @@ async def test_view_asset_tool_records_completed_status(monkeypatch):
     assert len(recorded_tools) == 1
     assert recorded_tools[0]["tool_name"] == "view_asset"
     assert recorded_tools[0]["status"] == "completed"
+
+
+@pytest.mark.asyncio
+async def test_argument_only_tool_delta_starts_first_token_timing_not_empty_activity(
+    monkeypatch,
+):
+    """First-token timing starts on tool_call_delta, not empty-choice stream_activity."""
+    from app.llm.types.chat import (
+        ChatStreamChunk,
+        ChatStreamDelta,
+        FinishReason,
+        FunctionCall,
+        ToolCall,
+    )
+    from app.services import observability_trajectory
+
+    captured: list[dict] = []
+
+    async def fake_request(**_kwargs):
+        return SimpleNamespace(entry_id=uuid4())
+
+    async def capture_finish(handle, **kwargs):
+        captured.append({"handle": handle, "kwargs": kwargs})
+
+    monkeypatch.setattr(observability_trajectory, "record_model_request", fake_request)
+    monkeypatch.setattr(observability_trajectory, "finish_model_call", capture_finish)
+
+    fake_clock = [100.0]
+    monkeypatch.setattr("clouisle_harness.engine.time.monotonic", lambda: fake_clock[0])
+
+    async def team_chat_stream(**_kwargs):
+        # Empty-choice keepalive chunk at t=100.05s must not start TTFT
+        fake_clock[0] = 100.05
+        yield ChatStreamChunk(
+            id="c0",
+            model="test-model",
+            delta=ChatStreamDelta(stream_activity=True, tool_call_delta=False),
+            finish_reason=None,
+            usage=None,
+        )
+        # Argument-only tool delta before tool name arrives at t=100.50s starts TTFT
+        fake_clock[0] = 100.50
+        yield ChatStreamChunk(
+            id="c1",
+            model="test-model",
+            delta=ChatStreamDelta(stream_activity=True, tool_call_delta=True),
+            finish_reason=None,
+            usage=None,
+        )
+        # Name arrives later at t=101.20s
+        fake_clock[0] = 101.20
+        yield ChatStreamChunk(
+            id="c2",
+            model="test-model",
+            delta=ChatStreamDelta(
+                tool_call_starts=[
+                    ToolCall(
+                        id="call-1",
+                        function=FunctionCall(name="bash", arguments="{}"),
+                    )
+                ],
+                tool_call_delta=True,
+                stream_activity=True,
+            ),
+            finish_reason=None,
+            usage=None,
+        )
+        fake_clock[0] = 101.50
+        yield ChatStreamChunk(
+            id="c3",
+            model="test-model",
+            delta=ChatStreamDelta(
+                tool_calls=[
+                    ToolCall(
+                        id="call-1",
+                        function=FunctionCall(name="bash", arguments='{"cmd":"ls"}'),
+                    )
+                ],
+                tool_call_delta=True,
+            ),
+            finish_reason=FinishReason.TOOL_CALLS,
+            usage=None,
+        )
+
+    async def execute_tool_call(_tool_name, _arguments, **_kwargs):
+        return {"ok": True}
+
+    calls = 0
+
+    async def wrapped_stream(**kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            async for item in team_chat_stream(**kwargs):
+                yield item
+            return
+        yield ChatStreamChunk(
+            id="c4",
+            model="test-model",
+            delta=ChatStreamDelta(content="done"),
+            finish_reason=FinishReason.STOP,
+            usage=None,
+        )
+
+    loop = AgentLoop(
+        _context(
+            streaming=True,
+            team_chat_stream=wrapped_stream,
+            execute_tool_call=execute_tool_call,
+            observability_run_id=uuid4(),
+        )
+    )
+    await _consume_loop_with_round_patches(loop)
+
+    assert len(captured) == 2
+    assert captured[0]["kwargs"]["first_token_ms"] == 500

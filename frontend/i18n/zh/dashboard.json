@@ -382,7 +382,8 @@
           "firstToken": "首 Token",
           "tokens": "Token",
           "modelTime": "模型耗时",
-          "toolTime": "工具耗时"
+          "toolTime": "工具耗时",
+          "partialDuration": "{duration} ({timed}/{total} 已计时)"
         },
         "trace": {
           "summary": "已记录 {recorded} 个跨度 · {complete}",

@@ -589,3 +589,25 @@ test('displays model/tool time breakdown and per-step first token and request co
   expect(rendered).toContain('runInspector.inspector.requestStats')
   act(() => renderer.unmount())
 })
+
+test('preserves unknown and partial durations in aggregate model and tool metrics', async () => {
+  getRun.mockImplementationOnce(async () => ({
+    run: { ...run, status: 'running', finished_at: null },
+    spans: [],
+    trajectory: [
+      { ...modelEntry, id: 'model-running', status: 'running', finished_at: null, duration_ms: null },
+      { ...toolEntry, id: 'tool-done', duration_ms: 300 },
+      { ...toolEntry, id: 'tool-running', status: 'running', finished_at: null, duration_ms: null },
+    ],
+    trace: { complete: false, expired: false, truncated: false, recorded_count: 3 },
+    meta,
+  }))
+
+  const renderer = await render()
+  await flush()
+  const rendered = renderedText(renderer)
+  expect(rendered).toContain('— (1)')
+  expect(rendered).not.toContain('0 ms (1)')
+  expect(rendered).toContain('runInspector.metrics.partialDuration')
+  act(() => renderer.unmount())
+})

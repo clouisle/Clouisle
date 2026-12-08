@@ -147,6 +147,7 @@ class ChatStreamDelta(BaseModel):
     tool_call_starts: list[ToolCall] | None = Field(
         default=None, description="已识别、尚未完成参数流的工具调用"
     )
+    tool_call_delta: bool = Field(default=False, description="工具调用增量输出")
     stream_activity: bool = Field(default=False, description="上游流式响应活动")
 
 

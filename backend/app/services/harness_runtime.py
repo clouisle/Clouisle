@@ -596,6 +596,7 @@ class ClouisleModelAdapter:
                 if delta.tool_calls
                 else None
             ),
+            tool_call_delta=delta.tool_call_delta,
             stream_activity=delta.stream_activity,
             finish_reason=_core_finish_reason(chunk.finish_reason),
             stop_details=_core_stop_details(chunk.stop_details),

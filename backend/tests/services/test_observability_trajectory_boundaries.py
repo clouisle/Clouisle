@@ -429,3 +429,70 @@ async def test_model_request_strips_large_base64_and_records_stats_and_ttft(data
         "[omitted base64 image/jpeg,"
     )
     assert output_value["first_token_ms"] == 432
+
+
+@pytest.mark.asyncio
+async def test_model_request_strips_native_application_media_payloads(database):
+    """Sanitize to_provider_dict() native image/audio shapes so requests stay inspectable."""
+    run_id = uuid4()
+    big_b64 = "D" * (MAX_ENTRY_BYTES + 2048)
+    handle = await _request(
+        run_id,
+        messages=[
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "describe image and audio"},
+                    {
+                        "type": "image",
+                        "image": {
+                            "base64": big_b64,
+                            "mime_type": "image/webp",
+                            "format": "webp",
+                        },
+                    },
+                    {
+                        "type": "audio",
+                        "audio": {
+                            "base64": "E" * 1024,
+                            "format": "mp3",
+                        },
+                    },
+                ],
+            }
+        ],
+        tools=[
+            {
+                "type": "function",
+                "function": {"name": "bash", "description": "run", "parameters": {}},
+            }
+        ],
+    )
+    assert handle is not None
+    assert handle.input_recorded is True
+    assert handle.input_partial is True
+
+    await finish_model_call(
+        handle,
+        status="completed",
+        content="done",
+        reasoning="",
+        tool_calls=[],
+        finish_reason="stop",
+        token_usage={"prompt": 200, "completion": 5, "total": 205},
+    )
+
+    stored = await ObservabilityTrajectoryEntry.get(id=handle.entry_id)
+    assert stored.input_text is not None
+    input_value, _, partial, recorded = entry_payload(stored)
+    assert partial is True
+    assert recorded is False
+    assert input_value["stats"]["message_count"] == 1
+    assert input_value["stats"]["image_count"] == 1
+    assert input_value["stats"]["tool_count"] == 1
+    assert input_value["stats"]["omitted_binary_bytes"] > MAX_ENTRY_BYTES
+    assert input_value["tools"][0]["function"]["name"] == "bash"
+    img_part = input_value["messages"][0]["content"][1]
+    assert img_part["image"]["base64"].startswith("[omitted base64 image/webp,")
+    audio_part = input_value["messages"][0]["content"][2]
+    assert audio_part["audio"]["base64"].startswith("[omitted base64 mp3,")

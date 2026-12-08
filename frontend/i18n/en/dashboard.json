@@ -382,7 +382,8 @@
           "firstToken": "First token",
           "tokens": "Tokens",
           "modelTime": "Model time",
-          "toolTime": "Tool time"
+          "toolTime": "Tool time",
+          "partialDuration": "{duration} ({timed}/{total} timed)"
         },
         "trace": {
           "summary": "{recorded} recorded spans · {complete}",

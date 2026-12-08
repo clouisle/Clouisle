@@ -46,6 +46,30 @@ def _sanitize_content_part(part: Any) -> tuple[Any, int, int]:
         return part, 0, 0
     part_type = part.get("type")
     images = 1 if part_type in {"image_url", "image"} else 0
+    if part_type in {"image", "audio", "video", "file"} and isinstance(
+        part.get(part_type), dict
+    ):
+        media = part[part_type]
+        updated_media: dict[str, Any] | None = None
+        omitted = 0
+        raw_b64 = media.get("base64")
+        if isinstance(raw_b64, str) and len(raw_b64) > _DATA_URL_OMIT_MIN_LEN:
+            label = media.get("mime_type") or media.get("format") or part_type
+            approx_bytes = (len(raw_b64) * 3) // 4
+            updated_media = {
+                **media,
+                "base64": f"[omitted base64 {label}, ~{approx_bytes} bytes]",
+            }
+            omitted += len(raw_b64)
+        raw_url = media.get("url")
+        if isinstance(raw_url, str):
+            sanitized_url, url_omitted = _sanitize_data_url(raw_url)
+            if url_omitted:
+                updated_media = {**(updated_media or media), "url": sanitized_url}
+                omitted += url_omitted
+        if updated_media is not None:
+            return {**part, part_type: updated_media}, omitted, images
+        return part, 0, images
     if part_type == "image_url" and isinstance(part.get("image_url"), dict):
         raw_url = part["image_url"].get("url")
         if isinstance(raw_url, str):
