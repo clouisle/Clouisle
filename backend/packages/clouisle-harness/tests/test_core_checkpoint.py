@@ -257,6 +257,218 @@ class CheckpointTests(unittest.IsolatedAsyncioTestCase):
         ]
         self.assertEqual(tool_ids, ["a1", "b2", "c3"])
 
+    async def test_resume_without_parts_declares_suffix_exactly_once(self) -> None:
+        pause = ToolPause(
+            kind=PauseKind.APPROVAL, input={"interaction_kind": "tool_approval"}
+        )
+        tools = RecordingTools(["approve", "follow"], _pause_tool("approve", pause))
+        model = ScriptedModel(
+            [
+                ModelReply(
+                    tool_calls=[call("a1", "approve"), call("b2", "follow")],
+                    finish_reason=FinishReason.TOOL_CALLS,
+                ),
+                ModelReply(content="finished", finish_reason=FinishReason.STOP),
+            ]
+        )
+        harness = self._harness(model, tools)
+        wait = await _wait(harness, self.store, model)
+        self.assertEqual(wait.status, RunStatus.WAITING)
+        stored = await self.store.load("run-1")
+        assert stored is not None
+        # This paused turn has no native provider parts, so the suffix cannot
+        # be folded into it; it must still be declared once, in order.
+        self.assertIsNone(stored.messages[-1].provider_parts)
+
+        model.requests.clear()
+        resumed = await harness.run(
+            RunRequest(
+                run_id="run-1",
+                messages=[],
+                limits=RunLimits(max_iterations=4),
+                plugin_ids=("test:1",),
+            ),
+            resume=ResumeInput(
+                tool_call_id="a1", result=ToolResult(model_content='{"approved":true}')
+            ),
+        )
+        self.assertEqual(resumed.status, RunStatus.COMPLETED)
+        messages = list(model.requests[0].messages)
+        assistants = [message for message in messages if message.role == "assistant"]
+        declared = [
+            tool_call.id
+            for message in assistants
+            for tool_call in message.tool_calls or ()
+        ]
+        self.assertEqual(declared, ["a1", "b2"])
+        self.assertTrue(all(message.provider_parts is None for message in assistants))
+        tool_ids = [
+            message.tool_call_id for message in messages if message.role == "tool"
+        ]
+        self.assertEqual(tool_ids, ["a1", "b2"])
+
+    async def test_resume_matches_only_the_pending_declaration(self) -> None:
+        from clouisle_harness import Message, ToolCall
+
+        native_parts = [{"type": "text", "text": "native"}]
+        pending_parts = [{"type": "text", "text": "paused"}]
+        later_parts = [{"type": "text", "text": "later"}]
+        checkpoint = Checkpoint(
+            schema_version=1,
+            run_id="run-native",
+            iteration=1,
+            messages=[
+                user("go"),
+                Message(
+                    role="assistant",
+                    content="native",
+                    tool_calls=[ToolCall(id="n1", name="native_one", arguments="{}")],
+                    provider_parts=native_parts,
+                ),
+                Message(
+                    role="tool",
+                    content="{}",
+                    name="native_one",
+                    tool_call_id="n1",
+                ),
+                Message(
+                    role="assistant",
+                    content="pause",
+                    tool_calls=[ToolCall(id="a1", name="approve", arguments="{}")],
+                    provider_parts=pending_parts,
+                ),
+                # A different native turn after the pending step: scanning
+                # backwards must skip it because it does not declare `a1`.
+                Message(
+                    role="assistant",
+                    content="later",
+                    tool_calls=[ToolCall(id="n2", name="native_two", arguments="{}")],
+                    provider_parts=later_parts,
+                ),
+                Message(
+                    role="tool",
+                    content="{}",
+                    name="native_two",
+                    tool_call_id="n2",
+                ),
+            ],
+            pending_tool_call=ToolCall(id="a1", name="approve", arguments="{}"),
+            pending_pause=ToolPause(kind=PauseKind.APPROVAL, input={"approved": False}),
+            remaining_tool_calls=[ToolCall(id="b2", name="follow", arguments="{}")],
+            visible_tool_names=("approve", "follow", "native_one", "native_two"),
+            plugin_ids=("test:1",),
+        )
+        await self.store.save(checkpoint)
+        tools = RecordingTools(
+            ["approve", "follow", "native_one", "native_two"],
+            lambda tool_call, _context: ToolResult(
+                model_content=json.dumps({"ran": tool_call.name})
+            ),
+        )
+        model = ScriptedModel(
+            [ModelReply(content="finished", finish_reason=FinishReason.STOP)]
+        )
+        resumed = await self._harness(model, tools).run(
+            RunRequest(
+                run_id="run-native",
+                messages=[],
+                limits=RunLimits(max_iterations=4),
+                plugin_ids=("test:1",),
+            ),
+            resume=ResumeInput(
+                tool_call_id="a1",
+                result=ToolResult(model_content='{"approved":true}'),
+            ),
+        )
+        self.assertEqual(resumed.status, RunStatus.COMPLETED)
+        self.assertEqual(resumed.content, "finished")
+        self.assertEqual([tool_call.name for tool_call in tools.calls], ["follow"])
+        messages = list(model.requests[0].messages)
+        assistants = [message for message in messages if message.role == "assistant"]
+        self.assertEqual(len(assistants), 3)
+        self.assertEqual(
+            [tool_call.id for tool_call in assistants[0].tool_calls or ()], ["n1"]
+        )
+        self.assertEqual(assistants[0].provider_parts, native_parts)
+        self.assertEqual(
+            [tool_call.id for tool_call in assistants[1].tool_calls or ()],
+            ["a1", "b2"],
+        )
+        self.assertEqual(assistants[1].provider_parts, pending_parts)
+        self.assertEqual(
+            [tool_call.id for tool_call in assistants[2].tool_calls or ()], ["n2"]
+        )
+        self.assertEqual(assistants[2].provider_parts, later_parts)
+        tool_ids = [
+            message.tool_call_id for message in messages if message.role == "tool"
+        ]
+        self.assertEqual(tool_ids, ["n1", "n2", "a1", "b2"])
+
+    async def test_resumed_call_already_declared_is_not_duplicated(self) -> None:
+        from clouisle_harness import Message, ToolCall
+
+        parts = [{"type": "text", "text": "plan"}]
+        checkpoint = Checkpoint(
+            schema_version=1,
+            run_id="run-deduped",
+            iteration=1,
+            messages=[
+                user("go"),
+                Message(
+                    role="assistant",
+                    content="plan",
+                    tool_calls=[
+                        ToolCall(id="a1", name="approve", arguments="{}"),
+                        ToolCall(id="b2", name="follow", arguments="{}"),
+                    ],
+                    provider_parts=parts,
+                ),
+            ],
+            pending_tool_call=ToolCall(id="a1", name="approve", arguments="{}"),
+            pending_pause=ToolPause(kind=PauseKind.APPROVAL, input={"approved": False}),
+            remaining_tool_calls=[
+                ToolCall(id="b2", name="follow", arguments="{}"),
+                ToolCall(id="c3", name="follow", arguments="{}"),
+            ],
+            visible_tool_names=("approve", "follow"),
+            plugin_ids=("test:1",),
+        )
+        await self.store.save(checkpoint)
+        tools = RecordingTools(
+            ["approve", "follow"],
+            lambda tool_call, _context: ToolResult(
+                model_content=json.dumps({"ran": tool_call.name})
+            ),
+        )
+        model = ScriptedModel(
+            [ModelReply(content="finished", finish_reason=FinishReason.STOP)]
+        )
+        resumed = await self._harness(model, tools).run(
+            RunRequest(
+                run_id="run-deduped",
+                messages=[],
+                limits=RunLimits(max_iterations=4),
+                plugin_ids=("test:1",),
+            ),
+            resume=ResumeInput(
+                tool_call_id="a1",
+                result=ToolResult(model_content='{"approved":true}'),
+            ),
+        )
+        self.assertEqual(resumed.status, RunStatus.COMPLETED)
+        messages = list(model.requests[0].messages)
+        assistants = [message for message in messages if message.role == "assistant"]
+        self.assertEqual(len(assistants), 1)
+        self.assertEqual(
+            [tool_call.id for tool_call in assistants[0].tool_calls or ()],
+            ["a1", "b2", "c3"],
+        )
+        self.assertEqual(assistants[0].provider_parts, parts)
+        tool_ids = [
+            message.tool_call_id for message in messages if message.role == "tool"
+        ]
+        self.assertEqual(tool_ids, ["a1", "b2", "c3"])
+
     async def test_wrong_id_schema_and_identity_fail_before_any_io(self) -> None:
         pause = ToolPause(kind=PauseKind.QUESTION, input={"questions": []})
         tools = RecordingTools(["ask"], _pause_tool("ask", pause))

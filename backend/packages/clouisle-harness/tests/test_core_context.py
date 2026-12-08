@@ -17,7 +17,7 @@ from clouisle_harness.context import (
     estimate_tokens,
 )
 from clouisle_harness.errors import ContextBudgetExceeded
-from clouisle_harness.types import ContextRequest, Message, ToolSpec
+from clouisle_harness.types import ContextRequest, Message, ToolCall, ToolSpec
 from support import call, user  # noqa: F401 - shared fixture module
 
 
@@ -30,6 +30,10 @@ def _request(messages, *, budget: int, tools=(), estimator=None) -> ContextReque
         estimate_tokens=estimator or estimate_tokens,
         model=object(),
     )
+
+
+def _char_estimator(messages, _tools=()) -> int:
+    return sum(len(m.content or "") for m in messages if isinstance(m.content, str))
 
 
 class BudgetTests(unittest.TestCase):
@@ -60,6 +64,26 @@ class BudgetTests(unittest.TestCase):
             ).input_budget,
             1,
         )
+
+    def test_provider_call_metadata_counts_toward_the_estimate(self) -> None:
+        # provider_id/thought_signature are replayed to the provider, so the
+        # conservative estimate must not shrink when they are present.
+        plain = Message(
+            role="assistant", content="", tool_calls=[ToolCall(id="c", name="read")]
+        )
+        tagged = Message(
+            role="assistant",
+            content="",
+            tool_calls=[
+                ToolCall(
+                    id="c",
+                    name="read",
+                    provider_id="provider-call-id",
+                    thought_signature="opaque-signature",
+                )
+            ],
+        )
+        self.assertGreater(estimate_tokens([tagged], []), estimate_tokens([plain], []))
 
 
 class BudgetedStrategyTests(unittest.IsolatedAsyncioTestCase):
@@ -368,6 +392,151 @@ class BudgetedStrategyTests(unittest.IsolatedAsyncioTestCase):
             )
         ).finalize()
         self.assertEqual(len(prepared_call.messages), 2)
+
+    async def test_no_user_history_truncates_every_tool_result(self) -> None:
+        # A live tool exchange with no user turn: both oversized results are
+        # shortened, every call/result pair survives, and no history notice is
+        # injected because there is no older history to omit.
+        messages = [
+            Message(role="system", content="sys"),
+            Message(
+                role="assistant",
+                content="",
+                tool_calls=[call("a", "read", "{}"), call("b", "read", "{}")],
+            ),
+            Message(role="tool", content="A" * 1000, tool_call_id="a", name="read"),
+            Message(role="tool", content="B" * 1000, tool_call_id="b", name="read"),
+        ]
+        prepared = await (
+            await BudgetedContextStrategy().prepare(
+                _request(messages, budget=1000, estimator=_char_estimator)
+            )
+        ).finalize()
+        self.assertEqual(len(prepared.messages), 4)
+        self.assertEqual(
+            [m.role for m in prepared.messages], ["system", "assistant", "tool", "tool"]
+        )
+        self.assertEqual([tc.id for tc in prepared.messages[1].tool_calls], ["a", "b"])
+        self.assertEqual(prepared.messages[2].tool_call_id, "a")
+        self.assertEqual(prepared.messages[3].tool_call_id, "b")
+        for message in prepared.messages[2:]:
+            self.assertIn("context truncated", message.content)
+        self.assertLessEqual(_char_estimator(prepared.messages), 1000)
+        self.assertNotIn(
+            CONTEXT_OVERFLOW_OMISSION_NOTICE,
+            [m.content for m in prepared.messages],
+        )
+
+    async def test_orphan_trailing_tool_result_is_omitted_with_notice(self) -> None:
+        # Without a user turn, a trailing tool result whose call message is
+        # missing cannot be paired; it is dropped as history with the notice
+        # rather than being kept as a protected exchange or raising.
+        messages = [
+            Message(role="system", content="sys"),
+            Message(role="assistant", content="progress note"),
+            Message(
+                role="tool",
+                content="x" * 400,
+                tool_call_id="lost-call",
+                name="read",
+            ),
+        ]
+        prepared = await (
+            await BudgetedContextStrategy().prepare(
+                _request(messages, budget=120, estimator=_char_estimator)
+            )
+        ).finalize()
+        self.assertEqual(
+            [m.content for m in prepared.messages],
+            ["sys", CONTEXT_OVERFLOW_OMISSION_NOTICE],
+        )
+        self.assertEqual(len(messages), 3)
+
+    async def test_plain_assistant_unit_in_current_turn_can_be_omitted(self) -> None:
+        # The current turn may contain a plain assistant note before the tool
+        # exchange; that note is droppable as a whole unit, with the notice,
+        # while the exchange stays paired.
+        messages = [
+            Message(role="system", content="s" * 10),
+            user("go"),
+            Message(role="assistant", content="p" * 300),
+            Message(
+                role="assistant",
+                content="",
+                tool_calls=[call("c1", "read", "{}")],
+            ),
+            Message(role="tool", content="ok", tool_call_id="c1", name="read"),
+        ]
+        prepared = await (
+            await BudgetedContextStrategy().prepare(
+                _request(messages, budget=200, estimator=_char_estimator)
+            )
+        ).finalize()
+        self.assertEqual(
+            [m.content for m in prepared.messages],
+            ["s" * 10, "go", CONTEXT_OVERFLOW_OMISSION_NOTICE, "", "ok"],
+        )
+        self.assertEqual(prepared.messages[-2].tool_calls[0].id, "c1")
+        self.assertEqual(prepared.messages[-1].tool_call_id, "c1")
+
+    async def test_surviving_tool_exchange_is_truncated_after_all_history_drops(
+        self,
+    ) -> None:
+        # Dropping every older exchange still leaves the newest exchange over
+        # budget, so it is truncated in place instead of being dropped.
+        messages = [
+            Message(role="system", content="s" * 20),
+            user("go"),
+            Message(role="assistant", content="", tool_calls=[call("c1", "read")]),
+            Message(role="tool", content="A" * 200, tool_call_id="c1", name="read"),
+            Message(role="assistant", content="", tool_calls=[call("c2", "read")]),
+            Message(role="tool", content="B" * 400, tool_call_id="c2", name="read"),
+        ]
+        protected_view = [
+            messages[0],
+            messages[1],
+            user(CONTEXT_OVERFLOW_OMISSION_NOTICE),
+            messages[4],
+            messages[5],
+        ]
+        budget = _char_estimator(protected_view) - 25
+        prepared = await (
+            await BudgetedContextStrategy().prepare(
+                _request(messages, budget=budget, estimator=_char_estimator)
+            )
+        ).finalize()
+        contents = [m.content for m in prepared.messages]
+        self.assertEqual(
+            contents[:3], ["s" * 20, "go", CONTEXT_OVERFLOW_OMISSION_NOTICE]
+        )
+        self.assertEqual(prepared.messages[-2].tool_calls[0].id, "c2")
+        self.assertEqual(prepared.messages[-1].tool_call_id, "c2")
+        self.assertIn("context truncated", prepared.messages[-1].content)
+        self.assertLessEqual(_char_estimator(prepared.messages), budget)
+
+    async def test_protected_tool_schemas_cannot_be_shed(self) -> None:
+        # Tool schemas are part of the protected request; fitting the messages
+        # alone is not enough, so preparation raises instead of dropping them.
+        def schema_estimator(messages, tools):
+            return _char_estimator(messages) + (100 if tools else 0)
+
+        tools = [ToolSpec(name="read", description="d", parameters={"type": "object"})]
+        with self.assertRaises(ContextBudgetExceeded):
+            await BudgetedContextStrategy().prepare(
+                _request(
+                    [user("hi")],
+                    budget=10,
+                    tools=tools,
+                    estimator=schema_estimator,
+                )
+            )
+
+        # A single oversized user instruction is protected too: it raises
+        # rather than being halved away.
+        with self.assertRaises(ContextBudgetExceeded):
+            await BudgetedContextStrategy().prepare(
+                _request([user("x" * 500)], budget=10, estimator=_char_estimator)
+            )
 
     async def test_unshrinkable_and_notice_overflow_branches_raise(self) -> None:
         # Empty history returns empty view cleanly.
