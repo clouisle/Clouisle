@@ -363,3 +363,69 @@ async def test_storage_errors_fail_open_for_request_response_and_tool_writes(
         finished_at=None,
         duration_ms=1,
     )
+
+
+@pytest.mark.asyncio
+async def test_model_request_strips_large_base64_and_records_stats_and_ttft(database):
+    run_id = uuid4()
+    big_b64 = "A" * (MAX_ENTRY_BYTES + 1024)
+    handle = await _request(
+        run_id,
+        messages=[
+            {"role": "system", "content": "you are helpful"},
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "inspect this image"},
+                    {
+                        "type": "image_url",
+                        "image_url": {"url": f"data:image/png;base64,{big_b64}"},
+                    },
+                    {
+                        "type": "input_audio",
+                        "input_audio": {"data": "B" * 512, "format": "wav"},
+                    },
+                ],
+            },
+            {
+                "role": "user",
+                "content": f"data:image/jpeg;base64,{'C' * 512}",
+            },
+            {"role": "assistant", "content": None},
+        ],
+    )
+    assert handle is not None
+    assert handle.input_recorded is True
+    assert handle.input_partial is True
+
+    await finish_model_call(
+        handle,
+        status="completed",
+        content="looks good",
+        reasoning="",
+        tool_calls=[],
+        finish_reason="stop",
+        token_usage={"prompt": 120, "completion": 10, "total": 130},
+        first_token_ms=432,
+    )
+
+    stored = await ObservabilityTrajectoryEntry.get(id=handle.entry_id)
+    assert stored.input_text is not None
+    assert stored.input_bytes > MAX_ENTRY_BYTES
+    assert stored.partial is True
+    assert stored.payload_state == "partial"
+
+    input_value, output_value, partial, recorded = entry_payload(stored)
+    assert partial is True
+    assert recorded is False
+    assert input_value["stats"]["message_count"] == 4
+    assert input_value["stats"]["image_count"] == 1
+    assert input_value["stats"]["omitted_binary_bytes"] > MAX_ENTRY_BYTES
+    img_url = input_value["messages"][1]["content"][1]["image_url"]["url"]
+    assert img_url.startswith("[omitted base64 image/png,")
+    audio_data = input_value["messages"][1]["content"][2]["input_audio"]["data"]
+    assert audio_data.startswith("[omitted base64 wav,")
+    assert input_value["messages"][2]["content"].startswith(
+        "[omitted base64 image/jpeg,"
+    )
+    assert output_value["first_token_ms"] == 432

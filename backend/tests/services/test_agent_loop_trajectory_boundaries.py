@@ -532,3 +532,127 @@ async def test_consumed_steering_inputs_replay_turns_then_stop_wins():
     # Both replays are non-canonical round steps, not terminal answers.
     assert all(entry["round_role"] == "assistant_step" for entry in assistant_turns)
     assert all(entry["is_round_canonical"] is False for entry in assistant_turns)
+
+
+@pytest.mark.asyncio
+async def test_streaming_without_provider_usage_backfills_trajectory_tokens_and_ttft(
+    monkeypatch,
+):
+    """When a streaming provider omits chunk.usage, model trajectory still records estimated usage and TTFT."""
+    from app.llm.types.chat import ChatStreamChunk, ChatStreamDelta
+    from app.services import observability_trajectory
+
+    captured: list[dict] = []
+
+    async def fake_request(**_kwargs):
+        return SimpleNamespace(entry_id=uuid4())
+
+    async def capture_finish(handle, **kwargs):
+        captured.append({"handle": handle, "kwargs": kwargs})
+
+    monkeypatch.setattr(observability_trajectory, "record_model_request", fake_request)
+    monkeypatch.setattr(observability_trajectory, "finish_model_call", capture_finish)
+
+    async def team_chat_stream(**_kwargs):
+        yield ChatStreamChunk(
+            id="c1",
+            model="test-model",
+            delta=ChatStreamDelta(content="hello "),
+            finish_reason=None,
+            usage=None,
+        )
+        yield ChatStreamChunk(
+            id="c2",
+            model="test-model",
+            delta=ChatStreamDelta(content="world"),
+            finish_reason="stop",
+            usage=None,
+        )
+
+    def calculate_usage(**kwargs):
+        if kwargs.get("usage") is not None:
+            u = kwargs["usage"]
+            return (u.prompt_tokens, u.completion_tokens, 0, 0, u.prompt_tokens)
+        return (4200, 12, 0, 0, 4200)
+
+    loop = AgentLoop(
+        _context(
+            streaming=True,
+            team_chat_stream=team_chat_stream,
+            calculate_usage=calculate_usage,
+            observability_run_id=uuid4(),
+        )
+    )
+    await _consume_loop(loop)
+
+    assert len(captured) == 1
+    assert captured[0]["kwargs"]["token_usage"] == {
+        "prompt": 4200,
+        "completion": 12,
+        "total": 4212,
+    }
+    assert isinstance(captured[0]["kwargs"]["first_token_ms"], int)
+    assert captured[0]["kwargs"]["first_token_ms"] >= 0
+
+
+@pytest.mark.asyncio
+async def test_view_asset_tool_records_completed_status(monkeypatch):
+    """AssetViewResult must mark dependency_metrics and tool trajectory as completed."""
+    from app.api.v1.endpoints.chat_tools import AssetViewResult
+    from app.services import observability_payload, observability_trajectory
+
+    recorded_tools: list[dict] = []
+
+    async def fake_request(**_kwargs):
+        return SimpleNamespace(entry_id=uuid4())
+
+    async def fake_finish(*_args, **_kwargs):
+        return None
+
+    async def capture_tool(**kwargs):
+        recorded_tools.append(kwargs)
+
+    monkeypatch.setattr(observability_trajectory, "record_model_request", fake_request)
+    monkeypatch.setattr(observability_trajectory, "finish_model_call", fake_finish)
+    monkeypatch.setattr(observability_trajectory, "record_tool_call", capture_tool)
+    monkeypatch.setattr(
+        observability_payload, "record_tool_payload", AsyncMock(return_value=None)
+    )
+
+    responses = [
+        _response(
+            content="",
+            tool_calls=[
+                _tool("view_asset", "call-view-1", json.dumps({"ref": "asset:1"}))
+            ],
+        ),
+        _response(content="done"),
+    ]
+
+    async def team_chat(**_kwargs):
+        return responses.pop(0)
+
+    async def execute_tool_call(tool_name, arguments, **_kwargs):
+        assert tool_name == "view_asset"
+        return AssetViewResult(
+            display_result={"kind": "asset.view", "ref": arguments["ref"]},
+            llm_result='{"kind": "asset.view", "version": 1, "ref": "asset:1"}',
+        )
+
+    loop = AgentLoop(
+        _context(
+            team_chat=team_chat,
+            execute_tool_call=execute_tool_call,
+            collect_dependency_metrics=True,
+            observability_run_id=uuid4(),
+        )
+    )
+    await _consume_loop_with_round_patches(loop)
+
+    assert loop.result.full_content == "done"
+    assert len(loop.result.dependency_metrics) == 1
+    assert loop.result.dependency_metrics[0]["name"] == "view_asset"
+    assert loop.result.dependency_metrics[0]["status"] == "completed"
+    assert len(recorded_tools) == 1
+    assert recorded_tools[0]["tool_name"] == "view_asset"
+    assert recorded_tools[0]["status"] == "completed"

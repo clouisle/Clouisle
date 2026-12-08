@@ -32,7 +32,7 @@ from contextlib import nullcontext
 from dataclasses import dataclass, field
 from enum import Enum
 from types import MappingProxyType
-from typing import Protocol
+from typing import Any, Protocol
 
 from .context import CONTEXT_OVERFLOW_OMISSION_NOTICE, build_token_budget
 from .errors import (
@@ -128,6 +128,7 @@ class _ModelTurn:
     tool_calls: list[ToolCall] = field(default_factory=list)
     finish_reason: str | None = None
     usage: Usage | None = None
+    usage_calculated: bool = False
 
 
 class EngineHost(Protocol):
@@ -186,6 +187,7 @@ class EngineHost(Protocol):
         finish_reason: str | None,
         usage: Usage | None,
         error: str | None,
+        first_token_ms: int | None = None,
     ) -> None: ...
 
     def calculate_usage(
@@ -903,7 +905,12 @@ class _Engine:
             return None
 
     async def _finish_trajectory(
-        self, handle: object, turn: _ModelTurn, status: str, error: str | None = None
+        self,
+        handle: object,
+        turn: _ModelTurn,
+        status: str,
+        error: str | None = None,
+        first_token_ms: int | None = None,
     ) -> None:
         if self.host is None or handle is None:
             return
@@ -911,16 +918,18 @@ class _Engine:
         if not callable(finish):
             return
         try:
-            await finish(
-                handle,
-                status=status,
-                content=turn.content,
-                reasoning=turn.reasoning,
-                tool_calls=tuple(turn.tool_calls),
-                finish_reason=turn.finish_reason,
-                usage=turn.usage,
-                error=error,
-            )
+            kwargs: dict[str, Any] = {
+                "status": status,
+                "content": turn.content,
+                "reasoning": turn.reasoning,
+                "tool_calls": tuple(turn.tool_calls),
+                "finish_reason": turn.finish_reason,
+                "usage": turn.usage,
+                "error": error,
+            }
+            if first_token_ms is not None:
+                kwargs["first_token_ms"] = first_token_ms
+            await finish(handle, **kwargs)
         except Exception:
             logger.debug("Model response trajectory dropped", exc_info=True)
 
@@ -1490,16 +1499,67 @@ class _Engine:
         emitted_any = False
         used_fallback = False
         streamed: dict[str, ToolCall] = {}
-        state: dict[str, object] = {"finalized": False, "handle": None}
+        state: dict[str, Any] = {
+            "finalized": False,
+            "handle": None,
+            "started_clock": time.monotonic(),
+            "first_token_clock": None,
+        }
 
         async def finalize_model(status: str, error: str | None = None) -> None:
             if state["finalized"]:
                 return
             state["finalized"] = True
             self._active_model_finalizer = None
-            await self._finish_trajectory(state["handle"], turn, status, error)
+            if (
+                turn.usage is None
+                and self.host is not None
+                and status in {"completed", "paused"}
+            ):
+                try:
+                    (
+                        input_tokens,
+                        output_tokens,
+                        cache_read,
+                        cache_creation,
+                        total_input,
+                    ) = self.host.calculate_usage(
+                        tools=tool_list,
+                        messages=messages,
+                        content=turn.content,
+                        reasoning=turn.reasoning,
+                        tool_calls=turn.tool_calls,
+                        usage=None,
+                    )
+                    if input_tokens or output_tokens:
+                        turn.usage = Usage(
+                            prompt_tokens=input_tokens,
+                            completion_tokens=output_tokens,
+                            total_tokens=input_tokens + output_tokens,
+                            cache_read_tokens=cache_read,
+                            cache_creation_tokens=cache_creation,
+                            total_input_tokens=total_input,
+                        )
+                    turn.usage_calculated = True
+                except Exception:
+                    logger.debug("Turn usage estimation failed", exc_info=True)
+            turn_first_token_ms: int | None = None
+            if state["first_token_clock"] is not None:
+                turn_first_token_ms = max(
+                    0,
+                    int((state["first_token_clock"] - state["started_clock"]) * 1000),
+                )
+            await self._finish_trajectory(
+                state["handle"],
+                turn,
+                status,
+                error,
+                first_token_ms=turn_first_token_ms,
+            )
 
         async def arm_trajectory(*, fallback: bool) -> None:
+            state["started_clock"] = time.monotonic()
+            state["first_token_clock"] = None
             state["handle"] = await self._begin_trajectory(
                 messages, tool_list, fallback=fallback
             )
@@ -1556,8 +1616,10 @@ class _Engine:
                             self._emit(EVENT_REASONING_START, {}, iteration=iteration)
                         turn.reasoning += chunk.reasoning_content
                         self.terminal_reasoning = turn.reasoning
+                        if state["first_token_clock"] is None:
+                            state["first_token_clock"] = time.monotonic()
                         if first_token_time is None:
-                            first_token_time = time.monotonic()
+                            first_token_time = state["first_token_clock"]
                             self._first_token_time = first_token_time
                         self._emit(
                             EVENT_REASONING_DELTA,
@@ -1569,8 +1631,10 @@ class _Engine:
                             self._emit(EVENT_REASONING_END, {}, iteration=iteration)
                         turn.content += chunk.content
                         self.terminal_content = turn.content
+                        if state["first_token_clock"] is None:
+                            state["first_token_clock"] = time.monotonic()
                         if first_token_time is None:
-                            first_token_time = time.monotonic()
+                            first_token_time = state["first_token_clock"]
                             self._first_token_time = first_token_time
                         self._emit(
                             EVENT_CONTENT_DELTA,
@@ -1579,9 +1643,13 @@ class _Engine:
                         )
                     if chunk.tool_calls:
                         emitted_any = True
+                        if state["first_token_clock"] is None:
+                            state["first_token_clock"] = time.monotonic()
                         turn.tool_calls = list(chunk.tool_calls)
                     if chunk.tool_call_starts:
                         emitted_any = True
+                        if state["first_token_clock"] is None:
+                            state["first_token_clock"] = time.monotonic()
                         for tool_call in chunk.tool_call_starts:
                             if not tool_call.id:
                                 continue
@@ -1736,21 +1804,29 @@ class _Engine:
         if self.host is None:
             self.usage = self.usage + (turn.usage or Usage())
             return
-        values = self.host.calculate_usage(
-            tools=tools,
-            messages=messages,
-            content=turn.content,
-            reasoning=turn.reasoning,
-            tool_calls=turn.tool_calls,
-            usage=turn.usage,
-        )
-        (
-            input_tokens,
-            output_tokens,
-            cache_read,
-            cache_creation,
-            total_input,
-        ) = values
+        if turn.usage_calculated:
+            resolved = turn.usage or Usage()
+            input_tokens = int(resolved.prompt_tokens or 0)
+            output_tokens = int(resolved.completion_tokens or 0)
+            cache_read = int(resolved.cache_read_tokens or 0)
+            cache_creation = int(resolved.cache_creation_tokens or 0)
+            total_input = int(resolved.total_input_tokens or input_tokens)
+        else:
+            values = self.host.calculate_usage(
+                tools=tools,
+                messages=messages,
+                content=turn.content,
+                reasoning=turn.reasoning,
+                tool_calls=turn.tool_calls,
+                usage=turn.usage,
+            )
+            (
+                input_tokens,
+                output_tokens,
+                cache_read,
+                cache_creation,
+                total_input,
+            ) = values
         self.usage = self.usage + Usage(
             prompt_tokens=input_tokens,
             completion_tokens=output_tokens,

@@ -380,7 +380,9 @@
           "queue": "Queue",
           "duration": "Duration",
           "firstToken": "First token",
-          "tokens": "Tokens"
+          "tokens": "Tokens",
+          "modelTime": "Model time",
+          "toolTime": "Tool time"
         },
         "trace": {
           "summary": "{recorded} recorded spans · {complete}",
@@ -447,6 +449,9 @@
           "started": "Started",
           "finished": "Finished",
           "duration": "Duration",
+          "firstToken": "First token",
+          "requestContext": "Request context",
+          "requestStats": "{messages} msgs · {images} images · {tools} tools",
           "model": "Model",
           "modelError": "Model error",
           "errorMessage": "Error message",

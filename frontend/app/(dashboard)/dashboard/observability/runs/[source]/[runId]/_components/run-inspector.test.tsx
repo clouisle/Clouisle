@@ -553,3 +553,39 @@ test('renders operator error detail, user message, and conversation id on failed
   expect(content).toContain('runInspector.trace.copyDetail')
   act(() => renderer.unmount())
 })
+
+test('displays model/tool time breakdown and per-step first token and request context stats', async () => {
+  getTrajectoryEntry.mockResolvedValueOnce({
+    id: 'model-1',
+    kind: 'model',
+    input: {
+      scope: 'application',
+      model: 'gpt-4o',
+      messages: [{ role: 'user', content: 'hi' }],
+      tools: [],
+      options: {},
+      stats: { message_count: 12, image_count: 3, tool_count: 4 },
+    },
+    output: {
+      content: 'ok',
+      reasoning: '',
+      tool_calls: [],
+      finish_reason: 'stop',
+      first_token_ms: 650,
+    },
+    partial: false,
+    recorded: true,
+  })
+
+  const renderer = await render()
+  await flush()
+  const rendered = renderedText(renderer)
+  expect(rendered).toContain('runInspector.metrics.modelTime')
+  expect(rendered).toContain('1.20 s (1)')
+  expect(rendered).toContain('runInspector.metrics.toolTime')
+  expect(rendered).toContain('300 ms (1)')
+  expect(rendered).toContain('650 ms')
+  expect(rendered).toContain('runInspector.inspector.requestContext')
+  expect(rendered).toContain('runInspector.inspector.requestStats')
+  act(() => renderer.unmount())
+})

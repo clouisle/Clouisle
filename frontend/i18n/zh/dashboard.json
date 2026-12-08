@@ -380,7 +380,9 @@
           "queue": "排队",
           "duration": "耗时",
           "firstToken": "首 Token",
-          "tokens": "Token"
+          "tokens": "Token",
+          "modelTime": "模型耗时",
+          "toolTime": "工具耗时"
         },
         "trace": {
           "summary": "已记录 {recorded} 个跨度 · {complete}",
@@ -447,6 +449,9 @@
           "started": "开始时间",
           "finished": "结束时间",
           "duration": "耗时",
+          "firstToken": "首 Token",
+          "requestContext": "请求上下文",
+          "requestStats": "{messages} 条消息 · {images} 张图片 · {tools} 个工具",
           "model": "模型",
           "modelError": "模型错误",
           "errorMessage": "错误信息",

@@ -234,7 +234,7 @@ function RunInspectorView({
         </div>
       ) : detail && run ? (
         <>
-          <RunOverview run={run} trace={detail.trace} locale={locale} />
+          <RunOverview run={run} trace={detail.trace} entries={entries} locale={locale} />
           {failed && <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm"><span>{t('runInspector.loadError')}</span><Button variant="outline" size="sm" onClick={onReload}>{t('runInspector.retry')}</Button></div>}
           <TimelineLanes entries={filtered} allEntries={entries} run={run} source={source} selectedId={selectedId} onSelect={selectEntry} />
           <div className={`grid h-[40rem] max-h-[70dvh] min-h-0 items-stretch gap-4 ${selected ? 'grid-cols-[minmax(0,1fr)_minmax(0,1fr)]' : 'grid-cols-1'}`}>
@@ -276,10 +276,12 @@ function RunInspectorView({
 function RunOverview({
   run,
   trace,
+  entries,
   locale,
 }: {
   run: RunSummary
   trace: RunDetailResponse['trace']
+  entries: TrajectoryEntry[]
   locale: string
 }) {
   const t = useTranslations('dashboard.observability')
@@ -289,6 +291,23 @@ function RunOverview({
     const parsed = new Date(value)
     return Number.isFinite(parsed.getTime()) ? parsed.toLocaleString(locale) : '—'
   }
+  const { modelCount, modelDurationMs, toolCount, toolDurationMs } = React.useMemo(() => {
+    let mCount = 0
+    let mMs = 0
+    let tCount = 0
+    let tMs = 0
+    for (const entry of entries) {
+      const dur = entryDuration(entry) ?? 0
+      if (entry.kind === 'model') {
+        mCount += 1
+        mMs += dur
+      } else if (entry.kind === 'tool' || entry.kind === 'retrieval') {
+        tCount += 1
+        tMs += dur
+      }
+    }
+    return { modelCount: mCount, modelDurationMs: mMs, toolCount: tCount, toolDurationMs: tMs }
+  }, [entries])
   const hasErrorInfo = Boolean(
     run.error_category || run.error_code || run.error_message || run.error_detail
   )
@@ -309,6 +328,8 @@ function RunOverview({
           <Metric label={t('runInspector.metrics.duration')} value={formatMs(run.total_duration_ms)} />
           <Metric label={t('runInspector.metrics.firstToken')} value={formatMs(run.first_token_ms)} />
           <Metric label={t('runInspector.metrics.tokens')} value={formatMetric(run.total_tokens)} />
+          <Metric label={t('runInspector.metrics.modelTime')} value={modelCount ? `${formatMs(modelDurationMs)} (${modelCount})` : '—'} />
+          <Metric label={t('runInspector.metrics.toolTime')} value={toolCount ? `${formatMs(toolDurationMs)} (${toolCount})` : '—'} />
           <Metric label={t('runInspector.metrics.team')} value={run.team_name ?? '—'} />
           <Metric label={t('runInspector.metrics.submitted')} value={when(run.submitted_at)} />
           <Metric label={t('runInspector.metrics.started')} value={when(run.started_at)} />
@@ -857,6 +878,10 @@ function SummaryView({
 }) {
   const t = useTranslations('dashboard.observability')
   const tokenEntries = entry.token_usage ? Object.entries(entry.token_usage) : []
+  const outputRecord = isRecord(payload?.output) ? payload.output : null
+  const stepFirstTokenMs = typeof outputRecord?.first_token_ms === 'number' ? outputRecord.first_token_ms : null
+  const inputRecord = isRecord(payload?.input) ? payload.input : null
+  const requestStats = isRecord(inputRecord?.stats) ? inputRecord.stats : null
   const payloadState = entry.payload_state === 'recorded'
     ? t('runInspector.inspector.recorded')
     : entry.payload_state === 'partial'
@@ -876,8 +901,22 @@ function SummaryView({
         <Field label={t('runInspector.inspector.started')}>{when(entry.started_at)}</Field>
         <Field label={t('runInspector.inspector.finished')}>{when(entry.finished_at)}</Field>
         <Field label={t('runInspector.inspector.duration')}>{formatMs(entryDuration(entry))}</Field>
+        {stepFirstTokenMs != null && (
+          <Field label={t('runInspector.inspector.firstToken')}>{formatMs(stepFirstTokenMs)}</Field>
+        )}
         <Field label={t('runInspector.inspector.model')}>{entry.model ?? '—'}</Field>
       </div>
+      {requestStats && (
+        <Field label={t('runInspector.inspector.requestContext')}>
+          <span className="font-mono text-xs">
+            {t('runInspector.inspector.requestStats', {
+              messages: Number(requestStats.message_count ?? 0),
+              images: Number(requestStats.image_count ?? 0),
+              tools: Number(requestStats.tool_count ?? 0),
+            })}
+          </span>
+        </Field>
+      )}
       <Field label={t('runInspector.inspector.parent')}>
         {parent ? (
           <button type="button" title={parent.id} className="text-left font-medium underline-offset-2 hover:underline" onClick={() => onSelectEntry(parent.id)}>

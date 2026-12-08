@@ -383,6 +383,8 @@ export type DashboardMessages = {
           duration: string
           firstToken: string
           tokens: string
+          modelTime: string
+          toolTime: string
         }
         trace: {
           summary: string
@@ -449,6 +451,9 @@ export type DashboardMessages = {
           started: string
           finished: string
           duration: string
+          firstToken: string
+          requestContext: string
+          requestStats: string
           model: string
           modelError: string
           errorMessage: string
