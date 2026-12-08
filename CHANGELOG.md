@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Workflow LLM nodes validate JSON object responses before returning them. Streaming JSON objects are buffered until validated; invalid or non-object responses fail the run rather than appearing as successful output.
 - Theme selection uses a small local provider instead of `next-themes`: the static app applies the stored or system theme from a bootstrap script before first paint, so the client no longer warns about an unexecutable `<script>` and the page does not flash the wrong theme.
 - The Agent prompt editor no longer offers the `{{query}}` system variable or placeholder hint, and generated prompts stop recommending template placeholders: the current user message is always sent as its own turn. Saved prompts that contain `{{query}}` now keep the literal placeholder and should be edited to remove it.
 - The outer chain-of-thought header uses the animated circuit-draw logo instead of the brain icon; the icon is cropped to its drawing bounds so it reads clearly at trace-icon size, and it stops animating under `prefers-reduced-motion`.

@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, cast
 
 from .types import WorkflowValue
+from .errors import validate_json_object_response
 
 if TYPE_CHECKING:
     from app.llm.types.chat import Message
@@ -77,6 +78,9 @@ class LazyStreamResult:
         full_response = ""
         full_reasoning = ""
         last_usage = None
+        json_object = bool(
+            self.response_format and self.response_format.get("type") == "json_object"
+        )
 
         async for chunk in model_manager.chat_stream(
             messages=cast("list[Message | dict[Any, Any]]", self.messages),
@@ -90,7 +94,7 @@ class LazyStreamResult:
             if chunk.delta and chunk.delta.content:
                 full_response += chunk.delta.content
                 # Stream token to the specified node (usually the Answer node)
-                if stream_manager and stream_to_node_id:
+                if stream_manager and stream_to_node_id and not json_object:
                     await stream_manager.publish_token(
                         stream_to_node_id, chunk.delta.content
                     )
@@ -102,6 +106,11 @@ class LazyStreamResult:
             # Capture usage from the last chunk
             if chunk.usage:
                 last_usage = chunk.usage
+
+        if json_object:
+            validate_json_object_response(full_response)
+            if stream_manager and stream_to_node_id:
+                await stream_manager.publish_token(stream_to_node_id, full_response)
 
         self._executed = True
         self._result = full_response
