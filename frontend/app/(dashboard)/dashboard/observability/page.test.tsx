@@ -75,6 +75,12 @@ mock.module('@/components/ui/popover', () => ({
 const MockCalendar: React.FC<{ selected?: DateRange; onSelect: (range?: DateRange) => void; defaultMonth?: Date; numberOfMonths: number; locale: { code?: string } }> = () => <div data-calendar-range />
 mock.module('@/components/ui/calendar', () => ({ Calendar: MockCalendar }))
 mock.module('@/components/ui/tabs', () => ({ Tabs: ({ children }: React.PropsWithChildren) => <div>{children}</div>, TabsList: ({ children }: React.PropsWithChildren) => <div>{children}</div>, TabsTrigger: ({ children }: React.PropsWithChildren<{ value: string }>) => <button>{children}</button> }))
+mock.module('@/components/ui/tooltip', () => ({
+  Tooltip: ({ children }: React.PropsWithChildren) => <>{children}</>,
+  TooltipTrigger: ({ children, render }: React.PropsWithChildren<{ render?: React.ReactElement }>) =>
+    render ? React.cloneElement(render, {}, children) : <span>{children}</span>,
+  TooltipContent: ({ children }: React.PropsWithChildren) => <span>{children}</span>,
+}))
 
 mock.module('@/components/ui/input', () => ({
   Input: (props: React.InputHTMLAttributes<HTMLInputElement>) => <input {...props} />,

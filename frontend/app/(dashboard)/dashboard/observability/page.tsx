@@ -28,6 +28,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Tooltip as UiTooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { CHART_AXIS_COLOR, CHART_COLOR_ORDER, CHART_GRID_COLOR, CHART_HOVER_CURSOR, CHART_SEMANTIC_COLORS, CHART_TOOLTIP_STYLE } from '@/lib/chart-theme'
 import { formatCacheHitRate, formatCompactNumber, StatCard } from '@/components/dashboard/stat-card'
 import { formatTime } from '@/lib/utils'
@@ -291,6 +292,25 @@ function QualityState({ meta }: { meta: ObservabilityMeta }) {
 
 const number = (value: number | null | undefined) => value == null ? '—' : new Intl.NumberFormat().format(value)
 const compactTokens = (value: number | null | undefined) => value == null ? '—' : formatCompactNumber(value)
+
+function ExactTooltip({ exact, children }: { exact?: string; children: React.ReactNode }) {
+  if (!exact) return <>{children}</>
+  return (
+    <UiTooltip>
+      <TooltipTrigger
+        render={
+          <span
+            tabIndex={0}
+            className="inline-block rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+        }
+      >
+        {children}
+      </TooltipTrigger>
+      <TooltipContent>{exact}</TooltipContent>
+    </UiTooltip>
+  )
+}
 const duration = (value: number | null | undefined) => value == null ? '—' : value < 1000 ? `${Math.round(value)} ms` : `${(value / 1000).toFixed(2)} s`
 const percent = (value: number | null | undefined) => value == null ? '—' : `${(value * 100).toFixed(1)}%`
 const percentage = (value: number | null) => value == null ? '—' : `${value.toFixed(1)}%`
@@ -628,17 +648,21 @@ function RunDiagnostics({ items, nextCursor, loading, onFilter, filter, onNext, 
                   </td>
                   <td className="px-3 py-3">{duration(run.queue_duration_ms)}</td>
                   <td className="px-3 py-3">{duration(run.total_duration_ms)}</td>
-                  <td className="px-3 py-3 tabular-nums" title={run.total_tokens != null ? number(run.total_tokens) : undefined}>
-                    {compactTokens(run.total_tokens)}
+                  <td className="px-3 py-3 tabular-nums">
+                    <ExactTooltip exact={run.total_tokens != null ? number(run.total_tokens) : undefined}>
+                      {compactTokens(run.total_tokens)}
+                    </ExactTooltip>
                   </td>
                   <td className="px-3 py-3 tabular-nums">
                     {run.cache_hit_rate != null ? (
-                      <span className="text-emerald-600 dark:text-emerald-400" title={number(run.cache_read_tokens)}>
-                        {formatCacheHitRate(run.cache_hit_rate)}
-                        {(run.cache_read_tokens ?? 0) > 0 && (
-                          <span className="ml-1 text-xs text-muted-foreground">({compactTokens(run.cache_read_tokens)})</span>
-                        )}
-                      </span>
+                      <ExactTooltip exact={run.cache_read_tokens != null ? number(run.cache_read_tokens) : undefined}>
+                        <span className="text-emerald-600 dark:text-emerald-400">
+                          {formatCacheHitRate(run.cache_hit_rate)}
+                          {(run.cache_read_tokens ?? 0) > 0 && (
+                            <span className="ml-1 text-xs text-muted-foreground">({compactTokens(run.cache_read_tokens)})</span>
+                          )}
+                        </span>
+                      </ExactTooltip>
                     ) : (
                       '—'
                     )}
@@ -701,15 +725,20 @@ function Dependencies({ data }: { data: DependenciesResponse }) {
                 <span>{t('dependencies.p50')}: {duration(row.p50_ms)}</span>
                 <span>{t('dependencies.p95')}: {duration(row.p95_ms)}</span>
                 <span>{t('dependencies.firstTokenP95')}: {duration(row.first_token_p95_ms)}</span>
-                <span className="tabular-nums" title={row.tokens != null ? number(row.tokens) : undefined}>
-                  {t('dependencies.tokens')}: {compactTokens(row.tokens)}
+                <span className="tabular-nums">
+                  {t('dependencies.tokens')}:{' '}
+                  <ExactTooltip exact={row.tokens != null ? number(row.tokens) : undefined}>
+                    {compactTokens(row.tokens)}
+                  </ExactTooltip>
                 </span>
                 {group === 'models' && (
-                  <span className="tabular-nums" title={row.cache_read_tokens != null ? number(row.cache_read_tokens) : undefined}>
+                  <span className="tabular-nums">
                     {t('dependencies.cacheHit')}:{' '}
-                    {row.cache_hit_rate != null
-                      ? `${formatCacheHitRate(row.cache_hit_rate)} (${compactTokens(row.cache_read_tokens ?? 0)})`
-                      : '—'}
+                    <ExactTooltip exact={row.cache_read_tokens != null ? number(row.cache_read_tokens) : undefined}>
+                      {row.cache_hit_rate != null
+                        ? `${formatCacheHitRate(row.cache_hit_rate)} (${compactTokens(row.cache_read_tokens ?? 0)})`
+                        : '—'}
+                    </ExactTooltip>
                   </span>
                 )}
               </div>

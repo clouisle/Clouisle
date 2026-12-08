@@ -1696,8 +1696,15 @@ class _Engine:
                 await finalize_model("cancelled", "cancelled")
                 raise
             except Exception as exc:
-                await finalize_model("failed", f"{type(exc).__name__}: {exc}")
-                raise
+                if stream_finished:
+                    logger.debug(
+                        "Trailing stream error ignored after finish_reason: %s",
+                        exc,
+                        exc_info=True,
+                    )
+                else:
+                    await finalize_model("failed", f"{type(exc).__name__}: {exc}")
+                    raise
             finally:
                 await _close_stream(stream)  # type: ignore[arg-type]
 
