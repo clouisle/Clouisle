@@ -569,12 +569,7 @@ class GeminiAdapter(BaseChatAdapter):
 
             candidate = chunk.candidates[0]
             content = getattr(candidate, "content", None)
-            if not content:
-                continue
-
-            parts = getattr(content, "parts", None)
-            if not parts:
-                continue
+            parts = getattr(content, "parts", None) or []
 
             for part in parts:
                 # 检查是否是 thinking part
@@ -633,12 +628,16 @@ class GeminiAdapter(BaseChatAdapter):
 
             if finish_reason_raw:
                 finish_reason = self._map_finish_reason(finish_reason_raw)
-                if accumulated_tool_calls:
+                if accumulated_tool_calls and finish_reason not in (
+                    FinishReason.LENGTH,
+                    FinishReason.CONTENT_FILTER,
+                    FinishReason.ERROR,
+                ):
                     finish_reason = FinishReason.TOOL_CALLS
 
                 yield self.create_stream_chunk(
                     tool_calls=accumulated_tool_calls
-                    if accumulated_tool_calls
+                    if finish_reason == FinishReason.TOOL_CALLS
                     else None,
                     finish_reason=finish_reason,
                     usage=usage,

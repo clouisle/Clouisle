@@ -389,6 +389,43 @@ async def test_chat_stream_normalizes_reasoning_content_tool_activity_and_finish
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("terminal_parts", [None, []])
+async def test_chat_stream_dispatches_tool_call_on_empty_terminal_chunk(terminal_parts):
+    stream = AsyncChunks([
+        response([part(thought=True, text="Calling tool")], finish_reason=None),
+        response([part(function_call=part(name="ask_user", args={"questions": []}))], finish_reason=None),
+        SimpleNamespace(
+            candidates=[part(content=part(parts=terminal_parts) if terminal_parts is not None else None, finish_reason="STOP")],
+            usage_metadata=part(prompt_token_count=7, candidates_token_count=3, total_token_count=10),
+        ),
+    ])
+    with patch("google.genai.Client", return_value=build_client(stream=stream)):
+        chunks = [chunk async for chunk in build_adapter().chat_stream(
+            [Message(role=MessageRole.USER, content="Hi")]
+        )]
+
+    assert chunks[-1].finish_reason is FinishReason.TOOL_CALLS
+    assert chunks[-1].delta.tool_calls[0].function.name == "ask_user"
+    assert chunks[-1].usage.total_tokens == 10
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("reason, expected", [("MAX_TOKENS", FinishReason.LENGTH), ("SAFETY", FinishReason.CONTENT_FILTER)])
+async def test_chat_stream_does_not_dispatch_tool_on_abnormal_finish(reason, expected):
+    stream = AsyncChunks([
+        response([part(function_call=part(name="ask_user", args={}))], finish_reason=None),
+        SimpleNamespace(candidates=[part(content=None, finish_reason=reason)], usage_metadata=None),
+    ])
+    with patch("google.genai.Client", return_value=build_client(stream=stream)):
+        chunks = [chunk async for chunk in build_adapter().chat_stream(
+            [Message(role=MessageRole.USER, content="Hi")]
+        )]
+
+    assert chunks[-1].finish_reason is expected
+    assert chunks[-1].delta.tool_calls is None
+
+
+@pytest.mark.anyio
 async def test_chat_stream_can_be_closed_after_first_chunk():
     stream = AsyncChunks(
         [

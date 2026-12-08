@@ -253,5 +253,5 @@ async def test_chat_stream_skips_empty_chunks_and_emits_all_part_types(monkeypat
     assert result[0].delta.reasoning_content == "reason"
     assert result[1].delta.stream_activity is True
     assert result[2].delta.content == "answer"
-    assert result[3].finish_reason == FinishReason.TOOL_CALLS
-    assert result[3].delta.tool_calls[0].function.name == "lookup"
+    assert result[3].finish_reason == FinishReason.LENGTH
+    assert result[3].delta.tool_calls is None

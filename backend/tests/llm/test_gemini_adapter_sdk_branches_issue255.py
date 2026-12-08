@@ -241,8 +241,8 @@ async def test_stream_skips_empty_chunks_and_emits_thinking_tool_text_and_finish
     assert chunks[0].delta.reasoning_content == "reason"
     assert chunks[1].delta.stream_activity is True
     assert chunks[2].delta.content == "answer"
-    assert chunks[3].finish_reason is FinishReason.TOOL_CALLS
-    assert chunks[3].delta.tool_calls[0].function.name == "lookup"
+    assert chunks[3].finish_reason is FinishReason.CONTENT_FILTER
+    assert chunks[3].delta.tool_calls is None
 
 
 def test_conversion_and_response_empty_sdk_shapes_and_finish_mappings():
