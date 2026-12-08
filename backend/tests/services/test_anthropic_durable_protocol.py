@@ -139,6 +139,7 @@ async def _database():
         yield
     finally:
         await Tortoise.close_connections()
+        tool_secrets.reload_keyring()
 
 
 async def _seed_agent():
