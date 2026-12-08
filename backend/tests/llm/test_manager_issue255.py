@@ -151,6 +151,8 @@ def test_get_chat_adapter_falls_back_for_unknown_provider():
         (Exception("payment required: insufficient balance"), InsufficientQuotaError),
         (Exception("rate_limit reached"), RateLimitError),
         (Exception("token count exceeds max"), ContextLengthError),
+        (Exception("Extra inputs: max_output_tokens"), ProviderError),
+        (Exception("context_length_exceeded"), ContextLengthError),
         (Exception("blocked by safety policy"), ContentFilterError),
         (Exception("upstream disconnected"), ProviderError),
     ],

@@ -177,21 +177,19 @@ async def test_chat_builds_structured_tool_thinking_request_and_response():
     config = models.generate_content.await_args.kwargs["config"]
     assert config == {
         "system_instruction": "rules",
-        "generation_config": {
-            "temperature": 0.2,
-            "top_p": 0.8,
-            "max_output_tokens": 100,
-            "thinking_config": {"thinking_budget": 256},
-            "response_schema": {"type": "object"},
-            "response_mime_type": "application/json",
-        },
+        "temperature": 0.2,
+        "top_p": 0.8,
+        "max_output_tokens": 100,
+        "thinking_config": {"thinking_budget": 256},
+        "response_schema": {"type": "object"},
+        "response_mime_type": "application/json",
         "tools": [
             {
                 "function_declarations": [
                     {
                         "name": "lookup",
                         "description": "Search",
-                        "parameters": {"type": "object"},
+                        "parameters_json_schema": {"type": "object"},
                     }
                 ]
             }
@@ -237,10 +235,8 @@ async def test_stream_skips_empty_chunks_and_emits_thinking_tool_text_and_finish
         ]
 
     assert models.generate_content_stream.await_args.kwargs["config"] == {
-        "generation_config": {
-            "thinking_config": {"thinking_budget": 0},
-            "response_mime_type": "application/json",
-        }
+        "thinking_config": {"thinking_budget": 0},
+        "response_mime_type": "application/json",
     }
     assert chunks[0].delta.reasoning_content == "reason"
     assert chunks[1].delta.stream_activity is True
@@ -356,10 +352,8 @@ async def test_chat_json_mode_disables_thinking_without_system_or_tools():
         )
 
     assert models.generate_content.await_args.kwargs["config"] == {
-        "generation_config": {
-            "thinking_config": {"thinking_budget": 0},
-            "response_mime_type": "application/json",
-        }
+        "thinking_config": {"thinking_budget": 0},
+        "response_mime_type": "application/json",
     }
     assert result.content == "json"
 
@@ -408,14 +402,12 @@ async def test_stream_builds_full_schema_request_and_finishes_without_tools():
 
     assert models.generate_content_stream.await_args.kwargs["config"] == {
         "system_instruction": "rules",
-        "generation_config": {
-            "temperature": 0.1,
-            "top_p": 0.9,
-            "max_output_tokens": 64,
-            "thinking_config": {"thinking_budget": 8192},
-            "response_schema": {"type": "string"},
-            "response_mime_type": "application/json",
-        },
+        "temperature": 0.1,
+        "top_p": 0.9,
+        "max_output_tokens": 64,
+        "thinking_config": {"thinking_budget": 8192},
+        "response_schema": {"type": "string"},
+        "response_mime_type": "application/json",
         "tools": [{"function_declarations": [{"name": "ping", "description": ""}]}],
     }
     assert chunks[0].delta.content == "done"

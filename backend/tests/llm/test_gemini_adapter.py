@@ -182,11 +182,45 @@ def test_converts_multimodal_history_tool_results_and_declarations():
                 {
                     "name": "lookup",
                     "description": "Search docs",
-                    "parameters": {"type": "object"},
+                    "parameters_json_schema": {"type": "object"},
                 }
             ]
         }
     ]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("streaming", [False, True])
+async def test_edit_tool_request_passes_real_sdk_validation(streaming, monkeypatch):
+    from google.genai import types
+    from app.llm.tools.registry import ToolRegistry
+    from app.llm.tools import sandbox_files
+    from app.llm.tools.sandbox_files import register_sandbox_file_tools
+
+    tool_registry = ToolRegistry()
+    monkeypatch.setattr(sandbox_files, "tool_registry", tool_registry)
+    register_sandbox_file_tools()
+    tool = ToolDefinition.model_validate(tool_registry.to_openai_sandbox_tools(["edit"])[0])
+    client = build_client(result=response([]), stream=AsyncChunks([]))
+    adapter = build_adapter(max_output_tokens=650, default_params={"thinking": False})
+
+    with patch("google.genai.Client", return_value=client):
+        if streaming:
+            _ = [chunk async for chunk in adapter.chat_stream(
+                [Message(role=MessageRole.USER, content="Edit the file")], tools=[tool]
+            )]
+            request = client.aio.models.generate_content_stream.await_args.kwargs
+        else:
+            await adapter.chat([Message(role=MessageRole.USER, content="Edit the file")], tools=[tool])
+            request = client.aio.models.generate_content.await_args.kwargs
+
+    config = types.GenerateContentConfig.model_validate(request["config"])
+    declaration = config.tools[0].function_declarations[0]
+    properties = declaration.parameters_json_schema["properties"]["edits"]["items"]["properties"]
+    for name in ("line", "end_line"):
+        assert [option["type"] for option in properties[name]["oneOf"]] == ["integer", "string"]
+    assert config.max_output_tokens == 650
+    assert config.thinking_config.thinking_budget == 0
 
 
 @pytest.mark.anyio
@@ -236,21 +270,19 @@ async def test_chat_builds_request_and_normalizes_reasoning_tool_and_usage():
         "contents": [{"role": "user", "parts": [{"text": "Find docs"}]}],
         "config": {
             "system_instruction": "Follow policy",
-            "generation_config": {
-                "temperature": 0.2,
-                "top_p": 0.8,
-                "max_output_tokens": 321,
-                "thinking_config": {"thinking_budget": 2048},
-                "response_schema": schema,
-                "response_mime_type": "application/json",
-            },
+            "temperature": 0.2,
+            "top_p": 0.8,
+            "max_output_tokens": 321,
+            "thinking_config": {"thinking_budget": 2048},
+            "response_schema": schema,
+            "response_mime_type": "application/json",
             "tools": [
                 {
                     "function_declarations": [
                         {
                             "name": "lookup",
                             "description": "",
-                            "parameters": {"type": "object"},
+                            "parameters_json_schema": {"type": "object"},
                         }
                     ]
                 }
@@ -341,7 +373,7 @@ async def test_chat_stream_normalizes_reasoning_content_tool_activity_and_finish
         ]
 
     request = client.aio.models.generate_content_stream.await_args.kwargs
-    assert request["config"]["generation_config"] == {
+    assert request["config"] == {
         "thinking_config": {"thinking_budget": 0},
         "response_mime_type": "application/json",
     }

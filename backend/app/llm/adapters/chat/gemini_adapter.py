@@ -246,9 +246,9 @@ class GeminiAdapter(BaseChatAdapter):
                 "name": tool.function.name,
                 "description": tool.function.description or "",
             }
-            # Gemini 使用 parameters 而不是 input_schema
+            # JSON Schema preserves unions such as oneOf, unlike the SDK's Schema model.
             if tool.function.parameters:
-                func_decl["parameters"] = tool.function.parameters
+                func_decl["parameters_json_schema"] = tool.function.parameters
             function_declarations.append(func_decl)
 
         return [{"function_declarations": function_declarations}]
@@ -404,10 +404,7 @@ class GeminiAdapter(BaseChatAdapter):
         if system_instruction:
             request_kwargs["config"] = {"system_instruction": system_instruction}
         if generation_config:
-            if "config" in request_kwargs:
-                request_kwargs["config"]["generation_config"] = generation_config
-            else:
-                request_kwargs["config"] = {"generation_config": generation_config}
+            request_kwargs.setdefault("config", {}).update(generation_config)
         if gemini_tools:
             if "config" in request_kwargs:
                 request_kwargs["config"]["tools"] = gemini_tools
@@ -531,10 +528,7 @@ class GeminiAdapter(BaseChatAdapter):
         if system_instruction:
             request_kwargs["config"] = {"system_instruction": system_instruction}
         if generation_config:
-            if "config" in request_kwargs:
-                request_kwargs["config"]["generation_config"] = generation_config
-            else:
-                request_kwargs["config"] = {"generation_config": generation_config}
+            request_kwargs.setdefault("config", {}).update(generation_config)
         if gemini_tools:
             if "config" in request_kwargs:
                 request_kwargs["config"]["tools"] = gemini_tools

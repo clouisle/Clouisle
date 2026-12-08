@@ -188,7 +188,10 @@ async def test_chat_builds_config_and_parses_tool_response(monkeypatch):
     request = models.generate_content.await_args.kwargs
     config = request["config"]
     assert config["system_instruction"] == "rules"
-    assert config["generation_config"] == {
+    assert {key: config[key] for key in (
+        "temperature", "top_p", "max_output_tokens", "thinking_config",
+        "response_schema", "response_mime_type",
+    )} == {
         "temperature": 0.2,
         "top_p": 0.8,
         "max_output_tokens": 100,
@@ -242,9 +245,7 @@ async def test_chat_stream_skips_empty_chunks_and_emits_all_part_types(monkeypat
     ]
 
     models.generate_content_stream.assert_awaited_once()
-    config = models.generate_content_stream.await_args.kwargs["config"][
-        "generation_config"
-    ]
+    config = models.generate_content_stream.await_args.kwargs["config"]
     assert config == {
         "thinking_config": {"thinking_budget": 0},
         "response_mime_type": "application/json",
