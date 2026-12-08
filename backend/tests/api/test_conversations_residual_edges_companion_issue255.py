@@ -299,6 +299,11 @@ async def test_trends_uses_30_day_empty_access_shape(monkeypatch):
         "conversations": 0,
         "messages": 0,
         "tokens": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "cache_read_tokens": 0,
+        "cache_creation_tokens": 0,
+        "cache_hit_rate": None,
     }
 
 

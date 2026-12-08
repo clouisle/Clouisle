@@ -326,7 +326,10 @@ class OpenAIModelAdapter(ModelAdapter):
                     else None
                 )
                 started: list[ToolCall] = []
-                if delta is not None and getattr(delta, "tool_calls", None):
+                has_tool_delta = bool(
+                    delta is not None and getattr(delta, "tool_calls", None)
+                )
+                if has_tool_delta:
                     started = accumulator.accumulate(delta.tool_calls)
                     if not started and not accumulator.has_calls():
                         started = []
@@ -355,7 +358,10 @@ class OpenAIModelAdapter(ModelAdapter):
                     reasoning_content=reasoning,
                     tool_call_starts=started or None,
                     tool_calls=completed or None,
-                    stream_activity=bool(content or reasoning or started),
+                    tool_call_delta=has_tool_delta,
+                    stream_activity=bool(
+                        content or reasoning or started or has_tool_delta
+                    ),
                     finish_reason=finish if raw_reason else None,
                     stop_details=_stop_details(raw_finish if raw_reason else None),
                     usage=usage,

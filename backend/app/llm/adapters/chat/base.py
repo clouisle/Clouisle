@@ -29,43 +29,62 @@ from app.llm.types import (
 logger = logging.getLogger(__name__)
 
 
+def _read_usage_field(obj: Any, name: str) -> Any:
+    if isinstance(obj, dict):
+        return obj.get(name)
+    return getattr(obj, name, None)
+
+
 def extract_cached_tokens(usage: Any) -> int:
     """
     从 OpenAI 兼容 usage 对象提取缓存命中 token 数。
 
     优先读取 prompt_tokens_details.cached_tokens（OpenAI/OpenAI 兼容/Moonshot），
-    回退读取 prompt_cache_hit_tokens（DeepSeek）、cached_prompt_text_tokens（xAI 原生）。
+    回退读取 prompt_cache_hit_tokens（DeepSeek）、cached_prompt_text_tokens（xAI 原生）、
+    cache_read_input_tokens（Anthropic 兼容）。
     """
-    details = getattr(usage, "prompt_tokens_details", None)
+    details = _read_usage_field(usage, "prompt_tokens_details")
     if details:
-        return int(getattr(details, "cached_tokens", 0) or 0)
-    deepseek_hit = getattr(usage, "prompt_cache_hit_tokens", None)
+        cached = int(_read_usage_field(details, "cached_tokens") or 0)
+        if cached:
+            return cached
+    deepseek_hit = _read_usage_field(usage, "prompt_cache_hit_tokens")
     if deepseek_hit:
         return int(deepseek_hit)
-    return int(getattr(usage, "cached_prompt_text_tokens", 0) or 0)
+    xai_hit = _read_usage_field(usage, "cached_prompt_text_tokens")
+    if xai_hit:
+        return int(xai_hit)
+    return int(_read_usage_field(usage, "cache_read_input_tokens") or 0)
 
 
 def extract_total_input_tokens(usage: Any) -> int:
     """返回供应商报告的完整输入 token 数，优先 DeepSeek hit + miss。"""
-    cache_miss = getattr(usage, "prompt_cache_miss_tokens", None)
+    cache_miss = _read_usage_field(usage, "prompt_cache_miss_tokens")
     if cache_miss is not None:
-        return int(getattr(usage, "prompt_cache_hit_tokens", 0) or 0) + int(
+        return int(_read_usage_field(usage, "prompt_cache_hit_tokens") or 0) + int(
             cache_miss or 0
         )
-    return int(getattr(usage, "prompt_tokens", 0) or 0)
+    return int(_read_usage_field(usage, "prompt_tokens") or 0)
 
 
 def usage_from_openai_usage(usage: Any) -> Usage:
     """Build Usage from an OpenAI-compatible object with missing fields tolerated."""
-    prompt_tokens = int(getattr(usage, "prompt_tokens", 0) or 0)
-    completion_tokens = int(getattr(usage, "completion_tokens", 0) or 0)
-    total_tokens = int(getattr(usage, "total_tokens", 0) or 0)
+    prompt_tokens = int(_read_usage_field(usage, "prompt_tokens") or 0)
+    completion_tokens = int(_read_usage_field(usage, "completion_tokens") or 0)
+    total_tokens = int(_read_usage_field(usage, "total_tokens") or 0)
+    details = _read_usage_field(usage, "prompt_tokens_details")
+    cache_creation = int(
+        _read_usage_field(usage, "cache_creation_tokens")
+        or _read_usage_field(usage, "cache_creation_input_tokens")
+        or (_read_usage_field(details, "cache_write_tokens") if details else 0)
+        or 0
+    )
     return Usage(
         prompt_tokens=prompt_tokens,
         completion_tokens=completion_tokens,
         total_tokens=total_tokens or (prompt_tokens + completion_tokens),
         cache_read_tokens=extract_cached_tokens(usage),
-        cache_creation_tokens=int(getattr(usage, "cache_creation_tokens", 0) or 0),
+        cache_creation_tokens=cache_creation,
         total_input_tokens=extract_total_input_tokens(usage),
     )
 
@@ -417,6 +436,7 @@ class BaseChatAdapter(ABC):
         usage: Usage | None = None,
         response_id: str | None = None,
         stream_activity: bool = False,
+        tool_call_delta: bool = False,
     ) -> ChatStreamChunk:
         """
         创建流式响应块
@@ -441,6 +461,7 @@ class BaseChatAdapter(ABC):
                 reasoning_content=reasoning_content,
                 tool_calls=tool_calls,
                 tool_call_starts=tool_call_starts,
+                tool_call_delta=tool_call_delta,
                 stream_activity=stream_activity,
             ),
             finish_reason=finish_reason,

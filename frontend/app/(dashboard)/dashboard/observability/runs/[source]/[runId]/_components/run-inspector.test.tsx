@@ -553,3 +553,85 @@ test('renders operator error detail, user message, and conversation id on failed
   expect(content).toContain('runInspector.trace.copyDetail')
   act(() => renderer.unmount())
 })
+
+test('displays model/tool time breakdown and per-step first token and request context stats', async () => {
+  getTrajectoryEntry.mockResolvedValueOnce({
+    id: 'model-1',
+    kind: 'model',
+    input: {
+      scope: 'application',
+      model: 'gpt-4o',
+      messages: [{ role: 'user', content: 'hi' }],
+      tools: [],
+      options: {},
+      stats: { message_count: 12, image_count: 3, tool_count: 4 },
+    },
+    output: {
+      content: 'ok',
+      reasoning: '',
+      tool_calls: [],
+      finish_reason: 'stop',
+      first_token_ms: 650,
+    },
+    partial: false,
+    recorded: true,
+  })
+
+  const renderer = await render()
+  await flush()
+  const rendered = renderedText(renderer)
+  expect(rendered).toContain('runInspector.metrics.modelTime')
+  expect(rendered).toContain('1.20 s (1)')
+  expect(rendered).toContain('runInspector.metrics.toolTime')
+  expect(rendered).toContain('300 ms (1)')
+  expect(rendered).toContain('650 ms')
+  expect(rendered).toContain('runInspector.inspector.requestContext')
+  expect(rendered).toContain('runInspector.inspector.requestStats')
+  act(() => renderer.unmount())
+})
+
+test('preserves unknown and partial durations in aggregate model and tool metrics', async () => {
+  getRun.mockImplementationOnce(async () => ({
+    run: { ...run, status: 'running', finished_at: null },
+    spans: [],
+    trajectory: [
+      { ...modelEntry, id: 'model-running', status: 'running', finished_at: null, duration_ms: null },
+      { ...toolEntry, id: 'tool-done', duration_ms: 300 },
+      { ...toolEntry, id: 'tool-running', status: 'running', finished_at: null, duration_ms: null },
+    ],
+    trace: { complete: false, expired: false, truncated: false, recorded_count: 3 },
+    meta,
+  }))
+
+  const renderer = await render()
+  await flush()
+  const rendered = renderedText(renderer)
+  expect(rendered).toContain('— (1)')
+  expect(rendered).not.toContain('0 ms (1)')
+  expect(rendered).toContain('runInspector.metrics.partialDuration')
+  act(() => renderer.unmount())
+})
+
+test('renders aggregated and per-step prompt cache hits when model usage reports cache_read', async () => {
+  getRun.mockImplementationOnce(async () => ({
+    run,
+    spans: [],
+    trajectory: [
+      {
+        ...modelEntry,
+        id: 'model-cached',
+        token_usage: { prompt: 1000, completion: 50, total: 1050, cache_read: 800 },
+      },
+    ],
+    trace: { complete: true, expired: false, truncated: false, recorded_count: 1 },
+    meta,
+  }))
+
+  const renderer = await render()
+  await flush()
+  const rendered = renderedText(renderer)
+  expect(rendered).toContain('runInspector.metrics.cacheHit')
+  expect(rendered).toContain('800 (80.0%)')
+  expect(rendered).toContain('runInspector.steps.cacheHitRate')
+  act(() => renderer.unmount())
+})

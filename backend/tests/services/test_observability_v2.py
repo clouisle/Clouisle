@@ -2124,7 +2124,8 @@ async def test_custom_windows_filter_boundaries_and_cache_by_utc(
 
         def values(self, *fields):
             self.rows = [
-                {field: getattr(row, field) for field in fields} for row in self.rows
+                {field: getattr(row, field, None) for field in fields}
+                for row in self.rows
             ]
             return self
 

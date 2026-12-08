@@ -11,6 +11,11 @@ export interface DashboardStats {
     total_conversations: number
     total_messages: number
     total_tokens: number
+    prompt_tokens?: number
+    completion_tokens?: number
+    cache_read_tokens?: number
+    cache_creation_tokens?: number
+    cache_hit_rate?: number | null
   }
   active_users: {
     dau: number
@@ -37,6 +42,11 @@ export interface DashboardTrends {
     new_conversations: number
     messages: number
     tokens: number
+    prompt_tokens?: number
+    completion_tokens?: number
+    cache_read_tokens?: number
+    cache_creation_tokens?: number
+    cache_hit_rate?: number | null
   }>
 }
 
@@ -44,6 +54,9 @@ export interface DashboardActivitySummary {
   conversations: number
   messages: number
   tokens: number
+  prompt_tokens?: number
+  cache_read_tokens?: number
+  cache_hit_rate?: number | null
 }
 
 
@@ -59,6 +72,9 @@ export interface TeamTokenUsage {
   team_id: string
   name: string
   total_tokens: number
+  prompt_tokens?: number
+  cache_read_tokens?: number
+  cache_hit_rate?: number | null
   conversations: number
   messages: number
 }

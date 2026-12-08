@@ -596,6 +596,7 @@ class ClouisleModelAdapter:
                 if delta.tool_calls
                 else None
             ),
+            tool_call_delta=delta.tool_call_delta,
             stream_activity=delta.stream_activity,
             finish_reason=_core_finish_reason(chunk.finish_reason),
             stop_details=_core_stop_details(chunk.stop_details),
@@ -1009,6 +1010,7 @@ class ClouisleToolProvider:
                 display_result = json.dumps(
                     tool_result.display_result, ensure_ascii=False
                 )
+                metric_status = "completed"
                 self._store_record(
                     call,
                     arguments,
@@ -1660,6 +1662,7 @@ class _ProductHost:
         finish_reason: str | None,
         usage: Usage | None,
         error: str | None,
+        first_token_ms: int | None = None,
     ) -> None:
         if handle is None:
             return
@@ -1668,14 +1671,18 @@ class _ProductHost:
 
             token_usage: dict[str, int] | None = None
             if usage is not None:
+                prompt = int(usage.prompt_tokens or 0)
+                completion = int(usage.completion_tokens or 0)
+                total = int(usage.total_tokens or 0) or (prompt + completion)
                 token_usage = {
-                    "prompt": int(usage.prompt_tokens or 0),
-                    "completion": int(usage.completion_tokens or 0),
-                    "total": int(usage.total_tokens or 0),
+                    "prompt": prompt,
+                    "completion": completion,
+                    "total": total,
                 }
                 for key, attribute in (
                     ("cache_read", "cache_read_tokens"),
                     ("cache_creation", "cache_creation_tokens"),
+                    ("total_input", "total_input_tokens"),
                 ):
                     value = int(getattr(usage, attribute, 0) or 0)
                     if value:
@@ -1689,6 +1696,7 @@ class _ProductHost:
                 finish_reason=finish_reason,
                 token_usage=token_usage,
                 error=error,
+                first_token_ms=first_token_ms,
             )
         except Exception:
             logger.debug("Model response trajectory dropped", exc_info=True)
@@ -1816,6 +1824,7 @@ class AgentLoop:
         finish_reason: str | None,
         usage: Any,
         error: str | None = None,
+        first_token_ms: int | None = None,
     ) -> None:
         await self._host.finish_model_trajectory(
             handle,
@@ -1826,6 +1835,7 @@ class AgentLoop:
             finish_reason=finish_reason,
             usage=usage,
             error=error,
+            first_token_ms=first_token_ms,
         )
 
     async def _finalize_active_model(self, status: str, error: str | None) -> None:

@@ -211,6 +211,7 @@ class ModelChunk:
     reasoning_content: str | None = None
     tool_call_starts: Sequence[ToolCall] | None = None
     tool_calls: Sequence[ToolCall] | None = None
+    tool_call_delta: bool = False
     stream_activity: bool = False
     finish_reason: FinishReason | None = None
     stop_details: StopDetails | None = None

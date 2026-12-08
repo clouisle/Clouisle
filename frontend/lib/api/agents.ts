@@ -1305,6 +1305,11 @@ export interface ConversationTrends {
     conversations: number
     messages: number
     tokens: number
+    prompt_tokens?: number
+    completion_tokens?: number
+    cache_read_tokens?: number
+    cache_creation_tokens?: number
+    cache_hit_rate?: number | null
     users?: Record<string, {
       name: string
       conversations: number

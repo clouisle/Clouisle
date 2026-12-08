@@ -27,3 +27,13 @@ export const CHART_HOVER_CURSOR = {
   fill: 'var(--chart-crosshair)',
   fillOpacity: 0.32,
 }
+
+export const CHART_SEMANTIC_COLORS = {
+  uncachedInput: 'var(--chart-1)',
+  cacheRead: '#10b981',
+  completion: 'var(--chart-3)',
+  cacheHitRate: '#059669',
+  latencyP95: 'var(--chart-5)',
+  latencyP50: 'var(--chart-2)',
+  firstToken: 'var(--chart-3)',
+} as const

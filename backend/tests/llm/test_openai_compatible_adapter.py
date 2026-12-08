@@ -339,6 +339,42 @@ async def test_chat_maps_finish_reason_without_usage(provider_reason, expected):
 
 
 @pytest.mark.anyio
+async def test_chat_stream_captures_usage_on_choice_finish_chunk():
+    async def stream():
+        yield SimpleNamespace(
+            choices=[
+                SimpleNamespace(
+                    delta=SimpleNamespace(
+                        content="ok", tool_calls=None, model_extra=None
+                    ),
+                    finish_reason="stop",
+                )
+            ],
+            usage=SimpleNamespace(
+                prompt_tokens=1102,
+                completion_tokens=16,
+                total_tokens=1118,
+                prompt_tokens_details=SimpleNamespace(cached_tokens=1024),
+            ),
+        )
+
+    client = FakeAsyncOpenAI(stream())
+    with patch("openai.AsyncOpenAI", return_value=client):
+        chunks = [
+            chunk
+            async for chunk in OpenAICompatibleAdapter(build_model()).chat_stream(
+                [Message(role=MessageRole.USER, content="Hi")]
+            )
+        ]
+
+    assert len(chunks) == 1
+    assert chunks[0].usage is not None
+    assert chunks[0].usage.cache_read_tokens == 1024
+    assert chunks[0].usage.prompt_tokens == 1102
+    client.close.assert_awaited_once()
+
+
+@pytest.mark.anyio
 async def test_chat_closes_client_when_request_fails():
     client = FakeAsyncOpenAI(error=RuntimeError("provider unavailable"))
 

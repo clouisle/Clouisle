@@ -39,11 +39,23 @@ function readTimeRange(period: string | null, start: string | null, end: string 
 }
 
 function summarizeDashboardActivity(data: DashboardTrends['data']): DashboardActivitySummary {
-  const summary: DashboardActivitySummary = { conversations: 0, messages: 0, tokens: 0 }
+  const summary: DashboardActivitySummary = {
+    conversations: 0,
+    messages: 0,
+    tokens: 0,
+    prompt_tokens: 0,
+    cache_read_tokens: 0,
+    cache_hit_rate: null,
+  }
   for (const point of data) {
     summary.conversations += point.new_conversations
     summary.messages += point.messages
     summary.tokens += point.tokens
+    summary.prompt_tokens = (summary.prompt_tokens ?? 0) + (point.prompt_tokens ?? 0)
+    summary.cache_read_tokens = (summary.cache_read_tokens ?? 0) + (point.cache_read_tokens ?? 0)
+  }
+  if ((summary.prompt_tokens ?? 0) > 0) {
+    summary.cache_hit_rate = Math.min(1, Math.max(0, (summary.cache_read_tokens ?? 0) / (summary.prompt_tokens ?? 1)))
   }
   return summary
 }

@@ -438,6 +438,12 @@ async def run_bootstrap_steps() -> None:
 
     await init_agent_run_error_detail()
 
+    from app.core.observability_cache_tokens_migration import (
+        init_observability_cache_tokens,
+    )
+
+    await init_observability_cache_tokens()
+
     from app.core.message_output_truncated_migration import (
         init_message_output_truncated,
     )

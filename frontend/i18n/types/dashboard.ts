@@ -10,6 +10,8 @@ export type DashboardMessages = {
       percentage: string
       usageCount: string
       tokenUsage: string
+      cacheRead: string
+      cacheHit: string
       conversations: string
       messages: string
       team: string
@@ -74,6 +76,9 @@ export type DashboardMessages = {
     }
     models: {
       avgTokensPerMessage: string
+      cacheReadTokens: string
+      cacheHitRateHint: string
+      cacheHitUnavailable: string
       tokenTrend: string
       tokenTrendDesc: string
       teamRanking: string
@@ -118,6 +123,7 @@ export type DashboardMessages = {
         activeUsers: string
         conversations: string
         tokens: string
+        cacheHitHint: string
         messages: string
         teams: string
         teamsDesc: string
@@ -246,11 +252,14 @@ export type DashboardMessages = {
         none: string
       }
       metrics: {
+        agentGroup: string
+        workflowGroup: string
         agentSubmitted: string
         agentSuccessRate: string
         agentP95: string
         firstTokenP95: string
         agentTokens: string
+        cacheHitSummary: string
         workflowSubmitted: string
         workflowSuccessRate: string
         workflowP95: string
@@ -270,6 +279,11 @@ export type DashboardMessages = {
         tokenTrend: string
         tokenTrendDesc: string
         tokens: string
+        uncachedTokens: string
+        cachedTokens: string
+        outputTokens: string
+        otherTokens: string
+        cacheHitRate: string
         sampleCoverage: string
       }
       runs: {
@@ -284,6 +298,7 @@ export type DashboardMessages = {
           queue: string
           duration: string
           tokens: string
+          cache: string
           error: string
           trace: string
         }
@@ -301,6 +316,7 @@ export type DashboardMessages = {
         p95: string
         firstTokenP95: string
         tokens: string
+        cacheHit: string
       }
       queues: {
         workers: string
@@ -383,6 +399,10 @@ export type DashboardMessages = {
           duration: string
           firstToken: string
           tokens: string
+          cacheHit: string
+          modelTime: string
+          toolTime: string
+          partialDuration: string
         }
         trace: {
           summary: string
@@ -423,6 +443,8 @@ export type DashboardMessages = {
           noTrajectoryHint: string
           previewUnrecorded: string
           previewPartial: string
+          cacheHit: string
+          cacheHitRate: string
           legacyTitle: string
           legacyNotice: string
           legacyUnrecorded: string
@@ -449,6 +471,9 @@ export type DashboardMessages = {
           started: string
           finished: string
           duration: string
+          firstToken: string
+          requestContext: string
+          requestStats: string
           model: string
           modelError: string
           errorMessage: string

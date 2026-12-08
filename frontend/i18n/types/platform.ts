@@ -499,6 +499,11 @@ export type PlatformMessages = {
         totalConversations: string
         totalMessages: string
         totalTokens: string
+        cacheHitRate: string
+        cacheRead: string
+        cacheHitHint: string
+        cachedTokensHint: string
+        messagesHint: string
         successRate: string
         last7Days: string
         conversations: string

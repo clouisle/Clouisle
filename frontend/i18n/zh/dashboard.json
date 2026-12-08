@@ -8,6 +8,8 @@
       "percentage": "占比",
       "usageCount": "使用次数",
       "tokenUsage": "Token 消耗",
+      "cacheRead": "缓存命中 Token",
+      "cacheHit": "缓存命中",
       "conversations": "对话数",
       "messages": "消息数",
       "team": "团队",
@@ -72,8 +74,11 @@
     },
     "models": {
       "avgTokensPerMessage": "平均 Token/消息",
-      "tokenTrend": "Token 使用趋势",
-      "tokenTrendDesc": "每日 Token 消耗趋势",
+      "cacheReadTokens": "缓存命中 Token",
+      "cacheHitRateHint": "缓存命中率 {rate}",
+      "cacheHitUnavailable": "暂无缓存命中",
+      "tokenTrend": "Token 与缓存趋势",
+      "tokenTrendDesc": "每日 Token 消耗与缓存命中趋势（K/M/B）",
       "teamRanking": "团队 Token 排行",
       "teamRankingDesc": "各团队 Token 使用排行",
       "modelDetails": "模型详情",
@@ -116,6 +121,7 @@
         "activeUsers": "活跃用户",
         "conversations": "对话数",
         "tokens": "Token 消耗",
+        "cacheHitHint": "缓存命中 {rate} · {cached}",
         "messages": "消息数",
         "teams": "团队",
         "teamsDesc": "总团队数",
@@ -244,11 +250,14 @@
         "none": "当前没有报告的问题。"
       },
       "metrics": {
+        "agentGroup": "Agent 运行态",
+        "workflowGroup": "Workflow 运行态",
         "agentSubmitted": "Agent 已提交运行",
         "agentSuccessRate": "Agent 成功率",
         "agentP95": "Agent P95 耗时",
         "firstTokenP95": "首 Token P95 {value}",
         "agentTokens": "Agent Token",
+        "cacheHitSummary": "缓存命中 {rate} · {cached}",
         "workflowSubmitted": "Workflow 已提交运行",
         "workflowSuccessRate": "Workflow 成功率",
         "workflowP95": "Workflow P95 耗时",
@@ -265,9 +274,14 @@
         "latencyTrendDesc": "P95 与首 Token P95 耗时，单位为毫秒；无可用样本时保持空值。",
         "p95": "P95 耗时（毫秒）",
         "firstTokenP95": "首 Token P95（毫秒）",
-        "tokenTrend": "Token 趋势",
-        "tokenTrendDesc": "按时间桶展示运行产生的 Token 数。",
+        "tokenTrend": "Token 与缓存命中趋势",
+        "tokenTrendDesc": "按时间桶展示缓存命中 / 未命中 Token（K/M/B）及缓存命中率（%）。",
         "tokens": "Token",
+        "uncachedTokens": "未命中输入",
+        "cachedTokens": "缓存命中",
+        "outputTokens": "输出 Token",
+        "otherTokens": "其他 Token",
+        "cacheHitRate": "缓存命中率 (%)",
         "sampleCoverage": "该时间桶内 {samples} 次运行"
       },
       "runs": {
@@ -282,6 +296,7 @@
           "queue": "排队",
           "duration": "耗时",
           "tokens": "Token",
+          "cache": "缓存命中",
           "error": "错误",
           "trace": "追踪"
         }
@@ -298,7 +313,8 @@
         "p50": "P50",
         "p95": "P95",
         "firstTokenP95": "首 Token P95",
-        "tokens": "Token"
+        "tokens": "Token",
+        "cacheHit": "缓存命中"
       },
       "queues": {
         "workers": "Worker",
@@ -380,7 +396,11 @@
           "queue": "排队",
           "duration": "耗时",
           "firstToken": "首 Token",
-          "tokens": "Token"
+          "tokens": "Token",
+          "cacheHit": "缓存命中",
+          "modelTime": "模型耗时",
+          "toolTime": "工具耗时",
+          "partialDuration": "{duration} ({timed}/{total} 已计时)"
         },
         "trace": {
           "summary": "已记录 {recorded} 个跨度 · {complete}",
@@ -421,6 +441,8 @@
           "noTrajectoryHint": "仅运行摘要可用。启用轨迹记录的运行会包含模型、工具与节点步骤。",
           "previewUnrecorded": "未记录",
           "previewPartial": "部分记录",
+          "cacheHit": "缓存 {cached}",
+          "cacheHitRate": "缓存 {cached} ({rate}%)",
           "legacyTitle": "历史跨度",
           "legacyNotice": "此运行没有已记录的轨迹。以下仅为此前保留的跨度摘要，未捕获输入与输出。",
           "legacyUnrecorded": "载荷未记录"
@@ -447,6 +469,9 @@
           "started": "开始时间",
           "finished": "结束时间",
           "duration": "耗时",
+          "firstToken": "首 Token",
+          "requestContext": "请求上下文",
+          "requestStats": "{messages} 条消息 · {images} 张图片 · {tools} 个工具",
           "model": "模型",
           "modelError": "模型错误",
           "errorMessage": "错误信息",

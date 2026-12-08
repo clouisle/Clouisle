@@ -760,6 +760,7 @@ class AnthropicAdapter(BaseChatAdapter):
                                 yield self.create_stream_chunk(
                                     response_id=response_id,
                                     tool_call_starts=tool_call_starts,
+                                    tool_call_delta=True,
                                     stream_activity=True,
                                 )
                         continue
@@ -797,6 +798,7 @@ class AnthropicAdapter(BaseChatAdapter):
                                 current_tool_use["input"] += partial_json
                                 yield self.create_stream_chunk(
                                     response_id=response_id,
+                                    tool_call_delta=True,
                                     stream_activity=True,
                                 )
 

@@ -52,6 +52,7 @@ describe('StatCard', () => {
   test('formats large numbers compactly when asked', () => {
     const renderer = render(<StatCard title="Tokens" value={3000000} compact />)
     expect(text(renderer)).toContain('3.0M')
+    expect(formatCompactNumber(2_500_000_000)).toBe('2.5B')
   })
 
   test('animates the value up to its final number when animation is enabled', () => {

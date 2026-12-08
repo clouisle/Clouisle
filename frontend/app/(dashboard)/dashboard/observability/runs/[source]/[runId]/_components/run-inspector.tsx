@@ -18,6 +18,7 @@ import {
 } from '@/components/ui/select'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { isRecord } from '@/lib/utils'
+import { formatCompactNumber } from '@/components/dashboard/stat-card'
 import {
   observabilityApi,
   type ObservabilitySource,
@@ -49,7 +50,7 @@ const KIND_STYLE: Record<string, { dot: string; bar: string; badge: string }> = 
 
 const kindStyle = (kind: string) => KIND_STYLE[kind] ?? KIND_STYLE.unknown
 const isFailed = (status: string) => /fail|error|timeout|abort/i.test(status)
-const formatMetric = (value: number | null | undefined) => value == null ? '—' : new Intl.NumberFormat().format(value)
+const formatMetric = (value: number | null | undefined) => value == null ? '—' : formatCompactNumber(value)
 const formatMs = (value: number | null | undefined) => value == null ? '—' : value < 1000 ? `${Math.round(value)} ms` : `${(value / 1000).toFixed(2)} s`
 const formatText = (value: unknown): string => typeof value === 'string' ? value : (JSON.stringify(value, null, 2) ?? String(value))
 const hasTiming = (entry: TrajectoryEntry) => Boolean(entry.started_at && Number.isFinite(Date.parse(entry.started_at)))
@@ -234,7 +235,7 @@ function RunInspectorView({
         </div>
       ) : detail && run ? (
         <>
-          <RunOverview run={run} trace={detail.trace} locale={locale} />
+          <RunOverview run={run} trace={detail.trace} entries={entries} locale={locale} />
           {failed && <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm"><span>{t('runInspector.loadError')}</span><Button variant="outline" size="sm" onClick={onReload}>{t('runInspector.retry')}</Button></div>}
           <TimelineLanes entries={filtered} allEntries={entries} run={run} source={source} selectedId={selectedId} onSelect={selectEntry} />
           <div className={`grid h-[40rem] max-h-[70dvh] min-h-0 items-stretch gap-4 ${selected ? 'grid-cols-[minmax(0,1fr)_minmax(0,1fr)]' : 'grid-cols-1'}`}>
@@ -276,10 +277,12 @@ function RunInspectorView({
 function RunOverview({
   run,
   trace,
+  entries,
   locale,
 }: {
   run: RunSummary
   trace: RunDetailResponse['trace']
+  entries: TrajectoryEntry[]
   locale: string
 }) {
   const t = useTranslations('dashboard.observability')
@@ -289,6 +292,75 @@ function RunOverview({
     const parsed = new Date(value)
     return Number.isFinite(parsed.getTime()) ? parsed.toLocaleString(locale) : '—'
   }
+  const {
+    modelCount,
+    modelTimedCount,
+    modelDurationMs,
+    toolCount,
+    toolTimedCount,
+    toolDurationMs,
+    hasModelUsage,
+    totalPromptTokens,
+    totalCacheReadTokens,
+  } = React.useMemo(() => {
+    let mCount = 0
+    let mTimed = 0
+    let mMs = 0
+    let tCount = 0
+    let tTimed = 0
+    let tMs = 0
+    let hasUsage = false
+    let promptSum = 0
+    let cacheReadSum = 0
+    for (const entry of entries) {
+      const dur = entryDuration(entry)
+      if (entry.kind === 'model') {
+        mCount += 1
+        if (dur != null) {
+          mTimed += 1
+          mMs += dur
+        }
+        if (entry.token_usage) {
+          hasUsage = true
+          promptSum +=
+            entry.token_usage.total_input ??
+            entry.token_usage.total_input_tokens ??
+            entry.token_usage.prompt ??
+            entry.token_usage.prompt_tokens ??
+            0
+          cacheReadSum += entry.token_usage.cache_read ?? entry.token_usage.cache_read_tokens ?? 0
+        }
+      } else if (entry.kind === 'tool' || entry.kind === 'retrieval') {
+        tCount += 1
+        if (dur != null) {
+          tTimed += 1
+          tMs += dur
+        }
+      }
+    }
+    return {
+      modelCount: mCount,
+      modelTimedCount: mTimed,
+      modelDurationMs: mMs,
+      toolCount: tCount,
+      toolTimedCount: tTimed,
+      toolDurationMs: tMs,
+      hasModelUsage: hasUsage,
+      totalPromptTokens: promptSum,
+      totalCacheReadTokens: cacheReadSum,
+    }
+  }, [entries])
+  const formatAggregateDuration = (durationMs: number, timed: number, total: number) => {
+    if (total === 0) return '—'
+    if (timed === 0) return `— (${total})`
+    if (timed < total) return t('runInspector.metrics.partialDuration', { duration: formatMs(durationMs), timed, total })
+    return `${formatMs(durationMs)} (${total})`
+  }
+  const cacheHitLabel = !hasModelUsage
+    ? '—'
+    : totalPromptTokens > 0
+      ? `${formatMetric(totalCacheReadTokens)} (${Math.min(100, (totalCacheReadTokens / totalPromptTokens) * 100).toFixed(1)}%)`
+      : formatMetric(totalCacheReadTokens)
   const hasErrorInfo = Boolean(
     run.error_category || run.error_code || run.error_message || run.error_detail
   )
@@ -309,6 +381,9 @@ function RunOverview({
           <Metric label={t('runInspector.metrics.duration')} value={formatMs(run.total_duration_ms)} />
           <Metric label={t('runInspector.metrics.firstToken')} value={formatMs(run.first_token_ms)} />
           <Metric label={t('runInspector.metrics.tokens')} value={formatMetric(run.total_tokens)} />
+          <Metric label={t('runInspector.metrics.cacheHit')} value={cacheHitLabel} />
+          <Metric label={t('runInspector.metrics.modelTime')} value={formatAggregateDuration(modelDurationMs, modelTimedCount, modelCount)} />
+          <Metric label={t('runInspector.metrics.toolTime')} value={formatAggregateDuration(toolDurationMs, toolTimedCount, toolCount)} />
           <Metric label={t('runInspector.metrics.team')} value={run.team_name ?? '—'} />
           <Metric label={t('runInspector.metrics.submitted')} value={when(run.submitted_at)} />
           <Metric label={t('runInspector.metrics.started')} value={when(run.started_at)} />
@@ -609,6 +684,13 @@ function TrajectoryList({
             const style = kindStyle(entry.kind)
             const duration = entryDuration(entry)
             const tokens = entry.token_usage?.total ?? entry.token_usage?.total_tokens
+            const cacheRead = entry.token_usage?.cache_read ?? entry.token_usage?.cache_read_tokens ?? 0
+            const promptTokens =
+              entry.token_usage?.total_input ??
+              entry.token_usage?.total_input_tokens ??
+              entry.token_usage?.prompt ??
+              entry.token_usage?.prompt_tokens ??
+              0
             const callNumber = modelNumbers.get(entry.id)
             const toolNumber = toolNumbers.get(entry.id)
             return (
@@ -635,6 +717,13 @@ function TrajectoryList({
                     {entry.parent_id && <span title={t('runInspector.inspector.parent')}>↳</span>}
                     {entry.model && <span className="truncate font-mono">{entry.model}</span>}
                     {tokens != null && <span>{formatMetric(tokens)} tokens</span>}
+                    {cacheRead > 0 && (
+                      <span className="text-emerald-600 dark:text-emerald-400">
+                        {promptTokens > 0
+                          ? t('runInspector.steps.cacheHitRate', { cached: formatMetric(cacheRead), rate: Math.min(100, (cacheRead / promptTokens) * 100).toFixed(1) })
+                          : t('runInspector.steps.cacheHit', { cached: formatMetric(cacheRead) })}
+                      </span>
+                    )}
                     {entry.payload_state === 'partial' && <span className="text-amber-600 dark:text-amber-300">{t('runInspector.steps.previewPartial')}</span>}
                     {entry.payload_state === 'unrecorded' && <span>{t('runInspector.steps.previewUnrecorded')}</span>}
                   </span>
@@ -857,6 +946,10 @@ function SummaryView({
 }) {
   const t = useTranslations('dashboard.observability')
   const tokenEntries = entry.token_usage ? Object.entries(entry.token_usage) : []
+  const outputRecord = isRecord(payload?.output) ? payload.output : null
+  const stepFirstTokenMs = typeof outputRecord?.first_token_ms === 'number' ? outputRecord.first_token_ms : null
+  const inputRecord = isRecord(payload?.input) ? payload.input : null
+  const requestStats = isRecord(inputRecord?.stats) ? inputRecord.stats : null
   const payloadState = entry.payload_state === 'recorded'
     ? t('runInspector.inspector.recorded')
     : entry.payload_state === 'partial'
@@ -876,8 +969,22 @@ function SummaryView({
         <Field label={t('runInspector.inspector.started')}>{when(entry.started_at)}</Field>
         <Field label={t('runInspector.inspector.finished')}>{when(entry.finished_at)}</Field>
         <Field label={t('runInspector.inspector.duration')}>{formatMs(entryDuration(entry))}</Field>
+        {stepFirstTokenMs != null && (
+          <Field label={t('runInspector.inspector.firstToken')}>{formatMs(stepFirstTokenMs)}</Field>
+        )}
         <Field label={t('runInspector.inspector.model')}>{entry.model ?? '—'}</Field>
       </div>
+      {requestStats && (
+        <Field label={t('runInspector.inspector.requestContext')}>
+          <span className="font-mono text-xs">
+            {t('runInspector.inspector.requestStats', {
+              messages: Number(requestStats.message_count ?? 0),
+              images: Number(requestStats.image_count ?? 0),
+              tools: Number(requestStats.tool_count ?? 0),
+            })}
+          </span>
+        </Field>
+      )}
       <Field label={t('runInspector.inspector.parent')}>
         {parent ? (
           <button type="button" title={parent.id} className="text-left font-medium underline-offset-2 hover:underline" onClick={() => onSelectEntry(parent.id)}>

@@ -385,6 +385,11 @@ async def test_trends_empty_defaults_invalid_period_to_seven_days():
         "conversations": 0,
         "messages": 0,
         "tokens": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "cache_read_tokens": 0,
+        "cache_creation_tokens": 0,
+        "cache_hit_rate": None,
     }
 
 

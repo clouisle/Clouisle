@@ -34,6 +34,7 @@ mock.module('lucide-react', () => ({
   Bot: passthrough,
   Building2: passthrough,
   Clock: passthrough,
+  Database: passthrough,
   Coins: passthrough,
   Database: passthrough,
   MessageSquare: passthrough,

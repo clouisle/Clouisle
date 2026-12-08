@@ -532,3 +532,244 @@ async def test_consumed_steering_inputs_replay_turns_then_stop_wins():
     # Both replays are non-canonical round steps, not terminal answers.
     assert all(entry["round_role"] == "assistant_step" for entry in assistant_turns)
     assert all(entry["is_round_canonical"] is False for entry in assistant_turns)
+
+
+@pytest.mark.asyncio
+async def test_streaming_without_provider_usage_backfills_trajectory_tokens_and_ttft(
+    monkeypatch,
+):
+    """When a streaming provider omits chunk.usage, model trajectory still records estimated usage and TTFT."""
+    from app.llm.types.chat import ChatStreamChunk, ChatStreamDelta
+    from app.services import observability_trajectory
+
+    captured: list[dict] = []
+
+    async def fake_request(**_kwargs):
+        return SimpleNamespace(entry_id=uuid4())
+
+    async def capture_finish(handle, **kwargs):
+        captured.append({"handle": handle, "kwargs": kwargs})
+
+    monkeypatch.setattr(observability_trajectory, "record_model_request", fake_request)
+    monkeypatch.setattr(observability_trajectory, "finish_model_call", capture_finish)
+
+    async def team_chat_stream(**_kwargs):
+        yield ChatStreamChunk(
+            id="c1",
+            model="test-model",
+            delta=ChatStreamDelta(content="hello "),
+            finish_reason=None,
+            usage=None,
+        )
+        yield ChatStreamChunk(
+            id="c2",
+            model="test-model",
+            delta=ChatStreamDelta(content="world"),
+            finish_reason="stop",
+            usage=None,
+        )
+
+    def calculate_usage(**kwargs):
+        if kwargs.get("usage") is not None:
+            u = kwargs["usage"]
+            return (u.prompt_tokens, u.completion_tokens, 0, 0, u.prompt_tokens)
+        return (4200, 12, 0, 0, 4200)
+
+    loop = AgentLoop(
+        _context(
+            streaming=True,
+            team_chat_stream=team_chat_stream,
+            calculate_usage=calculate_usage,
+            observability_run_id=uuid4(),
+        )
+    )
+    await _consume_loop(loop)
+
+    assert len(captured) == 1
+    assert captured[0]["kwargs"]["token_usage"] == {
+        "prompt": 4200,
+        "completion": 12,
+        "total": 4212,
+        "total_input": 4200,
+    }
+    assert isinstance(captured[0]["kwargs"]["first_token_ms"], int)
+    assert captured[0]["kwargs"]["first_token_ms"] >= 0
+
+
+@pytest.mark.asyncio
+async def test_view_asset_tool_records_completed_status(monkeypatch):
+    """AssetViewResult must mark dependency_metrics and tool trajectory as completed."""
+    from app.api.v1.endpoints.chat_tools import AssetViewResult
+    from app.services import observability_payload, observability_trajectory
+
+    recorded_tools: list[dict] = []
+
+    async def fake_request(**_kwargs):
+        return SimpleNamespace(entry_id=uuid4())
+
+    async def fake_finish(*_args, **_kwargs):
+        return None
+
+    async def capture_tool(**kwargs):
+        recorded_tools.append(kwargs)
+
+    monkeypatch.setattr(observability_trajectory, "record_model_request", fake_request)
+    monkeypatch.setattr(observability_trajectory, "finish_model_call", fake_finish)
+    monkeypatch.setattr(observability_trajectory, "record_tool_call", capture_tool)
+    monkeypatch.setattr(
+        observability_payload, "record_tool_payload", AsyncMock(return_value=None)
+    )
+
+    responses = [
+        _response(
+            content="",
+            tool_calls=[
+                _tool("view_asset", "call-view-1", json.dumps({"ref": "asset:1"}))
+            ],
+        ),
+        _response(content="done"),
+    ]
+
+    async def team_chat(**_kwargs):
+        return responses.pop(0)
+
+    async def execute_tool_call(tool_name, arguments, **_kwargs):
+        assert tool_name == "view_asset"
+        return AssetViewResult(
+            display_result={"kind": "asset.view", "ref": arguments["ref"]},
+            llm_result='{"kind": "asset.view", "version": 1, "ref": "asset:1"}',
+        )
+
+    loop = AgentLoop(
+        _context(
+            team_chat=team_chat,
+            execute_tool_call=execute_tool_call,
+            collect_dependency_metrics=True,
+            observability_run_id=uuid4(),
+        )
+    )
+    await _consume_loop_with_round_patches(loop)
+
+    assert loop.result.full_content == "done"
+    assert len(loop.result.dependency_metrics) == 1
+    assert loop.result.dependency_metrics[0]["name"] == "view_asset"
+    assert loop.result.dependency_metrics[0]["status"] == "completed"
+    assert len(recorded_tools) == 1
+    assert recorded_tools[0]["tool_name"] == "view_asset"
+    assert recorded_tools[0]["status"] == "completed"
+
+
+@pytest.mark.asyncio
+async def test_argument_only_tool_delta_starts_first_token_timing_not_empty_activity(
+    monkeypatch,
+):
+    """First-token timing starts on tool_call_delta, not empty-choice stream_activity."""
+    from app.llm.types.chat import (
+        ChatStreamChunk,
+        ChatStreamDelta,
+        FinishReason,
+        FunctionCall,
+        ToolCall,
+    )
+    from app.services import observability_trajectory
+
+    captured: list[dict] = []
+
+    async def fake_request(**_kwargs):
+        return SimpleNamespace(entry_id=uuid4())
+
+    async def capture_finish(handle, **kwargs):
+        captured.append({"handle": handle, "kwargs": kwargs})
+
+    monkeypatch.setattr(observability_trajectory, "record_model_request", fake_request)
+    monkeypatch.setattr(observability_trajectory, "finish_model_call", capture_finish)
+
+    fake_clock = [100.0]
+    monkeypatch.setattr("clouisle_harness.engine.time.monotonic", lambda: fake_clock[0])
+
+    async def team_chat_stream(**_kwargs):
+        # Empty-choice keepalive chunk at t=100.05s must not start TTFT
+        fake_clock[0] = 100.05
+        yield ChatStreamChunk(
+            id="c0",
+            model="test-model",
+            delta=ChatStreamDelta(stream_activity=True, tool_call_delta=False),
+            finish_reason=None,
+            usage=None,
+        )
+        # Argument-only tool delta before tool name arrives at t=100.50s starts TTFT
+        fake_clock[0] = 100.50
+        yield ChatStreamChunk(
+            id="c1",
+            model="test-model",
+            delta=ChatStreamDelta(stream_activity=True, tool_call_delta=True),
+            finish_reason=None,
+            usage=None,
+        )
+        # Name arrives later at t=101.20s
+        fake_clock[0] = 101.20
+        yield ChatStreamChunk(
+            id="c2",
+            model="test-model",
+            delta=ChatStreamDelta(
+                tool_call_starts=[
+                    ToolCall(
+                        id="call-1",
+                        function=FunctionCall(name="bash", arguments="{}"),
+                    )
+                ],
+                tool_call_delta=True,
+                stream_activity=True,
+            ),
+            finish_reason=None,
+            usage=None,
+        )
+        fake_clock[0] = 101.50
+        yield ChatStreamChunk(
+            id="c3",
+            model="test-model",
+            delta=ChatStreamDelta(
+                tool_calls=[
+                    ToolCall(
+                        id="call-1",
+                        function=FunctionCall(name="bash", arguments='{"cmd":"ls"}'),
+                    )
+                ],
+                tool_call_delta=True,
+            ),
+            finish_reason=FinishReason.TOOL_CALLS,
+            usage=None,
+        )
+
+    async def execute_tool_call(_tool_name, _arguments, **_kwargs):
+        return {"ok": True}
+
+    calls = 0
+
+    async def wrapped_stream(**kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            async for item in team_chat_stream(**kwargs):
+                yield item
+            return
+        yield ChatStreamChunk(
+            id="c4",
+            model="test-model",
+            delta=ChatStreamDelta(content="done"),
+            finish_reason=FinishReason.STOP,
+            usage=None,
+        )
+
+    loop = AgentLoop(
+        _context(
+            streaming=True,
+            team_chat_stream=wrapped_stream,
+            execute_tool_call=execute_tool_call,
+            observability_run_id=uuid4(),
+        )
+    )
+    await _consume_loop_with_round_patches(loop)
+
+    assert len(captured) == 2
+    assert captured[0]["kwargs"]["first_token_ms"] == 500
