@@ -3591,6 +3591,9 @@ msgstr "Workflow duplicated successfully"
 msgid "workflow_execution_error"
 msgstr "Workflow execution error"
 
+msgid "workflow_invalid_json_object"
+msgstr "The model did not return a valid JSON object"
+
 msgid "workflow_name_exists"
 msgstr "Workflow with this name already exists"
 

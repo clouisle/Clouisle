@@ -42,6 +42,10 @@ The model list shows:
 
 ## Adding Models
 
+### Gemini chat models
+
+Choose the Google provider and enter the Gemini model ID and API key. For tool-enabled agents, use a model that supports function calling. A model connection test does not exercise tool calls or question/approval resume; verify those flows separately with your configured model and gateway. Supported JSON Schema features and media URLs depend on the Gemini API and model version. See [upgrade guidance](../../operations/upgrading.md#gemini-tool-call-compatibility) before replacing workers with active Gemini runs.
+
 ### Add OpenAI Model
 
 1. Click **Add Model** button
@@ -100,6 +104,8 @@ Default Parameters:
 > **Note:** Models do not have an organization (`org-...`) field, and pricing has no currency field — prices are per 1M tokens in USD terms.
 
 ### Add Anthropic Model
+
+Thinking modes and sampling options vary by Claude model. Check the model's supported settings before configuring them, and test tool calls and question or approval resumption separately from the connection test. See [upgrade guidance](../../operations/upgrading.md#anthropic-tool-call-compatibility) for active runs.
 
 1. Click **Add Model** button
 2. Select provider: **Anthropic**

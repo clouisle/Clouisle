@@ -7,9 +7,33 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.utils.tool_output import unwrap_persisted_display
+
+_PROVIDER_TOOL_CALL_METADATA = frozenset({"provider_id", "thought_signature"})
+
+
+def public_tool_calls(
+    tool_calls: list[dict[str, Any]] | None,
+) -> list[dict[str, Any]] | None:
+    """Strip opaque provider metadata from tool calls leaving the API.
+
+    Persisted history keeps the fields so a resumed provider call can replay
+    them; they are an internal transport detail, never client payload.
+    """
+    if not tool_calls:
+        return tool_calls
+    cleaned: list[dict[str, Any]] = []
+    for call in tool_calls:
+        if isinstance(call, dict) and _PROVIDER_TOOL_CALL_METADATA.intersection(call):
+            call = {
+                key: value
+                for key, value in call.items()
+                if key not in _PROVIDER_TOOL_CALL_METADATA
+            }
+        cleaned.append(call)
+    return cleaned
 
 
 # ============ Enums ============
@@ -733,6 +757,13 @@ class MessageRoundStep(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
+    @field_validator("tool_calls", mode="after")
+    @classmethod
+    def _public_tool_calls(
+        cls, value: list[dict[str, Any]] | None
+    ) -> list[dict[str, Any]] | None:
+        return public_tool_calls(value)
+
     @model_validator(mode="after")
     def _unwrap_tool_display(self) -> "MessageRoundStep":
         if self.role == "tool":
@@ -788,6 +819,13 @@ class MessageOut(BaseModel):
     )
 
     model_config = ConfigDict(from_attributes=True)
+
+    @field_validator("tool_calls", mode="after")
+    @classmethod
+    def _public_tool_calls(
+        cls, value: list[dict[str, Any]] | None
+    ) -> list[dict[str, Any]] | None:
+        return public_tool_calls(value)
 
     @model_validator(mode="after")
     def _unwrap_tool_display(self) -> "MessageOut":

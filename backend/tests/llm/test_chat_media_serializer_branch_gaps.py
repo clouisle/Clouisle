@@ -92,7 +92,7 @@ def test_gemini_audio_and_video_url_serialize_without_declared_mime():
         {"inline_data": {"mime_type": "audio/wav", "data": "YXVkaW8="}},
         {
             "file_data": {
-                "mime_type": None,
+                "mime_type": "video/mp4",
                 "file_uri": "https://video.invalid/clip.mp4",
             }
         },

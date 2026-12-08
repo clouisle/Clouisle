@@ -126,7 +126,7 @@ Output:
 
 ### Streaming Output
 
-LLM nodes stream their output in real-time; the execution view shows partial content while running.
+LLM nodes stream text output in real-time; the execution view shows partial content while running. For JSON object mode, output is buffered and shown only after the complete response is validated as a JSON object. Invalid JSON or a non-object response fails the execution instead of exposing partial output. Explicit JSON Schema mode continues to use the model provider's schema support.
 
 ## Execution Results
 

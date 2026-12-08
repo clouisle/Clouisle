@@ -1,6 +1,22 @@
 # Implementation Plan
 
 ## Active
+- **pr-535-review** — Address protocol, replay and compression review findings. See [plan](plan/pr-535-review.md).
+  - [x] 1. Correct provider requests and stream completion
+  - [x] 2. Preserve tool replay across pauses and provider changes
+  - [x] 3. Correct compression accounting and summary failure handling
+  - [ ] 4. Verify focused regressions and close review threads
+
+- **anthropic-protocol** — Repair Claude Messages thinking and tool round trips. See [plan](plan/anthropic-protocol.md).
+  - [x] 1. Preserve signed thinking and tool blocks across durable runs
+  - [x] 2. Correct request configuration, stop reasons, structured output and usage
+  - [x] 3. Verify streaming, tool recovery and upgrade guidance
+
+- **gemini-protocol** — Repair Gemini GenerateContent tool round trips and response handling. See [plan](plan/gemini-protocol.md).
+  - [x] 1. Preserve provider call identity and thought signatures through durable runs
+  - [x] 2. Correct Gemini request, response, finish and usage handling
+  - [x] 3. Verify tool round trips, pause/resume and protocol edge cases
+
 - **colsland-todo** — Implemented: personal tasks with limited editing by team administrators. See [Colsland Todo](plan/colsland-todo.md).
   - [x] 1. Task lifecycle, authorization (including administrator edits), board and list
   - [x] 2. Shared filters, table and display settings

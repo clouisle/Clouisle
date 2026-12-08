@@ -16,7 +16,7 @@ system constraints or tool protocol.
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 
 from .errors import ContextBudgetExceeded
@@ -88,13 +88,23 @@ def _message_json(message: Message) -> object:
     if message.tool_call_id is not None:
         payload["tool_call_id"] = message.tool_call_id
     if message.tool_calls is not None:
-        payload["tool_calls"] = [
-            {
+        calls: list[dict[str, object]] = []
+        for call in message.tool_calls:
+            entry: dict[str, object] = {
                 "id": call.id,
                 "type": "function",
                 "function": {"name": call.name, "arguments": call.arguments},
             }
-            for call in message.tool_calls
+            if call.provider_id is not None:
+                entry["provider_id"] = call.provider_id
+            if call.thought_signature is not None:
+                entry["thought_signature"] = call.thought_signature
+            calls.append(entry)
+        payload["tool_calls"] = calls
+    if message.provider_parts is not None:
+        payload["provider_parts"] = [
+            dict(part) if isinstance(part, Mapping) else part
+            for part in message.provider_parts
         ]
     return payload
 

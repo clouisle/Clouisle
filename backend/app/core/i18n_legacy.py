@@ -4487,6 +4487,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Workflow execution error",
         "zh": "工作流执行错误",
     },
+    "workflow_invalid_json_object": {
+        "en": "The model did not return a valid JSON object",
+        "zh": "模型未返回有效的 JSON 对象",
+    },
     "workflow_media_invalid_mode": {
         "en": "Select image or video generation mode in the media generation node",
         "zh": "请在媒体生成节点中选择图片或视频生成模式",

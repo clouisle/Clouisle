@@ -10,6 +10,14 @@ Use a maintenance window for upgrades. The supplied Compose file references preb
 - [ ] Confirm the rollback image tag/digest and available backup restore path.
 - [ ] Schedule and announce the maintenance window.
 
+## Gemini tool-call compatibility
+
+Upgrade API and workers together. Startup adds a nullable message column for Gemini response metadata under the existing schema-revision mechanism. Tool calls started by older versions do not contain the Gemini thought signatures or provider call IDs needed to resume Gemini 3 tool use; finish those runs before upgrading, or start a new run if they cannot resume. Before rolling back, finish Gemini runs waiting for questions or approvals: older workers do not preserve the new metadata. Rollback leaves the nullable column in place.
+
+## Anthropic tool-call compatibility
+
+Upgrade API and workers together. Older Anthropic runs may lack signed thinking blocks required to continue a tool call; finish them before upgrading or start a new run if they cannot resume. Before rolling back, finish runs waiting for questions or approvals: older workers do not preserve these blocks. This change uses the existing provider metadata column.
+
 ## WeChat polling cutover
 
 This release replaces all-bindings polling with bounded batches on `default`, consumed by ordinary workers. Stop Beat first. If an older dedicated polling worker exists, drain its `wechat_poll` backlog before stopping it; otherwise wait for its 90-second claims to expire and let the new dispatcher recover them. Start the matching API for schema upgrades, then ordinary workers, then Beat. Polling shares worker slots with other tasks; no dedicated service or compatibility queue consumer is deployed.

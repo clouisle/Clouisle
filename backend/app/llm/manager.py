@@ -288,8 +288,17 @@ class ModelManager:
                 provider=provider,
                 model=model,
             )
-        elif (
-            "context length" in error_msg or "token" in error_msg and "max" in error_msg
+        elif any(
+            marker in error_msg
+            for marker in (
+                "context length",
+                "context_length_exceeded",
+                "context window",
+                "token count exceeds max",
+                "prompt is too long",
+                "input is too long",
+                "exceeds the maximum number of tokens",
+            )
         ):
             err = ContextLengthError(
                 message=str(e),

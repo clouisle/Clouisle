@@ -5,7 +5,6 @@ import pytest
 
 from app.llm.adapters.chat.anthropic_adapter import AnthropicAdapter
 from app.llm.types import (
-    ChatResponse,
     ContentPart,
     ContentType,
     FinishReason,
@@ -61,7 +60,7 @@ def fake_client(response=None, events=()):
 
 
 def test_converts_all_message_content_variants():
-    adapter = build_adapter(thinking={"enabled": True})
+    adapter = build_adapter()
     messages = [
         Message(
             role=MessageRole.SYSTEM,
@@ -107,7 +106,6 @@ def test_converts_all_message_content_variants():
 
     assert system == "rules"
     assert converted[0]["content"] == [
-        {"type": "thinking", "thinking": "thought"},
         {"type": "text", "text": "answer"},
         {"type": "tool_use", "id": "valid", "name": "search", "input": {"q": "x"}},
         {"type": "tool_use", "id": "invalid", "name": "broken", "input": {}},
@@ -205,7 +203,7 @@ def test_extracts_response_blocks_and_finish_reasons():
     assert content == "hello"
     assert reasoning == "reason"
     assert tool_calls is not None
-    assert [call.function.arguments for call in tool_calls] == ['{"x": 1}', "value"]
+    assert [call.function.arguments for call in tool_calls] == ['{"x": 1}']
     assert adapter._extract_response(SimpleNamespace(content=[])) == (None, None, None)
     assert adapter._map_finish_reason("tool_use") == FinishReason.TOOL_CALLS
     assert adapter._map_finish_reason("max_tokens") == FinishReason.LENGTH
@@ -214,22 +212,7 @@ def test_extracts_response_blocks_and_finish_reasons():
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize(
-    ("response_format", "expected_schema"),
-    [
-        (
-            {"type": "json_schema", "json_schema": {"schema": {"type": "object"}}},
-            {"type": "object", "additionalProperties": False},
-        ),
-        (
-            {"type": "json_object"},
-            {"type": "object", "additionalProperties": False},
-        ),
-    ],
-)
-async def test_chat_builds_structured_output_without_thinking(
-    response_format, expected_schema
-):
+async def test_chat_builds_structured_output_with_thinking():
     adapter = build_adapter(
         thinking={"enabled": True, "budget_tokens": 2048},
         temperature=0.2,
@@ -247,14 +230,21 @@ async def test_chat_builds_structured_output_without_thinking(
     with patch("anthropic.AsyncAnthropic", return_value=client):
         result = await adapter.chat(
             [Message(role=MessageRole.USER, content="Hi")],
-            response_format=response_format,
+            response_format={
+                "type": "json_schema",
+                "json_schema": {"schema": {"type": "object"}},
+            },
         )
 
     request = client.messages.create.await_args.kwargs
-    assert request["output_config"]["format"]["schema"] == expected_schema
-    assert "thinking" not in request
-    assert request["temperature"] == 0.2
-    assert request["top_p"] == 0.8
+    assert request["output_config"]["format"]["schema"] == {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": False,
+    }
+    assert request["thinking"] == {"type": "enabled", "budget_tokens": 2048}
+    assert "temperature" not in request
+    assert "top_p" not in request
     assert request["extra_body"] == {"service_tier": "standard"}
     assert result.content == '{"ok": true}'
     assert result.usage == Usage(
@@ -263,6 +253,35 @@ async def test_chat_builds_structured_output_without_thinking(
         total_tokens=5,
         total_input_tokens=3,
     )
+    client.close.assert_awaited_once()
+
+
+@pytest.mark.anyio
+async def test_chat_json_object_mode_uses_instruction_without_schema():
+    adapter = build_adapter()
+    response = SimpleNamespace(
+        id="response-1",
+        content=[SimpleNamespace(type="text", text='{"ok": true}')],
+        stop_reason="end_turn",
+        usage=SimpleNamespace(input_tokens=3, output_tokens=2),
+    )
+    client = fake_client(response=response)
+
+    with patch("anthropic.AsyncAnthropic", return_value=client):
+        result = await adapter.chat(
+            [
+                Message(role=MessageRole.SYSTEM, content="Be precise"),
+                Message(role=MessageRole.USER, content="Hi"),
+            ],
+            response_format={"type": "json_object"},
+        )
+
+    request = client.messages.create.await_args.kwargs
+    assert "output_config" not in request
+    assert request["system"] == (
+        "Be precise\n\nRespond with a single valid JSON object and no other text."
+    )
+    assert result.content == '{"ok": true}'
     client.close.assert_awaited_once()
 
 
@@ -282,32 +301,48 @@ async def test_chat_closes_client_when_request_fails():
 
 
 @pytest.mark.anyio
-async def test_structured_stream_simulates_content_reasoning_and_final_chunk():
+async def test_structured_stream_carries_output_config_and_provider_parts():
     adapter = build_adapter()
-    adapter.chat = AsyncMock(
-        return_value=ChatResponse(
-            id="response-1",
-            model="claude-test",
-            content="abcdefghijkl",
-            reasoning_content="reason",
-            tool_calls=None,
-            finish_reason=FinishReason.STOP,
-            usage=Usage(prompt_tokens=1, completion_tokens=2, total_tokens=3),
-        )
-    )
-
-    chunks = [
-        chunk
-        async for chunk in adapter.chat_stream(
-            [Message(role=MessageRole.USER, content="Hi")],
-            response_format={"type": "json_object"},
-        )
+    events = [
+        SimpleNamespace(
+            type="content_block_start",
+            content_block=SimpleNamespace(type="text", text=""),
+        ),
+        SimpleNamespace(
+            type="content_block_delta",
+            delta=SimpleNamespace(type="text_delta", text='{"ok": true}'),
+        ),
+        SimpleNamespace(type="content_block_stop"),
+        SimpleNamespace(
+            type="message_delta", delta=SimpleNamespace(stop_reason="end_turn")
+        ),
+        SimpleNamespace(type="message_stop"),
     ]
+    client = fake_client(events=events)
 
-    assert [chunk.delta.content for chunk in chunks[:2]] == ["abcdefghij", "kl"]
-    assert chunks[2].delta.reasoning_content == "reason"
+    with patch("anthropic.AsyncAnthropic", return_value=client):
+        chunks = [
+            chunk
+            async for chunk in adapter.chat_stream(
+                [Message(role=MessageRole.USER, content="Hi")],
+                response_format={
+                    "type": "json_schema",
+                    "json_schema": {
+                        "schema": {
+                            "type": "object",
+                            "properties": {"ok": {"type": "boolean"}},
+                        }
+                    },
+                },
+            )
+        ]
+
+    request = client.messages.stream.call_args.kwargs
+    assert request["output_config"]["format"]["type"] == "json_schema"
+    assert chunks[0].delta.content == '{"ok": true}'
     assert chunks[-1].finish_reason == FinishReason.STOP
-    assert chunks[-1].usage.total_tokens == 3
+    assert chunks[-1].provider_parts == [{"type": "text", "text": '{"ok": true}'}]
+    client.close.assert_awaited_once()
 
 
 @pytest.mark.anyio
@@ -332,17 +367,31 @@ async def test_regular_stream_handles_text_thinking_tool_and_stop_events():
         ),
         SimpleNamespace(type="content_block_stop"),
         SimpleNamespace(
+            type="content_block_start",
+            content_block=SimpleNamespace(type="text", text=""),
+        ),
+        SimpleNamespace(
             type="content_block_delta",
             delta=SimpleNamespace(type="text_delta", text="hello"),
+        ),
+        SimpleNamespace(type="content_block_stop"),
+        SimpleNamespace(
+            type="content_block_start",
+            content_block=SimpleNamespace(type="thinking", thinking="", signature=""),
         ),
         SimpleNamespace(
             type="content_block_delta",
             delta=SimpleNamespace(type="thinking_delta", thinking="reason"),
         ),
-        SimpleNamespace(type="message_stop"),
+        SimpleNamespace(
+            type="content_block_delta",
+            delta=SimpleNamespace(type="signature_delta", signature="sig"),
+        ),
+        SimpleNamespace(type="content_block_stop"),
         SimpleNamespace(
             type="message_delta", delta=SimpleNamespace(stop_reason="tool_use")
         ),
+        SimpleNamespace(type="message_stop"),
     ]
     client = fake_client(events=events)
 
@@ -356,8 +405,8 @@ async def test_regular_stream_handles_text_thinking_tool_and_stop_events():
 
     request = client.messages.stream.call_args.kwargs
     assert request["thinking"] == {"type": "enabled", "budget_tokens": 1024}
-    assert request["temperature"] == 0.3
-    assert request["top_p"] == 0.7
+    assert "temperature" not in request
+    assert "top_p" not in request
     assert any(chunk.delta.content == "hello" for chunk in chunks)
     assert any(chunk.delta.reasoning_content == "reason" for chunk in chunks)
     final = chunks[-1]

@@ -52,7 +52,16 @@ def _enum(value: object) -> object:
 
 
 def _tool_call_dict(call: ToolCall) -> dict[str, JsonValue]:
-    return {"id": call.id, "name": call.name, "arguments": call.arguments}
+    payload: dict[str, JsonValue] = {
+        "id": call.id,
+        "name": call.name,
+        "arguments": call.arguments,
+    }
+    if call.provider_id is not None:
+        payload["provider_id"] = call.provider_id
+    if call.thought_signature is not None:
+        payload["thought_signature"] = call.thought_signature
+    return payload
 
 
 def _content_part_dict(part: ContentPart) -> dict[str, JsonValue]:
@@ -79,6 +88,11 @@ def _message_dict(message: Message) -> dict[str, JsonValue]:
         payload["tool_call_id"] = message.tool_call_id
     if message.tool_calls is not None:
         payload["tool_calls"] = [_tool_call_dict(call) for call in message.tool_calls]
+    if message.provider_parts is not None:
+        payload["provider_parts"] = [
+            dict(part) if isinstance(part, Mapping) else part
+            for part in message.provider_parts
+        ]
     return payload
 
 
@@ -119,7 +133,15 @@ def _parse_tool_call(value: object) -> ToolCall:
         arguments = json.dumps(arguments)
     if not isinstance(arguments, str):
         raise CheckpointError("checkpoint tool arguments are invalid")
-    return ToolCall(id=call_id, name=name, arguments=arguments)
+    metadata: dict[str, str] = {}
+    for field in ("provider_id", "thought_signature"):
+        raw = value.get(field)
+        if raw is None:
+            continue
+        if not isinstance(raw, str):
+            raise CheckpointError("checkpoint tool call metadata is invalid")
+        metadata[field] = raw
+    return ToolCall(id=call_id, name=name, arguments=arguments, **metadata)
 
 
 def _parse_message(value: object) -> Message:
@@ -156,6 +178,14 @@ def _parse_message(value: object) -> Message:
         if isinstance(raw_calls, list)
         else None
     )
+    raw_provider_parts = value.get("provider_parts")
+    provider_parts: list[Mapping[str, Any]] | None = None
+    if raw_provider_parts is not None:
+        if not isinstance(raw_provider_parts, list) or not all(
+            isinstance(part, Mapping) for part in raw_provider_parts
+        ):
+            raise CheckpointError("checkpoint provider_parts is invalid")
+        provider_parts = [dict(part) for part in raw_provider_parts]
     return Message(
         role=role,
         content=content,
@@ -163,6 +193,7 @@ def _parse_message(value: object) -> Message:
         name=value.get("name"),
         tool_call_id=value.get("tool_call_id"),
         tool_calls=tool_calls,
+        provider_parts=provider_parts,
     )
 
 

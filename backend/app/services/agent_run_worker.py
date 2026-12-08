@@ -1590,22 +1590,25 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
             resume_payload = dict(payload)
             remaining_calls = interaction.get("remaining_tool_calls") or []
             if remaining_calls:
+                serialized: list[dict[str, Any]] = []
+                for call in remaining_calls:
+                    entry: dict[str, Any] = {
+                        "id": call.id,
+                        "type": "function",
+                        "function": {
+                            "name": call.function.name,
+                            "arguments": call.function.arguments
+                            if isinstance(call.function.arguments, str)
+                            else json.dumps(call.function.arguments),
+                        },
+                    }
+                    for field in ("provider_id", "thought_signature"):
+                        value = getattr(call, field, None)
+                        if value is not None:
+                            entry[field] = value
+                    serialized.append(entry)
                 resume_payload["pending_tool_calls_cipher"] = encrypt_tool_secret(
-                    json.dumps(
-                        [
-                            {
-                                "id": call.id,
-                                "type": "function",
-                                "function": {
-                                    "name": call.function.name,
-                                    "arguments": call.function.arguments
-                                    if isinstance(call.function.arguments, str)
-                                    else json.dumps(call.function.arguments),
-                                },
-                            }
-                            for call in remaining_calls
-                        ]
-                    )
+                    json.dumps(serialized)
                 )
             else:
                 resume_payload.pop("pending_tool_calls_cipher", None)

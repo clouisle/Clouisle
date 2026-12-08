@@ -110,6 +110,7 @@ def test_gemini_conversion_extract_and_finish_edges():
             ),
             obj(
                 role=MessageRole.TOOL,
+                name="fn",
                 content="",
                 tool_call_id="call-1",
                 tool_calls=None,
@@ -146,7 +147,7 @@ def test_gemini_conversion_extract_and_finish_edges():
 
     assert system == "sys\ntem"
     assert contents[0]["parts"][0]["function_response"] == {
-        "name": "call-1",
+        "name": "fn",
         "response": {},
     }
     assert contents[1]["parts"] == [
@@ -156,7 +157,7 @@ def test_gemini_conversion_extract_and_finish_edges():
     assert content is None
     assert reasoning is None
     assert json.loads(tool_calls[0].function.arguments) == {}
-    assert gemini._map_finish_reason("OTHER") is FinishReason.STOP
+    assert gemini._map_finish_reason("OTHER") is FinishReason.ERROR
 
 
 @pytest.mark.anyio

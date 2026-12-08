@@ -17,7 +17,7 @@ def make_result() -> LazyStreamResult:
         temperature=0.25,
         max_tokens=None,
         top_p=0.9,
-        response_format={"type": "json_object"},
+        response_format={"type": "text"},
         context=SimpleNamespace(run_id="run-1"),
         source_node_id="llm-1",
     )
@@ -99,7 +99,7 @@ async def test_iterates_chunks_and_streams_content(monkeypatch):
         "temperature": 0.25,
         "max_tokens": None,
         "top_p": 0.9,
-        "response_format": {"type": "json_object"},
+        "response_format": {"type": "text"},
     }
 
 
@@ -178,3 +178,53 @@ async def test_empty_stream_returns_boundary_defaults(monkeypatch):
         "completion_tokens": 0,
         "total_tokens": 0,
     }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "content,valid",
+    [
+        ('{"answer": 42}', True),
+        ("{}", True),
+        ("not json", False),
+        ("[]", False),
+        ("null", False),
+        ('{"x": NaN}', False),
+        ("", False),
+    ],
+)
+async def test_json_stream_publishes_only_after_object_validation(
+    monkeypatch, content, valid
+):
+    from app.services.workflow.errors import WorkflowError
+
+    published = []
+    complete = False
+
+    async def chat_stream(**kwargs):
+        nonlocal complete
+        midpoint = len(content) // 2
+        yield chunk(content=content[:midpoint])
+        yield chunk(content=content[midpoint:])
+        complete = True
+
+    class FakeStreamManager:
+        def __init__(self, run_id):
+            pass
+
+        async def publish_token(self, node_id, token):
+            assert complete
+            published.append((node_id, token))
+
+    monkeypatch.setattr(model_manager, "chat_stream", chat_stream)
+    monkeypatch.setattr(stream_module, "StreamManager", FakeStreamManager)
+    result = make_result()
+    result.response_format = {"type": "json_object"}
+    if valid:
+        assert await result.execute("answer-1") == content
+        assert published == [("answer-1", content)]
+    else:
+        with pytest.raises(WorkflowError, match="Invalid JSON object response"):
+            await result.execute("answer-1")
+        assert published == []
+        assert not result._executed

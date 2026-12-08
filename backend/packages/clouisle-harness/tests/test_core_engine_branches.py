@@ -488,6 +488,109 @@ class StreamStopDetailTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(result.content, "final")
 
+    async def test_pause_turn_parts_are_not_replaced_by_the_empty_fallback(
+        self,
+    ) -> None:
+        class PauseTurnPartsModel:
+            def __init__(self) -> None:
+                self.requests: list[ModelRequest] = []
+                self.complete_calls = 0
+
+            def stream(self, request: ModelRequest):
+                self.requests.append(request)
+                return self._stream()
+
+            async def _stream(self):
+                if len(self.requests) == 1:
+                    # Anthropic's pause_turn can carry only a server_tool_use
+                    # block: no text, reasoning or client tool calls.
+                    yield ModelChunk(
+                        provider_parts=[
+                            {
+                                "type": "server_tool_use",
+                                "id": "s1",
+                                "name": "web_search",
+                                "input": {},
+                            }
+                        ],
+                        finish_reason=FinishReason.STOP,
+                        stop_details=StopDetails(
+                            reason=StopReason.PAUSE_TURN, raw="pause_turn"
+                        ),
+                    )
+                    return
+                yield ModelChunk(content="final")
+
+            async def complete(self, request: ModelRequest) -> ModelReply:
+                self.complete_calls += 1
+                return ModelReply(content="fallback")
+
+        model = PauseTurnPartsModel()
+        harness = Harness(
+            model,
+            [RecordingTools([], lambda *_: ToolResult("unused"))],
+            BudgetedContextStrategy(),
+        )
+        result = await harness.run(
+            RunRequest(
+                run_id="pause-turn-parts",
+                messages=[user("hi")],
+                limits=RunLimits(max_iterations=4),
+            )
+        )
+        self.assertEqual(result.content, "final")
+        # The fallback request cannot include the paused assistant turn.
+        self.assertEqual(model.complete_calls, 0)
+        self.assertEqual(len(model.requests), 2)
+        assistants = [
+            message
+            for message in model.requests[1].messages
+            if message.role == "assistant"
+        ]
+        self.assertEqual(len(assistants), 1)
+        self.assertEqual(
+            assistants[0].provider_parts,
+            [
+                {
+                    "type": "server_tool_use",
+                    "id": "s1",
+                    "name": "web_search",
+                    "input": {},
+                }
+            ],
+        )
+
+    async def test_genuinely_empty_stream_still_uses_the_fallback(self) -> None:
+        class EmptyStreamModel:
+            def __init__(self) -> None:
+                self.complete_calls = 0
+
+            def stream(self, request: ModelRequest):
+                return self._stream()
+
+            async def _stream(self):
+                yield ModelChunk(finish_reason=FinishReason.STOP)
+
+            async def complete(self, request: ModelRequest) -> ModelReply:
+                self.complete_calls += 1
+                return ModelReply(content="recovered")
+
+        model = EmptyStreamModel()
+        harness = Harness(
+            model,
+            [RecordingTools([], lambda *_: ToolResult("unused"))],
+            BudgetedContextStrategy(),
+        )
+        result = await harness.run(
+            RunRequest(
+                run_id="empty-stream-fallback",
+                messages=[user("hi")],
+                limits=RunLimits(max_iterations=2),
+            )
+        )
+        self.assertEqual(result.content, "recovered")
+        self.assertEqual(model.complete_calls, 1)
+
     async def test_incomplete_tool_announcement_emits_event_without_orphan_history(
         self,
     ) -> None:

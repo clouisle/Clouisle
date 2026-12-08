@@ -2,6 +2,7 @@
 Workflow execution errors.
 """
 
+import json
 from typing import Any
 
 from app.core.i18n import has_translation, t
@@ -23,6 +24,24 @@ class WorkflowError(Exception):
         self.msg_key = msg_key
         self.kwargs = kwargs
         super().__init__(message)
+
+
+def validate_json_object_response(content: str) -> None:
+    """Reject invalid JSON objects without exposing model output in errors."""
+
+    def reject_constant(value: str) -> None:
+        raise ValueError(value)
+
+    try:
+        value = json.loads(content, parse_constant=reject_constant)
+    except (ValueError, RecursionError) as exc:
+        raise WorkflowError(
+            "Invalid JSON object response", msg_key="workflow_invalid_json_object"
+        ) from exc
+    if not isinstance(value, dict):
+        raise WorkflowError(
+            "Invalid JSON object response", msg_key="workflow_invalid_json_object"
+        )
 
 
 def get_public_workflow_error_key(error: BaseException | str | None) -> str | None:

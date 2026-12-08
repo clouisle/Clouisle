@@ -3403,6 +3403,9 @@ msgstr "工作流复制成功"
 msgid "workflow_execution_error"
 msgstr "工作流执行错误"
 
+msgid "workflow_invalid_json_object"
+msgstr "模型未返回有效的 JSON 对象"
+
 msgid "workflow_name_exists"
 msgstr "该工作流名称已存在"
 

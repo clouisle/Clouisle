@@ -558,6 +558,60 @@ def test_compaction_keeps_latest_two_groups_and_pending_untouched():
     assert reduced[-1].content == original[-1].content
 
 
+def test_complete_group_compaction_keeps_signed_gemini_arguments():
+    big_code = "x = 1\n" * 600
+    signed_args = json.dumps({"path": "signed.py", "content": big_code})
+    unsigned_args = json.dumps({"path": "unsigned.py", "content": big_code})
+    messages, meta, contents = _build_view(
+        [(f"c{i}", _large_result(f"r{i}")) for i in range(4)]
+    )
+    messages[2] = Message(
+        role=MessageRole.ASSISTANT,
+        content="",
+        tool_calls=[
+            ToolCall(
+                id="c0",
+                function=FunctionCall(name="write", arguments=signed_args),
+                thought_signature="sig-abc",
+            )
+        ],
+    )
+    messages[4] = Message(
+        role=MessageRole.ASSISTANT,
+        content="",
+        tool_calls=[
+            ToolCall(
+                id="c1",
+                function=FunctionCall(name="write", arguments=unsigned_args),
+            )
+        ],
+    )
+    replacements = {
+        call_id: context_checkpoint.omission_marker(f"tr1:{ROUND}:{call_id}")
+        for call_id in contents
+    }
+
+    reduced, changed, covered = chat_context._compact_tool_groups(
+        messages,
+        meta,
+        budget=10,
+        hard_budget=100_000,
+        tool_definition_tokens=0,
+        current_user_index=1,
+        model_id=None,
+        provider=None,
+        replacements=replacements,
+        active_round_id=ROUND,
+    )
+
+    assert changed
+    signed_call = reduced[2].tool_calls[0]
+    assert signed_call.function.arguments == signed_args
+    assert signed_call.thought_signature == "sig-abc"
+    assert "omitted" in reduced[4].tool_calls[0].function.arguments
+    assert [reduced[index].tool_call_id for index in covered] == ["c0", "c1"]
+
+
 # ---------------------------------------------------------------------------
 # ContextPlan integration: real summary, fallback, reuse, versions, failure
 # ---------------------------------------------------------------------------

@@ -47,14 +47,14 @@ async def test_chat_executes_tool_then_aggregates_final_response_usage():
 
     assert result == {
         "response": "The answer.",
-        "tool_calls": [tool_call.model_dump()],
+        "tool_calls": [tool_call.model_dump(exclude_none=True)],
         "usage": {"prompt_tokens": 10, "completion_tokens": 6, "total_tokens": 16},
         "dialogue": [
             {
                 "role": "assistant",
                 "content": "I will search.",
                 "reasoning_content": None,
-                "tool_calls": [tool_call.model_dump()],
+                "tool_calls": [tool_call.model_dump(exclude_none=True)],
                 "iteration": 1,
             },
             {
@@ -79,6 +79,50 @@ async def test_chat_executes_tool_then_aggregates_final_response_usage():
         ("assistant", "I will search."),
         ("tool", json.dumps({"results": ["match"]})),
     ]
+
+
+@pytest.mark.anyio
+async def test_chat_output_hides_provider_tool_call_metadata():
+    agent = SimpleNamespace(team_id=None, model_id=None)
+    tool_call = ToolCall(
+        id="call-1",
+        function=FunctionCall(name="search", arguments="{}"),
+        provider_id="gemini-call-1",
+        thought_signature="c2ln",
+    )
+    first_response = SimpleNamespace(
+        content="I will search.",
+        tool_calls=[tool_call],
+        usage=None,
+    )
+    final_response = SimpleNamespace(
+        content="The answer.",
+        tool_calls=[],
+        usage=None,
+    )
+    service = AgentService()
+    service._build_messages = AsyncMock(return_value=[])
+    service._get_agent_tools = AsyncMock(return_value=[])
+    service._execute_tool = AsyncMock(return_value={"results": ["match"]})
+
+    with patch(
+        "app.services.agent.model_manager.chat",
+        new=AsyncMock(side_effect=[first_response, final_response]),
+    ):
+        result = await service.chat(agent, "Find it", user_id="user-1")
+
+    assert result["tool_calls"] == [
+        {
+            "id": "call-1",
+            "type": "function",
+            "function": {"name": "search", "arguments": "{}"},
+        }
+    ]
+    assert result["dialogue"][0]["tool_calls"] == result["tool_calls"]
+    # The internal loop still dispatches the provider-native call untouched.
+    executed = service._execute_tool.await_args.kwargs["tool_call"]
+    assert executed.provider_id == "gemini-call-1"
+    assert executed.thought_signature == "c2ln"
 
 
 @pytest.mark.anyio
@@ -226,7 +270,7 @@ async def test_chat_stream_yields_content_tool_calls_usage_and_final_response():
 
     assert events == [
         "Searching",
-        {"tool_call": tool_call.model_dump()},
+        {"tool_call": tool_call.model_dump(exclude_none=True)},
         {"usage": {"total_tokens": 5}},
         {
             "tool_result": {
@@ -242,7 +286,7 @@ async def test_chat_stream_yields_content_tool_calls_usage_and_final_response():
                     "role": "assistant",
                     "content": "Searching",
                     "reasoning_content": None,
-                    "tool_calls": [tool_call.model_dump()],
+                    "tool_calls": [tool_call.model_dump(exclude_none=True)],
                     "iteration": 1,
                 },
                 {
@@ -293,7 +337,7 @@ async def test_chat_stream_emits_dialogue_when_tool_limit_is_reached():
                 "role": "assistant",
                 "content": "",
                 "reasoning_content": None,
-                "tool_calls": [tool_call.model_dump()],
+                "tool_calls": [tool_call.model_dump(exclude_none=True)],
                 "iteration": 1,
             },
             {

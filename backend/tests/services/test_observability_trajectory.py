@@ -34,6 +34,7 @@ from app.services import agent_round
 from app.services.harness_runtime import AgentLoop, AgentLoopContext, ContextTurn
 from app.services.observability_trajectory import (
     MAX_ENTRY_BYTES,
+    _sanitize_messages_for_telemetry,
     entry_payload,
     load_entry,
     trajectory_entries,
@@ -919,3 +920,39 @@ async def test_retention_removes_expired_trajectory_rows_in_batches(database):
     assert (
         await ObservabilityTrajectoryEntry.filter(run_id=recent_run_id).exists() is True
     )
+
+
+def test_telemetry_snapshot_drops_provider_tool_call_metadata():
+    stored_call = {
+        "id": "call-1",
+        "type": "function",
+        "function": {"name": "http", "arguments": "{}"},
+        "provider_id": "gemini-call-1",
+        "thought_signature": "c2ln",
+    }
+    messages = [
+        {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [stored_call],
+            "provider_parts": [{"text": "plan", "thought_signature": "sig-text"}],
+        }
+    ]
+
+    sanitized, omitted_bytes, image_count = _sanitize_messages_for_telemetry(messages)
+
+    assert sanitized[0]["tool_calls"] == [
+        {
+            "id": "call-1",
+            "type": "function",
+            "function": {"name": "http", "arguments": "{}"},
+        }
+    ]
+    assert omitted_bytes == 0
+    assert image_count == 0
+    assert "provider_parts" not in sanitized[0]
+    # Telemetry snapshots copy; the caller's provider message stays intact.
+    assert stored_call["provider_id"] == "gemini-call-1"
+    assert messages[0]["provider_parts"] == [
+        {"text": "plan", "thought_signature": "sig-text"}
+    ]

@@ -76,6 +76,8 @@ logger = logging.getLogger(__name__)
 DEFAULT_SUMMARY_MAX_TOKENS = 1000
 DEFAULT_SUMMARY_TRIGGER_RATIO = 0.9
 DEFAULT_SUMMARY_RESERVE_RATIO = 0.15
+DEFAULT_SUMMARY_SOFT_TRIGGER_TOKENS = 160_000
+DEFAULT_MAX_REHYDRATED_ASSET_VIEWS = 6
 DEFAULT_RECENT_TAIL_TOKENS = 20000
 # Minimum tokens kept verbatim after the summary when the window is small.
 MIN_RECENT_TAIL_TOKENS = 0
@@ -559,6 +561,109 @@ async def _rehydrate_asset_view_marker(
     ]
 
 
+def _build_omitted_asset_view_content(
+    marker_content: str, *, tool_name: str | None
+) -> str | None:
+    """Return a compact text placeholder for older ``view_asset`` results outside the window."""
+    if tool_name != "view_asset" or not isinstance(marker_content, str):
+        return None
+    try:
+        persisted = json.loads(marker_content)
+    except (TypeError, ValueError):
+        return None
+    display: dict[str, Any] = {}
+    inner_raw: Any = persisted
+    if (
+        isinstance(persisted, dict)
+        and persisted.get("kind") == "asset.view.persisted"
+        and persisted.get("version") == 1
+    ):
+        if isinstance(persisted.get("display"), dict):
+            display = dict(persisted["display"])
+        inner_raw = persisted.get("marker")
+        if isinstance(inner_raw, str):
+            try:
+                inner_raw = json.loads(inner_raw)
+            except (TypeError, ValueError):
+                return None
+    if (
+        not isinstance(inner_raw, dict)
+        or inner_raw.get("kind") != "asset.view"
+        or inner_raw.get("version") != 1
+        or not isinstance(inner_raw.get("ref"), str)
+    ):
+        return None
+    summary: dict[str, Any] = {**display}
+    summary.setdefault("kind", "asset.view")
+    summary["ref"] = inner_raw["ref"]
+    if inner_raw.get("modality"):
+        summary.setdefault("modality", inner_raw["modality"])
+    summary["omitted_from_context"] = True
+    summary["note"] = (
+        f"Older viewed asset payload omitted to save context; "
+        f"call view_asset(ref={inner_raw['ref']!r}) to inspect again."
+    )
+    return json.dumps(summary, ensure_ascii=False)
+
+
+async def _rehydrate_asset_views_windowed(
+    items: Sequence[tuple[int, str | None, str]],
+    *,
+    max_rehydrated: int,
+    conversation: Conversation,
+    user: Any,
+    agent: Agent,
+    model_config: Any,
+) -> tuple[dict[int, list[ContentPart] | None], dict[int, str]]:
+    """Concurrently rehydrate only the most recent ``max_rehydrated`` asset views.
+
+    Older ``view_asset`` tool messages are downgraded to compact text notices
+    without loading image/media bytes, preserving prompt budget and latency.
+    """
+    view_items = [
+        (key, tool_name, content)
+        for key, tool_name, content in items
+        if tool_name == "view_asset"
+    ]
+    if not view_items:
+        return {}, {}
+    keep_count = max(int(max_rehydrated), 0)
+    keep_start = max(len(view_items) - keep_count, 0)
+    to_rehydrate = view_items[keep_start:]
+    older = view_items[:keep_start]
+
+    replay_map: dict[int, list[ContentPart] | None] = {}
+    omitted_map: dict[int, str] = {}
+
+    for key, tool_name, content in older:
+        omitted = _build_omitted_asset_view_content(content, tool_name=tool_name)
+        if omitted is not None:
+            omitted_map[key] = omitted
+            replay_map[key] = None
+        else:
+            # Malformed markers still go through the fail-closed validator.
+            to_rehydrate.append((key, tool_name, content))
+
+    if to_rehydrate:
+        resolved = await asyncio.gather(
+            *(
+                _rehydrate_asset_view_marker(
+                    content,
+                    tool_name=tool_name,
+                    conversation=conversation,
+                    user=user,
+                    agent=agent,
+                    model_config=model_config,
+                )
+                for _, tool_name, content in to_rehydrate
+            )
+        )
+        for (key, _, _), parts in zip(to_rehydrate, resolved, strict=True):
+            replay_map[key] = parts
+
+    return replay_map, omitted_map
+
+
 def _build_assistant_tool_calls(
     raw_tool_calls: list[dict[str, Any]] | None,
 ) -> tuple[list[ToolCall] | None, set[str]]:
@@ -573,17 +678,152 @@ def _build_assistant_tool_calls(
         arguments = tool_call.get("arguments", {})
         if isinstance(arguments, dict):
             arguments = json.dumps(arguments)
-        tool_calls.append(
-            ToolCall(
-                id=tool_call_id,
-                type="function",
-                function=FunctionCall(
-                    name=tool_call.get("name", ""),
-                    arguments=arguments,
-                ),
+        payload: dict[str, Any] = {
+            "id": tool_call_id,
+            "type": "function",
+            "function": FunctionCall(
+                name=tool_call.get("name", ""),
+                arguments=arguments,
+            ),
+        }
+        for metadata_key in ("provider_id", "thought_signature"):
+            value = tool_call.get(metadata_key)
+            if value is not None:
+                payload[metadata_key] = value
+        tool_calls.append(ToolCall.model_validate(payload))
+    return tool_calls, valid_tool_call_ids
+
+
+def _parallel_step_key(
+    message: Message, entry: dict[str, Any]
+) -> tuple[str, int] | None:
+    """Identify one original model turn persisted as split assistant steps.
+
+    Per-tool persistence writes each parallel call as its own assistant step,
+    and a durable pause may persist the executed prefix and the resumed suffix
+    separately. Gemini requires every parallel ``function_call`` of one model
+    turn to precede all of its ``function_response`` parts, so those steps are
+    merged again before the provider view is built.
+    """
+    if message.role != MessageRole.ASSISTANT or not message.tool_calls:
+        return None
+    if entry.get("round_role") != "assistant_step":
+        return None
+    round_id = entry.get("round_id")
+    iteration = entry.get("iteration_index")
+    if round_id is None or iteration is None:
+        return None
+    try:
+        return str(round_id), int(iteration)
+    except (TypeError, ValueError):
+        return None
+
+
+def _merge_split_parallel_tool_steps(
+    messages: list[Message],
+    protected_indexes: set[int],
+    meta: list[dict[str, Any]],
+) -> tuple[list[Message], set[int], list[dict[str, Any]]]:
+    """Re-group split parallel calls of one model turn ahead of their results."""
+    if len(messages) < 2 or len(meta) != len(messages):
+        return messages, protected_indexes, meta
+
+    merged_messages: list[Message] = []
+    merged_meta: list[dict[str, Any]] = []
+    merged_protected: set[int] = set()
+
+    def emit(message: Message, entry: dict[str, Any], source: int) -> None:
+        merged_meta.append({**entry, "index": len(merged_messages)})
+        merged_messages.append(message)
+        if source in protected_indexes:
+            merged_protected.add(len(merged_messages) - 1)
+
+    index = 0
+    while index < len(messages):
+        key = _parallel_step_key(messages[index], meta[index])
+        if key is None:
+            emit(messages[index], meta[index], index)
+            index += 1
+            continue
+
+        step_indexes: list[int] = []
+        tool_indexes: list[int] = []
+        asset_indexes: list[int] = []
+        call_ids: set[str] = set()
+        scan = index
+        while scan < len(messages):
+            message = messages[scan]
+            if _parallel_step_key(message, meta[scan]) == key:
+                step_indexes.append(scan)
+                call_ids.update(call.id for call in message.tool_calls or () if call.id)
+                scan += 1
+                continue
+            if (
+                message.role == MessageRole.TOOL
+                and message.tool_call_id
+                and message.tool_call_id in call_ids
+            ):
+                tool_indexes.append(scan)
+                scan += 1
+                continue
+            if (
+                message.role == MessageRole.USER
+                and meta[scan].get("source_role") == "asset_view"
+            ):
+                asset_indexes.append(scan)
+                scan += 1
+                continue
+            break
+
+        if len(step_indexes) <= 1:
+            emit(messages[index], meta[index], index)
+            index += 1
+            continue
+
+        calls: list[ToolCall] = []
+        seen_ids: set[str] = set()
+        content: Any = None
+        reasoning: str | None = None
+        provider_parts: list[dict[str, Any]] | None = None
+        for step_index in step_indexes:
+            step = messages[step_index]
+            if content is None and step.content:
+                content = step.content
+            if reasoning is None and step.reasoning_content:
+                reasoning = step.reasoning_content
+            if provider_parts is None and step.provider_parts:
+                provider_parts = [dict(part) for part in step.provider_parts]
+            for call in step.tool_calls or ():
+                if call.id and call.id in seen_ids:
+                    continue
+                if call.id:
+                    seen_ids.add(call.id)
+                calls.append(call)
+
+        merged_entry = {
+            **meta[step_indexes[0]],
+            "index": len(merged_messages),
+            "tool_calls": tuple(calls),
+        }
+        merged_messages.append(
+            Message(
+                role=MessageRole.ASSISTANT,
+                content=content,
+                reasoning_content=reasoning,
+                tool_calls=tuple(calls),
+                provider_parts=provider_parts,
             )
         )
-    return tool_calls, valid_tool_call_ids
+        merged_meta.append(merged_entry)
+        if any(step in protected_indexes for step in step_indexes):
+            merged_protected.add(len(merged_messages) - 1)
+        for tool_index in tool_indexes:
+            emit(messages[tool_index], meta[tool_index], tool_index)
+        for asset_index in asset_indexes:
+            emit(messages[asset_index], meta[asset_index], asset_index)
+        index = scan
+
+    return merged_messages, merged_protected, merged_meta
 
 
 def _message_to_token_payload(message: Message) -> dict[str, Any]:
@@ -719,6 +959,36 @@ async def _build_messages_with_file_content(
         "\n\n".join(filter(None, [file_content, extracted_current_files])),
     )
     if history_override is not None and not active_round_delta:
+        compression_cfg = get_context_compression_config(agent)
+        max_rehydrated_views = int(
+            compression_cfg.get(
+                "max_rehydrated_asset_views", DEFAULT_MAX_REHYDRATED_ASSET_VIEWS
+            )
+        )
+        override_view_items: list[tuple[int, str | None, str]] = []
+        preview_valid_ids: set[str] = set()
+        for idx, hist_msg in enumerate(history_override):
+            role = _normalize_override_role(_get_override_value(hist_msg, "role"))
+            if role == "assistant":
+                _, new_ids = _build_assistant_tool_calls(
+                    _get_override_value(hist_msg, "tool_calls")
+                )
+                preview_valid_ids.update(new_ids)
+            elif role == "tool":
+                tc_id = _get_override_value(hist_msg, "tool_call_id")
+                t_name = _get_override_value(hist_msg, "tool_name")
+                if tc_id and tc_id in preview_valid_ids and t_name == "view_asset":
+                    override_view_items.append(
+                        (idx, t_name, _get_override_value(hist_msg, "content") or "")
+                    )
+        override_replays, override_omitted = await _rehydrate_asset_views_windowed(
+            override_view_items,
+            max_rehydrated=max_rehydrated_views,
+            conversation=conversation,
+            user=user,
+            agent=agent,
+            model_config=model_config,
+        )
         has_current_round_user_in_override = any(
             _normalize_override_role(_get_override_value(hist_msg, "role")) == "user"
             and _matches_protected_round(
@@ -728,7 +998,7 @@ async def _build_messages_with_file_content(
             for hist_msg in history_override
         )
         current_user_inserted = False
-        for hist_msg in history_override:
+        for idx, hist_msg in enumerate(history_override):
             role = _normalize_override_role(_get_override_value(hist_msg, "role"))
             if role != "tool":
                 flush_asset_parts()
@@ -821,6 +1091,7 @@ async def _build_messages_with_file_content(
                             "reasoning_content",
                         ),
                         tool_calls=tool_calls,
+                        provider_parts=_get_override_value(hist_msg, "provider_parts"),
                     ),
                     protect=protect,
                     meta=meta,
@@ -831,6 +1102,12 @@ async def _build_messages_with_file_content(
                             hist_msg, "is_round_canonical"
                         ),
                         "tool_calls": tool_calls,
+                        "provider_parts": _get_override_value(
+                            hist_msg, "provider_parts"
+                        ),
+                        "iteration_index": _get_override_value(
+                            hist_msg, "iteration_index"
+                        ),
                         "source_role": "assistant",
                         "source_message_id": None,
                     },
@@ -839,14 +1116,8 @@ async def _build_messages_with_file_content(
                 tool_call_id = _get_override_value(hist_msg, "tool_call_id")
                 tool_name = _get_override_value(hist_msg, "tool_name")
                 if tool_call_id and tool_call_id in valid_tool_call_ids:
-                    replay_parts = await _rehydrate_asset_view_marker(
-                        content or "",
-                        tool_name=tool_name,
-                        conversation=conversation,
-                        user=user,
-                        agent=agent,
-                        model_config=model_config,
-                    )
+                    replay_parts = override_replays.get(idx)
+                    omitted_content = override_omitted.get(idx)
                     _append_message(
                         messages,
                         protected_indexes,
@@ -860,6 +1131,8 @@ async def _build_messages_with_file_content(
                                 ensure_ascii=False,
                             )
                             if replay_parts
+                            else omitted_content
+                            if omitted_content is not None
                             else summarize_tool_result_for_llm(
                                 tool_name, content or ""
                             ),
@@ -891,6 +1164,9 @@ async def _build_messages_with_file_content(
                 is_round_canonical=True,
                 source_role="user",
             )
+        messages, protected_indexes, meta = _merge_split_parallel_tool_steps(
+            messages, protected_indexes, meta
+        )
         return messages, protected_indexes, meta
 
     if history_after_message_id:
@@ -921,6 +1197,53 @@ async def _build_messages_with_file_content(
             for message in history
             if not _matches_protected_round(message.round_id, protected_round_id)
         ]
+    compression_cfg = get_context_compression_config(agent)
+    max_rehydrated_views = int(
+        compression_cfg.get(
+            "max_rehydrated_asset_views", DEFAULT_MAX_REHYDRATED_ASSET_VIEWS
+        )
+    )
+    combined_view_items: list[tuple[int, str | None, str]] = []
+    preview_valid_ids: set[str] = set()
+    for hist_idx, msg in enumerate(history):
+        if msg.role == ConversationMessageRole.ASSISTANT:
+            _, new_ids = _build_assistant_tool_calls(msg.tool_calls)
+            preview_valid_ids.update(new_ids)
+        elif (
+            msg.role == ConversationMessageRole.TOOL
+            and msg.tool_call_id
+            and msg.tool_call_id in preview_valid_ids
+            and msg.tool_name == "view_asset"
+        ):
+            combined_view_items.append((hist_idx, msg.tool_name, msg.content or ""))
+    delta_offset = len(history)
+    if active_round_delta:
+        for delta_idx, hist_msg in enumerate(history_override or ()):
+            role = _normalize_override_role(_get_override_value(hist_msg, "role"))
+            if role == "assistant":
+                _, new_ids = _build_assistant_tool_calls(
+                    _get_override_value(hist_msg, "tool_calls")
+                )
+                preview_valid_ids.update(new_ids)
+            elif role == "tool":
+                tc_id = _get_override_value(hist_msg, "tool_call_id")
+                t_name = _get_override_value(hist_msg, "tool_name")
+                if tc_id and tc_id in preview_valid_ids and t_name == "view_asset":
+                    combined_view_items.append(
+                        (
+                            delta_offset + delta_idx,
+                            t_name,
+                            _get_override_value(hist_msg, "content") or "",
+                        )
+                    )
+    combined_replays, combined_omitted = await _rehydrate_asset_views_windowed(
+        combined_view_items,
+        max_rehydrated=max_rehydrated_views,
+        conversation=conversation,
+        user=user,
+        agent=agent,
+        model_config=model_config,
+    )
     current_user_inserted = any(
         msg.role == ConversationMessageRole.USER
         and current_user_message_id
@@ -928,7 +1251,7 @@ async def _build_messages_with_file_content(
         and include_current_user_message
         for msg in history
     )
-    for msg in history:
+    for hist_idx, msg in enumerate(history):
         protect = _matches_protected_round(msg.round_id, protected_round_id)
         if msg.role != ConversationMessageRole.TOOL:
             flush_asset_parts()
@@ -1017,6 +1340,7 @@ async def _build_messages_with_file_content(
                     content=msg.content,
                     reasoning_content=msg.reasoning_content,
                     tool_calls=tool_calls,
+                    provider_parts=getattr(msg, "provider_parts", None),
                 ),
                 protect=protect,
                 meta=meta,
@@ -1024,8 +1348,10 @@ async def _build_messages_with_file_content(
                 round_role=(msg.round_role.value if msg.round_role else None),
                 is_round_canonical=msg.is_round_canonical,
                 tool_calls=tool_calls,
+                iteration_index=getattr(msg, "iteration_index", None),
                 source_role="assistant",
                 source_message_id=msg.id,
+                created_at=getattr(msg, "created_at", None),
             )
             continue
 
@@ -1034,14 +1360,8 @@ async def _build_messages_with_file_content(
             and msg.tool_call_id
             and msg.tool_call_id in valid_tool_call_ids
         ):
-            replay_parts = await _rehydrate_asset_view_marker(
-                msg.content,
-                tool_name=msg.tool_name,
-                conversation=conversation,
-                user=user,
-                agent=agent,
-                model_config=model_config,
-            )
+            replay_parts = combined_replays.get(hist_idx)
+            omitted_content = combined_omitted.get(hist_idx)
             _append_message(
                 messages,
                 protected_indexes,
@@ -1053,6 +1373,8 @@ async def _build_messages_with_file_content(
                         ensure_ascii=False,
                     )
                     if replay_parts
+                    else omitted_content
+                    if omitted_content is not None
                     else summarize_tool_result_for_llm(msg.tool_name, msg.content),
                     tool_call_id=msg.tool_call_id,
                 ),
@@ -1064,6 +1386,7 @@ async def _build_messages_with_file_content(
                 tool_call_id=msg.tool_call_id,
                 source_role="tool",
                 source_message_id=msg.id,
+                created_at=getattr(msg, "created_at", None),
             )
             if replay_parts:
                 marker = json.loads(msg.content)
@@ -1106,7 +1429,7 @@ async def _build_messages_with_file_content(
             source_role="user",
         )
     if active_round_delta:
-        for hist_msg in history_override or ():
+        for delta_idx, hist_msg in enumerate(history_override or ()):
             role = _normalize_override_role(_get_override_value(hist_msg, "role"))
             if role != "tool":
                 flush_asset_parts()
@@ -1152,6 +1475,7 @@ async def _build_messages_with_file_content(
                             hist_msg, "reasoning_content"
                         ),
                         tool_calls=tool_calls,
+                        provider_parts=_get_override_value(hist_msg, "provider_parts"),
                     ),
                     protect=protect,
                     meta=meta,
@@ -1162,6 +1486,12 @@ async def _build_messages_with_file_content(
                             hist_msg, "is_round_canonical"
                         ),
                         "tool_calls": tool_calls,
+                        "provider_parts": _get_override_value(
+                            hist_msg, "provider_parts"
+                        ),
+                        "iteration_index": _get_override_value(
+                            hist_msg, "iteration_index"
+                        ),
                         "source_role": "assistant",
                         "source_message_id": None,
                     },
@@ -1170,14 +1500,8 @@ async def _build_messages_with_file_content(
                 tool_call_id = _get_override_value(hist_msg, "tool_call_id")
                 tool_name = _get_override_value(hist_msg, "tool_name")
                 if tool_call_id and tool_call_id in valid_tool_call_ids:
-                    replay_parts = await _rehydrate_asset_view_marker(
-                        content,
-                        tool_name=tool_name,
-                        conversation=conversation,
-                        user=user,
-                        agent=agent,
-                        model_config=model_config,
-                    )
+                    replay_parts = combined_replays.get(delta_offset + delta_idx)
+                    omitted_content = combined_omitted.get(delta_offset + delta_idx)
                     _append_message(
                         messages,
                         protected_indexes,
@@ -1186,6 +1510,8 @@ async def _build_messages_with_file_content(
                             name=tool_name,
                             content=content
                             if replay_parts
+                            else omitted_content
+                            if omitted_content is not None
                             else summarize_tool_result_for_llm(tool_name, content),
                             tool_call_id=tool_call_id,
                         ),
@@ -1204,6 +1530,9 @@ async def _build_messages_with_file_content(
                         deferred_asset_parts.extend(replay_parts)
     flush_asset_parts()
 
+    messages, protected_indexes, meta = _merge_split_parallel_tool_steps(
+        messages, protected_indexes, meta
+    )
     return messages, protected_indexes, meta
 
 
@@ -1536,7 +1865,10 @@ async def _summarize_context(
             "New conversation transcript:\n"
             f"{transcript}"
         )
+    from app.services.context_checkpoint import format_compact_summary
+
     response = None
+    cleaned_summary = ""
     last_error: Exception | None = None
     for attempt in range(1, max(max_attempts, 1) + 1):
         try:
@@ -1562,7 +1894,8 @@ async def _summarize_context(
                 ),
                 timeout=timeout_seconds,
             )
-            if (response.content or "").strip():
+            cleaned_summary = format_compact_summary((response.content or "").strip())
+            if cleaned_summary:
                 break
             response = None
             last_error = ValueError("summarizer returned an empty response")
@@ -1606,7 +1939,7 @@ async def _summarize_context(
         )
         raise BusinessError(msg_key="context_summarization_failed")
     fitted, _ = truncate_text_to_tokens(
-        (response.content or "").strip(),
+        cleaned_summary,
         max_tokens=max_tokens,
         model_id=tokenizer_model_id or "",
         provider=provider,
@@ -1744,6 +2077,141 @@ def _complete_tool_groups(
     return groups
 
 
+def _apply_assistant_arg_compaction(
+    messages: list[Message],
+    groups: Sequence[dict[str, Any]],
+    covered_call_ids: set[str],
+) -> tuple[list[Message], bool]:
+    """Deterministically compact oversized write/edit args on covered groups."""
+    if not covered_call_ids or not groups:
+        return messages, False
+    from app.services.context_checkpoint import compact_assistant_tool_calls
+
+    result = list(messages)
+    changed = False
+    for group in groups:
+        assistant_idx = group["assistant_index"]
+        assistant = result[assistant_idx]
+        if not assistant.tool_calls or assistant.provider_parts:
+            continue
+        updated_calls, compacted_ids = compact_assistant_tool_calls(
+            assistant.tool_calls, covered_call_ids=covered_call_ids
+        )
+        if updated_calls is not None and compacted_ids:
+            result[assistant_idx] = assistant.model_copy(
+                update={"tool_calls": updated_calls}
+            )
+            changed = True
+    return result, changed
+
+
+def _apply_time_based_microcompact(
+    messages: list[Message],
+    meta: Sequence[dict[str, Any]],
+    *,
+    current_user_index: int,
+    protected_round_id: UUID | str | None,
+    gap_threshold_minutes: int,
+    keep_recent: int,
+    now_timestamp: datetime | None = None,
+) -> tuple[list[Message], bool]:
+    """L4 time-based microcompact: clear old tool outputs when prompt cache expired.
+
+    Only runs when the idle gap since the latest prior historical message is
+    at least ``gap_threshold_minutes`` (default 60 min), so warm prompt caches
+    are never invalidated during active multi-turn execution.
+    """
+    from app.core.timezone import now_utc
+    from app.services.context_checkpoint import (
+        TIME_BASED_CLEARABLE_TOOLS,
+        TIME_BASED_CLEARED_PLACEHOLDER,
+        compact_assistant_tool_calls,
+    )
+
+    if gap_threshold_minutes <= 0 or current_user_index <= 1 or not meta:
+        return messages, False
+
+    prior_timestamps = [
+        entry.get("created_at")
+        for index, entry in enumerate(meta[:current_user_index])
+        if isinstance(entry.get("created_at"), datetime)
+        and not _matches_protected_round(entry.get("round_id"), protected_round_id)
+    ]
+    if not prior_timestamps:
+        return messages, False
+
+    latest_prior = max(prior_timestamps)
+    reference_now = now_timestamp or now_utc()
+    if latest_prior.tzinfo is None and reference_now.tzinfo is not None:
+        reference_now = reference_now.replace(tzinfo=None)
+    elif latest_prior.tzinfo is not None and reference_now.tzinfo is None:
+        latest_prior = latest_prior.replace(tzinfo=None)
+    gap_minutes = (reference_now - latest_prior).total_seconds() / 60.0
+    if gap_minutes < gap_threshold_minutes:
+        return messages, False
+
+    clearable_tool_indexes = [
+        index
+        for index in range(1, current_user_index)
+        if messages[index].role == MessageRole.TOOL
+        and messages[index].name in TIME_BASED_CLEARABLE_TOOLS
+        and isinstance(messages[index].content, str)
+        and len(messages[index].content) > len(TIME_BASED_CLEARED_PLACEHOLDER)
+        and (
+            index >= len(meta)
+            or not _matches_protected_round(
+                meta[index].get("round_id"), protected_round_id
+            )
+        )
+    ]
+    keep_n = max(int(keep_recent), 0)
+    to_clear_indexes = (
+        clearable_tool_indexes[: max(len(clearable_tool_indexes) - keep_n, 0)]
+        if keep_n > 0
+        else clearable_tool_indexes
+    )
+
+    assistant_indexes = [
+        index
+        for index in range(1, current_user_index)
+        if messages[index].role == MessageRole.ASSISTANT
+        and messages[index].tool_calls
+        and not messages[index].provider_parts
+        and (
+            index >= len(meta)
+            or not _matches_protected_round(
+                meta[index].get("round_id"), protected_round_id
+            )
+        )
+    ]
+    to_compact_assistants = (
+        assistant_indexes[: max(len(assistant_indexes) - keep_n, 0)]
+        if keep_n > 0
+        else assistant_indexes
+    )
+
+    if not to_clear_indexes and not to_compact_assistants:
+        return messages, False
+
+    result = list(messages)
+    changed = False
+    for index in to_clear_indexes:
+        result[index] = result[index].model_copy(
+            update={"content": TIME_BASED_CLEARED_PLACEHOLDER}
+        )
+        changed = True
+    for index in to_compact_assistants:
+        updated_calls, compacted_ids = compact_assistant_tool_calls(
+            result[index].tool_calls
+        )
+        if updated_calls is not None and compacted_ids:
+            result[index] = result[index].model_copy(
+                update={"tool_calls": updated_calls}
+            )
+            changed = True
+    return result, changed
+
+
 def _compact_tool_groups(
     messages: list[Message],
     meta: list[dict[str, Any]],
@@ -1766,7 +2234,11 @@ def _compact_tool_groups(
     ref.  Returns the covered result indexes so callers can persist exactly
     what was applied.
     """
-    from app.services.context_checkpoint import omission_marker, result_reference
+    from app.services.context_checkpoint import (
+        compact_assistant_tool_calls,
+        omission_marker,
+        result_reference,
+    )
 
     groups = _complete_tool_groups(
         messages,
@@ -1789,6 +2261,19 @@ def _compact_tool_groups(
             <= hard_budget
         ):
             break
+        assistant_idx = group["assistant_index"]
+        assistant_msg = result[assistant_idx]
+        compacted_arg_ids: set[str] = set()
+        if assistant_msg.tool_calls and not assistant_msg.provider_parts:
+            updated_calls, compacted_ids = compact_assistant_tool_calls(
+                assistant_msg.tool_calls
+            )
+            if updated_calls is not None and compacted_ids:
+                result[assistant_idx] = assistant_msg.model_copy(
+                    update={"tool_calls": updated_calls}
+                )
+                compacted_arg_ids.update(compacted_ids)
+                changed = True
         for index in group["result_indexes"]:
             message = result[index]
             if not isinstance(message.content, str) or not message.tool_call_id:
@@ -1807,11 +2292,12 @@ def _compact_tool_groups(
                     if ref is not None
                     else None
                 )
-            if not replacement or len(message.content) <= len(replacement):
-                continue
-            result[index] = message.model_copy(update={"content": replacement})
-            covered.append(index)
-            changed = True
+            if replacement and len(message.content) > len(replacement):
+                result[index] = message.model_copy(update={"content": replacement})
+                covered.append(index)
+                changed = True
+            elif message.tool_call_id in compacted_arg_ids:
+                covered.append(index)
         if (
             _estimate_message_tokens(result, model_id=model_id, provider=provider)
             + max(tool_definition_tokens, 0)
@@ -1974,7 +2460,9 @@ async def _restore_round_checkpoint(
             for value in markers.values()
         ):
             return messages
-        return _apply_result_markers(messages, indexes, markers)[0]
+        restored = _apply_result_markers(messages, indexes, markers)[0]
+        restored, _ = _apply_assistant_arg_compaction(restored, groups, set(entries))
+        return restored
     except Exception:
         logger.warning(
             "Failed to restore active-round checkpoint for conversation %s",
@@ -2255,6 +2743,9 @@ async def _compact_active_round(
             semantic_markers[result[host_index].tool_call_id] = marker
             semantic_messages, applied = _apply_result_markers(
                 messages, covered_indexes, semantic_markers
+            )
+            semantic_messages, _ = _apply_assistant_arg_compaction(
+                semantic_messages, groups, set(covered_call_ids)
             )
             if host_index in applied and (
                 _estimate_message_tokens(
@@ -2826,13 +3317,27 @@ async def build_context_plan(
     # Reserve-aware trigger: compress before the payload reaches
     # context - max(15% of context, model output reserve) so a summary + recent
     # tail + current turn can always fit above the false-90% boundary.
+    # For very large context models (e.g. 1M), cap the proactive trigger at a
+    # configurable soft ceiling so long-running sessions do not drag hundreds
+    # of thousands of tokens on every turn.
     effective_reserve = max(
         int(token_budget.context_limit * DEFAULT_SUMMARY_RESERVE_RATIO),
         token_budget.output_reserve,
     )
-    trigger_budget = min(
+    ratio_trigger_budget = min(
         max(token_budget.context_limit - effective_reserve, 1),
         token_budget.input_budget,
+    )
+    raw_soft_trigger = compression_config.get(
+        "soft_trigger_tokens", DEFAULT_SUMMARY_SOFT_TRIGGER_TOKENS
+    )
+    soft_trigger_tokens = (
+        max(int(raw_soft_trigger), 1) if raw_soft_trigger is not None else None
+    )
+    trigger_budget = (
+        min(ratio_trigger_budget, soft_trigger_tokens)
+        if soft_trigger_tokens is not None
+        else ratio_trigger_budget
     )
 
     context_summary_text: str | None = None
@@ -2892,6 +3397,36 @@ async def build_context_plan(
         -1,
     )
     raw_messages = messages
+    microcompact_actions: list[str] = []
+    if _meta and current_user_index > 1:
+        from app.services.context_checkpoint import (
+            DEFAULT_TIME_BASED_MICROCOMPACT_GAP_MINUTES,
+            DEFAULT_TIME_BASED_MICROCOMPACT_KEEP_RECENT,
+        )
+
+        gap_threshold = int(
+            compression_config.get(
+                "time_based_microcompact_gap_minutes",
+                DEFAULT_TIME_BASED_MICROCOMPACT_GAP_MINUTES,
+            )
+        )
+        keep_recent = int(
+            compression_config.get(
+                "time_based_microcompact_keep_recent",
+                DEFAULT_TIME_BASED_MICROCOMPACT_KEEP_RECENT,
+            )
+        )
+        messages, time_compacted = _apply_time_based_microcompact(
+            messages,
+            _meta,
+            current_user_index=current_user_index,
+            protected_round_id=protected_round_id,
+            gap_threshold_minutes=gap_threshold,
+            keep_recent=keep_recent,
+        )
+        if time_compacted:
+            raw_messages = messages
+            microcompact_actions.append("time_based_microcompact")
     if protected_round_id and _meta:
         messages = await _restore_round_checkpoint(
             messages,
@@ -2904,7 +3439,7 @@ async def build_context_plan(
         messages, model_id=tokenizer_model_id, provider=provider
     ) + max(tool_definition_tokens, 0)
     compression = CompressionMeta(
-        stage="none",
+        stage="micro" if microcompact_actions else "none",
         before_tokens=before_tokens,
         after_tokens=before_tokens,
         input_budget=token_budget.input_budget,
@@ -2919,7 +3454,7 @@ async def build_context_plan(
             if token_budget.context_limit
             else 0.0
         ),
-        actions=[],
+        actions=list(microcompact_actions),
         context_limit=token_budget.context_limit,
         output_reserve=token_budget.output_reserve,
         safety_margin=token_budget.safety_margin,

@@ -22,6 +22,7 @@ from app.llm.types import (
     FunctionCall,
     ToolDefinition,
     FinishReason,
+    StopDetails,
     Usage,
 )
 
@@ -395,7 +396,9 @@ class BaseChatAdapter(ABC):
         content: str | None = None,
         reasoning_content: str | None = None,
         tool_calls: list[ToolCall] | None = None,
+        provider_parts: list[dict[str, Any]] | None = None,
         finish_reason: FinishReason = FinishReason.STOP,
+        stop_details: StopDetails | None = None,
         usage: Usage | None = None,
         response_id: str | None = None,
     ) -> ChatResponse:
@@ -406,7 +409,9 @@ class BaseChatAdapter(ABC):
             content: 响应内容
             reasoning_content: 思考内容
             tool_calls: 工具调用列表
+            provider_parts: 需要原样回放的供应商原生 Part 列表
             finish_reason: 完成原因
+            stop_details: 供应商原生停止/拦截详情
             usage: 使用统计
             response_id: 响应 ID
 
@@ -422,7 +427,9 @@ class BaseChatAdapter(ABC):
             content=content,
             reasoning_content=reasoning_content,
             tool_calls=tool_calls,
+            provider_parts=provider_parts,
             finish_reason=finish_reason,
+            stop_details=stop_details,
             usage=usage or Usage(),
         )
 
@@ -432,7 +439,9 @@ class BaseChatAdapter(ABC):
         reasoning_content: str | None = None,
         tool_calls: list[ToolCall] | None = None,
         tool_call_starts: list[ToolCall] | None = None,
+        provider_parts: list[dict[str, Any]] | None = None,
         finish_reason: FinishReason | None = None,
+        stop_details: StopDetails | None = None,
         usage: Usage | None = None,
         response_id: str | None = None,
         stream_activity: bool = False,
@@ -446,7 +455,9 @@ class BaseChatAdapter(ABC):
             reasoning_content: 思考内容增量
             tool_calls: 工具调用
             tool_call_starts: 已识别、尚未完成参数流的工具调用
+            provider_parts: 需要原样回放的供应商原生 Part 列表
             finish_reason: 完成原因
+            stop_details: 供应商原生停止/拦截详情
             usage: 使用统计
             response_id: 响应 ID
 
@@ -464,6 +475,8 @@ class BaseChatAdapter(ABC):
                 tool_call_delta=tool_call_delta,
                 stream_activity=stream_activity,
             ),
+            provider_parts=provider_parts,
             finish_reason=finish_reason,
+            stop_details=stop_details,
             usage=usage,
         )

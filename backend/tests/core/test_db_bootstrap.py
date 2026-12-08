@@ -5,7 +5,7 @@ import asyncio
 import pytest
 from tortoise import Tortoise
 
-from app.core import db_bootstrap
+from app.core import db_bootstrap, init_data
 from app.core import runtime_schema
 from app.core.runtime_schema import (
     DatabaseNotBootstrapped,
@@ -143,6 +143,45 @@ async def test_new_revision_runs_for_existing_tables_and_never_downgrades(monkey
         await ensure_runtime_schema()
         assert await runtime_schema.current_schema_revision() == 2
         assert calls == 2
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_legacy_revision_adds_message_provider_parts_column(monkeypatch):
+    await Tortoise.init(db_url="sqlite://:memory:", modules={"models": ["app.models"]})
+    await Tortoise.generate_schemas()
+    conn = Tortoise.get_connection("default")
+    await conn.execute_query("ALTER TABLE messages DROP COLUMN provider_parts")
+    prior_revision = runtime_schema.SCHEMA_REVISION - 1
+    await conn.execute_query(
+        "CREATE TABLE IF NOT EXISTS clouisle_schema_revision "
+        "(id INTEGER PRIMARY KEY, revision INTEGER NOT NULL)"
+    )
+    await conn.execute_query(
+        "INSERT INTO clouisle_schema_revision (id, revision) "
+        f"VALUES (1, {prior_revision})"
+    )
+    calls = 0
+
+    async def migrate() -> None:
+        nonlocal calls
+        calls += 1
+        await init_data.init_message_provider_parts_field()
+
+    monkeypatch.setattr(db_bootstrap, "run_bootstrap_steps", migrate)
+    try:
+        await ensure_runtime_schema()
+        _, columns = await conn.execute_query("PRAGMA table_info(messages)")
+        assert "provider_parts" in {
+            column.get("name") if isinstance(column, dict) else column[1]
+            for column in columns
+        }
+        assert calls == 1
+        assert (
+            await runtime_schema.current_schema_revision()
+            == runtime_schema.SCHEMA_REVISION
+        )
     finally:
         await Tortoise.close_connections()
 

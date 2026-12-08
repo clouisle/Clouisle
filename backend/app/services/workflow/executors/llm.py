@@ -9,7 +9,7 @@ import logging
 
 from ..executor import NodeExecutor, NodeExecutorRegistry, ExecutionResult
 from ..lazy_stream import LazyStreamResult
-from ..errors import translate_public_workflow_error
+from ..errors import translate_public_workflow_error, validate_json_object_response
 
 if TYPE_CHECKING:
     from ..types import NodeOutputDecl, WorkflowValue
@@ -201,6 +201,9 @@ class LLMNodeExecutor(NodeExecutor):
                     top_p=top_p,
                     response_format=response_format,
                 )
+
+                if response_format_type == "json":
+                    validate_json_object_response(result.content or "")
 
                 return ExecutionResult(
                     outputs={

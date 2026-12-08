@@ -17,6 +17,50 @@ def mock_model_queries(team_model=None, model=None):
     return team_filter, model_filter
 
 
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "content,valid",
+    [
+        ('{"answer": 42}', True),
+        ("{}", True),
+        ("not json", False),
+        ("[]", False),
+        ("null", False),
+        ('{"x": NaN}', False),
+        ("", False),
+    ],
+)
+async def test_json_object_mode_validates_non_stream_response(content, valid):
+    team_filter, model_filter = mock_model_queries(
+        team_model=SimpleNamespace(model=SimpleNamespace(id="model-1"))
+    )
+    with (
+        patch("app.models.model.TeamModel.filter", team_filter),
+        patch("app.models.model.Model.filter", model_filter),
+        patch(
+            "app.llm.model_manager.chat",
+            new=AsyncMock(
+                return_value=SimpleNamespace(
+                    content=content, reasoning_content=None, usage=None
+                )
+            ),
+        ),
+    ):
+        result = await LLMNodeExecutor().execute(
+            {
+                "id": "llm",
+                "data": {"llmConfig": {"modelId": "model", "responseFormat": "json"}},
+            },
+            MagicMock(),
+            MagicMock(),
+        )
+    if valid:
+        assert result.outputs["response"] == content
+        assert not result.error
+    else:
+        assert result.error == "The model did not return a valid JSON object"
+
+
 class TestLLMNodeExecutor:
     @pytest.mark.anyio
     async def test_execute_requires_model_id(self):

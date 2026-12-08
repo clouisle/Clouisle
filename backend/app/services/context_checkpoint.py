@@ -26,6 +26,8 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal
@@ -46,6 +48,27 @@ MAX_SUMMARY_CHARS = 8000
 STATUS_VALUES = frozenset({"succeeded", "failed", "unconfirmed"})
 _MODES = frozenset({"semantic", "readback_only"})
 _MULTIMODAL_VIEW_KINDS = frozenset({"asset.view.persisted", "asset.view"})
+_COMPACTABLE_ARG_TOOLS = frozenset({"write", "edit"})
+_COMPACT_ARG_MIN_CHARS = 2000
+_COMPACT_ARG_FIELD_MAX_CHARS = 500
+TIME_BASED_CLEARABLE_TOOLS = frozenset(
+    {
+        "bash",
+        "read",
+        "glob",
+        "grep",
+        "fetch_webpage",
+        "web_search",
+        "knowledge_search",
+    }
+)
+DEFAULT_TIME_BASED_MICROCOMPACT_GAP_MINUTES = 60
+DEFAULT_TIME_BASED_MICROCOMPACT_KEEP_RECENT = 4
+TIME_BASED_CLEARED_PLACEHOLDER = (
+    "[Old tool result content cleared after session idle gap]"
+)
+_ANALYSIS_BLOCK_RE = re.compile(r"<analysis>[\s\S]*?</analysis>", re.IGNORECASE)
+_SUMMARY_BLOCK_RE = re.compile(r"<summary>([\s\S]*?)</summary>", re.IGNORECASE)
 
 
 @dataclass(frozen=True, slots=True)
@@ -168,6 +191,95 @@ def compact_tool_result_preview(content: str) -> str | None:
         return None
     preview = json.dumps(fields, ensure_ascii=False, separators=(",", ":"))
     return preview if len(preview) <= 384 else None
+
+
+def compact_tool_call_arguments(tool_name: str | None, arguments: str) -> str | None:
+    """Return a compact JSON argument summary for oversized write/edit calls.
+
+    Preserves valid JSON and lightweight metadata (such as ``path``) while
+    replacing large file-body fields with an explicit omission notice. Returns
+    ``None`` when the call is not eligible or does not shrink meaningfully.
+    """
+    if tool_name not in _COMPACTABLE_ARG_TOOLS:
+        return None
+    if not isinstance(arguments, str) or len(arguments) <= _COMPACT_ARG_MIN_CHARS:
+        return None
+    payload = _json_object(arguments)
+    if payload is None:
+        return None
+    compacted: dict[str, Any] = {}
+    shrunk = False
+    for key, value in payload.items():
+        if isinstance(value, str) and len(value) > _COMPACT_ARG_FIELD_MAX_CHARS:
+            compacted[key] = (
+                f"[omitted {len(value)} chars from older {tool_name} call; "
+                "use read() to inspect current file]"
+            )
+            shrunk = True
+        else:
+            compacted[key] = value
+    if not shrunk:
+        return None
+    rendered = json.dumps(compacted, ensure_ascii=False, separators=(",", ":"))
+    return rendered if len(rendered) < len(arguments) else None
+
+
+def compact_assistant_tool_calls(
+    tool_calls: Sequence[Any] | None,
+    covered_call_ids: set[str] | None = None,
+) -> tuple[list[Any] | None, list[str]]:
+    """Compact oversized write/edit arguments on assistant tool_calls.
+
+    When ``covered_call_ids`` is given, only calls in that set are compacted.
+    Returns ``(updated_tool_calls_or_none, compacted_call_ids)``.
+    """
+    if not tool_calls:
+        return None, []
+    updated: list[Any] = []
+    compacted_ids: list[str] = []
+    for call in tool_calls:
+        if getattr(call, "thought_signature", None):
+            # Gemini binds a thought signature to the exact function_call part.
+            # Rewriting the signed call's arguments would replay a payload it
+            # never signed, so leave it verbatim even without provider_parts.
+            updated.append(call)
+            continue
+        call_id = getattr(call, "id", None)
+        fn = getattr(call, "function", None)
+        fn_name = getattr(fn, "name", None) if fn is not None else None
+        fn_args = getattr(fn, "arguments", None) if fn is not None else None
+        if (
+            (covered_call_ids is None or call_id in covered_call_ids)
+            and isinstance(fn_args, str)
+            and fn is not None
+        ):
+            replacement = compact_tool_call_arguments(fn_name, fn_args)
+            if replacement is not None:
+                updated.append(
+                    call.model_copy(
+                        update={
+                            "function": fn.model_copy(update={"arguments": replacement})
+                        }
+                    )
+                )
+                if call_id:
+                    compacted_ids.append(call_id)
+                continue
+        updated.append(call)
+    if not compacted_ids:
+        return None, []
+    return updated, compacted_ids
+
+
+def format_compact_summary(summary: str) -> str:
+    """Strip draft ``<analysis>`` blocks and unwrap ``<summary>`` if present."""
+    if not summary:
+        return ""
+    cleaned = _ANALYSIS_BLOCK_RE.sub("", summary).strip()
+    match = _SUMMARY_BLOCK_RE.search(cleaned)
+    if match:
+        cleaned = match.group(1).strip()
+    return cleaned
 
 
 def omission_marker(ref: str, *, content: str = "") -> str:
@@ -504,11 +616,18 @@ async def save_round_checkpoint(
 
 __all__ = [
     "CHECKPOINT_KEY",
+    "DEFAULT_TIME_BASED_MICROCOMPACT_GAP_MINUTES",
+    "DEFAULT_TIME_BASED_MICROCOMPACT_KEEP_RECENT",
     "MAX_SUMMARY_CHARS",
+    "TIME_BASED_CLEARABLE_TOOLS",
+    "TIME_BASED_CLEARED_PLACEHOLDER",
     "LoadedCheckpoint",
     "ToolResultSource",
     "active_branch_version_hashes",
     "build_entry",
+    "compact_assistant_tool_calls",
+    "compact_tool_call_arguments",
+    "format_compact_summary",
     "infer_tool_result_status",
     "load_round_checkpoint",
     "omission_marker",

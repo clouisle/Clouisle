@@ -110,6 +110,7 @@ def _sanitize_messages_for_telemetry(
         if not isinstance(message, dict):
             sanitized_messages.append(message)
             continue
+        entry = message
         content = message.get("content")
         if isinstance(content, list):
             new_parts: list[Any] = []
@@ -121,18 +122,37 @@ def _sanitize_messages_for_telemetry(
                     omitted_bytes += part_omitted
                     changed = True
                 new_parts.append(new_part)
-            sanitized_messages.append(
-                {**message, "content": new_parts} if changed else message
-            )
+            if changed:
+                entry = {**entry, "content": new_parts}
         elif isinstance(content, str):
             new_content, str_omitted = _sanitize_data_url(content)
             if str_omitted:
                 omitted_bytes += str_omitted
-                sanitized_messages.append({**message, "content": new_content})
-            else:
-                sanitized_messages.append(message)
-        else:
-            sanitized_messages.append(message)
+                entry = {**entry, "content": new_content}
+        tool_calls = entry.get("tool_calls")
+        if isinstance(tool_calls, list) and any(
+            isinstance(call, dict)
+            and {"provider_id", "thought_signature"}.intersection(call)
+            for call in tool_calls
+        ):
+            entry = {
+                **entry,
+                "tool_calls": [
+                    {
+                        key: value
+                        for key, value in call.items()
+                        if key not in {"provider_id", "thought_signature"}
+                    }
+                    if isinstance(call, dict)
+                    else call
+                    for call in tool_calls
+                ],
+            }
+        if "provider_parts" in entry:
+            entry = {
+                key: value for key, value in entry.items() if key != "provider_parts"
+            }
+        sanitized_messages.append(entry)
     return sanitized_messages, omitted_bytes, image_count
 
 

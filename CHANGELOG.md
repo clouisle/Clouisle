@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Workflow LLM nodes validate JSON object responses before returning them. Streaming JSON objects are buffered until validated; invalid or non-object responses fail the run rather than appearing as successful output.
 - Theme selection uses a small local provider instead of `next-themes`: the static app applies the stored or system theme from a bootstrap script before first paint, so the client no longer warns about an unexecutable `<script>` and the page does not flash the wrong theme.
 - The Agent prompt editor no longer offers the `{{query}}` system variable or placeholder hint, and generated prompts stop recommending template placeholders: the current user message is always sent as its own turn. Saved prompts that contain `{{query}}` now keep the literal placeholder and should be edited to remove it.
 - The outer chain-of-thought header uses the animated circuit-draw logo instead of the brain icon; the icon is cropped to its drawing bounds so it reads clearly at trace-icon size, and it stops animating under `prefers-reduced-motion`.
@@ -75,6 +76,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Claude tool use now retains signed thinking blocks across tool calls and paused runs; incomplete or rejected responses no longer dispatch tools as successful calls. See the [upgrade guidance](docs/guide/operations/upgrading.md#anthropic-tool-call-compatibility).
+- Gemini tool calls preserve provider IDs and thought signatures across parallel execution and paused runs; malformed calls and blocked responses no longer appear as successful completions. See the [upgrade guidance](docs/guide/operations/upgrading.md#gemini-tool-call-compatibility) before upgrading or rolling back active runs.
+- Gemini responses no longer fail when token usage fields are omitted by the provider.
+- Gemini streaming now handles finish events without content, allowing completed tool calls to execute and truncated responses to be recognized.
+- Gemini chat accepts file-editing tools with union parameters and no longer reports request configuration errors as context-length failures.
 - A round that ended at the maximum output tokens is recorded as `output_truncated` and the completed run is marked with `error_code=output_truncated` in observability instead of looking like a clean completion. Chat no longer renders the truncation banner, so a truncated round shows only its partial content.
 - The Colsland home and project workspace routes render their pages again: both React Router layouts now render the matched child through `<Outlet />` instead of returning a Next.js-style `children` prop that React Router never provides, which left `/colsland` and project routes blank.
 - Document Agent tool traces now show localized semantic names for the document snapshot tools (`document_outline`, `document_search`, `document_read_block`, `document_read_section`, `document_attach_block`) instead of their raw identifiers, matching the builtin, asset and custom tool labels; conversations persisted before this change are localized in the client as well.

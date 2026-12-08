@@ -67,7 +67,7 @@ class Stream:
 
 
 def test_converts_message_variants_tools_and_response_blocks():
-    anthropic = adapter(default_params={"thinking": True})
+    anthropic = adapter()
     messages = [
         obj(
             role=MessageRole.SYSTEM,
@@ -158,7 +158,7 @@ def test_converts_message_variants_tools_and_response_blocks():
     assert content == "hello"
     assert reasoning == "thought"
     assert calls[0].function.arguments == '{"q": 1}'
-    assert calls[1].function.arguments == "value"
+    assert len(calls) == 1
     assert adapter()._extract_response(obj(content=[])) == (None, None, None)
 
 
@@ -204,8 +204,8 @@ async def test_chat_builds_thinking_request_and_extracts_response(monkeypatch):
         default_params={
             "temperature": 0.2,
             "top_p": 0.8,
-            "max_tokens": 100,
-            "thinking": {"enabled": True, "budget_tokens": 50},
+            "max_tokens": 4096,
+            "thinking": {"enabled": True, "budget_tokens": 2048},
             "extra_body": {"custom": True, "response_format": {"type": "json"}},
         },
     )
@@ -222,12 +222,10 @@ async def test_chat_builds_thinking_request_and_extracts_response(monkeypatch):
     assert create.await_args.kwargs == {
         "model": "claude-test",
         "messages": [{"role": "user", "content": "hello"}],
-        "max_tokens": 100,
+        "max_tokens": 4096,
         "system": "system",
-        "temperature": 0.2,
-        "top_p": 0.8,
         "tools": [{"name": "lookup", "description": "", "input_schema": {}}],
-        "thinking": {"type": "enabled", "budget_tokens": 50},
+        "thinking": {"type": "enabled", "budget_tokens": 2048},
         "extra_body": {"custom": True},
     }
     assert result.content == "answer"
@@ -238,82 +236,95 @@ async def test_chat_builds_thinking_request_and_extracts_response(monkeypatch):
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize(
-    ("response_format", "expected_schema"),
-    [
-        (
-            {"type": "json_schema", "json_schema": {"schema": {"type": "object"}}},
-            {"type": "object", "additionalProperties": False},
-        ),
-        (
-            {"type": "json_object"},
-            {"type": "object", "additionalProperties": False},
-        ),
-    ],
-)
-async def test_chat_uses_structured_output_without_thinking(
-    monkeypatch, response_format, expected_schema
-):
+async def test_chat_uses_structured_output_with_thinking(monkeypatch):
     response = obj(id="message-2", content=[], stop_reason="end_turn", usage=None)
     create = AsyncMock(return_value=response)
     client = install_client(monkeypatch, create=create)
 
     result = await adapter(default_params={"thinking": True}).chat(
         [Message(role=MessageRole.USER, content="hello")],
-        response_format=response_format,
+        response_format={
+            "type": "json_schema",
+            "json_schema": {"schema": {"type": "object"}},
+        },
     )
 
     request = create.await_args.kwargs
-    assert request["output_config"]["format"]["schema"] == expected_schema
-    assert "thinking" not in request
+    assert request["output_config"]["format"]["schema"] == {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": False,
+    }
+    assert request["thinking"] == {"type": "enabled", "budget_tokens": 2048}
     assert result.usage.total_tokens == 0
     client.close.assert_awaited_once()
 
 
 @pytest.mark.anyio
-async def test_structured_stream_chunks_content_reasoning_and_final(monkeypatch):
+async def test_structured_stream_emits_content_and_final(monkeypatch):
     anthropic = adapter()
-    response = anthropic.create_response(
-        content="abcdefghijklmnop",
-        reasoning_content="thought",
-        tool_calls=None,
-        finish_reason=FinishReason.STOP,
-        response_id="message-3",
-    )
-    monkeypatch.setattr(anthropic, "chat", AsyncMock(return_value=response))
+    events = [
+        obj(type="content_block_start", content_block=obj(type="text", text="")),
+        obj(
+            type="content_block_delta",
+            delta=obj(type="text_delta", text="abcdefghijklmnop"),
+        ),
+        obj(type="content_block_stop"),
+        obj(type="message_delta", delta=obj(stop_reason="end_turn")),
+        obj(type="message_stop"),
+    ]
+    client = install_client(monkeypatch, stream=lambda **kwargs: Stream(events))
 
     chunks = [
         chunk
         async for chunk in anthropic.chat_stream(
             [Message(role=MessageRole.USER, content="hello")],
-            response_format={"type": "json_object"},
+            response_format={
+                "type": "json_schema",
+                "json_schema": {
+                    "schema": {
+                        "type": "object",
+                        "properties": {"ok": {"type": "boolean"}},
+                    }
+                },
+            },
         )
     ]
 
-    assert [chunk.delta.content for chunk in chunks[:2]] == ["abcdefghij", "klmnop"]
-    assert chunks[2].delta.reasoning_content == "thought"
+    assert chunks[0].delta.content == "abcdefghijklmnop"
     assert chunks[-1].finish_reason == FinishReason.STOP
-    assert chunks[-1].usage.total_tokens == 0
+    assert chunks[-1].provider_parts == [{"type": "text", "text": "abcdefghijklmnop"}]
+    assert chunks[-1].usage is None
+    client.close.assert_awaited_once()
 
 
 @pytest.mark.anyio
 async def test_regular_stream_handles_all_events_and_closes_on_errors(monkeypatch):
     events = [
-        obj(type="content_block_start", content_block=None),
-        obj(type="content_block_start", content_block=obj(type="text")),
-        obj(
-            type="content_block_start",
-            content_block=obj(type="tool_use", id="call-1", name="lookup"),
-        ),
+        obj(type="content_block_start", content_block=obj(type="text", text="")),
         obj(type="content_block_delta", delta=None),
         obj(type="content_block_delta", delta=obj(type="text_delta", text="answer")),
         obj(type="content_block_delta", delta=obj(type="text_delta", text=None)),
+        obj(type="content_block_stop"),
+        obj(
+            type="content_block_start",
+            content_block=obj(type="thinking", thinking="", signature=""),
+        ),
         obj(
             type="content_block_delta",
             delta=obj(type="thinking_delta", thinking="thought"),
         ),
         obj(
             type="content_block_delta", delta=obj(type="thinking_delta", thinking=None)
+        ),
+        obj(
+            type="content_block_delta",
+            delta=obj(type="signature_delta", signature="sig-1"),
+        ),
+        obj(type="content_block_stop"),
+        obj(
+            type="content_block_start",
+            content_block=obj(type="tool_use", id="call-1", name="lookup"),
         ),
         obj(
             type="content_block_delta",
@@ -324,11 +335,9 @@ async def test_regular_stream_handles_all_events_and_closes_on_errors(monkeypatc
             delta=obj(type="input_json_delta", partial_json='"x"}'),
         ),
         obj(type="content_block_stop"),
-        obj(type="content_block_stop"),
+        obj(type="message_delta", delta=obj(stop_reason="tool_use")),
         obj(type="message_stop"),
         obj(type="unknown"),
-        obj(type="message_delta", delta=None),
-        obj(type="message_delta", delta=obj(stop_reason="tool_use")),
     ]
     stream = Stream(events)
     client = install_client(monkeypatch, stream=lambda **kwargs: stream)
@@ -344,9 +353,9 @@ async def test_regular_stream_handles_all_events_and_closes_on_errors(monkeypatc
         )
     ]
 
-    assert chunks[0].delta.stream_activity is True
-    assert chunks[1].delta.content == "answer"
-    assert chunks[2].delta.reasoning_content == "thought"
+    assert chunks[0].delta.content == "answer"
+    assert chunks[1].delta.reasoning_content == "thought"
+    assert any(chunk.delta.stream_activity for chunk in chunks)
     assert chunks[-1].finish_reason == FinishReason.TOOL_CALLS
     assert chunks[-1].delta.tool_calls[0].function.arguments == '{"q":"x"}'
     assert len({chunk.id for chunk in chunks}) == 1
