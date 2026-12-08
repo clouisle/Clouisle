@@ -93,10 +93,13 @@ async def _bounded_usage_rankings(
             SELECT owner_id,
                    SUM(conversation_count) AS conversation_count,
                    SUM(message_count) AS message_count,
-                   SUM(total_tokens) AS total_tokens
+                   SUM(total_tokens) AS total_tokens,
+                   SUM(prompt_tokens) AS prompt_tokens,
+                   SUM(cache_read_tokens) AS cache_read_tokens
             FROM (
                 SELECT {owner_id} AS owner_id, COUNT(*) AS conversation_count,
-                       0 AS message_count, 0 AS total_tokens
+                       0 AS message_count, 0 AS total_tokens,
+                       0 AS prompt_tokens, 0 AS cache_read_tokens
                 FROM conversations c {owner_join}
                 WHERE c.created_at >= $1 AND c.created_at <= $2
                   AND {owner_id} IS NOT NULL
@@ -109,7 +112,17 @@ async def _bounded_usage_rankings(
                                 THEN (m.token_usage ->> 'prompt')::bigint ELSE 0 END
                            + CASE WHEN jsonb_typeof(m.token_usage -> 'completion') = 'number'
                                   THEN (m.token_usage ->> 'completion')::bigint ELSE 0 END
-                       ), 0) AS total_tokens
+                       ), 0) AS total_tokens,
+                       COALESCE(SUM(
+                           CASE WHEN jsonb_typeof(m.token_usage -> 'total_input') = 'number'
+                                THEN (m.token_usage ->> 'total_input')::bigint
+                                WHEN jsonb_typeof(m.token_usage -> 'prompt') = 'number'
+                                THEN (m.token_usage ->> 'prompt')::bigint ELSE 0 END
+                       ), 0) AS prompt_tokens,
+                       COALESCE(SUM(
+                           CASE WHEN jsonb_typeof(m.token_usage -> 'cache_read') = 'number'
+                                THEN (m.token_usage ->> 'cache_read')::bigint ELSE 0 END
+                       ), 0) AS cache_read_tokens
                 FROM messages m JOIN conversations c ON c.id = m.conversation_id
                 {owner_join}
                 WHERE m.created_at >= $1 AND m.created_at <= $2
@@ -122,7 +135,9 @@ async def _bounded_usage_rankings(
                entity.name AS name,
                COALESCE(usage.conversation_count, 0) AS conversation_count,
                COALESCE(usage.message_count, 0) AS message_count,
-               COALESCE(usage.total_tokens, 0) AS total_tokens{owner_fields}
+               COALESCE(usage.total_tokens, 0) AS total_tokens,
+               COALESCE(usage.prompt_tokens, 0) AS prompt_tokens,
+               COALESCE(usage.cache_read_tokens, 0) AS cache_read_tokens{owner_fields}
         FROM {owner_table} entity
         {owner_joins}
         LEFT JOIN usage ON usage.owner_id = entity.id
@@ -172,6 +187,50 @@ async def get_dashboard_stats(
     )
     total_tokens = token_result[0]["tokens_sum"] or 0 if token_result else 0
 
+    # Prompt / cache token breakdown from message telemetry
+    prompt_tokens = 0
+    completion_tokens = 0
+    cache_read_tokens = 0
+    cache_creation_tokens = 0
+    try:
+        cache_rows = await Tortoise.get_connection("default").execute_query_dict(
+            """
+            SELECT
+                COALESCE(SUM(
+                    CASE WHEN jsonb_typeof(token_usage -> 'total_input') = 'number'
+                         THEN (token_usage ->> 'total_input')::bigint
+                         WHEN jsonb_typeof(token_usage -> 'prompt') = 'number'
+                         THEN (token_usage ->> 'prompt')::bigint ELSE 0 END
+                ), 0) AS prompt_tokens,
+                COALESCE(SUM(
+                    CASE WHEN jsonb_typeof(token_usage -> 'completion') = 'number'
+                         THEN (token_usage ->> 'completion')::bigint ELSE 0 END
+                ), 0) AS completion_tokens,
+                COALESCE(SUM(
+                    CASE WHEN jsonb_typeof(token_usage -> 'cache_read') = 'number'
+                         THEN (token_usage ->> 'cache_read')::bigint ELSE 0 END
+                ), 0) AS cache_read_tokens,
+                COALESCE(SUM(
+                    CASE WHEN jsonb_typeof(token_usage -> 'cache_creation') = 'number'
+                         THEN (token_usage ->> 'cache_creation')::bigint ELSE 0 END
+                ), 0) AS cache_creation_tokens
+            FROM messages
+            WHERE token_usage IS NOT NULL
+            """
+        )
+        if cache_rows:
+            prompt_tokens = int(cache_rows[0].get("prompt_tokens") or 0)
+            completion_tokens = int(cache_rows[0].get("completion_tokens") or 0)
+            cache_read_tokens = int(cache_rows[0].get("cache_read_tokens") or 0)
+            cache_creation_tokens = int(cache_rows[0].get("cache_creation_tokens") or 0)
+    except Exception:
+        pass
+    cache_hit_rate = (
+        round(min(1.0, max(0.0, cache_read_tokens / prompt_tokens)), 4)
+        if prompt_tokens > 0
+        else None
+    )
+
     # Active users (based on conversation activity)
     # DAU - Daily Active Users
     dau_user_ids = await Conversation.filter(created_at__gte=today_start).values_list(
@@ -210,6 +269,11 @@ async def get_dashboard_stats(
                 "total_conversations": total_conversations,
                 "total_messages": total_messages,
                 "total_tokens": total_tokens,
+                "prompt_tokens": prompt_tokens,
+                "completion_tokens": completion_tokens,
+                "cache_read_tokens": cache_read_tokens,
+                "cache_creation_tokens": cache_creation_tokens,
+                "cache_hit_rate": cache_hit_rate,
             },
             "active_users": {
                 "dau": dau,
@@ -266,18 +330,26 @@ async def get_dashboard_trends(
                SUM(active_users) AS active_users,
                SUM(new_conversations) AS new_conversations,
                SUM(messages) AS messages,
-               SUM(tokens) AS tokens
+               SUM(tokens) AS tokens,
+               SUM(prompt_tokens) AS prompt_tokens,
+               SUM(completion_tokens) AS completion_tokens,
+               SUM(cache_read_tokens) AS cache_read_tokens,
+               SUM(cache_creation_tokens) AS cache_creation_tokens
         FROM (
             SELECT DATE(timezone($1, u.created_at)) AS day,
                    COUNT(*) AS new_users, 0 AS active_users,
-                   0 AS new_conversations, 0 AS messages, 0 AS tokens
+                   0 AS new_conversations, 0 AS messages, 0 AS tokens,
+                   0 AS prompt_tokens, 0 AS completion_tokens,
+                   0 AS cache_read_tokens, 0 AS cache_creation_tokens
             FROM users u
             WHERE {date_filter.replace("created_at", "u.created_at")}
             GROUP BY DATE(timezone($1, u.created_at))
             UNION ALL
             SELECT DATE(timezone($1, c.created_at)) AS day,
                    0 AS new_users, COUNT(DISTINCT c.user_id) AS active_users,
-                   COUNT(*) AS new_conversations, 0 AS messages, 0 AS tokens
+                   COUNT(*) AS new_conversations, 0 AS messages, 0 AS tokens,
+                   0 AS prompt_tokens, 0 AS completion_tokens,
+                   0 AS cache_read_tokens, 0 AS cache_creation_tokens
             FROM conversations c
             WHERE {date_filter.replace("created_at", "c.created_at")}
             GROUP BY DATE(timezone($1, c.created_at))
@@ -290,7 +362,25 @@ async def get_dashboard_trends(
                             THEN (m.token_usage ->> 'prompt')::bigint ELSE 0 END
                        + CASE WHEN jsonb_typeof(m.token_usage -> 'completion') = 'number'
                               THEN (m.token_usage ->> 'completion')::bigint ELSE 0 END
-                   ), 0) AS tokens
+                   ), 0) AS tokens,
+                   COALESCE(SUM(
+                       CASE WHEN jsonb_typeof(m.token_usage -> 'total_input') = 'number'
+                            THEN (m.token_usage ->> 'total_input')::bigint
+                            WHEN jsonb_typeof(m.token_usage -> 'prompt') = 'number'
+                            THEN (m.token_usage ->> 'prompt')::bigint ELSE 0 END
+                   ), 0) AS prompt_tokens,
+                   COALESCE(SUM(
+                       CASE WHEN jsonb_typeof(m.token_usage -> 'completion') = 'number'
+                            THEN (m.token_usage ->> 'completion')::bigint ELSE 0 END
+                   ), 0) AS completion_tokens,
+                   COALESCE(SUM(
+                       CASE WHEN jsonb_typeof(m.token_usage -> 'cache_read') = 'number'
+                            THEN (m.token_usage ->> 'cache_read')::bigint ELSE 0 END
+                   ), 0) AS cache_read_tokens,
+                   COALESCE(SUM(
+                       CASE WHEN jsonb_typeof(m.token_usage -> 'cache_creation') = 'number'
+                            THEN (m.token_usage ->> 'cache_creation')::bigint ELSE 0 END
+                   ), 0) AS cache_creation_tokens
             FROM messages m
             WHERE {date_filter.replace("created_at", "m.created_at")}
             GROUP BY DATE(timezone($1, m.created_at))
@@ -310,13 +400,17 @@ async def get_dashboard_trends(
         elif not isinstance(day, date):
             day = date.fromisoformat(str(day))
         buckets[day] = {
-            key: int(row[key] or 0)
+            key: int(row.get(key) or 0)
             for key in (
                 "new_users",
                 "active_users",
                 "new_conversations",
                 "messages",
                 "tokens",
+                "prompt_tokens",
+                "completion_tokens",
+                "cache_read_tokens",
+                "cache_creation_tokens",
             )
         }
 
@@ -327,6 +421,8 @@ async def get_dashboard_trends(
     data_points = []
     while first_date is not None and first_date <= last_date:
         bucket = buckets.get(first_date, {})
+        day_prompt = bucket.get("prompt_tokens", 0)
+        day_cache_read = bucket.get("cache_read_tokens", 0)
         data_points.append(
             {
                 "date": first_date.strftime("%m/%d"),
@@ -335,6 +431,15 @@ async def get_dashboard_trends(
                 "new_conversations": bucket.get("new_conversations", 0),
                 "messages": bucket.get("messages", 0),
                 "tokens": bucket.get("tokens", 0),
+                "prompt_tokens": day_prompt,
+                "completion_tokens": bucket.get("completion_tokens", 0),
+                "cache_read_tokens": day_cache_read,
+                "cache_creation_tokens": bucket.get("cache_creation_tokens", 0),
+                "cache_hit_rate": (
+                    round(min(1.0, max(0.0, day_cache_read / day_prompt)), 4)
+                    if day_prompt > 0
+                    else None
+                ),
             }
         )
         first_date += timedelta(days=1)
@@ -433,6 +538,23 @@ async def get_team_token_usage(
                     "team_id": str(row["owner_id"]),
                     "name": row["name"],
                     "total_tokens": int(row["total_tokens"] or 0),
+                    "prompt_tokens": int(row.get("prompt_tokens") or 0),
+                    "cache_read_tokens": int(row.get("cache_read_tokens") or 0),
+                    "cache_hit_rate": (
+                        round(
+                            min(
+                                1.0,
+                                max(
+                                    0.0,
+                                    int(row.get("cache_read_tokens") or 0)
+                                    / int(row.get("prompt_tokens") or 0),
+                                ),
+                            ),
+                            4,
+                        )
+                        if int(row.get("prompt_tokens") or 0) > 0
+                        else None
+                    ),
                     "conversations": int(row["conversation_count"] or 0),
                     "messages": int(row["message_count"] or 0),
                 }

@@ -5,11 +5,15 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts'
 import { Building2 } from 'lucide-react'
 import { CHART_AXIS_COLOR, CHART_GRID_COLOR, CHART_HOVER_CURSOR, CHART_SURFACE_COLORS } from '@/lib/chart-theme'
+import { formatCacheHitRate, formatCompactNumber } from '@/components/dashboard/stat-card'
 
 interface TeamTokenUsage {
   team_id: string
   name: string
   total_tokens: number
+  prompt_tokens?: number
+  cache_read_tokens?: number
+  cache_hit_rate?: number | null
   conversations: number
   messages: number
 }
@@ -26,9 +30,7 @@ export function TeamTokenUsageChart({ data, isLoading }: TeamTokenUsageChartProp
 
   const formatNumber = (num: number | undefined) => {
     if (num === undefined || num === null) return '0'
-    if (num >= 1000000) return `${(num / 1000000).toFixed(1)}M`
-    if (num >= 1000) return `${(num / 1000).toFixed(1)}K`
-    return num.toString()
+    return formatCompactNumber(num)
   }
 
   // Filter out teams with no token usage
@@ -88,7 +90,7 @@ export function TeamTokenUsageChart({ data, isLoading }: TeamTokenUsageChartProp
             data={filteredData}
             margin={{ top: 5, right: 10, left: 10, bottom: 5 }}
           >
-            <CartesianGrid stroke={CHART_GRID_COLOR} strokeDasharray="3 3" />
+            <CartesianGrid stroke={CHART_GRID_COLOR} strokeDasharray="3 3" vertical={false} />
             <XAxis
               dataKey="name"
               className="text-xs"
@@ -96,7 +98,12 @@ export function TeamTokenUsageChart({ data, isLoading }: TeamTokenUsageChartProp
               axisLine={false}
               tickLine={false}
             />
-            <YAxis hide />
+            <YAxis
+              tick={{ fill: CHART_AXIS_COLOR, fontSize: 11 }}
+              axisLine={false}
+              tickLine={false}
+              tickFormatter={(value) => formatCompactNumber(Number(value))}
+            />
             <Tooltip
               cursor={CHART_HOVER_CURSOR}
               content={({ active, payload }) => {
@@ -105,10 +112,15 @@ export function TeamTokenUsageChart({ data, isLoading }: TeamTokenUsageChartProp
                   return (
                     <div className="rounded-lg border border-chart-tooltip-border bg-chart-tooltip-bg p-3 text-chart-tooltip-text shadow-md">
                       <div className="font-semibold mb-2">{data.name}</div>
-                      <div className="text-sm space-y-1">
+                      <div className="text-sm space-y-1 tabular-nums">
                         <div>
                           {t('common.tokenUsage')}: {formatNumber(data.total_tokens)}
                         </div>
+                        {data.cache_hit_rate != null && (
+                          <div className="text-emerald-600 dark:text-emerald-400">
+                            {t('common.cacheHit')}: {formatCacheHitRate(data.cache_hit_rate)} ({formatNumber(data.cache_read_tokens ?? 0)})
+                          </div>
+                        )}
                         <div>
                           {t('common.conversations')}: {data.conversations.toLocaleString()}
                         </div>

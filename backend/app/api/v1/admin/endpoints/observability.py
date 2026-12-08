@@ -53,6 +53,11 @@ class RunSummary(BaseModel):
     total_duration_ms: int | None = None
     first_token_ms: int | None = None
     total_tokens: int
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_creation_tokens: int = 0
+    cache_hit_rate: float | None = None
     error_category: str | None = None
     error_code: str | None = None
     error_message: str | None = None
@@ -152,6 +157,9 @@ class DependencyRow(BaseModel):
     p95_ms: int | None
     first_token_p95_ms: int | None
     tokens: int | None
+    prompt_tokens: int | None = None
+    cache_read_tokens: int | None = None
+    cache_hit_rate: float | None = None
     sample_count: int
 
 
@@ -194,6 +202,11 @@ class SummaryMetrics(BaseModel):
     p50_ms: int | None
     p95_ms: int | None
     tokens: int
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_creation_tokens: int = 0
+    cache_hit_rate: float | None = None
 
 
 class AgentSummaryMetrics(SummaryMetrics):
@@ -206,6 +219,12 @@ class TrendRow(BaseModel):
     completed: int
     failed: int
     tokens: int
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_creation_tokens: int = 0
+    cache_hit_rate: float | None = None
+    p50_ms: int | None = None
     p95_ms: int | None
     first_token_p95_ms: int | None
 

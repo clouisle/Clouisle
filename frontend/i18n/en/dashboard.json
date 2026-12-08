@@ -8,6 +8,8 @@
       "percentage": "Percentage",
       "usageCount": "Usage count",
       "tokenUsage": "Token usage",
+      "cacheRead": "Cache read",
+      "cacheHit": "Cache hit",
       "conversations": "Conversations",
       "messages": "Messages",
       "team": "Team",
@@ -72,8 +74,11 @@
     },
     "models": {
       "avgTokensPerMessage": "Avg Tokens/Message",
-      "tokenTrend": "Token Usage Trend",
-      "tokenTrendDesc": "Daily token consumption over time",
+      "cacheReadTokens": "Cache Read Tokens",
+      "cacheHitRateHint": "Hit rate {rate}",
+      "cacheHitUnavailable": "No cached input yet",
+      "tokenTrend": "Token & Cache Trend",
+      "tokenTrendDesc": "Daily token consumption and cache reads (K/M/B)",
       "teamRanking": "Team Token Ranking",
       "teamRankingDesc": "Top teams by token usage",
       "modelDetails": "Model Details",
@@ -116,6 +121,7 @@
         "activeUsers": "Active Users",
         "conversations": "Conversations",
         "tokens": "Tokens",
+        "cacheHitHint": "Cache hit {rate} · {cached}",
         "messages": "Messages",
         "teams": "Teams",
         "teamsDesc": "Total teams",
@@ -244,11 +250,14 @@
         "none": "No active issues reported."
       },
       "metrics": {
+        "agentGroup": "Agent runtime",
+        "workflowGroup": "Workflow runtime",
         "agentSubmitted": "Agent runs submitted",
         "agentSuccessRate": "Agent success rate",
         "agentP95": "Agent P95 duration",
         "firstTokenP95": "First token P95 {value}",
         "agentTokens": "Agent tokens",
+        "cacheHitSummary": "Cache hit {rate} · {cached}",
         "workflowSubmitted": "Workflow runs submitted",
         "workflowSuccessRate": "Workflow success rate",
         "workflowP95": "Workflow P95 duration",
@@ -265,9 +274,12 @@
         "latencyTrendDesc": "P95 and first-token P95 durations in milliseconds; unavailable samples stay blank.",
         "p95": "P95 duration (ms)",
         "firstTokenP95": "First-token P95 (ms)",
-        "tokenTrend": "Token activity",
-        "tokenTrendDesc": "Tokens attributed to runs in each time bucket.",
+        "tokenTrend": "Token & cache trend",
+        "tokenTrendDesc": "Cached vs. uncached tokens (K/M/B) and cache hit rate (%) by time bucket.",
         "tokens": "Tokens",
+        "uncachedTokens": "Uncached tokens",
+        "cachedTokens": "Cache read tokens",
+        "cacheHitRate": "Cache hit rate (%)",
         "sampleCoverage": "{samples} runs in bucket"
       },
       "runs": {
@@ -282,6 +294,7 @@
           "queue": "Queue",
           "duration": "Duration",
           "tokens": "Tokens",
+          "cache": "Cache",
           "error": "Error",
           "trace": "Trace"
         }
@@ -298,7 +311,8 @@
         "p50": "P50",
         "p95": "P95",
         "firstTokenP95": "First-token P95",
-        "tokens": "Tokens"
+        "tokens": "Tokens",
+        "cacheHit": "Cache hit"
       },
       "queues": {
         "workers": "Workers",

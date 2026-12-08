@@ -19,6 +19,7 @@ mock.module("@/lib/i18n", () => ({
 }));
 mock.module("lucide-react", () => ({
   Coins: () => null,
+  Database: () => null,
   MessageSquare: () => null,
 }));
 mock.module("@/components/ui/card", () => ({

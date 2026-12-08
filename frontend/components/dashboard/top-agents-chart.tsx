@@ -5,6 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts'
 import { Bot } from 'lucide-react'
 import { CHART_AXIS_COLOR, CHART_GRID_COLOR, CHART_HOVER_CURSOR, CHART_SURFACE_COLORS } from '@/lib/chart-theme'
+import { formatCompactNumber } from '@/components/dashboard/stat-card'
 
 interface TopAgent {
   agent_id: string
@@ -31,8 +32,7 @@ export function TopAgentsChart({ data, metric, isLoading }: TopAgentsChartProps)
 
   const formatValue = (value: number) => {
     if (metric === 'total_tokens') {
-      if (value >= 1000000) return `${(value / 1000000).toFixed(1)}M`
-      if (value >= 1000) return `${(value / 1000).toFixed(1)}K`
+      return formatCompactNumber(value)
     }
     return value.toLocaleString()
   }

@@ -8,6 +8,8 @@
       "percentage": "占比",
       "usageCount": "使用次数",
       "tokenUsage": "Token 消耗",
+      "cacheRead": "缓存命中 Token",
+      "cacheHit": "缓存命中",
       "conversations": "对话数",
       "messages": "消息数",
       "team": "团队",
@@ -72,8 +74,11 @@
     },
     "models": {
       "avgTokensPerMessage": "平均 Token/消息",
-      "tokenTrend": "Token 使用趋势",
-      "tokenTrendDesc": "每日 Token 消耗趋势",
+      "cacheReadTokens": "缓存命中 Token",
+      "cacheHitRateHint": "缓存命中率 {rate}",
+      "cacheHitUnavailable": "暂无缓存命中",
+      "tokenTrend": "Token 与缓存趋势",
+      "tokenTrendDesc": "每日 Token 消耗与缓存命中趋势（K/M/B）",
       "teamRanking": "团队 Token 排行",
       "teamRankingDesc": "各团队 Token 使用排行",
       "modelDetails": "模型详情",
@@ -116,6 +121,7 @@
         "activeUsers": "活跃用户",
         "conversations": "对话数",
         "tokens": "Token 消耗",
+        "cacheHitHint": "缓存命中 {rate} · {cached}",
         "messages": "消息数",
         "teams": "团队",
         "teamsDesc": "总团队数",
@@ -244,11 +250,14 @@
         "none": "当前没有报告的问题。"
       },
       "metrics": {
+        "agentGroup": "Agent 运行态",
+        "workflowGroup": "Workflow 运行态",
         "agentSubmitted": "Agent 已提交运行",
         "agentSuccessRate": "Agent 成功率",
         "agentP95": "Agent P95 耗时",
         "firstTokenP95": "首 Token P95 {value}",
         "agentTokens": "Agent Token",
+        "cacheHitSummary": "缓存命中 {rate} · {cached}",
         "workflowSubmitted": "Workflow 已提交运行",
         "workflowSuccessRate": "Workflow 成功率",
         "workflowP95": "Workflow P95 耗时",
@@ -265,9 +274,12 @@
         "latencyTrendDesc": "P95 与首 Token P95 耗时，单位为毫秒；无可用样本时保持空值。",
         "p95": "P95 耗时（毫秒）",
         "firstTokenP95": "首 Token P95（毫秒）",
-        "tokenTrend": "Token 趋势",
-        "tokenTrendDesc": "按时间桶展示运行产生的 Token 数。",
+        "tokenTrend": "Token 与缓存命中趋势",
+        "tokenTrendDesc": "按时间桶展示缓存命中 / 未命中 Token（K/M/B）及缓存命中率（%）。",
         "tokens": "Token",
+        "uncachedTokens": "未命中 Token",
+        "cachedTokens": "缓存命中 Token",
+        "cacheHitRate": "缓存命中率 (%)",
         "sampleCoverage": "该时间桶内 {samples} 次运行"
       },
       "runs": {
@@ -282,6 +294,7 @@
           "queue": "排队",
           "duration": "耗时",
           "tokens": "Token",
+          "cache": "缓存命中",
           "error": "错误",
           "trace": "追踪"
         }
@@ -298,7 +311,8 @@
         "p50": "P50",
         "p95": "P95",
         "firstTokenP95": "首 Token P95",
-        "tokens": "Token"
+        "tokens": "Token",
+        "cacheHit": "缓存命中"
       },
       "queues": {
         "workers": "Worker",

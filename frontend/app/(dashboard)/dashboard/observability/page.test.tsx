@@ -50,7 +50,7 @@ mock.module('lucide-react', () => {
 mock.module('recharts', () => {
   const Chart = ({ children }: React.PropsWithChildren) => <div>{children}</div>
   const Leaf = () => null
-  return { Area: Leaf, AreaChart: Chart, Bar: Leaf, BarChart: Chart, CartesianGrid: Leaf, Line: Leaf, LineChart: Chart, ResponsiveContainer: Chart, Tooltip: Leaf, XAxis: Leaf, YAxis: Leaf }
+  return { Area: Leaf, AreaChart: Chart, Bar: Leaf, BarChart: Chart, CartesianGrid: Leaf, ComposedChart: Chart, Legend: Leaf, Line: Leaf, LineChart: Chart, ResponsiveContainer: Chart, Tooltip: Leaf, XAxis: Leaf, YAxis: Leaf }
 })
 mock.module('@/components/auth/permission-guard', () => ({ RoutePermissionGuard: ({ children }: React.PropsWithChildren) => <>{children}</> }))
 mock.module('@/hooks/use-permissions', () => ({ usePermissions: () => ({ hasPermission: (permission: string) => permission === 'admin:observability:manage' && canManageObservability }) }))
@@ -94,7 +94,7 @@ mock.module('@/components/ui/select', () => ({
     <div role="option" aria-selected={false} data-value={value} onClick={onClick}>{children}</div>
   ),
 }))
-mock.module('@/lib/chart-theme', () => ({ CHART_AXIS_COLOR: '#666', CHART_COLOR_ORDER: ['#123', '#456'], CHART_GRID_COLOR: '#ddd', CHART_HOVER_CURSOR: {}, CHART_TOOLTIP_STYLE: {} }))
+mock.module('@/lib/chart-theme', () => ({ CHART_AXIS_COLOR: '#666', CHART_COLOR_ORDER: ['#123', '#456'], CHART_GRID_COLOR: '#ddd', CHART_HOVER_CURSOR: {}, CHART_SEMANTIC_COLORS: { uncachedInput: '#123', cacheRead: '#10b981', completion: '#789', cacheHitRate: '#059669', latencyP95: '#f97316', latencyP50: '#38bdf8', firstToken: '#8b5cf6' }, CHART_TOOLTIP_STYLE: {} }))
 mock.module('@/lib/utils', () => ({ formatTime: () => '11:00' }))
 mock.module('@/lib/api/admin/observability', () => ({ observabilityApi: { getSummary, getRuns, getDependencies, getQueues, getInfrastructure, getAlerts, getAlertRules, acknowledgeAlert, silenceAlert, updateAlertRule } }))
 
@@ -908,11 +908,18 @@ test('renders triaged issues with severity accents, a single issue link, and emp
   expect(text).toContain('Agent failures escalated')
   expect(text).toContain('issues.affected')
 
-  const accents = renderer.root.findAll((node) => typeof node.type === 'string' && Boolean(node.props.style && typeof node.props.style === 'object' && 'borderLeftColor' in (node.props.style as Record<string, unknown>)))
-  expect(accents.map((node) => (node.props.style as Record<string, string>).borderLeftColor)).toEqual([
-    'hsl(var(--destructive))',
-    'hsl(var(--chart-2))',
-    'hsl(var(--primary))',
+  const accents = renderer.root.findAll(
+    (node) =>
+      typeof node.type === 'string' &&
+      typeof node.props.className === 'string' &&
+      (node.props.className.includes('border-destructive/30') ||
+        node.props.className.includes('border-amber-500/30') ||
+        node.props.className.includes('border-primary/25')),
+  )
+  expect(accents.map((node) => String(node.props.className))).toEqual([
+    'border-destructive/30 bg-destructive/5',
+    'border-amber-500/30 bg-amber-500/5',
+    'border-primary/25 bg-primary/5',
   ])
   const links = renderer.root.findAllByType('a')
   expect(links).toHaveLength(1)

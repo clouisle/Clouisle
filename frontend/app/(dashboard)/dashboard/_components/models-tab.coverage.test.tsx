@@ -22,7 +22,7 @@ Object.assign(globalThis, {
 })
 
 mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
-mock.module('lucide-react', () => ({ Coins: () => null, MessageSquare: () => null }))
+mock.module('lucide-react', () => ({ Coins: () => null, Database: () => null, MessageSquare: () => null }))
 mock.module('@/components/ui/card', () => ({
   Card: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
   CardContent: ({ children }: React.PropsWithChildren) => <div>{children}</div>,

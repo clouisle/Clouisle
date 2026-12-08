@@ -18,6 +18,7 @@ import {
 } from '@/components/ui/select'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { isRecord } from '@/lib/utils'
+import { formatCompactNumber } from '@/components/dashboard/stat-card'
 import {
   observabilityApi,
   type ObservabilitySource,
@@ -49,7 +50,7 @@ const KIND_STYLE: Record<string, { dot: string; bar: string; badge: string }> = 
 
 const kindStyle = (kind: string) => KIND_STYLE[kind] ?? KIND_STYLE.unknown
 const isFailed = (status: string) => /fail|error|timeout|abort/i.test(status)
-const formatMetric = (value: number | null | undefined) => value == null ? '—' : new Intl.NumberFormat().format(value)
+const formatMetric = (value: number | null | undefined) => value == null ? '—' : formatCompactNumber(value)
 const formatMs = (value: number | null | undefined) => value == null ? '—' : value < 1000 ? `${Math.round(value)} ms` : `${(value / 1000).toFixed(2)} s`
 const formatText = (value: unknown): string => typeof value === 'string' ? value : (JSON.stringify(value, null, 2) ?? String(value))
 const hasTiming = (entry: TrajectoryEntry) => Boolean(entry.started_at && Number.isFinite(Date.parse(entry.started_at)))

@@ -29,7 +29,7 @@ import {
 import type { DashboardActivitySummary, DashboardStats } from '@/lib/api/admin/dashboard'
 import type { TOTPStatsResponse } from '@/lib/api/admin/users'
 import { CHART_AXIS_COLOR, CHART_COLOR_ORDER, CHART_GRID_COLOR, CHART_HOVER_CURSOR } from '@/lib/chart-theme'
-import { formatCompactNumber, StatCard } from '@/components/dashboard/stat-card'
+import { formatCacheHitRate, formatCompactNumber, StatCard } from '@/components/dashboard/stat-card'
 
 interface TrendData {
   date: string
@@ -128,6 +128,14 @@ export function OverviewTab({ stats, activitySummary, trendsData, isLoading, tot
         <StatCard
           title={t('stats.tokens')}
           value={activitySummary.tokens}
+          hint={
+            activitySummary.cache_hit_rate != null
+              ? t('stats.cacheHitHint', {
+                  rate: formatCacheHitRate(activitySummary.cache_hit_rate),
+                  cached: formatCompactNumber(activitySummary.cache_read_tokens ?? 0),
+                })
+              : undefined
+          }
           icon={Coins}
           isLoading={isLoading}
           compact

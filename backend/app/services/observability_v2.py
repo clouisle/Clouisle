@@ -182,12 +182,22 @@ def _decode_cursor(cursor: str) -> tuple[datetime, str]:
         raise ValueError("Invalid cursor") from exc
 
 
+def _cache_hit_rate(cache_read: int, prompt_tokens: int) -> float | None:
+    if prompt_tokens <= 0:
+        return None
+    return min(1.0, max(0.0, cache_read / prompt_tokens))
+
+
 def _summary(row: ObservabilityRun) -> dict[str, Any]:
     bootstrap_ms = None
     if row.started_at and row.message_started_at:
         bootstrap_ms = max(
             0, int((row.message_started_at - row.started_at).total_seconds() * 1000)
         )
+    prompt_tokens = max(0, int(getattr(row, "prompt_tokens", 0) or 0))
+    completion_tokens = max(0, int(getattr(row, "completion_tokens", 0) or 0))
+    cache_read_tokens = max(0, int(getattr(row, "cache_read_tokens", 0) or 0))
+    cache_creation_tokens = max(0, int(getattr(row, "cache_creation_tokens", 0) or 0))
     return {
         "run_id": str(row.id),
         "source": row.source,
@@ -208,6 +218,11 @@ def _summary(row: ObservabilityRun) -> dict[str, Any]:
         "total_duration_ms": row.total_duration_ms,
         "first_token_ms": row.first_token_ms,
         "total_tokens": row.total_tokens,
+        "prompt_tokens": prompt_tokens,
+        "completion_tokens": completion_tokens,
+        "cache_read_tokens": cache_read_tokens,
+        "cache_creation_tokens": cache_creation_tokens,
+        "cache_hit_rate": _cache_hit_rate(cache_read_tokens, prompt_tokens),
         "error_category": row.error_category,
         "error_code": row.error_code,
         "trace_available": row.trace_available,
@@ -221,12 +236,27 @@ def agent_terminal_summary(
     """Build the same terminal summary for the fast path and reconciliation."""
     usage = message.get("token_usage") or {}
     try:
+        prompt_tokens = max(
+            0, int(usage.get("total_input", usage.get("prompt", 0)) or 0)
+        )
+        completion_tokens = max(0, int(usage.get("completion", 0) or 0))
+        cache_read_tokens = max(
+            0, int(usage.get("cache_read", usage.get("cache_read_tokens", 0)) or 0)
+        )
+        cache_creation_tokens = max(
+            0,
+            int(
+                usage.get("cache_creation", usage.get("cache_creation_tokens", 0)) or 0
+            ),
+        )
         tokens = max(0, int(usage.get("total", usage.get("total_tokens", 0)) or 0))
         if not tokens:
-            tokens = max(0, int(usage.get("prompt", 0) or 0)) + max(
-                0, int(usage.get("completion", 0) or 0)
-            )
+            tokens = max(0, int(usage.get("prompt", 0) or 0)) + completion_tokens
     except (AttributeError, TypeError, ValueError):
+        prompt_tokens = 0
+        completion_tokens = 0
+        cache_read_tokens = 0
+        cache_creation_tokens = 0
         tokens = 0
     return {
         "run_id": run.id,
@@ -240,6 +270,10 @@ def agent_terminal_summary(
         if message.get("model_used")
         else None,
         "total_tokens": tokens,
+        "prompt_tokens": prompt_tokens,
+        "completion_tokens": completion_tokens,
+        "cache_read_tokens": cache_read_tokens,
+        "cache_creation_tokens": cache_creation_tokens,
         "submitted_at": run.submitted_at,
         "started_at": run.started_at,
         "message_started_at": run.message_started_at,
@@ -367,6 +401,10 @@ async def record_run(
     message_started_at: datetime | None = None,
     first_token_ms: int | None = None,
     total_tokens: int = 0,
+    prompt_tokens: int = 0,
+    completion_tokens: int = 0,
+    cache_read_tokens: int = 0,
+    cache_creation_tokens: int = 0,
     model_name: str | None = None,
     error_code: str | None = None,
     trace_complete: bool = False,
@@ -400,6 +438,10 @@ async def record_run(
             "total_duration_ms": total_ms,
             "first_token_ms": first_token_ms,
             "total_tokens": max(0, int(total_tokens or 0)),
+            "prompt_tokens": max(0, int(prompt_tokens or 0)),
+            "completion_tokens": max(0, int(completion_tokens or 0)),
+            "cache_read_tokens": max(0, int(cache_read_tokens or 0)),
+            "cache_creation_tokens": max(0, int(cache_creation_tokens or 0)),
             "error_code": error_code,
             "error_category": "timeout"
             if "timeout" in (error_code or "").lower()
@@ -604,6 +646,16 @@ async def _summary_snapshot(
         durations = sorted(
             r.total_duration_ms for r in outcomes if r.total_duration_ms is not None
         )
+        prompt_sum = sum(max(0, int(getattr(r, "prompt_tokens", 0) or 0)) for r in rows)
+        completion_sum = sum(
+            max(0, int(getattr(r, "completion_tokens", 0) or 0)) for r in rows
+        )
+        cache_read_sum = sum(
+            max(0, int(getattr(r, "cache_read_tokens", 0) or 0)) for r in rows
+        )
+        cache_creation_sum = sum(
+            max(0, int(getattr(r, "cache_creation_tokens", 0) or 0)) for r in rows
+        )
         result = {
             "submitted": len(rows),
             "completed": len(done),
@@ -612,6 +664,11 @@ async def _summary_snapshot(
             "p50_ms": _percentile(durations, 0.5),
             "p95_ms": _percentile(durations, 0.95),
             "tokens": sum(r.total_tokens for r in rows),
+            "prompt_tokens": prompt_sum,
+            "completion_tokens": completion_sum,
+            "cache_read_tokens": cache_read_sum,
+            "cache_creation_tokens": cache_creation_sum,
+            "cache_hit_rate": _cache_hit_rate(cache_read_sum, prompt_sum),
         }
         if include_first:
             result["first_token_p95_ms"] = _percentile(
@@ -639,6 +696,12 @@ async def _summary_snapshot(
                 "completed": all_values["completed"],
                 "failed": all_values["failed"],
                 "tokens": all_values["tokens"],
+                "prompt_tokens": all_values["prompt_tokens"],
+                "completion_tokens": all_values["completion_tokens"],
+                "cache_read_tokens": all_values["cache_read_tokens"],
+                "cache_creation_tokens": all_values["cache_creation_tokens"],
+                "cache_hit_rate": all_values["cache_hit_rate"],
+                "p50_ms": all_values["p50_ms"],
                 "p95_ms": all_values["p95_ms"],
                 "first_token_p95_ms": all_values["first_token_p95_ms"],
             }
@@ -1233,6 +1296,9 @@ async def _dependencies_snapshot(
             "execution_duration_ms",
             "first_token_ms",
             "total_tokens",
+            "prompt_tokens",
+            "cache_read_tokens",
+            "cache_creation_tokens",
         )
     )
     dependency_query = ObservabilityRun.filter(
@@ -1320,6 +1386,12 @@ async def _dependencies_snapshot(
             for row in outcomes
             if row["first_token_ms"] is not None
         )
+        prompt_tokens_sum = sum(
+            max(0, int(row.get("prompt_tokens") or 0)) for row in values
+        )
+        cache_read_sum = sum(
+            max(0, int(row.get("cache_read_tokens") or 0)) for row in values
+        )
         models.append(
             {
                 "id": name,
@@ -1334,6 +1406,9 @@ async def _dependencies_snapshot(
                 "p95_ms": _percentile(durations, 0.95),
                 "first_token_p95_ms": _percentile(first_tokens, 0.95),
                 "tokens": sum(int(row["total_tokens"] or 0) for row in values),
+                "prompt_tokens": prompt_tokens_sum,
+                "cache_read_tokens": cache_read_sum,
+                "cache_hit_rate": _cache_hit_rate(cache_read_sum, prompt_tokens_sum),
                 "sample_count": len(outcomes),
             }
         )

@@ -19,6 +19,12 @@ export interface TrendPoint {
   completed: number
   failed: number
   tokens: number
+  prompt_tokens?: number
+  completion_tokens?: number
+  cache_read_tokens?: number
+  cache_creation_tokens?: number
+  cache_hit_rate?: number | null
+  p50_ms?: number | null
   p95_ms: number | null
   first_token_p95_ms: number | null
 }
@@ -34,8 +40,35 @@ export interface ObservabilityIssue {
 
 export interface SummaryResponse {
   meta: ObservabilityMeta
-  agents: { submitted: number; completed: number; failed: number; success_rate: number | null; p50_ms: number | null; p95_ms: number | null; first_token_p95_ms: number | null; tokens: number }
-  workflows: { submitted: number; completed: number; failed: number; success_rate: number | null; p50_ms: number | null; p95_ms: number | null; tokens: number }
+  agents: {
+    submitted: number
+    completed: number
+    failed: number
+    success_rate: number | null
+    p50_ms: number | null
+    p95_ms: number | null
+    first_token_p95_ms: number | null
+    tokens: number
+    prompt_tokens?: number
+    completion_tokens?: number
+    cache_read_tokens?: number
+    cache_creation_tokens?: number
+    cache_hit_rate?: number | null
+  }
+  workflows: {
+    submitted: number
+    completed: number
+    failed: number
+    success_rate: number | null
+    p50_ms: number | null
+    p95_ms: number | null
+    tokens: number
+    prompt_tokens?: number
+    completion_tokens?: number
+    cache_read_tokens?: number
+    cache_creation_tokens?: number
+    cache_hit_rate?: number | null
+  }
   trend: TrendPoint[]
   issues: ObservabilityIssue[]
 }
@@ -58,6 +91,11 @@ export interface RunSummary {
   total_duration_ms: number | null
   first_token_ms: number | null
   total_tokens: number | null
+  prompt_tokens?: number | null
+  completion_tokens?: number | null
+  cache_read_tokens?: number | null
+  cache_creation_tokens?: number | null
+  cache_hit_rate?: number | null
   error_category: string | null
   error_code: string | null
   error_message?: string | null
@@ -152,6 +190,9 @@ export interface DependencyRow {
   p95_ms: number | null
   first_token_p95_ms: number | null
   tokens: number | null
+  prompt_tokens?: number | null
+  cache_read_tokens?: number | null
+  cache_hit_rate?: number | null
   sample_count: number
 }
 

@@ -117,7 +117,14 @@ test('derives conversation, message, and token summaries from all trend buckets 
   getTrends.mockResolvedValueOnce({ data: [trend('first', 12, 2, 4), trend('last', 30, 5, 7)] })
   await render()
   expect(getTrends).toHaveBeenCalledWith('7d')
-  expect(renderer!.root.findByProps({ 'data-tab': 'analytics' }).props.activitySummary).toEqual({ conversations: 7, messages: 11, tokens: 42 })
+  expect(renderer!.root.findByProps({ 'data-tab': 'analytics' }).props.activitySummary).toEqual({
+    conversations: 7,
+    messages: 11,
+    tokens: 42,
+    prompt_tokens: 0,
+    cache_read_tokens: 0,
+    cache_hit_rate: null,
+  })
 })
 
 test('restores a models URL immediately and handles each independent models failure', async () => {

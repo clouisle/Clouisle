@@ -345,6 +345,11 @@ async def get_conversation_trends(
                     "conversations": 0,
                     "messages": 0,
                     "tokens": 0,
+                    "prompt_tokens": 0,
+                    "completion_tokens": 0,
+                    "cache_read_tokens": 0,
+                    "cache_creation_tokens": 0,
+                    "cache_hit_rate": None,
                 }
             )
         return success(
@@ -415,10 +420,23 @@ async def get_conversation_trends(
             ).values("token_usage")
 
             tokens = 0
+            prompt_tokens = 0
+            completion_tokens = 0
+            cache_read_tokens = 0
+            cache_creation_tokens = 0
             for m in token_messages:
-                if m["token_usage"]:
-                    tokens += _token_count(m["token_usage"].get("prompt"))
-                    tokens += _token_count(m["token_usage"].get("completion"))
+                usage = m["token_usage"]
+                if usage:
+                    p = _token_count(usage.get("prompt"))
+                    c = _token_count(usage.get("completion"))
+                    ti = _token_count(usage.get("total_input")) or p
+                    cr = _token_count(usage.get("cache_read"))
+                    cc = _token_count(usage.get("cache_creation"))
+                    tokens += p + c
+                    prompt_tokens += ti
+                    completion_tokens += c
+                    cache_read_tokens += cr
+                    cache_creation_tokens += cc
 
             if has_dashboard_access:
                 token_rows = await Message.filter(
@@ -436,6 +454,10 @@ async def get_conversation_trends(
         else:
             msg_count = 0
             tokens = 0
+            prompt_tokens = 0
+            completion_tokens = 0
+            cache_read_tokens = 0
+            cache_creation_tokens = 0
 
         # Format label based on locale (use simple format for now)
         label = point_date.strftime("%m/%d")
@@ -446,6 +468,15 @@ async def get_conversation_trends(
                 "conversations": conv_count,
                 "messages": msg_count,
                 "tokens": tokens,
+                "prompt_tokens": prompt_tokens,
+                "completion_tokens": completion_tokens,
+                "cache_read_tokens": cache_read_tokens,
+                "cache_creation_tokens": cache_creation_tokens,
+                "cache_hit_rate": (
+                    round(min(1.0, max(0.0, cache_read_tokens / prompt_tokens)), 4)
+                    if prompt_tokens > 0
+                    else None
+                ),
                 "users": user_usage,
             }
         )

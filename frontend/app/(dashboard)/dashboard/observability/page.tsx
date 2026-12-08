@@ -5,7 +5,7 @@ import { useLocale, useTranslations } from '@/lib/i18n'
 import { usePathname, useRouter, useSearchParams } from '@/lib/navigation'
 import { useDebounce } from '@/hooks/use-debounce'
 import { Activity, AlertTriangle, Bell, Boxes, CalendarIcon, Check, CheckCircle2, ChevronDown, Clock3, Coins, Database, ExternalLink, Gauge, RefreshCw, Search, Server, Workflow } from 'lucide-react'
-import { Area, AreaChart, Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { Area, AreaChart, Bar, CartesianGrid, ComposedChart, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { endOfDay, format, startOfDay } from 'date-fns'
 import { enUS, zhCN } from 'date-fns/locale'
 import type { DateRange } from 'react-day-picker'
@@ -28,8 +28,8 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { CHART_AXIS_COLOR, CHART_COLOR_ORDER, CHART_GRID_COLOR, CHART_HOVER_CURSOR, CHART_TOOLTIP_STYLE } from '@/lib/chart-theme'
-import { StatCard } from '@/components/dashboard/stat-card'
+import { CHART_AXIS_COLOR, CHART_COLOR_ORDER, CHART_GRID_COLOR, CHART_HOVER_CURSOR, CHART_SEMANTIC_COLORS, CHART_TOOLTIP_STYLE } from '@/lib/chart-theme'
+import { formatCacheHitRate, formatCompactNumber, StatCard } from '@/components/dashboard/stat-card'
 import { formatTime } from '@/lib/utils'
 import { usePermissions } from '@/hooks/use-permissions'
 import { observabilityApi, type AlertEvent, type AlertRule, type DependenciesResponse, type InfrastructureResponse, type ObservabilityMeta, type ObservabilityPeriod, type QueueRow, type QueuesResponse, type RunSummary, type SummaryResponse } from '@/lib/api/admin/observability'
@@ -290,6 +290,7 @@ function QualityState({ meta }: { meta: ObservabilityMeta }) {
 
 
 const number = (value: number | null | undefined) => value == null ? '—' : new Intl.NumberFormat().format(value)
+const compactTokens = (value: number | null | undefined) => value == null ? '—' : formatCompactNumber(value)
 const duration = (value: number | null | undefined) => value == null ? '—' : value < 1000 ? `${Math.round(value)} ms` : `${(value / 1000).toFixed(2)} s`
 const percent = (value: number | null | undefined) => value == null ? '—' : `${(value * 100).toFixed(1)}%`
 const percentage = (value: number | null) => value == null ? '—' : `${value.toFixed(1)}%`
@@ -297,10 +298,248 @@ const percentage = (value: number | null) => value == null ? '—' : `${value.to
 function Overview({ data }: { data: SummaryResponse }) {
   const t = useTranslations('dashboard.observability')
   const locale = useLocale()
-  return <div className="space-y-4"><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><StatCard title={t('metrics.agentSubmitted')} value={number(data.agents.submitted)} hint={t('metrics.completedFailed', { completed: number(data.agents.completed), failed: number(data.agents.failed) })} icon={Activity} tone="blue"/><StatCard title={t('metrics.agentSuccessRate')} value={percent(data.agents.success_rate)} icon={CheckCircle2} tone="green"/><StatCard title={t('metrics.agentP95')} value={duration(data.agents.p95_ms)} hint={t('metrics.firstTokenP95', { value: duration(data.agents.first_token_p95_ms) })} icon={Gauge} tone="orange"/><StatCard title={t('metrics.agentTokens')} value={number(data.agents.tokens)} icon={Coins} tone="cyan"/><StatCard title={t('metrics.workflowSubmitted')} value={number(data.workflows.submitted)} hint={t('metrics.completedFailed', { completed: number(data.workflows.completed), failed: number(data.workflows.failed) })} icon={Workflow} tone="purple"/><StatCard title={t('metrics.workflowSuccessRate')} value={percent(data.workflows.success_rate)} icon={CheckCircle2} tone="green"/><StatCard title={t('metrics.workflowP95')} value={duration(data.workflows.p95_ms)} icon={Clock3} tone="orange"/><StatCard title={t('metrics.workflowTokens')} value={number(data.workflows.tokens)} icon={Coins} tone="cyan"/></div>
-  <Card><CardHeader><CardTitle>{t('charts.runTrend')}</CardTitle><CardDescription>{t('charts.runTrendDesc')}</CardDescription></CardHeader><CardContent><div className="h-[300px]">{data.trend.length ? <ResponsiveContainer width="100%" height="100%"><AreaChart data={data.trend} margin={{ top: 8, right: 12, bottom: 0, left: -16 }}><CartesianGrid stroke={CHART_GRID_COLOR} vertical={false}/><XAxis dataKey="bucket" tick={{ fill: CHART_AXIS_COLOR, fontSize: 11 }} tickFormatter={(value) => new Date(value).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}/><YAxis tick={{ fill: CHART_AXIS_COLOR, fontSize: 11 }}/><Tooltip cursor={CHART_HOVER_CURSOR} contentStyle={CHART_TOOLTIP_STYLE} labelFormatter={(value) => new Date(String(value)).toLocaleString(locale)} formatter={(value, name, item) => [`${value == null ? '—' : number(Number(value))} · ${t('charts.sampleCoverage', { samples: number(item.payload.submitted) })}`, String(name)]}/><Area type="monotone" dataKey="completed" name={t('charts.completed')} stackId="outcomes" stroke={CHART_COLOR_ORDER[0]} fill={CHART_COLOR_ORDER[0]} fillOpacity={0.18}/><Area type="monotone" dataKey="failed" name={t('charts.failed')} stackId="outcomes" stroke={CHART_COLOR_ORDER[1]} fill={CHART_COLOR_ORDER[1]} fillOpacity={0.2}/><Line type="monotone" dataKey="submitted" name={t('charts.submitted')} stroke={CHART_COLOR_ORDER[2]} strokeWidth={2} dot={false} connectNulls={false}/></AreaChart></ResponsiveContainer> : <Empty text={t('states.noSamples')}/>}</div></CardContent></Card>
-  <div className="grid gap-4 xl:grid-cols-2"><Card><CardHeader><CardTitle>{t('charts.latencyTrend')}</CardTitle><CardDescription>{t('charts.latencyTrendDesc')}</CardDescription></CardHeader><CardContent><div className="h-[260px]">{data.trend.length ? <ResponsiveContainer width="100%" height="100%"><LineChart data={data.trend} margin={{ top: 8, right: 12, bottom: 0, left: -16 }}><CartesianGrid stroke={CHART_GRID_COLOR} vertical={false}/><XAxis dataKey="bucket" tick={{ fill: CHART_AXIS_COLOR, fontSize: 11 }} tickFormatter={(value) => new Date(value).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}/><YAxis tick={{ fill: CHART_AXIS_COLOR, fontSize: 11 }}/><Tooltip cursor={CHART_HOVER_CURSOR} contentStyle={CHART_TOOLTIP_STYLE} labelFormatter={(value) => new Date(String(value)).toLocaleString(locale)} formatter={(value, name, item) => [`${value == null ? '—' : duration(Number(value))} · ${t('charts.sampleCoverage', { samples: number(item.payload.submitted) })}`, String(name)]}/><Line type="monotone" dataKey="p95_ms" name={t('charts.p95')} stroke={CHART_COLOR_ORDER[0]} strokeWidth={2} dot={false} connectNulls={false}/><Line type="monotone" dataKey="first_token_p95_ms" name={t('charts.firstTokenP95')} stroke={CHART_COLOR_ORDER[2]} strokeWidth={2} dot={false} connectNulls={false}/></LineChart></ResponsiveContainer> : <Empty text={t('states.noSamples')}/>}</div></CardContent></Card><Card><CardHeader><CardTitle>{t('charts.tokenTrend')}</CardTitle><CardDescription>{t('charts.tokenTrendDesc')}</CardDescription></CardHeader><CardContent><div className="h-[260px]">{data.trend.length ? <ResponsiveContainer width="100%" height="100%"><BarChart data={data.trend} margin={{ top: 8, right: 12, bottom: 0, left: -16 }}><CartesianGrid stroke={CHART_GRID_COLOR} vertical={false}/><XAxis dataKey="bucket" tick={{ fill: CHART_AXIS_COLOR, fontSize: 11 }} tickFormatter={(value) => new Date(value).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}/><YAxis tick={{ fill: CHART_AXIS_COLOR, fontSize: 11 }}/><Tooltip cursor={CHART_HOVER_CURSOR} contentStyle={CHART_TOOLTIP_STYLE} labelFormatter={(value) => new Date(String(value)).toLocaleString(locale)} formatter={(value, name, item) => [`${number(Number(value))} · ${t('charts.sampleCoverage', { samples: number(item.payload.submitted) })}`, String(name)]}/><Bar dataKey="tokens" name={t('charts.tokens')} fill={CHART_COLOR_ORDER[1]} radius={[4, 4, 0, 0]}/></BarChart></ResponsiveContainer> : <Empty text={t('states.noSamples')}/>}</div></CardContent></Card></div>
-  <div className="grid gap-4 xl:grid-cols-2">{data.issues.map((issue) => <Card key={`${issue.kind}:${issue.title}`} className="border-l-4" style={{ borderLeftColor: issue.severity === 'critical' ? 'hsl(var(--destructive))' : issue.severity === 'warning' ? 'hsl(var(--chart-2))' : 'hsl(var(--primary))' }}><CardContent className="flex items-start justify-between gap-3 p-4"><div><div className="flex items-center gap-2"><Badge variant={issue.severity === 'critical' ? 'destructive' : 'secondary'}>{t(`severity.${issue.severity}`)}</Badge><strong>{issue.title}</strong></div><p className="mt-2 text-sm text-muted-foreground">{issue.detail}</p><p className="mt-2 text-xs text-muted-foreground">{t('issues.affected', { count: issue.affected_count })}</p></div>{issue.href && <a href={issue.href} aria-label={t('actions.openIssue')}><ExternalLink className="h-4 w-4"/></a>}</CardContent></Card>)}</div>{!data.issues.length && <Card><CardContent className="p-4 text-sm text-muted-foreground">{t('issues.none')}</CardContent></Card>}</div>
+  const agentCacheRead = data.agents.cache_read_tokens ?? 0
+  const agentCacheHint =
+    data.agents.cache_hit_rate != null
+      ? t('metrics.cacheHitSummary', {
+          rate: formatCacheHitRate(data.agents.cache_hit_rate),
+          cached: compactTokens(agentCacheRead),
+        })
+      : undefined
+  const tokenTrendData = React.useMemo(
+    () =>
+      data.trend.map((point) => {
+        const cacheRead = Math.max(0, point.cache_read_tokens ?? 0)
+        const uncached = Math.max(0, (point.tokens ?? 0) - cacheRead)
+        const cacheHitPct =
+          point.cache_hit_rate != null ? Number((point.cache_hit_rate * 100).toFixed(1)) : null
+        return { ...point, cacheRead, uncached, cacheHitPct }
+      }),
+    [data.trend],
+  )
+  const formatAxisTime = (value: string) =>
+    new Date(value).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
+
+  return (
+    <div className="space-y-6">
+      <div className="space-y-4">
+        <div className="space-y-2">
+          <h2 className="text-sm font-medium text-muted-foreground">{t('metrics.agentGroup')}</h2>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <StatCard
+              title={t('metrics.agentSubmitted')}
+              value={number(data.agents.submitted)}
+              hint={t('metrics.completedFailed', { completed: number(data.agents.completed), failed: number(data.agents.failed) })}
+              icon={Activity}
+              tone="blue"
+            />
+            <StatCard
+              title={t('metrics.agentSuccessRate')}
+              value={percent(data.agents.success_rate)}
+              icon={CheckCircle2}
+              tone="green"
+            />
+            <StatCard
+              title={t('metrics.agentP95')}
+              value={duration(data.agents.p95_ms)}
+              hint={t('metrics.firstTokenP95', { value: duration(data.agents.first_token_p95_ms) })}
+              icon={Gauge}
+              tone="orange"
+            />
+            <StatCard
+              title={t('metrics.agentTokens')}
+              value={data.agents.tokens}
+              compact
+              hint={agentCacheHint}
+              icon={Coins}
+              tone="cyan"
+            />
+          </div>
+        </div>
+        <div className="space-y-2">
+          <h2 className="text-sm font-medium text-muted-foreground">{t('metrics.workflowGroup')}</h2>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <StatCard
+              title={t('metrics.workflowSubmitted')}
+              value={number(data.workflows.submitted)}
+              hint={t('metrics.completedFailed', { completed: number(data.workflows.completed), failed: number(data.workflows.failed) })}
+              icon={Workflow}
+              tone="purple"
+            />
+            <StatCard
+              title={t('metrics.workflowSuccessRate')}
+              value={percent(data.workflows.success_rate)}
+              icon={CheckCircle2}
+              tone="green"
+            />
+            <StatCard
+              title={t('metrics.workflowP95')}
+              value={duration(data.workflows.p95_ms)}
+              icon={Clock3}
+              tone="orange"
+            />
+            <StatCard
+              title={t('metrics.workflowTokens')}
+              value={data.workflows.tokens}
+              compact
+              icon={Coins}
+              tone="cyan"
+            />
+          </div>
+        </div>
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <CardTitle>{t('charts.tokenTrend')}</CardTitle>
+            <CardDescription>{t('charts.tokenTrendDesc')}</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="h-[280px]">
+              {tokenTrendData.length ? (
+                <ResponsiveContainer width="100%" height="100%">
+                  <ComposedChart data={tokenTrendData} margin={{ top: 8, right: 8, bottom: 0, left: -8 }}>
+                    <CartesianGrid stroke={CHART_GRID_COLOR} strokeDasharray="3 3" vertical={false} />
+                    <XAxis dataKey="bucket" tick={{ fill: CHART_AXIS_COLOR, fontSize: 11 }} tickLine={false} axisLine={false} tickFormatter={formatAxisTime} />
+                    <YAxis yAxisId="tokens" tick={{ fill: CHART_AXIS_COLOR, fontSize: 11 }} tickLine={false} axisLine={false} tickFormatter={(value) => formatCompactNumber(Number(value))} />
+                    <YAxis yAxisId="rate" orientation="right" domain={[0, 100]} tick={{ fill: CHART_AXIS_COLOR, fontSize: 11 }} tickLine={false} axisLine={false} tickFormatter={(value) => `${value}%`} />
+                    <Tooltip
+                      cursor={CHART_HOVER_CURSOR}
+                      contentStyle={{ ...CHART_TOOLTIP_STYLE, borderRadius: '8px', fontSize: '12px' }}
+                      labelFormatter={(value) => new Date(String(value)).toLocaleString(locale)}
+                      formatter={(value, name, item) => {
+                        if (item.dataKey === 'cacheHitPct') {
+                          return [value == null ? '—' : `${Number(value).toFixed(1)}%`, String(name)]
+                        }
+                        const num = Number(value ?? 0)
+                        return [`${formatCompactNumber(num)} (${number(num)}) · ${t('charts.sampleCoverage', { samples: number(item.payload.submitted) })}`, String(name)]
+                      }}
+                    />
+                    <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '8px' }} />
+                    <Bar yAxisId="tokens" dataKey="uncached" stackId="tokens" name={t('charts.uncachedTokens')} fill={CHART_SEMANTIC_COLORS.uncachedInput} radius={[0, 0, 0, 0]} maxBarSize={32} />
+                    <Bar yAxisId="tokens" dataKey="cacheRead" stackId="tokens" name={t('charts.cachedTokens')} fill={CHART_SEMANTIC_COLORS.cacheRead} radius={[4, 4, 0, 0]} maxBarSize={32} />
+                    <Line yAxisId="rate" type="monotone" dataKey="cacheHitPct" name={t('charts.cacheHitRate')} stroke={CHART_SEMANTIC_COLORS.cacheHitRate} strokeWidth={2} dot={false} connectNulls />
+                  </ComposedChart>
+                </ResponsiveContainer>
+              ) : (
+                <Empty text={t('states.noSamples')} />
+              )}
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>{t('charts.latencyTrend')}</CardTitle>
+            <CardDescription>{t('charts.latencyTrendDesc')}</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="h-[280px]">
+              {data.trend.length ? (
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={data.trend} margin={{ top: 8, right: 12, bottom: 0, left: -8 }}>
+                    <CartesianGrid stroke={CHART_GRID_COLOR} strokeDasharray="3 3" vertical={false} />
+                    <XAxis dataKey="bucket" tick={{ fill: CHART_AXIS_COLOR, fontSize: 11 }} tickLine={false} axisLine={false} tickFormatter={formatAxisTime} />
+                    <YAxis tick={{ fill: CHART_AXIS_COLOR, fontSize: 11 }} tickLine={false} axisLine={false} tickFormatter={(value) => duration(Number(value))} />
+                    <Tooltip
+                      cursor={CHART_HOVER_CURSOR}
+                      contentStyle={{ ...CHART_TOOLTIP_STYLE, borderRadius: '8px', fontSize: '12px' }}
+                      labelFormatter={(value) => new Date(String(value)).toLocaleString(locale)}
+                      formatter={(value, name, item) => [`${value == null ? '—' : duration(Number(value))} · ${t('charts.sampleCoverage', { samples: number(item.payload.submitted) })}`, String(name)]}
+                    />
+                    <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '8px' }} />
+                    <Line type="monotone" dataKey="p95_ms" name={t('charts.p95')} stroke={CHART_SEMANTIC_COLORS.latencyP95} strokeWidth={2} dot={false} connectNulls={false} />
+                    <Line type="monotone" dataKey="first_token_p95_ms" name={t('charts.firstTokenP95')} stroke={CHART_SEMANTIC_COLORS.firstToken} strokeWidth={2} dot={false} connectNulls={false} />
+                  </LineChart>
+                </ResponsiveContainer>
+              ) : (
+                <Empty text={t('states.noSamples')} />
+              )}
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>{t('charts.runTrend')}</CardTitle>
+          <CardDescription>{t('charts.runTrendDesc')}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="h-[260px]">
+            {data.trend.length ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={data.trend} margin={{ top: 8, right: 12, bottom: 0, left: -16 }}>
+                  <defs>
+                    <linearGradient id="obsCompletedFill" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor={CHART_COLOR_ORDER[0]} stopOpacity={0.28} />
+                      <stop offset="95%" stopColor={CHART_COLOR_ORDER[0]} stopOpacity={0.02} />
+                    </linearGradient>
+                    <linearGradient id="obsFailedFill" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor={CHART_COLOR_ORDER[1]} stopOpacity={0.28} />
+                      <stop offset="95%" stopColor={CHART_COLOR_ORDER[1]} stopOpacity={0.02} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid stroke={CHART_GRID_COLOR} strokeDasharray="3 3" vertical={false} />
+                  <XAxis dataKey="bucket" tick={{ fill: CHART_AXIS_COLOR, fontSize: 11 }} tickLine={false} axisLine={false} tickFormatter={formatAxisTime} />
+                  <YAxis tick={{ fill: CHART_AXIS_COLOR, fontSize: 11 }} tickLine={false} axisLine={false} />
+                  <Tooltip
+                    cursor={CHART_HOVER_CURSOR}
+                    contentStyle={{ ...CHART_TOOLTIP_STYLE, borderRadius: '8px', fontSize: '12px' }}
+                    labelFormatter={(value) => new Date(String(value)).toLocaleString(locale)}
+                    formatter={(value, name, item) => [`${value == null ? '—' : number(Number(value))} · ${t('charts.sampleCoverage', { samples: number(item.payload.submitted) })}`, String(name)]}
+                  />
+                  <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '8px' }} />
+                  <Area type="monotone" dataKey="completed" name={t('charts.completed')} stackId="outcomes" stroke={CHART_COLOR_ORDER[0]} strokeWidth={2} fill="url(#obsCompletedFill)" />
+                  <Area type="monotone" dataKey="failed" name={t('charts.failed')} stackId="outcomes" stroke={CHART_COLOR_ORDER[1]} strokeWidth={2} fill="url(#obsFailedFill)" />
+                  <Line type="monotone" dataKey="submitted" name={t('charts.submitted')} stroke={CHART_COLOR_ORDER[2]} strokeWidth={2} dot={false} connectNulls={false} />
+                </AreaChart>
+              </ResponsiveContainer>
+            ) : (
+              <Empty text={t('states.noSamples')} />
+            )}
+          </div>
+        </CardContent>
+      </Card>
+
+      <div className="grid gap-4 xl:grid-cols-2">
+        {data.issues.map((issue) => (
+          <Card
+            key={`${issue.kind}:${issue.title}`}
+            className={
+              issue.severity === 'critical'
+                ? 'border-destructive/30 bg-destructive/5'
+                : issue.severity === 'warning'
+                  ? 'border-amber-500/30 bg-amber-500/5'
+                  : 'border-primary/25 bg-primary/5'
+            }
+          >
+            <CardContent className="flex items-start justify-between gap-3 p-4">
+              <div>
+                <div className="flex items-center gap-2">
+                  <Badge variant={issue.severity === 'critical' ? 'destructive' : 'secondary'}>{t(`severity.${issue.severity}`)}</Badge>
+                  <strong>{issue.title}</strong>
+                </div>
+                <p className="mt-2 text-sm text-muted-foreground">{issue.detail}</p>
+                <p className="mt-2 text-xs text-muted-foreground">{t('issues.affected', { count: issue.affected_count })}</p>
+              </div>
+              {issue.href && (
+                <a href={issue.href} aria-label={t('actions.openIssue')}>
+                  <ExternalLink className="h-4 w-4" />
+                </a>
+              )}
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+      {!data.issues.length && (
+        <Card>
+          <CardContent className="p-4 text-sm text-muted-foreground">{t('issues.none')}</CardContent>
+        </Card>
+      )}
+    </div>
+  )
 }
 
 function RunDiagnostics({ items, nextCursor, loading, onFilter, filter, onNext, onOpen }: { items: RunSummary[]; nextCursor: string | null; loading: boolean; filter: { source: string; status: string; run_id: string }; onFilter: (filter: { source: string; status: string; run_id: string }) => void; onNext: (cursor: string) => void; onOpen: (run: RunSummary) => void }) {
@@ -341,7 +580,7 @@ function RunDiagnostics({ items, nextCursor, loading, onFilter, filter, onNext, 
           <table className="w-full min-w-[920px] text-sm">
             <thead>
               <tr className="border-b text-left text-xs text-muted-foreground">
-                {['source', 'name', 'team', 'status', 'submitted', 'queue', 'duration', 'tokens', 'error', 'trace'].map((key) => (
+                {['source', 'name', 'team', 'status', 'submitted', 'queue', 'duration', 'tokens', 'cache', 'error', 'trace'].map((key) => (
                   <th key={key} className="px-3 py-2 font-medium">
                     {t(`runs.columns.${key}`)}
                   </th>
@@ -381,7 +620,21 @@ function RunDiagnostics({ items, nextCursor, loading, onFilter, filter, onNext, 
                   </td>
                   <td className="px-3 py-3">{duration(run.queue_duration_ms)}</td>
                   <td className="px-3 py-3">{duration(run.total_duration_ms)}</td>
-                  <td className="px-3 py-3">{number(run.total_tokens)}</td>
+                  <td className="px-3 py-3 tabular-nums" title={run.total_tokens != null ? number(run.total_tokens) : undefined}>
+                    {compactTokens(run.total_tokens)}
+                  </td>
+                  <td className="px-3 py-3 tabular-nums">
+                    {run.cache_hit_rate != null ? (
+                      <span className="text-emerald-600 dark:text-emerald-400" title={number(run.cache_read_tokens)}>
+                        {formatCacheHitRate(run.cache_hit_rate)}
+                        {(run.cache_read_tokens ?? 0) > 0 && (
+                          <span className="ml-1 text-xs text-muted-foreground">({compactTokens(run.cache_read_tokens)})</span>
+                        )}
+                      </span>
+                    ) : (
+                      '—'
+                    )}
+                  </td>
                   <td className="px-3 py-3">{run.error_category ?? run.error_code ?? '—'}</td>
                   <td className="px-3 py-3">
                     {run.trace_available ? (
@@ -440,7 +693,17 @@ function Dependencies({ data }: { data: DependenciesResponse }) {
                 <span>{t('dependencies.p50')}: {duration(row.p50_ms)}</span>
                 <span>{t('dependencies.p95')}: {duration(row.p95_ms)}</span>
                 <span>{t('dependencies.firstTokenP95')}: {duration(row.first_token_p95_ms)}</span>
-                <span>{t('dependencies.tokens')}: {number(row.tokens)}</span>
+                <span className="tabular-nums" title={row.tokens != null ? number(row.tokens) : undefined}>
+                  {t('dependencies.tokens')}: {compactTokens(row.tokens)}
+                </span>
+                {group === 'models' && (
+                  <span className="tabular-nums" title={row.cache_read_tokens != null ? number(row.cache_read_tokens) : undefined}>
+                    {t('dependencies.cacheHit')}:{' '}
+                    {row.cache_hit_rate != null
+                      ? `${formatCacheHitRate(row.cache_hit_rate)} (${compactTokens(row.cache_read_tokens ?? 0)})`
+                      : '—'}
+                  </span>
+                )}
               </div>
             </div>
           ))}

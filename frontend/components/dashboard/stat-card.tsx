@@ -16,9 +16,17 @@ export const STAT_CARD_TONE_CLASSES: Record<StatCardTone, string> = {
 }
 
 export function formatCompactNumber(num: number): string {
-  if (num >= 1000000) return (num / 1000000).toFixed(1) + 'M'
-  if (num >= 1000) return (num / 1000).toFixed(1) + 'K'
+  const abs = Math.abs(num)
+  const sign = num < 0 ? '-' : ''
+  if (abs >= 1_000_000_000) return `${sign}${(abs / 1_000_000_000).toFixed(1)}B`
+  if (abs >= 1_000_000) return `${sign}${(abs / 1_000_000).toFixed(1)}M`
+  if (abs >= 1_000) return `${sign}${(abs / 1_000).toFixed(1)}K`
   return num.toString()
+}
+
+export function formatCacheHitRate(rate: number | null | undefined): string {
+  if (rate == null || !Number.isFinite(rate)) return '—'
+  return `${(Math.min(1, Math.max(0, rate)) * 100).toFixed(1)}%`
 }
 
 function prefersReducedMotion(): boolean {
@@ -95,6 +103,9 @@ export function StatCard({
         : shownValue.toLocaleString()
       : value
 
+  const exactTitle =
+    typeof value === 'number' && compact ? value.toLocaleString() : undefined
+
   return (
     <Card size="sm" className={`hover:shadow-md transition-shadow ${className ?? ''}`}>
       <CardContent className="py-0">
@@ -104,11 +115,18 @@ export function StatCard({
             {isLoading ? (
               <div className="h-9 w-32 rounded bg-muted animate-pulse" />
             ) : (
-              <p className={dense ? 'text-2xl font-bold tracking-tight' : 'text-3xl font-bold tracking-tight'}>
+              <p
+                className={`${dense ? 'text-2xl' : 'text-3xl'} font-bold tracking-tight tabular-nums`}
+                title={exactTitle}
+              >
                 {displayValue}
               </p>
             )}
-            {hint && !isLoading && <p className="text-xs text-muted-foreground">{hint}</p>}
+            {hint && !isLoading && (
+              <p className="truncate text-xs text-muted-foreground" title={hint}>
+                {hint}
+              </p>
+            )}
           </div>
           {Icon && !dense && (
             <div

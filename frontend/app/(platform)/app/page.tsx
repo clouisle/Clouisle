@@ -53,6 +53,7 @@ import {
   Legend,
 } from 'recharts'
 import { CHART_AXIS_COLOR, CHART_COLOR_ORDER, CHART_GRID_COLOR, CHART_HOVER_CURSOR } from '@/lib/chart-theme'
+import { formatCacheHitRate, formatCompactNumber } from '@/components/dashboard/stat-card'
 
 interface StatsData {
   knowledgeBases: number
@@ -62,6 +63,8 @@ interface StatsData {
   totalConversations: number
   totalMessages: number
   totalTokens: number
+  totalCacheReadTokens: number
+  cacheHitRate: number | null
   successRate: number
 }
 
@@ -108,15 +111,9 @@ function UsageTrendTooltip({ active, payload, label }: { active?: boolean; paylo
   )
 }
 
-// 格式化大数字
+// 格式化大数字（支持 K / M / B）
 function formatNumber(num: number): string {
-  if (num >= 1000000) {
-    return (num / 1000000).toFixed(1) + 'M'
-  }
-  if (num >= 1000) {
-    return (num / 1000).toFixed(1) + 'K'
-  }
-  return num.toString()
+  return formatCompactNumber(num)
 }
 
 type GreetingPeriod = 'EarlyMorning' | 'Morning' | 'Noon' | 'Afternoon' | 'Evening' | 'Night' | 'Friday'
@@ -175,6 +172,7 @@ function useCountUp(value: number, isLoading: boolean) {
 function StatCard({
   title,
   value,
+  hint,
   icon: Icon,
   isLoading,
   change,
@@ -183,6 +181,7 @@ function StatCard({
 }: {
   title: string
   value: number | string
+  hint?: string
   icon: React.ElementType
   isLoading: boolean
   change?: number
@@ -191,6 +190,7 @@ function StatCard({
 }) {
   const animatedValue = useCountUp(typeof value === 'number' ? value : 0, isLoading)
   const displayValue = typeof value === 'number' ? formatNumber(animatedValue) : value
+  const exactTitle = typeof value === 'number' ? value.toLocaleString() : undefined
   const trendBadgeClassName = change === undefined
     ? ''
     : change >= 0
@@ -213,14 +213,21 @@ function StatCard({
             )}
           </div>
           <div className="min-w-0 flex-1 text-right">
-            <p className="text-sm font-medium text-muted-foreground">{title}</p>
+            <p className="truncate text-sm font-medium text-muted-foreground">{title}</p>
             {isLoading ? (
               <Skeleton className="mt-1 ml-auto h-8 w-20" />
             ) : (
-              <p className="mt-1 text-2xl font-bold">
-                {displayValue}
-                {suffix && <span className="ml-1 text-sm font-normal text-muted-foreground">{suffix}</span>}
-              </p>
+              <>
+                <p className="mt-1 text-2xl font-bold tabular-nums" title={exactTitle}>
+                  {displayValue}
+                  {suffix && <span className="ml-1 text-sm font-normal text-muted-foreground">{suffix}</span>}
+                </p>
+                {hint && (
+                  <p className="mt-0.5 truncate text-xs text-muted-foreground" title={hint}>
+                    {hint}
+                  </p>
+                )}
+              </>
             )}
           </div>
         </div>
@@ -324,6 +331,8 @@ export default function PlatformHomePage() {
     totalConversations: 0,
     totalMessages: 0,
     totalTokens: 0,
+    totalCacheReadTokens: 0,
+    cacheHitRate: null,
     successRate: 0,
   })
   const [recentItems, setRecentItems] = React.useState<RecentItem[]>([])
@@ -378,10 +387,13 @@ export default function PlatformHomePage() {
         workflowsApi.getWorkflowRunStats(currentTeam.id, '7d', ownOnly).catch(() => null),
       ])
 
-      // 近7天对话数、消息数、Token消耗：从7天趋势数据中累加，避免全表扫描性能瓶颈
+      // 近7天对话数、消息数、Token消耗、缓存命中：从7天趋势数据中累加，避免全表扫描性能瓶颈
       const totalConversations = trendsResponse.data.reduce((sum, item) => sum + (item.conversations || 0), 0)
       const totalMessages = trendsResponse.data.reduce((sum, item) => sum + (item.messages || 0), 0)
       const totalTokens = trendsResponse.data.reduce((sum, item) => sum + (item.tokens || 0), 0)
+      const totalPromptTokens = trendsResponse.data.reduce((sum, item) => sum + (item.prompt_tokens || 0), 0)
+      const totalCacheReadTokens = trendsResponse.data.reduce((sum, item) => sum + (item.cache_read_tokens || 0), 0)
+      const cacheHitRate = totalPromptTokens > 0 ? Math.min(1, Math.max(0, totalCacheReadTokens / totalPromptTokens)) : null
 
       // 近7天工作流成功率：优先使用7天运行统计，回退使用工作流自身累计数
       let successRate = 0
@@ -401,6 +413,8 @@ export default function PlatformHomePage() {
         totalConversations,
         totalMessages,
         totalTokens,
+        totalCacheReadTokens,
+        cacheHitRate,
         successRate,
       })
 
@@ -408,7 +422,10 @@ export default function PlatformHomePage() {
         const userNames: Record<string, string> = {}
         const userKeys = new Set<string>()
         const trendData = trendsResponse.data.map((item) => {
-          const row: Record<string, number | string> = { date: item.date }
+          const row: Record<string, number | string> = {
+            date: item.date,
+            cache_read_tokens: item.cache_read_tokens || 0,
+          }
           Object.entries(item.users || {}).forEach(([userId, usage]) => {
             userNames[userId] = usage.name
             userKeys.add(userId)
@@ -428,6 +445,7 @@ export default function PlatformHomePage() {
           conversations: item.conversations,
           messages: item.messages,
           tokens: item.tokens,
+          cache_read_tokens: item.cache_read_tokens || 0,
         }))
         setUsageTrendData(trendData)
       }
@@ -525,25 +543,36 @@ export default function PlatformHomePage() {
       {/* Stats Grid */}
       <div data-testid="platform-home-stat-cards" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
-          title={t('stats.totalConversations')}
-          value={stats.totalConversations}
-          icon={MessageSquare}
-          isLoading={isLoading}
-          change={15}
-        />
-        <StatCard
-          title={t('stats.totalMessages')}
-          value={stats.totalMessages}
-          icon={Activity}
-          isLoading={isLoading}
-          change={23}
-        />
-        <StatCard
           title={activeScope === 'team' ? `${t('stats.scopeTeam')} · ${t('stats.totalTokens')}` : t('stats.totalTokens')}
           value={stats.totalTokens}
+          hint={
+            stats.cacheHitRate != null
+              ? t('stats.cacheHitHint', {
+                  rate: formatCacheHitRate(stats.cacheHitRate),
+                  cached: formatCompactNumber(stats.totalCacheReadTokens),
+                })
+              : undefined
+          }
           icon={Coins}
           isLoading={isLoading}
-          change={-5}
+        />
+        <StatCard
+          title={t('stats.cacheHitRate')}
+          value={formatCacheHitRate(stats.cacheHitRate)}
+          hint={
+            stats.totalCacheReadTokens > 0
+              ? t('stats.cachedTokensHint', { cached: formatCompactNumber(stats.totalCacheReadTokens) })
+              : undefined
+          }
+          icon={Zap}
+          isLoading={isLoading}
+        />
+        <StatCard
+          title={t('stats.totalConversations')}
+          value={stats.totalConversations}
+          hint={t('stats.messagesHint', { count: formatCompactNumber(stats.totalMessages) })}
+          icon={MessageSquare}
+          isLoading={isLoading}
         />
         <StatCard
           title={t('stats.successRate')}
@@ -551,7 +580,6 @@ export default function PlatformHomePage() {
           suffix="%"
           icon={CheckCircle2}
           isLoading={isLoading}
-          change={3}
         />
       </div>
 
@@ -575,17 +603,32 @@ export default function PlatformHomePage() {
               ) : (
                 <ChartContainer config={usageTrendChartConfig} className="h-[220px] w-full aspect-auto">
                   <ResponsiveContainer width="100%" height="100%">
-                    <ComposedChart data={usageTrendData} margin={{ left: 12, right: 12 }}>
-                      <CartesianGrid stroke={CHART_GRID_COLOR} strokeDasharray="3 3" />
+                    <ComposedChart data={usageTrendData} margin={{ left: 4, right: 4 }}>
+                      <CartesianGrid stroke={CHART_GRID_COLOR} strokeDasharray="3 3" vertical={false} />
                       <XAxis
                         dataKey="date"
                         className="text-xs"
-                        tick={{ fill: CHART_AXIS_COLOR }}
+                        tick={{ fill: CHART_AXIS_COLOR, fontSize: 11 }}
                         axisLine={false}
                         tickLine={false}
                       />
-                      <YAxis yAxisId="left" className="text-xs" tick={{ fill: CHART_AXIS_COLOR }} hide />
-                      <YAxis yAxisId="right" orientation="right" className="text-xs" tick={{ fill: CHART_AXIS_COLOR }} hide />
+                      <YAxis
+                        yAxisId="left"
+                        className="text-xs"
+                        tick={{ fill: CHART_AXIS_COLOR, fontSize: 11 }}
+                        axisLine={false}
+                        tickLine={false}
+                        tickFormatter={(value) => formatCompactNumber(Number(value))}
+                      />
+                      <YAxis
+                        yAxisId="right"
+                        orientation="right"
+                        className="text-xs"
+                        tick={{ fill: CHART_AXIS_COLOR, fontSize: 11 }}
+                        axisLine={false}
+                        tickLine={false}
+                        tickFormatter={(value) => formatCompactNumber(Number(value))}
+                      />
                       <Tooltip
                         cursor={CHART_HOVER_CURSOR}
                         content={<UsageTrendTooltip />}
@@ -641,9 +684,21 @@ export default function PlatformHomePage() {
                             type="monotone"
                             dataKey="tokens"
                             stroke={CHART_COLORS[4]}
+                            strokeWidth={2}
                             dot={false}
                             name={t('stats.tokens')}
                             hide={hiddenUsageSeries.has('tokens')}
+                          />
+                          <Line
+                            yAxisId="right"
+                            type="monotone"
+                            dataKey="cache_read_tokens"
+                            stroke="#10b981"
+                            strokeWidth={2}
+                            strokeDasharray="4 3"
+                            dot={false}
+                            name={t('stats.cacheRead')}
+                            hide={hiddenUsageSeries.has('cache_read_tokens')}
                           />
                         </>
                       )}
