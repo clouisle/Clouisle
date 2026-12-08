@@ -611,3 +611,27 @@ test('preserves unknown and partial durations in aggregate model and tool metric
   expect(rendered).toContain('runInspector.metrics.partialDuration')
   act(() => renderer.unmount())
 })
+
+test('renders aggregated and per-step prompt cache hits when model usage reports cache_read', async () => {
+  getRun.mockImplementationOnce(async () => ({
+    run,
+    spans: [],
+    trajectory: [
+      {
+        ...modelEntry,
+        id: 'model-cached',
+        token_usage: { prompt: 1000, completion: 50, total: 1050, cache_read: 800 },
+      },
+    ],
+    trace: { complete: true, expired: false, truncated: false, recorded_count: 1 },
+    meta,
+  }))
+
+  const renderer = await render()
+  await flush()
+  const rendered = renderedText(renderer)
+  expect(rendered).toContain('runInspector.metrics.cacheHit')
+  expect(rendered).toContain('800 (80.0%)')
+  expect(rendered).toContain('runInspector.steps.cacheHitRate')
+  act(() => renderer.unmount())
+})

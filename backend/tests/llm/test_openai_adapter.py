@@ -300,3 +300,40 @@ async def test_chat_stream_captures_usage_from_terminal_chunk():
         "cache_creation_tokens": 0,
         "total_input_tokens": 10,
     }
+
+
+@pytest.mark.anyio
+async def test_chat_stream_captures_usage_on_choice_finish_chunk():
+    chunks = AsyncChunks(
+        [
+            SimpleNamespace(
+                choices=[
+                    SimpleNamespace(
+                        delta=SimpleNamespace(content="done", tool_calls=None),
+                        finish_reason="stop",
+                    )
+                ],
+                usage=SimpleNamespace(
+                    prompt_tokens=100,
+                    completion_tokens=20,
+                    total_tokens=120,
+                    prompt_tokens_details=SimpleNamespace(cached_tokens=80),
+                ),
+            ),
+        ]
+    )
+    client = build_client(chunks)
+    adapter = build_adapter()
+
+    with patch("openai.AsyncOpenAI", return_value=client):
+        result = [
+            chunk
+            async for chunk in adapter.chat_stream(
+                [Message(role=MessageRole.USER, content="Hi")]
+            )
+        ]
+
+    assert len(result) == 1
+    assert result[0].usage is not None
+    assert result[0].usage.cache_read_tokens == 80
+    assert result[0].usage.total_tokens == 120

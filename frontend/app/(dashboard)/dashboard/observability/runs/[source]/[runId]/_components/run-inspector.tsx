@@ -298,6 +298,9 @@ function RunOverview({
     toolCount,
     toolTimedCount,
     toolDurationMs,
+    hasModelUsage,
+    totalPromptTokens,
+    totalCacheReadTokens,
   } = React.useMemo(() => {
     let mCount = 0
     let mTimed = 0
@@ -305,6 +308,9 @@ function RunOverview({
     let tCount = 0
     let tTimed = 0
     let tMs = 0
+    let hasUsage = false
+    let promptSum = 0
+    let cacheReadSum = 0
     for (const entry of entries) {
       const dur = entryDuration(entry)
       if (entry.kind === 'model') {
@@ -312,6 +318,11 @@ function RunOverview({
         if (dur != null) {
           mTimed += 1
           mMs += dur
+        }
+        if (entry.token_usage) {
+          hasUsage = true
+          promptSum += entry.token_usage.prompt ?? entry.token_usage.prompt_tokens ?? 0
+          cacheReadSum += entry.token_usage.cache_read ?? entry.token_usage.cache_read_tokens ?? 0
         }
       } else if (entry.kind === 'tool' || entry.kind === 'retrieval') {
         tCount += 1
@@ -328,6 +339,9 @@ function RunOverview({
       toolCount: tCount,
       toolTimedCount: tTimed,
       toolDurationMs: tMs,
+      hasModelUsage: hasUsage,
+      totalPromptTokens: promptSum,
+      totalCacheReadTokens: cacheReadSum,
     }
   }, [entries])
   const formatAggregateDuration = (durationMs: number, timed: number, total: number) => {
@@ -336,6 +350,11 @@ function RunOverview({
     if (timed < total) return t('runInspector.metrics.partialDuration', { duration: formatMs(durationMs), timed, total })
     return `${formatMs(durationMs)} (${total})`
   }
+  const cacheHitLabel = !hasModelUsage
+    ? '—'
+    : totalPromptTokens > 0
+      ? `${formatMetric(totalCacheReadTokens)} (${((totalCacheReadTokens / totalPromptTokens) * 100).toFixed(1)}%)`
+      : formatMetric(totalCacheReadTokens)
   const hasErrorInfo = Boolean(
     run.error_category || run.error_code || run.error_message || run.error_detail
   )
@@ -356,6 +375,7 @@ function RunOverview({
           <Metric label={t('runInspector.metrics.duration')} value={formatMs(run.total_duration_ms)} />
           <Metric label={t('runInspector.metrics.firstToken')} value={formatMs(run.first_token_ms)} />
           <Metric label={t('runInspector.metrics.tokens')} value={formatMetric(run.total_tokens)} />
+          <Metric label={t('runInspector.metrics.cacheHit')} value={cacheHitLabel} />
           <Metric label={t('runInspector.metrics.modelTime')} value={formatAggregateDuration(modelDurationMs, modelTimedCount, modelCount)} />
           <Metric label={t('runInspector.metrics.toolTime')} value={formatAggregateDuration(toolDurationMs, toolTimedCount, toolCount)} />
           <Metric label={t('runInspector.metrics.team')} value={run.team_name ?? '—'} />
@@ -658,6 +678,8 @@ function TrajectoryList({
             const style = kindStyle(entry.kind)
             const duration = entryDuration(entry)
             const tokens = entry.token_usage?.total ?? entry.token_usage?.total_tokens
+            const cacheRead = entry.token_usage?.cache_read ?? entry.token_usage?.cache_read_tokens ?? 0
+            const promptTokens = entry.token_usage?.prompt ?? entry.token_usage?.prompt_tokens ?? 0
             const callNumber = modelNumbers.get(entry.id)
             const toolNumber = toolNumbers.get(entry.id)
             return (
@@ -684,6 +706,13 @@ function TrajectoryList({
                     {entry.parent_id && <span title={t('runInspector.inspector.parent')}>↳</span>}
                     {entry.model && <span className="truncate font-mono">{entry.model}</span>}
                     {tokens != null && <span>{formatMetric(tokens)} tokens</span>}
+                    {cacheRead > 0 && (
+                      <span className="text-emerald-600 dark:text-emerald-400">
+                        {promptTokens > 0
+                          ? t('runInspector.steps.cacheHitRate', { cached: formatMetric(cacheRead), rate: ((cacheRead / promptTokens) * 100).toFixed(1) })
+                          : t('runInspector.steps.cacheHit', { cached: formatMetric(cacheRead) })}
+                      </span>
+                    )}
                     {entry.payload_state === 'partial' && <span className="text-amber-600 dark:text-amber-300">{t('runInspector.steps.previewPartial')}</span>}
                     {entry.payload_state === 'unrecorded' && <span>{t('runInspector.steps.previewUnrecorded')}</span>}
                   </span>

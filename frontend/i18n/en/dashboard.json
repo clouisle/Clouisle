@@ -381,6 +381,7 @@
           "duration": "Duration",
           "firstToken": "First token",
           "tokens": "Tokens",
+          "cacheHit": "Cache hit",
           "modelTime": "Model time",
           "toolTime": "Tool time",
           "partialDuration": "{duration} ({timed}/{total} timed)"
@@ -424,6 +425,8 @@
           "noTrajectoryHint": "Only the run summary is available. Runs captured with trajectory recording include model, tool, and node steps.",
           "previewUnrecorded": "Not recorded",
           "previewPartial": "Partial",
+          "cacheHit": "{cached} cached",
+          "cacheHitRate": "{cached} cached ({rate}%)",
           "legacyTitle": "Legacy spans",
           "legacyNotice": "This run has no recorded trajectory. The spans below are summaries only; inputs and outputs were not captured.",
           "legacyUnrecorded": "Payload not recorded"

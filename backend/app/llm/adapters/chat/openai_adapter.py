@@ -18,7 +18,7 @@ from app.llm.types import (
     Usage,
 )
 
-from .base import BaseChatAdapter, extract_cached_tokens
+from .base import BaseChatAdapter, extract_cached_tokens, usage_from_openai_usage
 from .thinking import ThinkingExtractor
 from .tool_call_accumulator import ToolCallAccumulator
 
@@ -379,6 +379,9 @@ class OpenAIAdapter(BaseChatAdapter):
                     elif finish_reason_str == "content_filter":
                         finish_reason = FinishReason.CONTENT_FILTER
 
+                raw_usage = getattr(chunk, "usage", None)
+                chunk_usage = usage_from_openai_usage(raw_usage) if raw_usage else None
+
                 # 只有有内容时才 yield
                 if (
                     content
@@ -386,6 +389,7 @@ class OpenAIAdapter(BaseChatAdapter):
                     or tool_calls_delta
                     or tool_call_starts
                     or finish_reason
+                    or chunk_usage
                 ):
                     yield self.create_stream_chunk(
                         content=content,
@@ -393,6 +397,7 @@ class OpenAIAdapter(BaseChatAdapter):
                         tool_calls=tool_calls_delta,
                         tool_call_starts=tool_call_starts,
                         finish_reason=finish_reason,
+                        usage=chunk_usage,
                         response_id=response_id,
                         tool_call_delta=bool(raw_tool_calls),
                         stream_activity=bool(

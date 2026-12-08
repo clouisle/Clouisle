@@ -381,6 +381,7 @@
           "duration": "耗时",
           "firstToken": "首 Token",
           "tokens": "Token",
+          "cacheHit": "缓存命中",
           "modelTime": "模型耗时",
           "toolTime": "工具耗时",
           "partialDuration": "{duration} ({timed}/{total} 已计时)"
@@ -424,6 +425,8 @@
           "noTrajectoryHint": "仅运行摘要可用。启用轨迹记录的运行会包含模型、工具与节点步骤。",
           "previewUnrecorded": "未记录",
           "previewPartial": "部分记录",
+          "cacheHit": "缓存 {cached}",
+          "cacheHitRate": "缓存 {cached} ({rate}%)",
           "legacyTitle": "历史跨度",
           "legacyNotice": "此运行没有已记录的轨迹。以下仅为此前保留的跨度摘要，未捕获输入与输出。",
           "legacyUnrecorded": "载荷未记录"

@@ -383,6 +383,7 @@ export type DashboardMessages = {
           duration: string
           firstToken: string
           tokens: string
+          cacheHit: string
           modelTime: string
           toolTime: string
           partialDuration: string
@@ -426,6 +427,8 @@ export type DashboardMessages = {
           noTrajectoryHint: string
           previewUnrecorded: string
           previewPartial: string
+          cacheHit: string
+          cacheHitRate: string
           legacyTitle: string
           legacyNotice: string
           legacyUnrecorded: string

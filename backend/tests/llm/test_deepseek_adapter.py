@@ -272,3 +272,41 @@ async def test_chat_stream_captures_cache_usage_and_total_input():
     assert chunks[-1].usage.cache_read_tokens == 8
     assert chunks[-1].usage.total_input_tokens == 10
     client.close.assert_awaited_once()
+
+
+@pytest.mark.anyio
+async def test_chat_stream_captures_usage_attached_to_choice_finish_chunk():
+    stream = AsyncChunks(
+        [
+            SimpleNamespace(
+                choices=[
+                    SimpleNamespace(
+                        delta=SimpleNamespace(content="answer", tool_calls=None),
+                        finish_reason="stop",
+                    )
+                ],
+                usage=SimpleNamespace(
+                    prompt_tokens=5854,
+                    completion_tokens=373,
+                    total_tokens=6227,
+                    prompt_tokens_details={"cached_tokens": 5760},
+                ),
+            )
+        ]
+    )
+    client = build_client(stream)
+
+    with patch("openai.AsyncOpenAI", return_value=client):
+        chunks = [
+            chunk
+            async for chunk in build_adapter().chat_stream(
+                [Message(role=MessageRole.USER, content="Hi")]
+            )
+        ]
+
+    assert len(chunks) == 1
+    assert chunks[0].finish_reason is FinishReason.STOP
+    assert chunks[0].usage is not None
+    assert chunks[0].usage.cache_read_tokens == 5760
+    assert chunks[0].usage.total_input_tokens == 5854
+    client.close.assert_awaited_once()
