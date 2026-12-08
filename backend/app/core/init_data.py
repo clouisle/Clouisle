@@ -1146,6 +1146,50 @@ async def init_message_round_fields():
     logger.info("Message round metadata migration complete")
 
 
+async def init_message_provider_parts_field():
+    """Add exact provider parts for opaque signature replay to messages."""
+    logger.info("Initializing message provider parts field...")
+    conn = Tortoise.get_connection("default")
+    dialect = getattr(getattr(conn, "capabilities", None), "dialect", "")
+    is_sqlite = dialect == "sqlite" or "sqlite" in conn.__class__.__name__.lower()
+
+    if is_sqlite:
+        _, tables = await conn.execute_query(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'messages'"
+        )
+    else:
+        _, tables = await conn.execute_query(
+            """
+            SELECT table_name FROM information_schema.tables
+            WHERE table_name = 'messages' AND table_schema = 'public'
+            """
+        )
+    if not tables:
+        logger.info("Messages table does not exist yet, skipping provider parts")
+        return
+
+    if is_sqlite:
+        _, columns = await conn.execute_query("PRAGMA table_info(messages)")
+        column_exists = any(
+            (column.get("name") if isinstance(column, dict) else column[1])
+            == "provider_parts"
+            for column in columns
+        )
+        if not column_exists:
+            await conn.execute_query(
+                "ALTER TABLE messages ADD COLUMN provider_parts JSON NULL"
+            )
+    else:
+        await execute_startup_migration_query(
+            conn,
+            """
+            ALTER TABLE messages
+            ADD COLUMN IF NOT EXISTS provider_parts JSONB
+            """,
+        )
+    logger.info("Message provider parts migration complete")
+
+
 async def init_message_branch_parent_field():
     """
     Add branch_parent_id to messages and backfill a best-effort visible branch.

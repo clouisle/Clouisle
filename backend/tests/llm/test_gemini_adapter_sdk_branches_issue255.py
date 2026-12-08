@@ -114,7 +114,12 @@ def test_request_conversion_covers_multimodal_tools_and_fallbacks():
                     )
                 ],
             ),
-            Message(role=MessageRole.TOOL, content="plain", tool_call_id=None),
+            Message(
+                role=MessageRole.TOOL,
+                name="lookup",
+                content="plain",
+                tool_call_id=None,
+            ),
         ]
     )
 
@@ -126,7 +131,7 @@ def test_request_conversion_covers_multimodal_tools_and_fallbacks():
     ]
     assert contents[1]["parts"][-1] == {"function_call": {"name": "lookup", "args": {}}}
     assert contents[2]["parts"][0]["function_response"] == {
-        "name": "unknown",
+        "name": "lookup",
         "response": {"result": "plain"},
     }
     assert adapter.convert_tools(None) is None
@@ -140,7 +145,7 @@ async def test_chat_builds_structured_tool_thinking_request_and_response():
             ns(thought=False, function_call=ns(name="lookup", args={"q": 1})),
             ns(thought=False, function_call=None, text=" answer "),
         ],
-        finish_reason="MAX_TOKENS",
+        finish_reason="STOP",
     )
     client, models = sdk_client(result=provider_response)
     adapter = build_adapter(
@@ -181,7 +186,7 @@ async def test_chat_builds_structured_tool_thinking_request_and_response():
         "top_p": 0.8,
         "max_output_tokens": 100,
         "thinking_config": {"thinking_budget": 256},
-        "response_schema": {"type": "object"},
+        "response_json_schema": {"type": "object"},
         "response_mime_type": "application/json",
         "tools": [
             {
@@ -257,6 +262,7 @@ def test_conversion_and_response_empty_sdk_shapes_and_finish_mappings():
                 role=MessageRole.TOOL,
                 content=[ns(text="one"), {"text": "two"}],
                 tool_call_id="lookup",
+                name="lookup",
             ),
             Message.model_construct(
                 role=MessageRole.USER,
@@ -313,7 +319,7 @@ def test_conversion_and_response_empty_sdk_shapes_and_finish_mappings():
     assert adapter._map_finish_reason("LENGTH") is FinishReason.LENGTH
     assert adapter._map_finish_reason("SAFETY") is FinishReason.CONTENT_FILTER
     assert adapter._map_finish_reason("FUNCTION_CALL") is FinishReason.TOOL_CALLS
-    assert adapter._map_finish_reason("UNKNOWN") is FinishReason.STOP
+    assert adapter._map_finish_reason("UNKNOWN") is FinishReason.ERROR
 
 
 @pytest.mark.anyio
@@ -406,7 +412,7 @@ async def test_stream_builds_full_schema_request_and_finishes_without_tools():
         "top_p": 0.9,
         "max_output_tokens": 64,
         "thinking_config": {"thinking_budget": 8192},
-        "response_schema": {"type": "string"},
+        "response_json_schema": {"type": "string"},
         "response_mime_type": "application/json",
         "tools": [{"function_declarations": [{"name": "ping", "description": ""}]}],
     }

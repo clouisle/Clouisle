@@ -133,6 +133,7 @@ async def run_bootstrap_steps() -> None:
         init_message_manual_stop_field,
         init_message_first_token_field,
         init_message_round_fields,
+        init_message_provider_parts_field,
         init_message_branch_parent_field,
         init_message_history_index,
         init_feishu_placeholder_emails,
@@ -263,6 +264,11 @@ async def run_bootstrap_steps() -> None:
     await required(
         "message round metadata migration",
         init_message_round_fields,
+        requires=("messages",),
+    )
+    await required(
+        "message provider parts migration",
+        init_message_provider_parts_field,
         requires=("messages",),
     )
     await required(

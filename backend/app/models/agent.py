@@ -439,6 +439,10 @@ class Message(models.Model):
     tool_calls: list | None = fields.JSONField(
         null=True, description="Tool calls made by assistant"
     )  # type: ignore[assignment]
+    provider_parts: list | None = fields.JSONField(
+        null=True,
+        description="Exact ordered provider parts for opaque signature replay",
+    )  # type: ignore[assignment]
     tool_call_id = fields.CharField(
         max_length=100, null=True, description="Tool call ID (for tool role messages)"
     )

@@ -305,6 +305,92 @@ def test_message_conversation_and_chat_nested_serialization():
     )
 
 
+def test_message_responses_hide_provider_tool_call_metadata():
+    now = datetime.now(UTC)
+    stored_call = {
+        "id": "call-1",
+        "type": "function",
+        "name": "search",
+        "arguments": '{"q": "x"}',
+        "provider_id": "gemini-call-1",
+        "thought_signature": "c2ln",
+    }
+    message = MessageOut(
+        id=uuid4(),
+        conversation_id=uuid4(),
+        role="assistant",
+        content="",
+        tool_calls=[stored_call],
+        created_at=now,
+    )
+    step = MessageRoundStep(
+        id=uuid4(),
+        role="assistant",
+        content="",
+        tool_calls=[stored_call],
+        created_at=now,
+    )
+
+    expected = {
+        "id": "call-1",
+        "type": "function",
+        "name": "search",
+        "arguments": '{"q": "x"}',
+    }
+    assert message.tool_calls == [expected]
+    assert step.tool_calls == [expected]
+    assert "provider_id" not in message.model_dump()["tool_calls"][0]
+    assert "thought_signature" not in step.model_dump()["tool_calls"][0]
+    # Response schemas copy, so persisted history remains resumable.
+    assert stored_call["provider_id"] == "gemini-call-1"
+    assert stored_call["thought_signature"] == "c2ln"
+
+
+def test_message_responses_hide_provider_parts():
+    now = datetime.now(UTC)
+    message = MessageOut.model_validate(
+        SimpleNamespace(
+            id=uuid4(),
+            conversation_id=uuid4(),
+            role="assistant",
+            content="plan",
+            tool_calls=None,
+            tool_call_id=None,
+            tool_name=None,
+            reasoning_content=None,
+            model_used=None,
+            token_usage=None,
+            duration_ms=None,
+            first_token_ms=None,
+            is_manually_stopped=False,
+            rag_context=None,
+            created_at=now,
+            round_id=None,
+            round_index=0,
+            round_role=None,
+            is_round_canonical=True,
+            iteration_index=None,
+            round_status=None,
+            provider_parts=[
+                {"text": "plan", "thought_signature": "sig-text"},
+            ],
+        )
+    )
+    step = MessageRoundStep.model_validate(
+        SimpleNamespace(
+            id=uuid4(),
+            role="assistant",
+            content="plan",
+            tool_calls=None,
+            created_at=now,
+            provider_parts=[{"text": "plan", "thought_signature": "sig-text"}],
+        )
+    )
+
+    assert "provider_parts" not in message.model_dump()
+    assert "provider_parts" not in step.model_dump()
+
+
 def test_chat_content_and_history_types_round_trip():
     image = ImageContent(url="data:image/png;base64,AA==")
     file = FileContent(

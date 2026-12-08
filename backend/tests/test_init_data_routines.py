@@ -975,3 +975,48 @@ async def test_assets_tables_widens_scope_type_only_when_narrow(
 
     unknown = await _run_init_assets_tables(monkeypatch, [])
     assert not any("ALTER COLUMN scope_type" in sql for sql in unknown)
+
+
+@pytest.mark.asyncio
+async def test_message_provider_parts_sqlite_legacy_column(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    conn = SimpleNamespace(
+        capabilities=SimpleNamespace(dialect="sqlite"),
+        execute_query=AsyncMock(
+            side_effect=[
+                (1, ["messages"]),  # table exists
+                (1, [{"name": "id"}]),  # column missing
+                (1, []),  # ALTER TABLE
+            ]
+        ),
+    )
+    migration = AsyncMock()
+    monkeypatch.setattr(init_data.Tortoise, "get_connection", lambda _name: conn)
+    monkeypatch.setattr(init_data, "execute_startup_migration_query", migration)
+
+    await init_data.init_message_provider_parts_field()
+
+    alter = conn.execute_query.await_args_list[2].args[0]
+    assert "ALTER TABLE messages" in alter
+    assert "provider_parts JSON" in alter
+    migration.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_message_provider_parts_postgres_adds_jsonb_column(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    conn = SimpleNamespace(
+        capabilities=SimpleNamespace(dialect="postgres"),
+        execute_query=AsyncMock(return_value=(1, ["messages"])),
+    )
+    migration = AsyncMock(return_value=(1, []))
+    monkeypatch.setattr(init_data.Tortoise, "get_connection", lambda _name: conn)
+    monkeypatch.setattr(init_data, "execute_startup_migration_query", migration)
+
+    await init_data.init_message_provider_parts_field()
+
+    migration.assert_awaited_once_with(conn, ANY)
+    sql = migration.await_args.args[1]
+    assert "ADD COLUMN IF NOT EXISTS provider_parts JSONB" in sql

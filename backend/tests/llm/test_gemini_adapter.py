@@ -121,7 +121,12 @@ def test_converts_multimodal_history_tool_results_and_declarations():
             reasoning_content="Inspect image",
             tool_calls=[tool_call],
         ),
-        Message(role=MessageRole.TOOL, content="plain result", tool_call_id="lookup"),
+        Message(
+            role=MessageRole.TOOL,
+            name="lookup",
+            content="plain result",
+            tool_call_id="lookup",
+        ),
     ]
 
     system, contents = adapter._convert_messages(messages)
@@ -200,25 +205,38 @@ async def test_edit_tool_request_passes_real_sdk_validation(streaming, monkeypat
     tool_registry = ToolRegistry()
     monkeypatch.setattr(sandbox_files, "tool_registry", tool_registry)
     register_sandbox_file_tools()
-    tool = ToolDefinition.model_validate(tool_registry.to_openai_sandbox_tools(["edit"])[0])
+    tool = ToolDefinition.model_validate(
+        tool_registry.to_openai_sandbox_tools(["edit"])[0]
+    )
     client = build_client(result=response([]), stream=AsyncChunks([]))
     adapter = build_adapter(max_output_tokens=650, default_params={"thinking": False})
 
     with patch("google.genai.Client", return_value=client):
         if streaming:
-            _ = [chunk async for chunk in adapter.chat_stream(
-                [Message(role=MessageRole.USER, content="Edit the file")], tools=[tool]
-            )]
+            _ = [
+                chunk
+                async for chunk in adapter.chat_stream(
+                    [Message(role=MessageRole.USER, content="Edit the file")],
+                    tools=[tool],
+                )
+            ]
             request = client.aio.models.generate_content_stream.await_args.kwargs
         else:
-            await adapter.chat([Message(role=MessageRole.USER, content="Edit the file")], tools=[tool])
+            await adapter.chat(
+                [Message(role=MessageRole.USER, content="Edit the file")], tools=[tool]
+            )
             request = client.aio.models.generate_content.await_args.kwargs
 
     config = types.GenerateContentConfig.model_validate(request["config"])
     declaration = config.tools[0].function_declarations[0]
-    properties = declaration.parameters_json_schema["properties"]["edits"]["items"]["properties"]
+    properties = declaration.parameters_json_schema["properties"]["edits"]["items"][
+        "properties"
+    ]
     for name in ("line", "end_line"):
-        assert [option["type"] for option in properties[name]["oneOf"]] == ["integer", "string"]
+        assert [option["type"] for option in properties[name]["oneOf"]] == [
+            "integer",
+            "string",
+        ]
     assert config.max_output_tokens == 650
     assert config.thinking_config.thinking_budget == 0
 
@@ -274,7 +292,7 @@ async def test_chat_builds_request_and_normalizes_reasoning_tool_and_usage():
             "top_p": 0.8,
             "max_output_tokens": 321,
             "thinking_config": {"thinking_budget": 2048},
-            "response_schema": schema,
+            "response_json_schema": schema,
             "response_mime_type": "application/json",
             "tools": [
                 {
@@ -312,7 +330,7 @@ async def test_chat_builds_request_and_normalizes_reasoning_tool_and_usage():
         ("SAFETY", FinishReason.CONTENT_FILTER),
         ("FUNCTION_CALL", FinishReason.TOOL_CALLS),
         (None, FinishReason.STOP),
-        ("UNKNOWN", FinishReason.STOP),
+        (("UNKNOWN", FinishReason.ERROR)),
     ],
 )
 async def test_chat_maps_finish_reasons_and_empty_responses(provider_reason, expected):
@@ -391,18 +409,35 @@ async def test_chat_stream_normalizes_reasoning_content_tool_activity_and_finish
 @pytest.mark.anyio
 @pytest.mark.parametrize("terminal_parts", [None, []])
 async def test_chat_stream_dispatches_tool_call_on_empty_terminal_chunk(terminal_parts):
-    stream = AsyncChunks([
-        response([part(thought=True, text="Calling tool")], finish_reason=None),
-        response([part(function_call=part(name="ask_user", args={"questions": []}))], finish_reason=None),
-        SimpleNamespace(
-            candidates=[part(content=part(parts=terminal_parts) if terminal_parts is not None else None, finish_reason="STOP")],
-            usage_metadata=part(prompt_token_count=7, candidates_token_count=3, total_token_count=10),
-        ),
-    ])
+    stream = AsyncChunks(
+        [
+            response([part(thought=True, text="Calling tool")], finish_reason=None),
+            response(
+                [part(function_call=part(name="ask_user", args={"questions": []}))],
+                finish_reason=None,
+            ),
+            SimpleNamespace(
+                candidates=[
+                    part(
+                        content=part(parts=terminal_parts)
+                        if terminal_parts is not None
+                        else None,
+                        finish_reason="STOP",
+                    )
+                ],
+                usage_metadata=part(
+                    prompt_token_count=7, candidates_token_count=3, total_token_count=10
+                ),
+            ),
+        ]
+    )
     with patch("google.genai.Client", return_value=build_client(stream=stream)):
-        chunks = [chunk async for chunk in build_adapter().chat_stream(
-            [Message(role=MessageRole.USER, content="Hi")]
-        )]
+        chunks = [
+            chunk
+            async for chunk in build_adapter().chat_stream(
+                [Message(role=MessageRole.USER, content="Hi")]
+            )
+        ]
 
     assert chunks[-1].finish_reason is FinishReason.TOOL_CALLS
     assert chunks[-1].delta.tool_calls[0].function.name == "ask_user"
@@ -410,16 +445,29 @@ async def test_chat_stream_dispatches_tool_call_on_empty_terminal_chunk(terminal
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("reason, expected", [("MAX_TOKENS", FinishReason.LENGTH), ("SAFETY", FinishReason.CONTENT_FILTER)])
+@pytest.mark.parametrize(
+    "reason, expected",
+    [("MAX_TOKENS", FinishReason.LENGTH), ("SAFETY", FinishReason.CONTENT_FILTER)],
+)
 async def test_chat_stream_does_not_dispatch_tool_on_abnormal_finish(reason, expected):
-    stream = AsyncChunks([
-        response([part(function_call=part(name="ask_user", args={}))], finish_reason=None),
-        SimpleNamespace(candidates=[part(content=None, finish_reason=reason)], usage_metadata=None),
-    ])
+    stream = AsyncChunks(
+        [
+            response(
+                [part(function_call=part(name="ask_user", args={}))], finish_reason=None
+            ),
+            SimpleNamespace(
+                candidates=[part(content=None, finish_reason=reason)],
+                usage_metadata=None,
+            ),
+        ]
+    )
     with patch("google.genai.Client", return_value=build_client(stream=stream)):
-        chunks = [chunk async for chunk in build_adapter().chat_stream(
-            [Message(role=MessageRole.USER, content="Hi")]
-        )]
+        chunks = [
+            chunk
+            async for chunk in build_adapter().chat_stream(
+                [Message(role=MessageRole.USER, content="Hi")]
+            )
+        ]
 
     assert chunks[-1].finish_reason is expected
     assert chunks[-1].delta.tool_calls is None
@@ -461,14 +509,23 @@ async def test_nullable_sdk_usage_does_not_abort_response(mode):
     provider_response.usage_metadata = metadata
     if mode == "usage_only":
         provider_response.candidates = []
-    client = build_client(result=provider_response, stream=AsyncChunks([provider_response]))
+    client = build_client(
+        result=provider_response, stream=AsyncChunks([provider_response])
+    )
     with patch("google.genai.Client", return_value=client):
         if mode == "chat":
-            usage = (await build_adapter().chat([Message(role=MessageRole.USER, content="Hi")])).usage
+            usage = (
+                await build_adapter().chat(
+                    [Message(role=MessageRole.USER, content="Hi")]
+                )
+            ).usage
         else:
-            chunks = [chunk async for chunk in build_adapter().chat_stream(
-                [Message(role=MessageRole.USER, content="Hi")]
-            )]
+            chunks = [
+                chunk
+                async for chunk in build_adapter().chat_stream(
+                    [Message(role=MessageRole.USER, content="Hi")]
+                )
+            ]
             usage = chunks[-1].usage
 
     assert usage.prompt_tokens == 7

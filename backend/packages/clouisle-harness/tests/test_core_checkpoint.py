@@ -339,6 +339,113 @@ class CheckpointTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await self.store.consume("codec", "t"))
         self.assertFalse(await self.store.consume("codec", "t"))
 
+    async def test_pause_checkpoint_preserves_tool_call_provider_metadata(
+        self,
+    ) -> None:
+        from clouisle_harness import ToolCall
+
+        pause = ToolPause(
+            kind=PauseKind.APPROVAL, input={"interaction_kind": "tool_approval"}
+        )
+        tools = RecordingTools(["approve", "follow"], _pause_tool("approve", pause))
+        model = ScriptedModel(
+            [
+                ModelReply(
+                    provider_parts=[
+                        {"text": "plan", "thought_signature": "c2ln"},
+                        {"function_call": {"name": "approve", "args": {}}},
+                    ],
+                    tool_calls=[
+                        ToolCall(
+                            id="a1",
+                            name="approve",
+                            arguments="{}",
+                            provider_id="gemini-call-0",
+                            thought_signature="c2lnbmF0dXJl",
+                        ),
+                        ToolCall(
+                            id="b2",
+                            name="follow",
+                            arguments='{"x": 1}',
+                            provider_id="gemini-call-1",
+                            thought_signature="c2lnbmF0dXJlLTI=",
+                        ),
+                    ],
+                    finish_reason=FinishReason.TOOL_CALLS,
+                )
+            ]
+        )
+        result = await self._harness(model, tools).run(
+            RunRequest(
+                run_id="run-metadata",
+                messages=[user("go")],
+                limits=RunLimits(max_iterations=2),
+            )
+        )
+        self.assertEqual(result.status, RunStatus.WAITING)
+
+        loaded = await self.store.load("run-metadata")
+        assert loaded is not None
+        self.assertEqual(loaded.pending_tool_call.provider_id, "gemini-call-0")
+        self.assertEqual(
+            loaded.pending_tool_call.thought_signature, "c2lnbmF0dXJl"
+        )
+        self.assertEqual(len(loaded.messages), 2)
+        history_call = loaded.messages[-1].tool_calls[0]
+        self.assertEqual(history_call.id, "a1")
+        self.assertEqual(history_call.provider_id, "gemini-call-0")
+        self.assertEqual(history_call.thought_signature, "c2lnbmF0dXJl")
+        self.assertEqual(
+            loaded.messages[-1].provider_parts,
+            [
+                {"text": "plan", "thought_signature": "c2ln"},
+                {"function_call": {"name": "approve", "args": {}}},
+            ],
+        )
+        self.assertEqual(len(loaded.remaining_tool_calls), 1)
+        self.assertEqual(loaded.remaining_tool_calls[0].id, "b2")
+        self.assertEqual(
+            loaded.remaining_tool_calls[0].provider_id, "gemini-call-1"
+        )
+        self.assertEqual(
+            loaded.remaining_tool_calls[0].thought_signature,
+            "c2lnbmF0dXJlLTI=",
+        )
+
+    def test_checkpoint_codec_reads_legacy_calls_without_metadata(self) -> None:
+        from clouisle_harness import Message, ToolCall
+        from clouisle_harness.runtime import checkpoint_from_dict, checkpoint_to_dict
+
+        checkpoint = Checkpoint(
+            schema_version=1,
+            run_id="legacy",
+            iteration=1,
+            messages=[
+                Message(
+                    role="assistant",
+                    content="call",
+                    tool_calls=[ToolCall(id="t", name="ask", arguments="{}")],
+                )
+            ],
+            pending_tool_call=ToolCall(id="t", name="ask", arguments="{}"),
+            pending_pause=ToolPause(kind=PauseKind.QUESTION, input={}),
+            remaining_tool_calls=[ToolCall(id="u", name="follow", arguments="{}")],
+        )
+        data = checkpoint_to_dict(checkpoint)
+        # Simulate records written before provider metadata existed.
+        for raw in (
+            data["pending_tool_call"],
+            data["messages"][0]["tool_calls"][0],
+            data["remaining_tool_calls"][0],
+        ):
+            raw.pop("provider_id", None)
+            raw.pop("thought_signature", None)
+        loaded = checkpoint_from_dict(data)
+        self.assertIsNone(loaded.pending_tool_call.provider_id)
+        self.assertIsNone(loaded.messages[0].tool_calls[0].thought_signature)
+        self.assertIsNone(loaded.remaining_tool_calls[0].provider_id)
+        self.assertIsNone(loaded.messages[0].provider_parts)
+
     async def test_concurrent_waits_by_run_id_and_stale_consume_protection(
         self,
     ) -> None:

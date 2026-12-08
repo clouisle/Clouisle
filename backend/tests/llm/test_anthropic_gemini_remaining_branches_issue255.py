@@ -39,7 +39,12 @@ def test_remaining_conversion_and_extraction_branches():
                 obj(type="image", image=obj(base64="aW1n", format=None, url=None)),
                 obj(
                     type="image",
-                    image=obj(base64=None, format=None, url="https://image.invalid/a"),
+                    image=obj(
+                        base64=None,
+                        format=None,
+                        url="https://image.invalid/a",
+                        mime_type="image/png",
+                    ),
                 ),
                 obj(type="image", image=None),
                 {"text": "raw"},
@@ -64,6 +69,7 @@ def test_remaining_conversion_and_extraction_branches():
         ),
         obj(
             role="tool",
+            name="lookup",
             content=[obj(text="result"), {"text": "more"}, obj(text=None)],
             tool_call_id=None,
         ),
@@ -96,7 +102,7 @@ def test_remaining_conversion_and_extraction_branches():
     assert converted[0]["parts"][2]["file_data"]["file_uri"].startswith("https://")
     assert converted[1]["parts"][-1]["function_call"]["args"] == {}
     assert converted[2]["parts"][0]["function_response"] == {
-        "name": "unknown",
+        "name": "lookup",
         "response": {"result": "result\nmore"},
     }
 
@@ -134,7 +140,7 @@ def test_remaining_conversion_and_extraction_branches():
     assert gemini._map_finish_reason("MAX_TOKENS") == FinishReason.LENGTH
     assert gemini._map_finish_reason("SAFETY") == FinishReason.CONTENT_FILTER
     assert gemini._map_finish_reason("FUNCTION") == FinishReason.TOOL_CALLS
-    assert gemini._map_finish_reason("OTHER") == FinishReason.STOP
+    assert gemini._map_finish_reason("OTHER") == FinishReason.ERROR
 
 
 class AnthropicStream:

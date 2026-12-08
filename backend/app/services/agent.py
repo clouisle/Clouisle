@@ -35,6 +35,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+_PROVIDER_TOOL_CALL_METADATA = {"provider_id", "thought_signature"}
+
 
 def _coerce_run_kind(value: Any):
     """Persisted durable run kinds only; unknown legacy values are AgentRuns."""
@@ -138,7 +140,12 @@ class AgentService:
                     }
                 )
                 break
-            normalized_calls = [tc.model_dump() for tc in response_tool_calls]
+            normalized_calls = [
+                tc.model_dump(
+                    exclude_none=True, exclude=_PROVIDER_TOOL_CALL_METADATA
+                )
+                for tc in response_tool_calls
+            ]
             tool_calls.extend(normalized_calls)
             dialogue.append(
                 {
@@ -155,6 +162,7 @@ class AgentService:
                     content=content,
                     reasoning_content=reasoning_content,
                     tool_calls=response_tool_calls,
+                    provider_parts=getattr(response, "provider_parts", None),
                 )
             )
             for tool_call in response_tool_calls:
@@ -244,6 +252,7 @@ class AgentService:
             accumulated_content = ""
             accumulated_reasoning = ""
             accumulated_tool_calls = []
+            accumulated_provider_parts = None
             final_usage = None
             turn_tools = discovery.tools_for_turn() if discovery is not None else tools
             stream = (
@@ -275,14 +284,29 @@ class AgentService:
                     yield {"reasoning": reasoning_delta}
                 for tool_call in tool_call_deltas:
                     accumulated_tool_calls.append(tool_call)
-                    yield {"tool_call": tool_call.model_dump()}
+                    yield {
+                        "tool_call": tool_call.model_dump(
+                            exclude_none=True,
+                            exclude=_PROVIDER_TOOL_CALL_METADATA,
+                        )
+                    }
+                chunk_provider_parts = getattr(chunk, "provider_parts", None)
+                if chunk_provider_parts is not None:
+                    accumulated_provider_parts = [
+                        dict(part) for part in chunk_provider_parts
+                    ]
                 chunk_usage = getattr(chunk, "usage", None)
                 if chunk_usage:
                     final_usage = chunk_usage
             if final_usage:
                 yield {"usage": final_usage.model_dump()}
             if accumulated_tool_calls:
-                normalized_calls = [tc.model_dump() for tc in accumulated_tool_calls]
+                normalized_calls = [
+                    tc.model_dump(
+                        exclude_none=True, exclude=_PROVIDER_TOOL_CALL_METADATA
+                    )
+                    for tc in accumulated_tool_calls
+                ]
                 dialogue.append(
                     {
                         "role": "assistant",
@@ -298,6 +322,7 @@ class AgentService:
                         content=accumulated_content,
                         reasoning_content=accumulated_reasoning or None,
                         tool_calls=accumulated_tool_calls,
+                        provider_parts=accumulated_provider_parts,
                     )
                 )
                 for tool_call in accumulated_tool_calls:

@@ -52,6 +52,7 @@ from app.schemas.agent import (
     FileUrl,
     ImageContent,
     MessageOut,
+    public_tool_calls,
     MessageVersion,
     SwitchVersionRequest,
     RegenerateRequest,
@@ -671,7 +672,7 @@ async def build_round_steps_map(
                         if step.role == MessageRole.TOOL
                         else step.content
                     ),
-                    "tool_calls": step.tool_calls,
+                    "tool_calls": public_tool_calls(step.tool_calls),
                     "tool_call_id": step.tool_call_id,
                     "tool_name": step.tool_name,
                     "reasoning_content": step.reasoning_content,
@@ -840,6 +841,7 @@ def append_round_history_entry(
     round_status: str | None = None,
     reasoning_content: str | None = None,
     tool_calls: list[dict[str, Any]] | None = None,
+    provider_parts: list[dict[str, Any]] | None = None,
     tool_call_id: str | None = None,
     tool_name: str | None = None,
 ) -> None:
@@ -859,6 +861,8 @@ def append_round_history_entry(
         entry["reasoning_content"] = reasoning_content
     if tool_calls is not None:
         entry["tool_calls"] = tool_calls
+    if provider_parts is not None:
+        entry["provider_parts"] = provider_parts
     if tool_call_id is not None:
         entry["tool_call_id"] = tool_call_id
     if tool_name is not None:

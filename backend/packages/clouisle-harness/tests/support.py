@@ -60,6 +60,7 @@ class ScriptedModel:
                 tool_calls=list(reply.tool_calls),
                 finish_reason=FinishReason.TOOL_CALLS,
                 usage=reply.usage,
+                provider_parts=reply.provider_parts,
             )
         else:
             if reply.content:
@@ -67,6 +68,7 @@ class ScriptedModel:
             yield ModelChunk(
                 finish_reason=reply.finish_reason or FinishReason.STOP,
                 usage=reply.usage,
+                provider_parts=reply.provider_parts,
             )
 
 

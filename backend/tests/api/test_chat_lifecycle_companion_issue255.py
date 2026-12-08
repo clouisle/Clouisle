@@ -108,6 +108,34 @@ async def test_round_steps_group_trace_fields_and_optional_enums():
 
 
 @pytest.mark.anyio
+async def test_round_steps_hide_provider_tool_call_metadata():
+    round_id = uuid4()
+    canonical = _message(round_id=round_id)
+    step = _message(
+        round_id=round_id,
+        is_round_canonical=False,
+        tool_calls=[
+            {
+                "id": "call-1",
+                "name": "search",
+                "arguments": "{}",
+                "provider_id": "gemini-call-1",
+                "thought_signature": "c2ln",
+            }
+        ],
+    )
+    message_model = MagicMock()
+    message_model.filter.return_value = _Query(rows=[step])
+
+    with patch.object(chat, "Message", message_model):
+        result = await chat.build_round_steps_map([canonical])
+
+    assert result[round_id][0]["tool_calls"] == [
+        {"id": "call-1", "name": "search", "arguments": "{}"}
+    ]
+
+
+@pytest.mark.anyio
 async def test_round_payloads_skip_steps_and_nest_them_under_final_message():
     round_id = uuid4()
     user = _message(role=MessageRole.USER)

@@ -27,7 +27,7 @@ import asyncio
 import json
 import logging
 import time
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from types import SimpleNamespace
 from typing import Any
@@ -49,7 +49,6 @@ from app.llm.types import (
     ContentPart as AppContentPart,
     ContentType as AppContentType,
     FinishReason as AppFinishReason,
-    FunctionCall as AppFunctionCall,
     FunctionDefinition,
     Message as AppMessage,
     MessageRole as AppMessageRole,
@@ -341,14 +340,12 @@ def to_app_message(message: CoreMessage) -> AppMessage:
         content = [_content_part_to_app(part) for part in content]
     tool_calls = None
     if message.tool_calls is not None:
-        tool_calls = [
-            AppToolCall(
-                id=call.id,
-                type="function",
-                function=AppFunctionCall(name=call.name, arguments=call.arguments),
-            )
-            for call in message.tool_calls
-        ]
+        tool_calls = [_app_tool_call(call) for call in message.tool_calls]
+    provider_parts = (
+        [dict(part) for part in message.provider_parts]
+        if message.provider_parts is not None
+        else None
+    )
     return AppMessage(
         role=AppMessageRole(message.role),
         content=content,
@@ -356,6 +353,7 @@ def to_app_message(message: CoreMessage) -> AppMessage:
         name=message.name,
         tool_call_id=message.tool_call_id,
         tool_calls=tool_calls,
+        provider_parts=provider_parts,
     )
 
 
@@ -369,15 +367,13 @@ def to_core_message(message: AppMessage) -> CoreMessage:
         content = [_content_part_from_app(part) for part in content]
     tool_calls = None
     if message.tool_calls is not None:
-        tool_calls = [
-            CoreToolCall(
-                id=call.id,
-                name=call.function.name,
-                arguments=call.function.arguments,
-            )
-            for call in message.tool_calls
-        ]
+        tool_calls = [_core_tool_call(call) for call in message.tool_calls]
     role = getattr(message.role, "value", message.role)
+    provider_parts = (
+        [dict(part) for part in message.provider_parts]
+        if message.provider_parts is not None
+        else None
+    )
     return CoreMessage(
         role=role,
         content=content,
@@ -385,6 +381,7 @@ def to_core_message(message: AppMessage) -> CoreMessage:
         name=message.name,
         tool_call_id=message.tool_call_id,
         tool_calls=tool_calls,
+        provider_parts=provider_parts,
     )
 
 
@@ -442,15 +439,39 @@ def _core_tool_call(call: AppToolCall) -> CoreToolCall:
     arguments = call.function.arguments
     if not isinstance(arguments, str):
         arguments = json.dumps(arguments or {})
-    return CoreToolCall(id=call.id, name=call.function.name, arguments=arguments)
+    return CoreToolCall(
+        id=call.id,
+        name=call.function.name,
+        arguments=arguments,
+        **_provider_metadata(call),
+    )
 
 
 def _app_tool_call(call: CoreToolCall) -> AppToolCall:
-    return AppToolCall(
-        id=call.id,
-        type="function",
-        function=AppFunctionCall(name=call.name, arguments=call.arguments),
+    return AppToolCall.model_validate(
+        {
+            "id": call.id,
+            "type": "function",
+            "function": {"name": call.name, "arguments": call.arguments},
+            **_provider_metadata(call),
+        }
     )
+
+
+def _provider_metadata(call: Any) -> dict[str, str]:
+    """Opaque tool-call metadata, omitted when the provider did not send any."""
+    metadata: dict[str, str] = {}
+    if isinstance(call, Mapping):
+        provider_id = call.get("provider_id")
+        thought_signature = call.get("thought_signature")
+    else:
+        provider_id = getattr(call, "provider_id", None)
+        thought_signature = getattr(call, "thought_signature", None)
+    if provider_id is not None:
+        metadata["provider_id"] = provider_id
+    if thought_signature is not None:
+        metadata["thought_signature"] = thought_signature
+    return metadata
 
 
 def _core_stop_details(details: AppStopDetails | None) -> StopDetails | None:
@@ -601,6 +622,11 @@ class ClouisleModelAdapter:
             finish_reason=_core_finish_reason(chunk.finish_reason),
             stop_details=_core_stop_details(chunk.stop_details),
             usage=_to_core_usage(chunk.usage),
+            provider_parts=(
+                [dict(part) for part in chunk.provider_parts]
+                if chunk.provider_parts is not None
+                else None
+            ),
         )
 
     async def complete(self, request: ModelRequest) -> ModelReply:
@@ -629,6 +655,14 @@ class ClouisleModelAdapter:
             finish_reason=_core_finish_reason(getattr(response, "finish_reason", None)),
             stop_details=_core_stop_details(getattr(response, "stop_details", None)),
             usage=_to_core_usage(getattr(response, "usage", None)),
+            provider_parts=(
+                [
+                    dict(part)
+                    for part in (getattr(response, "provider_parts", None) or ())
+                ]
+                if getattr(response, "provider_parts", None) is not None
+                else None
+            ),
         )
 
 
@@ -1180,6 +1214,7 @@ class ClouisleToolProvider:
             "display_result": display_result,
             "llm_result": llm_result,
             "persist_result": persist_result,
+            **_provider_metadata(call),
         }
         if interaction is not None:
             self.state.records[call.id]["interaction"] = interaction
@@ -1385,24 +1420,30 @@ class _ProductHost:
         content: str,
         reasoning: str,
         calls: Sequence[CoreToolCall] | None = None,
+        provider_parts: Sequence[Mapping[str, Any]] | None = None,
     ) -> None:
         ctx = self.context
         calls_by_id = {call.id: call for call in (calls or ()) if call.id}
         tool_calls: list[dict[str, Any]] = []
         for call_id in call_ids:
             record = self.state.records.get(call_id)
+            call = calls_by_id.get(call_id)
             if record is not None:
                 if record["name"]:
-                    tool_calls.append(
-                        {
-                            "id": record["id"],
-                            "name": record["name"],
-                            "display_name": record["display_name"],
-                            "arguments": record["arguments"],
-                        }
-                    )
+                    entry = {
+                        "id": record["id"],
+                        "name": record["name"],
+                        "display_name": record["display_name"],
+                        "arguments": record["arguments"],
+                        **_provider_metadata(record),
+                    }
+                    # The execution record is built before the core hands back
+                    # the final calls, so take metadata from ``calls`` when it
+                    # carries any; a stored record still wins for its own keys.
+                    if call is not None:
+                        entry.update(_provider_metadata(call))
+                    tool_calls.append(entry)
                 continue
-            call = calls_by_id.get(call_id)
             if call is not None and call.name:
                 tool_calls.append(
                     {
@@ -1412,6 +1453,7 @@ class _ProductHost:
                             call.name, call.name
                         ),
                         "arguments": _safe_arguments(call.arguments),
+                        **_provider_metadata(call),
                     }
                 )
         if not tool_calls:
@@ -1423,6 +1465,11 @@ class _ProductHost:
             content=content,
             reasoning_content=reasoning or None,
             tool_calls=tool_calls,
+            provider_parts=(
+                [dict(part) for part in provider_parts]
+                if provider_parts is not None
+                else None
+            ),
             model_used=ctx.model_used,
             round_id=ctx.round_id,
             round_index=step_index,
@@ -1434,6 +1481,11 @@ class _ProductHost:
             content=content,
             reasoning_content=reasoning or None,
             tool_calls=tool_calls,
+            provider_parts=(
+                [dict(part) for part in provider_parts]
+                if provider_parts is not None
+                else None
+            ),
             round_index=step_index,
             iteration=iteration,
         )
@@ -1502,6 +1554,7 @@ class _ProductHost:
         content: str,
         reasoning_content: str | None = None,
         tool_calls: list[dict[str, Any]] | None = None,
+        provider_parts: list[dict[str, Any]] | None = None,
         tool_call_id: str | None = None,
         tool_name: str | None = None,
         round_index: int,
@@ -1519,6 +1572,7 @@ class _ProductHost:
             content=content,
             reasoning_content=reasoning_content,
             tool_calls=tool_calls,
+            provider_parts=provider_parts,
             tool_call_id=tool_call_id,
             tool_name=tool_name,
             round_id=ctx.round_id,
@@ -1529,14 +1583,24 @@ class _ProductHost:
         )
 
     async def append_assistant_history(
-        self, *, content: str, reasoning: str, iteration: int
+        self,
+        *,
+        content: str,
+        reasoning: str,
+        iteration: int,
+        provider_parts: Sequence[Mapping[str, Any]] | None = None,
     ) -> None:
-        if not content:
+        if not content and not provider_parts:
             return
         self._append_history(
             role="assistant",
             content=content,
             reasoning_content=reasoning or None,
+            provider_parts=(
+                [dict(part) for part in provider_parts]
+                if provider_parts is not None
+                else None
+            ),
             round_index=self.state.next_round_index(),
             iteration=iteration,
         )
@@ -1907,6 +1971,7 @@ class AgentLoop:
                 "display_result": error_result,
                 "llm_result": error_result,
                 "display_name": display_name,
+                **_provider_metadata(tc),
             },
         )
 
@@ -2213,12 +2278,16 @@ class AgentLoop:
             if not isinstance(arguments, str):
                 arguments = json.dumps(arguments or {})
             return CoreToolCall(
-                id=str(call.id), name=function.name or "", arguments=arguments
+                id=str(call.id),
+                name=function.name or "",
+                arguments=arguments,
+                **_provider_metadata(call),
             )
         return CoreToolCall(
             id=str(getattr(call, "id", "")),
             name=str(getattr(call, "name", "")),
             arguments=str(getattr(call, "arguments", "{}")),
+            **_provider_metadata(call),
         )
 
 

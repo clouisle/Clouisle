@@ -3,6 +3,8 @@ Chat 相关类型定义
 """
 
 from enum import Enum
+from typing import Any
+
 from pydantic import BaseModel, Field
 
 from .base import ContentPart, Usage
@@ -23,6 +25,14 @@ class ToolCall(BaseModel):
     id: str = Field(..., description="工具调用 ID")
     type: str = Field(default="function", description="工具类型")
     function: "FunctionCall" = Field(..., description="函数调用信息")
+    provider_id: str | None = Field(
+        default=None,
+        description="供应商原生调用 ID（如 Gemini function_call.id）",
+    )
+    thought_signature: str | None = Field(
+        default=None,
+        description="供应商思考签名（base64 编码，原样回传，不暴露给工具参数）",
+    )
 
 
 class FunctionCall(BaseModel):
@@ -47,6 +57,13 @@ class Message(BaseModel):
         default=None, description="工具调用 ID (role=tool 时)"
     )
     tool_calls: list[ToolCall] | None = Field(default=None, description="工具调用列表")
+    provider_parts: list[dict[str, Any]] | None = Field(
+        default=None,
+        description=(
+            "供应商原生 Part 的有序副本（含 base64 思考签名）；仅用于无法由 "
+            "content/tool_calls 表达时必须原样回放的 Part"
+        ),
+    )
 
 
 class ToolDefinition(BaseModel):
@@ -129,6 +146,10 @@ class ChatResponse(BaseModel):
         default=None, description="思维链内容（归一化字段）"
     )
     tool_calls: list[ToolCall] | None = Field(default=None, description="工具调用列表")
+    provider_parts: list[dict[str, Any]] | None = Field(
+        default=None,
+        description="需要原样回放的供应商原生 Part 列表",
+    )
     finish_reason: FinishReason = Field(..., description="完成原因")
     stop_details: StopDetails | None = Field(
         default=None,
@@ -158,6 +179,10 @@ class ChatStreamChunk(BaseModel):
     model: str = Field(..., description="模型名称")
     delta: ChatStreamDelta = Field(..., description="增量数据")
     finish_reason: FinishReason | None = Field(default=None, description="完成原因")
+    provider_parts: list[dict[str, Any]] | None = Field(
+        default=None,
+        description="需要原样回放的供应商原生 Part 列表（终止块）",
+    )
     stop_details: StopDetails | None = Field(
         default=None,
         description="Provider-native stop detail (pause_turn etc.)",

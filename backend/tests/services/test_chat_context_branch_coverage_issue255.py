@@ -60,6 +60,241 @@ def test_context_helper_boundaries_and_multimodal_variants():
     assert meta[0]["custom_flag"] is True
 
 
+def test_assistant_tool_calls_restore_provider_metadata_and_legacy_rows():
+    calls, call_ids = chat_context._build_assistant_tool_calls(
+        [
+            {
+                "id": "c1",
+                "name": "read_file",
+                "arguments": {"path": "a"},
+                "provider_id": "provider-c1",
+                "thought_signature": "c2ln",
+            },
+            {"id": "c2", "name": "search", "arguments": '{"q": "b"}'},
+        ]
+    )
+
+    assert call_ids == {"c1", "c2"}
+    assert calls[0].function.arguments == '{"path": "a"}'
+    assert calls[0].provider_id == "provider-c1"
+    assert calls[0].thought_signature == "c2ln"
+    assert calls[1].function.arguments == '{"q": "b"}'
+    assert calls[1].provider_id is None
+    assert calls[1].thought_signature is None
+
+
+def test_split_parallel_steps_replay_as_one_signed_gemini_model_turn():
+    from app.llm.adapters.chat.gemini_adapter import GeminiAdapter
+
+    round_id = uuid4()
+    parts = [
+        {"text": "plan", "thought_signature": "sig-text"},
+        {
+            "function_call": {"name": "first", "args": {}, "id": "g1"},
+            "thought_signature": "sig-first",
+        },
+        {"function_call": {"name": "pause", "args": {}, "id": "g2"}},
+        {"function_call": {"name": "last", "args": {}, "id": "g3"}},
+    ]
+    first = ToolCall(
+        id="c1",
+        function=FunctionCall(name="first", arguments="{}"),
+        provider_id="g1",
+        thought_signature="sig-first",
+    )
+    paused = ToolCall(
+        id="c2",
+        function=FunctionCall(name="pause", arguments="{}"),
+        provider_id="g2",
+    )
+    suffix = ToolCall(
+        id="c3",
+        function=FunctionCall(name="last", arguments="{}"),
+        provider_id="g3",
+    )
+
+    def step(call, *, provider_parts=None):
+        return Message(
+            role=MessageRole.ASSISTANT,
+            content="plan",
+            tool_calls=[call],
+            provider_parts=provider_parts,
+        )
+
+    def result(call_id, name):
+        return Message(
+            role=MessageRole.TOOL,
+            content='{"ok": true}',
+            tool_call_id=call_id,
+            name=name,
+        )
+
+    messages = [
+        step(first, provider_parts=parts),
+        result("c1", "first"),
+        step(paused),
+        result("c2", "pause"),
+        step(suffix),
+        result("c3", "last"),
+        Message(role=MessageRole.ASSISTANT, content="done"),
+    ]
+    meta = [
+        {"round_id": round_id, "round_role": "assistant_step", "iteration_index": 3},
+        {"round_id": round_id, "round_role": "tool_result", "iteration_index": 3},
+        {"round_id": round_id, "round_role": "assistant_step", "iteration_index": 3},
+        {"round_id": round_id, "round_role": "tool_result", "iteration_index": 3},
+        {"round_id": round_id, "round_role": "assistant_step", "iteration_index": 3},
+        {"round_id": round_id, "round_role": "tool_result", "iteration_index": 3},
+        {"round_id": round_id, "round_role": "assistant_final", "iteration_index": 4},
+    ]
+
+    merged, _, _ = chat_context._merge_split_parallel_tool_steps(
+        messages, {0}, meta
+    )
+
+    assert [message.role for message in merged] == [
+        MessageRole.ASSISTANT,
+        MessageRole.TOOL,
+        MessageRole.TOOL,
+        MessageRole.TOOL,
+        MessageRole.ASSISTANT,
+    ]
+    assert [call.id for call in merged[0].tool_calls] == ["c1", "c2", "c3"]
+    assert merged[0].provider_parts == parts
+
+    adapter = GeminiAdapter(
+        SimpleNamespace(
+            provider="gemini",
+            model_id="gemini-2.5-pro",
+            api_key="test-key",
+            base_url=None,
+            config={},
+            default_params={},
+            max_output_tokens=None,
+        )
+    )
+    _, contents = adapter._convert_messages(merged)
+
+    assert [content["role"] for content in contents] == ["model", "user", "model"]
+    model_parts = contents[0]["parts"]
+    assert model_parts == parts
+    responses = contents[1]["parts"]
+    assert [part["function_response"]["name"] for part in responses] == [
+        "first",
+        "pause",
+        "last",
+    ]
+    assert contents[2]["parts"] == [{"text": "done"}]
+    # The exact provider parts replay once: no duplicate reconstruction and no
+    # signature dropped by the paused suffix.
+    assert sum(1 for part in model_parts if part.get("thought_signature")) == 2
+
+
+@pytest.mark.anyio
+async def test_model_builder_groups_paused_parallel_steps_for_replay(monkeypatch):
+    round_id = str(uuid4())
+    parts = [
+        {"text": "plan", "thought_signature": "sig-text"},
+        {"function_call": {"name": "first", "args": {}, "id": "g1"}},
+    ]
+    history = [
+        {
+            "role": "user",
+            "content": "go",
+            "round_id": round_id,
+            "round_role": "user_input",
+            "is_round_canonical": True,
+        },
+        {
+            "role": "assistant",
+            "content": "plan",
+            "tool_calls": [{"id": "c1", "name": "first", "arguments": "{}"}],
+            "provider_parts": parts,
+            "round_id": round_id,
+            "round_role": "assistant_step",
+            "iteration_index": 3,
+        },
+        {
+            "role": "tool",
+            "content": '{"ok": true}',
+            "tool_call_id": "c1",
+            "tool_name": "first",
+            "round_id": round_id,
+            "round_role": "tool_result",
+        },
+        {
+            "role": "assistant",
+            "content": "plan",
+            "tool_calls": [{"id": "c2", "name": "pause", "arguments": "{}"}],
+            "round_id": round_id,
+            "round_role": "assistant_step",
+            "iteration_index": 3,
+        },
+        {
+            "role": "tool",
+            "content": '{"ok": true}',
+            "tool_call_id": "c2",
+            "tool_name": "pause",
+            "round_id": round_id,
+            "round_role": "tool_result",
+        },
+        {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [{"id": "c3", "name": "last", "arguments": "{}"}],
+            "round_id": round_id,
+            "round_role": "assistant_step",
+            "iteration_index": 3,
+        },
+        {
+            "role": "tool",
+            "content": '{"ok": true}',
+            "tool_call_id": "c3",
+            "tool_name": "last",
+            "round_id": round_id,
+            "round_role": "tool_result",
+        },
+    ]
+
+    monkeypatch.setattr(chat_context, "_build_system_prompt", lambda **_kw: "sys")
+
+    async def no_asset_parts(*_args, **_kwargs):
+        return [], ""
+
+    async def no_file_content(**_kwargs):
+        return ""
+
+    monkeypatch.setattr(
+        chat_context, "_resolve_message_asset_parts", no_asset_parts
+    )
+    monkeypatch.setattr(
+        chat_context, "_build_file_content_for_user_message", no_file_content
+    )
+
+    messages = await chat_context.build_model_messages(
+        agent=SimpleNamespace(id=uuid4(), team_id=uuid4(), enable_memory=False),
+        conversation=SimpleNamespace(id=uuid4()),
+        user_message="next",
+        history_override=history,
+        model_config=None,
+        input_capabilities=None,
+        include_current_user_message=False,
+    )
+
+    assistant_turns = [
+        message
+        for message in messages
+        if message.role == MessageRole.ASSISTANT and message.tool_calls
+    ]
+    assert len(assistant_turns) == 1
+    assert [call.id for call in assistant_turns[0].tool_calls] == [
+        "c1",
+        "c2",
+        "c3",
+    ]
+    assert assistant_turns[0].provider_parts == parts
+
+
 def test_context_text_json_and_media_helpers_cover_empty_and_fallbacks():
     assert chat_context._safe_json_loads(None) is None
     assert chat_context._safe_json_loads("not-json") is None

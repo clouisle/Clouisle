@@ -149,6 +149,11 @@ class ToolCall:
     id: str
     name: str
     arguments: str = "{}"
+    # Opaque provider metadata. ``provider_id`` is the provider's own call id
+    # when it differs from the protocol id; ``thought_signature`` is the
+    # base64-encoded provider token that must be replayed on follow-up turns.
+    provider_id: str | None = None
+    thought_signature: str | None = None
 
     def parsed_arguments(self) -> dict[str, JsonValue]:
         try:
@@ -168,6 +173,9 @@ class Message:
     name: str | None = None
     tool_call_id: str | None = None
     tool_calls: Sequence[ToolCall] | None = None
+    # Exact ordered provider parts when a non-function part carries opaque
+    # replayed state (e.g. a Gemini thought signature on a text/thought part).
+    provider_parts: Sequence[Mapping[str, JsonValue]] | None = None
 
 
 @dataclass(slots=True, frozen=True)
@@ -216,6 +224,7 @@ class ModelChunk:
     finish_reason: FinishReason | None = None
     stop_details: StopDetails | None = None
     usage: Usage | None = None
+    provider_parts: Sequence[Mapping[str, JsonValue]] | None = None
 
 
 @dataclass(slots=True, frozen=True)
@@ -228,6 +237,7 @@ class ModelReply:
     finish_reason: FinishReason | None = None
     stop_details: StopDetails | None = None
     usage: Usage | None = None
+    provider_parts: Sequence[Mapping[str, JsonValue]] | None = None
 
 
 @dataclass(slots=True, frozen=True)

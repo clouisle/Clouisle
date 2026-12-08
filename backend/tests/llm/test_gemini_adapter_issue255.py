@@ -96,7 +96,12 @@ def test_convert_messages_and_tools_cover_multimodal_and_fallbacks():
                 )
             ],
         ),
-        Message(role=MessageRole.TOOL, content="plain result", tool_call_id=None),
+        Message(
+            role=MessageRole.TOOL,
+            name="search",
+            content="plain result",
+            tool_call_id=None,
+        ),
     ]
 
     system, contents = gemini._convert_messages(messages)
@@ -109,7 +114,7 @@ def test_convert_messages_and_tools_cover_multimodal_and_fallbacks():
     ]
     assert contents[1]["parts"][-1] == {"function_call": {"name": "search", "args": {}}}
     assert contents[2]["parts"][0]["function_response"] == {
-        "name": "unknown",
+        "name": "search",
         "response": {"result": "plain result"},
     }
     assert gemini.convert_tools(None) is None
@@ -146,7 +151,7 @@ def test_extract_response_and_finish_reason_edges():
     assert gemini._map_finish_reason("MAX_TOKENS") == FinishReason.LENGTH
     assert gemini._map_finish_reason("SAFETY") == FinishReason.CONTENT_FILTER
     assert gemini._map_finish_reason("FUNCTION_CALL") == FinishReason.TOOL_CALLS
-    assert gemini._map_finish_reason("OTHER") == FinishReason.STOP
+    assert gemini._map_finish_reason("OTHER") == FinishReason.ERROR
 
 
 @pytest.mark.anyio
@@ -188,15 +193,22 @@ async def test_chat_builds_config_and_parses_tool_response(monkeypatch):
     request = models.generate_content.await_args.kwargs
     config = request["config"]
     assert config["system_instruction"] == "rules"
-    assert {key: config[key] for key in (
-        "temperature", "top_p", "max_output_tokens", "thinking_config",
-        "response_schema", "response_mime_type",
-    )} == {
+    assert {
+        key: config[key]
+        for key in (
+            "temperature",
+            "top_p",
+            "max_output_tokens",
+            "thinking_config",
+            "response_json_schema",
+            "response_mime_type",
+        )
+    } == {
         "temperature": 0.2,
         "top_p": 0.8,
         "max_output_tokens": 100,
         "thinking_config": {"thinking_budget": 256},
-        "response_schema": {"type": "object"},
+        "response_json_schema": {"type": "object"},
         "response_mime_type": "application/json",
     }
     assert config["tools"][0]["function_declarations"][0]["name"] == "lookup"

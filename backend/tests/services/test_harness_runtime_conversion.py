@@ -423,10 +423,74 @@ async def test_host_persistence_no_ops_for_nameless_and_empty_content():
 
 def test_core_call_keeps_text_arguments():
     core = runtime.AgentLoop._core_call(
-        SimpleNamespace(id="c", function=SimpleNamespace(name="n", arguments="{}"))
+        SimpleNamespace(
+            id="c",
+            function=SimpleNamespace(name="n", arguments="{}"),
+            provider_id="provider-call",
+            thought_signature="signature",
+        )
     )
     assert core.name == "n"
     assert core.arguments == "{}"
+    assert core.provider_id == "provider-call"
+    assert core.thought_signature == "signature"
+
+
+def test_provider_metadata_round_trips_through_tool_call_conversions():
+    app_call = AppToolCall(
+        id="c1",
+        function=FunctionCall(name="read_file", arguments='{"path": "a"}'),
+        provider_id="provider-c1",
+        thought_signature="c2ln",
+    )
+
+    core = runtime._core_tool_call(app_call)
+    assert core.provider_id == "provider-c1"
+    assert core.thought_signature == "c2ln"
+
+    back = runtime._app_tool_call(core)
+    assert back.provider_id == "provider-c1"
+    assert back.thought_signature == "c2ln"
+
+    provider = runtime.to_provider_dict(
+        CoreMessage(role="assistant", content="", tool_calls=[core])
+    )
+    assert provider["tool_calls"][0]["provider_id"] == "provider-c1"
+    assert provider["tool_calls"][0]["thought_signature"] == "c2ln"
+
+
+def test_plain_tool_calls_omit_absent_provider_metadata():
+    core = runtime._core_tool_call(
+        AppToolCall(id="c1", function=FunctionCall(name="n", arguments="{}"))
+    )
+    assert core.provider_id is None
+    assert core.thought_signature is None
+    app_call = runtime._app_tool_call(core)
+    assert app_call.provider_id is None
+    assert app_call.thought_signature is None
+
+
+def test_provider_parts_round_trip_without_leaking_into_tool_arguments():
+    parts = [
+        {"text": "plan", "thought_signature": "c2ln"},
+        {"function_call": {"name": "read_file", "args": {"path": "a"}}},
+    ]
+    core = CoreMessage(
+        role="assistant",
+        content="plan",
+        tool_calls=[CoreToolCall(id="c1", name="read_file", arguments='{"path":"a"}')],
+        provider_parts=parts,
+    )
+
+    app_message = runtime.to_app_message(core)
+    assert app_message.provider_parts == parts
+    assert app_message.tool_calls[0].function.arguments == '{"path":"a"}'
+
+    back = runtime.to_core_message(app_message)
+    assert back.provider_parts == parts
+    provider = runtime.to_provider_dict(core)
+    assert provider["provider_parts"] == parts
+    assert "thought_signature" not in provider["tool_calls"][0]["function"]
 
 
 def test_compression_end_with_a_non_mapping_payload():
@@ -528,3 +592,66 @@ async def test_persist_assistant_step_includes_core_synthesized_calls(monkeypatc
     ]
     assert len(context.working_history_override) == 1
     assert context.working_history_override[0]["tool_calls"][0]["id"] == "skip-1"
+
+
+@pytest.mark.asyncio
+async def test_persist_assistant_step_merges_metadata_into_execution_record(
+    monkeypatch,
+):
+    from clouisle_harness.types import ToolCall as CoreToolCall
+
+    context = _context()
+    context.round_id = "round-1"
+    context.tool_display_names = {"search": "Web Search"}
+    state = runtime._ProductState(context)
+    state.records["c1"] = {
+        "id": "c1",
+        "name": "search",
+        "display_name": "Web Search",
+        "arguments": {"q": "x"},
+        "display_result": "x",
+        "llm_result": "x",
+        "persist_result": None,
+    }
+    provider = runtime.ClouisleToolProvider(context, state)
+    adapter = runtime.ClouisleModelAdapter(context)
+    host = runtime._ProductHost(context, state, provider, adapter)
+
+    persisted_calls: list[list[dict]] = []
+
+    async def fake_persist_assistant_step(**kwargs):
+        persisted_calls.append(list(kwargs["tool_calls"]))
+
+    monkeypatch.setattr(
+        runtime.agent_round, "persist_assistant_step", fake_persist_assistant_step
+    )
+    await host.persist_assistant_step(
+        ["c1"],
+        iteration=1,
+        content="checking",
+        reasoning="",
+        calls=[
+            CoreToolCall(
+                id="c1",
+                name="search",
+                arguments='{"q": "x"}',
+                provider_id="provider-c1",
+                thought_signature="c2ln",
+            )
+        ],
+    )
+    assert persisted_calls == [
+        [
+            {
+                "id": "c1",
+                "name": "search",
+                "display_name": "Web Search",
+                "arguments": {"q": "x"},
+                "provider_id": "provider-c1",
+                "thought_signature": "c2ln",
+            }
+        ]
+    ]
+    history_calls = context.working_history_override[0]["tool_calls"]
+    assert history_calls[0]["provider_id"] == "provider-c1"
+    assert history_calls[0]["thought_signature"] == "c2ln"

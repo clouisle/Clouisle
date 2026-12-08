@@ -177,9 +177,18 @@ async def _seed(monkeypatch):
     )
 
 
-def _tool(name: str, call_id: str) -> ToolCall:
+def _tool(
+    name: str,
+    call_id: str,
+    *,
+    provider_id: str | None = None,
+    thought_signature: str | None = None,
+) -> ToolCall:
     return ToolCall(
-        id=call_id, function=FunctionCall(name=name, arguments=json.dumps({}))
+        id=call_id,
+        function=FunctionCall(name=name, arguments=json.dumps({})),
+        provider_id=provider_id,
+        thought_signature=thought_signature,
     )
 
 
@@ -344,10 +353,29 @@ async def test_waiting_payload_keeps_pending_suffix_and_resumes_it_once(monkeypa
                 ChatResponse(
                     id="r1",
                     model="scripted",
+                    provider_parts=[
+                        {"text": "plan", "thought_signature": "sig-text"},
+                        {"function_call": {"name": "before_tool", "args": {}}},
+                    ],
                     tool_calls=[
-                        _tool("before_tool", "before-0"),
-                        _tool("ask_user", "approve-1"),
-                        _tool("follow_a", "follow-2"),
+                        _tool(
+                            "before_tool",
+                            "before-0",
+                            provider_id="gemini-before",
+                            thought_signature="sig-before",
+                        ),
+                        _tool(
+                            "ask_user",
+                            "approve-1",
+                            provider_id="gemini-pending",
+                            thought_signature="sig-pending",
+                        ),
+                        _tool(
+                            "follow_a",
+                            "follow-2",
+                            provider_id="gemini-follow",
+                            thought_signature="sig-follow",
+                        ),
                         _tool("follow_b", "follow-3"),
                     ],
                     finish_reason=FinishReason.TOOL_CALLS,
@@ -386,6 +414,9 @@ async def test_waiting_payload_keeps_pending_suffix_and_resumes_it_once(monkeypa
             "follow_a",
             "follow_b",
         ]
+        assert pending[0]["provider_id"] == "gemini-follow"
+        assert pending[0]["thought_signature"] == "sig-follow"
+        assert "provider_id" not in pending[1]
         assert payload["pending_tool_visible_names"] == sorted(
             ["before_tool", "ask_user", "follow_a", "follow_b"]
         )
@@ -396,6 +427,21 @@ async def test_waiting_payload_keeps_pending_suffix_and_resumes_it_once(monkeypa
         assert [tc["id"] for tc in payload["history_override"][-2]["tool_calls"]] == [
             "before-0",
             "approve-1",
+        ]
+        pause_history_calls = {
+            tc["id"]: tc for tc in payload["history_override"][-2]["tool_calls"]
+        }
+        assert pause_history_calls["before-0"]["provider_id"] == "gemini-before"
+        assert (
+            pause_history_calls["before-0"]["thought_signature"] == "sig-before"
+        )
+        assert pause_history_calls["approve-1"]["provider_id"] == "gemini-pending"
+        assert (
+            pause_history_calls["approve-1"]["thought_signature"] == "sig-pending"
+        )
+        assert payload["history_override"][-2]["provider_parts"] == [
+            {"text": "plan", "thought_signature": "sig-text"},
+            {"function_call": {"name": "before_tool", "args": {}}},
         ]
         assert payload["history_override"][-1]["role"] == "tool"
         assert payload["history_override"][-1]["tool_call_id"] == "before-0"
@@ -476,6 +522,35 @@ async def test_waiting_payload_keeps_pending_suffix_and_resumes_it_once(monkeypa
             )
         completed = await AgentRun.get(id=seed.run.id)
         assert completed.status == AgentRunStatus.COMPLETED
+        steps = await Message.filter(
+            conversation_id=seed.conversation.id,
+            role=MessageRoleModel.ASSISTANT,
+            round_role="assistant_step",
+        ).order_by("round_index")
+        persisted_calls = {
+            call["id"]: call
+            for step in steps
+            for call in (step.tool_calls or [])
+        }
+        assert persisted_calls["before-0"]["provider_id"] == "gemini-before"
+        assert (
+            persisted_calls["before-0"]["thought_signature"] == "sig-before"
+        )
+        assert persisted_calls["follow-2"]["provider_id"] == "gemini-follow"
+        assert persisted_calls["follow-2"]["thought_signature"] == "sig-follow"
+        assert "provider_id" not in persisted_calls["follow-3"]
+        step_parts = {
+            call["id"]: step.provider_parts
+            for step in steps
+            for call in (step.tool_calls or [])
+        }
+        assert step_parts["before-0"] == [
+            {"text": "plan", "thought_signature": "sig-text"},
+            {"function_call": {"name": "before_tool", "args": {}}},
+        ]
+        # The resumed suffix did not call the model again, so it must not
+        # duplicate the prefix turn's exact provider parts.
+        assert step_parts["follow-2"] is None
         canonical = await Message.get(id=completed.canonical_message_id)
         assert canonical.content == "finished"
         types = [

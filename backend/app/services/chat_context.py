@@ -573,17 +573,146 @@ def _build_assistant_tool_calls(
         arguments = tool_call.get("arguments", {})
         if isinstance(arguments, dict):
             arguments = json.dumps(arguments)
+        payload: dict[str, Any] = {
+            "id": tool_call_id,
+            "type": "function",
+            "function": FunctionCall(
+                name=tool_call.get("name", ""),
+                arguments=arguments,
+            ),
+        }
+        for metadata_key in ("provider_id", "thought_signature"):
+            value = tool_call.get(metadata_key)
+            if value is not None:
+                payload[metadata_key] = value
         tool_calls.append(
-            ToolCall(
-                id=tool_call_id,
-                type="function",
-                function=FunctionCall(
-                    name=tool_call.get("name", ""),
-                    arguments=arguments,
-                ),
-            )
+            ToolCall.model_validate(payload)
         )
     return tool_calls, valid_tool_call_ids
+
+
+def _parallel_step_key(
+    message: Message, entry: dict[str, Any]
+) -> tuple[str, int] | None:
+    """Identify one original model turn persisted as split assistant steps.
+
+    Per-tool persistence writes each parallel call as its own assistant step,
+    and a durable pause may persist the executed prefix and the resumed suffix
+    separately. Gemini requires every parallel ``function_call`` of one model
+    turn to precede all of its ``function_response`` parts, so those steps are
+    merged again before the provider view is built.
+    """
+    if message.role != MessageRole.ASSISTANT or not message.tool_calls:
+        return None
+    if entry.get("round_role") != "assistant_step":
+        return None
+    round_id = entry.get("round_id")
+    iteration = entry.get("iteration_index")
+    if round_id is None or iteration is None:
+        return None
+    try:
+        return str(round_id), int(iteration)
+    except (TypeError, ValueError):
+        return None
+
+
+def _merge_split_parallel_tool_steps(
+    messages: list[Message],
+    protected_indexes: set[int],
+    meta: list[dict[str, Any]],
+) -> tuple[list[Message], set[int], list[dict[str, Any]]]:
+    """Re-group split parallel calls of one model turn ahead of their results."""
+    if len(messages) < 2 or len(meta) != len(messages):
+        return messages, protected_indexes, meta
+
+    merged_messages: list[Message] = []
+    merged_meta: list[dict[str, Any]] = []
+    merged_protected: set[int] = set()
+
+    def emit(message: Message, entry: dict[str, Any], source: int) -> None:
+        merged_meta.append({**entry, "index": len(merged_messages)})
+        merged_messages.append(message)
+        if source in protected_indexes:
+            merged_protected.add(len(merged_messages) - 1)
+
+    index = 0
+    while index < len(messages):
+        key = _parallel_step_key(messages[index], meta[index])
+        if key is None:
+            emit(messages[index], meta[index], index)
+            index += 1
+            continue
+
+        step_indexes: list[int] = []
+        tool_indexes: list[int] = []
+        call_ids: set[str] = set()
+        scan = index
+        while scan < len(messages):
+            message = messages[scan]
+            if _parallel_step_key(message, meta[scan]) == key:
+                step_indexes.append(scan)
+                call_ids.update(
+                    call.id for call in message.tool_calls or () if call.id
+                )
+                scan += 1
+                continue
+            if (
+                message.role == MessageRole.TOOL
+                and message.tool_call_id
+                and message.tool_call_id in call_ids
+            ):
+                tool_indexes.append(scan)
+                scan += 1
+                continue
+            break
+
+        if len(step_indexes) <= 1:
+            emit(messages[index], meta[index], index)
+            index += 1
+            continue
+
+        calls: list[ToolCall] = []
+        seen_ids: set[str] = set()
+        content: Any = None
+        reasoning: str | None = None
+        provider_parts: list[dict[str, Any]] | None = None
+        for step_index in step_indexes:
+            step = messages[step_index]
+            if content is None and step.content:
+                content = step.content
+            if reasoning is None and step.reasoning_content:
+                reasoning = step.reasoning_content
+            if provider_parts is None and step.provider_parts:
+                provider_parts = [dict(part) for part in step.provider_parts]
+            for call in step.tool_calls or ():
+                if call.id and call.id in seen_ids:
+                    continue
+                if call.id:
+                    seen_ids.add(call.id)
+                calls.append(call)
+
+        merged_entry = {
+            **meta[step_indexes[0]],
+            "index": len(merged_messages),
+            "tool_calls": tuple(calls),
+        }
+        merged_messages.append(
+            Message(
+                role=MessageRole.ASSISTANT,
+                content=content,
+                reasoning_content=reasoning,
+                tool_calls=tuple(calls),
+                provider_parts=provider_parts,
+            )
+        )
+        merged_meta.append(merged_entry)
+        if any(step in protected_indexes for step in step_indexes):
+            merged_protected.add(len(merged_messages) - 1)
+        for tool_index in tool_indexes:
+            emit(messages[tool_index], meta[tool_index], tool_index)
+        index = scan
+
+    return merged_messages, merged_protected, merged_meta
 
 
 def _message_to_token_payload(message: Message) -> dict[str, Any]:
@@ -821,6 +950,9 @@ async def _build_messages_with_file_content(
                             "reasoning_content",
                         ),
                         tool_calls=tool_calls,
+                        provider_parts=_get_override_value(
+                            hist_msg, "provider_parts"
+                        ),
                     ),
                     protect=protect,
                     meta=meta,
@@ -831,6 +963,12 @@ async def _build_messages_with_file_content(
                             hist_msg, "is_round_canonical"
                         ),
                         "tool_calls": tool_calls,
+                        "provider_parts": _get_override_value(
+                            hist_msg, "provider_parts"
+                        ),
+                        "iteration_index": _get_override_value(
+                            hist_msg, "iteration_index"
+                        ),
                         "source_role": "assistant",
                         "source_message_id": None,
                     },
@@ -891,6 +1029,9 @@ async def _build_messages_with_file_content(
                 is_round_canonical=True,
                 source_role="user",
             )
+        messages, protected_indexes, meta = _merge_split_parallel_tool_steps(
+            messages, protected_indexes, meta
+        )
         return messages, protected_indexes, meta
 
     if history_after_message_id:
@@ -1017,6 +1158,7 @@ async def _build_messages_with_file_content(
                     content=msg.content,
                     reasoning_content=msg.reasoning_content,
                     tool_calls=tool_calls,
+                    provider_parts=getattr(msg, "provider_parts", None),
                 ),
                 protect=protect,
                 meta=meta,
@@ -1024,6 +1166,7 @@ async def _build_messages_with_file_content(
                 round_role=(msg.round_role.value if msg.round_role else None),
                 is_round_canonical=msg.is_round_canonical,
                 tool_calls=tool_calls,
+                iteration_index=getattr(msg, "iteration_index", None),
                 source_role="assistant",
                 source_message_id=msg.id,
             )
@@ -1152,6 +1295,9 @@ async def _build_messages_with_file_content(
                             hist_msg, "reasoning_content"
                         ),
                         tool_calls=tool_calls,
+                        provider_parts=_get_override_value(
+                            hist_msg, "provider_parts"
+                        ),
                     ),
                     protect=protect,
                     meta=meta,
@@ -1162,6 +1308,12 @@ async def _build_messages_with_file_content(
                             hist_msg, "is_round_canonical"
                         ),
                         "tool_calls": tool_calls,
+                        "provider_parts": _get_override_value(
+                            hist_msg, "provider_parts"
+                        ),
+                        "iteration_index": _get_override_value(
+                            hist_msg, "iteration_index"
+                        ),
                         "source_role": "assistant",
                         "source_message_id": None,
                     },
@@ -1204,6 +1356,9 @@ async def _build_messages_with_file_content(
                         deferred_asset_parts.extend(replay_parts)
     flush_asset_parts()
 
+    messages, protected_indexes, meta = _merge_split_parallel_tool_steps(
+        messages, protected_indexes, meta
+    )
     return messages, protected_indexes, meta
 
 

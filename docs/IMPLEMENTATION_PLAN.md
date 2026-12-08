@@ -1,6 +1,11 @@
 # Implementation Plan
 
 ## Active
+- **gemini-protocol** — Repair Gemini GenerateContent tool round trips and response handling. See [plan](plan/gemini-protocol.md).
+  - [x] 1. Preserve provider call identity and thought signatures through durable runs
+  - [x] 2. Correct Gemini request, response, finish and usage handling
+  - [x] 3. Verify tool round trips, pause/resume and protocol edge cases
+
 - **colsland-todo** — Implemented: personal tasks with limited editing by team administrators. See [Colsland Todo](plan/colsland-todo.md).
   - [x] 1. Task lifecycle, authorization (including administrator edits), board and list
   - [x] 2. Shared filters, table and display settings

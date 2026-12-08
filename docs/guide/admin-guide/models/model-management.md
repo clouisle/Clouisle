@@ -42,6 +42,10 @@ The model list shows:
 
 ## Adding Models
 
+### Gemini chat models
+
+Choose the Google provider and enter the Gemini model ID and API key. For tool-enabled agents, use a model that supports function calling. A model connection test does not exercise tool calls or question/approval resume; verify those flows separately with your configured model and gateway. Supported JSON Schema features and media URLs depend on the Gemini API and model version. See [upgrade guidance](../../operations/upgrading.md#gemini-tool-call-compatibility) before replacing workers with active Gemini runs.
+
 ### Add OpenAI Model
 
 1. Click **Add Model** button
