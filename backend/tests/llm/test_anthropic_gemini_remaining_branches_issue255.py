@@ -77,9 +77,7 @@ def test_remaining_conversion_and_extraction_branches():
         obj(role="user", content=[], reasoning_content=None, tool_calls=None),
     ]
 
-    anthropic = adapter(
-        AnthropicAdapter, default_params={"thinking": {"enabled": True}}
-    )
+    anthropic = adapter(AnthropicAdapter)
     system, converted = anthropic._convert_messages(messages)
     assert system == "rules\nmore"
     assert converted[0]["content"][1]["source"]["media_type"] == "image/png"
@@ -216,12 +214,13 @@ async def test_remaining_sdk_and_stream_branches(monkeypatch):
 
     result = await anthropic.chat(
         [Message(role=MessageRole.USER, content="hello")],
-        response_format={"type": "json_schema", "json_schema": {}},
+        response_format={
+            "type": "json_schema",
+            "json_schema": {"schema": {"type": "object"}},
+        },
     )
     assert result.usage.total_tokens == 0
-    assert anthropic_client.messages.create.await_args.kwargs["thinking"] == {
-        "type": "disabled"
-    }
+    assert "thinking" not in anthropic_client.messages.create.await_args.kwargs
 
     chunks = [
         chunk
@@ -229,7 +228,7 @@ async def test_remaining_sdk_and_stream_branches(monkeypatch):
             [Message(role=MessageRole.USER, content="hello")]
         )
     ]
-    assert chunks == []
+    assert chunks[-1].finish_reason is FinishReason.ERROR
     assert anthropic_client.close.await_count == 2
 
     empty_chunks = [

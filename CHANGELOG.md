@@ -75,6 +75,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Claude tool use now retains signed thinking blocks across tool calls and paused runs; incomplete or rejected responses no longer dispatch tools as successful calls. See the [upgrade guidance](docs/guide/operations/upgrading.md#anthropic-tool-call-compatibility).
 - Gemini tool calls preserve provider IDs and thought signatures across parallel execution and paused runs; malformed calls and blocked responses no longer appear as successful completions. See the [upgrade guidance](docs/guide/operations/upgrading.md#gemini-tool-call-compatibility) before upgrading or rolling back active runs.
 - Gemini responses no longer fail when token usage fields are omitted by the provider.
 - Gemini streaming now handles finish events without content, allowing completed tool calls to execute and truncated responses to be recognized.

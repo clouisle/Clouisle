@@ -105,6 +105,8 @@ Default Parameters:
 
 ### Add Anthropic Model
 
+Thinking modes and sampling options vary by Claude model. Check the model's supported settings before configuring them, and test tool calls and question or approval resumption separately from the connection test. See [upgrade guidance](../../operations/upgrading.md#anthropic-tool-call-compatibility) for active runs.
+
 1. Click **Add Model** button
 2. Select provider: **Anthropic**
 3. Fill in model details:

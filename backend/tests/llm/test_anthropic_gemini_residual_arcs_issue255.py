@@ -141,9 +141,11 @@ async def test_anthropic_request_and_stream_residual_arcs(monkeypatch):
         AnthropicAdapter, default_params={"thinking": {"enabled": True}}
     )
 
-    await anthropic.chat(
-        [Message(role=MessageRole.USER, content="hi")], response_format="ignored"
-    )
+    with pytest.raises(InvalidRequestError, match="must be a mapping"):
+        await anthropic.chat(
+            [Message(role=MessageRole.USER, content="hi")],
+            response_format="ignored",
+        )
     await adapter(AnthropicAdapter).chat(
         [Message(role=MessageRole.USER, content="hi")],
         response_format={
@@ -153,21 +155,11 @@ async def test_anthropic_request_and_stream_residual_arcs(monkeypatch):
             },
         },
     )
-    await anthropic.chat(
-        [Message(role=MessageRole.USER, content="hi")],
-        response_format={"type": "unsupported"},
-    )
-
-    empty = anthropic.create_response(content=None, reasoning_content=None)
-    monkeypatch.setattr(anthropic, "chat", AsyncMock(return_value=empty))
-    chunks = [
-        chunk
-        async for chunk in anthropic.chat_stream(
+    with pytest.raises(InvalidRequestError, match="Unsupported"):
+        await anthropic.chat(
             [Message(role=MessageRole.USER, content="hi")],
-            response_format={"type": "json_object"},
+            response_format={"type": "unsupported"},
         )
-    ]
-    assert len(chunks) == 1
 
     chunks = [
         chunk
@@ -176,7 +168,8 @@ async def test_anthropic_request_and_stream_residual_arcs(monkeypatch):
             tools=[ToolDefinition(function=FunctionDefinition(name="lookup"))],
         )
     ]
-    assert chunks[-1].delta.stream_activity is True
+    assert any(chunk.delta.stream_activity for chunk in chunks)
+    assert chunks[-1].finish_reason.value == "error"
 
 
 def gemini_sdk(client):
