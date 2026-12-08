@@ -698,9 +698,7 @@ async def test_chat_preserves_signed_parts_and_groups_parallel_tool_results():
         id="message-1",
         stop_reason="tool_use",
         content=[
-            SimpleNamespace(
-                type="thinking", thinking="reason", signature="signed-1"
-            ),
+            SimpleNamespace(type="thinking", thinking="reason", signature="signed-1"),
             SimpleNamespace(type="redacted_thinking", data="opaque-data"),
             SimpleNamespace(type="text", text="calling"),
             SimpleNamespace(
@@ -770,9 +768,7 @@ async def test_chat_stream_preserves_signed_parts_and_parallel_tool_calls():
         SimpleNamespace(type="content_block_stop"),
         SimpleNamespace(
             type="content_block_start",
-            content_block=SimpleNamespace(
-                type="redacted_thinking", data="opaque-data"
-            ),
+            content_block=SimpleNamespace(type="redacted_thinking", data="opaque-data"),
         ),
         SimpleNamespace(type="content_block_stop"),
         SimpleNamespace(
@@ -1038,16 +1034,12 @@ def test_thinking_configuration_validation_and_adaptive_effort():
     with pytest.raises(InvalidRequestError, match="at least 1024"):
         build_adapter(
             thinking={"enabled": True, "budget_tokens": 512}, max_tokens=4096
-        )._request_params(
-            [Message(role=MessageRole.USER, content="hi")], None, {}
-        )
+        )._request_params([Message(role=MessageRole.USER, content="hi")], None, {})
 
     with pytest.raises(InvalidRequestError, match="less than max_tokens"):
         build_adapter(
             thinking={"enabled": True, "budget_tokens": 2048}, max_tokens=2048
-        )._request_params(
-            [Message(role=MessageRole.USER, content="hi")], None, {}
-        )
+        )._request_params([Message(role=MessageRole.USER, content="hi")], None, {})
 
     unspecified = build_adapter()._request_params(
         [Message(role=MessageRole.USER, content="hi")], None, {}
@@ -1252,9 +1244,7 @@ def test_sampling_parameters_are_dropped_while_thinking_is_active():
     assert "temperature" not in legacy_params
     assert legacy_params["top_p"] == 0.95
 
-    adaptive = build_adapter(
-        temperature=0.2, top_p=0.8, thinking={"type": "adaptive"}
-    )
+    adaptive = build_adapter(temperature=0.2, top_p=0.8, thinking={"type": "adaptive"})
     adaptive.model_config.model_id = "claude-opus-4-6"
     adaptive_params = adaptive._request_params(
         [Message(role=MessageRole.USER, content="hi")], None, {}
@@ -1268,9 +1258,9 @@ def test_sampling_parameters_are_dropped_while_thinking_is_active():
     assert disabled["temperature"] == 0.2
     assert disabled["top_p"] == 0.8
 
-    unspecified = build_adapter(
-        temperature=0.2, top_p=0.8
-    )._request_params([Message(role=MessageRole.USER, content="hi")], None, {})
+    unspecified = build_adapter(temperature=0.2, top_p=0.8)._request_params(
+        [Message(role=MessageRole.USER, content="hi")], None, {}
+    )
     assert unspecified["temperature"] == 0.2
     assert unspecified["top_p"] == 0.8
 
@@ -1401,6 +1391,70 @@ def test_convert_messages_rejects_unsigned_tool_history_when_thinking_enabled():
                     ],
                 )
             ]
+        )
+
+
+def _unsigned_tool_history():
+    return [
+        Message(role=MessageRole.USER, content="question"),
+        Message(
+            role=MessageRole.ASSISTANT,
+            content="rebuilt answer",
+            reasoning_content="gemini thought",
+            provider_parts=_gemini_parts(),
+            tool_calls=[
+                ToolCall(
+                    id="call-1",
+                    type="function",
+                    function=FunctionCall(name="lookup", arguments='{"q":"x"}'),
+                )
+            ],
+        ),
+    ]
+
+
+def test_request_params_accepts_unsigned_tool_history_when_thinking_disabled():
+    adapter = build_adapter(thinking={"type": "disabled"})
+
+    params = adapter._request_params(_unsigned_tool_history(), None, {})
+
+    assert params["thinking"] == {"type": "disabled"}
+    assert params["messages"][-1] == {
+        "role": "assistant",
+        "content": [
+            {"type": "text", "text": "rebuilt answer"},
+            {
+                "type": "tool_use",
+                "id": "call-1",
+                "name": "lookup",
+                "input": {"q": "x"},
+            },
+        ],
+    }
+
+
+def test_request_params_rejects_unsigned_tool_history_when_thinking_enabled():
+    with pytest.raises(InvalidRequestError, match="signed thinking provider_parts"):
+        build_adapter()._request_params(
+            _unsigned_tool_history(),
+            None,
+            {"thinking": {"type": "enabled", "budget_tokens": 2048}},
+        )
+
+
+def test_request_params_thinking_override_controls_history_validation():
+    enabled_adapter = build_adapter(thinking={"enabled": True, "budget_tokens": 2048})
+    params = enabled_adapter._request_params(
+        _unsigned_tool_history(), None, {"thinking": {"type": "disabled"}}
+    )
+    assert params["thinking"] == {"type": "disabled"}
+    assert params["messages"][-1]["content"][-1]["type"] == "tool_use"
+
+    with pytest.raises(InvalidRequestError, match="signed thinking provider_parts"):
+        build_adapter(thinking={"type": "disabled"})._request_params(
+            _unsigned_tool_history(),
+            None,
+            {"thinking": {"enabled": True, "budget_tokens": 2048}},
         )
 
 

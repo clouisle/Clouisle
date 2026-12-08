@@ -377,10 +377,125 @@ def test_signed_provider_arguments_are_not_falsely_compacted():
         {"type": "thinking", "thinking": "plan", "signature": "sig"},
         {"type": "tool_use", "id": "c1", "name": "write", "input": json.loads(args)},
     ]
-    assistant = Message(role=MessageRole.ASSISTANT, tool_calls=[call], provider_parts=parts)
-    group = {"assistant_index": 0, "result_indexes": [1], "call_ids": ["c1"], "round_id": "r"}
-    messages = [assistant, Message(role=MessageRole.TOOL, name="write", tool_call_id="c1", content="ok")]
-    reduced, changed = chat_context._apply_assistant_arg_compaction(messages, [group], {"c1"})
+    assistant = Message(
+        role=MessageRole.ASSISTANT, tool_calls=[call], provider_parts=parts
+    )
+    group = {
+        "assistant_index": 0,
+        "result_indexes": [1],
+        "call_ids": ["c1"],
+        "round_id": "r",
+    }
+    messages = [
+        assistant,
+        Message(role=MessageRole.TOOL, name="write", tool_call_id="c1", content="ok"),
+    ]
+    reduced, changed = chat_context._apply_assistant_arg_compaction(
+        messages, [group], {"c1"}
+    )
     assert not changed
     assert reduced[0].tool_calls[0].function.arguments == args
     assert reduced[0].provider_parts == parts
+
+
+def test_signed_tool_call_arguments_stay_verbatim_without_provider_parts():
+    big_code = "x = 1\n" * 600
+    signed_args = json.dumps({"path": "signed.py", "content": big_code})
+    unsigned_args = json.dumps({"path": "unsigned.py", "content": big_code})
+    signed = ToolCall(
+        id="signed",
+        function=FunctionCall(name="write", arguments=signed_args),
+        thought_signature="sig-abc",
+    )
+    unsigned = ToolCall(
+        id="unsigned",
+        function=FunctionCall(name="write", arguments=unsigned_args),
+    )
+
+    updated, compacted_ids = context_checkpoint.compact_assistant_tool_calls(
+        [signed, unsigned]
+    )
+
+    assert compacted_ids == ["unsigned"]
+    assert updated is not None
+    kept_signed, kept_unsigned = updated
+    assert kept_signed.function.arguments == signed_args
+    assert kept_signed.thought_signature == "sig-abc"
+    assert "omitted" in kept_unsigned.function.arguments
+    assert kept_unsigned.thought_signature is None
+
+    # A signed call with no unsigned sibling stays completely untouched.
+    assert context_checkpoint.compact_assistant_tool_calls([signed]) == (None, [])
+
+
+def test_time_based_microcompact_keeps_signed_arguments_verbatim():
+    now_ts = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
+    stale_ts = now_ts - timedelta(minutes=90)
+    big_code = "x = 1\n" * 600
+    signed_args = json.dumps({"path": "signed.py", "content": big_code})
+    unsigned_args = json.dumps({"path": "unsigned.py", "content": big_code})
+    messages = [
+        Message(role=MessageRole.SYSTEM, content="sys"),
+        Message(
+            role=MessageRole.ASSISTANT,
+            content="",
+            tool_calls=[
+                ToolCall(
+                    id="signed",
+                    function=FunctionCall(name="write", arguments=signed_args),
+                    thought_signature="sig-abc",
+                ),
+                ToolCall(
+                    id="unsigned",
+                    function=FunctionCall(name="write", arguments=unsigned_args),
+                ),
+            ],
+        ),
+        Message(
+            role=MessageRole.TOOL,
+            name="bash",
+            tool_call_id="signed",
+            content="log line\n" * 100,
+        ),
+        Message(
+            role=MessageRole.ASSISTANT,
+            content="",
+            tool_calls=[
+                ToolCall(
+                    id="latest",
+                    function=FunctionCall(name="bash", arguments='{"cmd": "ls"}'),
+                )
+            ],
+        ),
+        Message(
+            role=MessageRole.TOOL,
+            name="bash",
+            tool_call_id="latest",
+            content="log line\n" * 100,
+        ),
+        Message(role=MessageRole.USER, content="new question"),
+    ]
+    meta = [
+        {"source_role": "system"},
+        {"source_role": "assistant", "created_at": stale_ts},
+        {"source_role": "tool", "created_at": stale_ts},
+        {"source_role": "assistant", "created_at": stale_ts},
+        {"source_role": "tool", "created_at": stale_ts},
+        {"source_role": "user"},
+    ]
+
+    result, changed = chat_context._apply_time_based_microcompact(
+        messages,
+        meta,
+        current_user_index=5,
+        protected_round_id=None,
+        gap_threshold_minutes=60,
+        keep_recent=1,
+        now_timestamp=now_ts,
+    )
+
+    assert changed
+    signed, unsigned = result[1].tool_calls
+    assert signed.function.arguments == signed_args
+    assert signed.thought_signature == "sig-abc"
+    assert "omitted" in unsigned.function.arguments

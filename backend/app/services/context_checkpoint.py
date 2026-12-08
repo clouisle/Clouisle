@@ -238,6 +238,12 @@ def compact_assistant_tool_calls(
     updated: list[Any] = []
     compacted_ids: list[str] = []
     for call in tool_calls:
+        if getattr(call, "thought_signature", None):
+            # Gemini binds a thought signature to the exact function_call part.
+            # Rewriting the signed call's arguments would replay a payload it
+            # never signed, so leave it verbatim even without provider_parts.
+            updated.append(call)
+            continue
         call_id = getattr(call, "id", None)
         fn = getattr(call, "function", None)
         fn_name = getattr(fn, "name", None) if fn is not None else None

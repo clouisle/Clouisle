@@ -46,9 +46,7 @@ _OUTPUT_EFFORTS = {"low", "medium", "high", "xhigh", "max"}
 _ANTHROPIC_REPLAY_BLOCK_TYPES = frozenset(
     {"text", "thinking", "redacted_thinking", "tool_use", "server_tool_use"}
 )
-_JSON_OBJECT_INSTRUCTION = (
-    "Respond with a single valid JSON object and no other text."
-)
+_JSON_OBJECT_INSTRUCTION = "Respond with a single valid JSON object and no other text."
 
 
 def _field(obj: Any, name: str, default: Any = None) -> Any:
@@ -190,14 +188,27 @@ class AnthropicAdapter(BaseChatAdapter):
     """
 
     def _convert_messages(
-        self, messages: list[Message]
+        self,
+        messages: list[Message],
+        *,
+        thinking_active: bool | None = None,
     ) -> tuple[str | None, list[dict[str, Any]]]:
         """
         转换消息格式为 Anthropic 格式
 
+        Args:
+            messages: 待转换的消息列表
+            thinking_active: 本次请求解析后的 thinking 是否启用。请求级覆盖
+                （如 ``thinking={"type": "disabled"}``）与实例默认配置不同，
+                因此调用方应在转换前解析出有效模式并传入；省略时回退到实例
+                配置，供不需要请求上下文的直接调用使用。
+
         Returns:
             (system_prompt, messages) 元组
         """
+        if thinking_active is None:
+            thinking_active = self.thinking_enabled
+
         system_parts: list[str] = []
         anthropic_messages: list[dict[str, Any]] = []
 
@@ -233,7 +244,7 @@ class AnthropicAdapter(BaseChatAdapter):
 
                 # 旧历史没有签名，无法构造合法的 thinking block；tool-use 轮次
                 # 又要求完整回放，因此给出明确错误而不是发送未签名内容。
-                if self.thinking_enabled and msg.reasoning_content:
+                if thinking_active and msg.reasoning_content:
                     if msg.tool_calls:
                         raise InvalidRequestError(
                             message=(
@@ -314,9 +325,7 @@ class AnthropicAdapter(BaseChatAdapter):
                 ):
                     anthropic_messages[-1]["content"].append(block)
                 else:
-                    anthropic_messages.append(
-                        {"role": "user", "content": [block]}
-                    )
+                    anthropic_messages.append({"role": "user", "content": [block]})
                 continue
 
             # 处理 user 消息
@@ -361,9 +370,7 @@ class AnthropicAdapter(BaseChatAdapter):
                     "type": "image",
                     "source": {
                         "type": "base64",
-                        "media_type": _image_media_type(
-                            getattr(image, "format", None)
-                        ),
+                        "media_type": _image_media_type(getattr(image, "format", None)),
                         "data": image.base64,
                     },
                 }
@@ -649,9 +656,7 @@ class AnthropicAdapter(BaseChatAdapter):
         return value
 
     @staticmethod
-    def _thinking_budget(
-        budget: Any, max_tokens: int, interleaved: bool
-    ) -> int:
+    def _thinking_budget(budget: Any, max_tokens: int, interleaved: bool) -> int:
         if budget is None:
             budget = min(2048, max_tokens - 1)
         elif isinstance(budget, bool):
@@ -738,9 +743,7 @@ class AnthropicAdapter(BaseChatAdapter):
                 )
             config: dict[str, Any] = {
                 "type": "enabled",
-                "budget_tokens": self._thinking_budget(
-                    budget, max_tokens, interleaved
-                ),
+                "budget_tokens": self._thinking_budget(budget, max_tokens, interleaved),
             }
         elif mode == "adaptive":
             if version is not None and version < (4, 6):
@@ -819,7 +822,17 @@ class AnthropicAdapter(BaseChatAdapter):
         tools: list[ToolDefinition] | None,
         kwargs: dict[str, Any],
     ) -> dict[str, Any]:
-        system_prompt, anthropic_messages = self._convert_messages(messages)
+        max_tokens = self.max_tokens or 4096
+        # 先解析本次请求的有效 thinking 模式，历史校验与请求构造必须使用
+        # 同一个结果，否则请求级 disabled 覆盖会被实例配置误判为启用。
+        thinking_config, effort = self._thinking_request_config(kwargs, max_tokens)
+        thinking_type = (
+            thinking_config.get("type") if thinking_config is not None else None
+        )
+        system_prompt, anthropic_messages = self._convert_messages(
+            messages,
+            thinking_active=thinking_type in {"enabled", "adaptive"},
+        )
         anthropic_tools = self.convert_tools(tools)
         system_prompt, anthropic_messages, anthropic_tools = (
             self._apply_cache_breakpoints(
@@ -827,7 +840,6 @@ class AnthropicAdapter(BaseChatAdapter):
             )
         )
 
-        max_tokens = self.max_tokens or 4096
         request_params: dict[str, Any] = {
             "model": self.model_id,
             "messages": anthropic_messages,
@@ -838,15 +850,9 @@ class AnthropicAdapter(BaseChatAdapter):
         if anthropic_tools:
             request_params["tools"] = anthropic_tools
 
-        thinking_config, effort = self._thinking_request_config(
-            kwargs, max_tokens
-        )
         # Anthropic rejects sampling parameters whenever extended/adaptive
         # thinking is active (temperature always; top_p for adaptive). Older
         # models still accept ``top_p`` in [0.95, 1] with ``type: enabled``.
-        thinking_type = (
-            thinking_config.get("type") if thinking_config is not None else None
-        )
         if thinking_type not in {"enabled", "adaptive"}:
             if self.temperature is not None:
                 request_params["temperature"] = self.temperature
@@ -902,9 +908,7 @@ class AnthropicAdapter(BaseChatAdapter):
         return None
 
     @classmethod
-    def _response_provider_parts(
-        cls, response: Any
-    ) -> list[dict[str, Any]] | None:
+    def _response_provider_parts(cls, response: Any) -> list[dict[str, Any]] | None:
         parts: list[dict[str, Any]] = []
         for block in getattr(response, "content", None) or []:
             data = _block_dict(block)
@@ -989,9 +993,7 @@ class AnthropicAdapter(BaseChatAdapter):
         Returns:
             (content, reasoning_content, tool_calls) 元组
         """
-        content, reasoning, tool_calls, _, _ = self._extract_response_details(
-            response
-        )
+        content, reasoning, tool_calls, _, _ = self._extract_response_details(response)
         return content, reasoning, tool_calls
 
     def _map_finish_reason(self, stop_reason: str | None) -> FinishReason:
@@ -1052,9 +1054,7 @@ class AnthropicAdapter(BaseChatAdapter):
             return Usage()
         input_tokens = int(_field(usage, "input_tokens", 0) or 0)
         output_tokens = int(_field(usage, "output_tokens", 0) or 0)
-        cache_read_tokens = int(
-            _field(usage, "cache_read_input_tokens", 0) or 0
-        )
+        cache_read_tokens = int(_field(usage, "cache_read_input_tokens", 0) or 0)
         cache_creation_tokens = int(
             _field(usage, "cache_creation_input_tokens", 0) or 0
         )
@@ -1068,9 +1068,7 @@ class AnthropicAdapter(BaseChatAdapter):
                         "ephemeral_1h_input_tokens",
                     )
                 )
-        total_input_tokens = (
-            input_tokens + cache_read_tokens + cache_creation_tokens
-        )
+        total_input_tokens = input_tokens + cache_read_tokens + cache_creation_tokens
         return Usage(
             prompt_tokens=input_tokens,
             completion_tokens=output_tokens,
@@ -1219,25 +1217,19 @@ class AnthropicAdapter(BaseChatAdapter):
                 ):
                     return (
                         FinishReason.ERROR,
-                        StopDetails(
-                            reason=StopReason.OTHER, raw="incomplete_stream"
-                        ),
+                        StopDetails(reason=StopReason.OTHER, raw="incomplete_stream"),
                         None,
                         None,
                     )
                 if invalid_tool_input:
                     return (
                         FinishReason.ERROR,
-                        StopDetails(
-                            reason=StopReason.OTHER, raw="invalid_tool_input"
-                        ),
+                        StopDetails(reason=StopReason.OTHER, raw="invalid_tool_input"),
                         None,
                         None,
                     )
 
-                finish_reason, stop_details = self._stop_outcome(
-                    reason, details_raw
-                )
+                finish_reason, stop_details = self._stop_outcome(reason, details_raw)
                 if (
                     stop_details is not None
                     and stop_details.reason is StopReason.PAUSE_TURN
@@ -1291,9 +1283,7 @@ class AnthropicAdapter(BaseChatAdapter):
                         current_block = block
                         current_input = ""
                         if block.get("type") == "tool_use":
-                            tool_call_id = _field(block, "id") or str(
-                                uuid.uuid4()
-                            )
+                            tool_call_id = _field(block, "id") or str(uuid.uuid4())
                             tool_call_name = _field(block, "name") or ""
                             block["id"] = tool_call_id
                             tool_call_starts = None
@@ -1339,8 +1329,7 @@ class AnthropicAdapter(BaseChatAdapter):
                             thinking = _field(delta, "thinking")
                             if thinking:
                                 current_block["thinking"] = (
-                                    str(current_block.get("thinking") or "")
-                                    + thinking
+                                    str(current_block.get("thinking") or "") + thinking
                                 )
                                 yield self.create_stream_chunk(
                                     reasoning_content=thinking,
@@ -1351,9 +1340,7 @@ class AnthropicAdapter(BaseChatAdapter):
                             if signature:
                                 current_block["signature"] = signature
                         elif delta_type == "input_json_delta":
-                            current_input += str(
-                                _field(delta, "partial_json") or ""
-                            )
+                            current_input += str(_field(delta, "partial_json") or "")
                             yield self.create_stream_chunk(
                                 response_id=response_id,
                                 tool_call_delta=True,
@@ -1410,9 +1397,7 @@ class AnthropicAdapter(BaseChatAdapter):
                             raw_stop_reason = _field(delta, "stop_reason")
                             if raw_stop_reason is not None:
                                 stop_reason = raw_stop_reason
-                                stop_details_raw = _field(
-                                    delta, "stop_details"
-                                )
+                                stop_details_raw = _field(delta, "stop_details")
                         continue
 
                     if event_type == "message_stop":
