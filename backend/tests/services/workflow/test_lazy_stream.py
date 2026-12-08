@@ -181,8 +181,21 @@ async def test_empty_stream_returns_boundary_defaults(monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("content,valid", [('{"answer": 42}', True), ('{}', True), ('not json', False), ('[]', False), ('null', False), ('{"x": NaN}', False), ('', False)])
-async def test_json_stream_publishes_only_after_object_validation(monkeypatch, content, valid):
+@pytest.mark.parametrize(
+    "content,valid",
+    [
+        ('{"answer": 42}', True),
+        ("{}", True),
+        ("not json", False),
+        ("[]", False),
+        ("null", False),
+        ('{"x": NaN}', False),
+        ("", False),
+    ],
+)
+async def test_json_stream_publishes_only_after_object_validation(
+    monkeypatch, content, valid
+):
     from app.services.workflow.errors import WorkflowError
 
     published = []

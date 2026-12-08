@@ -28,6 +28,7 @@ class WorkflowError(Exception):
 
 def validate_json_object_response(content: str) -> None:
     """Reject invalid JSON objects without exposing model output in errors."""
+
     def reject_constant(value: str) -> None:
         raise ValueError(value)
 

@@ -348,16 +348,24 @@ async def test_analysis_only_summary_retries_and_never_persists_draft(monkeypatc
     from app.llm import model_manager
     from unittest.mock import AsyncMock
 
-    chat = AsyncMock(side_effect=[
-        SimpleNamespace(content="<analysis>draft</analysis>"),
-        SimpleNamespace(content="<summary>Useful summary</summary>"),
-    ])
+    chat = AsyncMock(
+        side_effect=[
+            SimpleNamespace(content="<analysis>draft</analysis>"),
+            SimpleNamespace(content="<summary>Useful summary</summary>"),
+        ]
+    )
     monkeypatch.setattr(model_manager, "team_chat", chat)
     kwargs = dict(
-        agent=_agent(), conversation=_conversation(),
+        agent=_agent(),
+        conversation=_conversation(),
         messages_to_summarize=[Message(role=MessageRole.USER, content="hello")],
-        model_id="test", tokenizer_model_id=None, provider=None, max_tokens=100,
-        max_transcript_tokens=100, max_attempts=2, retry_delay_seconds=0,
+        model_id="test",
+        tokenizer_model_id=None,
+        provider=None,
+        max_tokens=100,
+        max_transcript_tokens=100,
+        max_attempts=2,
+        retry_delay_seconds=0,
         compact_tool_results=False,
     )
     assert await chat_context._summarize_context(**kwargs) == "Useful summary"

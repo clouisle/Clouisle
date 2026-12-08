@@ -432,13 +432,9 @@ async def test_waiting_payload_keeps_pending_suffix_and_resumes_it_once(monkeypa
             tc["id"]: tc for tc in payload["history_override"][-2]["tool_calls"]
         }
         assert pause_history_calls["before-0"]["provider_id"] == "gemini-before"
-        assert (
-            pause_history_calls["before-0"]["thought_signature"] == "sig-before"
-        )
+        assert pause_history_calls["before-0"]["thought_signature"] == "sig-before"
         assert pause_history_calls["approve-1"]["provider_id"] == "gemini-pending"
-        assert (
-            pause_history_calls["approve-1"]["thought_signature"] == "sig-pending"
-        )
+        assert pause_history_calls["approve-1"]["thought_signature"] == "sig-pending"
         assert payload["history_override"][-2]["provider_parts"] == [
             {"text": "plan", "thought_signature": "sig-text"},
             {"function_call": {"name": "before_tool", "args": {}}},
@@ -528,14 +524,10 @@ async def test_waiting_payload_keeps_pending_suffix_and_resumes_it_once(monkeypa
             round_role="assistant_step",
         ).order_by("round_index")
         persisted_calls = {
-            call["id"]: call
-            for step in steps
-            for call in (step.tool_calls or [])
+            call["id"]: call for step in steps for call in (step.tool_calls or [])
         }
         assert persisted_calls["before-0"]["provider_id"] == "gemini-before"
-        assert (
-            persisted_calls["before-0"]["thought_signature"] == "sig-before"
-        )
+        assert persisted_calls["before-0"]["thought_signature"] == "sig-before"
         assert persisted_calls["follow-2"]["provider_id"] == "gemini-follow"
         assert persisted_calls["follow-2"]["thought_signature"] == "sig-follow"
         assert "provider_id" not in persisted_calls["follow-3"]

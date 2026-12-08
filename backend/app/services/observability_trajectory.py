@@ -149,7 +149,9 @@ def _sanitize_messages_for_telemetry(
                 ],
             }
         if "provider_parts" in entry:
-            entry = {key: value for key, value in entry.items() if key != "provider_parts"}
+            entry = {
+                key: value for key, value in entry.items() if key != "provider_parts"
+            }
         sanitized_messages.append(entry)
     return sanitized_messages, omitted_bytes, image_count
 

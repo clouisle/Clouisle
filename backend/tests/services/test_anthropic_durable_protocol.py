@@ -154,9 +154,7 @@ async def _seed_agent():
     conversation = await Conversation.create(
         id=uuid4(), agent_id=agent.id, user_id=user.id
     )
-    return SimpleNamespace(
-        user=user, team=team, agent=agent, conversation=conversation
-    )
+    return SimpleNamespace(user=user, team=team, agent=agent, conversation=conversation)
 
 
 async def _build_provider_view(
@@ -758,9 +756,7 @@ async def test_question_pause_resume_replay(monkeypatch):
         assert with_parts[0].provider_parts == PARTS
         assert [call["id"] for call in with_parts[0].tool_calls] == ["toolu_ask"]
         assert all(
-            step.provider_parts is None
-            for step in steps
-            if step is not with_parts[0]
+            step.provider_parts is None for step in steps if step is not with_parts[0]
         )
 
         # The resumed model turn is what the adapter would see: the worker's

@@ -44,7 +44,15 @@ _INLINE_MEDIA_PART_KEYS = frozenset(
     {"inline_data", "inlineData", "file_data", "fileData"}
 )
 _MEDIA_PAYLOAD_KEYS = frozenset(
-    {"data", "image_url", "inline_data", "inlineData", "file_data", "fileData", "source"}
+    {
+        "data",
+        "image_url",
+        "inline_data",
+        "inlineData",
+        "file_data",
+        "fileData",
+        "source",
+    }
 )
 
 # Shapes accepted by the replay gates in the native adapters. Historical

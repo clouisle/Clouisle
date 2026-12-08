@@ -293,9 +293,7 @@ async def test_structured_stream_emits_content_and_final(monkeypatch):
 
     assert chunks[0].delta.content == "abcdefghijklmnop"
     assert chunks[-1].finish_reason == FinishReason.STOP
-    assert chunks[-1].provider_parts == [
-        {"type": "text", "text": "abcdefghijklmnop"}
-    ]
+    assert chunks[-1].provider_parts == [{"type": "text", "text": "abcdefghijklmnop"}]
     assert chunks[-1].usage is None
     client.close.assert_awaited_once()
 

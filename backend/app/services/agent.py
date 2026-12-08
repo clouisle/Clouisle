@@ -141,9 +141,7 @@ class AgentService:
                 )
                 break
             normalized_calls = [
-                tc.model_dump(
-                    exclude_none=True, exclude=_PROVIDER_TOOL_CALL_METADATA
-                )
+                tc.model_dump(exclude_none=True, exclude=_PROVIDER_TOOL_CALL_METADATA)
                 for tc in response_tool_calls
             ]
             tool_calls.extend(normalized_calls)

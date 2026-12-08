@@ -341,9 +341,7 @@ async def test_structured_stream_carries_output_config_and_provider_parts():
     assert request["output_config"]["format"]["type"] == "json_schema"
     assert chunks[0].delta.content == '{"ok": true}'
     assert chunks[-1].finish_reason == FinishReason.STOP
-    assert chunks[-1].provider_parts == [
-        {"type": "text", "text": '{"ok": true}'}
-    ]
+    assert chunks[-1].provider_parts == [{"type": "text", "text": '{"ok": true}'}]
     client.close.assert_awaited_once()
 
 

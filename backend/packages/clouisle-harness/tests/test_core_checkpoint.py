@@ -509,9 +509,7 @@ class CheckpointTests(unittest.IsolatedAsyncioTestCase):
         loaded = await self.store.load("run-metadata")
         assert loaded is not None
         self.assertEqual(loaded.pending_tool_call.provider_id, "gemini-call-0")
-        self.assertEqual(
-            loaded.pending_tool_call.thought_signature, "c2lnbmF0dXJl"
-        )
+        self.assertEqual(loaded.pending_tool_call.thought_signature, "c2lnbmF0dXJl")
         self.assertEqual(len(loaded.messages), 2)
         history_call = loaded.messages[-1].tool_calls[0]
         self.assertEqual(history_call.id, "a1")
@@ -526,9 +524,7 @@ class CheckpointTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(len(loaded.remaining_tool_calls), 1)
         self.assertEqual(loaded.remaining_tool_calls[0].id, "b2")
-        self.assertEqual(
-            loaded.remaining_tool_calls[0].provider_id, "gemini-call-1"
-        )
+        self.assertEqual(loaded.remaining_tool_calls[0].provider_id, "gemini-call-1")
         self.assertEqual(
             loaded.remaining_tool_calls[0].thought_signature,
             "c2lnbmF0dXJlLTI=",

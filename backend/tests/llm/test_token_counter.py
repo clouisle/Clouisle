@@ -117,11 +117,14 @@ def test_assistant_provider_parts_replace_normalized_payload(monkeypatch):
     )
 
     assert duplicated == native
-    assert token_counter.count_message_tokens(
-        [{"role": "assistant", "provider_parts": provider_parts[:2]}],
-        provider="anthropic",
-        include_tool_calls=True,
-    ) < native
+    assert (
+        token_counter.count_message_tokens(
+            [{"role": "assistant", "provider_parts": provider_parts[:2]}],
+            provider="anthropic",
+            include_tool_calls=True,
+        )
+        < native
+    )
 
 
 def test_provider_parts_count_large_tool_input_and_signature(monkeypatch):
@@ -347,9 +350,7 @@ def test_unknown_provider_uses_larger_of_native_and_normalized(monkeypatch):
         ],
     }
 
-    large_signature_parts = [
-        {"text": "answer", "thought_signature": "s" * 4000}
-    ]
+    large_signature_parts = [{"text": "answer", "thought_signature": "s" * 4000}]
     small_parts = [{"text": "answer", "thought_signature": "s"}]
     large_tool_calls = {
         **normalized,
@@ -369,9 +370,7 @@ def test_unknown_provider_uses_larger_of_native_and_normalized(monkeypatch):
 
     native_wins = {**normalized, "provider_parts": large_signature_parts}
     assert count(native_wins, None) == max(
-        count(
-            {"role": "assistant", "provider_parts": large_signature_parts}, "google"
-        ),
+        count({"role": "assistant", "provider_parts": large_signature_parts}, "google"),
         count(normalized, "openai"),
     )
 
