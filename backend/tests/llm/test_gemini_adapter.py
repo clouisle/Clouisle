@@ -447,6 +447,38 @@ async def test_chat_stream_can_be_closed_after_first_chunk():
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("mode", ["chat", "terminal", "usage_only"])
+async def test_nullable_sdk_usage_does_not_abort_response(mode):
+    from google.genai.types import GenerateContentResponseUsageMetadata
+
+    metadata = GenerateContentResponseUsageMetadata(
+        prompt_token_count=7,
+        candidates_token_count=None,
+        total_token_count=7,
+        cached_content_token_count=None,
+    )
+    provider_response = response([part(text="answer")], usage=False)
+    provider_response.usage_metadata = metadata
+    if mode == "usage_only":
+        provider_response.candidates = []
+    client = build_client(result=provider_response, stream=AsyncChunks([provider_response]))
+    with patch("google.genai.Client", return_value=client):
+        if mode == "chat":
+            usage = (await build_adapter().chat([Message(role=MessageRole.USER, content="Hi")])).usage
+        else:
+            chunks = [chunk async for chunk in build_adapter().chat_stream(
+                [Message(role=MessageRole.USER, content="Hi")]
+            )]
+            usage = chunks[-1].usage
+
+    assert usage.prompt_tokens == 7
+    assert usage.total_input_tokens == 7
+    assert usage.completion_tokens == 0
+    assert usage.cache_read_tokens == 0
+    assert usage.total_tokens == 7
+
+
+@pytest.mark.anyio
 async def test_chat_stream_captures_usage_metadata_from_terminal_chunk():
     stream = AsyncChunks(
         [

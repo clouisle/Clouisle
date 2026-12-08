@@ -75,6 +75,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Gemini responses no longer fail when token usage fields are omitted by the provider.
 - Gemini streaming now handles finish events without content, allowing completed tool calls to execute and truncated responses to be recognized.
 - Gemini chat accepts file-editing tools with union parameters and no longer reports request configuration errors as context-length failures.
 - A round that ended at the maximum output tokens is recorded as `output_truncated` and the completed run is marked with `error_code=output_truncated` in observability instead of looking like a clean completion. Chat no longer renders the truncation banner, so a truncated round shows only its partial content.

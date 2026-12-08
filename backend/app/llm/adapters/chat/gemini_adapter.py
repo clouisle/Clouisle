@@ -325,6 +325,16 @@ class GeminiAdapter(BaseChatAdapter):
             return FinishReason.TOOL_CALLS
         return FinishReason.STOP
 
+    @staticmethod
+    def _usage(metadata: Any) -> Usage:
+        return Usage(
+            prompt_tokens=getattr(metadata, "prompt_token_count", None) or 0,
+            completion_tokens=getattr(metadata, "candidates_token_count", None) or 0,
+            total_tokens=getattr(metadata, "total_token_count", None) or 0,
+            cache_read_tokens=getattr(metadata, "cached_content_token_count", None) or 0,
+            total_input_tokens=getattr(metadata, "prompt_token_count", None) or 0,
+        )
+
     async def chat(
         self,
         messages: list[Message],
@@ -431,15 +441,7 @@ class GeminiAdapter(BaseChatAdapter):
         usage = Usage()
         usage_metadata = getattr(response, "usage_metadata", None)
         if usage_metadata:
-            usage = Usage(
-                prompt_tokens=getattr(usage_metadata, "prompt_token_count", 0),
-                completion_tokens=getattr(usage_metadata, "candidates_token_count", 0),
-                total_tokens=getattr(usage_metadata, "total_token_count", 0),
-                cache_read_tokens=getattr(
-                    usage_metadata, "cached_content_token_count", 0
-                ),
-                total_input_tokens=getattr(usage_metadata, "prompt_token_count", 0),
-            )
+            usage = self._usage(usage_metadata)
 
         return self.create_response(
             content=content,
@@ -547,23 +549,7 @@ class GeminiAdapter(BaseChatAdapter):
                 if usage_metadata:
                     yield self.create_stream_chunk(
                         response_id=response_id,
-                        usage=Usage(
-                            prompt_tokens=getattr(
-                                usage_metadata, "prompt_token_count", 0
-                            ),
-                            completion_tokens=getattr(
-                                usage_metadata, "candidates_token_count", 0
-                            ),
-                            total_tokens=getattr(
-                                usage_metadata, "total_token_count", 0
-                            ),
-                            cache_read_tokens=getattr(
-                                usage_metadata, "cached_content_token_count", 0
-                            ),
-                            total_input_tokens=getattr(
-                                usage_metadata, "prompt_token_count", 0
-                            ),
-                        ),
+                        usage=self._usage(usage_metadata),
                     )
                 continue
 
@@ -614,17 +600,7 @@ class GeminiAdapter(BaseChatAdapter):
             usage = None
             usage_metadata = getattr(chunk, "usage_metadata", None)
             if usage_metadata:
-                usage = Usage(
-                    prompt_tokens=getattr(usage_metadata, "prompt_token_count", 0),
-                    completion_tokens=getattr(
-                        usage_metadata, "candidates_token_count", 0
-                    ),
-                    total_tokens=getattr(usage_metadata, "total_token_count", 0),
-                    cache_read_tokens=getattr(
-                        usage_metadata, "cached_content_token_count", 0
-                    ),
-                    total_input_tokens=getattr(usage_metadata, "prompt_token_count", 0),
-                )
+                usage = self._usage(usage_metadata)
 
             if finish_reason_raw:
                 finish_reason = self._map_finish_reason(finish_reason_raw)
