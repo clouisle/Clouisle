@@ -282,6 +282,7 @@ export type DashboardMessages = {
         uncachedTokens: string
         cachedTokens: string
         outputTokens: string
+        otherTokens: string
         cacheHitRate: string
         sampleCoverage: string
       }

@@ -310,15 +310,17 @@ function Overview({ data }: { data: SummaryResponse }) {
     () =>
       data.trend.map((point) => {
         const cacheRead = Math.max(0, point.cache_read_tokens ?? 0)
-        const promptTotal = point.prompt_tokens ?? point.tokens ?? 0
+        const promptTotal = Math.max(0, point.prompt_tokens ?? 0)
         const uncached = Math.max(0, promptTotal - cacheRead)
         const completion = Math.max(0, point.completion_tokens ?? 0)
+        const otherTokens = Math.max(0, (point.tokens ?? 0) - (uncached + cacheRead + completion))
         const cacheHitPct =
           point.cache_hit_rate != null ? Number((point.cache_hit_rate * 100).toFixed(1)) : null
-        return { ...point, cacheRead, uncached, completion, cacheHitPct }
+        return { ...point, cacheRead, uncached, completion, otherTokens, cacheHitPct }
       }),
     [data.trend],
   )
+  const hasOtherTokens = tokenTrendData.some((point) => point.otherTokens > 0)
   const formatAxisTime = (value: string) =>
     new Date(value).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
 
@@ -421,7 +423,10 @@ function Overview({ data }: { data: SummaryResponse }) {
                     <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '8px' }} />
                     <Bar yAxisId="tokens" dataKey="uncached" stackId="tokens" name={t('charts.uncachedTokens')} fill={CHART_SEMANTIC_COLORS.uncachedInput} radius={[0, 0, 0, 0]} maxBarSize={32} />
                     <Bar yAxisId="tokens" dataKey="cacheRead" stackId="tokens" name={t('charts.cachedTokens')} fill={CHART_SEMANTIC_COLORS.cacheRead} radius={[0, 0, 0, 0]} maxBarSize={32} />
-                    <Bar yAxisId="tokens" dataKey="completion" stackId="tokens" name={t('charts.outputTokens')} fill={CHART_SEMANTIC_COLORS.completion} radius={[4, 4, 0, 0]} maxBarSize={32} />
+                    <Bar yAxisId="tokens" dataKey="completion" stackId="tokens" name={t('charts.outputTokens')} fill={CHART_SEMANTIC_COLORS.completion} radius={hasOtherTokens ? [0, 0, 0, 0] : [4, 4, 0, 0]} maxBarSize={32} />
+                    {hasOtherTokens && (
+                      <Bar yAxisId="tokens" dataKey="otherTokens" stackId="tokens" name={t('charts.otherTokens')} fill={CHART_COLOR_ORDER[3] ?? CHART_COLOR_ORDER[0]} radius={[4, 4, 0, 0]} maxBarSize={32} />
+                    )}
                     <Line yAxisId="rate" type="monotone" dataKey="cacheHitPct" name={t('charts.cacheHitRate')} stroke={CHART_SEMANTIC_COLORS.cacheHitRate} strokeWidth={2} dot={false} connectNulls />
                   </ComposedChart>
                 </ResponsiveContainer>

@@ -280,6 +280,7 @@
         "uncachedTokens": "Uncached input",
         "cachedTokens": "Cache read",
         "outputTokens": "Output tokens",
+        "otherTokens": "Other tokens",
         "cacheHitRate": "Cache hit rate (%)",
         "sampleCoverage": "{samples} runs in bucket"
       },
