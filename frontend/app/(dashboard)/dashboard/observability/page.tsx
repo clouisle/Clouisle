@@ -310,10 +310,12 @@ function Overview({ data }: { data: SummaryResponse }) {
     () =>
       data.trend.map((point) => {
         const cacheRead = Math.max(0, point.cache_read_tokens ?? 0)
-        const uncached = Math.max(0, (point.tokens ?? 0) - cacheRead)
+        const promptTotal = point.prompt_tokens ?? point.tokens ?? 0
+        const uncached = Math.max(0, promptTotal - cacheRead)
+        const completion = Math.max(0, point.completion_tokens ?? 0)
         const cacheHitPct =
           point.cache_hit_rate != null ? Number((point.cache_hit_rate * 100).toFixed(1)) : null
-        return { ...point, cacheRead, uncached, cacheHitPct }
+        return { ...point, cacheRead, uncached, completion, cacheHitPct }
       }),
     [data.trend],
   )
@@ -418,7 +420,8 @@ function Overview({ data }: { data: SummaryResponse }) {
                     />
                     <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '8px' }} />
                     <Bar yAxisId="tokens" dataKey="uncached" stackId="tokens" name={t('charts.uncachedTokens')} fill={CHART_SEMANTIC_COLORS.uncachedInput} radius={[0, 0, 0, 0]} maxBarSize={32} />
-                    <Bar yAxisId="tokens" dataKey="cacheRead" stackId="tokens" name={t('charts.cachedTokens')} fill={CHART_SEMANTIC_COLORS.cacheRead} radius={[4, 4, 0, 0]} maxBarSize={32} />
+                    <Bar yAxisId="tokens" dataKey="cacheRead" stackId="tokens" name={t('charts.cachedTokens')} fill={CHART_SEMANTIC_COLORS.cacheRead} radius={[0, 0, 0, 0]} maxBarSize={32} />
+                    <Bar yAxisId="tokens" dataKey="completion" stackId="tokens" name={t('charts.outputTokens')} fill={CHART_SEMANTIC_COLORS.completion} radius={[4, 4, 0, 0]} maxBarSize={32} />
                     <Line yAxisId="rate" type="monotone" dataKey="cacheHitPct" name={t('charts.cacheHitRate')} stroke={CHART_SEMANTIC_COLORS.cacheHitRate} strokeWidth={2} dot={false} connectNulls />
                   </ComposedChart>
                 </ResponsiveContainer>

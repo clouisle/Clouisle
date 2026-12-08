@@ -108,7 +108,9 @@ async def _bounded_usage_rankings(
                 SELECT {owner_id} AS owner_id, 0 AS conversation_count,
                        COUNT(*) AS message_count,
                        COALESCE(SUM(
-                           CASE WHEN jsonb_typeof(m.token_usage -> 'prompt') = 'number'
+                           CASE WHEN jsonb_typeof(m.token_usage -> 'total_input') = 'number'
+                                THEN (m.token_usage ->> 'total_input')::bigint
+                                WHEN jsonb_typeof(m.token_usage -> 'prompt') = 'number'
                                 THEN (m.token_usage ->> 'prompt')::bigint ELSE 0 END
                            + CASE WHEN jsonb_typeof(m.token_usage -> 'completion') = 'number'
                                   THEN (m.token_usage ->> 'completion')::bigint ELSE 0 END
@@ -358,7 +360,9 @@ async def get_dashboard_trends(
                    0 AS new_users, 0 AS active_users,
                    0 AS new_conversations, COUNT(*) AS messages,
                    COALESCE(SUM(
-                       CASE WHEN jsonb_typeof(m.token_usage -> 'prompt') = 'number'
+                       CASE WHEN jsonb_typeof(m.token_usage -> 'total_input') = 'number'
+                            THEN (m.token_usage ->> 'total_input')::bigint
+                            WHEN jsonb_typeof(m.token_usage -> 'prompt') = 'number'
                             THEN (m.token_usage ->> 'prompt')::bigint ELSE 0 END
                        + CASE WHEN jsonb_typeof(m.token_usage -> 'completion') = 'number'
                               THEN (m.token_usage ->> 'completion')::bigint ELSE 0 END

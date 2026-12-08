@@ -1604,7 +1604,12 @@ class _Engine:
                     yield item
 
             try:
+                stream_finished = False
                 async for chunk in chunks():
+                    if stream_finished:
+                        if chunk.usage:
+                            turn.usage = chunk.usage
+                        break
                     if chunk.usage:
                         turn.usage = chunk.usage
                     if await self._disconnected():
@@ -1642,7 +1647,6 @@ class _Engine:
                             iteration=iteration,
                         )
                     if chunk.tool_call_delta:
-                        emitted_any = True
                         if state["first_token_clock"] is None:
                             state["first_token_clock"] = time.monotonic()
                     if chunk.tool_calls:
@@ -1686,9 +1690,8 @@ class _Engine:
                         if chunk.finish_reason == FinishReason.LENGTH:
                             self.output_truncated = True
                             self._emit(EVENT_OUTPUT_TRUNCATED, {}, iteration=iteration)
-                        if turn.usage is None:
-                            continue
-                        break
+                        stream_finished = True
+                        continue
             except asyncio.CancelledError:
                 await finalize_model("cancelled", "cancelled")
                 raise

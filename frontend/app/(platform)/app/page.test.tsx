@@ -99,6 +99,12 @@ mock.module('@/components/ui/button', () => ({
 }))
 mock.module('@/components/ui/skeleton', () => ({ Skeleton: div }))
 mock.module('@/components/ui/badge', () => ({ Badge: div }))
+mock.module('@/components/ui/tooltip', () => ({
+  Tooltip: ({ children }: React.PropsWithChildren) => <>{children}</>,
+  TooltipTrigger: ({ children, render }: React.PropsWithChildren<{ render?: React.ReactElement }>) =>
+    render ? React.cloneElement(render, {}, children) : <span>{children}</span>,
+  TooltipContent: ({ children }: React.PropsWithChildren) => <span>{children}</span>,
+}))
 mock.module('@/components/ui/tabs', () => ({
   Tabs: ({ children, value, onValueChange, ...props }: React.PropsWithChildren<{ value?: string; onValueChange?: (v: string) => void; [key: string]: unknown }>) => (
     <div data-testid="tabs" data-value={value} {...props}>

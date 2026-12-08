@@ -107,6 +107,11 @@ async def test_trends_member_counts_multiple_token_rows_without_admin_user_break
         "conversations": 1,
         "messages": 2,
         "tokens": 9,
+        "prompt_tokens": 5,
+        "completion_tokens": 4,
+        "cache_read_tokens": 0,
+        "cache_creation_tokens": 0,
+        "cache_hit_rate": 0.0,
         "users": {},
     }
 

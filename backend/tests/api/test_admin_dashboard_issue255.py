@@ -135,6 +135,11 @@ async def test_dashboard_stats_summarizes_activity_and_empty_tokens(monkeypatch)
             "total_conversations": 12,
             "total_messages": 13,
             "total_tokens": 0,
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
+            "cache_read_tokens": 0,
+            "cache_creation_tokens": 0,
+            "cache_hit_rate": None,
         },
         "active_users": {"dau": 3, "wau": 3, "mau": 4},
         "growth": {"new_users_30d": 3, "new_conversations_30d": 8},
@@ -198,6 +203,11 @@ async def test_dashboard_trends_observes_day_boundaries_and_serializes(monkeypat
             "new_conversations": 2,
             "messages": 1,
             "tokens": 5,
+            "prompt_tokens": 2,
+            "completion_tokens": 3,
+            "cache_read_tokens": 0,
+            "cache_creation_tokens": 0,
+            "cache_hit_rate": 0.0,
         },
         {
             "date": (first_day + timedelta(days=1)).strftime("%m/%d"),
@@ -206,6 +216,11 @@ async def test_dashboard_trends_observes_day_boundaries_and_serializes(monkeypat
             "new_conversations": 1,
             "messages": 1,
             "tokens": 0,
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
+            "cache_read_tokens": 0,
+            "cache_creation_tokens": 0,
+            "cache_hit_rate": None,
         },
     ]
     database.close()
@@ -481,7 +496,13 @@ def _sqlite_dashboard_database(monkeypatch):
             assert "$2 IS NULL" not in sql
             assert isinstance(params, list)
             assert all(value is not None for value in params)
-            for key in ("prompt", "completion"):
+            for key in (
+                "prompt",
+                "completion",
+                "total_input",
+                "cache_read",
+                "cache_creation",
+            ):
                 sql = sql.replace(
                     f"(m.token_usage ->> '{key}')::bigint",
                     f"CAST((m.token_usage ->> '{key}') AS INTEGER)",
@@ -841,6 +862,11 @@ async def test_custom_consumers_clip_events_and_preserve_inclusive_microseconds(
             "new_conversations": 2,
             "messages": 2,
             "tokens": 30,
+            "prompt_tokens": 30,
+            "completion_tokens": 0,
+            "cache_read_tokens": 0,
+            "cache_creation_tokens": 0,
+            "cache_hit_rate": 0.0,
         }
     ]
     assert models.json()["data"] == [
@@ -952,6 +978,9 @@ async def test_bounded_rankings_execute_aggregate_sql_over_event_rows(monkeypatc
                     "team_id": "team-active",
                     "name": "team-active",
                     "total_tokens": 30,
+                    "prompt_tokens": 30,
+                    "cache_read_tokens": 0,
+                    "cache_hit_rate": 0.0,
                     "conversations": 1,
                     "messages": 2,
                 }

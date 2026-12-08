@@ -1682,6 +1682,7 @@ class _ProductHost:
                 for key, attribute in (
                     ("cache_read", "cache_read_tokens"),
                     ("cache_creation", "cache_creation_tokens"),
+                    ("total_input", "total_input_tokens"),
                 ):
                     value = int(getattr(usage, attribute, 0) or 0)
                     if value:

@@ -590,6 +590,7 @@ async def test_streaming_without_provider_usage_backfills_trajectory_tokens_and_
         "prompt": 4200,
         "completion": 12,
         "total": 4212,
+        "total_input": 4200,
     }
     assert isinstance(captured[0]["kwargs"]["first_token_ms"], int)
     assert captured[0]["kwargs"]["first_token_ms"] >= 0

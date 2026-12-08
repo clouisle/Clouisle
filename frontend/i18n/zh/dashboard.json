@@ -277,8 +277,9 @@
         "tokenTrend": "Token 与缓存命中趋势",
         "tokenTrendDesc": "按时间桶展示缓存命中 / 未命中 Token（K/M/B）及缓存命中率（%）。",
         "tokens": "Token",
-        "uncachedTokens": "未命中 Token",
-        "cachedTokens": "缓存命中 Token",
+        "uncachedTokens": "未命中输入",
+        "cachedTokens": "缓存命中",
+        "outputTokens": "输出 Token",
         "cacheHitRate": "缓存命中率 (%)",
         "sampleCoverage": "该时间桶内 {samples} 次运行"
       },

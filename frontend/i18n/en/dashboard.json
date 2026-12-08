@@ -277,8 +277,9 @@
         "tokenTrend": "Token & cache trend",
         "tokenTrendDesc": "Cached vs. uncached tokens (K/M/B) and cache hit rate (%) by time bucket.",
         "tokens": "Tokens",
-        "uncachedTokens": "Uncached tokens",
-        "cachedTokens": "Cache read tokens",
+        "uncachedTokens": "Uncached input",
+        "cachedTokens": "Cache read",
+        "outputTokens": "Output tokens",
         "cacheHitRate": "Cache hit rate (%)",
         "sampleCoverage": "{samples} runs in bucket"
       },

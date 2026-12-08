@@ -322,7 +322,12 @@ function RunOverview({
         }
         if (entry.token_usage) {
           hasUsage = true
-          promptSum += entry.token_usage.prompt ?? entry.token_usage.prompt_tokens ?? 0
+          promptSum +=
+            entry.token_usage.total_input ??
+            entry.token_usage.total_input_tokens ??
+            entry.token_usage.prompt ??
+            entry.token_usage.prompt_tokens ??
+            0
           cacheReadSum += entry.token_usage.cache_read ?? entry.token_usage.cache_read_tokens ?? 0
         }
       } else if (entry.kind === 'tool' || entry.kind === 'retrieval') {
@@ -354,7 +359,7 @@ function RunOverview({
   const cacheHitLabel = !hasModelUsage
     ? '—'
     : totalPromptTokens > 0
-      ? `${formatMetric(totalCacheReadTokens)} (${((totalCacheReadTokens / totalPromptTokens) * 100).toFixed(1)}%)`
+      ? `${formatMetric(totalCacheReadTokens)} (${Math.min(100, (totalCacheReadTokens / totalPromptTokens) * 100).toFixed(1)}%)`
       : formatMetric(totalCacheReadTokens)
   const hasErrorInfo = Boolean(
     run.error_category || run.error_code || run.error_message || run.error_detail
@@ -680,7 +685,12 @@ function TrajectoryList({
             const duration = entryDuration(entry)
             const tokens = entry.token_usage?.total ?? entry.token_usage?.total_tokens
             const cacheRead = entry.token_usage?.cache_read ?? entry.token_usage?.cache_read_tokens ?? 0
-            const promptTokens = entry.token_usage?.prompt ?? entry.token_usage?.prompt_tokens ?? 0
+            const promptTokens =
+              entry.token_usage?.total_input ??
+              entry.token_usage?.total_input_tokens ??
+              entry.token_usage?.prompt ??
+              entry.token_usage?.prompt_tokens ??
+              0
             const callNumber = modelNumbers.get(entry.id)
             const toolNumber = toolNumbers.get(entry.id)
             return (
@@ -710,7 +720,7 @@ function TrajectoryList({
                     {cacheRead > 0 && (
                       <span className="text-emerald-600 dark:text-emerald-400">
                         {promptTokens > 0
-                          ? t('runInspector.steps.cacheHitRate', { cached: formatMetric(cacheRead), rate: ((cacheRead / promptTokens) * 100).toFixed(1) })
+                          ? t('runInspector.steps.cacheHitRate', { cached: formatMetric(cacheRead), rate: Math.min(100, (cacheRead / promptTokens) * 100).toFixed(1) })
                           : t('runInspector.steps.cacheHit', { cached: formatMetric(cacheRead) })}
                       </span>
                     )}

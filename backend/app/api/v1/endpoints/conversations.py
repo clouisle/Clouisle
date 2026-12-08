@@ -432,7 +432,7 @@ async def get_conversation_trends(
                     ti = _token_count(usage.get("total_input")) or p
                     cr = _token_count(usage.get("cache_read"))
                     cc = _token_count(usage.get("cache_creation"))
-                    tokens += p + c
+                    tokens += ti + c
                     prompt_tokens += ti
                     completion_tokens += c
                     cache_read_tokens += cr

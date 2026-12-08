@@ -31,6 +31,7 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Tooltip as UiTooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { NoTeamState } from './_components/no-team-state'
 import {
   ChartContainer,
@@ -218,14 +219,41 @@ function StatCard({
               <Skeleton className="mt-1 ml-auto h-8 w-20" />
             ) : (
               <>
-                <p className="mt-1 text-2xl font-bold tabular-nums" title={exactTitle}>
-                  {displayValue}
-                  {suffix && <span className="ml-1 text-sm font-normal text-muted-foreground">{suffix}</span>}
-                </p>
-                {hint && (
-                  <p className="mt-0.5 truncate text-xs text-muted-foreground" title={hint}>
-                    {hint}
+                {exactTitle ? (
+                  <UiTooltip>
+                    <TooltipTrigger
+                      render={
+                        <span
+                          tabIndex={0}
+                          className="mt-1 inline-block text-2xl font-bold tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+                        />
+                      }
+                    >
+                      {displayValue}
+                      {suffix && <span className="ml-1 text-sm font-normal text-muted-foreground">{suffix}</span>}
+                    </TooltipTrigger>
+                    <TooltipContent>{exactTitle}</TooltipContent>
+                  </UiTooltip>
+                ) : (
+                  <p className="mt-1 text-2xl font-bold tabular-nums">
+                    {displayValue}
+                    {suffix && <span className="ml-1 text-sm font-normal text-muted-foreground">{suffix}</span>}
                   </p>
+                )}
+                {hint && (
+                  <UiTooltip>
+                    <TooltipTrigger
+                      render={
+                        <span
+                          tabIndex={0}
+                          className="mt-0.5 block truncate text-xs text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+                        />
+                      }
+                    >
+                      {hint}
+                    </TooltipTrigger>
+                    <TooltipContent>{hint}</TooltipContent>
+                  </UiTooltip>
                 )}
               </>
             )}

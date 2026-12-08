@@ -251,7 +251,7 @@ def agent_terminal_summary(
         )
         tokens = max(0, int(usage.get("total", usage.get("total_tokens", 0)) or 0))
         if not tokens:
-            tokens = max(0, int(usage.get("prompt", 0) or 0)) + completion_tokens
+            tokens = prompt_tokens + completion_tokens
     except (AttributeError, TypeError, ValueError):
         prompt_tokens = 0
         completion_tokens = 0
