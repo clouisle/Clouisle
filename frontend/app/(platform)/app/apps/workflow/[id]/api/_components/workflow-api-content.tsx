@@ -118,7 +118,7 @@ if (result.code === 0) {
       <div className="mx-auto max-w-5xl space-y-6 px-6 pb-20">
         {/* Workflow Status Alert */}
         {!workflow.webhook_token && (
-          <Alert variant="destructive">
+          <Alert variant="warning">
             <AlertCircle className="h-4 w-4" />
             <AlertTitle>{t('noWebhookTitle')}</AlertTitle>
             <AlertDescription>{t('noWebhookDescription')}</AlertDescription>
