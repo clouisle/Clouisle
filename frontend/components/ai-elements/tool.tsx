@@ -205,7 +205,7 @@ export const ToolInput = ({ className, input, ...props }: ToolInputProps) => {
       </h4>
       <MessageScrollerProvider>
         <ToolDetailScroller label={t("parameters")}>
-          <CodeBlock size="sm" className="-mx-2 w-[calc(100%+1rem)] bg-muted/50">
+          <CodeBlock size="sm" className="bg-muted/50">
             <CodeBlockContent wrap>{JSON.stringify(input, null, 2)}</CodeBlockContent>
           </CodeBlock>
         </ToolDetailScroller>
