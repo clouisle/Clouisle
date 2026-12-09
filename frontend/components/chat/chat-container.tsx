@@ -433,7 +433,7 @@ export function ChatContainer({
       defaultScrollPosition="end"
     >
       <div className={cn('relative h-full', className)}>
-        <MessageScroller className="absolute inset-0 pt-[60px]">
+        <MessageScroller className="absolute inset-0">
           <MessageScrollerViewport
             data-chat-scroller
             ref={setViewport}
