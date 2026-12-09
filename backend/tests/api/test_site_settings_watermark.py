@@ -64,13 +64,13 @@ async def test_validate_watermark_content_accepts_max_length():
     ("key", "value"),
     [
         ("watermark_opacity", 1),
-        ("watermark_opacity", 50),
-        ("watermark_font_size", 10),
-        ("watermark_font_size", 48),
-        ("watermark_rotation", -90),
-        ("watermark_rotation", 90),
-        ("watermark_gap", 60),
-        ("watermark_gap", 600),
+        ("watermark_opacity", 100),
+        ("watermark_font_size", 4),
+        ("watermark_font_size", 200),
+        ("watermark_rotation", -180),
+        ("watermark_rotation", 180),
+        ("watermark_gap", 0),
+        ("watermark_gap", 2000),
     ],
 )
 async def test_validate_watermark_integers_accept_bounds(key, value):
@@ -82,13 +82,13 @@ async def test_validate_watermark_integers_accept_bounds(key, value):
     ("key", "value"),
     [
         ("watermark_opacity", 0),
-        ("watermark_opacity", 51),
-        ("watermark_font_size", 9),
-        ("watermark_font_size", 49),
-        ("watermark_rotation", -91),
-        ("watermark_rotation", 91),
-        ("watermark_gap", 59),
-        ("watermark_gap", 601),
+        ("watermark_opacity", 101),
+        ("watermark_font_size", 3),
+        ("watermark_font_size", 201),
+        ("watermark_rotation", -181),
+        ("watermark_rotation", 181),
+        ("watermark_gap", -1),
+        ("watermark_gap", 2001),
         ("watermark_gap", True),
         ("watermark_gap", "180"),
         ("watermark_gap", 180.0),
@@ -143,15 +143,15 @@ async def test_get_public_settings_clamps_watermark_integers(_public_settings):
     _public_settings.update(
         {
             "watermark_opacity": 999,
-            "watermark_rotation": -120,
-            "watermark_gap": 12,
+            "watermark_rotation": -240,
+            "watermark_gap": 3000,
             "watermark_font_size": "big",
         }
     )
     data = (await get_public_settings())["data"]
-    assert data.watermark_opacity == 50
-    assert data.watermark_rotation == -90
-    assert data.watermark_gap == 60
+    assert data.watermark_opacity == 100
+    assert data.watermark_rotation == -180
+    assert data.watermark_gap == 2000
     assert data.watermark_font_size == 16
 
 

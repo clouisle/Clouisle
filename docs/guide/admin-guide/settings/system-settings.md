@@ -326,10 +326,10 @@ The **Watermark** category (`/site-settings/watermark`) overlays a repeating, pe
 ```yaml
 watermark_enabled: false
 watermark_content: "{username} {date} {time}"   # max 200 characters
-watermark_opacity: 10        # 1-50 percent
-watermark_font_size: 16      # 10-48 pixels
-watermark_rotation: -22      # -90 to 90 degrees
-watermark_gap: 120           # 60-600 pixels between tiles
+watermark_opacity: 10        # 1-100 percent
+watermark_font_size: 16      # 4-200 pixels
+watermark_rotation: -22      # -180 to 180 degrees
+watermark_gap: 120           # 0-2000 pixels between tiles
 watermark_color: ""          # empty = theme foreground color, otherwise hex
 ```
 
