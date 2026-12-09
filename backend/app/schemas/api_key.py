@@ -99,6 +99,7 @@ class APIKeyResponse(BaseModel):
     scopes: List[str]
     rate_limit: int
     is_active: bool
+    knowledge_base_restricted: bool = False
     expires_at: Optional[datetime]
     last_used_at: Optional[datetime]
     agents: List[APIKeyAgentInfo] = Field(

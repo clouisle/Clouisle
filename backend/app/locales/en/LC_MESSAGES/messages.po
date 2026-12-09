@@ -400,6 +400,9 @@ msgstr "Rate limiting is temporarily unavailable. Please retry later."
 msgid "api_key_no_knowledge_base_access"
 msgstr "This API key cannot access the requested knowledge base."
 
+msgid "api_key_knowledge_base_restriction_empty"
+msgstr "This API key's knowledge bases are no longer available. Bind a knowledge base before using it."
+
 msgid "api_key_required"
 msgstr "API key is required for webhook calls"
 

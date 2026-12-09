@@ -398,6 +398,9 @@ msgstr "速率限制服务暂时不可用，请稍后重试。"
 msgid "api_key_no_knowledge_base_access"
 msgstr "该 API 密钥无权访问所请求的知识库。"
 
+msgid "api_key_knowledge_base_restriction_empty"
+msgstr "该 API 密钥绑定的知识库已不可用，请先绑定知识库再使用。"
+
 msgid "api_key_required"
 msgstr "Webhook 调用需要 API 密钥"
 

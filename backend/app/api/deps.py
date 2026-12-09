@@ -357,12 +357,21 @@ async def check_api_key_knowledge_base_access(
         return  # JWT 认证，跳过检查
 
     knowledge_bases = await api_key.knowledge_bases.all()
-    if not knowledge_bases:
+    if knowledge_bases:
+        if knowledge_base_id not in {kb.id for kb in knowledge_bases}:
+            raise BusinessError(
+                code=ResponseCode.PERMISSION_DENIED,
+                msg_key="api_key_no_knowledge_base_access",
+                status_code=status.HTTP_403_FORBIDDEN,
+            )
         return
 
-    if knowledge_base_id not in {kb.id for kb in knowledge_bases}:
+    # A key whose bindings were configured stays restricted even after its
+    # last bound knowledge base is deleted. Only keys that were never
+    # restricted may fall back to all owner-accessible bases.
+    if getattr(api_key, "knowledge_base_restricted", False):
         raise BusinessError(
             code=ResponseCode.PERMISSION_DENIED,
-            msg_key="api_key_no_knowledge_base_access",
+            msg_key="api_key_knowledge_base_restriction_empty",
             status_code=status.HTTP_403_FORBIDDEN,
         )

@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-09T04:48:19.678Z
+// GENERATED — 2026-12-09T05:44:02.932Z
 // Source: i18n/en/onboarding.json
 export type OnboardingMessages = {
   onboarding: {

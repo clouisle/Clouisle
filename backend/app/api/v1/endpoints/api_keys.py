@@ -49,6 +49,9 @@ async def build_api_key_response(
         "scopes": api_key.scopes,
         "rate_limit": api_key.rate_limit,
         "is_active": api_key.is_active,
+        "knowledge_base_restricted": bool(
+            getattr(api_key, "knowledge_base_restricted", False)
+        ),
         "expires_at": api_key.expires_at,
         "last_used_at": api_key.last_used_at,
         "created_at": api_key.created_at,
@@ -308,6 +311,7 @@ async def create_api_key(
             user_id=current_user.id,
             scopes=data.scopes,
             rate_limit=data.rate_limit,
+            knowledge_base_restricted=bool(knowledge_bases),
             expires_at=data.expires_at,
             using_db=connection,
         )
@@ -442,6 +446,8 @@ async def update_api_key(
             exclude_unset=True,
             exclude={"agent_ids", "workflow_ids", "knowledge_base_ids"},
         )
+        if new_knowledge_bases is not None:
+            update_data["knowledge_base_restricted"] = bool(new_knowledge_bases)
         if update_data:
             await api_key.update_from_dict(update_data)
             await api_key.save(using_db=connection)

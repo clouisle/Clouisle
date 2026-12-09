@@ -53,6 +53,13 @@ class APIKey(models.Model):
             description="Knowledge bases this API key can retrieve from",
         )
     )
+    knowledge_base_restricted = fields.BooleanField(
+        default=False,
+        description=(
+            "True when knowledge-base bindings were configured; an empty "
+            "binding list then denies retrieval instead of allowing all"
+        ),
+    )
 
     # 权限和限制
     scopes: list = fields.JSONField(

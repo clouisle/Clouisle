@@ -55,7 +55,7 @@ def _user(*, superuser=False, permissions=("kb:test",)):
     )
 
 
-def _api_key(*, knowledge_bases=(), rate_limit=1000):
+def _api_key(*, knowledge_bases=(), rate_limit=1000, restricted=False):
     return SimpleNamespace(
         id=uuid4(),
         name="fake key",
@@ -65,11 +65,13 @@ def _api_key(*, knowledge_bases=(), rate_limit=1000):
         is_active=True,
         expires_at=None,
         rate_limit=rate_limit,
+        knowledge_base_restricted=restricted,
         knowledge_bases=SimpleNamespace(
             all=AsyncMock(return_value=list(knowledge_bases)),
             add=AsyncMock(),
             clear=AsyncMock(),
         ),
+        update_from_dict=AsyncMock(),
         save=AsyncMock(),
     )
 
@@ -136,6 +138,9 @@ async def test_update_audits_knowledge_base_binding_changes(
     changes = audit.await_args.kwargs["changes"]
     assert changes["before"]["knowledge_base_ids"] == [str(before.id)]
     assert changes["after"]["knowledge_base_ids"] == [str(after.id)]
+    assert (
+        api_key.update_from_dict.await_args.args[0]["knowledge_base_restricted"] is True
+    )
 
 
 @pytest.mark.asyncio
@@ -228,6 +233,7 @@ async def test_create_api_key_binds_knowledge_bases(monkeypatch, api_key_transac
     )
 
     created.knowledge_bases.add.assert_awaited_once_with(kb, using_db=None)
+    assert api_keys.APIKey.create.await_args.kwargs["knowledge_base_restricted"] is True
     assert result["data"]["key"] == "clou_secret"
 
 
@@ -236,6 +242,17 @@ async def test_key_without_bindings_may_retrieve_any_accessible_base():
     api_key = _api_key(knowledge_bases=())
 
     await deps.check_api_key_knowledge_base_access(api_key, uuid4())
+
+
+@pytest.mark.asyncio
+async def test_restricted_key_without_bindings_is_denied():
+    api_key = _api_key(knowledge_bases=(), restricted=True)
+
+    with pytest.raises(BusinessError) as caught:
+        await deps.check_api_key_knowledge_base_access(api_key, uuid4())
+
+    assert caught.value.code == ResponseCode.PERMISSION_DENIED
+    assert caught.value.msg_key == "api_key_knowledge_base_restriction_empty"
 
 
 @pytest.mark.asyncio

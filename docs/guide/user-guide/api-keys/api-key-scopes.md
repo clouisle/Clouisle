@@ -11,7 +11,7 @@ What actually controls an API key's access is:
 - **Active state**: the key must be `is_active` and not expired
 - **Agent associations**: if the key is associated with specific agents, it can only access those agents; if it has no agent associations, it can access all agents
 - **Workflow associations**: same rule as agents — restricted to associated workflows, or all workflows when none are associated
-- **Knowledge base associations**: when bound, the key can only retrieve from those knowledge bases. Removing a binding restricts access only while at least one binding remains; an empty list allows every knowledge base the owner can access. To revoke the key's access, deactivate or delete the key
+- **Knowledge base associations**: when bound, the key can only retrieve from those knowledge bases. Clearing every binding yourself makes the key unrestricted again. If a bound knowledge base is deleted instead, the key stays restricted with no targets and rejects retrieval until another binding is added; deactivate or delete the key to revoke access entirely
 - **User permissions**: the key authenticates as its owner user, so the owner's role permissions apply to all requests
 
 ## Default Value

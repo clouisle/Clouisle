@@ -181,6 +181,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     },
     "api_key_deleted": {"en": "API key deleted successfully", "zh": "API 密钥删除成功"},
     "api_key_expired": {"en": "API key has expired", "zh": "API 密钥已过期"},
+    "api_key_knowledge_base_restriction_empty": {
+        "en": "This API key's knowledge bases are no longer available. Bind a knowledge base before using it.",
+        "zh": "该 API 密钥绑定的知识库已不可用，请先绑定知识库再使用。",
+    },
     "api_key_no_agent_access": {
         "en": "This API key does not have access to the requested Agent",
         "zh": "此 API 密钥无权访问请求的 Agent",

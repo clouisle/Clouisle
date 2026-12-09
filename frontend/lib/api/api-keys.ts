@@ -33,6 +33,7 @@ export interface APIKey {
   scopes: string[]
   rate_limit: number
   is_active: boolean
+  knowledge_base_restricted: boolean
   expires_at: string | null
   last_used_at: string | null
   agents: APIKeyAgent[]
