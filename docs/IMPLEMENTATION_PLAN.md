@@ -1,6 +1,12 @@
 # Implementation Plan
 
 ## Active
+- **kb-api-access** — Add API-key access to knowledge-base retrieval. See [plan](plan/kb-api-access.md).
+  - [ ] 1. Add isolated knowledge-base keys and explicit resource bindings
+  - [ ] 2. Expose and verify the read-only retrieval endpoint
+  - [ ] 3. Add API Access and key management to the UI
+  - [ ] 4. Verify compatibility and document external integration
+
 - **pr-535-review** — Address protocol, replay and compression review findings. See [plan](plan/pr-535-review.md).
   - [x] 1. Correct provider requests and stream completion
   - [x] 2. Preserve tool replay across pauses and provider changes
