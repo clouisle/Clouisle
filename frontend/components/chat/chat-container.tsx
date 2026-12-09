@@ -437,7 +437,7 @@ export function ChatContainer({
           <MessageScrollerViewport
             data-chat-scroller
             ref={setViewport}
-            className="scroll-fade-y pt-[60px] [scrollbar-gutter:stable] overscroll-contain"
+            className="scroll-fade-y pt-[60px] [scrollbar-gutter:stable] overscroll-contain [--chat-sticky-offset:60px]"
             onScroll={handleScroll}
           >
             <MessageScrollerContent className="gap-0" aria-busy={isLoading || isStreaming}>
