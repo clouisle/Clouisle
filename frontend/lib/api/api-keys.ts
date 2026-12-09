@@ -18,6 +18,12 @@ export interface APIKeyWorkflow {
   icon?: string | null
 }
 
+export interface APIKeyKnowledgeBase {
+  id: string
+  name: string
+  icon?: string | null
+}
+
 export interface APIKey {
   id: string
   name: string
@@ -27,10 +33,12 @@ export interface APIKey {
   scopes: string[]
   rate_limit: number
   is_active: boolean
+  knowledge_base_restricted: boolean
   expires_at: string | null
   last_used_at: string | null
   agents: APIKeyAgent[]
   workflows: APIKeyWorkflow[]
+  knowledge_bases: APIKeyKnowledgeBase[]
   created_at: string
   updated_at: string
 }
@@ -53,6 +61,7 @@ export interface APIKeyCreateInput {
   expires_at?: string | null
   agent_ids?: string[]
   workflow_ids?: string[]
+  knowledge_base_ids?: string[]
 }
 
 export interface APIKeyUpdateInput {
@@ -63,6 +72,7 @@ export interface APIKeyUpdateInput {
   is_active?: boolean
   agent_ids?: string[]
   workflow_ids?: string[]
+  knowledge_base_ids?: string[]
 }
 
 export interface APIKeyQueryParams {

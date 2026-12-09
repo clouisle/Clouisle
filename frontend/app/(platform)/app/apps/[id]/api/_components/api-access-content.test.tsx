@@ -33,6 +33,12 @@ mock.module('@/components/ui/tabs', () => ({
 mock.module('@/components/permission-guard', () => ({
   PermissionGuard: ({ children }: React.PropsWithChildren) => <>{children}</>,
 }))
+mock.module('../../../../api-keys/_components/api-key-dialog', () => ({
+  APIKeyDialog: () => null,
+}))
+mock.module('../../../../api-keys/_components/show-key-dialog', () => ({
+  ShowKeyDialog: () => null,
+}))
 
 const { ApiAccessContent } = await import('./api-access-content')
 

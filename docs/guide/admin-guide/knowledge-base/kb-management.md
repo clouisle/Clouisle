@@ -493,33 +493,18 @@ There is no ZIP/multi-file bulk upload or bulk metadata update. Upload files ind
 
 ### Manage Knowledge Bases via API
 
-See [Knowledge Bases API](../../api-reference/endpoints/knowledge-bases.md) for details.
+Open a knowledge base and choose **访问 API / Access API** to copy a retrieval example and create an API key bound to that knowledge base. The key is shown once at creation and can be rebound, disabled or deleted from **API Keys**.
+
+External integrations use the retrieval endpoint with an API key or JWT session. API keys that bind knowledge bases can only retrieve those knowledge bases; unbound keys follow the owner's access. Management routes (list, create, update, upload, delete) still require a JWT user session. See [Knowledge Bases API](../../api-reference/endpoints/knowledge-bases.md#retrieve-from-an-external-service).
 
 **Common Operations:**
-```python
-# List KBs — filters: team_id, search, status, own_only (no all_teams parameter)
-kbs = api.get("/api/v1/knowledge-bases", params={"team_id": "team-123"})
 
-# Create KB for team
-kb = api.post("/api/v1/knowledge-bases", json={
-    "name": "Product Docs",
-    "team_id": "team-123",
-    "embedding_model_id": "model-456",
-    "settings": {"chunk_size": 1000, "chunk_overlap": 100, "search_mode": "hybrid"}
-})
-
-# Upload document
-with open("document.pdf", "rb") as f:
-    doc = api.post(
-        f"/api/v1/knowledge-bases/{kb_id}/documents/upload",
-        files={"file": f}
-    )
-
-# Search KB
-results = api.post(f"/api/v1/knowledge-bases/{kb_id}/search", json={
-    "query": "How to reset password?",
-    "top_k": 5
-})
+```bash
+# Retrieve document chunks from an external service
+curl -X POST "https://your-domain.com/api/v1/knowledge-bases/{kb_id}/retrieve" \
+  -H "Authorization: Bearer clou_<your-api-key>" \
+  -H "Content-Type: application/json" \
+  -d '{"query": "How do I reset my password?", "top_k": 5}'
 ```
 
 ## Related Documentation

@@ -24,7 +24,6 @@ export function ApiDocLayout({ label, groups, methods, children }: {
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row">
         {active && (
           <nav aria-label={label} className="max-h-56 shrink-0 overflow-auto border-b bg-muted/40 md:max-h-none md:w-60 md:border-r md:border-b-0">
-            <div className="border-b px-4 py-3 text-sm font-semibold">{label}</div>
             <div className="space-y-2 p-3">
               {groups.map(group => (
                 <div key={group.title}>

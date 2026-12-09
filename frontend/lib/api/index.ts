@@ -256,6 +256,7 @@ export {
   type APIKey,
   type APIKeyWithSecret,
   type APIKeyStats,
+  type APIKeyKnowledgeBase,
   type APIKeyCreateInput,
   type APIKeyUpdateInput,
   type APIKeyQueryParams,

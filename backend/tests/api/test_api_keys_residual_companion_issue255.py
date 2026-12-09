@@ -29,6 +29,12 @@ class APIKeyQuery:
     def prefetch_related(self, *_relations):
         return self
 
+    def using_db(self, _connection):
+        return self
+
+    def select_for_update(self):
+        return self
+
     async def count(self):
         return len(self.result)
 
@@ -64,7 +70,9 @@ async def test_api_keys_issue255_list_builds_each_status_condition(monkeypatch, 
 
 
 @pytest.mark.anyio
-async def test_api_keys_issue255_update_omits_relationship_changes(monkeypatch):
+async def test_api_keys_issue255_update_omits_relationship_changes(
+    monkeypatch, api_key_transaction
+):
     api_key_id = uuid4()
     owner = SimpleNamespace(id=uuid4(), is_superuser=False)
     relation_agents = SimpleNamespace(clear=AsyncMock(), add=AsyncMock())
@@ -75,6 +83,9 @@ async def test_api_keys_issue255_update_omits_relationship_changes(monkeypatch):
         name="key",
         agents=relation_agents,
         workflows=relation_workflows,
+        knowledge_bases=SimpleNamespace(
+            all=AsyncMock(return_value=[]), clear=AsyncMock(), add=AsyncMock()
+        ),
         update_from_dict=AsyncMock(),
         save=AsyncMock(),
     )

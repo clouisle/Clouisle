@@ -118,6 +118,14 @@ async def run_bootstrap_steps() -> None:
 
     await migrate_api_key_approval_schema()
 
+    # A restricted knowledge-base key keeps its restriction when its last
+    # binding is deleted. Existing keys default to unrestricted.
+    from app.core.api_key_knowledge_base_restriction_migration import (
+        migrate_api_key_knowledge_base_restriction,
+    )
+
+    await migrate_api_key_knowledge_base_restriction()
+
     # Run migrations BEFORE generating schemas
     from app.core.init_data import (
         init_agent_tools_credentials,

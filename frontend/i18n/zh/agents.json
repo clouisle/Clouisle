@@ -191,6 +191,7 @@
       "title": "访问 API",
       "description": "通过 API 集成此 Agent 到您的应用程序中",
       "manageApiKeys": "管理 API 密钥",
+      "createApiKey": "创建 API 密钥",
       "draftWarningTitle": "草稿 Agent",
       "draftWarningDescription": "草稿状态只影响发布和发现。API 请求仍要求调用方有此 Agent 的访问权限，并携带有效的 Bearer JWT 或 API 密钥。",
       "endpoint": "API 端点",

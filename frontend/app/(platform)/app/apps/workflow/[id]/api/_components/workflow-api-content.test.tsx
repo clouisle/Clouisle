@@ -42,6 +42,12 @@ mock.module('@/components/ui/tabs', () => ({
 mock.module('@/components/permission-guard', () => ({
   PermissionGuard: ({ children }: React.PropsWithChildren) => <>{children}</>,
 }))
+mock.module('../../../../../api-keys/_components/api-key-dialog', () => ({
+  APIKeyDialog: ({ open }: { open: boolean }) => <div data-key-dialog={String(open)} />,
+}))
+mock.module('../../../../../api-keys/_components/show-key-dialog', () => ({
+  ShowKeyDialog: () => null,
+}))
 
 const { WorkflowApiContent } = await import('./workflow-api-content')
 
@@ -124,7 +130,7 @@ describe('WorkflowApiContent', () => {
     expect(payloads).toContainEqual({ query: '', count: 0, report: '<data.url>', photos: ['<data.url>'] })
   })
 
-  test('opens API key management and copies a code sample with confirmation reset', async () => {
+  test('opens API key creation and copies a code sample with confirmation reset', async () => {
     let resetCopied: (() => void) | undefined
     globalThis.setTimeout = ((callback: () => void) => {
       resetCopied = callback
@@ -137,12 +143,13 @@ describe('WorkflowApiContent', () => {
     const section = renderer.root.findAllByType('section').find(node =>
       !node.props.hidden && node.findAllByType('code').some(code => code.children.join('') === 'Authorization: Bearer YOUR_API_KEY')
     )!
+    const createButton = renderer.root.findAllByType('button')
+      .find(button => button.children.includes('createApiKey'))!
+    act(() => createButton.props.onClick())
+    expect(renderer.root.findAllByProps({ 'data-key-dialog': 'true' })).toHaveLength(1)
+
     const buttons = section.findAllByType('button')
-
-    act(() => buttons[0].props.onClick())
-    expect(open).toHaveBeenCalledWith('/app/api-keys', '_blank')
-
-    await act(async () => buttons[1].props.onClick())
+    await act(async () => buttons[0].props.onClick())
     expect(writeText).toHaveBeenCalledWith('Authorization: Bearer YOUR_API_KEY')
     expect(success).toHaveBeenCalledWith('copiedToClipboard')
     expect(renderer.root.findAllByProps({ 'data-icon': 'check' })).toHaveLength(1)

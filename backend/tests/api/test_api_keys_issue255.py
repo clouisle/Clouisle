@@ -63,7 +63,7 @@ async def test_activate_api_key_happy_path(monkeypatch):
     result = await api_keys.activate_api_key(MagicMock(), key.id, current_user)
 
     assert key.is_active is True
-    key.save.assert_awaited_once_with()
+    key.save.assert_awaited_once_with(update_fields=["is_active"])
     audit_log.assert_awaited_once()
     assert result["data"] == {"id": key.id}
     assert result["code"] == ResponseCode.SUCCESS

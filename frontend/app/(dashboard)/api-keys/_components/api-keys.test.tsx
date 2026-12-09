@@ -16,6 +16,8 @@ const toast = { success: mock(), error: mock() }
 mock.module('@/lib/api', () => ({
   apiKeysApi,
   agentsApi,
+  adminKnowledgeBasesApi: { getKnowledgeBases: () => Promise.resolve({ items: [] }) },
+  knowledgeBasesApi: { getKnowledgeBases: () => Promise.resolve({ items: [] }) },
   workflowsApi,
 }))
 mock.module('sonner', () => ({ toast }))

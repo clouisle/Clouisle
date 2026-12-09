@@ -50,6 +50,7 @@ async def test_runtime_schema_reports_the_missing_tables():
             "agents",
             "agent_runs",
             "site_settings",
+            "api_key_knowledge_bases",
             "project_document_agent_assets",
             "project_document_agent_artifacts",
             "project_document_agent_pending_videos",

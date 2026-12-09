@@ -19,7 +19,9 @@ The Knowledge Bases API allows you to:
 
 ## Authentication
 
-All endpoints require an authenticated JWT user session. API-key authentication is not accepted by these knowledge-base routes.
+All management endpoints require an authenticated JWT user session. API-key authentication is not accepted by those routes.
+
+The only exception is `POST /api/v1/knowledge-bases/{kb_id}/retrieve`, which is designed for external integrations: it accepts either a JWT session or the same API keys used for Agents and Workflows. See [Retrieve from an External Service](#retrieve-from-an-external-service).
 
 **Required scopes:**
 - `kb:read` - List and view knowledge bases
@@ -932,6 +934,81 @@ DELETE /api/v1/knowledge-bases/{kb_id}/share/{team_id} HTTP/1.1
 Authorization: Bearer <token>
 ```
 
+## Retrieve from an External Service
+
+Search one knowledge base from an external service using a JWT session or an API key. When an API key is bound to specific knowledge bases, the requested knowledge base must be one of them; a key without knowledge-base bindings may retrieve any knowledge base its owner can access. Permissions, sharing, bindings and key state are re-checked on every request.
+
+### Endpoint
+
+```http
+POST /api/v1/knowledge-bases/{kb_id}/retrieve
+Authorization: Bearer <token or API key>
+Content-Type: application/json
+```
+
+### Request Body
+
+```json
+{
+  "query": "How do I reset my password?",
+  "top_k": 5
+}
+```
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `query` | string | Yes | Question to search for (1–1000 characters after trimming) |
+| `top_k` | integer | No | Number of chunks to return (1–20). Defaults to the knowledge base's `top_k`, capped at 20 |
+
+Search mode, thresholds, hybrid weights and reranking come from the knowledge base settings; callers cannot override them. Retrieval uses the model and team of the knowledge base.
+
+### Request Example
+
+```bash
+curl -X POST "https://your-domain.com/api/v1/knowledge-bases/{kb_id}/retrieve" \
+  -H "Authorization: Bearer YOUR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"query": "How do I reset my password?", "top_k": 5}'
+```
+
+### Response
+
+```json
+{
+  "code": 0,
+  "msg": "Search completed",
+  "data": {
+    "results": [
+      {
+        "chunk_id": "0f6c…",
+        "document_id": "a12b…",
+        "document_name": "Handbook.pdf",
+        "content": "Open Settings → Security to reset your password.",
+        "score": 0.87
+      }
+    ],
+    "total": 1
+  }
+}
+```
+
+Only `chunk_id`, `document_id`, `document_name`, `content` and `score` are returned. Diagnostics, retrieval settings, model configuration and download links are never exposed. No matches return `200` with an empty `results` array.
+
+### Retrieval Errors
+
+| Status | Code | Condition |
+|--------|------|-----------|
+| `401` | `2000` | Missing credentials |
+| `401` | `2001` | Invalid or disabled API key |
+| `401` | `2002` | Expired API key |
+| `403` | `2003` | Invalid JWT |
+| `403` | `3000` | The key is bound to other knowledge bases, or the caller no longer has `kb:test` permission |
+| `404` | `6000` | Knowledge base missing or no longer visible to the caller |
+| `429` | `5400` | Key rate limit exceeded |
+| `409` | `6008` | Knowledge base is not active |
+| `422` | `1001` | Invalid request body |
+| `503` | `1005` | Retrieval dependency failure or rate-limit store unavailable |
+
 ## Error Codes
 
 | Code | Message | Description |
@@ -944,7 +1021,7 @@ Authorization: Bearer <token>
 | `3000` | Permission denied | Insufficient permissions |
 | `1001` | Validation failed | Invalid request data |
 
-> **Note:** No per-endpoint rate limits are implemented. There is no rate-limit middleware on these endpoints.
+> **Note:** JWT management endpoints have no per-endpoint rate limit. The API-key retrieval endpoint enforces the key's `rate_limit` (per minute, shared across its knowledge bases; `0` means unlimited).
 
 ## Related Documentation
 
@@ -956,4 +1033,4 @@ Authorization: Bearer <token>
 
 ---
 
-**Last Updated**: 2026-09-26
+**Last Updated**: 2026-12-09

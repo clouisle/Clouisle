@@ -181,15 +181,27 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     },
     "api_key_deleted": {"en": "API key deleted successfully", "zh": "API 密钥删除成功"},
     "api_key_expired": {"en": "API key has expired", "zh": "API 密钥已过期"},
+    "api_key_knowledge_base_restriction_empty": {
+        "en": "This API key's knowledge bases are no longer available. Bind a knowledge base before using it.",
+        "zh": "该 API 密钥绑定的知识库已不可用，请先绑定知识库再使用。",
+    },
     "api_key_no_agent_access": {
         "en": "This API key does not have access to the requested Agent",
         "zh": "此 API 密钥无权访问请求的 Agent",
+    },
+    "api_key_no_knowledge_base_access": {
+        "en": "This API key cannot access the requested knowledge base.",
+        "zh": "该 API 密钥无权访问所请求的知识库。",
     },
     "api_key_no_workflow_access": {
         "en": "This API key does not have access to the requested Workflow",
         "zh": "此 API 密钥无权访问请求的工作流",
     },
     "api_key_not_found": {"en": "API key not found", "zh": "API 密钥未找到"},
+    "api_key_rate_limit_unavailable": {
+        "en": "Rate limiting is temporarily unavailable. Please retry later.",
+        "zh": "速率限制服务暂时不可用，请稍后重试。",
+    },
     "api_key_required": {
         "en": "API key is required for webhook calls",
         "zh": "Webhook 调用需要 API 密钥",
@@ -1806,6 +1818,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "No relevant information found in the knowledge base.",
         "zh": "知识库中未找到相关信息。",
     },
+    "kb_not_active": {
+        "en": "This knowledge base is not active.",
+        "zh": "该知识库当前不可用。",
+    },
     "kb_not_found": {"en": "Knowledge base not found", "zh": "知识库未找到"},
     "kb_share_not_found": {
         "en": "Knowledge base share not found",
@@ -1838,6 +1854,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "kling_task_polling_timed_out": {
         "en": "Kling task polling timed out",
         "zh": "Kling 任务轮询超时",
+    },
+    "knowledge_base_retrieval_unavailable": {
+        "en": "Knowledge base retrieval is temporarily unavailable.",
+        "zh": "知识库检索暂时不可用。",
     },
     "llm_processing_failed": {"en": "LLM processing failed", "zh": "LLM 处理失败"},
     "login_successful": {"en": "Login successful", "zh": "登录成功"},
@@ -3116,6 +3136,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "zh": "沙箱隔离不可用：宿主内核不允许非特权用户命名空间。请在宿主内核启用（所需 sysctl 配置详见代码沙箱部署文档）。",
     },
     "search_completed": {"en": "Search completed", "zh": "搜索完成"},
+    "service_unavailable": {
+        "en": "Service temporarily unavailable",
+        "zh": "服务暂时不可用",
+    },
     "session_expired_new_login": {
         "en": "Your session has expired due to a new login from another device",
         "zh": "由于在其他设备登录，您的会话已过期",

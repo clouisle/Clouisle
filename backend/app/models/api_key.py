@@ -8,6 +8,7 @@ if TYPE_CHECKING:
     from .user import User
     from .agent import Agent
     from .workflow import Workflow
+    from .knowledge_base import KnowledgeBase
 
 
 class APIKey(models.Model):
@@ -21,7 +22,6 @@ class APIKey(models.Model):
     key_hash = fields.CharField(
         max_length=255, description="Hashed API key for secure storage"
     )
-
     # 关联用户
     user: fields.ForeignKeyRelation["User"] = fields.ForeignKeyField(  # type: ignore
         "models.User", related_name="api_keys", on_delete=fields.CASCADE
@@ -42,6 +42,23 @@ class APIKey(models.Model):
         related_name="api_keys",
         through="api_key_workflows",
         description="Workflows this API key can access",
+    )
+
+    # 关联可检索的知识库（多对多，仅知识库密钥使用）
+    knowledge_bases: fields.ManyToManyRelation["KnowledgeBase"] = (
+        fields.ManyToManyField(  # type: ignore
+            "models.KnowledgeBase",
+            related_name="api_keys",
+            through="api_key_knowledge_bases",
+            description="Knowledge bases this API key can retrieve from",
+        )
+    )
+    knowledge_base_restricted = fields.BooleanField(
+        default=False,
+        description=(
+            "True when knowledge-base bindings were configured; an empty "
+            "binding list then denies retrieval instead of allowing all"
+        ),
     )
 
     # 权限和限制

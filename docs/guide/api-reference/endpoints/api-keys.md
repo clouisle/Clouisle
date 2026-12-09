@@ -87,6 +87,7 @@ curl -X GET "https://your-domain.com/api/v1/api-keys" \
           }
         ],
         "workflows": [],
+        "knowledge_bases": [],
         "created_at": "2026-02-11T10:00:00Z",
         "updated_at": "2026-02-11T10:00:00Z"
       },
@@ -222,6 +223,9 @@ POST /api/v1/api-keys
 | `expires_at` | string | No | Expiration date (ISO 8601) |
 | `agent_ids` | array | No | Agent IDs this key can access (empty = no restriction) |
 | `workflow_ids` | array | No | Workflow IDs this key can access (empty = no restriction) |
+| `knowledge_base_ids` | array | No | Knowledge bases this key can retrieve (empty = all knowledge bases the owner can access) |
+
+Bindings are validated against the key **owner**, even when an administrator edits the key. While at least one binding remains, the key is restricted to it. Clearing every binding yourself makes the key unrestricted again. If the **last** bound knowledge base is deleted instead, the key keeps its restricted state with no targets (`knowledge_base_restricted: true`) and retrieval is rejected until another binding is added. Deactivate or delete the key to revoke access.
 
 ### Request Example
 
@@ -469,7 +473,7 @@ curl -X POST "https://your-domain.com/api/v1/api-keys/key-123/deactivate" \
 | `3000` | Permission denied | Insufficient permissions |
 | `1001` | Validation failed | Invalid request data |
 
-> **Note:** No per-endpoint rate limits are implemented. The `rate_limit` field is stored for informational purposes and is not enforced by middleware.
+> **Note:** The `rate_limit` field is enforced per key on `POST /api/v1/knowledge-bases/{kb_id}/retrieve` only (`429` above the allowance, `503` when the rate-limit store is unavailable). Other endpoints do not enforce it.
 
 ## Best Practices
 

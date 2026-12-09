@@ -134,7 +134,14 @@ class AuditLogService:
             "status",
             "error_message",
         ),
-        "api_key": ("name", "scopes", "rate_limit", "is_active", "expires_at"),
+        "api_key": (
+            "name",
+            "scopes",
+            "rate_limit",
+            "is_active",
+            "knowledge_base_restricted",
+            "expires_at",
+        ),
         "team": ("name", "description", "avatar_url"),
         "user": (
             "username",

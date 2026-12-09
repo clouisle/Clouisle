@@ -88,6 +88,7 @@ mock.module('lucide-react', () => ({
   Search: component('Search'),
   Cpu: component('Cpu'),
   ArrowUpDown: component('ArrowUpDown'),
+  Code2: component('Code2'),
   AlertCircle: component('AlertCircle'),
 }))
 const { default: KnowledgeBaseDetailPage } = await import('./page')
@@ -170,16 +171,18 @@ test('loads details, statistics, model metadata, and owner actions', async () =>
   expect(nodes.some((node) => node.props['data-testid'] === 'kb-upload-button')).toBe(true)
 
   const buttons = nodes.filter((node) => node.type === Button)
-  // 5 primary action buttons + 2 pending alert banner buttons (continue + dismiss)
-  expect(buttons).toHaveLength(7)
+  // 6 primary action buttons + 2 pending alert banner buttons (continue + dismiss)
+  expect(buttons).toHaveLength(8)
   ;(buttons[0].props.onClick as () => void)()
   ;(buttons[1].props.onClick as () => void)()
   ;(buttons[2].props.onClick as () => void)()
   ;(buttons[3].props.onClick as () => void)()
   ;(buttons[4].props.onClick as () => void)()
+  ;(buttons[5].props.onClick as () => void)()
 
   expect(push).toHaveBeenNthCalledWith(1, '/app/kb')
   expect(push).toHaveBeenNthCalledWith(2, '/app/kb/kb-1/search')
+  expect(push).toHaveBeenNthCalledWith(3, '/app/kb/kb-1/api')
 
   tree = render()
   nodes = descendants(tree)
@@ -194,7 +197,7 @@ test('hides update actions from non-owner members and silently refreshes documen
 
   let tree = await load()
   let nodes = descendants(tree)
-  expect(nodes.filter((node) => node.type === Button)).toHaveLength(2)
+  expect(nodes.filter((node) => node.type === Button)).toHaveLength(3)
   expect(text(tree)).toContain('archived')
 
   const table = nodes.find((node) => node.type === DocumentsTable)!
@@ -240,7 +243,7 @@ test('allows shared knowledge base from another team and marks documents read-on
   expect(table.props.readOnly).toBe(true)
 
   // Shared KB hides update/upload actions
-  expect(nodes.filter((node) => node.type === Button)).toHaveLength(2)
+  expect(nodes.filter((node) => node.type === Button)).toHaveLength(3)
 })
 test('renders pending batch banner and navigates with aggregated documents', async () => {
   stats = { ...stats, documents_by_status: { pending: 3 } }

@@ -59,6 +59,12 @@
     "allowedWorkflows": "Allowed Workflows",
     "allowedWorkflowsHint": "Select which Workflows this API key can access. Leave empty to allow all Workflows.",
     "noWorkflowsAvailable": "No published Workflows available.",
+    "allowedKnowledgeBases": "Allowed Knowledge Bases",
+    "allowedKnowledgeBasesHint": "Select which knowledge bases this API key can retrieve. Leave empty to allow all knowledge bases its owner can access.",
+    "noKnowledgeBasesAvailable": "No knowledge bases available.",
+    "knowledgeBaseUnavailable": "No longer accessible",
+    "knowledgeBaseRestrictionEmpty": "This key's bound knowledge bases were deleted. Retrieval is blocked until you bind a knowledge base again.",
+    "knowledgeBaseRestrictionClearedBySave": "Saving with no knowledge bases removes the restriction and allows every knowledge base this key's owner can access.",
     "agents": "Agents",
     "allAgents": "All Agents"
   }

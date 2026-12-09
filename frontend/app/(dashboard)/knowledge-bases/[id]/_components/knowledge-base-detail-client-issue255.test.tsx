@@ -37,6 +37,7 @@ mock.module('lucide-react', () => ({
   Search: icon('Search'),
   Cpu: icon('Cpu'),
   ArrowUpDown: icon('ArrowUpDown'),
+  Code2: icon('Code2'),
 }))
 mock.module('@/components/permission-guard', () => ({ PermissionGuard: ({ children }: { children: React.ReactNode }) => <>{children}</> }))
 mock.module('@/components/ui/button', () => ({ Button: (props: React.ButtonHTMLAttributes<HTMLButtonElement>) => <button {...props} /> }))

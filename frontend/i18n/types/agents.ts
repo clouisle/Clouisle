@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-06T15:03:54.669Z
+// GENERATED — 2026-12-09T06:04:00.643Z
 // Source: i18n/en/agents.json
 export type AgentsMessages = {
   agents: {
@@ -193,6 +193,7 @@ export type AgentsMessages = {
       title: string
       description: string
       manageApiKeys: string
+      createApiKey: string
       draftWarningTitle: string
       draftWarningDescription: string
       endpoint: string

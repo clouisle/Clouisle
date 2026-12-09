@@ -51,7 +51,9 @@ def _api_key(*, owner_id=None, active=True):
 
 
 @pytest.mark.asyncio
-async def test_create_api_key_returns_secret_and_assigns_allowed_resources(monkeypatch):
+async def test_create_api_key_returns_secret_and_assigns_allowed_resources(
+    monkeypatch, api_key_transaction
+):
     user = SimpleNamespace(id=uuid4(), is_superuser=False)
     agent = SimpleNamespace(id=uuid4())
     workflow = SimpleNamespace(id=uuid4())
@@ -88,14 +90,16 @@ async def test_create_api_key_returns_secret_and_assigns_allowed_resources(monke
 
     assert result["data"]["key"] == "clou_secret"
     assert create.await_args.kwargs["user_id"] == user.id
-    created.agents.add.assert_awaited_once_with(agent)
-    created.workflows.add.assert_awaited_once_with(workflow)
+    created.agents.add.assert_awaited_once_with(agent, using_db=None)
+    created.workflows.add.assert_awaited_once_with(workflow, using_db=None)
     assert audit.await_args.kwargs["metadata"]["agent_count"] == 1
     assert audit.await_args.kwargs["metadata"]["workflow_count"] == 1
 
 
 @pytest.mark.asyncio
-async def test_create_api_key_fails_if_created_record_cannot_be_reloaded(monkeypatch):
+async def test_create_api_key_fails_if_created_record_cannot_be_reloaded(
+    monkeypatch, api_key_transaction
+):
     user = SimpleNamespace(id=uuid4(), is_superuser=False)
     created = _api_key(owner_id=user.id)
     monkeypatch.setattr(api_keys, "collect_allowed_agents", AsyncMock(return_value=[]))

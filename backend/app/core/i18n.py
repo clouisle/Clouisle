@@ -250,6 +250,7 @@ def get_code_message(code: int, lang: Optional[str] = None) -> str:
         ResponseCode.BAD_REQUEST: "bad_request",
         ResponseCode.INTERNAL_ERROR: "internal_error",
         ResponseCode.FORBIDDEN: "forbidden",
+        ResponseCode.SERVICE_UNAVAILABLE: "service_unavailable",
         # 认证错误 (2000-2999)
         ResponseCode.UNAUTHORIZED: "unauthorized",
         ResponseCode.INVALID_TOKEN: "invalid_token",
@@ -324,6 +325,7 @@ def get_code_message(code: int, lang: Optional[str] = None) -> str:
         ResponseCode.KB_NOT_FOUND: "kb_not_found",
         ResponseCode.KB_NAME_EXISTS: "kb_name_exists",
         ResponseCode.KB_ACCESS_DENIED: "kb_access_denied",
+        ResponseCode.KB_NOT_ACTIVE: "kb_not_active",
         ResponseCode.DOCUMENT_NOT_FOUND: "document_not_found",
         ResponseCode.INVALID_DOCUMENT_TYPE: "invalid_document_type",
         ResponseCode.DOCUMENT_PROCESSING_FAILED: "document_processing_failed",

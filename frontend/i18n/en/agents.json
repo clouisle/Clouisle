@@ -191,6 +191,7 @@
       "title": "API Access",
       "description": "Integrate this Agent into your applications via API",
       "manageApiKeys": "Manage API Keys",
+      "createApiKey": "Create API Key",
       "draftWarningTitle": "Draft Agent",
       "draftWarningDescription": "Draft status only affects publishing and discovery. API requests still require a caller with Agent access and a valid Bearer JWT or API key.",
       "endpoint": "API Endpoint",
