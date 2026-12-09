@@ -115,10 +115,10 @@ if (result.code === 0) {
     <ApiDocLayout label={t('endpoint')} methods={{ [t('epTrigger')]: 'POST', [t('epUpload')]: 'POST', [t('epStream')]: 'GET', [t('epPauseRequest')]: 'GET', [t('epPauseSubmit')]: 'POST' }} groups={workflow.webhook_token ? [
       { title: t('navWorkflow'), items: [t('epTrigger'), t('epUpload'), t('epStream'), t('epPauseRequest'), t('epPauseSubmit')] },
     ] : []}>
-      <div className="mx-auto max-w-5xl space-y-6 px-6 pb-20">
+      <div className={workflow.webhook_token ? 'mx-auto max-w-5xl space-y-6 px-6 pb-20' : 'flex h-full items-center justify-center px-6 pb-20'}>
         {/* Workflow Status Alert */}
         {!workflow.webhook_token && (
-          <Alert variant="warning">
+          <Alert variant="warning" className="w-full max-w-5xl">
             <AlertCircle className="h-4 w-4" />
             <AlertTitle>{t('noWebhookTitle')}</AlertTitle>
             <AlertDescription>{t('noWebhookDescription')}</AlertDescription>
