@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-09T03:47:58.764Z
+// GENERATED — 2026-12-09T03:55:57.638Z
 // Source: i18n/en/knowledgeBases.json
 export type KnowledgeBasesMessages = {
   knowledgeBases: {
@@ -233,13 +233,12 @@ export type KnowledgeBasesMessages = {
     apiEndpoint: string
     apiEndpointDescription: string
     apiAuthHint: string
-    apiRequestExample: string
-    apiRequestDescription: string
-    apiResponseExample: string
-    apiResponseDescription: string
+    apiParameter: string
+    apiDescription: string
+    apiQueryDescription: string
+    apiTopKDescription: string
+    apiRateLimitNote: string
     apiCreateKey: string
-    apiCopyFailed: string
-    apiSecurityTitle: string
     apiSecurityNote: string
     retrievalLab: string
     retrievalLabHint: string

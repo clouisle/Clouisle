@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-09T03:47:58.761Z
+// GENERATED — 2026-12-09T03:55:57.635Z
 // Source: i18n/en/conversations.json
 export type ConversationsMessages = {
   conversations: {

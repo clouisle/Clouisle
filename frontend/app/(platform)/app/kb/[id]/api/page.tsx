@@ -51,14 +51,12 @@ export default function KnowledgeBaseApiPage() {
   }
 
   return (
-    <div className="h-full overflow-auto" data-testid="kb-api-access-page">
-      <div className="flex flex-col px-8 py-6">
-        <KbApiAccessContent
-          knowledgeBase={knowledgeBase}
-          backHref={`/app/kb/${knowledgeBaseId}`}
-          onCreateKey={() => setKeyDialogOpen(true)}
-        />
-      </div>
+    <div className="flex h-full min-h-0 flex-col" data-testid="kb-api-access-page">
+      <KbApiAccessContent
+        knowledgeBase={knowledgeBase}
+        backHref={`/app/kb/${knowledgeBaseId}`}
+        onCreateKey={() => setKeyDialogOpen(true)}
+      />
 
       <APIKeyDialog
         open={keyDialogOpen}

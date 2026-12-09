@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-09T03:47:58.768Z
+// GENERATED — 2026-12-09T03:55:57.641Z
 // Source: i18n/en/permissions.json
 export type PermissionsMessages = {
   permissions: {

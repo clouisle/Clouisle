@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-09T03:47:58.771Z
+// GENERATED — 2026-12-09T03:55:57.644Z
 // Source: i18n/en/run.json
 export type RunMessages = {
   run: {
