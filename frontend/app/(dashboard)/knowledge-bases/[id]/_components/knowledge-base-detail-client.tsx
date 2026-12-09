@@ -149,7 +149,7 @@ export function KnowledgeBaseDetailClient({ knowledgeBaseId }: KnowledgeBaseDeta
       {/* 统计卡片 */}
       {stats && (
         <div className="grid gap-4 md:grid-cols-4">
-          <Card>
+          <Card size="sm">
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
               <CardTitle className="text-sm font-medium">{t('totalDocuments')}</CardTitle>
               <FileText className="h-4 w-4 text-muted-foreground" />
@@ -159,7 +159,7 @@ export function KnowledgeBaseDetailClient({ knowledgeBaseId }: KnowledgeBaseDeta
             </CardContent>
           </Card>
           
-          <Card>
+          <Card size="sm">
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
               <CardTitle className="text-sm font-medium">{t('totalChunks')}</CardTitle>
               <Layers className="h-4 w-4 text-muted-foreground" />
@@ -169,7 +169,7 @@ export function KnowledgeBaseDetailClient({ knowledgeBaseId }: KnowledgeBaseDeta
             </CardContent>
           </Card>
           
-          <Card>
+          <Card size="sm">
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
               <CardTitle className="text-sm font-medium">{t('totalTokens')}</CardTitle>
               <HardDrive className="h-4 w-4 text-muted-foreground" />
@@ -179,7 +179,7 @@ export function KnowledgeBaseDetailClient({ knowledgeBaseId }: KnowledgeBaseDeta
             </CardContent>
           </Card>
           
-          <Card>
+          <Card size="sm">
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
               <CardTitle className="text-sm font-medium">{t('processingStatus')}</CardTitle>
               <Clock className="h-4 w-4 text-muted-foreground" />
