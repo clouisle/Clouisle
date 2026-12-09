@@ -405,12 +405,10 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
           </div>
           <PermissionGuard permission="apikey:create">
             <Button
-              variant="outline"
-              size="sm"
-              className="h-7 shrink-0 ml-4"
+              className="shrink-0 ml-4"
               onClick={() => setKeyDialogOpen(true)}
             >
-              <Key className="mr-1.5 h-3 w-3" />
+              <Key className="mr-2 h-4 w-4" />
               {t('createApiKey')}
             </Button>
           </PermissionGuard>

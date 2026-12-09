@@ -166,12 +166,10 @@ if (result.code === 0) {
                 <p className="text-sm text-muted-foreground flex-1">{t('authDescription')}</p>
                 <PermissionGuard permission="apikey:create">
                   <Button
-                    variant="outline"
-                    size="sm"
                     className="shrink-0"
                     onClick={() => setKeyDialogOpen(true)}
                   >
-                    <Key className="h-4 w-4 mr-2" />
+                    <Key className="mr-2 h-4 w-4" />
                     {t('createApiKey')}
                   </Button>
                 </PermissionGuard>
