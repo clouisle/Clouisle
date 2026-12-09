@@ -502,7 +502,7 @@ export function ChatContainer({
       {showUserMessageScale && (
         <div
           data-user-message-scale
-          className={cn('pointer-events-none absolute bottom-0 right-2 z-10 w-8', headerInset ? 'top-[60px]' : 'top-0')}
+          className="pointer-events-none absolute bottom-0 right-2 z-10 w-8"
         >
           {userMessageTicks.map((tick) => (
             <Tooltip key={tick.id}>

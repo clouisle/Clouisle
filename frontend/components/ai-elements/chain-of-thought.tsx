@@ -199,7 +199,7 @@ export const ChainOfThoughtContent = memo(
           ref={ref}
           data-state={isOpen ? "open" : "closed"}
           className={cn(
-            "mb-0 ml-0 space-y-2 border-0 p-0 text-sm leading-normal text-muted-foreground outline-none",
+            "mt-3 mb-0 ml-0 space-y-2 border-0 p-0 text-sm leading-normal text-muted-foreground outline-none",
             className
           )}
           onWheel={onWheel}
