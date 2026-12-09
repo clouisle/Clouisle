@@ -387,7 +387,7 @@ export function ChatContainer({
           <MessageScrollerViewport
             data-chat-scroller
             ref={scrollerRef}
-            className={cn('peer [scrollbar-gutter:stable]', headerInset && 'mt-[60px] h-[calc(100%-60px)]')}
+            className={cn('peer [scrollbar-gutter:stable]', headerInset && 'h-[calc(100%-60px)]')}
             onScroll={handleScroll}
           >
             <MessageScrollerContent className="gap-0" aria-busy={isLoading || isStreaming}>
