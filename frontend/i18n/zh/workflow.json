@@ -74,6 +74,7 @@
       "authorizationHeader": "Authorization 请求头：",
       "authNote": "API 密钥以 clou_ 开头。您可以在用户菜单 → API 密钥页面创建和管理 API 密钥。",
       "manageApiKeys": "管理 API 密钥",
+      "createApiKey": "创建 API 密钥",
       "requestBody": "请求体",
       "parameter": "参数",
       "type": "类型",

@@ -41,6 +41,8 @@ interface APIKeyDialogProps {
   apiKey?: APIKey | null // 编辑时传入，创建时为 null
   onSuccess?: (key?: string) => void
   presetKnowledgeBaseId?: string
+  presetAgentId?: string
+  presetWorkflowId?: string
 }
 
 export function APIKeyDialog({
@@ -49,6 +51,8 @@ export function APIKeyDialog({
   apiKey,
   onSuccess,
   presetKnowledgeBaseId,
+  presetAgentId,
+  presetWorkflowId,
 }: APIKeyDialogProps) {
   const t = useTranslations('apiKeys')
   const commonT = useTranslations('common')
@@ -150,14 +154,14 @@ export function APIKeyDialog({
           rate_limit: 0,
           expires_at: '',
           is_active: true,
-          agent_ids: [],
-          workflow_ids: [],
+          agent_ids: presetAgentId ? [presetAgentId] : [],
+          workflow_ids: presetWorkflowId ? [presetWorkflowId] : [],
           knowledge_base_ids: presetKnowledgeBaseId ? [presetKnowledgeBaseId] : [],
         })
       }
       setFieldErrors({})
     }
-  }, [open, apiKey, presetKnowledgeBaseId])
+  }, [open, apiKey, presetKnowledgeBaseId, presetAgentId, presetWorkflowId])
   
   const handleAgentToggle = (agentId: string, checked: boolean) => {
     setFormData(prev => ({

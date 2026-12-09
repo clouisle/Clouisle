@@ -74,6 +74,7 @@
       "authorizationHeader": "Authorization Header:",
       "authNote": "API keys start with clou_. You can create and manage API keys in User Menu → API Keys.",
       "manageApiKeys": "Manage API Keys",
+      "createApiKey": "Create API Key",
       "requestBody": "Request Body",
       "parameter": "Parameter",
       "type": "Type",

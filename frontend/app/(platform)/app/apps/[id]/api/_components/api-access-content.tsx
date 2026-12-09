@@ -3,12 +3,15 @@
 import { API_BASE_URL } from '@/lib/constants'
 import * as React from 'react'
 import { useTranslations } from '@/lib/i18n'
-import { ExternalLink, Key, AlertCircle } from 'lucide-react'
+import { Key, AlertCircle } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Button } from '@/components/ui/button'
 import type { Agent } from '@/lib/api'
 import { PermissionGuard } from '@/components/permission-guard'
 import { ApiEndpointDoc } from '@/components/api-endpoint-doc'
 import { ApiDocLayout } from '@/components/api-doc-layout'
+import { APIKeyDialog } from '../../../../api-keys/_components/api-key-dialog'
+import { ShowKeyDialog } from '../../../../api-keys/_components/show-key-dialog'
 
 interface ApiAccessContentProps {
   agent: Agent
@@ -25,6 +28,9 @@ export function ApiAccessContent({ agent }: ApiAccessContentProps) {
   
   const [origin, setOrigin] = React.useState('')
   React.useEffect(() => setOrigin(window.location.origin), [])
+  const [keyDialogOpen, setKeyDialogOpen] = React.useState(false)
+  const [showKeyDialogOpen, setShowKeyDialogOpen] = React.useState(false)
+  const [newKey, setNewKey] = React.useState<string | null>(null)
   
   const apiBaseUrl = `${origin}${API_BASE_URL}`
   const chatBase = `${apiBaseUrl}/agents/${agent.id}/chat`
@@ -397,17 +403,16 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
             <h1 className="text-base font-medium leading-tight">{t('title')}</h1>
             <p className="text-xs text-muted-foreground truncate">{t('description')}</p>
           </div>
-          <PermissionGuard permission="apikey:read">
-            <a
-              href="/app/api-keys"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md text-xs font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 border border-input bg-background hover:bg-accent hover:text-accent-foreground h-7 px-2.5 shrink-0 ml-4"
+          <PermissionGuard permission="apikey:create">
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-7 shrink-0 ml-4"
+              onClick={() => setKeyDialogOpen(true)}
             >
-              <Key className="h-3 w-3" />
-              {t('manageApiKeys')}
-              <ExternalLink className="h-2.5 w-2.5" />
-            </a>
+              <Key className="mr-1.5 h-3 w-3" />
+              {t('createApiKey')}
+            </Button>
           </PermissionGuard>
         </div>
       </div>
@@ -477,6 +482,23 @@ curl -fsSN "$STREAM_URL?after_sequence=$LAST_SEQUENCE" \\
           ))}
         </div>
       </ApiDocLayout>
+
+      <APIKeyDialog
+        open={keyDialogOpen}
+        onOpenChange={setKeyDialogOpen}
+        presetAgentId={agent.id}
+        onSuccess={(key) => {
+          if (key) {
+            setNewKey(key)
+            setShowKeyDialogOpen(true)
+          }
+        }}
+      />
+      <ShowKeyDialog
+        open={showKeyDialogOpen}
+        onOpenChange={setShowKeyDialogOpen}
+        apiKey={newKey}
+      />
     </div>
   )
 }

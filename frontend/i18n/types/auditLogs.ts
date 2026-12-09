@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-09T03:28:54.135Z
+// GENERATED — 2026-12-09T03:47:58.758Z
 // Source: i18n/en/auditLogs.json
 export type AuditLogsMessages = {
   auditLogs: {

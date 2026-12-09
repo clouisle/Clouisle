@@ -3,7 +3,7 @@
 import { API_BASE_URL, UPLOAD_FILES_PATH } from '@/lib/constants'
 import * as React from 'react'
 import { useTranslations } from '@/lib/i18n'
-import { ExternalLink, Key, AlertCircle } from 'lucide-react'
+import { Key, AlertCircle } from 'lucide-react'
 import { ApiDocCodeBlock as CodeBlock } from '@/components/api-doc-code-block'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -19,6 +19,8 @@ import type { Workflow } from '@/lib/api/workflows'
 import { ApiDocSection as Section } from '@/components/api-doc-section'
 import { ApiDocLayout } from '@/components/api-doc-layout'
 import { FieldTable } from '@/components/api-endpoint-doc'
+import { APIKeyDialog } from '../../../../../api-keys/_components/api-key-dialog'
+import { ShowKeyDialog } from '../../../../../api-keys/_components/show-key-dialog'
 
 interface WorkflowApiContentProps {
   workflow: Workflow
@@ -30,6 +32,9 @@ export function WorkflowApiContent({ workflow }: WorkflowApiContentProps) {
 
   const [origin, setOrigin] = React.useState('')
   React.useEffect(() => setOrigin(window.location.origin), [])
+  const [keyDialogOpen, setKeyDialogOpen] = React.useState(false)
+  const [showKeyDialogOpen, setShowKeyDialogOpen] = React.useState(false)
+  const [newKey, setNewKey] = React.useState<string | null>(null)
 
   const sampleInputs = workflow.variables?.reduce((acc, v) => ({
     ...acc,
@@ -106,6 +111,7 @@ if (result.code === 0) {
 }` : ''
 
   return (
+    <>
     <ApiDocLayout label={t('endpoint')} methods={{ [t('epTrigger')]: 'POST', [t('epUpload')]: 'POST', [t('epStream')]: 'GET', [t('epPauseRequest')]: 'GET', [t('epPauseSubmit')]: 'POST' }} groups={workflow.webhook_token ? [
       { title: t('navWorkflow'), items: [t('epTrigger'), t('epUpload'), t('epStream'), t('epPauseRequest'), t('epPauseSubmit')] },
     ] : []}>
@@ -158,16 +164,15 @@ if (result.code === 0) {
             <Section title={t('epTrigger')} navigable heading={false}>
               <div className="flex items-start justify-between gap-4 mb-3">
                 <p className="text-sm text-muted-foreground flex-1">{t('authDescription')}</p>
-                <PermissionGuard permission="apikey:read">
+                <PermissionGuard permission="apikey:create">
                   <Button
                     variant="outline"
                     size="sm"
                     className="shrink-0"
-                    onClick={() => window.open('/app/api-keys', '_blank')}
+                    onClick={() => setKeyDialogOpen(true)}
                   >
                     <Key className="h-4 w-4 mr-2" />
-                    {t('manageApiKeys')}
-                    <ExternalLink className="h-3 w-3 ml-2" />
+                    {t('createApiKey')}
                   </Button>
                 </PermissionGuard>
               </div>
@@ -700,5 +705,22 @@ print(submit)`}
         )}
       </div>
     </ApiDocLayout>
+    <APIKeyDialog
+      open={keyDialogOpen}
+      onOpenChange={setKeyDialogOpen}
+      presetWorkflowId={workflow.id}
+      onSuccess={(key) => {
+        if (key) {
+          setNewKey(key)
+          setShowKeyDialogOpen(true)
+        }
+      }}
+    />
+    <ShowKeyDialog
+      open={showKeyDialogOpen}
+      onOpenChange={setShowKeyDialogOpen}
+      apiKey={newKey}
+    />
+    </>
   )
 }

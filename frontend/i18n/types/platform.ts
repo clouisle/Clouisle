@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-09T03:28:54.145Z
+// GENERATED — 2026-12-09T03:47:58.769Z
 // Source: i18n/en/platform.json
 export type PlatformMessages = {
   platform: {
