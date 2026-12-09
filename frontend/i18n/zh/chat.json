@@ -73,7 +73,7 @@
       "stepEditFile": "编辑 {file}",
       "stepListDir": "浏览目录 {path}",
       "stepRunCommand": "运行：{command}",
-      "stepSearchWeb": "搜索网页：{query}",
+      "stepSearchWeb": "搜索 {query}",
       "stepFetchUrl": "读取网页 {target}",
       "stepSearchKb": "检索知识库：{query}",
       "stepCollectArtifact": "收集产物 {target}",

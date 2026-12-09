@@ -73,7 +73,7 @@
       "stepEditFile": "Edit {file}",
       "stepListDir": "List {path}",
       "stepRunCommand": "Run: {command}",
-      "stepSearchWeb": "Search web: {query}",
+      "stepSearchWeb": "Search {query}",
       "stepFetchUrl": "Fetch {target}",
       "stepSearchKb": "Search knowledge base: {query}",
       "stepCollectArtifact": "Collect {target}",
