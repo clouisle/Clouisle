@@ -69,6 +69,50 @@ const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffec
 /** Vertical pitch (px) between scale ticks; the cluster is centered in the track. */
 const USER_MESSAGE_SCALE_PITCH = 12;
 
+function wheelDeltaY(event: WheelEvent, viewportHeight: number): number {
+  if (event.deltaMode === WheelEvent.DOM_DELTA_LINE) return event.deltaY * 16;
+  if (event.deltaMode === WheelEvent.DOM_DELTA_PAGE) return event.deltaY * viewportHeight;
+  return event.deltaY;
+}
+
+/**
+ * Browsers latch a wheel gesture to the scroll container under the pointer, so
+ * a code block or tool panel that reaches its edge keeps swallowing the wheel
+ * until the pointer moves. Take over at that edge and scroll the transcript.
+ */
+function attachWheelChaining(viewport: HTMLElement): () => void {
+  const handleWheel = (event: WheelEvent) => {
+    if (event.ctrlKey || event.deltaY === 0) return;
+    const direction = Math.sign(event.deltaY);
+    let element: Element | null = event.target instanceof Element ? event.target : null;
+    let hasNestedScroller = false;
+
+    while (element && element !== viewport) {
+      if (element instanceof HTMLElement) {
+        const { overflowY } = window.getComputedStyle(element);
+        if (/(auto|scroll|overlay)/.test(overflowY) && element.scrollHeight - element.clientHeight > 1) {
+          hasNestedScroller = true;
+          const atStart = element.scrollTop <= 0;
+          const atEnd = element.scrollTop + element.clientHeight >= element.scrollHeight - 1;
+          if ((direction < 0 && !atStart) || (direction > 0 && !atEnd)) return;
+        }
+      }
+      element = element.parentElement;
+    }
+
+    if (!hasNestedScroller) return;
+    const atStart = viewport.scrollTop <= 0;
+    const atEnd = viewport.scrollTop + viewport.clientHeight >= viewport.scrollHeight - 1;
+    if ((direction < 0 && atStart) || (direction > 0 && atEnd)) return;
+
+    event.preventDefault();
+    viewport.scrollTop += wheelDeltaY(event, viewport.clientHeight);
+  };
+
+  viewport.addEventListener('wheel', handleWheel, { capture: true, passive: false });
+  return () => viewport.removeEventListener('wheel', handleWheel, { capture: true });
+}
+
 /** One user-message mark on the right-edge scale, positioned in track coordinates. */
 export interface UserMessageTick {
   id: string;
@@ -233,7 +277,13 @@ export function ChatContainer({
   showUserMessageScale = false,
 }: ChatContainerProps) {
   const scrollerRef = useRef<HTMLDivElement>(null);
+  const detachWheelChainingRef = useRef<(() => void) | null>(null);
   const messageRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const setViewport = useCallback((element: HTMLDivElement | null) => {
+    scrollerRef.current = element;
+    detachWheelChainingRef.current?.();
+    detachWheelChainingRef.current = element ? attachWheelChaining(element) : null;
+  }, []);
   const [renderedMessageCount, setRenderedMessageCount] = useState(INITIAL_RENDERED_MESSAGE_COUNT);
   const [userMessageTicks, setUserMessageTicks] = useState<UserMessageTick[]>([]);
   const t = useTranslations('chat');
@@ -386,7 +436,7 @@ export function ChatContainer({
         <MessageScroller className="absolute inset-0">
           <MessageScrollerViewport
             data-chat-scroller
-            ref={scrollerRef}
+            ref={setViewport}
             className={cn('peer [scrollbar-gutter:stable] overscroll-contain', headerInset && 'h-[calc(100%-60px)]')}
             onScroll={handleScroll}
           >
