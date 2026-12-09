@@ -167,21 +167,31 @@ export type ToolInputProps = ComponentProps<"div"> & {
 function ToolDetailScroller({
   children,
   label,
+  fadeColor = "from-muted/50",
 }: {
   children: ReactNode;
   label: string;
+  fadeColor?: string;
 }) {
   return (
     <MessageScroller className="max-h-64">
       <MessageScrollerViewport
         tabIndex={0}
         aria-label={label}
-        className="data-[scrollable=end]:[mask-image:linear-gradient(to_bottom,black_calc(100%-2rem),transparent)] data-[scrollable=start]:[mask-image:linear-gradient(to_top,black_calc(100%-2rem),transparent)] data-[scrollable=start,end]:[mask-image:linear-gradient(to_bottom,transparent,black_2rem,black_calc(100%-2rem),transparent)]"
+        className="peer"
       >
         <MessageScrollerContent className="min-h-0 gap-0">
           {children}
         </MessageScrollerContent>
       </MessageScrollerViewport>
+      <div
+        aria-hidden="true"
+        className={cn("pointer-events-none absolute inset-x-0 top-0 h-8 bg-gradient-to-b to-transparent opacity-0 transition-opacity duration-200 peer-data-[scrollable*=start]:opacity-100", fadeColor)}
+      />
+      <div
+        aria-hidden="true"
+        className={cn("pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t to-transparent opacity-0 transition-opacity duration-200 peer-data-[scrollable*=end]:opacity-100", fadeColor)}
+      />
       <MessageScrollerButton className="bottom-2 size-7" label={label} />
     </MessageScroller>
   );
@@ -244,7 +254,10 @@ export const ToolOutput = ({
         )}
       >
         <MessageScrollerProvider>
-          <ToolDetailScroller label={errorText ? t("error") : t("result")}>
+          <ToolDetailScroller
+            label={errorText ? t("error") : t("result")}
+            fadeColor={errorText ? "from-destructive/10" : "from-muted/50"}
+          >
             {errorText && (
               <div className="px-4 py-3 whitespace-pre-wrap break-words">
                 {errorText}
