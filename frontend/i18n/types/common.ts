@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-09T03:55:57.634Z
+// GENERATED — 2026-12-09T03:59:58.086Z
 // Source: i18n/en/common.json
 export type CommonMessages = {
   common: {

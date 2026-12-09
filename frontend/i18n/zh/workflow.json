@@ -68,6 +68,8 @@
       "noWebhookTitle": "未配置 Webhook",
       "noWebhookDescription": "此工作流未配置 webhook。请在工作流设置中生成 webhook 令牌。",
       "endpoint": "API 端点",
+      "apiAccessTitle": "访问 API",
+      "apiAccessDescription": "通过 API 触发此工作流并消费其事件",
       "endpointDescription": "使用此端点触发工作流执行",
       "authentication": "认证",
       "authDescription": "所有 webhook 调用必须在 Authorization 请求头中包含有效的 API 密钥。",

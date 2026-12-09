@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-09T03:55:57.649Z
+// GENERATED — 2026-12-09T03:59:58.106Z
 // Source: i18n/en/workflow.json
 export type WorkflowMessages = {
   workflow: {
@@ -70,6 +70,8 @@ export type WorkflowMessages = {
       noWebhookTitle: string
       noWebhookDescription: string
       endpoint: string
+      apiAccessTitle: string
+      apiAccessDescription: string
       endpointDescription: string
       authentication: string
       authDescription: string

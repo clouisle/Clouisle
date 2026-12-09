@@ -68,6 +68,8 @@
       "noWebhookTitle": "Webhook Not Configured",
       "noWebhookDescription": "This workflow has not configured a webhook. Please generate a webhook token in workflow settings.",
       "endpoint": "API Endpoint",
+      "apiAccessTitle": "Access API",
+      "apiAccessDescription": "Trigger this workflow and consume its events through the API",
       "endpointDescription": "Use this endpoint to trigger workflow execution",
       "authentication": "Authentication",
       "authDescription": "All webhook calls must include a valid API key in the Authorization header.",

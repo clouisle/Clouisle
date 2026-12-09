@@ -143,12 +143,13 @@ describe('WorkflowApiContent', () => {
     const section = renderer.root.findAllByType('section').find(node =>
       !node.props.hidden && node.findAllByType('code').some(code => code.children.join('') === 'Authorization: Bearer YOUR_API_KEY')
     )!
-    const buttons = section.findAllByType('button')
-
-    act(() => buttons[0].props.onClick())
+    const createButton = renderer.root.findAllByType('button')
+      .find(button => button.children.includes('createApiKey'))!
+    act(() => createButton.props.onClick())
     expect(renderer.root.findAllByProps({ 'data-key-dialog': 'true' })).toHaveLength(1)
 
-    await act(async () => buttons[1].props.onClick())
+    const buttons = section.findAllByType('button')
+    await act(async () => buttons[0].props.onClick())
     expect(writeText).toHaveBeenCalledWith('Authorization: Bearer YOUR_API_KEY')
     expect(success).toHaveBeenCalledWith('copiedToClipboard')
     expect(renderer.root.findAllByProps({ 'data-icon': 'check' })).toHaveLength(1)
