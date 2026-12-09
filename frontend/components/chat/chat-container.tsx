@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -65,6 +65,7 @@ interface ChatContainerProps {
 
 const INITIAL_RENDERED_MESSAGE_COUNT = 20;
 const MESSAGE_RENDER_BATCH_SIZE = 20;
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 /** Vertical pitch (px) between scale ticks; the cluster is centered in the track. */
 const USER_MESSAGE_SCALE_PITCH = 12;
 
