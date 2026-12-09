@@ -199,7 +199,7 @@ export const ToolInput = ({ className, input, ...props }: ToolInputProps) => {
   const t = useTranslations("chat.tool");
 
   return (
-    <div className={cn("space-y-2 overflow-hidden p-4", className)} {...props}>
+    <div className={cn("space-y-2 overflow-hidden px-3 py-4", className)} {...props}>
       <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">
         {t("parameters")}
       </h4>
