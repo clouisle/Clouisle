@@ -998,7 +998,10 @@ Only `chunk_id`, `document_id`, `document_name`, `content` and `score` are retur
 
 | Status | Code | Condition |
 |--------|------|-----------|
-| `401` | `2001` | Missing, invalid, expired or disabled credentials |
+| `401` | `2000` | Missing credentials |
+| `401` | `2001` | Invalid or disabled API key |
+| `401` | `2002` | Expired API key |
+| `403` | `2003` | Invalid JWT |
 | `403` | `3000` | The key is bound to other knowledge bases, or the caller no longer has `kb:test` permission |
 | `404` | `6000` | Knowledge base missing or no longer visible to the caller |
 | `429` | `5400` | Key rate limit exceeded |

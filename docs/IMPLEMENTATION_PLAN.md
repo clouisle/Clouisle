@@ -1,8 +1,8 @@
 # Implementation Plan
 
 ## Active
-- **kb-api-access** — Implemented: dedicated `clkb_` keys, explicit knowledge-base bindings, and a read-only retrieval endpoint. See [plan](plan/kb-api-access.md).
-  - [x] 1. Add isolated knowledge-base keys and explicit resource bindings
+- **kb-api-access** — Implemented: knowledge-base bindings on existing API keys and a read-only retrieval endpoint. See [plan](plan/kb-api-access.md).
+  - [x] 1. Add explicit knowledge-base bindings to existing API keys
   - [x] 2. Expose and verify the read-only retrieval endpoint
   - [x] 3. Add API Access and key management to the UI
   - [x] 4. Verify compatibility and document external integration

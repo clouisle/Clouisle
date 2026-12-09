@@ -22,6 +22,7 @@ export default function KnowledgeBaseApiPage() {
 
   React.useEffect(() => {
     let cancelled = false
+    setKnowledgeBase(null)
     knowledgeBasesApi
       .getKnowledgeBase(knowledgeBaseId, currentTeam?.id)
       .then((data) => {
@@ -36,7 +37,9 @@ export default function KnowledgeBaseApiPage() {
         }
         setKnowledgeBase(data)
       })
-      .catch(() => router.push('/app/kb'))
+      .catch(() => {
+        if (!cancelled) router.push('/app/kb')
+      })
     return () => {
       cancelled = true
     }

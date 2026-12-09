@@ -7,7 +7,7 @@ from enum import Enum
 from typing import List, Literal, Optional
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 # ============ Enums (mirroring model enums for API) ============
@@ -680,11 +680,12 @@ class KnowledgeBaseRetrieveRequest(BaseModel):
         default=None, ge=1, le=20, description="Maximum number of results"
     )
 
-    @model_validator(mode="after")
-    def validate_query(self):
-        if not self.query.strip():
-            raise ValueError("query must not be blank")
-        return self
+    @field_validator("query", mode="before")
+    @classmethod
+    def normalize_query(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip()
+        return value
 
 
 class KnowledgeBaseRetrieveResult(BaseModel):

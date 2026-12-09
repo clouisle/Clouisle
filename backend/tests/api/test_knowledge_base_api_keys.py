@@ -7,7 +7,7 @@ import pytest
 from app.api import deps
 from app.api.v1.endpoints import api_keys, knowledge_bases
 from app.models.api_key import APIKey
-from app.schemas.api_key import APIKeyCreate
+from app.schemas.api_key import APIKeyCreate, APIKeyUpdate
 from app.schemas.knowledge_base import KnowledgeBaseRetrieveRequest
 from app.schemas.response import BusinessError, ResponseCode
 from app.services import api_key_rate_limit
@@ -19,6 +19,12 @@ class _Query:
         self.filters = []
 
     def prefetch_related(self, *relations):
+        return self
+
+    def using_db(self, _connection):
+        return self
+
+    def select_for_update(self):
         return self
 
     def filter(self, **kwargs):
@@ -54,6 +60,10 @@ def _api_key(*, knowledge_bases=(), rate_limit=1000):
         id=uuid4(),
         name="fake key",
         key_prefix="clou_fakepre",
+        user_id=uuid4(),
+        scopes=[],
+        is_active=True,
+        expires_at=None,
         rate_limit=rate_limit,
         knowledge_bases=SimpleNamespace(
             all=AsyncMock(return_value=list(knowledge_bases)),
@@ -296,6 +306,7 @@ async def test_retrieve_endpoint_returns_only_public_fields(monkeypatch):
     )
 
     assert captured["request"].top_k == 20
+    assert captured["request"].targets[0].top_k == 20
     assert result["data"]["total"] == 1
     assert result["data"]["results"][0] == {
         "chunk_id": result["data"]["results"][0]["chunk_id"],

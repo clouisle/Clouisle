@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-09T03:59:58.106Z
+// GENERATED — 2026-12-09T04:48:19.691Z
 // Source: i18n/en/workflow.json
 export type WorkflowMessages = {
   workflow: {
@@ -75,6 +75,7 @@ export type WorkflowMessages = {
       endpointDescription: string
       authentication: string
       authDescription: string
+      pauseAuthDescription: string
       authorizationHeader: string
       authNote: string
       manageApiKeys: string

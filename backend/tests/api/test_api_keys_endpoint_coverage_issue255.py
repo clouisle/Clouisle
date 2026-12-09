@@ -21,6 +21,8 @@ class Query:
         self.limit = MagicMock(return_value=self)
         self.order_by = MagicMock(return_value=self)
         self.prefetch_related = MagicMock(return_value=self)
+        self.using_db = MagicMock(return_value=self)
+        self.select_for_update = MagicMock(return_value=self)
 
     def __await__(self):
         async def resolve():
@@ -61,6 +63,7 @@ def key(*, owner_id=None, agents=(), workflows=(), with_user=False):
         updated_at=None,
         agents=Relations(agents),
         workflows=Relations(workflows),
+        knowledge_bases=Relations(),
         update_from_dict=AsyncMock(),
         save=AsyncMock(),
         delete=AsyncMock(),

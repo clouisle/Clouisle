@@ -131,7 +131,7 @@ response = requests.get(
 
 ## Rate Limits
 
-`rate_limit` is stored per key (requests per minute; 0 = unlimited; default 1000) and can be set by any user with `apikey:create`. It is **not enforced** by the backend, and no `X-RateLimit-*` response headers are emitted.
+`rate_limit` is stored per key (requests per minute; 0 = unlimited; default 1000) and can be set by any user with `apikey:create`. It is enforced per key on `POST /api/v1/knowledge-bases/{kb_id}/retrieve` only; limited keys receive `429` above the allowance and `503` when the rate-limit store is unavailable. Other endpoints do not enforce it, and no `X-RateLimit-*` response headers are emitted.
 
 ## Best Practices
 

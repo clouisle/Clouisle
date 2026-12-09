@@ -3225,6 +3225,15 @@ async def authorize_knowledge_base_retrieval(
             ) from exc
         raise
 
+    # A private knowledge base owner keeps the shortcut in check_kb_access;
+    # require current team membership for the read-only API path.
+    if (
+        not user.is_superuser
+        and getattr(kb, "visibility", None) == KnowledgeBaseVisibility.PRIVATE.value
+        and getattr(kb, "created_by_id", None) == user.id
+    ):
+        await check_team_access(kb.team_id, user)
+
     if not _has_permission(user, "kb:test"):
         raise BusinessError(
             code=ResponseCode.PERMISSION_DENIED,
@@ -3268,6 +3277,16 @@ async def retrieve_knowledge_base_api(
     from app.services.api_key_rate_limit import enforce_knowledge_base_rate_limit
 
     user, api_key = auth
+    if not user.is_active:
+        raise BusinessError(
+            code=ResponseCode.INACTIVE_USER,
+            msg_key=(
+                "pending_approval_user"
+                if getattr(user, "approval_status", "approved") == "pending"
+                else "inactive_user"
+            ),
+            status_code=401,
+        )
     if api_key is not None:
         await enforce_knowledge_base_rate_limit(api_key)
     kb = await authorize_knowledge_base_retrieval(
@@ -3296,6 +3315,7 @@ async def retrieve_knowledge_base_api(
                 rerank_model_id=kb.rerank_model_id,
                 embedding_dimension=kb.embedding_dimension,
                 settings=settings,
+                top_k=top_k,
             ),
         ),
         top_k=top_k,

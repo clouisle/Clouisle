@@ -279,7 +279,6 @@ test("updates an existing API key and clears selected resources", async () => {
     is_active: false,
     agent_ids: [],
     workflow_ids: [],
-    knowledge_base_ids: [],
   });
   expect(success).toHaveBeenCalledWith("keyUpdated");
   expect(onSuccess).toHaveBeenCalledWith();

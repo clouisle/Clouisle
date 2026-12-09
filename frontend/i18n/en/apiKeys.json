@@ -62,6 +62,7 @@
     "allowedKnowledgeBases": "Allowed Knowledge Bases",
     "allowedKnowledgeBasesHint": "Select which knowledge bases this API key can retrieve. Leave empty to allow all knowledge bases its owner can access.",
     "noKnowledgeBasesAvailable": "No knowledge bases available.",
+    "knowledgeBaseUnavailable": "No longer accessible",
     "agents": "Agents",
     "allAgents": "All Agents"
   }

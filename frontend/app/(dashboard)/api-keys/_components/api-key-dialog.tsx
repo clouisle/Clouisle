@@ -83,7 +83,9 @@ export function APIKeyDialog({
   const [isLoadingAgents, setIsLoadingAgents] = React.useState(false)
   const [workflows, setWorkflows] = React.useState<WorkflowListItem[]>([])
   const [isLoadingWorkflows, setIsLoadingWorkflows] = React.useState(false)
-  const [knowledgeBases, setKnowledgeBases] = React.useState<KnowledgeBase[]>([])
+  const [knowledgeBases, setKnowledgeBases] = React.useState<
+    Array<{ id: string; name: string; accessible: boolean }>
+  >([])
   const [isLoadingKnowledgeBases, setIsLoadingKnowledgeBases] = React.useState(false)
   
   // 加载所有已发布的 Agent 列表（不限团队）
@@ -105,21 +107,43 @@ export function APIKeyDialog({
 
   // 加载可绑定的知识库列表
   React.useEffect(() => {
-    if (open) {
-      const api = scope === 'admin' ? adminKnowledgeBasesApi : knowledgeBasesApi
-      setIsLoadingKnowledgeBases(true)
-      api.getKnowledgeBases({ pageSize: 100 })
-        .then((data) => {
-          setKnowledgeBases(data.items)
-        })
-        .catch((error) => {
-          console.error('Failed to load knowledge bases:', error)
-        })
-        .finally(() => {
-          setIsLoadingKnowledgeBases(false)
-        })
+    if (!open) return
+    let cancelled = false
+    const api = scope === 'admin' ? adminKnowledgeBasesApi : knowledgeBasesApi
+    setIsLoadingKnowledgeBases(true)
+
+    const load = async () => {
+      const items: KnowledgeBase[] = []
+      let page = 1
+      while (true) {
+        const data = await api.getKnowledgeBases({ page, pageSize: 100 })
+        items.push(...data.items)
+        if (items.length >= data.total || data.items.length === 0) break
+        page += 1
+      }
+      if (cancelled) return
+
+      const accessible = new Set(items.map(kb => kb.id))
+      const merged = items.map(kb => ({ id: kb.id, name: kb.name, accessible: true }))
+      for (const bound of apiKey?.knowledge_bases ?? []) {
+        if (!accessible.has(bound.id)) {
+          merged.push({ id: bound.id, name: bound.name, accessible: false })
+        }
+      }
+      setKnowledgeBases(merged)
     }
-  }, [open, scope])
+
+    load()
+      .catch((error) => {
+        console.error('Failed to load knowledge bases:', error)
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingKnowledgeBases(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [open, scope, apiKey])
 
   // 加载所有已发布的 Workflow 列表（不限团队）
   React.useEffect(() => {
@@ -213,6 +237,12 @@ export function APIKeyDialog({
     try {
       if (isEditing && apiKey) {
         // 编辑
+        const originalKnowledgeBaseIds = (apiKey.knowledge_bases ?? [])
+          .map(kb => kb.id)
+          .sort()
+        const selectedKnowledgeBaseIds = [...formData.knowledge_base_ids].sort()
+        const knowledgeBaseIdsChanged =
+          originalKnowledgeBaseIds.join(',') !== selectedKnowledgeBaseIds.join(',')
         const updateData: APIKeyUpdateInput = {
           name: formData.name,
           rate_limit: formData.rate_limit === '' ? undefined : formData.rate_limit,
@@ -220,7 +250,9 @@ export function APIKeyDialog({
           is_active: formData.is_active,
           agent_ids: formData.agent_ids,
           workflow_ids: formData.workflow_ids,
-          knowledge_base_ids: formData.knowledge_base_ids,
+          ...(knowledgeBaseIdsChanged
+            ? { knowledge_base_ids: formData.knowledge_base_ids }
+            : {}),
         }
         await apiKeysApi.updateAPIKey(apiKey.id, updateData)
         toast.success(t('keyUpdated'))
@@ -254,7 +286,7 @@ export function APIKeyDialog({
   
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[500px]">
+      <DialogContent className="max-h-[calc(100%-2rem)] overflow-y-auto sm:max-w-[500px]">
         <DialogHeader>
           <DialogTitle>{isEditing ? t('editKey') : t('createKey')}</DialogTitle>
           <DialogDescription>
@@ -441,12 +473,18 @@ export function APIKeyDialog({
                         onClick={() => handleKnowledgeBaseToggle(kb.id, !formData.knowledge_base_ids.includes(kb.id))}
                       >
                         <Checkbox
+                          aria-label={kb.name}
                           checked={formData.knowledge_base_ids.includes(kb.id)}
                           onCheckedChange={(checked) => handleKnowledgeBaseToggle(kb.id, !!checked)}
                         />
                         <div className="flex flex-1 items-center gap-2 text-sm">
                           <Database className="h-5 w-5 text-muted-foreground" />
                           <span className="font-medium truncate">{kb.name}</span>
+                          {!kb.accessible && (
+                            <span className="text-xs text-muted-foreground shrink-0">
+                              {t('knowledgeBaseUnavailable')}
+                            </span>
+                          )}
                         </div>
                       </div>
                     ))}

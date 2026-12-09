@@ -390,6 +390,9 @@ async def update_api_key(
     api_key = await get_api_key_or_404(api_key_id)
     await ensure_api_key_owner(api_key, current_user)
     audit_before = AuditLogService.snapshot(api_key, "api_key")
+    audit_before["knowledge_base_ids"] = sorted(
+        str(kb.id) for kb in await api_key.knowledge_bases.all()
+    )
 
     new_agents = (
         await collect_allowed_agents(data.agent_ids, current_user)
@@ -411,6 +414,13 @@ async def update_api_key(
 
     # Fields and bindings change together or not at all.
     async with in_transaction() as connection:
+        # Serialize concurrent replacements of this key's bindings.
+        await (
+            APIKey.filter(id=api_key_id)
+            .using_db(connection)
+            .select_for_update()
+            .first()
+        )
         if new_agents is not None:
             await api_key.agents.clear(using_db=connection)
             if new_agents:
@@ -450,6 +460,10 @@ async def update_api_key(
         )
 
     # 记录审计日志
+    audit_after = AuditLogService.snapshot(reloaded_api_key, "api_key")
+    audit_after["knowledge_base_ids"] = sorted(
+        str(kb.id) for kb in await reloaded_api_key.knowledge_bases.all()
+    )
     await AuditLogService.log(
         user=current_user,
         action="update_api_key",
@@ -460,9 +474,7 @@ async def update_api_key(
         status="success",
         request=request,
         metadata={"fields_updated": list(data.model_dump(exclude_unset=True).keys())},
-        changes=AuditLogService.build_changes(
-            audit_before, AuditLogService.snapshot(reloaded_api_key, "api_key")
-        ),
+        changes=AuditLogService.build_changes(audit_before, audit_after),
     )
 
     response_data = await build_api_key_response(reloaded_api_key)

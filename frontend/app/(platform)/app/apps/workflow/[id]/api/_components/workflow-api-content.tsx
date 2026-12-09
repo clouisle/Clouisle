@@ -275,7 +275,7 @@ data: {"event":"workflow_complete","data":{"outputs":{"result":"Hello World"},"d
       url: `${apiBaseUrl}/workflows/{workflow_id}/runs/{run_id}/pause-request`,
       title: t('epPauseRequest'),
       description: t('pauseNodeDescription'),
-      auth: t('authDescription'),
+      auth: t('pauseAuthDescription'),
       pathParams: [
         { name: 'workflow_id', type: 'uuid', required: true, description: doc('apiDoc.workflowId') },
         { name: 'run_id', type: 'uuid', required: true, description: doc('apiDoc.workflowRunId') },
@@ -331,7 +331,7 @@ data: {"event":"workflow_complete","data":{"outputs":{"result":"Hello World"},"d
       url: `${apiBaseUrl}/workflows/{workflow_id}/runs/{run_id}/pause-requests/{pause_request_id}/submit`,
       title: t('epPauseSubmit'),
       description: t('pauseSubmitDescription'),
-      auth: t('authDescription'),
+      auth: t('pauseAuthDescription'),
       pathParams: [
         { name: 'workflow_id', type: 'uuid', required: true, description: doc('apiDoc.workflowId') },
         { name: 'run_id', type: 'uuid', required: true, description: doc('apiDoc.runId') },

@@ -62,6 +62,7 @@
     "allowedKnowledgeBases": "允许检索的知识库",
     "allowedKnowledgeBasesHint": "选择此 API 密钥可以检索的知识库。留空则允许访问所有者可检索的所有知识库。",
     "noKnowledgeBasesAvailable": "没有可用的知识库。",
+    "knowledgeBaseUnavailable": "已无权访问",
     "agents": "智能体",
     "allAgents": "所有智能体"
   }

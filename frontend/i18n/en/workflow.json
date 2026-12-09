@@ -73,6 +73,7 @@
       "endpointDescription": "Use this endpoint to trigger workflow execution",
       "authentication": "Authentication",
       "authDescription": "All webhook calls must include a valid API key in the Authorization header.",
+      "pauseAuthDescription": "Pause endpoints require an authenticated user session (JWT); API keys are not accepted.",
       "authorizationHeader": "Authorization Header:",
       "authNote": "API keys start with clou_. You can create and manage API keys in User Menu → API Keys.",
       "manageApiKeys": "Manage API Keys",

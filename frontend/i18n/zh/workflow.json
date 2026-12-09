@@ -73,6 +73,7 @@
       "endpointDescription": "使用此端点触发工作流执行",
       "authentication": "认证",
       "authDescription": "所有 webhook 调用必须在 Authorization 请求头中包含有效的 API 密钥。",
+      "pauseAuthDescription": "暂停相关端点需要已登录的用户会话（JWT），不接受 API 密钥。",
       "authorizationHeader": "Authorization 请求头：",
       "authNote": "API 密钥以 clou_ 开头。您可以在用户菜单 → API 密钥页面创建和管理 API 密钥。",
       "manageApiKeys": "管理 API 密钥",

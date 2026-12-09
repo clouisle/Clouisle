@@ -225,7 +225,7 @@ POST /api/v1/api-keys
 | `workflow_ids` | array | No | Workflow IDs this key can access (empty = no restriction) |
 | `knowledge_base_ids` | array | No | Knowledge bases this key can retrieve (empty = all knowledge bases the owner can access) |
 
-Bindings are validated against the key **owner**, even when an administrator edits the key. Removing a knowledge-base binding takes effect on the next retrieval request.
+Bindings are validated against the key **owner**, even when an administrator edits the key. Removing a knowledge-base binding takes effect on the next retrieval request only while another binding remains; clearing every binding allows all knowledge bases the owner can access. Deactivate or delete the key to revoke access.
 
 ### Request Example
 
@@ -473,7 +473,7 @@ curl -X POST "https://your-domain.com/api/v1/api-keys/key-123/deactivate" \
 | `3000` | Permission denied | Insufficient permissions |
 | `1001` | Validation failed | Invalid request data |
 
-> **Note:** No per-endpoint rate limits are implemented. The `rate_limit` field is stored for informational purposes and is not enforced by middleware.
+> **Note:** The `rate_limit` field is enforced per key on `POST /api/v1/knowledge-bases/{kb_id}/retrieve` only (`429` above the allowance, `503` when the rate-limit store is unavailable). Other endpoints do not enforce it.
 
 ## Best Practices
 

@@ -22,12 +22,15 @@ export function KnowledgeBaseApiClient({ knowledgeBaseId }: KnowledgeBaseApiClie
 
   React.useEffect(() => {
     let cancelled = false
+    setKnowledgeBase(null)
     adminKnowledgeBasesApi
       .getKnowledgeBase(knowledgeBaseId)
       .then((data) => {
         if (!cancelled) setKnowledgeBase(data)
       })
-      .catch(() => router.push('/knowledge-bases'))
+      .catch(() => {
+        if (!cancelled) router.push('/knowledge-bases')
+      })
     return () => {
       cancelled = true
     }

@@ -98,7 +98,12 @@ for (const chunk of result.data.results) {
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex shrink-0 items-center justify-between gap-4 border-b px-6 py-2.5">
         <div className="flex min-w-0 items-center gap-3">
-          <Button variant="ghost" size="icon" onClick={() => router.push(backHref)}>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={doc('back')}
+            onClick={() => router.push(backHref)}
+          >
             <ArrowLeft className="h-4 w-4" />
           </Button>
           <div className="min-w-0">

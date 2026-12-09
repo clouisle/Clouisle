@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-09T03:59:58.104Z
+// GENERATED — 2026-12-09T04:48:19.689Z
 // Source: i18n/en/tools.json
 export type ToolsMessages = {
   tools: {
