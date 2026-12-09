@@ -347,6 +347,35 @@ export function ChatContainer({
     }
   }, [showUserMessageScale, updateCurrentUserMessage]);
 
+  const handleWheelCapture = useCallback((event: React.WheelEvent<HTMLDivElement>) => {
+    const viewport = event.currentTarget;
+    const direction = Math.sign(event.deltaY);
+    if (!direction) return;
+
+    let element = event.target instanceof HTMLElement ? event.target : null;
+    let nestedScrollable = false;
+    while (element && element !== viewport) {
+      const style = window.getComputedStyle(element);
+      if (/(auto|scroll|overlay)/.test(style.overflowY) && element.scrollHeight > element.clientHeight) {
+        nestedScrollable = true;
+        const atTop = element.scrollTop <= 0;
+        const atBottom = element.scrollTop + element.clientHeight >= element.scrollHeight - 1;
+        if ((direction < 0 && !atTop) || (direction > 0 && !atBottom)) return;
+      }
+      element = element.parentElement;
+    }
+
+    if (!nestedScrollable) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const delta = event.deltaMode === WheelEvent.DOM_DELTA_LINE
+      ? event.deltaY * 16
+      : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
+        ? event.deltaY * viewport.clientHeight
+        : event.deltaY;
+    viewport.scrollTop += delta;
+  }, []);
+
   // Combined refresh for the layout effect and its listeners.
   const refreshUserMessageScale = useCallback(() => {
     updateUserMessageTicks();
@@ -389,6 +418,7 @@ export function ChatContainer({
             ref={scrollerRef}
             className={cn('peer [scrollbar-gutter:stable]', headerInset && 'h-[calc(100%-60px)]')}
             onScroll={handleScroll}
+            onWheelCapture={handleWheelCapture}
           >
             <MessageScrollerContent className="gap-0" aria-busy={isLoading || isStreaming}>
           {hiddenMessageCount > 0 && (
