@@ -5,6 +5,13 @@ import { getToolProgressPercent } from "@/lib/utils/tool-progress";
 import { Badge } from "@/components/ui/badge";
 import { CodeBlock, CodeBlockContent } from "@/components/ui/code-block";
 import {
+  MessageScroller,
+  MessageScrollerButton,
+  MessageScrollerContent,
+  MessageScrollerProvider,
+  MessageScrollerViewport,
+} from "@/components/ui/message-scroller";
+import {
   Trace,
   TraceCollapsible,
   TraceCollapsibleContent,
@@ -157,6 +164,29 @@ export type ToolInputProps = ComponentProps<"div"> & {
   input: ToolUIPart["input"];
 };
 
+function ToolDetailScroller({
+  children,
+  label,
+}: {
+  children: ReactNode;
+  label: string;
+}) {
+  return (
+    <MessageScroller className="max-h-64">
+      <MessageScrollerViewport
+        tabIndex={0}
+        aria-label={label}
+        className="data-[scrollable=end]:[mask-image:linear-gradient(to_bottom,black_calc(100%-2rem),transparent)] data-[scrollable=start]:[mask-image:linear-gradient(to_top,black_calc(100%-2rem),transparent)] data-[scrollable=start,end]:[mask-image:linear-gradient(to_bottom,transparent,black_2rem,black_calc(100%-2rem),transparent)]"
+      >
+        <MessageScrollerContent className="min-h-0 gap-0">
+          {children}
+        </MessageScrollerContent>
+      </MessageScrollerViewport>
+      <MessageScrollerButton className="bottom-2 size-7" label={label} />
+    </MessageScroller>
+  );
+}
+
 export const ToolInput = ({ className, input, ...props }: ToolInputProps) => {
   const t = useTranslations("chat.tool");
 
@@ -165,9 +195,13 @@ export const ToolInput = ({ className, input, ...props }: ToolInputProps) => {
       <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">
         {t("parameters")}
       </h4>
-      <CodeBlock size="sm" className="max-h-64 overflow-y-auto bg-muted/50">
-        <CodeBlockContent wrap>{JSON.stringify(input, null, 2)}</CodeBlockContent>
-      </CodeBlock>
+      <MessageScrollerProvider>
+        <ToolDetailScroller label={t("parameters")}>
+          <CodeBlock size="sm" className="bg-muted/50">
+            <CodeBlockContent wrap>{JSON.stringify(input, null, 2)}</CodeBlockContent>
+          </CodeBlock>
+        </ToolDetailScroller>
+      </MessageScrollerProvider>
     </div>
   );
 };
@@ -203,18 +237,22 @@ export const ToolOutput = ({
       </h4>
       <div
         className={cn(
-          "max-h-64 overflow-x-auto overflow-y-auto rounded-md text-xs [&_table]:w-full",
+          "overflow-hidden rounded-md text-xs [&_table]:w-full",
           errorText
             ? "bg-destructive/10 text-destructive"
             : "bg-muted/50 text-foreground"
         )}
       >
-        {errorText && (
-          <div className="px-4 py-3 whitespace-pre-wrap break-words">
-            {errorText}
-          </div>
-        )}
-        {Output}
+        <MessageScrollerProvider>
+          <ToolDetailScroller label={errorText ? t("error") : t("result")}>
+            {errorText && (
+              <div className="px-4 py-3 whitespace-pre-wrap break-words">
+                {errorText}
+              </div>
+            )}
+            {Output}
+          </ToolDetailScroller>
+        </MessageScrollerProvider>
       </div>
     </div>
   );
