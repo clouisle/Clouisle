@@ -437,7 +437,7 @@ export function ChatContainer({
           <MessageScrollerViewport
             data-chat-scroller
             ref={setViewport}
-            className={cn('peer [scrollbar-gutter:stable] overscroll-contain', headerInset && 'h-[calc(100%-60px)]')}
+            className={cn('scroll-fade-y [scrollbar-gutter:stable] overscroll-contain', headerInset && 'h-[calc(100%-60px)]')}
             onScroll={handleScroll}
           >
             <MessageScrollerContent className="gap-0" aria-busy={isLoading || isStreaming}>
@@ -491,8 +491,6 @@ export function ChatContainer({
               <MessageScrollerItem className="h-4" />
             </MessageScrollerContent>
           </MessageScrollerViewport>
-          <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 z-10 h-8 bg-gradient-to-b from-background to-transparent opacity-0 transition-opacity duration-200 peer-data-[scrollable*=start]:opacity-100" />
-          <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-8 bg-gradient-to-t from-background to-transparent opacity-0 transition-opacity duration-200 peer-data-[scrollable*=end]:opacity-100" />
           {showScrollToBottom && messages.length > 0 && (
             <MessageScrollerButton
               className="z-20 h-8 w-8 border-border/50 bg-background/95 shadow-md backdrop-blur-sm hover:bg-accent"
