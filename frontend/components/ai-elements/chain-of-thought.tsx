@@ -141,7 +141,7 @@ export const ChainOfThoughtHeader = memo(
     return (
       <TraceCollapsibleTrigger
         className={cn(
-          "sticky top-[var(--chat-sticky-offset,0px)] z-10 group flex w-full items-center gap-2 bg-background py-1 text-muted-foreground text-sm transition-colors hover:text-foreground",
+          "sticky top-0 z-10 group flex w-full items-center gap-2 bg-background py-1 text-muted-foreground text-sm transition-colors hover:text-foreground",
           className
         )}
         aria-expanded={isOpen}

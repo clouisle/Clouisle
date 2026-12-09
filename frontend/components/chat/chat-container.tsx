@@ -433,11 +433,11 @@ export function ChatContainer({
       defaultScrollPosition="end"
     >
       <div className={cn('relative h-full', className)}>
-        <MessageScroller className="absolute inset-0">
+        <MessageScroller className="absolute inset-0 pt-[60px]">
           <MessageScrollerViewport
             data-chat-scroller
             ref={setViewport}
-            className="scroll-fade-y pt-[60px] [scrollbar-gutter:stable] overscroll-contain [--chat-sticky-offset:60px]"
+            className="scroll-fade-y [scrollbar-gutter:stable] overscroll-contain"
             onScroll={handleScroll}
           >
             <MessageScrollerContent className="gap-0" aria-busy={isLoading || isStreaming}>
