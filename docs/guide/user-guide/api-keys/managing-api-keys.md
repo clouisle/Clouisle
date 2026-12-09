@@ -49,7 +49,7 @@ The key is generated as 64 random hex characters (32 bytes) prefixed with `clou_
 
 ### API Keys List
 
-The list shows each key's name, `key_prefix` (first 12 characters), status (active / inactive / expired), expiration date, last-used time, and its agent/workflow bindings. Admins can filter by status, search by name or prefix, and see all keys; regular users only see their own keys.
+The list shows each key's name, `key_prefix` (first 12 characters), status (active / inactive / expired), expiration date, last-used time, and its agent/workflow/knowledge-base bindings. Admins can filter by status, search by name or prefix, and see all keys; regular users only see their own keys.
 
 ## Creating API Keys
 
@@ -63,8 +63,7 @@ The list shows each key's name, `key_prefix` (first 12 characters), status (acti
    - **Name**: Descriptive name (required, max 100 chars)
    - **Expiration**: Optional expiry date
    - **Rate Limit**: Optional per-minute limit (0 = unlimited; default 1000) — any user with `apikey:create` can set it
-   - **Agents**: Optional list of agents this key can access
-   - **Workflows**: Optional list of workflows this key can access
+   - **Agents / Workflows / Knowledge Bases**: optional bindings; leaving a resource type empty allows all resources of that type the owner can access
 4. Click **"Create Key"**
 5. **Copy the key immediately** (shown only once; the stored hash cannot be reversed)
 
@@ -83,6 +82,7 @@ The list shows each key's name, `key_prefix` (first 12 characters), status (acti
 - Expiration date
 - Active state (`is_active`)
 - Agent / workflow bindings
+- Knowledge base bindings
 
 **What you cannot edit:**
 - The key itself (there is no rotation endpoint)

@@ -34,6 +34,16 @@ class APIKeyWorkflowInfo(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class APIKeyKnowledgeBaseInfo(BaseModel):
+    """API Key 关联的知识库简要信息"""
+
+    id: UUID
+    name: str
+    icon: Optional[str] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class APIKeyBase(BaseModel):
     """API Key 基础字段"""
 
@@ -54,6 +64,9 @@ class APIKeyCreate(APIKeyBase):
     workflow_ids: List[UUID] = Field(
         default=[], description="List of Workflow IDs this key can access"
     )
+    knowledge_base_ids: List[UUID] = Field(
+        default=[], description="Knowledge bases a knowledge-base key can retrieve"
+    )
 
 
 class APIKeyUpdate(BaseModel):
@@ -69,6 +82,9 @@ class APIKeyUpdate(BaseModel):
     )
     workflow_ids: Optional[List[UUID]] = Field(
         None, description="List of Workflow IDs this key can access"
+    )
+    knowledge_base_ids: Optional[List[UUID]] = Field(
+        None, description="List of Knowledge Base IDs this key can retrieve"
     )
 
 
@@ -90,6 +106,9 @@ class APIKeyResponse(BaseModel):
     )
     workflows: List[APIKeyWorkflowInfo] = Field(
         default=[], description="Workflows this key can access"
+    )
+    knowledge_bases: List[APIKeyKnowledgeBaseInfo] = Field(
+        default=[], description="Knowledge bases this key can retrieve"
     )
     created_at: datetime
     updated_at: datetime

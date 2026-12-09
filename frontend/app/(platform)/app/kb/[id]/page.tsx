@@ -18,6 +18,7 @@ import {
   Search,
   Cpu,
   ArrowUpDown,
+  Code2,
   AlertCircle,
 } from 'lucide-react'
 import { useTeam } from '@/contexts/team-context'
@@ -157,6 +158,10 @@ export default function KnowledgeBaseDetailPage() {
           <Button data-testid="kb-search-test-button" variant="outline" onClick={() => router.push(`/app/kb/${knowledgeBaseId}/search`)}>
             <Search className="mr-2 h-4 w-4" />
             {t('searchTest')}
+          </Button>
+          <Button data-testid="kb-api-access-button" variant="outline" onClick={() => router.push(`/app/kb/${knowledgeBaseId}/api`)}>
+            <Code2 className="mr-2 h-4 w-4" />
+            {t('accessApi')}
           </Button>
           {canUpdateKb && (
             <>

@@ -6,11 +6,14 @@ import { toast } from 'sonner'
 import {
   apiKeysApi,
   agentsApi,
+  adminKnowledgeBasesApi,
+  knowledgeBasesApi,
   workflowsApi,
   type APIKey,
   type APIKeyCreateInput,
   type APIKeyUpdateInput,
   type AgentListItem,
+  type KnowledgeBase,
   type WorkflowListItem,
 } from '@/lib/api'
 import { Button } from '@/components/ui/button'
@@ -20,7 +23,7 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Checkbox } from '@/components/ui/checkbox'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { Bot, Loader2, Workflow } from 'lucide-react'
+import { Bot, Database, Loader2, Workflow } from 'lucide-react'
 import {
   Dialog,
   DialogContent,
@@ -39,9 +42,18 @@ interface APIKeyDialogProps {
   onOpenChange: (open: boolean) => void
   apiKey?: APIKey | null // 编辑时传入，创建时为 null
   onSuccess?: (key?: string) => void
+  presetKnowledgeBaseId?: string
+  scope?: 'platform' | 'admin'
 }
 
-export function APIKeyDialog({ open, onOpenChange, apiKey, onSuccess }: APIKeyDialogProps) {
+export function APIKeyDialog({
+  open,
+  onOpenChange,
+  apiKey,
+  onSuccess,
+  presetKnowledgeBaseId,
+  scope = 'platform',
+}: APIKeyDialogProps) {
   const t = useTranslations('apiKeys')
   const commonT = useTranslations('common')
   
@@ -54,18 +66,21 @@ export function APIKeyDialog({ open, onOpenChange, apiKey, onSuccess }: APIKeyDi
     is_active: true,
     agent_ids: [] as string[],
     workflow_ids: [] as string[],
+    knowledge_base_ids: [] as string[],
   })
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string>>({})
   const [isSubmitting, setIsSubmitting] = React.useState(false)
 
   const summaryEntries = React.useMemo(
-    () => getValidationSummaryEntries(fieldErrors, ['name', 'rate_limit', 'expires_at', 'agent_ids', 'workflow_ids']),
+    () => getValidationSummaryEntries(fieldErrors, ['name', 'rate_limit', 'expires_at', 'agent_ids', 'workflow_ids', 'knowledge_base_ids']),
     [fieldErrors]
   )
   const [agents, setAgents] = React.useState<AgentListItem[]>([])
   const [isLoadingAgents, setIsLoadingAgents] = React.useState(false)
   const [workflows, setWorkflows] = React.useState<WorkflowListItem[]>([])
   const [isLoadingWorkflows, setIsLoadingWorkflows] = React.useState(false)
+  const [knowledgeBases, setKnowledgeBases] = React.useState<KnowledgeBase[]>([])
+  const [isLoadingKnowledgeBases, setIsLoadingKnowledgeBases] = React.useState(false)
   
   // 加载所有已发布的 Agent 列表（不限团队）
   React.useEffect(() => {
@@ -83,6 +98,24 @@ export function APIKeyDialog({ open, onOpenChange, apiKey, onSuccess }: APIKeyDi
         })
     }
   }, [open])
+
+  // 加载可绑定的知识库列表
+  React.useEffect(() => {
+    if (open) {
+      const api = scope === 'admin' ? adminKnowledgeBasesApi : knowledgeBasesApi
+      setIsLoadingKnowledgeBases(true)
+      api.getKnowledgeBases({ pageSize: 100 })
+        .then((data) => {
+          setKnowledgeBases(data.items)
+        })
+        .catch((error) => {
+          console.error('Failed to load knowledge bases:', error)
+        })
+        .finally(() => {
+          setIsLoadingKnowledgeBases(false)
+        })
+    }
+  }, [open, scope])
 
   // 加载所有已发布的 Workflow 列表（不限团队）
   React.useEffect(() => {
@@ -114,6 +147,7 @@ export function APIKeyDialog({ open, onOpenChange, apiKey, onSuccess }: APIKeyDi
           is_active: apiKey.is_active,
           agent_ids: apiKey.agents?.map(a => a.id) || [],
           workflow_ids: apiKey.workflows?.map(w => w.id) || [],
+          knowledge_base_ids: apiKey.knowledge_bases?.map(kb => kb.id) || [],
         })
       } else {
         setFormData({
@@ -123,11 +157,12 @@ export function APIKeyDialog({ open, onOpenChange, apiKey, onSuccess }: APIKeyDi
           is_active: true,
           agent_ids: [],
           workflow_ids: [],
+          knowledge_base_ids: presetKnowledgeBaseId ? [presetKnowledgeBaseId] : [],
         })
       }
       setFieldErrors({})
     }
-  }, [open, apiKey])
+  }, [open, apiKey, presetKnowledgeBaseId])
   
   const handleAgentToggle = (agentId: string, checked: boolean) => {
     setFormData(prev => ({
@@ -147,6 +182,16 @@ export function APIKeyDialog({ open, onOpenChange, apiKey, onSuccess }: APIKeyDi
         : prev.workflow_ids.filter(id => id !== workflowId)
     }))
     setFieldErrors((prev) => clearValidationError(prev, 'workflow_ids'))
+  }
+
+  const handleKnowledgeBaseToggle = (knowledgeBaseId: string, checked: boolean) => {
+    setFormData(prev => ({
+      ...prev,
+      knowledge_base_ids: checked
+        ? [...prev.knowledge_base_ids, knowledgeBaseId]
+        : prev.knowledge_base_ids.filter(id => id !== knowledgeBaseId)
+    }))
+    setFieldErrors((prev) => clearValidationError(prev, 'knowledge_base_ids'))
   }
   
   const handleSubmit = async (e: React.FormEvent) => {
@@ -169,8 +214,9 @@ export function APIKeyDialog({ open, onOpenChange, apiKey, onSuccess }: APIKeyDi
           rate_limit: formData.rate_limit === '' ? undefined : formData.rate_limit,
        expires_at: formData.expires_at ? new Date(formData.expires_at).toISOString() : null,
           is_active: formData.is_active,
-        agent_ids: formData.agent_ids,
+          agent_ids: formData.agent_ids,
           workflow_ids: formData.workflow_ids,
+          knowledge_base_ids: formData.knowledge_base_ids,
         }
         await apiKeysApi.updateAPIKey(apiKey.id, updateData)
         toast.success(t('keyUpdated'))
@@ -184,6 +230,7 @@ export function APIKeyDialog({ open, onOpenChange, apiKey, onSuccess }: APIKeyDi
           expires_at: formData.expires_at ? new Date(formData.expires_at).toISOString() : null,
           agent_ids: formData.agent_ids,
           workflow_ids: formData.workflow_ids,
+          knowledge_base_ids: formData.knowledge_base_ids,
         }
         const result = await apiKeysApi.createAPIKey(createData)
         toast.success(t('keyCreated'))
@@ -238,7 +285,7 @@ export function APIKeyDialog({ open, onOpenChange, apiKey, onSuccess }: APIKeyDi
             />
             <FieldError>{fieldErrors.name}</FieldError>
           </div>
-          
+
         <div className="grid gap-2">
         <Label htmlFor="rate_limit">{t('rateLimit')}</Label>
               <NumberInput
@@ -366,6 +413,44 @@ export function APIKeyDialog({ open, onOpenChange, apiKey, onSuccess }: APIKeyDi
             </div>
               <FieldError>{fieldErrors.workflow_ids}</FieldError>
             </div>
+          </div>
+
+          <div className="grid gap-2" data-testid="api-key-allowed-knowledge-bases">
+            <Label>{t('allowedKnowledgeBases')}</Label>
+            <p className="text-xs text-muted-foreground">{t('allowedKnowledgeBasesHint')}</p>
+            <div className="h-[150px] rounded-md border p-2">
+              {isLoadingKnowledgeBases ? (
+                <div className="flex items-center justify-center h-full">
+                  <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+                </div>
+              ) : knowledgeBases.length === 0 ? (
+                <div className="flex items-center justify-center h-full">
+                  <p className="text-sm text-muted-foreground">{t('noKnowledgeBasesAvailable')}</p>
+                </div>
+              ) : (
+                <ScrollArea className="h-full">
+                  <div className="space-y-2">
+                    {knowledgeBases.map((kb) => (
+                      <div
+                        key={kb.id}
+                        className="flex items-center space-x-3 rounded-md p-2 hover:bg-muted/50 cursor-pointer"
+                        onClick={() => handleKnowledgeBaseToggle(kb.id, !formData.knowledge_base_ids.includes(kb.id))}
+                      >
+                        <Checkbox
+                          checked={formData.knowledge_base_ids.includes(kb.id)}
+                          onCheckedChange={(checked) => handleKnowledgeBaseToggle(kb.id, !!checked)}
+                        />
+                        <div className="flex flex-1 items-center gap-2 text-sm">
+                          <Database className="h-5 w-5 text-muted-foreground" />
+                          <span className="font-medium truncate">{kb.name}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </ScrollArea>
+              )}
+            </div>
+            <FieldError>{fieldErrors.knowledge_base_ids}</FieldError>
           </div>
 
           {isEditing && (

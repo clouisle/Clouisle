@@ -343,3 +343,26 @@ async def check_api_key_workflow_access(
             msg_key="api_key_no_workflow_access",
             status_code=status.HTTP_403_FORBIDDEN,
         )
+
+
+async def check_api_key_knowledge_base_access(
+    api_key: Optional[APIKey], knowledge_base_id: UUID
+) -> None:
+    """
+    检查 API Key 是否有权检索指定的知识库。
+    如果 api_key 为 None（JWT 认证），则跳过检查。
+    如果 API Key 没有关联任何知识库，则允许访问所有知识库。
+    """
+    if api_key is None:
+        return  # JWT 认证，跳过检查
+
+    knowledge_bases = await api_key.knowledge_bases.all()
+    if not knowledge_bases:
+        return
+
+    if knowledge_base_id not in {kb.id for kb in knowledge_bases}:
+        raise BusinessError(
+            code=ResponseCode.PERMISSION_DENIED,
+            msg_key="api_key_no_knowledge_base_access",
+            status_code=status.HTTP_403_FORBIDDEN,
+        )

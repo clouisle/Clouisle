@@ -3,14 +3,19 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
 from tortoise.expressions import Q
+from tortoise.transactions import in_transaction
 
 from app.api import deps
 from app.api.workflow_access import check_workflow_access
 from app.api.v1.endpoints.agents import check_agent_access
+from app.api.v1.endpoints.knowledge_bases import (
+    authorize_knowledge_base_retrieval,
+)
 from app.core.timezone import now_utc
 from app.models.user import User
 from app.models.api_key import APIKey
 from app.models.agent import Agent
+from app.models.knowledge_base import KnowledgeBase
 from app.schemas.api_key import (
     APIKeyCreate,
     APIKeyUpdate,
@@ -18,6 +23,7 @@ from app.schemas.api_key import (
     APIKeyCreateResponse,
     APIKeyStats,
     APIKeyAgentInfo,
+    APIKeyKnowledgeBaseInfo,
 )
 from app.schemas.response import (
     Response,
@@ -49,6 +55,7 @@ async def build_api_key_response(
         "updated_at": api_key.updated_at,
         "agents": [],
         "workflows": [],
+        "knowledge_bases": [],
     }
 
     # 添加用户信息（如果已预加载）
@@ -76,6 +83,14 @@ async def build_api_key_response(
             for workflow in workflows
         ]
 
+    knowledge_base_relation = getattr(api_key, "knowledge_bases", None)
+    if knowledge_base_relation is not None:
+        knowledge_bases = await knowledge_base_relation.all()
+        response_data["knowledge_bases"] = [
+            APIKeyKnowledgeBaseInfo(id=kb.id, name=kb.name, icon=kb.icon)
+            for kb in knowledge_bases
+        ]
+
     return response_data
 
 
@@ -92,7 +107,9 @@ async def ensure_api_key_owner(api_key: APIKey, current_user: User) -> None:
 async def get_api_key_or_404(api_key_id: UUID) -> APIKey:
     api_key = (
         await APIKey.filter(id=api_key_id)
-        .prefetch_related("user", "agents", "workflows")
+        .prefetch_related(
+            "user__roles__permissions", "agents", "workflows", "knowledge_bases"
+        )
         .first()
     )
     if not api_key:
@@ -122,6 +139,36 @@ async def collect_allowed_workflows(
         workflow = await check_workflow_access(workflow_id, user)
         workflows.append(workflow)
     return workflows
+
+
+async def collect_allowed_knowledge_bases(
+    knowledge_base_ids: list[UUID] | None, owner: User
+) -> list[KnowledgeBase]:
+    """Validate bindings against the key owner, never the acting admin."""
+    knowledge_bases = []
+    for kb_id in knowledge_base_ids or []:
+        kb = await authorize_knowledge_base_retrieval(kb_id, owner)
+        knowledge_bases.append(kb)
+    return knowledge_bases
+
+
+async def resolve_api_key_owner(api_key: APIKey) -> User:
+    """Load the key owner with role permissions for authorization checks."""
+    owner = getattr(api_key, "user", None)
+    if owner is not None:
+        return owner
+    owner = (
+        await User.filter(id=api_key.user_id)
+        .prefetch_related("roles__permissions")
+        .first()
+    )
+    if owner is None:
+        raise BusinessError(
+            code=ResponseCode.NOT_FOUND,
+            msg_key="user_not_found",
+            status_code=404,
+        )
+    return owner
 
 
 @router.get("", response_model=Response[PageData[APIKeyResponse]])
@@ -177,7 +224,7 @@ async def list_api_keys(
         await query.offset(skip)
         .limit(page_size)
         .order_by("-created_at")
-        .prefetch_related("user", "agents")
+        .prefetch_related("user", "agents", "knowledge_bases")
     )
 
     # 构建响应数据
@@ -245,28 +292,34 @@ async def create_api_key(
 
     # 验证 Workflow IDs（检查是否存在且用户有权限访问）
     workflows = await collect_allowed_workflows(data.workflow_ids, current_user)
+    knowledge_bases = await collect_allowed_knowledge_bases(
+        data.knowledge_base_ids, current_user
+    )
 
     # Generate API key
     full_key, key_prefix, key_hash = APIKey.generate_key()
 
-    # Create API key record
-    api_key = await APIKey.create(
-        name=data.name,
-        key_prefix=key_prefix,
-        key_hash=key_hash,
-        user_id=current_user.id,
-        scopes=data.scopes,
-        rate_limit=data.rate_limit,
-        expires_at=data.expires_at,
-    )
+    # Keep the key row and every resource binding atomic.
+    async with in_transaction() as connection:
+        api_key = await APIKey.create(
+            name=data.name,
+            key_prefix=key_prefix,
+            key_hash=key_hash,
+            user_id=current_user.id,
+            scopes=data.scopes,
+            rate_limit=data.rate_limit,
+            expires_at=data.expires_at,
+            using_db=connection,
+        )
 
-    # 关联 Agents
-    if agents:
-        await api_key.agents.add(*agents)
+        if agents:
+            await api_key.agents.add(*agents, using_db=connection)
 
-    # 关联 Workflows
-    if workflows:
-        await api_key.workflows.add(*workflows)
+        if workflows:
+            await api_key.workflows.add(*workflows, using_db=connection)
+
+        if knowledge_bases:
+            await api_key.knowledge_bases.add(*knowledge_bases, using_db=connection)
 
     # 记录审计日志
     await AuditLogService.log(
@@ -283,6 +336,7 @@ async def create_api_key(
             "scopes": data.scopes,
             "agent_count": len(agents),
             "workflow_count": len(workflows),
+            "knowledge_base_count": len(knowledge_bases),
         },
         changes={"after": AuditLogService.snapshot(api_key, "api_key")},
     )
@@ -290,7 +344,7 @@ async def create_api_key(
     # 重新查询以获取关联数据
     reloaded_api_key = (
         await APIKey.filter(id=api_key.id)
-        .prefetch_related("user", "agents", "workflows")
+        .prefetch_related("user", "agents", "workflows", "knowledge_bases")
         .first()
     )
     if reloaded_api_key is None:
@@ -347,33 +401,45 @@ async def update_api_key(
         if data.workflow_ids is not None
         else None
     )
-
-    # 处理 Agent 关联更新
-    if new_agents is not None:
-        # 清除现有关联并添加新关联
-        await api_key.agents.clear()
-        if new_agents:
-            await api_key.agents.add(*new_agents)
-
-    # 处理 Workflow 关联更新
-    if new_workflows is not None:
-        # 清除现有关联并添加新关联
-        await api_key.workflows.clear()
-        if new_workflows:
-            await api_key.workflows.add(*new_workflows)
-
-    # Update other fields
-    update_data = data.model_dump(
-        exclude_unset=True, exclude={"agent_ids", "workflow_ids"}
+    new_knowledge_bases = (
+        await collect_allowed_knowledge_bases(
+            data.knowledge_base_ids, await resolve_api_key_owner(api_key)
+        )
+        if data.knowledge_base_ids is not None
+        else None
     )
-    if update_data:
-        await api_key.update_from_dict(update_data)
-        await api_key.save()
+
+    # Fields and bindings change together or not at all.
+    async with in_transaction() as connection:
+        if new_agents is not None:
+            await api_key.agents.clear(using_db=connection)
+            if new_agents:
+                await api_key.agents.add(*new_agents, using_db=connection)
+
+        if new_workflows is not None:
+            await api_key.workflows.clear(using_db=connection)
+            if new_workflows:
+                await api_key.workflows.add(*new_workflows, using_db=connection)
+
+        if new_knowledge_bases is not None:
+            await api_key.knowledge_bases.clear(using_db=connection)
+            if new_knowledge_bases:
+                await api_key.knowledge_bases.add(
+                    *new_knowledge_bases, using_db=connection
+                )
+
+        update_data = data.model_dump(
+            exclude_unset=True,
+            exclude={"agent_ids", "workflow_ids", "knowledge_base_ids"},
+        )
+        if update_data:
+            await api_key.update_from_dict(update_data)
+            await api_key.save(using_db=connection)
 
     # 重新加载（包括关系）
     reloaded_api_key = (
         await APIKey.filter(id=api_key_id)
-        .prefetch_related("user", "agents", "workflows")
+        .prefetch_related("user", "agents", "workflows", "knowledge_bases")
         .first()
     )
     if reloaded_api_key is None:

@@ -87,6 +87,7 @@ curl -X GET "https://your-domain.com/api/v1/api-keys" \
           }
         ],
         "workflows": [],
+        "knowledge_bases": [],
         "created_at": "2026-02-11T10:00:00Z",
         "updated_at": "2026-02-11T10:00:00Z"
       },
@@ -222,6 +223,9 @@ POST /api/v1/api-keys
 | `expires_at` | string | No | Expiration date (ISO 8601) |
 | `agent_ids` | array | No | Agent IDs this key can access (empty = no restriction) |
 | `workflow_ids` | array | No | Workflow IDs this key can access (empty = no restriction) |
+| `knowledge_base_ids` | array | No | Knowledge bases this key can retrieve (empty = all knowledge bases the owner can access) |
+
+Bindings are validated against the key **owner**, even when an administrator edits the key. Removing a knowledge-base binding takes effect on the next retrieval request.
 
 ### Request Example
 

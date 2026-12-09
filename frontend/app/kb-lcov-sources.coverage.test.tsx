@@ -13,6 +13,10 @@ mock.module('@/lib/navigation', () => ({
   useParams: () => ({ id: 'kb-1', docId: 'doc-1' }),
 }))
 
+mock.module('@/components/layout/header', () => ({
+  Header: () => null,
+}))
+
 mock.module('sonner', () => ({
   toast: {
     error: mock(),
@@ -60,6 +64,20 @@ mock.module('./(platform)/app/kb/_components/kb-dialog', () => ({
 }))
 
 describe('KB LCOV source coverage', () => {
+  test('imports knowledge base API access sources', async () => {
+    const [content, platformApiPage, dashboardApiPage, dashboardApiClient] = await Promise.all([
+      import('../components/knowledge-bases/kb-api-access-content'),
+      import('./(platform)/app/kb/[id]/api/page'),
+      import('./(dashboard)/knowledge-bases/[id]/api/page'),
+      import('./(dashboard)/knowledge-bases/[id]/api/_components/knowledge-base-api-client'),
+    ])
+
+    expect(typeof content.KbApiAccessContent).toBe('function')
+    expect(typeof platformApiPage.default).toBe('function')
+    expect(typeof dashboardApiPage.default).toBe('function')
+    expect(typeof dashboardApiClient.KnowledgeBaseApiClient).toBe('function')
+  })
+
   test('imports and renders remaining dashboard KB clients', async () => {
     const [{ KnowledgeBaseDetailClient }, dashboardDocument, dashboardPreview] = await Promise.all([
       import('./(dashboard)/knowledge-bases/[id]/_components/knowledge-base-detail-client'),

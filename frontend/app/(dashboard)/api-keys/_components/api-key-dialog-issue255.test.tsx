@@ -22,9 +22,11 @@ mock.module('react/jsx-runtime', () => ({ jsx, jsxs: jsx, Fragment: component('F
 mock.module('react/jsx-dev-runtime', () => ({ jsxDEV: jsx, Fragment: component('Fragment') }))
 mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('sonner', () => ({ toast }))
-mock.module('lucide-react', () => ({ Bot: component('Bot'), Loader2: component('Loader2'), Workflow: component('Workflow') }))
+mock.module('lucide-react', () => ({ Bot: component('Bot'), Database: component('Database'), Loader2: component('Loader2'), Workflow: component('Workflow') }))
 mock.module('@/lib/api', () => ({
   apiKeysApi: { createAPIKey, updateAPIKey }, agentsApi: { getAgents }, workflowsApi: { getWorkflows },
+  knowledgeBasesApi: { getKnowledgeBases: () => Promise.resolve({ items: [] }) },
+  adminKnowledgeBasesApi: { getKnowledgeBases: () => Promise.resolve({ items: [] }) },
 }))
 mock.module('@/lib/validation', () => ({
   clearValidationError: (errors: Props, field: string) => Object.fromEntries(Object.entries(errors).filter(([key]) => key !== field)),
@@ -36,6 +38,7 @@ for (const [path, names] of [
   ['@/components/ui/label', ['Label']], ['@/components/ui/switch', ['Switch']], ['@/components/ui/checkbox', ['Checkbox']],
   ['@/components/ui/scroll-area', ['ScrollArea']], ['@/components/ui/field', ['FieldError']],
   ['@/components/ui/dialog', ['Dialog', 'DialogContent', 'DialogDescription', 'DialogFooter', 'DialogHeader', 'DialogTitle']],
+  ['@/components/ui/select', ['Select', 'SelectContent', 'SelectItem', 'SelectTrigger', 'SelectValue']],
 ] as const) mock.module(path, () => Object.fromEntries(names.map((name) => [name, component(name)])))
 
 const { APIKeyDialog } = await import('./api-key-dialog')

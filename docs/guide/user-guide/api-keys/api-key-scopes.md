@@ -11,6 +11,7 @@ What actually controls an API key's access is:
 - **Active state**: the key must be `is_active` and not expired
 - **Agent associations**: if the key is associated with specific agents, it can only access those agents; if it has no agent associations, it can access all agents
 - **Workflow associations**: same rule as agents — restricted to associated workflows, or all workflows when none are associated
+- **Knowledge base associations**: when bound, the key can only retrieve from those knowledge bases; without knowledge-base bindings it may retrieve any knowledge base its owner can access. Unbinding revokes access on the next request
 - **User permissions**: the key authenticates as its owner user, so the owner's role permissions apply to all requests
 
 ## Default Value
@@ -45,20 +46,16 @@ Scopes can be replaced freely when updating a key (`PUT /api/v1/api-keys/{id}`) 
 
 ## Example Requests
 
-**List knowledge bases (real route):**
+**Retrieve from a knowledge base:**
 
 ```bash
-curl -X GET "https://your-domain.com/api/v1/knowledge-bases" \
-  -H "Authorization: Bearer clou_<your-api-key>"
-```
-
-**Upload a document (real route):**
-
-```bash
-curl -X POST "https://your-domain.com/api/v1/knowledge-bases/{kb_id}/documents/upload" \
+curl -X POST "https://your-domain.com/api/v1/knowledge-bases/{kb_id}/retrieve" \
   -H "Authorization: Bearer clou_<your-api-key>" \
-  -F "file=@document.pdf"
+  -H "Content-Type: application/json" \
+  -d '{"query": "How do I reset my password?"}'
 ```
+
+Listing, creating, updating and uploading to knowledge bases still require a JWT user session; API keys cannot call those management routes.
 
 **Chat with an agent:**
 

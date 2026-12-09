@@ -394,6 +394,12 @@ msgstr "This API key does not have access to the requested Workflow"
 msgid "api_key_not_found"
 msgstr "API key not found"
 
+msgid "api_key_rate_limit_unavailable"
+msgstr "Rate limiting is temporarily unavailable. Please retry later."
+
+msgid "api_key_no_knowledge_base_access"
+msgstr "This API key cannot access the requested knowledge base."
+
 msgid "api_key_required"
 msgstr "API key is required for webhook calls"
 
@@ -1564,8 +1570,14 @@ msgstr "No relevant information found in the knowledge base."
 msgid "kb_not_found"
 msgstr "Knowledge base not found"
 
+msgid "kb_not_active"
+msgstr "This knowledge base is not active."
+
 msgid "kb_access_denied"
 msgstr "You don't have access to this knowledge base"
+
+msgid "knowledge_base_retrieval_unavailable"
+msgstr "Knowledge base retrieval is temporarily unavailable."
 
 msgid "kb_updated"
 msgstr "Knowledge base updated successfully"
@@ -2807,6 +2819,9 @@ msgstr "Search completed"
 
 msgid "session_expired_new_login"
 msgstr "Your session has expired due to a new login from another device"
+
+msgid "service_unavailable"
+msgstr "Service temporarily unavailable"
 
 msgid "setting_not_found"
 msgstr "Setting '{key}' not found"

@@ -36,6 +36,7 @@ from app.models.knowledge_base import (
     DocumentStatus,
     DocumentType,
 )
+from app.models.api_key import APIKey
 from app.schemas.knowledge_base import (
     KnowledgeBase as KnowledgeBaseSchema,
     KnowledgeBaseList,
@@ -58,6 +59,8 @@ from app.schemas.knowledge_base import (
     RechunkRequest,
     SearchRequest,
     SearchResponse,
+    KnowledgeBaseRetrieveRequest,
+    KnowledgeBaseRetrieveResponse,
     SearchBatchRequest,
     SearchBatchResponse,
     ChunkPreviewRequest,
@@ -3184,6 +3187,153 @@ async def search_knowledge_base(
             "diagnostics": diagnostics,
             "timings": timings,
         },
+        msg_key="search_completed",
+    )
+
+
+# ============ Knowledge Base API Retrieval ============
+
+_EXTERNAL_RETRIEVAL_MAX_TOP_K = 20
+_EXTERNAL_RETRIEVAL_DEFAULT_TOP_K = 5
+
+
+async def authorize_knowledge_base_retrieval(
+    kb_id: UUID,
+    user: User,
+    *,
+    api_key: APIKey | None = None,
+    require_active: bool = False,
+) -> KnowledgeBase:
+    """Authorize one knowledge base for retrieve-only API access.
+
+    The same check runs when a key is issued and on every external retrieval,
+    so revoked shares, removed team membership, unbound keys and disabled
+    knowledge bases take effect on the next request.
+    """
+    await deps.check_api_key_knowledge_base_access(api_key, kb_id)
+
+    try:
+        kb = await check_kb_access(kb_id, user)
+    except BusinessError as exc:
+        # Do not reveal whether an unbound or inaccessible knowledge base
+        # exists to an external caller.
+        if api_key is not None and exc.status_code in (403, 404):
+            raise BusinessError(
+                code=ResponseCode.KB_NOT_FOUND,
+                msg_key="kb_not_found",
+                status_code=404,
+            ) from exc
+        raise
+
+    if not _has_permission(user, "kb:test"):
+        raise BusinessError(
+            code=ResponseCode.PERMISSION_DENIED,
+            msg_key="operation_not_permitted",
+            status_code=403,
+            permission="kb:test",
+        )
+
+    if require_active and kb.status != KnowledgeBaseStatus.ACTIVE.value:
+        raise BusinessError(
+            code=ResponseCode.KB_NOT_ACTIVE,
+            msg_key="kb_not_active",
+            status_code=409,
+        )
+    return kb
+
+
+def _external_retrieval_top_k(configured: object, requested: int | None) -> int:
+    if requested is not None:
+        return requested
+    if isinstance(configured, int) and configured > 0:
+        return min(configured, _EXTERNAL_RETRIEVAL_MAX_TOP_K)
+    return _EXTERNAL_RETRIEVAL_DEFAULT_TOP_K
+
+
+@router.post(
+    "/{kb_id}/retrieve", response_model=Response[KnowledgeBaseRetrieveResponse]
+)
+async def retrieve_knowledge_base_api(
+    kb_id: UUID,
+    payload: KnowledgeBaseRetrieveRequest,
+    auth: tuple[User, APIKey | None] = Depends(deps.get_current_user_or_api_key),
+) -> Any:
+    """Retrieve document chunks with an API key or user session.
+
+    Read-only, single knowledge base and synchronous. Retrieval configuration
+    comes from the knowledge base; callers may only choose the query and a
+    bounded result count. An API key without knowledge-base bindings may
+    retrieve any knowledge base its owner can access.
+    """
+    from app.services.api_key_rate_limit import enforce_knowledge_base_rate_limit
+
+    user, api_key = auth
+    if api_key is not None:
+        await enforce_knowledge_base_rate_limit(api_key)
+    kb = await authorize_knowledge_base_retrieval(
+        kb_id, user, api_key=api_key, require_active=True
+    )
+
+    settings = kb.settings or {}
+    top_k = _external_retrieval_top_k(settings.get("top_k"), payload.top_k)
+
+    from app.services.retrieval import (
+        RetrievalError,
+        RetrievalRequest,
+        RetrievalTarget,
+        retrieve,
+    )
+
+    request = RetrievalRequest(
+        query=payload.query,
+        targets=(
+            RetrievalTarget(
+                kb_id=kb.id,
+                kb_name=kb.name,
+                team_id=kb.team_id,
+                status=kb.status,
+                embedding_model_id=kb.embedding_model_id,
+                rerank_model_id=kb.rerank_model_id,
+                embedding_dimension=kb.embedding_dimension,
+                settings=settings,
+            ),
+        ),
+        top_k=top_k,
+    )
+
+    try:
+        response = await retrieve(request)
+    except (DimensionMismatchError, RetrievalError) as exc:
+        logger.warning(
+            "Knowledge base API retrieval failed: kb_id=%s error=%s",
+            kb_id,
+            type(exc).__name__,
+        )
+        raise BusinessError(
+            code=ResponseCode.SERVICE_UNAVAILABLE,
+            msg_key="knowledge_base_retrieval_unavailable",
+            status_code=503,
+        ) from exc
+    except Exception as exc:
+        logger.exception("Knowledge base API retrieval failed: kb_id=%s", kb_id)
+        raise BusinessError(
+            code=ResponseCode.SERVICE_UNAVAILABLE,
+            msg_key="knowledge_base_retrieval_unavailable",
+            status_code=503,
+        ) from exc
+
+    results = [
+        {
+            "chunk_id": result.get("chunk_id"),
+            "document_id": result.get("document_id"),
+            "document_name": result.get("document_name"),
+            "content": result.get("content") or "",
+            "score": float(result.get("score") or 0.0),
+        }
+        for result in response.results
+    ]
+    return success(
+        data={"results": results, "total": len(results)},
         msg_key="search_completed",
     )
 

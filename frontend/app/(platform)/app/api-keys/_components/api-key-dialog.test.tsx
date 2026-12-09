@@ -6,6 +6,7 @@ const createAPIKey = mock(() => Promise.resolve({ key: "new-key" }));
 const updateAPIKey = mock(() => Promise.resolve({}));
 const getAgents = mock(() => Promise.resolve({ items: [] }));
 const getWorkflows = mock(() => Promise.resolve({ items: [] }));
+const getKnowledgeBases = mock(() => Promise.resolve({ items: [] }));
 const success = mock();
 const onOpenChange = mock();
 const onSuccess = mock();
@@ -18,6 +19,7 @@ mock.module("@/lib/api", () => ({
   apiKeysApi: { createAPIKey, updateAPIKey },
   agentsApi: { getAgents },
   workflowsApi: { getWorkflows },
+  knowledgeBasesApi: { getKnowledgeBases },
 }));
 const element = ({
   children,
@@ -48,8 +50,16 @@ mock.module("@/components/ui/checkbox", () => ({
 mock.module("@/components/ui/scroll-area", () => ({ ScrollArea: element }));
 mock.module("lucide-react", () => ({
   Bot: () => null,
+  Database: () => null,
   Loader2: () => null,
   Workflow: () => null,
+}));
+mock.module("@/components/ui/select", () => ({
+  Select: ({ children }: React.PropsWithChildren) => <>{children}</>,
+  SelectContent: element,
+  SelectItem: element,
+  SelectTrigger: element,
+  SelectValue: () => null,
 }));
 mock.module("@/components/ui/dialog", () => ({
   Dialog: ({ children }: React.PropsWithChildren) => <>{children}</>,
@@ -165,6 +175,7 @@ test("creates an API key with selected agents and workflows", async () => {
     expires_at: new Date("2026-02-03").toISOString(),
     agent_ids: ["agent-1"],
     workflow_ids: ["workflow-1"],
+    knowledge_base_ids: [],
   });
   expect(success).toHaveBeenCalledWith("keyCreated");
   expect(onSuccess).toHaveBeenCalledWith("new-key");
@@ -268,6 +279,7 @@ test("updates an existing API key and clears selected resources", async () => {
     is_active: false,
     agent_ids: [],
     workflow_ids: [],
+    knowledge_base_ids: [],
   });
   expect(success).toHaveBeenCalledWith("keyUpdated");
   expect(onSuccess).toHaveBeenCalledWith();

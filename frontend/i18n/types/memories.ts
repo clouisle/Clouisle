@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-06T15:03:54.678Z
+// GENERATED — 2026-12-09T03:28:54.141Z
 // Source: i18n/en/memories.json
 export type MemoriesMessages = {
   memories: {

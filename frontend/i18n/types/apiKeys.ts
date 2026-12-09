@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-06T15:03:54.670Z
+// GENERATED — 2026-12-09T03:28:54.132Z
 // Source: i18n/en/apiKeys.json
 export type ApiKeysMessages = {
   apiKeys: {
@@ -61,6 +61,9 @@ export type ApiKeysMessages = {
     allowedWorkflows: string
     allowedWorkflowsHint: string
     noWorkflowsAvailable: string
+    allowedKnowledgeBases: string
+    allowedKnowledgeBasesHint: string
+    noKnowledgeBasesAvailable: string
     agents: string
     allAgents: string
   }

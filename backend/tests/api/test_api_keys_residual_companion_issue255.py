@@ -64,7 +64,9 @@ async def test_api_keys_issue255_list_builds_each_status_condition(monkeypatch, 
 
 
 @pytest.mark.anyio
-async def test_api_keys_issue255_update_omits_relationship_changes(monkeypatch):
+async def test_api_keys_issue255_update_omits_relationship_changes(
+    monkeypatch, api_key_transaction
+):
     api_key_id = uuid4()
     owner = SimpleNamespace(id=uuid4(), is_superuser=False)
     relation_agents = SimpleNamespace(clear=AsyncMock(), add=AsyncMock())

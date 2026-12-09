@@ -189,7 +189,9 @@ async def test_get_api_key_returns_owned_key(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_update_api_key_replaces_relations_fields_and_audits(monkeypatch):
+async def test_update_api_key_replaces_relations_fields_and_audits(
+    monkeypatch, api_key_transaction
+):
     current_user = user()
     api_key = key(owner_id=current_user.id)
     reloaded = key(owner_id=current_user.id)
@@ -218,12 +220,12 @@ async def test_update_api_key_replaces_relations_fields_and_audits(monkeypatch):
         current_user=current_user,
     )
 
-    api_key.agents.clear.assert_awaited_once_with()
-    api_key.agents.add.assert_awaited_once_with(agent)
-    api_key.workflows.clear.assert_awaited_once_with()
-    api_key.workflows.add.assert_awaited_once_with(workflow)
+    api_key.agents.clear.assert_awaited_once_with(using_db=None)
+    api_key.agents.add.assert_awaited_once_with(agent, using_db=None)
+    api_key.workflows.clear.assert_awaited_once_with(using_db=None)
+    api_key.workflows.add.assert_awaited_once_with(workflow, using_db=None)
     api_key.update_from_dict.assert_awaited_once_with({"name": "renamed"})
-    api_key.save.assert_awaited_once_with()
+    api_key.save.assert_awaited_once_with(using_db=None)
     assert audit.await_args.kwargs["metadata"]["fields_updated"] == [
         "name",
         "agent_ids",
@@ -233,7 +235,9 @@ async def test_update_api_key_replaces_relations_fields_and_audits(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_update_api_key_clears_relations_and_reports_failed_reload(monkeypatch):
+async def test_update_api_key_clears_relations_and_reports_failed_reload(
+    monkeypatch, api_key_transaction
+):
     current_user = user()
     api_key = key(owner_id=current_user.id)
     monkeypatch.setattr(api_keys, "get_api_key_or_404", AsyncMock(return_value=api_key))
@@ -247,9 +251,9 @@ async def test_update_api_key_clears_relations_and_reports_failed_reload(monkeyp
             current_user=current_user,
         )
 
-    api_key.agents.clear.assert_awaited_once_with()
+    api_key.agents.clear.assert_awaited_once_with(using_db=None)
     api_key.agents.add.assert_not_awaited()
-    api_key.workflows.clear.assert_awaited_once_with()
+    api_key.workflows.clear.assert_awaited_once_with(using_db=None)
     api_key.workflows.add.assert_not_awaited()
     api_key.update_from_dict.assert_not_awaited()
     assert exc_info.value.code == ResponseCode.NOT_FOUND

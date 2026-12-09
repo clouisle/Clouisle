@@ -59,6 +59,9 @@
     "allowedWorkflows": "允许访问的工作流",
     "allowedWorkflowsHint": "选择此 API 密钥可以访问的工作流。留空则允许访问所有工作流。",
     "noWorkflowsAvailable": "没有已发布的工作流可用。",
+    "allowedKnowledgeBases": "允许检索的知识库",
+    "allowedKnowledgeBasesHint": "选择此 API 密钥可以检索的知识库。留空则允许访问所有者可检索的所有知识库。",
+    "noKnowledgeBasesAvailable": "没有可用的知识库。",
     "agents": "智能体",
     "allAgents": "所有智能体"
   }

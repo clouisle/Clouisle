@@ -665,3 +665,40 @@ class KnowledgeBaseShareListOut(BaseModel):
         default_factory=list, description="Shares list"
     )
     total: int = Field(default=0, description="Total shares count")
+
+
+# ============ Knowledge Base API Retrieval Schemas ============
+
+
+class KnowledgeBaseRetrieveRequest(BaseModel):
+    """Read-only retrieval request authenticated by a knowledge-base API key."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    query: str = Field(..., min_length=1, max_length=1000, description="Search query")
+    top_k: Optional[int] = Field(
+        default=None, ge=1, le=20, description="Maximum number of results"
+    )
+
+    @model_validator(mode="after")
+    def validate_query(self):
+        if not self.query.strip():
+            raise ValueError("query must not be blank")
+        return self
+
+
+class KnowledgeBaseRetrieveResult(BaseModel):
+    """One retrieved document chunk exposed to external callers."""
+
+    chunk_id: UUID
+    document_id: UUID
+    document_name: Optional[str] = None
+    content: str
+    score: float
+
+
+class KnowledgeBaseRetrieveResponse(BaseModel):
+    """Sanitized retrieval response: no diagnostics, settings or credentials."""
+
+    results: List[KnowledgeBaseRetrieveResult] = Field(default_factory=list)
+    total: int = Field(default=0, description="Number of returned chunks")

@@ -40,6 +40,7 @@ const PlatformTeamPage = React.lazy(() => import('@/app/(platform)/app/team/page
 const PlatformKbPage = React.lazy(() => import('@/app/(platform)/app/kb/page'))
 const PlatformKbDetailPage = React.lazy(() => import('@/app/(platform)/app/kb/[id]/page'))
 const PlatformKbSearchPage = React.lazy(() => import('@/app/(platform)/app/kb/[id]/search/page'))
+const PlatformKbApiPage = React.lazy(() => import('@/app/(platform)/app/kb/[id]/api/page'))
 const PlatformKbDocumentsPreviewPage = React.lazy(() => import('@/app/(platform)/app/kb/[id]/documents/preview/page'))
 const PlatformKbDocumentPage = React.lazy(() => import('@/app/(platform)/app/kb/[id]/documents/[docId]/page'))
 const PlatformApiKeysPage = React.lazy(() => import('@/app/(platform)/app/api-keys/page'))
@@ -61,6 +62,7 @@ const DeliveriesPage = React.lazy(() => import('@/app/(dashboard)/deliveries/pag
 const KnowledgeBasesPage = React.lazy(() => import('@/app/(dashboard)/knowledge-bases/page'))
 const KnowledgeBaseDetailPage = React.lazy(() => import('@/app/(dashboard)/knowledge-bases/[id]/page'))
 const KnowledgeBaseSearchPage = React.lazy(() => import('@/app/(dashboard)/knowledge-bases/[id]/search/page'))
+const KnowledgeBaseApiPage = React.lazy(() => import('@/app/(dashboard)/knowledge-bases/[id]/api/page'))
 const KnowledgeBaseDocumentsPreviewPage = React.lazy(() => import('@/app/(dashboard)/knowledge-bases/[id]/documents/preview/page'))
 const KnowledgeBaseDocumentPage = React.lazy(() => import('@/app/(dashboard)/knowledge-bases/[id]/documents/[docId]/page'))
 const MemoriesPage = React.lazy(() => import('@/app/(dashboard)/memories/page'))
@@ -167,6 +169,7 @@ const routeConfig = [
           { path: 'app/kb', element: <PlatformKbPage /> },
           { path: 'app/kb/:id', element: <PlatformKbDetailPage /> },
           { path: 'app/kb/:id/search', element: <PlatformKbSearchPage /> },
+          { path: 'app/kb/:id/api', element: <PlatformKbApiPage /> },
           { path: 'app/kb/:id/documents/preview', element: <PlatformKbDocumentsPreviewPage /> },
           { path: 'app/kb/:id/documents/:docId', element: <PlatformKbDocumentPage /> },
           { path: 'app/api-keys', element: <PlatformApiKeysPage /> },
@@ -192,6 +195,7 @@ const routeConfig = [
           { path: 'knowledge-bases', element: <KnowledgeBasesPage /> },
           { path: 'knowledge-bases/:id', element: <KnowledgeBaseDetailPage /> },
           { path: 'knowledge-bases/:id/search', element: <KnowledgeBaseSearchPage /> },
+          { path: 'knowledge-bases/:id/api', element: <KnowledgeBaseApiPage /> },
           { path: 'knowledge-bases/:id/documents/preview', element: <KnowledgeBaseDocumentsPreviewPage /> },
           { path: 'knowledge-bases/:id/documents/:docId', element: <KnowledgeBaseDocumentPage /> },
           { path: 'memories', element: <MemoriesPage /> },
