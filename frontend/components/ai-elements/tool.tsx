@@ -6,7 +6,6 @@ import { Badge } from "@/components/ui/badge";
 import { CodeBlock, CodeBlockContent } from "@/components/ui/code-block";
 import {
   MessageScroller,
-  MessageScrollerButton,
   MessageScrollerContent,
   MessageScrollerProvider,
   MessageScrollerViewport,
@@ -192,7 +191,6 @@ function ToolDetailScroller({
         aria-hidden="true"
         className={cn("pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t to-transparent opacity-0 transition-opacity duration-200 peer-data-[scrollable*=end]:opacity-100", fadeColor)}
       />
-      <MessageScrollerButton className="bottom-2 size-7" label={label} />
     </MessageScroller>
   );
 }
