@@ -393,10 +393,6 @@ async def update_api_key(
     """
     api_key = await get_api_key_or_404(api_key_id)
     await ensure_api_key_owner(api_key, current_user)
-    audit_before = AuditLogService.snapshot(api_key, "api_key")
-    audit_before["knowledge_base_ids"] = sorted(
-        str(kb.id) for kb in await api_key.knowledge_bases.all()
-    )
 
     new_agents = (
         await collect_allowed_agents(data.agent_ids, current_user)
@@ -419,26 +415,38 @@ async def update_api_key(
     # Fields and bindings change together or not at all.
     async with in_transaction() as connection:
         # Serialize concurrent replacements of this key's bindings.
-        await (
+        locked_api_key = await (
             APIKey.filter(id=api_key_id)
             .using_db(connection)
             .select_for_update()
+            .prefetch_related("knowledge_bases")
             .first()
         )
+        if locked_api_key is None:
+            raise BusinessError(
+                code=ResponseCode.NOT_FOUND,
+                msg_key="api_key_not_found",
+                status_code=404,
+            )
+        audit_before = AuditLogService.snapshot(locked_api_key, "api_key")
+        audit_before["knowledge_base_ids"] = sorted(
+            str(kb.id) for kb in await locked_api_key.knowledge_bases.all()
+        )
+
         if new_agents is not None:
-            await api_key.agents.clear(using_db=connection)
+            await locked_api_key.agents.clear(using_db=connection)
             if new_agents:
-                await api_key.agents.add(*new_agents, using_db=connection)
+                await locked_api_key.agents.add(*new_agents, using_db=connection)
 
         if new_workflows is not None:
-            await api_key.workflows.clear(using_db=connection)
+            await locked_api_key.workflows.clear(using_db=connection)
             if new_workflows:
-                await api_key.workflows.add(*new_workflows, using_db=connection)
+                await locked_api_key.workflows.add(*new_workflows, using_db=connection)
 
         if new_knowledge_bases is not None:
-            await api_key.knowledge_bases.clear(using_db=connection)
+            await locked_api_key.knowledge_bases.clear(using_db=connection)
             if new_knowledge_bases:
-                await api_key.knowledge_bases.add(
+                await locked_api_key.knowledge_bases.add(
                     *new_knowledge_bases, using_db=connection
                 )
 
@@ -449,8 +457,21 @@ async def update_api_key(
         if new_knowledge_bases is not None:
             update_data["knowledge_base_restricted"] = bool(new_knowledge_bases)
         if update_data:
-            await api_key.update_from_dict(update_data)
-            await api_key.save(using_db=connection)
+            await locked_api_key.update_from_dict(update_data)
+            await locked_api_key.save(
+                update_fields=list(update_data), using_db=connection
+            )
+
+        locked_after = (
+            await APIKey.filter(id=api_key_id)
+            .using_db(connection)
+            .prefetch_related("knowledge_bases")
+            .first()
+        )
+        audit_after = AuditLogService.snapshot(locked_after, "api_key")
+        audit_after["knowledge_base_ids"] = sorted(
+            str(kb.id) for kb in await locked_after.knowledge_bases.all()
+        )
 
     # 重新加载（包括关系）
     reloaded_api_key = (
@@ -466,10 +487,6 @@ async def update_api_key(
         )
 
     # 记录审计日志
-    audit_after = AuditLogService.snapshot(reloaded_api_key, "api_key")
-    audit_after["knowledge_base_ids"] = sorted(
-        str(kb.id) for kb in await reloaded_api_key.knowledge_bases.all()
-    )
     await AuditLogService.log(
         user=current_user,
         action="update_api_key",
@@ -543,7 +560,7 @@ async def activate_api_key(
         )
 
     api_key.is_active = True
-    await api_key.save()
+    await api_key.save(update_fields=["is_active"])
 
     # 记录审计日志
     await AuditLogService.log(
@@ -584,7 +601,7 @@ async def deactivate_api_key(
         )
 
     api_key.is_active = False
-    await api_key.save()
+    await api_key.save(update_fields=["is_active"])
 
     # 记录审计日志
     await AuditLogService.log(

@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-09T05:44:02.927Z
+// GENERATED — 2026-12-09T06:04:00.652Z
 // Source: i18n/en/dashboard.json
 export type DashboardMessages = {
   dashboard: {

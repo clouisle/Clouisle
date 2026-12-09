@@ -225,7 +225,7 @@ POST /api/v1/api-keys
 | `workflow_ids` | array | No | Workflow IDs this key can access (empty = no restriction) |
 | `knowledge_base_ids` | array | No | Knowledge bases this key can retrieve (empty = all knowledge bases the owner can access) |
 
-Bindings are validated against the key **owner**, even when an administrator edits the key. While at least one binding remains, the key is restricted to it. Clearing every binding yourself makes the key unrestricted again. If a bound knowledge base is deleted instead, the key keeps its restricted state with no targets (`knowledge_base_restricted: true`) and retrieval is rejected until another binding is added. Deactivate or delete the key to revoke access.
+Bindings are validated against the key **owner**, even when an administrator edits the key. While at least one binding remains, the key is restricted to it. Clearing every binding yourself makes the key unrestricted again. If the **last** bound knowledge base is deleted instead, the key keeps its restricted state with no targets (`knowledge_base_restricted: true`) and retrieval is rejected until another binding is added. Deactivate or delete the key to revoke access.
 
 ### Request Example
 

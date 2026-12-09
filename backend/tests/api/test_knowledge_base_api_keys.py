@@ -112,6 +112,8 @@ async def test_update_audits_knowledge_base_binding_changes(
     api_key = _api_key(knowledge_bases=[before])
     api_key.user = user
     api_key.user_id = user.id
+    locked_before = _api_key(knowledge_bases=[before])
+    locked_after = _api_key(knowledge_bases=[after])
     reloaded = _api_key(knowledge_bases=[after])
     reloaded.id = api_key.id
     audit = AsyncMock()
@@ -121,7 +123,15 @@ async def test_update_audits_knowledge_base_binding_changes(
         api_keys, "collect_allowed_knowledge_bases", AsyncMock(return_value=[after])
     )
     monkeypatch.setattr(
-        api_keys.APIKey, "filter", MagicMock(return_value=_Query([reloaded]))
+        api_keys.APIKey,
+        "filter",
+        MagicMock(
+            side_effect=[
+                _Query([locked_before]),
+                _Query([locked_after]),
+                _Query([reloaded]),
+            ]
+        ),
     )
     monkeypatch.setattr(
         api_keys, "build_api_key_response", AsyncMock(return_value={"id": reloaded.id})
@@ -139,7 +149,8 @@ async def test_update_audits_knowledge_base_binding_changes(
     assert changes["before"]["knowledge_base_ids"] == [str(before.id)]
     assert changes["after"]["knowledge_base_ids"] == [str(after.id)]
     assert (
-        api_key.update_from_dict.await_args.args[0]["knowledge_base_restricted"] is True
+        locked_before.update_from_dict.await_args.args[0]["knowledge_base_restricted"]
+        is True
     )
 
 

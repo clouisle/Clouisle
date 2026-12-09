@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-09T05:44:02.906Z
+// GENERATED — 2026-12-09T06:04:00.616Z
 // Source: i18n/en/activities.json
 export type ActivitiesMessages = {
   activities: {

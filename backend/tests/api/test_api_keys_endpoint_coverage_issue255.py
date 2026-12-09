@@ -223,12 +223,12 @@ async def test_update_api_key_replaces_relations_fields_and_audits(
         current_user=current_user,
     )
 
-    api_key.agents.clear.assert_awaited_once_with(using_db=None)
-    api_key.agents.add.assert_awaited_once_with(agent, using_db=None)
-    api_key.workflows.clear.assert_awaited_once_with(using_db=None)
-    api_key.workflows.add.assert_awaited_once_with(workflow, using_db=None)
-    api_key.update_from_dict.assert_awaited_once_with({"name": "renamed"})
-    api_key.save.assert_awaited_once_with(using_db=None)
+    reloaded.agents.clear.assert_awaited_once_with(using_db=None)
+    reloaded.agents.add.assert_awaited_once_with(agent, using_db=None)
+    reloaded.workflows.clear.assert_awaited_once_with(using_db=None)
+    reloaded.workflows.add.assert_awaited_once_with(workflow, using_db=None)
+    reloaded.update_from_dict.assert_awaited_once_with({"name": "renamed"})
+    reloaded.save.assert_awaited_once_with(update_fields=["name"], using_db=None)
     assert audit.await_args.kwargs["metadata"]["fields_updated"] == [
         "name",
         "agent_ids",
@@ -254,9 +254,9 @@ async def test_update_api_key_clears_relations_and_reports_failed_reload(
             current_user=current_user,
         )
 
-    api_key.agents.clear.assert_awaited_once_with(using_db=None)
+    api_key.agents.clear.assert_not_awaited()
     api_key.agents.add.assert_not_awaited()
-    api_key.workflows.clear.assert_awaited_once_with(using_db=None)
+    api_key.workflows.clear.assert_not_awaited()
     api_key.workflows.add.assert_not_awaited()
     api_key.update_from_dict.assert_not_awaited()
     assert exc_info.value.code == ResponseCode.NOT_FOUND

@@ -58,6 +58,7 @@ export function APIKeyDialog({
   const commonT = useTranslations('common')
   
   const isEditing = !!apiKey
+  const hadKnowledgeBaseBindings = (apiKey?.knowledge_bases?.length ?? 0) > 0
   
   const [formData, setFormData] = React.useState({
     name: '',
@@ -459,7 +460,9 @@ export function APIKeyDialog({
             <p className="text-xs text-muted-foreground">{t('allowedKnowledgeBasesHint')}</p>
             {isEditing && apiKey?.knowledge_base_restricted && formData.knowledge_base_ids.length === 0 && (
               <p className="text-xs text-amber-600 dark:text-amber-500">
-                {t('knowledgeBaseRestrictionEmpty')}
+                {hadKnowledgeBaseBindings
+                  ? t('knowledgeBaseRestrictionClearedBySave')
+                  : t('knowledgeBaseRestrictionEmpty')}
               </p>
             )}
             <div className="h-[150px] rounded-md border p-2">

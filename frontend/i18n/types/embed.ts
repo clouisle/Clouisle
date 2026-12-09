@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-09T05:44:02.928Z
+// GENERATED — 2026-12-09T06:04:00.654Z
 // Source: i18n/en/embed.json
 export type EmbedMessages = {
   embed: {

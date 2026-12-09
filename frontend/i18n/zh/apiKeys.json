@@ -64,6 +64,7 @@
     "noKnowledgeBasesAvailable": "没有可用的知识库。",
     "knowledgeBaseUnavailable": "已无权访问",
     "knowledgeBaseRestrictionEmpty": "该密钥绑定的知识库已被删除。重新绑定知识库前，检索会被拒绝。",
+    "knowledgeBaseRestrictionClearedBySave": "保存空选择会解除限制，允许访问密钥所有者可检索的所有知识库。",
     "agents": "智能体",
     "allAgents": "所有智能体"
   }
