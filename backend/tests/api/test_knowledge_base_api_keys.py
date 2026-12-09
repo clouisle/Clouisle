@@ -89,6 +89,102 @@ def _knowledge_base(*, status="active"):
     )
 
 
+def test_retrieve_request_trims_before_length_validation():
+    trimmed = KnowledgeBaseRetrieveRequest(query="  hello  ")
+    assert trimmed.query == "hello"
+
+    padded = " " + ("x" * 1000) + " "
+    assert KnowledgeBaseRetrieveRequest(query=padded).query == "x" * 1000
+
+    with pytest.raises(ValueError):
+        KnowledgeBaseRetrieveRequest(query="   ")
+
+
+@pytest.mark.asyncio
+async def test_update_audits_knowledge_base_binding_changes(
+    monkeypatch, api_key_transaction
+):
+    user = _user()
+    before = _knowledge_base()
+    after = _knowledge_base()
+    api_key = _api_key(knowledge_bases=[before])
+    api_key.user = user
+    api_key.user_id = user.id
+    reloaded = _api_key(knowledge_bases=[after])
+    reloaded.id = api_key.id
+    audit = AsyncMock()
+
+    monkeypatch.setattr(api_keys, "get_api_key_or_404", AsyncMock(return_value=api_key))
+    monkeypatch.setattr(
+        api_keys, "collect_allowed_knowledge_bases", AsyncMock(return_value=[after])
+    )
+    monkeypatch.setattr(
+        api_keys.APIKey, "filter", MagicMock(return_value=_Query([reloaded]))
+    )
+    monkeypatch.setattr(
+        api_keys, "build_api_key_response", AsyncMock(return_value={"id": reloaded.id})
+    )
+    monkeypatch.setattr(api_keys.AuditLogService, "log", audit)
+
+    await api_keys.update_api_key(
+        request=SimpleNamespace(),
+        api_key_id=api_key.id,
+        data=APIKeyUpdate(knowledge_base_ids=[after.id]),
+        current_user=user,
+    )
+
+    changes = audit.await_args.kwargs["changes"]
+    assert changes["before"]["knowledge_base_ids"] == [str(before.id)]
+    assert changes["after"]["knowledge_base_ids"] == [str(after.id)]
+
+
+@pytest.mark.asyncio
+async def test_private_owner_must_still_belong_to_the_team(monkeypatch):
+    user = _user()
+    api_key = _api_key()
+    kb = _knowledge_base()
+    kb.visibility = "private"
+    kb.created_by_id = user.id
+    monkeypatch.setattr(knowledge_bases, "check_kb_access", AsyncMock(return_value=kb))
+    deny = AsyncMock(
+        side_effect=BusinessError(
+            code=ResponseCode.NOT_TEAM_MEMBER,
+            msg_key="not_team_member",
+            status_code=403,
+        )
+    )
+    monkeypatch.setattr(knowledge_bases, "check_team_access", deny)
+
+    with pytest.raises(BusinessError) as caught:
+        await knowledge_bases.authorize_knowledge_base_retrieval(
+            kb.id, user, api_key=api_key
+        )
+
+    assert caught.value.code == ResponseCode.NOT_TEAM_MEMBER
+    deny.assert_awaited_once_with(kb.team_id, user)
+
+
+@pytest.mark.asyncio
+async def test_retrieve_rejects_inactive_jwt_users(monkeypatch):
+    user = _user()
+    user.is_active = False
+    authorize = AsyncMock()
+    monkeypatch.setattr(
+        knowledge_bases, "authorize_knowledge_base_retrieval", authorize
+    )
+
+    with pytest.raises(BusinessError) as caught:
+        await knowledge_bases.retrieve_knowledge_base_api(
+            uuid4(),
+            KnowledgeBaseRetrieveRequest(query="q"),
+            auth=(user, None),
+        )
+
+    assert caught.value.code == ResponseCode.INACTIVE_USER
+    assert caught.value.status_code == 401
+    authorize.assert_not_awaited()
+
+
 def test_key_generation_keeps_generic_prefix():
     full_key, key_prefix, _ = APIKey.generate_key()
 
