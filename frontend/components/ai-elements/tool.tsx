@@ -165,7 +165,7 @@ export const ToolInput = ({ className, input, ...props }: ToolInputProps) => {
       <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">
         {t("parameters")}
       </h4>
-      <CodeBlock size="sm" className="bg-muted/50">
+      <CodeBlock size="sm" className="max-h-64 overflow-y-auto bg-muted/50">
         <CodeBlockContent wrap>{JSON.stringify(input, null, 2)}</CodeBlockContent>
       </CodeBlock>
     </div>
@@ -203,7 +203,7 @@ export const ToolOutput = ({
       </h4>
       <div
         className={cn(
-          "overflow-x-auto rounded-md text-xs [&_table]:w-full",
+          "max-h-64 overflow-x-auto overflow-y-auto rounded-md text-xs [&_table]:w-full",
           errorText
             ? "bg-destructive/10 text-destructive"
             : "bg-muted/50 text-foreground"
