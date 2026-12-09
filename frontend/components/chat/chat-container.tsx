@@ -352,7 +352,11 @@ export function ChatContainer({
     const direction = Math.sign(event.deltaY);
     if (!direction) return;
 
-    let element = event.target instanceof HTMLElement ? event.target : null;
+    const target = event.target instanceof Element ? event.target : null;
+    const codeBlock = target?.closest('[data-slot="code-block-content"]');
+    const nestedViewport = target?.closest('[data-slot="message-scroller-viewport"]');
+    const overNestedRegion = Boolean(codeBlock || (nestedViewport && nestedViewport !== viewport));
+    let element = target instanceof HTMLElement ? target : target?.parentElement ?? null;
     let nestedScrollable = false;
     while (element && element !== viewport) {
       const style = window.getComputedStyle(element);
@@ -365,7 +369,7 @@ export function ChatContainer({
       element = element.parentElement;
     }
 
-    if (!nestedScrollable) return;
+    if (!nestedScrollable && !overNestedRegion) return;
     event.preventDefault();
     event.stopPropagation();
     const delta = event.deltaMode === WheelEvent.DOM_DELTA_LINE
