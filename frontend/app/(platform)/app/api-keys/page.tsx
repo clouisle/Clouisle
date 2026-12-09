@@ -11,7 +11,6 @@ import {
   Key,
   KeyRound,
   X,
-  AlertCircle,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { apiKeysApi, type APIKey } from '@/lib/api'
@@ -31,6 +30,14 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
 import { APIKeyDialog } from './_components/api-key-dialog'
 import { ShowKeyDialog } from './_components/show-key-dialog'
 import { DeleteAPIKeyDialog } from './_components/delete-api-key-dialog'
@@ -285,110 +292,89 @@ function APIKeysContent() {
       )}
 
       {apiKeys.length > 0 && (
-        <div className="space-y-2">
-          {apiKeys.map((apiKey) => {
-            const now = new Date()
-            const isExpired = apiKey.expires_at && new Date(apiKey.expires_at) < now
-
-            return (
-              <div
-                key={apiKey.id}
-                className="group relative flex items-center gap-4 rounded-lg border bg-card p-4 hover:bg-accent/50 transition-colors"
-              >
-                {/* Icon */}
-                <div className="shrink-0">
-                  <Key className="h-5 w-5 text-muted-foreground" />
-                </div>
-
-                {/* Name and Key Prefix */}
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 mb-1">
-                    <h3 className="font-medium truncate">{apiKey.name}</h3>
-                    {getStatusBadge(apiKey)}
-                  </div>
-                  <code className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded font-mono">
-                    {apiKey.key_prefix}...
-                  </code>
-                </div>
-
-                {/* Metadata */}
-                <div className="hidden lg:flex items-center gap-6 text-sm text-muted-foreground shrink-0">
-                  <div className="flex flex-col items-end">
-                    <span className="text-xs">{t('rateLimit')}</span>
-                    <span className="font-medium text-foreground">
-                      {apiKey.rate_limit > 0 ? `${apiKey.rate_limit}/min` : t('unlimited')}
-                    </span>
-                  </div>
-                  <div className="flex flex-col items-end">
-                    <span className="text-xs">{t('expiresAt')}</span>
-                    <span className="font-medium text-foreground">
-                      {apiKey.expires_at ? formatDateTime(apiKey.expires_at, locale) : t('never')}
-                    </span>
-                  </div>
-                  <div className="flex flex-col items-end">
-                    <span className="text-xs">{t('lastUsed')}</span>
-                    <span className="font-medium text-foreground">
-                      {apiKey.last_used_at ? formatDateTime(apiKey.last_used_at, locale) : t('neverUsed')}
-                    </span>
-                  </div>
-                  <div className="flex flex-col items-end">
-                    <span className="text-xs">{t('createdAt')}</span>
-                    <span className="font-medium text-foreground">
-                      {formatDateTime(apiKey.created_at, locale)}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Expired Warning */}
-                {isExpired && (
-                  <div className="shrink-0">
-                    <AlertCircle className="h-5 w-5 text-orange-500" />
-                  </div>
-                )}
-
-                {/* Actions Menu */}
-                <div className="shrink-0">
-                  {(canPerform('apikey:update') || canPerform('apikey:delete')) && (
-                    <DropdownMenu>
-                      <DropdownMenuTrigger className="opacity-0 group-hover:opacity-100 transition-opacity ring-offset-background focus-visible:ring-ring data-[state=open]:opacity-100 inline-flex h-8 w-8 items-center justify-center rounded-md hover:bg-accent focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none">
-                        <MoreHorizontal className="h-4 w-4" />
-                        <span className="sr-only">{commonT('openMenu')}</span>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        {canPerform('apikey:update') && (
-                          <>
-                            <DropdownMenuItem onClick={() => handleEdit(apiKey)}>
-                              <Pencil className="mr-2 h-4 w-4" />
-                              {commonT('edit')}
-                            </DropdownMenuItem>
-                            <DropdownMenuItem onClick={() => handleToggleStatus(apiKey)}>
-                              {apiKey.is_active ? (
-                                <><KeyRound className="mr-2 h-4 w-4" />{t('deactivate')}</>
-                              ) : (
-                                <><Key className="mr-2 h-4 w-4" />{t('activate')}</>
-                              )}
-                            </DropdownMenuItem>
-                          </>
-                        )}
-                        {canPerform('apikey:delete') && (
-                          <>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem
-                              onClick={() => handleDelete(apiKey)}
-                              className="text-destructive focus:text-destructive"
-                            >
-                              <Trash2 className="mr-2 h-4 w-4" />
-                              {commonT('delete')}
-                            </DropdownMenuItem>
-                          </>
-                        )}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  )}
-                </div>
-              </div>
-            )
-          })}
+        <div className="rounded-lg border">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t('name')}</TableHead>
+                <TableHead>{t('keyPrefix')}</TableHead>
+                <TableHead>{t('rateLimit')}</TableHead>
+                <TableHead>{t('expiresAt')}</TableHead>
+                <TableHead>{t('lastUsed')}</TableHead>
+                <TableHead>{t('createdAt')}</TableHead>
+                <TableHead className="w-[50px]" />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {apiKeys.map((apiKey) => (
+                <TableRow key={apiKey.id} className="group">
+                  <TableCell>
+                    <div className="flex items-center gap-2">
+                      <Key className="h-4 w-4 text-muted-foreground" />
+                      <span className="font-medium truncate">{apiKey.name}</span>
+                      {getStatusBadge(apiKey)}
+                    </div>
+                  </TableCell>
+                  <TableCell>
+                    <code className="text-xs text-muted-foreground bg-muted px-1.5 py-0.5 rounded font-mono">
+                      {apiKey.key_prefix}...
+                    </code>
+                  </TableCell>
+                  <TableCell className="text-muted-foreground">
+                    {apiKey.rate_limit > 0 ? `${apiKey.rate_limit}/min` : t('unlimited')}
+                  </TableCell>
+                  <TableCell className="text-muted-foreground">
+                    {apiKey.expires_at ? formatDateTime(apiKey.expires_at, locale) : t('never')}
+                  </TableCell>
+                  <TableCell className="text-muted-foreground">
+                    {apiKey.last_used_at ? formatDateTime(apiKey.last_used_at, locale) : t('neverUsed')}
+                  </TableCell>
+                  <TableCell className="text-muted-foreground">
+                    {formatDateTime(apiKey.created_at, locale)}
+                  </TableCell>
+                  <TableCell>
+                    {(canPerform('apikey:update') || canPerform('apikey:delete')) && (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger className="opacity-0 group-hover:opacity-100 transition-opacity ring-offset-background focus-visible:ring-ring data-[state=open]:opacity-100 inline-flex h-8 w-8 items-center justify-center rounded-md hover:bg-accent focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none">
+                          <MoreHorizontal className="h-4 w-4" />
+                          <span className="sr-only">{commonT('openMenu')}</span>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          {canPerform('apikey:update') && (
+                            <>
+                              <DropdownMenuItem onClick={() => handleEdit(apiKey)}>
+                                <Pencil className="mr-2 h-4 w-4" />
+                                {commonT('edit')}
+                              </DropdownMenuItem>
+                              <DropdownMenuItem onClick={() => handleToggleStatus(apiKey)}>
+                                {apiKey.is_active ? (
+                                  <><KeyRound className="mr-2 h-4 w-4" />{t('deactivate')}</>
+                                ) : (
+                                  <><Key className="mr-2 h-4 w-4" />{t('activate')}</>
+                                )}
+                              </DropdownMenuItem>
+                            </>
+                          )}
+                          {canPerform('apikey:delete') && (
+                            <>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem
+                                onClick={() => handleDelete(apiKey)}
+                                className="text-destructive focus:text-destructive"
+                              >
+                                <Trash2 className="mr-2 h-4 w-4" />
+                                {commonT('delete')}
+                              </DropdownMenuItem>
+                            </>
+                          )}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
         </div>
       )}
 
