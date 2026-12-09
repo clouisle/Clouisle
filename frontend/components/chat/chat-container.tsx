@@ -11,6 +11,7 @@ import {
   MessageScrollerItem,
   MessageScrollerProvider,
   MessageScrollerViewport,
+  useMessageScroller,
 } from '@/components/ui/message-scroller';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Message } from './message';
@@ -252,6 +253,36 @@ const ChatMessageRow = memo(function ChatMessageRow({
   && prev.onRequestScrollIntoView === next.onRequestScrollIntoView
 ));
 
+/**
+ * A new user turn always resumes following the live edge: the reader just sent
+ * a message, so it must not stay parked where they were reading.
+ */
+function FollowNewTurns({
+  conversationId,
+  lastUserMessageId,
+  enabled,
+}: {
+  conversationId?: string | null;
+  lastUserMessageId: string | null;
+  enabled: boolean;
+}) {
+  const { scrollToEnd } = useMessageScroller();
+  const previousRef = useRef<{ conversationId?: string | null; messageId: string | null } | null>(null);
+
+  useIsomorphicLayoutEffect(() => {
+    if (!enabled) return;
+    const previous = previousRef.current;
+    previousRef.current = { conversationId, messageId: lastUserMessageId };
+
+    // The opening position is owned by `defaultScrollPosition`.
+    if (!previous || previous.conversationId !== conversationId) return;
+    if (!lastUserMessageId || lastUserMessageId === previous.messageId) return;
+    scrollToEnd({ behavior: 'auto' });
+  }, [conversationId, enabled, lastUserMessageId, scrollToEnd]);
+
+  return null;
+}
+
 export function ChatContainer({
   messages,
   className,
@@ -292,6 +323,12 @@ export function ChatContainer({
     () => messages.slice(Math.max(0, messages.length - renderedMessageCount)),
     [messages, renderedMessageCount]
   );
+  const lastUserMessageId = useMemo(() => {
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      if (messages[index].role === 'user') return messages[index].id;
+    }
+    return null;
+  }, [messages]);
 
   const hiddenMessageCount = messages.length - visibleMessages.length;
 
@@ -432,6 +469,11 @@ export function ChatContainer({
       autoScroll={autoScroll}
       defaultScrollPosition="end"
     >
+      <FollowNewTurns
+        conversationId={conversationId}
+        lastUserMessageId={lastUserMessageId}
+        enabled={autoScroll}
+      />
       <div className={cn('relative h-full', className)}>
         <MessageScroller className="absolute inset-0">
           <MessageScrollerViewport
@@ -457,7 +499,6 @@ export function ChatContainer({
               <MessageScrollerItem
                 key={message.id}
                 messageId={message.id}
-                scrollAnchor={message.role === 'user'}
                 ref={(element) => { messageRefs.current[message.id] = element; }}
               >
               <ChatMessageRow
