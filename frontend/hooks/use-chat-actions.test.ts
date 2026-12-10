@@ -910,4 +910,26 @@ describe('useChat failure and lifecycle actions', () => {
       state: 'pending',
     })
   })
+
+  it('reattaches a primed active run without a session storage write', async () => {
+    const never = deferred<Response>()
+    const sessionStorage = globalThis.window.sessionStorage
+    sessionStorage.setItem = () => { throw new Error('storage unavailable') }
+    streamRun.mockReturnValue({ stream: never.promise, abort: mock() })
+    getRunStatus.mockResolvedValue({ id: 'run-1', status: 'waiting' })
+    options = { agentId: 'agent-1', conversationId: 'conversation-1' }
+    renderHookHarness()
+
+    result.primeConversationState('conversation-1', {
+      messages: [],
+      updatedAt: '2026-12-10T00:00:00Z',
+      activeRunId: 'run-1',
+    })
+    runEffects()
+
+    await waitFor(() => result.runId === 'run-1')
+    expect(storage.has(storageKey)).toBe(false)
+    expect(getRunStatus).toHaveBeenCalledWith('agent-1', 'run-1')
+    expect(streamRun).toHaveBeenCalled()
+  })
 })

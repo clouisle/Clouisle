@@ -296,7 +296,7 @@ describe('useChat', () => {
         data: { run_id: 'run-1', sequence, timestamp: '2026-12-10T00:00:00Z', message_id: 'assistant-1', type, payload },
       })
       getRunStatus.mockResolvedValue({ id: 'run-1', status: 'running', canonical_message_id: 'assistant-1' })
-      getConversation.mockResolvedValue({ messages: [], activeRunId: 'run-1' })
+      getConversation.mockResolvedValue({ messages: [], active_run_id: 'run-1' })
       streamRun.mockReturnValue({ stream: Promise.resolve(new Response()), abort: mock() })
       streamEvents = [
         envelope(1, 'message_start', { conversation_id: 'conversation-1', message_id: 'assistant-1' }),
@@ -313,7 +313,7 @@ describe('useChat', () => {
       renderHookHarness()
       result.reconnect()
       for (let i = 0; i < 12; i += 1) await flush()
-      expect(streamRun).toHaveBeenCalledWith('agent-1', 'run-1', 0, 3)
+      expect(streamRun).toHaveBeenCalledWith('agent-1', 'run-1', 0)
       later.resolve(envelope(3, 'content_delta', { delta: 'continued' }))
       await new Promise(resolve => setTimeout(resolve, 25))
       for (let i = 0; i < 5; i += 1) await flush()
@@ -390,6 +390,7 @@ describe('useChat', () => {
     })
     try {
       getRunStatus.mockResolvedValue({ id: 'run-1', status: 'running', canonical_message_id: 'assistant-1' })
+      getConversation.mockResolvedValue({ messages: [], active_run_id: 'run-1' })
       streamRun.mockReturnValue({ stream: Promise.resolve(new Response()), abort: mock() })
       streamEvents = [{ event: 'resync_required', data: { reason: 'event_buffer_unavailable' } }]
       options = { agentId: 'agent-1', conversationId: 'conversation-1' }
@@ -398,7 +399,8 @@ describe('useChat', () => {
       renderHookHarness()
       result.reconnect()
       for (let i = 0; i < 12; i += 1) await flush()
-      expect(streamRun).toHaveBeenCalledWith('agent-1', 'run-1', 0, 8)
+      expect(streamRun).toHaveBeenCalledWith('agent-1', 'run-1', 0)
+      expect(getConversation).toHaveBeenCalledWith('conversation-1')
       expect(result.status).toBe('idle')
       expect(result.messages.find(message => message.role === 'assistant')?.metadata).toMatchObject({
         isError: true,
@@ -409,6 +411,315 @@ describe('useChat', () => {
       result.reset()
       Object.defineProperty(globalThis, 'window', { configurable: true, value: originalWindow })
     }
+  })
+
+  it('reconciles authoritative history when resync leaves no active run', async () => {
+    const originalWindow = globalThis.window
+    const storage = new Map<string, string>([
+      ['clouisle:agent-run:agent-1:conversation-1', JSON.stringify({ runId: 'run-1', lastSequence: 8 })],
+    ])
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: { sessionStorage: {
+        getItem: (key: string) => storage.get(key) ?? null,
+        setItem: (key: string, value: string) => storage.set(key, value),
+        removeItem: (key: string) => storage.delete(key),
+      } },
+    })
+    try {
+      getRunStatus.mockResolvedValue({ id: 'run-1', status: 'running', canonical_message_id: 'assistant-1' })
+      getConversation.mockResolvedValue({
+        messages: [{ id: 'assistant-1', role: 'assistant', parts: [{ type: 'text', text: 'authoritative' }] }],
+        active_run_id: null,
+        updated_at: '2026-12-10T00:00:05Z',
+      })
+      streamRun.mockReturnValue({ stream: Promise.resolve(new Response()), abort: mock() })
+      streamEvents = [{ event: 'resync_required', data: { reason: 'event_buffer_unavailable' } }]
+      options = { agentId: 'agent-1', conversationId: 'conversation-1' }
+      stateSlots = []
+      refSlots = []
+      renderHookHarness()
+      result.reconnect()
+      for (let i = 0; i < 16; i += 1) await flush()
+
+      expect(getConversation).toHaveBeenCalledWith('conversation-1')
+      expect(result.status).toBe('idle')
+      expect(result.runId).toBeNull()
+      expect(result.error).toBeNull()
+      expect(result.messages.find((message) => message.id === 'assistant-1')?.parts).toContainEqual({
+        type: 'text', text: 'authoritative',
+      })
+    } finally {
+      result.reset()
+      Object.defineProperty(globalThis, 'window', { configurable: true, value: originalWindow })
+    }
+  })
+
+  it('reconciles history before advancing the snapshot cursor', async () => {
+    const originalWindow = globalThis.window
+    const storage = new Map<string, string>([
+      ['clouisle:agent-run:agent-1:conversation-1', JSON.stringify({
+        runId: 'run-1', lastSequence: 5, streamEpoch: 'epoch-1',
+      })],
+    ])
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: { sessionStorage: {
+        getItem: (key: string) => storage.get(key) ?? null,
+        setItem: (key: string, value: string) => storage.set(key, value),
+        removeItem: (key: string) => storage.delete(key),
+      } },
+    })
+    try {
+      const hang = deferred<Response>()
+      getRunSnapshot.mockResolvedValue({
+        run_id: 'run-1',
+        message_id: 'assistant-1',
+        stream_epoch: 'epoch-1',
+        through_sequence: 5,
+        parts: [{ type: 'text', text: 'snapshot answer' }],
+      })
+      getRunStatus.mockResolvedValue({ id: 'run-1', status: 'running', canonical_message_id: 'assistant-1' })
+      getConversation.mockResolvedValue({
+        messages: [
+          { id: 'user-accepted', role: 'user', parts: [{ type: 'text', text: 'steering round' }] },
+          { id: 'assistant-1', role: 'assistant', parts: [{ type: 'text', text: 'snapshot answer' }] },
+        ],
+      })
+      streamRun.mockReturnValue({ stream: hang.promise, abort: mock() })
+      streamEvents = []
+      options = { agentId: 'agent-1', conversationId: 'conversation-1' }
+      stateSlots = []
+      refSlots = []
+      renderHookHarness()
+      result.reconnect()
+      for (let i = 0; i < 12; i += 1) await flush()
+
+      expect(getConversation).toHaveBeenCalledWith('conversation-1')
+      expect(streamRun).toHaveBeenCalledWith('agent-1', 'run-1', 5, 5, 'epoch-1')
+      expect(result.messages.some((message) => message.id === 'user-accepted')).toBe(true)
+    } finally {
+      result.reset()
+      Object.defineProperty(globalThis, 'window', { configurable: true, value: originalWindow })
+    }
+  })
+
+  it('sends a stored cursor only together with its stream epoch', async () => {
+    const originalWindow = globalThis.window
+    const storage = new Map<string, string>([
+      ['clouisle:agent-run:agent-1:conversation-1', JSON.stringify({
+        runId: 'run-1', lastSequence: 8, streamEpoch: 'epoch-1',
+      })],
+    ])
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: { sessionStorage: {
+        getItem: (key: string) => storage.get(key) ?? null,
+        setItem: (key: string, value: string) => storage.set(key, value),
+        removeItem: (key: string) => storage.delete(key),
+      } },
+    })
+    try {
+      const hang = deferred<Response>()
+      getRunStatus.mockResolvedValue({ id: 'run-1', status: 'running' })
+      streamRun.mockReturnValue({ stream: hang.promise, abort: mock() })
+      streamEvents = []
+      options = { agentId: 'agent-1', conversationId: 'conversation-1' }
+      stateSlots = []
+      refSlots = []
+      renderHookHarness()
+      result.reconnect()
+      for (let i = 0; i < 12; i += 1) await flush()
+
+      expect(streamRun).toHaveBeenCalledWith('agent-1', 'run-1', 0, 8, 'epoch-1')
+    } finally {
+      result.reset()
+      Object.defineProperty(globalThis, 'window', { configurable: true, value: originalWindow })
+    }
+  })
+
+  it('retries a hydrated run when the status read fails', async () => {
+    const originalWindow = globalThis.window
+    const storage = new Map<string, string>([
+      ['clouisle:agent-run:agent-1:conversation-1', JSON.stringify({
+        runId: 'run-1', lastSequence: 3, streamEpoch: 'epoch-1',
+      })],
+    ])
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: { sessionStorage: {
+        getItem: (key: string) => storage.get(key) ?? null,
+        setItem: (key: string, value: string) => storage.set(key, value),
+        removeItem: (key: string) => storage.delete(key),
+      } },
+    })
+    try {
+      getRunSnapshot.mockResolvedValue({
+        run_id: 'run-1',
+        message_id: 'assistant-1',
+        stream_epoch: 'epoch-1',
+        through_sequence: 3,
+        parts: [{ type: 'text', text: 'partial' }],
+      })
+      getRunStatus
+        .mockRejectedValueOnce(new Error('status unavailable'))
+        .mockResolvedValueOnce({ id: 'run-1', status: 'completed', canonical_message_id: 'assistant-1' })
+      getConversation.mockResolvedValue({
+        messages: [{ id: 'assistant-1', role: 'assistant', parts: [{ type: 'text', text: 'final' }] }],
+        updated_at: '2026-12-10T00:00:05Z',
+      })
+      streamRun.mockReturnValue({ stream: Promise.resolve(new Response()), abort: mock() })
+      streamEvents = []
+      options = { agentId: 'agent-1', conversationId: 'conversation-1' }
+      stateSlots = []
+      refSlots = []
+      renderHookHarness()
+      result.reconnect()
+      for (let i = 0; i < 12; i += 1) await flush()
+      expect(getRunStatus).toHaveBeenCalledTimes(1)
+      expect(result.status).toBe('idle')
+
+      result.reconnect()
+      for (let i = 0; i < 12; i += 1) await flush()
+
+      expect(getRunStatus).toHaveBeenCalledTimes(2)
+      expect(result.runId).toBeNull()
+      expect(result.messages.find((message) => message.id === 'assistant-1')?.parts).toContainEqual({
+        type: 'text', text: 'final',
+      })
+    } finally {
+      result.reset()
+      Object.defineProperty(globalThis, 'window', { configurable: true, value: originalWindow })
+    }
+  })
+
+  it('keeps the run and cursor while the closing history read retries', async () => {
+    const originalWindow = globalThis.window
+    const originalSetTimeout = globalThis.setTimeout
+    const retryTimers: Array<() => void> = []
+    globalThis.setTimeout = ((callback: () => void) => {
+      retryTimers.push(callback)
+      return 1
+    }) as typeof setTimeout
+    const storage = new Map<string, string>([
+      ['clouisle:agent-run:agent-1:conversation-1', JSON.stringify({ runId: 'run-1', lastSequence: 0 })],
+    ])
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: { sessionStorage: {
+        getItem: (key: string) => storage.get(key) ?? null,
+        setItem: (key: string, value: string) => storage.set(key, value),
+        removeItem: (key: string) => storage.delete(key),
+      } },
+    })
+    try {
+      getRunStatus
+        .mockResolvedValueOnce({ id: 'run-1', status: 'running' })
+        .mockResolvedValue({ id: 'run-1', status: 'completed' })
+      getConversation
+        .mockRejectedValueOnce(new Error('history unavailable'))
+        .mockResolvedValue({
+          messages: [{ id: 'assistant-1', role: 'assistant', parts: [{ type: 'text', text: 'final' }] }],
+          updated_at: '2026-12-10T00:00:05Z',
+        })
+      streamRun.mockReturnValue({ stream: Promise.resolve(new Response()), abort: mock() })
+      streamEvents = []
+      options = { agentId: 'agent-1', conversationId: 'conversation-1' }
+      stateSlots = []
+      refSlots = []
+      renderHookHarness()
+      result.reconnect()
+      for (let i = 0; i < 12; i += 1) await flush()
+
+      expect(getConversation).toHaveBeenCalledTimes(1)
+      expect(result.runId).toBe('run-1')
+      expect(storage.has('clouisle:agent-run:agent-1:conversation-1')).toBe(true)
+
+      expect(retryTimers).toHaveLength(1)
+      retryTimers.shift()?.()
+      for (let i = 0; i < 12; i += 1) await flush()
+
+      expect(getConversation).toHaveBeenCalledTimes(2)
+      expect(result.runId).toBeNull()
+      expect(storage.has('clouisle:agent-run:agent-1:conversation-1')).toBe(false)
+      expect(result.messages.find((message) => message.id === 'assistant-1')?.parts).toContainEqual({
+        type: 'text', text: 'final',
+      })
+    } finally {
+      result.reset()
+      globalThis.setTimeout = originalSetTimeout
+      Object.defineProperty(globalThis, 'window', { configurable: true, value: originalWindow })
+    }
+  })
+
+  it('accepts the first epoch of a new run after the previous run ended', async () => {
+    const userId = '11111111-1111-1111-1111-111111111111'
+    const onError = mock()
+    const startRun = mock(async () => ({
+      run_id: 'run-1',
+      conversation_id: 'conversation-1',
+      user_message_id: 'user-1',
+      status: 'running' as const,
+      stream_url: '/agents/agent-1/chat/runs/run-1/stream',
+    }))
+    const envelope = (
+      runId: string,
+      sequence: number,
+      epoch: string,
+      type: string,
+      payload: Record<string, unknown>,
+      messageId?: string,
+    ) => ({
+      event: type,
+      data: {
+        run_id: runId,
+        sequence,
+        timestamp: '2026-12-10T00:00:00Z',
+        stream_epoch: epoch,
+        ...(messageId ? { message_id: messageId } : {}),
+        type,
+        payload,
+      },
+    })
+    options = {
+      agentId: 'agent-1',
+      initialMessages: [{ id: userId, role: 'user', parts: [{ type: 'text', text: 'first' }] }],
+      api: { ...agentsApi, startRun } as unknown as NonNullable<HookOptions['api']>,
+      onError,
+    }
+    stateSlots = []
+    refSlots = []
+    renderHookHarness()
+    streamRun.mockReturnValue({ stream: Promise.resolve(new Response()), abort: mock() })
+    editMessageStream.mockReturnValue({ stream: Promise.resolve(new Response()), abort: mock() })
+    streamEvents = [
+      envelope('run-1', 1, 'epoch-a', 'message_start', { conversation_id: 'conversation-1', message_id: 'assistant-1' }, 'assistant-1'),
+      envelope('run-1', 2, 'epoch-a', 'content_delta', { delta: 'first answer' }, 'assistant-1'),
+      envelope('run-1', 3, 'epoch-a', 'run_end', { status: 'completed', message_id: 'assistant-1' }, 'assistant-1'),
+    ]
+    await result.sendMessage('first')
+    for (let i = 0; i < 6; i += 1) await flush()
+    expect(result.runId).toBeNull()
+
+    streamEvents = [
+      envelope('run-2', 1, 'epoch-b', 'message_start', { conversation_id: 'conversation-1', message_id: 'assistant-2' }, 'assistant-2'),
+      envelope('run-2', 2, 'epoch-b', 'content_delta', { delta: 'second answer' }, 'assistant-2'),
+      envelope('run-2', 3, 'epoch-b', 'run_end', { status: 'completed', message_id: 'assistant-2' }, 'assistant-2'),
+    ]
+    getConversation.mockResolvedValue({
+      messages: [
+        { id: userId, role: 'user', parts: [{ type: 'text', text: 'edited' }] },
+        { id: 'assistant-2', role: 'assistant', parts: [{ type: 'text', text: 'second answer' }] },
+      ],
+    })
+    await result.editMessage(userId, 'edited')
+    for (let i = 0; i < 6; i += 1) await flush()
+
+    expect(onError).not.toHaveBeenCalled()
+    expect(result.error).toBeNull()
+    expect(result.messages.some((message) => (
+      message.parts.some((part) => part.type === 'text' && part.text === 'second answer')
+    ))).toBe(true)
   })
 
   it('moves through loading and streaming before finalizing the conversation', async () => {
@@ -610,7 +921,7 @@ describe('useChat', () => {
       for (let i = 0; i < 5; i += 1) await flush()
 
       expect(getRunStatus).toHaveBeenCalledWith('agent-1', 'run-1')
-      expect(streamRun).toHaveBeenCalledWith('agent-1', 'run-1', 0, 4)
+      expect(streamRun).toHaveBeenCalledWith('agent-1', 'run-1', 0)
       expect(result.runStatus).toBe('waiting')
       expect(result.pendingAskUserToolCallId).toBe('call-ask')
       renderHookHarness()

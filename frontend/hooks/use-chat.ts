@@ -255,6 +255,9 @@ export function useChat(options: UseChatOptions): UseChatReturn {
   const streamEpochRef = useRef<string | null>(null)
   const appliedSequenceKeysRef = useRef(new Set<string>())
   const subscriptionAbortRef = useRef<(() => void) | null>(null)
+  // Tracks whether a content subscription is currently consuming events, as
+  // opposed to a session left on screen after its stream failed or ended.
+  const subscriptionLiveRef = useRef(false)
   const abortRef = useRef<(() => void) | null>(null)
   const connectionEpochRef = useRef(0)
   const reconnectGenerationRef = useRef(0)
@@ -339,6 +342,7 @@ export function useChat(options: UseChatOptions): UseChatReturn {
     saveRunSnapshot(agentId, conversation, {
       runId: activeRunId,
       lastSequence: Math.max(lastSequenceRef.current, knownSequenceRef.current),
+      ...(streamEpochRef.current ? { streamEpoch: streamEpochRef.current } : {}),
     })
   }, [agentId])
 
@@ -558,7 +562,11 @@ export function useChat(options: UseChatOptions): UseChatReturn {
   }, [syncStreamingState])
 
   const initialConversationRef = useRef<string | null>(initialConversationId ?? null)
-  const loadedHistory = useRef<{ conversationId: string; updatedAt: string } | null>(null)
+  const loadedHistory = useRef<{
+    conversationId: string
+    updatedAt?: string
+    activeRunId?: string | null
+  } | null>(null)
   const reloadConversationMessages = useCallback(async (
     targetConversationId = conversationIdRef.current,
     isCurrent?: () => boolean,
@@ -566,10 +574,14 @@ export function useChat(options: UseChatOptions): UseChatReturn {
     preserveTransientState = true,
   ) => {
     if (!targetConversationId) return
-    const { messages: convertedMessages, updatedAt } = prefetched ?? await api.getConversation(targetConversationId)
+    const {
+      messages: convertedMessages,
+      updatedAt,
+      activeRunId,
+    } = prefetched ?? await api.getConversation(targetConversationId)
     if (isCurrent && !isCurrent()) return
     if (updatedAt && conversationIdRef.current === targetConversationId) {
-      loadedHistory.current = { conversationId: targetConversationId, updatedAt }
+      loadedHistory.current = { conversationId: targetConversationId, updatedAt, activeRunId }
     }
     const currentById = new Map(messagesRef.current.map((message) => [message.id, message]))
     const transientKeys = ['runId', 'errorCode', 'errorMessage', 'errorDetail', 'preservedPartialProgress', 'isManuallyStopped', 'runInputState', 'runInputKind', 'runInputSequence']
@@ -822,6 +834,57 @@ export function useChat(options: UseChatOptions): UseChatReturn {
     })
   }, [setMessages])
 
+  const reconcileResyncedRun = useCallback(async (targetRunId: string | null) => {
+    const targetConversationId = activeRunConversationRef.current
+    if (!targetConversationId) return
+    const isCurrent = () => conversationIdRef.current === targetConversationId
+    let detail: ConversationHistory
+    try {
+      detail = await api.getConversation(targetConversationId)
+    } catch {
+      return
+    }
+    if (!isCurrent()) return
+    if (targetRunId && detail.activeRunId === targetRunId) {
+      // The run is still active but its prefix cannot be replayed. Keep the
+      // recovery error and run identity; the feed's terminal update triggers
+      // another authoritative read.
+      return
+    }
+    try {
+      await reloadConversationMessages(targetConversationId, isCurrent, detail)
+    } catch {
+      return
+    }
+    if (!isCurrent()) return
+    if (targetRunId) clearSessionsForRun(targetRunId)
+    if (!targetRunId || runIdRef.current === targetRunId) {
+      runIdRef.current = null
+      setRunId(null)
+      setCurrentRunStatus(null)
+      if (targetRunId) {
+        setMessages((previous) => previous.map((message) => (
+          message.metadata?.runId === targetRunId && message.metadata?.isError
+            ? { ...message, metadata: { ...message.metadata, isError: false, errorMessage: undefined } }
+            : message
+        )))
+      }
+    }
+    clearStoredRunSnapshot(targetConversationId)
+    setPendingAskUserToolCallId(null)
+    setPendingToolApproval(null)
+    setCurrentStatus('idle')
+    setError(null)
+  }, [
+    api,
+    clearSessionsForRun,
+    clearStoredRunSnapshot,
+    reloadConversationMessages,
+    setCurrentRunStatus,
+    setCurrentStatus,
+    setPendingAskUserToolCallId,
+  ])
+
   const applyIncomingEvent = useCallback((rawEvent: { event: string; data: unknown }, providedSession?: AssistantStreamSession) => {
     const event = normalizeStreamEvent(rawEvent)
     if (event.event === 'resync_required') {
@@ -832,7 +895,10 @@ export function useChat(options: UseChatOptions): UseChatReturn {
       onError?.(recoveryError)
       setCurrentStatus('idle')
       subscriptionAbortRef.current?.()
+      subscriptionAbortRef.current = null
+      subscriptionLiveRef.current = false
       activeSessionRef.current = null
+      void reconcileResyncedRun(session?.runId ?? runIdRef.current)
       return
     }
     const eventMessageId = event.envelope?.message_id ?? getEventMessageId(event)
@@ -847,20 +913,25 @@ export function useChat(options: UseChatOptions): UseChatReturn {
       const eventEpoch = typeof rawEnvelope.stream_epoch === 'string'
         ? String(rawEnvelope.stream_epoch)
         : null
-      if (eventEpoch && streamEpochRef.current && eventEpoch !== streamEpochRef.current) {
+      // Only an epoch change within the same run is a recovery condition.
+      // A new run legitimately starts with a fresh epoch before trackRun has
+      // reset the previous run's state.
+      const isTrackedRun = runIdRef.current !== null && runIdRef.current === envelope.run_id
+      if (isTrackedRun && eventEpoch && streamEpochRef.current && eventEpoch !== streamEpochRef.current) {
         const recoveryError: ChatError = { message: tError('runRecoveryUnavailable'), msgKey: 'runRecoveryUnavailable' }
         if (session) markAssistantError(session, recoveryError)
         setError(recoveryError)
         subscriptionAbortRef.current?.()
+        subscriptionLiveRef.current = false
         return
       }
-      if (eventEpoch) streamEpochRef.current = eventEpoch
       const currentRunId = runIdRef.current
       if (currentRunId && currentRunId !== envelope.run_id) {
         lastSequenceRef.current = 0
         appliedSequenceKeysRef.current.clear()
       }
       trackRun(envelope.run_id)
+      if (eventEpoch) streamEpochRef.current = eventEpoch
       const sequenceKey = `${envelope.run_id}:${envelope.sequence}`
       if (appliedSequenceKeysRef.current.has(sequenceKey)) return
       if (lastSequenceRef.current !== 0 && envelope.sequence <= lastSequenceRef.current) return
@@ -1158,6 +1229,7 @@ export function useChat(options: UseChatOptions): UseChatReturn {
     notifyStreamEnd,
     onConversationChange,
     onError,
+    reconcileResyncedRun,
     reconcileOptimisticUserMessage,
     reloadConversationMessages,
     renderSession,
@@ -1180,6 +1252,7 @@ export function useChat(options: UseChatOptions): UseChatReturn {
   const startSubscription = useCallback((targetRunId: string, retryAttempt = 0) => {
     subscriptionAbortRef.current?.()
     const subscriptionGeneration = ++subscriptionGenerationRef.current
+    subscriptionLiveRef.current = true
     let cancelled = false
     let timer: NodeJS.Timeout | number | null = null
     let streamAbort: (() => void) | null = null
@@ -1198,7 +1271,7 @@ export function useChat(options: UseChatOptions): UseChatReturn {
         if (isCurrentSubscription()) startSubscription(targetRunId, attempt + 1)
       }, delay * (0.8 + Math.random() * 0.4))
     }
-    const reconcileAfterDisconnect = async () => {
+    const reconcileAfterDisconnect = async (finalReadAttempt = 0) => {
       if (!isCurrentSubscription()) return
       try {
         const current = await runApi.getRunStatus?.(agentId, targetRunId)
@@ -1217,7 +1290,19 @@ export function useChat(options: UseChatOptions): UseChatReturn {
             try {
               await reloadConversationMessages(targetConversationId, isCurrent)
             } catch {
-              // Preserve the current projection when the final read fails.
+              // A partial reply or loading placeholder must not become final
+              // just because the closing history read failed. Retry it on a
+              // bounded backoff, preserving the cursor and session meanwhile.
+              if (!isCurrentSubscription()) return
+              if (finalReadAttempt < 3) {
+                timer = globalThis.setTimeout(() => {
+                  timer = null
+                  if (isCurrentSubscription()) void reconcileAfterDisconnect(finalReadAttempt + 1)
+                }, 500 * 2 ** finalReadAttempt)
+                return
+              }
+              setCurrentStatus('idle')
+              return
             }
           }
           if (!isCurrent()) return
@@ -1240,6 +1325,7 @@ export function useChat(options: UseChatOptions): UseChatReturn {
     }
     subscriptionAbortRef.current = () => {
       cancelled = true
+      subscriptionLiveRef.current = false
       if (timer) globalThis.clearTimeout(timer)
       timer = null
       streamAbort?.()
@@ -1270,8 +1356,10 @@ export function useChat(options: UseChatOptions): UseChatReturn {
               receivedEvent = true
               applyIncomingEvent(event)
             }
+            subscriptionLiveRef.current = false
             await reconcileAfterDisconnect()
           } catch {
+            subscriptionLiveRef.current = false
             await reconcileAfterDisconnect()
           }
         }
@@ -1294,7 +1382,10 @@ export function useChat(options: UseChatOptions): UseChatReturn {
       } catch {
         // Keep the durable run alive. The next focus or polling turn retries the replay endpoint.
       }
-      if (!isCurrentSubscription() || !isReconnectableRunStatus(runStatusRef.current)) return
+      if (!isCurrentSubscription() || !isReconnectableRunStatus(runStatusRef.current)) {
+        subscriptionLiveRef.current = false
+        return
+      }
       timer = globalThis.setTimeout(() => {
         timer = null
         if (isCurrentSubscription()) void poll()
@@ -1308,6 +1399,7 @@ export function useChat(options: UseChatOptions): UseChatReturn {
     connectionEpochRef.current += 1
     reconnectGenerationRef.current += 1
     subscriptionGenerationRef.current += 1
+    subscriptionLiveRef.current = false
     subscriptionAbortRef.current?.()
     subscriptionAbortRef.current = null
     abortRef.current?.()
@@ -1325,19 +1417,21 @@ export function useChat(options: UseChatOptions): UseChatReturn {
     const currentRunId = activeRunConversationRef.current === targetConversationId
       ? runIdRef.current
       : null
-    let stored = currentRunId
-      ? { runId: currentRunId, lastSequence: lastSequenceRef.current }
-      : getStoredRunSnapshot(agentId, targetConversationId)
+    const primed = trustPrimedHistory && loadedHistory.current?.conversationId === targetConversationId
+      ? loadedHistory.current
+      : null
+    let stored: StoredRunSnapshot | null = currentRunId
+      ? { runId: currentRunId, lastSequence: lastSequenceRef.current, streamEpoch: streamEpochRef.current }
+      : primed
+        ? (primed.activeRunId ? { runId: primed.activeRunId, lastSequence: 0 } : null)
+        : getStoredRunSnapshot(agentId, targetConversationId)
     if (!stored) {
       const isCurrent = () => reconnectGenerationRef.current === generation
         && conversationIdRef.current === targetConversationId
         && (!checkState || (!runIdRef.current && statusRef.current === 'idle'))
-      if (
-        trustPrimedHistory
-        && loadedHistory.current?.conversationId === targetConversationId
-      ) {
-        // The page just loaded this conversation (including its active run),
-        // so a switch needs no extra status round trip.
+      if (primed) {
+        // The page just loaded this inactive conversation, so a switch needs
+        // no extra status round trip.
         return
       }
       if (
@@ -1385,7 +1479,11 @@ export function useChat(options: UseChatOptions): UseChatReturn {
               if (!isCurrent()) return
             }
             if (state.updated_at && loadedHistory.current?.conversationId !== targetConversationId) {
-              loadedHistory.current = { conversationId: targetConversationId, updatedAt: state.updated_at }
+              loadedHistory.current = {
+                conversationId: targetConversationId,
+                updatedAt: state.updated_at,
+                activeRunId: state.active_run_id,
+              }
             }
             return
           }
@@ -1403,7 +1501,7 @@ export function useChat(options: UseChatOptions): UseChatReturn {
     // check only activeSessionRef here (not sessionsByRunRef) so that a
     // legitimate switch-back to this conversation still reconnects after the
     // session was cleared during the outward switch.
-    if (activeSessionRef.current?.runId === stored.runId) return
+    if (activeSessionRef.current?.runId === stored.runId && subscriptionLiveRef.current) return
 
     // sessionStorage contains only a cursor, not the state it describes.
     // Rebuild from the buffered beginning whenever the previous session has
@@ -1433,6 +1531,18 @@ export function useChat(options: UseChatOptions): UseChatReturn {
           setCurrentStatus('idle')
           return
         }
+        // The snapshot restores only the assistant projection. Bring history
+        // up to the snapshot boundary first; otherwise advancing the cursor
+        // past an input_accepted event would lose a steering round committed
+        // after the page loaded history.
+        let historyReconciled = false
+        try {
+          await reloadConversationMessages(targetConversationId, isCurrentReconnect)
+          historyReconciled = true
+        } catch {
+          // Replaying from zero below still recovers the accepted round.
+        }
+        if (!isCurrentReconnect()) return
         const snapshotParts = messagePartsFromRunSnapshot(snapshot)
         if (snapshot.through_sequence > 0 || snapshotParts.length > 0) {
           const snapshotSession = ensureSession(
@@ -1445,13 +1555,17 @@ export function useChat(options: UseChatOptions): UseChatReturn {
             renderSession(snapshotSession, true)
           }
         }
-        lastSequenceRef.current = snapshot.through_sequence
+        // Replaying the full log re-emits input_accepted, which restores the
+        // user round; message_start rebuilds the assistant parts.
+        lastSequenceRef.current = historyReconciled ? snapshot.through_sequence : 0
         knownSequenceRef.current = snapshot.through_sequence
         streamEpochRef.current = snapshot.stream_epoch
       } else {
         lastSequenceRef.current = 0
-        knownSequenceRef.current = stored.lastSequence
-        streamEpochRef.current = null
+        // A cursor is only meaningful together with its stream epoch. Without
+        // the pairing, replay from zero instead of sending an invalid cursor.
+        knownSequenceRef.current = stored.streamEpoch ? stored.lastSequence : 0
+        streamEpochRef.current = stored.streamEpoch ?? null
       }
     appliedSequenceKeysRef.current.clear()
     replayRebuildMessageRef.current = null
@@ -1562,13 +1676,21 @@ export function useChat(options: UseChatOptions): UseChatReturn {
 
   const refreshConversationState = useCallback(() => {
     const targetConversationId = conversationIdRef.current
-    if (!targetConversationId || runIdRef.current || statusRef.current !== 'idle') return
+    if (
+      !targetConversationId
+      || (runIdRef.current && subscriptionLiveRef.current)
+      || statusRef.current !== 'idle'
+    ) return
     void reconnectToRunRef.current(targetConversationId, true)
   }, [])
 
   const primeConversationState = useCallback((targetConversationId: string, history: ConversationHistory) => {
-    if (history.updatedAt) {
-      loadedHistory.current = { conversationId: targetConversationId, updatedAt: history.updatedAt }
+    if (history.updatedAt || history.activeRunId) {
+      loadedHistory.current = {
+        conversationId: targetConversationId,
+        updatedAt: history.updatedAt,
+        activeRunId: history.activeRunId ?? null,
+      }
     }
     if (!agentId) return
     if (history.activeRunId) {
@@ -1627,7 +1749,13 @@ export function useChat(options: UseChatOptions): UseChatReturn {
     let cancelled = false
     let checking = false
     const refresh = async () => {
-      if (checking || cancelled || conversationIdRef.current !== conversationId || runIdRef.current || statusRef.current !== 'idle') return
+      if (
+        checking
+        || cancelled
+        || conversationIdRef.current !== conversationId
+        || (runIdRef.current && subscriptionLiveRef.current)
+        || statusRef.current !== 'idle'
+      ) return
       checking = true
       try {
         await reconnectToRunRef.current(conversationId, true)
@@ -1990,6 +2118,7 @@ export function useChat(options: UseChatOptions): UseChatReturn {
     sessionsByMessageRef.current.clear()
     replayedFinishedMessageIdsRef.current.clear()
     replayRebuildMessageRef.current = null
+    loadedHistory.current = null
     runIdRef.current = null
     lastSequenceRef.current = 0
     appliedSequenceKeysRef.current.clear()
@@ -2275,6 +2404,7 @@ interface NormalizedStreamEvent {
 interface StoredRunSnapshot {
   runId: string
   lastSequence: number
+  streamEpoch?: string | null
 }
 
 const RUN_STORAGE_PREFIX = 'clouisle:agent-run:'
@@ -2348,7 +2478,11 @@ export function getStoredRunSnapshot(agentId: string, conversationId: string): S
     if (!raw) return null
     const parsed = JSON.parse(raw) as Partial<StoredRunSnapshot>
     if (typeof parsed.runId !== 'string' || typeof parsed.lastSequence !== 'number') return null
-    return { runId: parsed.runId, lastSequence: parsed.lastSequence }
+    return {
+      runId: parsed.runId,
+      lastSequence: parsed.lastSequence,
+      ...(typeof parsed.streamEpoch === 'string' ? { streamEpoch: parsed.streamEpoch } : {}),
+    }
   } catch {
     return null
   }
