@@ -179,7 +179,9 @@ data: {"usage": {"prompt_tokens": 150, "completion_tokens": 25, "total_tokens": 
 
 Agent chat runs are durable (`AgentRun`): events carry an envelope with
 `run_id`, `sequence`, `timestamp`, `round_id`, `message_id` and `type` so
-reconnects resume via `after_sequence` without duplicates. Run-scoped events:
+reconnects resume via `after_sequence` without duplicates. The run-scoped
+`data` below shows each event's payload; the shared envelope is omitted for
+brevity (one complete wire event follows):
 
 ```
 event: run_start
@@ -198,7 +200,19 @@ event: message_start
 data: {"conversation_id": "conv-123", "message_id": "msg-assistant-2", "user_message_id": "msg-user-2"}
 
 event: run_end
-data: {"status": "completed", "message_id": "msg-456"}
+data: {"status": "completed", "message_id": "msg-assistant-2"}
+```
+
+On the wire every durable event, including `input_accepted`, is one SSE frame
+whose `data` is the full event: the durable cursor is the top-level `sequence`,
+and the event-specific fields live under `payload`. The `payload.sequence` of
+`input_accepted` is the queue sequence of the accepted input (the last one when
+several inputs are combined into one round), not a stream cursor:
+
+```
+id: 4f2c1e8a-9b7d-4c1e-8f2a-6d5b3c9e1a70:42
+event: input_accepted
+data: {"run_id": "run-123", "sequence": 42, "timestamp": "2026-08-31T00:00:01.204Z", "round_id": "round-2", "message_id": "msg-assistant-2", "stream_epoch": "4f2c1e8a-9b7d-4c1e-8f2a-6d5b3c9e1a70", "type": "input_accepted", "payload": {"kind": "steer", "content": "...", "sequence": 1, "user_message_id": "msg-user-2", "message_id": "msg-assistant-2", "created_at": "2026-08-31T00:00:01Z", "request_id": "req-123", "request_ids": ["req-123"]}}
 ```
 
 When queued `steer` or `follow_up` input is accepted inside an active run, the

@@ -85,6 +85,29 @@ describe('WatermarkOverlay', () => {
     }
   })
 
+  test('fits the rotated bounding box inside a narrow viewport', () => {
+    globalThis.window = {
+      innerWidth: 320,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    } as unknown as Window & typeof globalThis
+
+    try {
+      const gap = 120
+      const { root } = render({ ...BASE, text: 'abc', fontSize: 200, rotation: 10, gap })
+      const pattern = root.findByType('pattern')
+      const mark = pattern.findAllByType('text')[0]
+      // Tile width is twice the column pitch, which is the rotated mark plus the gap.
+      const renderedWidth = pattern.props.width / 2 - gap
+
+      expect(mark.props.fontSize).toBeLessThan(200)
+      // Fitting on the text advance alone leaves ~351px of rotated mark at 320px wide.
+      expect(renderedWidth).toBeLessThanOrEqual(320)
+    } finally {
+      delete (globalThis as { window?: unknown }).window
+    }
+  })
+
   test('uses the fixed layer globally and an absolute layer for previews', () => {
     expect(render(BASE).layer.props.className).toContain('fixed inset-0 z-[9999]')
     expect(render({ ...BASE, fixed: false }).layer.props.className).toContain('absolute inset-0')

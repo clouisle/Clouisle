@@ -94,20 +94,40 @@ export function WatermarkOverlay({
   // Tile spacing only sets the pitch, so it must not consume the fitting budget: a gap wider
   // than the viewport would otherwise make the budget negative and disable shrinking entirely.
   const availableWidth = viewportWidth
-  const renderFontSize =
-    availableWidth !== null && availableWidth > 0 && requestedWidth > availableWidth
-      ? Math.max(1, Math.floor((fontSize * availableWidth) / requestedWidth))
-      : fontSize
-  // Text advance scales linearly with the font size.
-  const textWidth = Math.max(1, Math.ceil((requestedWidth * renderFontSize) / fontSize))
-  const textHeight = Math.ceil(renderFontSize * LINE_HEIGHT_RATIO)
-
   // Rotated bounding box (antd computes the same rectangle from the four rotated corners).
   const radians = (rotation * Math.PI) / 180
   const cos = Math.abs(Math.cos(radians))
   const sin = Math.abs(Math.sin(radians))
-  const markWidth = textWidth * cos + textHeight * sin
-  const markHeight = textWidth * sin + textHeight * cos
+  // Text advance scales linearly with the font size, but the line box adds through the sine
+  // term, so fitting must budget the whole rotated width (`width * cos + height * sin`).
+  // Budgeting the advance alone clips the corners of a tall, rotated mark.
+  const measureMark = (size: number) => {
+    const width = Math.max(1, Math.ceil((requestedWidth * size) / fontSize))
+    const height = Math.ceil(size * LINE_HEIGHT_RATIO)
+    return {
+      markWidth: width * cos + height * sin,
+      markHeight: width * sin + height * cos,
+    }
+  }
+
+  let renderFontSize = fontSize
+  if (availableWidth !== null && availableWidth > 0) {
+    const fullSize = measureMark(fontSize)
+    if (fullSize.markWidth > availableWidth) {
+      // Scale by the rotated width, then shed the residual added by the ceil() rounding.
+      renderFontSize = Math.max(
+        1,
+        Math.floor((fontSize * availableWidth) / fullSize.markWidth)
+      )
+      while (
+        renderFontSize > 1 &&
+        measureMark(renderFontSize).markWidth > availableWidth
+      ) {
+        renderFontSize -= 1
+      }
+    }
+  }
+  const { markWidth, markHeight } = measureMark(renderFontSize)
 
   // Column pitch and row pitch both come from the same gap so the tiling stays even in
   // both directions; the mark itself is never clipped inside its cell.
