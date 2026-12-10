@@ -1684,7 +1684,7 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
             steps.push(
               <ChainOfThoughtStep
                 key={`compression-${index}`}
-                icon={Timer}
+                iconContent={<Timer />}
                 label={getTaskTitle(part)}
                 status={getStepStatus(part.state)}
               >
