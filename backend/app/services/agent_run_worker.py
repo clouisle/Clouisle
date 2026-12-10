@@ -71,6 +71,8 @@ from app.services.sandbox.gateway import sandbox_gateway
 
 logger = logging.getLogger(__name__)
 
+GENERATION_FENCE_POLL_SECONDS = 5.0
+
 
 async def _sync_agent_skill_packages(sandbox_session_id: str, agent: Agent) -> None:
     """Push the agent's Skill packages into the freshly created workspace.
@@ -290,6 +292,19 @@ class MicroBatchingCollector:
     BATCH_WINDOW_SECONDS = 0.02
     BATCH_MAX_DELTA_COUNT = 6
     PROJECTION_REPLAY_PAGE = 256
+    PROJECTION_PART_EVENT_TYPES = {
+        "tool_call",
+        "tool_result",
+        "tool_progress",
+        "rag_start",
+        "rag_context",
+        "compression_start",
+        "compression_end",
+        "media_result",
+        "output_truncated",
+        "iteration_cap_reached",
+        "message_end",
+    }
 
     def __init__(
         self,
@@ -344,6 +359,11 @@ class MicroBatchingCollector:
         text, reasoning and tool calls. Restore that same message's projection
         and replay the events saved after its cursor so advancing the cursor
         cannot skip them either.
+
+        When no usable checkpoint exists (it was never written, belongs to
+        another assistant row, or was overwritten) the projection is rebuilt
+        from this assistant's durable events. Starting empty at cursor zero
+        would let the next save skip every pre-pause row instead.
         """
         self.canonical_message_id = canonical_message_id
         self.cached_projection = None
@@ -355,20 +375,26 @@ class MicroBatchingCollector:
         if self.run_obj is None:
             return
         stored = getattr(self.run_obj, "active_projection", None)
-        if not isinstance(stored, dict) or not stored:
-            # A non-dict value cannot be reconciled with the event log.
-            self.projection_degraded = bool(stored)
+        if not stored:
+            # No checkpoint was written (or it is empty): the durable event
+            # log is the only source of this assistant's visible progress.
+            await self._rebuild_projection_from_events()
             return
-        # A projection belongs to one assistant row: a mismatch is the
-        # previous round's cache, so the resumed message starts empty instead.
-        if str(stored.get("message_id") or "") != str(canonical_message_id):
-            return
-        stored_parts = stored.get("parts")
-        if not isinstance(stored_parts, list):
+        if not isinstance(stored, dict):
+            # A non-empty non-dict value cannot be reconciled with the log.
             self.projection_degraded = True
             return
+        if str(stored.get("message_id") or "") != str(canonical_message_id):
+            # The checkpoint belongs to another assistant row. Rebuild this
+            # row from its own events; adopting the other row's cache or
+            # starting empty at cursor zero would drop its earlier content.
+            await self._rebuild_projection_from_events()
+            return
+        stored_parts = stored.get("parts")
         through_sequence = stored.get("through_sequence")
-        if not isinstance(through_sequence, int):
+        if not isinstance(stored_parts, list) or not isinstance(through_sequence, int):
+            # A malformed checkpoint cannot be proven complete. Keep the last
+            # durable snapshot authoritative instead of advancing past it.
             self.projection_degraded = True
             return
         parts = [
@@ -393,6 +419,90 @@ class MicroBatchingCollector:
         self.cached_projection_at = now
         self.cached_projection_saved_at = now
         await self._replay_projection_events()
+
+    async def _rebuild_projection_from_events(self) -> None:
+        """Rebuild this assistant's projection from its durable events.
+
+        Events are run-scoped, so only rows whose envelope names the current
+        canonical assistant are applied. The cursor still advances across
+        every scanned row (previous rounds included), because the next save
+        must never jump over rows this collector has not inspected.
+        """
+        run_id = getattr(self.run_obj, "id", None) if self.run_obj else None
+        if run_id is None:
+            # Without a run handle the cursor cannot be proven to cover the
+            # event log, so the projection must not advance past it.
+            self.projection_degraded = True
+            return
+        self.cached_projection = {
+            "message_id": str(self.canonical_message_id),
+            "text": "",
+            "reasoning": "",
+            "parts": [],
+        }
+        self.cached_projection_part_index = 0
+        self.cached_projection_sequence = 0
+        while True:
+            try:
+                rows = await (
+                    AgentRunEvent.filter(
+                        run_id=run_id,
+                        sequence__gt=self.cached_projection_sequence,
+                    )
+                    .order_by("sequence")
+                    .limit(self.PROJECTION_REPLAY_PAGE)
+                )
+            except Exception:
+                logger.warning(
+                    "Failed to rebuild AgentRun %s projection events",
+                    run_id,
+                    exc_info=True,
+                )
+                self.projection_degraded = True
+                return
+            if not rows:
+                return
+            for row in rows:
+                sequence = int(getattr(row, "sequence", 0) or 0)
+                if sequence != self.cached_projection_sequence + 1:
+                    logger.warning(
+                        "AgentRun %s projection event gap before %s",
+                        run_id,
+                        sequence,
+                    )
+                    self.projection_degraded = True
+                    return
+                event_type = str(getattr(row, "event_type", "") or "")
+                envelope = getattr(row, "envelope", None)
+                row_message_id = (
+                    envelope.get("message_id") if isinstance(envelope, dict) else None
+                )
+                same_message = row_message_id is not None and str(
+                    row_message_id
+                ) == str(self.canonical_message_id)
+                if same_message:
+                    payload = getattr(row, "payload", None)
+                    self._apply_projection_event(
+                        event_type,
+                        payload if isinstance(payload, dict) else {},
+                    )
+                elif row_message_id is None and (
+                    event_type in self.BATCH_DELTA_TYPES
+                    or event_type == "reasoning_end"
+                    or event_type in self.PROJECTION_PART_EVENT_TYPES
+                ):
+                    # Visible progress that cannot be attributed to an
+                    # assistant row cannot be rebuilt safely.
+                    logger.warning(
+                        "AgentRun %s projection event %s has no message id",
+                        run_id,
+                        sequence,
+                    )
+                    self.projection_degraded = True
+                    return
+                self.cached_projection_sequence = sequence
+            if len(rows) < self.PROJECTION_REPLAY_PAGE:
+                return
 
     async def _replay_projection_events(self) -> None:
         """Apply events saved after the restored cursor, paging until caught up."""
@@ -531,19 +641,7 @@ class MicroBatchingCollector:
             last_part = projection["parts"][-1] if projection["parts"] else None
             if isinstance(last_part, dict) and last_part.get("type") == "reasoning":
                 last_part["state"] = "done"
-        elif event_type in {
-            "tool_call",
-            "tool_result",
-            "tool_progress",
-            "rag_start",
-            "rag_context",
-            "compression_start",
-            "compression_end",
-            "media_result",
-            "output_truncated",
-            "iteration_cap_reached",
-            "message_end",
-        }:
+        elif event_type in self.PROJECTION_PART_EVENT_TYPES:
             projection["parts"].append(
                 {
                     "type": event_type,
@@ -1617,11 +1715,16 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
     lease_stop = asyncio.Event()
     execution_task = asyncio.current_task()
     run_generation = getattr(run, "worker_generation", 0)
+    # Marked before this worker performs a terminal transition. The fence must
+    # not cancel the finalization that is publishing its own run_end.
+    terminal_finalization_owned = False
 
     async def generation_fence() -> None:
         while not lease_stop.is_set():
             try:
-                await asyncio.wait_for(lease_stop.wait(), timeout=5)
+                await asyncio.wait_for(
+                    lease_stop.wait(), timeout=GENERATION_FENCE_POLL_SECONDS
+                )
                 return
             except asyncio.TimeoutError:
                 pass
@@ -1631,16 +1734,22 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
                     current is None
                     or getattr(current, "worker_generation", run_generation)
                     != run_generation
-                    or current.status
-                    in {
-                        AgentRunStatus.COMPLETED,
-                        AgentRunStatus.STOPPED,
-                        AgentRunStatus.FAILED,
-                        AgentRunStatus.INTERRUPTED,
-                    }
                 ):
                     if execution_task is not None and not execution_task.done():
                         execution_task.cancel()
+                    return
+                if current.status in {
+                    AgentRunStatus.COMPLETED,
+                    AgentRunStatus.STOPPED,
+                    AgentRunStatus.FAILED,
+                    AgentRunStatus.INTERRUPTED,
+                }:
+                    # A superseded worker was canceled above. The current
+                    # generation may be publishing run_end right now, so only
+                    # an externally set terminal state cancels execution.
+                    if not terminal_finalization_owned:
+                        if execution_task is not None and not execution_task.done():
+                            execution_task.cancel()
                     return
             except Exception:
                 logger.warning(
@@ -1668,11 +1777,6 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
         run=run,
         canonical_message_id=canonical_message_id,
     )
-    # A resumed run reuses its canonical assistant row: restore that row's
-    # projection before publishing anything, so the first post-resume save
-    # never replaces the pre-pause content with a fragment.
-    if getattr(run, "canonical_message_id", None):
-        await collector.restore_round(run.canonical_message_id)
     from app.services.agent_run_snapshot import register_projection_reader
 
     async def read_projection(target_run_id: UUID) -> dict[str, Any] | None:
@@ -1742,6 +1846,13 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
         persisted_dependency_metrics = len(metrics)
 
     try:
+        # A resumed run reuses its canonical assistant row: restore that row's
+        # projection before publishing anything, so the first post-resume save
+        # never replaces the pre-pause content with a fragment. It stays inside
+        # the protected lifecycle so a cancellation here still stops the
+        # heartbeat and releases the run lock.
+        if getattr(run, "canonical_message_id", None):
+            await collector.restore_round(run.canonical_message_id)
         # The queued claim above owns RUNNING before publication. Keep this
         # inside the protected lifecycle so stream errors still release locks.
         await stream.publish("run_start", {"status": "running", "run_id": str(run.id)})
@@ -1770,6 +1881,7 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
                         exc_info=True,
                     )
                 await agent_run_store.drop_pending_inputs(run.id)
+                terminal_finalization_owned = True
                 stopped, transitioned = await _transition_active_run(
                     run,
                     AgentRunStatus.STOPPED,
@@ -1806,6 +1918,7 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
                     raise LookupError("run not found")
                 if current.status == AgentRunStatus.STOPPING:
                     await agent_run_store.drop_pending_inputs(run.id)
+                    terminal_finalization_owned = True
                     current, transitioned = await _transition_active_run(
                         current,
                         AgentRunStatus.STOPPED,
@@ -2351,6 +2464,7 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
             await flush_queued_events()
             active_canonical = round_state["canonical"] or canonical
             await _finalize_stopped(active_canonical, result, stream)
+            terminal_finalization_owned = True
             stopped, transitioned = await _transition_active_run(
                 run,
                 AgentRunStatus.STOPPED,
@@ -2372,6 +2486,7 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
             await flush_queued_events()
             active_canonical = round_state["canonical"] or canonical
             await _finalize_stopped(active_canonical, result, stream)
+            terminal_finalization_owned = True
             stopped, transitioned = await _transition_active_run(
                 run,
                 AgentRunStatus.STOPPED,
@@ -2405,6 +2520,7 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
                 await flush_queued_events()
                 active_canonical = round_state["canonical"] or canonical
                 await _finalize_stopped(active_canonical, result, stream)
+                terminal_finalization_owned = True
                 stopped, stopped_claimed = await _transition_active_run(
                     current,
                     AgentRunStatus.STOPPED,
@@ -2441,6 +2557,7 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
             from app.services.document_agent import store_document_task_result
 
             await store_document_task_result(payload, active_canonical.id)
+        terminal_finalization_owned = True
         completed, completed_claimed = await _transition_active_run(
             run,
             AgentRunStatus.COMPLETED,
@@ -2493,6 +2610,7 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
         error_code, error_message, error_detail = classify_and_format_agent_error(
             exc, locale=payload.get("locale")
         )
+        terminal_finalization_owned = True
         failed, transitioned = await _transition_active_run(
             run,
             AgentRunStatus.FAILED,

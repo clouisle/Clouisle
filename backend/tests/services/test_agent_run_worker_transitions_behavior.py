@@ -1136,68 +1136,81 @@ async def test_steer_input_persist_failure_fails_the_run(monkeypatch):
 @pytest.mark.asyncio
 async def test_steer_placeholder_failure_keeps_the_finalized_round(monkeypatch):
     """A failed steering write must not orphan the user row or rewrite round one."""
-    item = SimpleNamespace(
-        kind=AgentRunInputKind.STEER, content="please focus", sequence=3
-    )
-    initial_round_id = uuid4()
+    async with _database(monkeypatch):
+        item = SimpleNamespace(
+            kind=AgentRunInputKind.STEER, content="please focus", sequence=3
+        )
+        initial_round_id = uuid4()
 
-    async def _consume(context):
-        await context.begin_input_round(
-            [item],
-            content="",
-            reasoning="",
-            round_index=1,
-            created_message_count=2,
+        async def _consume(context):
+            await context.begin_input_round(
+                [item],
+                content="",
+                reasoning="",
+                round_index=1,
+                created_message_count=2,
+            )
+
+        run, stream, canonical, _context, _user_msg, _loop = _prepare_round(
+            monkeypatch,
+            run=_run(active_round_id=initial_round_id),
+            loop_callback=_consume,
+        )
+        # The steering transaction writes through the real conversation FK so
+        # the rollback assertion covers the actual insert.
+        owner = await _user()
+        conversation = await Conversation.create(
+            id=run.conversation_id, user_id=owner.id
+        )
+        from app.services import agent_run_worker as worker
+
+        monkeypatch.setattr(
+            worker.Conversation,
+            "get_or_none",
+            AsyncMock(return_value=conversation),
+        )
+        canonical.round_status = None
+        monkeypatch.setattr(
+            worker,
+            "_create_placeholder",
+            AsyncMock(
+                side_effect=[canonical, RuntimeError("placeholder write failed")]
+            ),
+        )
+        monkeypatch.setattr(
+            "app.services.message_branching.activate_conversation_branch", AsyncMock()
+        )
+        monkeypatch.setattr(
+            "app.services.message_branching.get_prefix_path_before",
+            AsyncMock(return_value=[]),
+        )
+        monkeypatch.setattr(
+            worker.Conversation,
+            "filter",
+            lambda **_kwargs: SimpleNamespace(update=AsyncMock()),
+        )
+        monkeypatch.setattr(
+            worker.Agent,
+            "filter",
+            lambda **_kwargs: SimpleNamespace(update=AsyncMock()),
         )
 
-    run, stream, canonical, _context, _user, _loop = _prepare_round(
-        monkeypatch,
-        run=_run(active_round_id=initial_round_id),
-        loop_callback=_consume,
-    )
-    canonical.round_status = None
-    from app.services import agent_run_worker as worker
+        output = await run_agent_round(_round_payload(run))
 
-    monkeypatch.setattr(worker, "in_transaction", _no_transaction)
-    monkeypatch.setattr(
-        worker.Message,
-        "create",
-        AsyncMock(return_value=SimpleNamespace(id=uuid4(), created_at=None)),
-    )
-    monkeypatch.setattr(
-        worker,
-        "_create_placeholder",
-        AsyncMock(side_effect=[canonical, RuntimeError("placeholder write failed")]),
-    )
-    monkeypatch.setattr(
-        "app.services.message_branching.activate_conversation_branch", AsyncMock()
-    )
-    monkeypatch.setattr(
-        "app.services.message_branching.get_prefix_path_before",
-        AsyncMock(return_value=[]),
-    )
-    monkeypatch.setattr(
-        worker.Conversation,
-        "filter",
-        lambda **_kwargs: SimpleNamespace(update=AsyncMock()),
-    )
-    monkeypatch.setattr(
-        worker.Agent, "filter", lambda **_kwargs: SimpleNamespace(update=AsyncMock())
-    )
-
-    output = await run_agent_round(_round_payload(run))
-
-    assert output["status"] == AgentRunStatus.FAILED.value
-    # The run still owns the finalized previous round, and failure handling left
-    # that round's terminal content and status untouched.
-    assert run.active_round_id == initial_round_id
-    assert run.canonical_message_id == canonical.id
-    assert canonical.round_status == worker.MessageRoundStatus.STEERED
-    assert canonical.content == ""
-    assert not any(
-        call.args and call.args[0] == "input_accepted"
-        for call in stream.publish.await_args_list
-    )
+        assert output["status"] == AgentRunStatus.FAILED.value
+        # The run still owns the finalized previous round, and failure handling
+        # left that round's terminal content and status untouched.
+        assert run.active_round_id == initial_round_id
+        assert run.canonical_message_id == canonical.id
+        assert canonical.round_status == worker.MessageRoundStatus.STEERED
+        assert canonical.content == ""
+        assert not any(
+            call.args and call.args[0] == "input_accepted"
+            for call in stream.publish.await_args_list
+        )
+        # The user insert happened inside the failed steering transaction, so
+        # it must have rolled back with the placeholder write.
+        assert await Message.filter(role=MessageRole.USER).count() == 0
 
 
 @pytest.mark.asyncio
@@ -1224,6 +1237,32 @@ async def test_stop_requested_short_circuits_once_the_run_is_stopping(monkeypatc
     output = await run_agent_round(_round_payload(run))
 
     assert output["status"] == AgentRunStatus.COMPLETED.value
+
+
+@pytest.mark.asyncio
+async def test_generation_fence_does_not_cancel_own_terminal_finalization(
+    monkeypatch,
+):
+    """The worker's own terminal transition must still publish run_end."""
+    from app.services import agent_run_worker as worker
+
+    monkeypatch.setattr(worker, "GENERATION_FENCE_POLL_SECONDS", 0.01)
+    run, stream, _canonical, _context, _user_msg, _loop = _prepare_round(monkeypatch)
+    published: list[tuple[str, object]] = []
+
+    async def _publish(event_type, payload=None, **_kwargs):
+        # Hold run_end long enough for the fence to observe the terminal row.
+        if event_type == "run_end":
+            await asyncio.sleep(0.1)
+        published.append((event_type, payload))
+        return SimpleNamespace(sequence=len(published))
+
+    stream.publish = _publish
+
+    output = await run_agent_round(_round_payload(run))
+
+    assert output["status"] == AgentRunStatus.COMPLETED.value
+    assert any(event_type == "run_end" for event_type, _payload in published)
 
 
 @pytest.mark.asyncio

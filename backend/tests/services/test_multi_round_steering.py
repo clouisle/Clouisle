@@ -202,6 +202,123 @@ async def test_product_host_persists_memory_only_assistant_history_before_switch
 
 
 @pytest.mark.asyncio
+async def test_product_host_persists_pause_turn_narrative_before_parking(
+    monkeypatch,
+):
+    from app.services import agent_round
+    from app.services.harness_runtime import (
+        AgentLoopContext,
+        AgentLoopResult,
+        ClouisleModelAdapter,
+        ClouisleToolProvider,
+        _ProductHost,
+        _ProductState,
+    )
+    from clouisle_harness.types import (
+        Checkpoint,
+        PauseKind,
+        ToolCall,
+        ToolPause,
+    )
+
+    persisted = AsyncMock(return_value=3)
+    monkeypatch.setattr(agent_round, "persist_assistant_step", persisted)
+    parked: list[dict] = []
+
+    async def _pause_for_user(**interaction) -> None:
+        parked.append(interaction)
+
+    ctx = AgentLoopContext(
+        agent=SimpleNamespace(id=uuid4(), team_id=None),
+        conversation=SimpleNamespace(id=uuid4(), user_id=uuid4()),
+        user=SimpleNamespace(id=uuid4()),
+        model_id="gpt-4o",
+        tokenizer_model_id=None,
+        model_provider=None,
+        model_context_limit=None,
+        model_max_output_tokens=None,
+        model_used="gpt-4o",
+        user_message="hi",
+        round_id=uuid4(),
+        first_round_index=1,
+        created_message_count=2,
+        pause_for_user=_pause_for_user,
+    )
+    state = _ProductState(ctx)
+    state.result_owner = AgentLoopResult()
+    host = _ProductHost(
+        ctx, state, ClouisleToolProvider(ctx, state), ClouisleModelAdapter(ctx)
+    )
+
+    await host.append_assistant_history(
+        content="pause narrative",
+        reasoning="thinking",
+        iteration=2,
+        provider_parts=[{"type": "text", "text": "pause narrative"}],
+    )
+    checkpoint = Checkpoint(
+        schema_version=1,
+        run_id="run",
+        iteration=2,
+        messages=(),
+        pending_tool_call=ToolCall(id="call-1", name="ask_user"),
+        pending_pause=ToolPause(kind=PauseKind.QUESTION, input={"questions": []}),
+    )
+
+    await host.pause(checkpoint)
+
+    # The narrative gets a durable row before the worker parks the run.
+    persisted.assert_awaited_once()
+    call = persisted.await_args
+    assert call.kwargs["content"] == "pause narrative"
+    assert call.kwargs["reasoning_content"] == "thinking"
+    assert call.kwargs["tool_calls"] is None
+    assert call.kwargs["round_index"] == 1
+    assert call.kwargs["iteration_index"] == 2
+    assert parked[0]["created_message_count"] == 3
+    assert parked[0]["tool_call_id"] == "call-1"
+
+    # A resumed host restores the override but not the in-memory narrative
+    # bookkeeping; its first steer must not write the row a second time.
+    resumed_ctx = AgentLoopContext(
+        agent=ctx.agent,
+        conversation=ctx.conversation,
+        user=ctx.user,
+        model_id=ctx.model_id,
+        tokenizer_model_id=None,
+        model_provider=None,
+        model_context_limit=None,
+        model_max_output_tokens=None,
+        model_used=ctx.model_used,
+        user_message=ctx.user_message,
+        round_id=uuid4(),
+        first_round_index=3,
+        created_message_count=3,
+        working_history_override=list(ctx.working_history_override or []),
+    )
+    switched: list[object] = []
+
+    async def _begin_input_round(items, **_kwargs) -> None:
+        switched.extend(items)
+
+    resumed_ctx.begin_input_round = _begin_input_round
+    resumed_state = _ProductState(resumed_ctx)
+    resumed_host = _ProductHost(
+        resumed_ctx,
+        resumed_state,
+        ClouisleToolProvider(resumed_ctx, resumed_state),
+        ClouisleModelAdapter(resumed_ctx),
+    )
+
+    await resumed_host.begin_input_round(
+        ["steer"], content="", reasoning="", iteration=3
+    )
+
+    assert switched == ["steer"]
+    persisted.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_worker_multi_round_steering_combines_inputs_and_tracks_usage_deltas(
     monkeypatch,
 ):

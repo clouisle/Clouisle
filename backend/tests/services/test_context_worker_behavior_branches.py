@@ -1229,21 +1229,43 @@ async def test_collector_restore_round_keeps_paused_projection_and_replays_gap(
 async def test_collector_restore_round_ignores_another_message_projection(
     monkeypatch,
 ):
+    """A stale checkpoint is rebuilt from this assistant's durable events."""
     from app.services import agent_run_worker as worker
 
     canonical = uuid4()
-    filtered = []
+    previous = uuid4()
+    filtered: list[dict] = []
+    rows = [
+        SimpleNamespace(
+            sequence=1,
+            event_type="content_delta",
+            payload={"delta": "current"},
+            envelope={"message_id": str(canonical)},
+        ),
+        SimpleNamespace(
+            sequence=2,
+            event_type="content_delta",
+            payload={"delta": " previous"},
+            envelope={"message_id": str(previous)},
+        ),
+        SimpleNamespace(
+            sequence=3,
+            event_type="tool_call",
+            payload={"name": "lookup"},
+            envelope={"message_id": str(canonical)},
+        ),
+    ]
 
     def _filter(**kwargs):
         filtered.append(kwargs)
-        return _EventRows([])
+        return _EventRows(rows)
 
     monkeypatch.setattr(worker, "AgentRunEvent", SimpleNamespace(filter=_filter))
     run = SimpleNamespace(
         id=uuid4(),
         active_round_id=ROUND,
         active_projection={
-            "message_id": str(uuid4()),
+            "message_id": str(previous),
             "text": "previous round",
             "reasoning": "",
             "parts": [{"type": "text", "text": "previous round"}],
@@ -1260,10 +1282,86 @@ async def test_collector_restore_round_ignores_another_message_projection(
     await collector.restore_round(canonical)
 
     assert collector.canonical_message_id == canonical
-    assert collector.cached_projection is None
-    assert collector.cached_projection_sequence == 0
-    # Another row's projection is not replayed onto this message.
-    assert filtered == []
+    # The other row's projection is never adopted; this row's own events are.
+    assert filtered and filtered[0]["sequence__gt"] == 0
+    assert collector.cached_projection["message_id"] == str(canonical)
+    assert collector.cached_projection["text"] == "current"
+    assert [part["type"] for part in collector.cached_projection["parts"]] == [
+        "text",
+        "tool_call",
+    ]
+    assert collector.cached_projection_part_index == 1
+    # The cursor advances across the skipped row too, so the next save cannot
+    # jump over unreplayed content.
+    assert collector.cached_projection_sequence == 3
+    assert collector.projection_degraded is False
+
+
+@pytest.mark.asyncio
+async def test_collector_restore_round_rebuilds_without_a_checkpoint(monkeypatch):
+    """A missing checkpoint must not silently skip pre-pause events."""
+    from app.services import agent_run_worker as worker
+
+    canonical = uuid4()
+    previous = uuid4()
+    rows = [
+        SimpleNamespace(
+            sequence=1,
+            event_type="message_start",
+            payload={},
+            envelope={"message_id": str(canonical)},
+        ),
+        SimpleNamespace(
+            sequence=2,
+            event_type="content_delta",
+            payload={"delta": "rebuilt answer"},
+            envelope={"message_id": str(canonical)},
+        ),
+        SimpleNamespace(
+            sequence=3,
+            event_type="content_delta",
+            payload={"delta": " previous round"},
+            envelope={"message_id": str(previous)},
+        ),
+        SimpleNamespace(
+            sequence=4,
+            event_type="tool_result",
+            payload={"tool_call_id": "c1"},
+            envelope={"message_id": str(canonical)},
+        ),
+    ]
+    requested: list[int] = []
+
+    def _filter(**kwargs):
+        requested.append(kwargs["sequence__gt"])
+        return _EventRows(rows)
+
+    monkeypatch.setattr(worker, "AgentRunEvent", SimpleNamespace(filter=_filter))
+    run = SimpleNamespace(
+        id=uuid4(),
+        active_round_id=ROUND,
+        active_projection=None,
+        stream_sequence=4,
+    )
+    collector = worker.MicroBatchingCollector(
+        event_queue=asyncio.Queue(),
+        stream=SimpleNamespace(publish=AsyncMock()),
+        run=run,
+        canonical_message_id=uuid4(),
+    )
+
+    await collector.restore_round(canonical)
+
+    assert requested == [0]
+    assert collector.cached_projection["message_id"] == str(canonical)
+    assert collector.cached_projection["text"] == "rebuilt answer"
+    assert [part["type"] for part in collector.cached_projection["parts"]] == [
+        "text",
+        "tool_result",
+    ]
+    assert collector.cached_projection_part_index == 1
+    assert collector.cached_projection_sequence == 4
+    assert collector.projection_degraded is False
 
 
 @pytest.mark.asyncio
@@ -1417,6 +1515,10 @@ async def test_collector_restore_round_without_usable_projection(monkeypatch):
             run=run_obj,
         )
 
+    monkeypatch.setattr(
+        worker, "AgentRunEvent", SimpleNamespace(filter=lambda **_kw: _EventRows([]))
+    )
+
     # No run handle at all: only the canonical id is adopted.
     detached = await _runs_without_replay(None)
     await detached.restore_round(canonical)
@@ -1424,13 +1526,27 @@ async def test_collector_restore_round_without_usable_projection(monkeypatch):
     assert detached.cached_projection is None
     assert detached.projection_degraded is False
 
-    # A run without a stored projection is the normal fresh-run path.
+    # Missing and empty checkpoints are rebuilt from the durable event log so
+    # the next post-resume save cannot skip pre-pause rows.
     fresh_run = await _runs_without_replay(
-        SimpleNamespace(id=uuid4(), active_projection=None)
+        SimpleNamespace(id=uuid4(), active_projection=None, stream_sequence=0)
     )
     await fresh_run.restore_round(canonical)
-    assert fresh_run.cached_projection is None
+    assert fresh_run.cached_projection == {
+        "message_id": str(canonical),
+        "text": "",
+        "reasoning": "",
+        "parts": [],
+    }
+    assert fresh_run.cached_projection_sequence == 0
     assert fresh_run.projection_degraded is False
+
+    empty_checkpoint = await _runs_without_replay(
+        SimpleNamespace(id=uuid4(), active_projection={}, stream_sequence=2)
+    )
+    await empty_checkpoint.restore_round(canonical)
+    assert empty_checkpoint.cached_projection["message_id"] == str(canonical)
+    assert empty_checkpoint.projection_degraded is False
 
     # A non-dict projection, a projection without parts and one without a
     # cursor cannot be reconciled, so the collector stops updating it.

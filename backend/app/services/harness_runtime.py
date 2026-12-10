@@ -1684,6 +1684,11 @@ class _ProductHost:
         record = self.state.records.get(checkpoint.pending_tool_call.id, {})
         remaining = [_app_tool_call(call) for call in checkpoint.remaining_tool_calls]
         pause_index = self.state.next_round_index()
+        # PAUSE_TURN narratives are tracked separately from persisted steps.
+        # The resume payload carries the history override but not that
+        # bookkeeping, so write them before parking; otherwise the first later
+        # steer's round switch drops them without a database row.
+        await self._persist_narrative_history()
         await ctx.pause_for_user(
             tool_call_id=checkpoint.pending_tool_call.id,
             tool_name=checkpoint.pending_tool_call.name,
