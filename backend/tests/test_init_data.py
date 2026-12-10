@@ -411,8 +411,8 @@ async def test_observability_run_error_index_migration_is_idempotent(
     [
         ("sqlite", [], 0, False),
         ("postgres", [{"indisvalid": True}], 1, False),
-        ("postgres", [], 2, True),
-        ("postgres", [{"indisvalid": False}], 3, True),
+        ("postgres", [], 4, True),
+        ("postgres", [{"indisvalid": False}], 5, True),
     ],
 )
 async def test_agent_run_conversation_index_is_concurrent_and_idempotent(
@@ -422,13 +422,9 @@ async def test_agent_run_conversation_index_is_concurrent_and_idempotent(
     expected_queries: int,
     expects_create: bool,
 ) -> None:
-    query_results: list[tuple[int, list[dict[str, bool]]]] = [(0, index_rows)]
-    if index_rows and not index_rows[0]["indisvalid"]:
-        query_results.append((0, []))
-    query_results.append((0, []))
     conn = SimpleNamespace(
         capabilities=SimpleNamespace(dialect=dialect),
-        execute_query=AsyncMock(side_effect=query_results),
+        execute_query=AsyncMock(return_value=(0, index_rows)),
     )
     monkeypatch.setattr(init_data.Tortoise, "get_connection", lambda _name: conn)
 
@@ -442,6 +438,74 @@ async def test_agent_run_conversation_index_is_concurrent_and_idempotent(
     assert bool(create_queries) is expects_create
     if expects_create:
         assert "ON agent_runs (conversation_id, submitted_at)" in create_queries[0]
+        assert "SET lock_timeout = '120000ms'" in queries
+        assert queries[-1] == "RESET lock_timeout"
+    assert sum("DROP INDEX CONCURRENTLY" in query for query in queries) == (
+        1 if index_rows and not index_rows[0]["indisvalid"] else 0
+    )
+
+
+@pytest.mark.asyncio
+async def test_concurrent_index_drop_and_build_share_the_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    conn = SimpleNamespace(
+        capabilities=SimpleNamespace(dialect="postgres"),
+        execute_query=AsyncMock(return_value=(0, [{"indisvalid": False}])),
+    )
+    waits: list[float | None] = []
+    real_wait_for = init_data.asyncio.wait_for
+
+    async def tracked_wait_for(awaitable, timeout=None):
+        waits.append(timeout)
+        return await real_wait_for(awaitable, timeout)
+
+    monkeypatch.setattr(init_data.asyncio, "wait_for", tracked_wait_for)
+
+    await init_data.ensure_concurrent_index(
+        conn,
+        "idx_example",
+        "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_example ON example (id)",
+        timeout_seconds=7,
+    )
+
+    # The invalid leftover is dropped and rebuilt under the same bound.
+    assert waits == [7, 7]
+    queries = [call.args[0] for call in conn.execute_query.await_args_list]
+    assert "SET lock_timeout = '7000ms'" in queries
+    assert any("DROP INDEX CONCURRENTLY" in query for query in queries)
+    assert queries[-1] == "RESET lock_timeout"
+
+
+@pytest.mark.asyncio
+async def test_concurrent_index_resets_lock_timeout_after_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    error = TimeoutError("index build deadline")
+    conn = SimpleNamespace(
+        capabilities=SimpleNamespace(dialect="postgres"),
+        execute_query=AsyncMock(return_value=(0, [])),
+    )
+    waits: list[float | None] = []
+
+    async def failing_wait_for(awaitable, timeout=None):
+        waits.append(timeout)
+        if awaitable is not None:
+            awaitable.close()
+        raise error
+
+    monkeypatch.setattr(init_data.asyncio, "wait_for", failing_wait_for)
+
+    with pytest.raises(TimeoutError, match="index build deadline"):
+        await init_data.ensure_concurrent_index(
+            conn,
+            "idx_example",
+            "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_example ON example (id)",
+            timeout_seconds=2,
+        )
+
+    assert waits == [2]
+    assert conn.execute_query.await_args_list[-1] == call("RESET lock_timeout")
 
 
 @pytest.mark.asyncio
@@ -451,14 +515,20 @@ async def test_agent_run_conversation_index_failure_keeps_startup_alive(
     conn = SimpleNamespace(
         capabilities=SimpleNamespace(dialect="postgres"),
         execute_query=AsyncMock(
-            side_effect=[(0, []), RuntimeError("index build interrupted")]
+            side_effect=[
+                (0, []),
+                (0, []),  # SET lock_timeout
+                RuntimeError("index build interrupted"),
+                (0, []),  # RESET lock_timeout
+            ]
         ),
     )
     monkeypatch.setattr(init_data.Tortoise, "get_connection", lambda _name: conn)
 
     await init_data.init_agent_run_conversation_index()
 
-    assert conn.execute_query.await_count == 2
+    assert conn.execute_query.await_count == 4
+    assert conn.execute_query.await_args_list[-1] == call("RESET lock_timeout")
 
 
 @pytest.mark.asyncio
@@ -470,6 +540,8 @@ async def test_message_agent_run_index_is_concurrent_on_postgres(
         execute_query=AsyncMock(
             side_effect=[
                 (0, [{"table_name": "messages"}]),
+                (0, []),
+                (0, []),
                 (0, []),
                 (0, []),
             ]
@@ -507,7 +579,10 @@ async def test_message_agent_run_index_failure_keeps_startup_alive(
         execute_query=AsyncMock(
             side_effect=[
                 (0, [{"table_name": "messages"}]),
+                (0, []),  # catalog check
+                (0, []),  # SET lock_timeout
                 RuntimeError("index build interrupted"),
+                (0, []),  # RESET lock_timeout
             ]
         ),
     )
@@ -517,7 +592,98 @@ async def test_message_agent_run_index_failure_keeps_startup_alive(
 
     await init_data.init_message_agent_run_field()
 
-    assert conn.execute_query.await_count == 2
+    assert conn.execute_query.await_count == 5
+    assert conn.execute_query.await_args_list[-1] == call("RESET lock_timeout")
+
+
+@pytest.mark.asyncio
+async def test_missing_startup_performance_indexes_filters_valid_entries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rows = [
+        {
+            "index_name": init_data.AGENT_RUN_CONVERSATION_INDEX,
+            "indisvalid": True,
+            "table_exists": True,
+        },
+        {
+            "index_name": init_data.MESSAGE_AGENT_RUN_INDEX,
+            "indisvalid": False,
+            "table_exists": True,
+        },
+    ]
+    conn = SimpleNamespace(
+        capabilities=SimpleNamespace(dialect="postgres"),
+        execute_query=AsyncMock(return_value=(0, rows)),
+    )
+    monkeypatch.setattr(init_data.Tortoise, "get_connection", lambda _name: conn)
+
+    missing = await init_data.missing_startup_performance_indexes()
+
+    assert missing == [init_data.MESSAGE_AGENT_RUN_INDEX]
+    query = conn.execute_query.await_args.args[0]
+    assert "FROM (VALUES" in query
+    assert "pg_index" in query
+
+
+@pytest.mark.asyncio
+async def test_missing_startup_performance_indexes_skips_absent_tables(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    conn = SimpleNamespace(
+        capabilities=SimpleNamespace(dialect="postgres"),
+        execute_query=AsyncMock(
+            return_value=(
+                0,
+                [
+                    {
+                        "index_name": init_data.AGENT_RUN_CONVERSATION_INDEX,
+                        "indisvalid": None,
+                        "table_exists": False,
+                    }
+                ],
+            )
+        ),
+    )
+    monkeypatch.setattr(init_data.Tortoise, "get_connection", lambda _name: conn)
+
+    assert await init_data.missing_startup_performance_indexes() == []
+
+
+@pytest.mark.asyncio
+async def test_missing_startup_performance_indexes_is_cheap_on_sqlite(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    conn = SimpleNamespace(
+        capabilities=SimpleNamespace(dialect="sqlite"),
+        execute_query=AsyncMock(),
+    )
+    monkeypatch.setattr(init_data.Tortoise, "get_connection", lambda _name: conn)
+
+    assert await init_data.missing_startup_performance_indexes() == []
+    conn.execute_query.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_build_startup_performance_indexes_keeps_going_after_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    conn = SimpleNamespace(capabilities=SimpleNamespace(dialect="postgres"))
+    monkeypatch.setattr(init_data.Tortoise, "get_connection", lambda _name: conn)
+    ensure = AsyncMock(side_effect=[RuntimeError("lock timeout"), None])
+    monkeypatch.setattr(init_data, "ensure_concurrent_index", ensure)
+
+    await init_data.build_startup_performance_indexes(
+        [
+            init_data.AGENT_RUN_CONVERSATION_INDEX,
+            init_data.MESSAGE_AGENT_RUN_INDEX,
+        ]
+    )
+
+    assert [index_call.args[1] for index_call in ensure.await_args_list] == [
+        init_data.AGENT_RUN_CONVERSATION_INDEX,
+        init_data.MESSAGE_AGENT_RUN_INDEX,
+    ]
 
 
 @pytest.mark.asyncio

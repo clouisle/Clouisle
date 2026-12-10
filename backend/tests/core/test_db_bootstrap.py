@@ -1,6 +1,8 @@
 """Bootstrap lock and startup schema self-healing behavior."""
 
 import asyncio
+import contextlib
+from unittest.mock import AsyncMock
 
 import pytest
 from tortoise import Tortoise
@@ -253,3 +255,97 @@ async def test_concurrent_startup_runs_one_revision(monkeypatch):
         assert calls == 1
     finally:
         await Tortoise.close_connections()
+
+
+async def _current_revision(monkeypatch, missing_indexes) -> None:
+    """Make startup believe a complete schema is installed."""
+    monkeypatch.setattr(
+        runtime_schema,
+        "current_schema_revision",
+        AsyncMock(return_value=runtime_schema.SCHEMA_REVISION),
+    )
+    monkeypatch.setattr(
+        runtime_schema, "missing_required_tables", AsyncMock(return_value=[])
+    )
+    monkeypatch.setattr(
+        init_data, "missing_startup_performance_indexes", missing_indexes
+    )
+
+
+def _recording_lock(monkeypatch) -> list[str]:
+    entries: list[str] = []
+
+    @contextlib.asynccontextmanager
+    async def fake_lock():
+        entries.append("entered")
+        yield
+
+    monkeypatch.setattr(db_bootstrap, "bootstrap_lock", fake_lock)
+    return entries
+
+
+@pytest.mark.anyio
+async def test_current_revision_repairs_a_missing_performance_index(monkeypatch):
+    await _current_revision(
+        monkeypatch,
+        AsyncMock(return_value=[init_data.AGENT_RUN_CONVERSATION_INDEX]),
+    )
+    build = AsyncMock()
+    monkeypatch.setattr(init_data, "build_startup_performance_indexes", build)
+    lock_entries = _recording_lock(monkeypatch)
+
+    await ensure_runtime_schema()
+
+    assert lock_entries == ["entered"]
+    build.assert_awaited_once_with([init_data.AGENT_RUN_CONVERSATION_INDEX])
+
+
+@pytest.mark.anyio
+async def test_valid_performance_index_does_not_take_the_bootstrap_lock(monkeypatch):
+    await _current_revision(monkeypatch, AsyncMock(return_value=[]))
+    build = AsyncMock()
+    monkeypatch.setattr(init_data, "build_startup_performance_indexes", build)
+    lock_entries = _recording_lock(monkeypatch)
+
+    await ensure_runtime_schema()
+
+    assert lock_entries == []
+    build.assert_not_awaited()
+
+
+@pytest.mark.anyio
+async def test_repair_rechecks_indexes_under_the_bootstrap_lock(monkeypatch):
+    await _current_revision(
+        monkeypatch,
+        AsyncMock(
+            side_effect=[
+                [init_data.AGENT_RUN_CONVERSATION_INDEX],
+                [],
+            ]
+        ),
+    )
+    build = AsyncMock()
+    monkeypatch.setattr(init_data, "build_startup_performance_indexes", build)
+    lock_entries = _recording_lock(monkeypatch)
+
+    await ensure_runtime_schema()
+
+    assert lock_entries == ["entered"]
+    build.assert_not_awaited()
+
+
+@pytest.mark.anyio
+async def test_performance_index_repair_failure_stays_nonfatal(monkeypatch):
+    await _current_revision(
+        monkeypatch,
+        AsyncMock(return_value=[init_data.AGENT_RUN_CONVERSATION_INDEX]),
+    )
+    monkeypatch.setattr(
+        init_data,
+        "build_startup_performance_indexes",
+        AsyncMock(side_effect=RuntimeError("index repair failed")),
+    )
+    _recording_lock(monkeypatch)
+
+    # Index repair is performance only; it must never block startup.
+    await ensure_runtime_schema()

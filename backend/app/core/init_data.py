@@ -16,6 +16,9 @@ logger = logging.getLogger(__name__)
 SUPER_ADMIN_ROLE = "Super Admin"
 STARTUP_MIGRATION_LOCK_TIMEOUT = "2s"
 STARTUP_MIGRATION_QUERY_TIMEOUT_SECONDS = 3
+# Concurrent index maintenance cannot use the short column-DDL deadline: it
+# waits for in-flight transactions instead of blocking writers.
+CONCURRENT_INDEX_TIMEOUT_SECONDS = 120
 
 
 async def _existing_tables(conn: Any, *table_names: str) -> set[str]:
@@ -126,16 +129,20 @@ async def ensure_concurrent_index(
     index_name: str,
     create_statement: str,
     *,
-    timeout_seconds: float = 120,
+    timeout_seconds: float = CONCURRENT_INDEX_TIMEOUT_SECONDS,
 ) -> None:
     """Create a performance-only index without holding up startup.
 
     A full-table ``CREATE INDEX`` on a populated table can exceed the short
     column-DDL deadline and blocks writes for the whole build. ``CONCURRENTLY``
-    avoids the write lock; the longer deadline bounds an otherwise unbounded
-    build. Failure only costs query performance, so callers log it instead of
+    avoids the write lock. Both the rebuild and the drop of an invalid leftover
+    are bounded by the same deadline, applied as the session ``lock_timeout``
+    as well as a client-side timeout: otherwise a conflicting transaction can
+    make either statement wait indefinitely while bootstrap keeps its advisory
+    lock. Failure only costs query performance, so callers log it instead of
     aborting bootstrap. An interrupted concurrent build leaves an invalid
-    index behind; it is dropped before rebuilding.
+    index behind; it is dropped before rebuilding. ``CONCURRENTLY`` cannot run
+    inside a transaction block, so no statement here opens one.
     """
     _, rows = await conn.execute_query(
         f"""
@@ -148,13 +155,99 @@ async def ensure_concurrent_index(
     )
     if rows and rows[0]["indisvalid"]:
         return
-    if rows:
-        logger.warning("Dropping invalid %s before rebuilding", index_name)
-        await conn.execute_query(f"DROP INDEX CONCURRENTLY IF EXISTS {index_name}")
-    await asyncio.wait_for(
-        conn.execute_query(create_statement), timeout=timeout_seconds
-    )
+    lock_timeout_ms = max(1, int(timeout_seconds * 1000))
+    await conn.execute_query(f"SET lock_timeout = '{lock_timeout_ms}ms'")
+    try:
+        if rows:
+            logger.warning("Dropping invalid %s before rebuilding", index_name)
+            await asyncio.wait_for(
+                conn.execute_query(f"DROP INDEX CONCURRENTLY IF EXISTS {index_name}"),
+                timeout=timeout_seconds,
+            )
+        await asyncio.wait_for(
+            conn.execute_query(create_statement), timeout=timeout_seconds
+        )
+    finally:
+        await conn.execute_query("RESET lock_timeout")
     logger.info("Created index %s", index_name)
+
+
+# Performance-only indexes whose definition lives here so bootstrap and the
+# startup repair path cannot drift apart. Repair runs on every startup instead
+# of with the schema revision, because a failed concurrent build is nonfatal
+# and would otherwise be recorded as part of a completed revision.
+AGENT_RUN_CONVERSATION_INDEX = "idx_agent_runs_conversation_submitted"
+AGENT_RUN_CONVERSATION_INDEX_DDL = """
+CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_agent_runs_conversation_submitted
+ON agent_runs (conversation_id, submitted_at)
+"""
+MESSAGE_AGENT_RUN_INDEX = "idx_messages_agent_run_id"
+MESSAGE_AGENT_RUN_INDEX_DDL = """
+CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_messages_agent_run_id
+ON messages (agent_run_id)
+"""
+
+STARTUP_PERFORMANCE_INDEXES = (
+    (AGENT_RUN_CONVERSATION_INDEX, "agent_runs", AGENT_RUN_CONVERSATION_INDEX_DDL),
+    (MESSAGE_AGENT_RUN_INDEX, "messages", MESSAGE_AGENT_RUN_INDEX_DDL),
+)
+
+
+async def missing_startup_performance_indexes() -> list[str]:
+    """Return startup performance indexes that are absent or invalid.
+
+    This is the cheap pre-check that runs on every startup, including ones
+    whose schema revision is already current: a single catalog query, no
+    advisory lock and no DDL. Indexes whose table does not exist yet are not
+    reported, because schema generation creates the table later.
+    """
+    conn = Tortoise.get_connection("default")
+    if conn.capabilities.dialect != "postgres":
+        return []
+    wanted = ", ".join(
+        f"('{index_name}', '{table_name}')"
+        for index_name, table_name, _ in STARTUP_PERFORMANCE_INDEXES
+    )
+    _, rows = await conn.execute_query(
+        f"""
+        SELECT wanted.index_name,
+               i.indisvalid,
+               t.oid IS NOT NULL AS table_exists
+        FROM (VALUES {wanted}) AS wanted(index_name, table_name)
+        LEFT JOIN pg_class t
+          ON t.relname = wanted.table_name
+         AND t.relnamespace = 'public'::regnamespace
+        LEFT JOIN pg_class c
+          ON c.relname = wanted.index_name
+         AND c.relnamespace = 'public'::regnamespace
+        LEFT JOIN pg_index i ON i.indexrelid = c.oid
+        """
+    )
+    return [
+        row["index_name"]
+        for row in rows
+        if row["table_exists"] and row["indisvalid"] is not True
+    ]
+
+
+async def build_startup_performance_indexes(index_names: list[str]) -> None:
+    """Build the named startup indexes, logging each failure instead of raising.
+
+    The caller holds the bootstrap advisory lock. A failed build stays
+    nonfatal: the index is performance only and the next startup repairs it.
+    """
+    conn = Tortoise.get_connection("default")
+    for index_name, _table_name, create_statement in STARTUP_PERFORMANCE_INDEXES:
+        if index_name not in index_names:
+            continue
+        try:
+            await ensure_concurrent_index(conn, index_name, create_statement)
+        except Exception:
+            logger.warning(
+                "Could not create %s; the next startup retries the repair",
+                index_name,
+                exc_info=True,
+            )
 
 
 async def _execute_ddl(conn: Any, query: str) -> None:
@@ -1184,16 +1277,14 @@ async def init_message_agent_run_field():
         try:
             await ensure_concurrent_index(
                 conn,
-                "idx_messages_agent_run_id",
-                """
-                CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_messages_agent_run_id
-                ON messages (agent_run_id)
-                """,
+                MESSAGE_AGENT_RUN_INDEX,
+                MESSAGE_AGENT_RUN_INDEX_DDL,
             )
         except Exception:
             logger.warning(
-                "Could not create idx_messages_agent_run_id; run lookups keep "
-                "scanning messages until it exists",
+                "Could not create %s; run lookups keep scanning messages until "
+                "it exists",
+                MESSAGE_AGENT_RUN_INDEX,
                 exc_info=True,
             )
     logger.info("Message agent_run_id migration complete")
@@ -1477,18 +1568,14 @@ async def init_agent_run_conversation_index() -> None:
     try:
         await ensure_concurrent_index(
             conn,
-            "idx_agent_runs_conversation_submitted",
-            """
-            CREATE INDEX CONCURRENTLY IF NOT EXISTS
-            idx_agent_runs_conversation_submitted
-            ON agent_runs (conversation_id, submitted_at)
-            """,
+            AGENT_RUN_CONVERSATION_INDEX,
+            AGENT_RUN_CONVERSATION_INDEX_DDL,
         )
     except Exception:
         logger.warning(
-            "Could not create idx_agent_runs_conversation_submitted; Chat history "
-            "filtering keeps scanning "
+            "Could not create %s; Chat history filtering keeps scanning "
             "agent_runs until it exists",
+            AGENT_RUN_CONVERSATION_INDEX,
             exc_info=True,
         )
 
