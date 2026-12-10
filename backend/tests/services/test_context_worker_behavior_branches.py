@@ -1157,6 +1157,411 @@ class _EventRows:
 
 
 @pytest.mark.asyncio
+async def test_collector_restore_round_keeps_paused_projection_and_replays_gap(
+    monkeypatch,
+):
+    """A resumed assistant must keep its pre-pause content in the projection."""
+    from app.services import agent_run_worker as worker
+
+    canonical = uuid4()
+    paused = {
+        "message_id": str(canonical),
+        "text": "partial answer",
+        "reasoning": "thinking",
+        "parts": [
+            {"type": "reasoning", "text": "thinking", "state": "done"},
+            {
+                "type": "tool_call",
+                "payload": {"name": "ask_user"},
+                "part_index": 0,
+                "round_id": None,
+            },
+        ],
+        "through_sequence": 7,
+    }
+    rows = [
+        SimpleNamespace(
+            sequence=8, event_type="content_delta", payload={"delta": " tail"}
+        ),
+        SimpleNamespace(
+            sequence=9, event_type="tool_result", payload={"tool_call_id": "c1"}
+        ),
+    ]
+    monkeypatch.setattr(
+        worker,
+        "AgentRunEvent",
+        SimpleNamespace(filter=lambda **_kwargs: _EventRows(rows)),
+    )
+    run = SimpleNamespace(
+        id=uuid4(),
+        active_round_id=ROUND,
+        active_projection=paused,
+        stream_sequence=9,
+    )
+    collector = worker.MicroBatchingCollector(
+        event_queue=asyncio.Queue(),
+        stream=SimpleNamespace(publish=AsyncMock()),
+        run=run,
+        canonical_message_id=uuid4(),
+    )
+
+    await collector.restore_round(canonical)
+
+    assert collector.canonical_message_id == canonical
+    assert collector.cached_projection["message_id"] == str(canonical)
+    assert collector.cached_projection["text"] == "partial answer tail"
+    assert collector.cached_projection["reasoning"] == "thinking"
+    types = [part["type"] for part in collector.cached_projection["parts"]]
+    assert types == ["reasoning", "tool_call", "text", "tool_result"]
+    # Replayed non-delta events must keep the shared part indices unique.
+    assert collector.cached_projection_part_index == 2
+    # The cursor covers the replayed gap so the next save cannot skip it.
+    assert collector.cached_projection_sequence == 9
+
+    # The next collected event appends to the restored row instead of
+    # replacing it with a post-resume-only snapshot.
+    await collector._update_cached_projection("content_delta", {"delta": " more"}, 10)
+    assert collector.cached_projection["text"] == "partial answer tail more"
+    assert collector.cached_projection_sequence == 10
+
+
+@pytest.mark.asyncio
+async def test_collector_restore_round_ignores_another_message_projection(
+    monkeypatch,
+):
+    from app.services import agent_run_worker as worker
+
+    canonical = uuid4()
+    filtered = []
+
+    def _filter(**kwargs):
+        filtered.append(kwargs)
+        return _EventRows([])
+
+    monkeypatch.setattr(worker, "AgentRunEvent", SimpleNamespace(filter=_filter))
+    run = SimpleNamespace(
+        id=uuid4(),
+        active_round_id=ROUND,
+        active_projection={
+            "message_id": str(uuid4()),
+            "text": "previous round",
+            "reasoning": "",
+            "parts": [{"type": "text", "text": "previous round"}],
+            "through_sequence": 4,
+        },
+        stream_sequence=4,
+    )
+    collector = worker.MicroBatchingCollector(
+        event_queue=asyncio.Queue(),
+        stream=SimpleNamespace(publish=AsyncMock()),
+        run=run,
+    )
+
+    await collector.restore_round(canonical)
+
+    assert collector.canonical_message_id == canonical
+    assert collector.cached_projection is None
+    assert collector.cached_projection_sequence == 0
+    # Another row's projection is not replayed onto this message.
+    assert filtered == []
+
+
+@pytest.mark.asyncio
+async def test_collector_restore_round_stops_at_an_event_gap(monkeypatch):
+    from app.services import agent_run_worker as worker
+
+    canonical = uuid4()
+    rows = [
+        SimpleNamespace(sequence=9, event_type="tool_call", payload={"name": "x"}),
+    ]
+    monkeypatch.setattr(
+        worker,
+        "AgentRunEvent",
+        SimpleNamespace(filter=lambda **_kwargs: _EventRows(rows)),
+    )
+    run = SimpleNamespace(
+        id=uuid4(),
+        active_round_id=ROUND,
+        active_projection={
+            "message_id": str(canonical),
+            "text": "paused",
+            "reasoning": "",
+            "parts": [{"type": "text", "text": "paused"}],
+            "through_sequence": 7,
+        },
+        stream_sequence=10,
+    )
+    collector = worker.MicroBatchingCollector(
+        event_queue=asyncio.Queue(),
+        stream=SimpleNamespace(publish=AsyncMock()),
+        run=run,
+    )
+
+    await collector.restore_round(canonical)
+
+    assert collector.projection_degraded is True
+    assert collector.cached_projection["text"] == "paused"
+    assert len(collector.cached_projection["parts"]) == 1
+    assert collector.cached_projection_sequence == 7
+    # A degraded collector refuses to advance the cursor past the missing
+    # rows, so the last durable snapshot stays authoritative.
+    persist = AsyncMock()
+    monkeypatch.setattr(collector, "_persist_cached_projection", persist)
+    await collector._update_cached_projection("content_delta", {"delta": "leak"}, 9)
+    assert collector.cached_projection["text"] == "paused"
+    assert collector.cached_projection_sequence == 7
+    persist.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_collector_restore_round_pages_until_caught_up(monkeypatch):
+    from app.services import agent_run_worker as worker
+
+    canonical = uuid4()
+    page = worker.MicroBatchingCollector.PROJECTION_REPLAY_PAGE
+    rows = [
+        SimpleNamespace(
+            sequence=8 + index, event_type="content_delta", payload={"delta": "x"}
+        )
+        for index in range(page + 1)
+    ]
+    requested: list[int] = []
+
+    class _PagedQuery:
+        def __init__(self, after):
+            self._rows = [row for row in rows if row.sequence > after]
+
+        def order_by(self, *_args):
+            return self
+
+        def limit(self, limit):
+            self._rows = self._rows[:limit]
+            return self
+
+        def __await__(self):
+            async def result():
+                return list(self._rows)
+
+            return result().__await__()
+
+    def _filter(**kwargs):
+        requested.append(kwargs["sequence__gt"])
+        return _PagedQuery(kwargs["sequence__gt"])
+
+    monkeypatch.setattr(worker, "AgentRunEvent", SimpleNamespace(filter=_filter))
+    run = SimpleNamespace(
+        id=uuid4(),
+        active_round_id=ROUND,
+        active_projection={
+            "message_id": str(canonical),
+            "text": "pre",
+            "reasoning": "",
+            "parts": [{"type": "text", "text": "pre"}],
+            "through_sequence": 7,
+        },
+        stream_sequence=8 + page,
+    )
+    collector = worker.MicroBatchingCollector(
+        event_queue=asyncio.Queue(),
+        stream=SimpleNamespace(publish=AsyncMock()),
+        run=run,
+    )
+
+    await collector.restore_round(canonical)
+
+    assert collector.projection_degraded is False
+    # The second page is fetched from the last applied sequence, so no row is
+    # left between the restored cursor and the next projection save.
+    assert requested == [7, 7 + page]
+    assert collector.cached_projection_sequence == 8 + page
+    assert collector.cached_projection["text"] == "pre" + "x" * (page + 1)
+
+
+@pytest.mark.asyncio
+async def test_collector_begin_round_reenables_a_degraded_projection():
+    from app.services import agent_run_worker as worker
+
+    collector = worker.MicroBatchingCollector(
+        event_queue=asyncio.Queue(),
+        stream=SimpleNamespace(publish=AsyncMock()),
+        run=None,
+    )
+    collector.canonical_message_id = uuid4()
+    collector.cached_projection = {
+        "message_id": "old",
+        "text": "old",
+        "reasoning": "",
+        "parts": [],
+    }
+    collector.cached_projection_sequence = 9
+    collector.projection_degraded = True
+    new_canonical = uuid4()
+
+    await collector.begin_round(new_canonical, sequence=12)
+
+    assert collector.projection_degraded is False
+    assert collector.cached_projection["message_id"] == str(new_canonical)
+    assert collector.cached_projection_sequence == 12
+
+
+@pytest.mark.asyncio
+async def test_collector_restore_round_without_usable_projection(monkeypatch):
+    from app.services import agent_run_worker as worker
+
+    canonical = uuid4()
+
+    async def _runs_without_replay(run_obj):
+        return worker.MicroBatchingCollector(
+            event_queue=asyncio.Queue(),
+            stream=SimpleNamespace(publish=AsyncMock()),
+            run=run_obj,
+        )
+
+    # No run handle at all: only the canonical id is adopted.
+    detached = await _runs_without_replay(None)
+    await detached.restore_round(canonical)
+    assert detached.canonical_message_id == canonical
+    assert detached.cached_projection is None
+    assert detached.projection_degraded is False
+
+    # A run without a stored projection is the normal fresh-run path.
+    fresh_run = await _runs_without_replay(
+        SimpleNamespace(id=uuid4(), active_projection=None)
+    )
+    await fresh_run.restore_round(canonical)
+    assert fresh_run.cached_projection is None
+    assert fresh_run.projection_degraded is False
+
+    # A non-dict projection, a projection without parts and one without a
+    # cursor cannot be reconciled, so the collector stops updating it.
+    for stored in (
+        SimpleNamespace(message_id=str(canonical)),
+        {"message_id": str(canonical)},
+        {"message_id": str(canonical), "parts": []},
+    ):
+        collector = await _runs_without_replay(
+            SimpleNamespace(id=uuid4(), active_projection=stored)
+        )
+        await collector.restore_round(canonical)
+        assert collector.cached_projection is None
+        assert collector.projection_degraded is True
+
+    stored = {
+        "message_id": str(canonical),
+        "text": "kept",
+        "reasoning": "",
+        "parts": [{"type": "text", "text": "kept"}],
+        "through_sequence": 3,
+    }
+    # Without a run id there is nothing to replay against.
+    without_id = await _runs_without_replay(SimpleNamespace(active_projection=stored))
+    await without_id.restore_round(canonical)
+    assert without_id.cached_projection["text"] == "kept"
+    assert without_id.projection_degraded is True
+
+    # A replay failure keeps the restored cache but disables its mutation.
+    def _filter_raises(**_kwargs):
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(worker, "AgentRunEvent", SimpleNamespace(filter=_filter_raises))
+    restored = await _runs_without_replay(
+        SimpleNamespace(
+            id=uuid4(),
+            active_projection=stored,
+        )
+    )
+    await restored.restore_round(canonical)
+    assert restored.cached_projection["text"] == "kept"
+    assert restored.cached_projection_sequence == 3
+    assert restored.projection_degraded is True
+
+
+@pytest.mark.asyncio
+async def test_collector_external_event_folds_resume_tool_result_into_snapshot(
+    monkeypatch,
+):
+    from app.services import agent_run_worker as worker
+
+    canonical = uuid4()
+    saved = []
+
+    class _FreshRun:
+        id = uuid4()
+        worker_generation = 1
+        stream_sequence = 6
+        active_projection = None
+
+        async def save(self, using_db=None, update_fields=None):
+            saved.append(self.active_projection)
+
+    fresh = _FreshRun()
+
+    class _Query:
+        def using_db(self, _conn):
+            return self
+
+        def select_for_update(self):
+            return self
+
+        async def first(self):
+            return fresh
+
+    class _AgentRun:
+        @classmethod
+        def filter(cls, **_kwargs):
+            return _Query()
+
+    @asynccontextmanager
+    async def _transaction(*_args, **_kwargs):
+        yield object()
+
+    monkeypatch.setattr(worker, "AgentRun", _AgentRun)
+    monkeypatch.setattr(worker, "in_transaction", _transaction)
+    monkeypatch.setattr(
+        worker, "AgentRunEvent", SimpleNamespace(filter=lambda **_kw: _EventRows([]))
+    )
+    run = SimpleNamespace(
+        id=fresh.id,
+        active_round_id=ROUND,
+        worker_generation=1,
+        stream_sequence=8,
+        active_projection={
+            "message_id": str(canonical),
+            "text": "pre",
+            "reasoning": "",
+            "parts": [{"type": "text", "text": "pre"}],
+            "through_sequence": 5,
+        },
+    )
+    collector = worker.MicroBatchingCollector(
+        event_queue=asyncio.Queue(),
+        stream=SimpleNamespace(publish=AsyncMock(), worker_generation=1),
+        run=run,
+    )
+    await collector.restore_round(canonical)
+
+    # Startup publishes the resumed tool result directly at sequence 6.
+    await collector.observe_external_event("tool_result", {"tool_call_id": "c1"}, 6)
+    assert saved[-1]["through_sequence"] == 6
+    assert [part["type"] for part in saved[-1]["parts"]] == ["text", "tool_result"]
+
+    # The next collected events advance the cursor without dropping it.
+    await collector._update_cached_projection("content_delta", {"delta": "x"}, 7)
+    fresh.stream_sequence = 8
+    await collector._update_cached_projection("tool_progress", {"stage": "run"}, 8)
+
+    persisted = saved[-1]
+    assert persisted["through_sequence"] == 8
+    assert persisted["text"] == "prex"
+    assert [part["type"] for part in persisted["parts"]] == [
+        "text",
+        "tool_result",
+        "text",
+        "tool_progress",
+    ]
+
+
+@pytest.mark.asyncio
 async def test_failure_canonical_message_resolution_fallbacks(monkeypatch):
     from app.services import agent_run_worker as worker
 
