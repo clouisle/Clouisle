@@ -276,6 +276,106 @@ describe('useChat', () => {
     ])
   })
 
+  it('rebuilds tool-derived citation sources when hydrating a run snapshot', () => {
+    expect(messagePartsFromRunSnapshot({
+      run_id: 'run-1',
+      stream_epoch: 'epoch-1',
+      through_sequence: 4,
+      parts: [
+        { type: 'text', text: 'answer ' },
+        {
+          type: 'tool_call',
+          payload: {
+            tool_call_id: 'tool-1',
+            tool_name: 'web_search',
+            arguments: { query: 'news' },
+          },
+        },
+        {
+          type: 'tool_result',
+          payload: {
+            tool_call_id: 'tool-1',
+            tool_name: 'web_search',
+            result: {
+              results: [{
+                citation_id: 'web-1',
+                url: 'https://example.test/article',
+                title: 'Article',
+                content: 'snippet',
+              }],
+            },
+          },
+        },
+        { type: 'text', text: '[citation:web-1]' },
+      ],
+    })).toEqual([
+      { type: 'text', text: 'answer ' },
+      {
+        type: 'tool-call',
+        toolCallId: 'tool-1',
+        toolName: 'web_search',
+        toolDisplayName: undefined,
+        input: { query: 'news' },
+        state: 'running',
+      },
+      {
+        type: 'tool-result',
+        toolCallId: 'tool-1',
+        toolName: 'web_search',
+        output: {
+          results: [{
+            citation_id: 'web-1',
+            url: 'https://example.test/article',
+            title: 'Article',
+            content: 'snippet',
+          }],
+        },
+        isError: false,
+      },
+      {
+        type: 'source-url',
+        sourceId: 'web-1',
+        url: 'https://example.test/article',
+        title: 'Article',
+        snippet: 'snippet',
+      },
+      { type: 'text', text: '[citation:web-1]' },
+    ])
+  })
+
+  it('does not duplicate snapshot citation sources already present as rag contexts', () => {
+    const parts = messagePartsFromRunSnapshot({
+      run_id: 'run-1',
+      stream_epoch: 'epoch-1',
+      through_sequence: 2,
+      parts: [
+        {
+          type: 'rag_context',
+          payload: {
+            contexts: [{ citation_id: 'web-1', document_id: 'doc-1', document_name: 'Doc', content: 'text' }],
+          },
+        },
+        {
+          type: 'tool_result',
+          payload: {
+            tool_call_id: 'tool-1',
+            tool_name: 'web_search',
+            result: { results: [{ citation_id: 'web-1', url: 'https://example.test/article' }] },
+          },
+        },
+      ],
+    })
+
+    expect(parts.filter((part) => part.type === 'source-document' || part.type === 'source-url'))
+      .toEqual([{
+        type: 'source-document',
+        sourceId: 'web-1',
+        documentId: 'doc-1',
+        documentName: 'Doc',
+        content: 'text',
+      }])
+  })
+
   it('rebuilds a partial message from a stored cursor and follows later SSE events', async () => {
     const originalWindow = globalThis.window
     const storage = new Map<string, string>([

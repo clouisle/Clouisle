@@ -2669,6 +2669,7 @@ function createAssistantStreamStateFromParts(parts: MessagePart[]): AssistantStr
 
 export function messagePartsFromRunSnapshot(snapshot: AgentRunSnapshot): MessagePart[] {
   const parts: MessagePart[] = []
+  const knownSourceIds = new Set<string>()
   if (!snapshot.parts?.length && snapshot.text) {
     parts.push({ type: 'text', text: snapshot.text })
   }
@@ -2696,9 +2697,14 @@ export function messagePartsFromRunSnapshot(snapshot: AgentRunSnapshot): Message
       for (const context of item.contexts) {
         if (!context || typeof context !== 'object') continue
         const source = context as Record<string, unknown>
+        const sourceId = typeof source.citation_id === 'string' ? source.citation_id : undefined
+        if (sourceId) {
+          if (knownSourceIds.has(sourceId)) continue
+          knownSourceIds.add(sourceId)
+        }
         parts.push({
           type: 'source-document',
-          sourceId: typeof source.citation_id === 'string' ? source.citation_id : undefined,
+          sourceId,
           documentId: String(source.document_id ?? ''),
           documentName: String(source.document_name ?? ''),
           content: String(source.content ?? ''),
@@ -2714,13 +2720,39 @@ export function messagePartsFromRunSnapshot(snapshot: AgentRunSnapshot): Message
         state: 'running',
       })
     } else if (type === 'tool_result') {
+      const toolName = String(item.tool_name ?? '')
+      const output = item.result
       parts.push({
         type: 'tool-result',
         toolCallId: String(item.tool_call_id ?? ''),
-        toolName: String(item.tool_name ?? ''),
-        output: item.result,
+        toolName,
+        output,
         isError: item.is_error === true,
       })
+      // Snapshot hydration advances past the live tool_result event, so the
+      // citation sources it would have contributed must be rebuilt here too.
+      for (const source of extractToolCitationSources(toolName, output)) {
+        if (knownSourceIds.has(source.citationId)) continue
+        knownSourceIds.add(source.citationId)
+        if (source.type === 'url' && source.url) {
+          parts.push({
+            type: 'source-url',
+            sourceId: source.citationId,
+            url: source.url,
+            title: source.title,
+            snippet: source.content,
+          })
+        } else if (source.type === 'document') {
+          parts.push({
+            type: 'source-document',
+            sourceId: source.citationId,
+            documentId: source.documentId,
+            documentName: source.title,
+            content: source.content || '',
+            metadata: source.metadata,
+          })
+        }
+      }
     } else if (type === 'compression_start' || type === 'compression_end') {
       parts.push({
         type: 'task',
