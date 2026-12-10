@@ -264,7 +264,7 @@ describe('message converter', () => {
     expect(converted[2].parts).toEqual([{ type: 'text', text: 'What about Beijing?', state: 'done' }])
   })
 
-  it('restores legacy nested steering steps as standalone user messages', () => {
+  it('restores legacy nested steering rows read-only at their original timeline position', () => {
     const converted = convertBackendMessages([
       message({
         id: 'u-1',
@@ -296,11 +296,69 @@ describe('message converter', () => {
 
     expect(converted.map((m) => [m.id, m.role])).toEqual([
       ['u-1', 'user'],
+      ['a-1:legacy-steer-segment-0', 'assistant'],
       ['steer-1', 'user'],
       ['a-1', 'assistant'],
     ])
-    expect(converted[1].parts).toEqual([{ type: 'text', text: 'What about Beijing?', state: 'done' }])
-    expect(converted[1].createdAt?.toISOString()).toBe('2026-07-19T00:00:02.000Z')
+    // Work that preceded the steer stays before it.
+    expect(converted[1].id).toBe('a-1:legacy-steer-segment-0')
+    expect(converted[1].parts).toEqual([{ type: 'text', text: 'Checking Shanghai weather', state: 'done' }])
+    expect(converted[1].metadata).toEqual({ readOnly: true })
+    expect(converted[1].versionNumber).toBeUndefined()
+    expect(converted[1].versionCount).toBeUndefined()
+    expect(converted[2].parts).toEqual([{ type: 'text', text: 'What about Beijing?', state: 'done' }])
+    expect(converted[2].metadata).toEqual({ readOnly: true })
+    expect(converted[2].createdAt?.toISOString()).toBe('2026-07-19T00:00:02.000Z')
+    // The final answer and round metadata only live on the last segment.
+    expect(converted[3].id).toBe('a-1')
+    expect(converted[3].parts).toEqual([{ type: 'text', text: 'Shanghai is sunny.', state: 'done' }])
+    expect(converted[3].metadata).toMatchObject({ isError: false, isManuallyStopped: false })
+  })
+
+  it('keeps assistant work that followed a legacy steer after the steering row', () => {
+    const converted = convertBackendMessages([
+      message({
+        id: 'a-1',
+        content: 'Final answer',
+        steps: [
+          {
+            id: 'step-1',
+            role: 'assistant',
+            content: 'Searching Shanghai',
+            round_index: 1,
+            created_at: '2026-07-19T00:00:01.000Z',
+          },
+          {
+            id: 'steer-1',
+            role: 'user',
+            round_role: 'user_input',
+            content: 'Also check Beijing',
+            round_index: 2,
+            created_at: '2026-07-19T00:00:02.000Z',
+          },
+          {
+            id: 'step-2',
+            role: 'assistant',
+            content: 'Beijing is windy',
+            round_index: 3,
+            created_at: '2026-07-19T00:00:03.000Z',
+          },
+        ],
+      }),
+    ])
+
+    expect(converted.map((m) => [m.id, m.role])).toEqual([
+      ['a-1:legacy-steer-segment-0', 'assistant'],
+      ['steer-1', 'user'],
+      ['a-1', 'assistant'],
+    ])
+    expect(converted.map((m) => m.parts.map((part) => (
+      part.type === 'text' ? part.text : part.type
+    )))).toEqual([
+      ['Searching Shanghai'],
+      ['Also check Beijing'],
+      ['Beijing is windy', 'Final answer'],
+    ])
   })
 
   it('keeps legacy steering text identical to a canonical user message from another turn', () => {

@@ -238,11 +238,111 @@ function appendToolResultCitations(parts: MessagePart[]): MessagePart[] {
   return citationParts.length > 0 ? [...parts, ...citationParts] : parts
 }
 
+interface LegacySteeringCut {
+  step: BackendMessageStep
+  /** Index into the assistant parts where the steering step sits. */
+  partIndex: number
+}
+
+function isLegacySteeringStep(step: BackendMessageStep): boolean {
+  return (step.role === 'user' || step.round_role === 'user_input')
+    && Boolean(step.content?.trim())
+}
+
+interface LegacySteeringTimelineItem {
+  message?: ChatMessage
+  steeringStep?: BackendMessageStep
+}
+
+/**
+ * Restored legacy steering rows were persisted as user steps nested inside the
+ * assistant row. Split the assistant parts at each step boundary so the steer
+ * appears where it interrupted the run instead of before the whole row.
+ *
+ * Parts are built in sorted step order, so a cut index captured while walking
+ * the steps stays valid on the finished parts array (final text, reasoning,
+ * markers, and citations are all appended after the steps).
+ */
+function splitAssistantAtLegacySteering(
+  message: ChatMessage,
+  cuts: LegacySteeringCut[]
+): LegacySteeringTimelineItem[] | null {
+  if (cuts.length === 0) return null
+  const parts = message.parts
+
+  // Assistant part intervals interleaved with the steering steps that followed
+  // them. Empty intervals (two steers in a row, or a steer before any assistant
+  // part) produce no assistant message. Tool calls and their results are
+  // always appended in the same step iteration, so a cut can never split them.
+  const intervals: Array<{ start: number; end: number }> = []
+  const ordered: LegacySteeringTimelineItem[] = []
+  let start = 0
+  for (const cut of cuts) {
+    const index = Math.min(cut.partIndex, parts.length)
+    if (index > start) {
+      intervals.push({ start, end: index })
+      ordered.push({})
+    }
+    ordered.push({ steeringStep: cut.step })
+    start = index
+  }
+  if (start < parts.length) {
+    intervals.push({ start, end: parts.length })
+    ordered.push({})
+  }
+  if (intervals.length === 0) {
+    // The row has no renderable parts of its own (for example only the nested
+    // steering steps). Keep the row after the restored steers instead of
+    // dropping it inside the split path.
+    ordered.push({ message })
+    return ordered
+  }
+
+  let intervalIndex = 0
+  for (const item of ordered) {
+    if (item.steeringStep) continue
+    const interval = intervals[intervalIndex]
+    const isLast = intervalIndex === intervals.length - 1
+    item.message = {
+      ...message,
+      // The final segment keeps the canonical row ID so regenerate, version
+      // switching, and scroll anchoring target the real backend message.
+      // Earlier synthetic segments get stable IDs so keys survive reloads.
+      id: isLast
+        ? message.id
+        : `${message.id}:legacy-steer-segment-${intervalIndex}`,
+      parts: parts.slice(interval.start, interval.end),
+      metadata: isLast ? message.metadata : { readOnly: true },
+      versionNumber: isLast ? message.versionNumber : undefined,
+      versionCount: isLast ? message.versionCount : undefined,
+    }
+    intervalIndex++
+  }
+  return ordered
+}
+
+function buildLegacySteeringMessage(step: BackendMessageStep): ChatMessage {
+  const createdAt = Date.parse(step.created_at)
+  return {
+    id: step.id,
+    role: 'user',
+    parts: [{ type: 'text', text: step.content.trim(), state: 'done' } as TextPart],
+    createdAt: Number.isFinite(createdAt) ? new Date(createdAt) : undefined,
+    // Not a canonical user turn: the edit endpoint branches on row creation
+    // time and would keep the already-persisted answer instead of replacing
+    // the selected input. Restored rows stay read-only.
+    metadata: { readOnly: true },
+  }
+}
+
 /**
  * Convert a backend Message to a frontend ChatMessage
  * Handles all message parts: text, images, files, reasoning, tool calls, RAG context
  */
-export function convertBackendMessage(message: BackendMessage): ChatMessage | null {
+export function convertBackendMessage(
+  message: BackendMessage,
+  legacySteeringCuts?: LegacySteeringCut[]
+): ChatMessage | null {
   // Skip tool role messages (they are represented via tool_result parts in assistant messages)
   if (message.role === 'tool' || message.role === 'system') {
     return null
@@ -349,7 +449,12 @@ export function convertBackendMessage(message: BackendMessage): ChatMessage | nu
       for (let i = 0; i < sortedSteps.length; i++) {
         appendCompressionBefore(Date.parse(sortedSteps[i].created_at))
         const step = sortedSteps[i]
-        if (step.role !== 'assistant') continue
+        if (step.role !== 'assistant') {
+          if (legacySteeringCuts && isLegacySteeringStep(step)) {
+            legacySteeringCuts.push({ step, partIndex: parts.length })
+          }
+          continue
+        }
         const stepParts = buildAssistantStepParts(
           step,
           stepReasoningDurationMs(step, sortedSteps, i, message)
@@ -563,6 +668,50 @@ export function convertBackendMessages(messages: BackendMessage[]): ChatMessage[
     })
   }
 
+  // Attach the retrieval context captured from the preceding user row to the
+  // assistant response it started. Runs once per assistant row so a legacy
+  // steering split cannot attach the same context twice.
+  const attachPendingRagContext = (target: ChatMessage) => {
+    if (!pendingRagContext || pendingRagContext.length === 0) return
+    const sources = pendingRagContext.map((ctx) => ({
+      type: 'source-document',
+      sourceId: ctx.citation_id || ctx.document_id,
+      documentId: ctx.document_id,
+      documentName: ctx.document_name,
+      content: ctx.content,
+      metadata: {
+        kb_id: ctx.kb_id,
+        kb_name: ctx.kb_name,
+        score: ctx.score,
+      },
+    } as SourceDocumentPart))
+    const ragTaskPart: TaskPart = {
+      type: 'task',
+      taskType: 'rag',
+      state: 'completed',
+      info: {
+        count: sources.length,
+        query: pendingRagQuery,
+        contexts: pendingRagContext,
+      },
+    }
+    const hasExistingRagTask = target.parts.some(
+      (part) => part.type === 'task' && (part as TaskPart).taskType === 'rag'
+    )
+    const nonSourceParts = target.parts.filter((part) => !isSourcePart(part))
+    const existingSources = target.parts.filter(isSourcePart)
+    const existingSourceIds = new Set(existingSources.map((s) => s.sourceId).filter(Boolean))
+    const deduplicatedSources = sources.filter((s) => !s.sourceId || !existingSourceIds.has(s.sourceId))
+    target.parts = [
+      ...(hasExistingRagTask ? [] : [ragTaskPart]),
+      ...nonSourceParts,
+      ...existingSources,
+      ...deduplicatedSources,
+    ]
+    pendingRagContext = null
+    pendingRagQuery = undefined
+  }
+
   for (const message of messages) {
     if (message.role === 'tool' || message.role === 'system') {
       continue
@@ -573,27 +722,20 @@ export function convertBackendMessages(messages: BackendMessage[]): ChatMessage[
       pendingRagContext = aggregateRagContext(message.rag_context)
       pendingRagQuery = message.content
     }
-    const chatMessage = convertBackendMessage(message)
+    const legacySteeringCuts: LegacySteeringCut[] = []
+    const chatMessage = convertBackendMessage(
+      message,
+      message.role === 'assistant' ? legacySteeringCuts : undefined
+    )
     if (!chatMessage) continue
 
-    const legacySteeringMessages: ChatMessage[] = []
-    if (message.role === 'assistant' && Array.isArray(message.steps)) {
-      const steeringSteps = message.steps.filter((step) => (
-        (step.role === 'user' || step.round_role === 'user_input')
-        && Boolean(step.content?.trim())
-      ))
-      for (const step of steeringSteps) {
-        if (topLevelMessageIds.has(step.id)) continue
-        topLevelMessageIds.add(step.id)
-        const text = step.content.trim()
-        const createdAt = Date.parse(step.created_at)
-        legacySteeringMessages.push({
-          id: step.id,
-          role: 'user',
-          parts: [{ type: 'text', text, state: 'done' } as TextPart],
-          createdAt: Number.isFinite(createdAt) ? new Date(createdAt) : undefined,
-        })
-      }
+    // Restored rows are deduplicated by message row ID, never by text, so the
+    // same text submitted in distinct turns stays visible.
+    const activeSteeringCuts: LegacySteeringCut[] = []
+    for (const cut of legacySteeringCuts) {
+      if (topLevelMessageIds.has(cut.step.id)) continue
+      topLevelMessageIds.add(cut.step.id)
+      activeSteeringCuts.push(cut)
     }
 
     // If assistant message, add pending RAG context from previous user message
@@ -639,50 +781,31 @@ export function convertBackendMessages(messages: BackendMessage[]): ChatMessage[
         chatMessage.parts = partsWithResults
       }
 
-      if (pendingRagContext && pendingRagContext.length > 0) {
-        const sources = pendingRagContext.map((ctx) => ({
-          type: 'source-document',
-          sourceId: ctx.citation_id || ctx.document_id,
-          documentId: ctx.document_id,
-          documentName: ctx.document_name,
-          content: ctx.content,
-          metadata: {
-            kb_id: ctx.kb_id,
-            kb_name: ctx.kb_name,
-            score: ctx.score,
-          },
-        } as SourceDocumentPart))
-        const ragTaskPart: TaskPart = {
-          type: 'task',
-          taskType: 'rag',
-          state: 'completed',
-          info: {
-            count: sources.length,
-            query: pendingRagQuery,
-            contexts: pendingRagContext,
-          },
+      const timeline = splitAssistantAtLegacySteering(chatMessage, activeSteeringCuts)
+      if (timeline) {
+        let ragAttached = false
+        for (const item of timeline) {
+          if (item.steeringStep) {
+            result.push(buildLegacySteeringMessage(item.steeringStep))
+            continue
+          }
+          if (!item.message) continue
+          // Retrieval belongs to the initial round, i.e. the first segment.
+          if (!ragAttached) {
+            attachPendingRagContext(item.message)
+            ragAttached = true
+          }
+          item.message.parts = appendToolResultCitations(item.message.parts)
+          result.push(item.message)
         }
-        const hasExistingRagTask = chatMessage.parts.some(
-          (part) => part.type === 'task' && (part as TaskPart).taskType === 'rag'
-        )
-        const nonSourceParts = chatMessage.parts.filter((part) => !isSourcePart(part))
-        const existingSources = chatMessage.parts.filter(isSourcePart)
-        const existingSourceIds = new Set(existingSources.map((s) => s.sourceId).filter(Boolean))
-        const deduplicatedSources = sources.filter((s) => !s.sourceId || !existingSourceIds.has(s.sourceId))
-        chatMessage.parts = [
-          ...(hasExistingRagTask ? [] : [ragTaskPart]),
-          ...nonSourceParts,
-          ...existingSources,
-          ...deduplicatedSources,
-        ]
-        pendingRagContext = null
-        pendingRagQuery = undefined
+        continue
       }
 
+      attachPendingRagContext(chatMessage)
       chatMessage.parts = appendToolResultCitations(chatMessage.parts)
     }
 
-    result.push(...legacySteeringMessages, chatMessage)
+    result.push(chatMessage)
   }
 
   return result

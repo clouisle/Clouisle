@@ -696,6 +696,10 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
     const speechSessionRef = React.useRef(0)
     const isUser = message.role === 'user'
     const isAssistant = message.role === 'assistant'
+    // Restored legacy steering rows and earlier segments of a split assistant
+    // round are not canonical user turns: editing would keep the already
+    // persisted answer, and regenerating would fork a synthetic row.
+    const isReadOnlyMessage = message.metadata?.readOnly === true
     const runInputState = typeof message.metadata?.runInputState === 'string'
       ? message.metadata.runInputState
       : null
@@ -1323,7 +1327,7 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
     const hasAssistantActions = (
       ((message.versionCount ?? 1) > 1 && Boolean(onSwitchVersion))
       || canListenOrCopy
-      || Boolean(onRegenerate)
+      || (Boolean(onRegenerate) && !isReadOnlyMessage)
       || Boolean(usage && typeof usage.prompt_tokens === 'number')
       || (showFeedback && canListenOrCopy)
     )
@@ -2113,7 +2117,7 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
                     {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
                   </MessageAction>
                 )}
-                {onEditMessage && (
+                {onEditMessage && !isReadOnlyMessage && (
                   <MessageAction tooltip={t('edit')} onClick={startEdit}>
                     <Pencil className="h-4 w-4" />
                   </MessageAction>
@@ -2163,7 +2167,7 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
                     {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
                   </MessageAction>
                 )}
-                {onRegenerate && (
+                {onRegenerate && !isReadOnlyMessage && (
                   <MessageAction
                     tooltip={t('regenerate')}
                     onClick={onRegenerate}
