@@ -1851,6 +1851,11 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
             accepted_kind = _input_kind_str(last_item)
             accepted_sequence = getattr(last_item, "sequence", 0)
             accepted_request_id = getattr(last_item, "request_id", None)
+            accepted_request_ids = [
+                request_id
+                for entry in input_items
+                if (request_id := getattr(entry, "request_id", None))
+            ]
 
             new_round_id = uuid4()
             previous_round_id = run.active_round_id
@@ -1971,6 +1976,8 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
             }
             if accepted_request_id is not None:
                 accepted_payload["request_id"] = accepted_request_id
+            if accepted_request_ids:
+                accepted_payload["request_ids"] = accepted_request_ids
 
             await stream.publish(
                 "input_accepted",

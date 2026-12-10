@@ -2827,6 +2827,59 @@ describe('useChat', () => {
       { type: 'text', text: 'steered reply', state: 'done' },
     ])
   })
+  it('clears every pending input acknowledged by a combined input_accepted event', async () => {
+    const releaseEnd = deferred<StreamEvent>()
+    const releaseAccepted = deferred<StreamEvent>()
+    const releaseStart = deferred<StreamEvent>()
+    const releaseFinalEnd = deferred<StreamEvent>()
+    const runEvent = (sequence: number, type: string, payload: Record<string, unknown>, messageId = 'assistant-1') => ({
+      event: type,
+      data: { run_id: 'run-1', sequence, timestamp: '2026-08-31T00:00:00Z', message_id: messageId, type, payload },
+    })
+    streamEvents = [
+      runEvent(1, 'run_start', { status: 'running', run_id: 'run-1' }),
+      runEvent(2, 'message_start', { conversation_id: 'conversation-1', message_id: 'assistant-1' }),
+      releaseEnd.promise,
+      releaseAccepted.promise,
+      releaseStart.promise,
+      releaseFinalEnd.promise,
+      runEvent(7, 'run_end', { status: 'completed', message_id: 'assistant-2' }, 'assistant-2'),
+    ]
+    chatStream.mockReturnValue({ stream: Promise.resolve(new Response()), abort: mock() })
+
+    const sending = result.sendMessage('initial')
+    await flush()
+    await result.sendMessage('first steer')
+    await flush()
+    await result.sendMessage('second steer')
+    await flush()
+    const requestIds = result.pendingRunInputs.map((input) => input.requestId)
+    expect(result.pendingRunInputs.map((input) => input.content)).toEqual(['first steer', 'second steer'])
+
+    releaseEnd.resolve(runEvent(3, 'message_end', { usage: {} }, 'assistant-1'))
+    releaseAccepted.resolve(runEvent(4, 'input_accepted', {
+      kind: 'steer',
+      content: 'first steer\n\nsecond steer',
+      sequence: 2,
+      request_id: requestIds[1],
+      request_ids: requestIds,
+      user_message_id: 'user-steer-combined',
+      message_id: 'assistant-2',
+      created_at: '2026-08-31T00:00:01Z',
+    }, 'assistant-2'))
+    releaseStart.resolve(runEvent(5, 'message_start', {
+      conversation_id: 'conversation-1',
+      message_id: 'assistant-2',
+      user_message_id: 'user-steer-combined',
+    }, 'assistant-2'))
+    releaseFinalEnd.resolve(runEvent(6, 'message_end', { usage: {} }, 'assistant-2'))
+    await sending
+
+    expect(result.pendingRunInputs).toEqual([])
+    expect(result.messages.find((message) => message.id === 'user-steer-combined')?.parts).toEqual([
+      { type: 'text', text: 'first steer\n\nsecond steer' },
+    ])
+  })
   it('inserts a canonical user message idempotently when replaying input_accepted without local pending row', async () => {
     const runEvent = (sequence: number, type: string, payload: Record<string, unknown>, messageId = 'assistant-1') => ({
       event: type,

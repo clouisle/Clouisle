@@ -974,6 +974,7 @@ async def test_steer_input_is_persisted_and_visible_as_a_step_message(monkeypatc
     assert accepted[0]["content"] == "please focus"
     assert accepted[0]["sequence"] == 3
     assert accepted[0]["request_id"] == "req-3"
+    assert accepted[0]["request_ids"] == ["req-3"]
     assert accepted[0]["user_message_id"] == str(new_user.id)
     assert accepted[0]["message_id"] == str(new_placeholder.id)
     event_names = [call.args[0] for call in stream.publish.await_args_list if call.args]

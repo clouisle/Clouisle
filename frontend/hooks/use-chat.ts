@@ -790,16 +790,23 @@ export function useChat(options: UseChatOptions): UseChatReturn {
     const kind = data.kind === 'follow_up' ? 'follow_up' : 'steer'
     const content = typeof data.content === 'string' ? data.content : ''
     const requestId = typeof data.request_id === 'string' ? data.request_id : undefined
+    const requestIds = Array.isArray(data.request_ids)
+      ? data.request_ids.filter((value): value is string => typeof value === 'string')
+      : []
     const userMessageId = typeof data.user_message_id === 'string' ? data.user_message_id : undefined
     const nextAssistantMessageId = typeof data.message_id === 'string' ? data.message_id : undefined
     const createdAtRaw = typeof data.created_at === 'string' ? data.created_at : undefined
 
-    const pendingIndex = pendingRunInputsRef.current.findIndex((input) => (
-      (requestId && input.requestId === requestId)
-      || (input.kind === kind && input.content === content)
+    const acceptedRequestIds = new Set(requestIds)
+    if (requestId) acceptedRequestIds.add(requestId)
+    const pendingBefore = pendingRunInputsRef.current
+    const pendingAfter = pendingBefore.filter((input) => (
+      input.requestId && acceptedRequestIds.size > 0
+        ? !acceptedRequestIds.has(input.requestId)
+        : !(input.kind === kind && input.content === content)
     ))
-    if (pendingIndex >= 0) {
-      pendingRunInputsRef.current.splice(pendingIndex, 1)
+    if (pendingAfter.length !== pendingBefore.length) {
+      pendingRunInputsRef.current = pendingAfter
       setPendingInputsState(pendingRunInputsRef.current.map((i) => ({ content: i.content, requestId: i.requestId })))
     }
 

@@ -540,6 +540,7 @@ async def test_worker_multi_round_steering_combines_inputs_and_tracks_usage_delt
     accepted_events = [(pl, kw) for ev, pl, kw in published if ev == "input_accepted"]
     assert len(accepted_events) == 2
     assert accepted_events[0][0]["request_id"] == "r-2"
+    assert accepted_events[0][0]["request_ids"] == ["r-1", "r-2"]
     assert accepted_events[0][0]["user_message_id"] == str(created_records[0].id)
     assert accepted_events[0][1]["message_id"] == canonical_2.id
 
