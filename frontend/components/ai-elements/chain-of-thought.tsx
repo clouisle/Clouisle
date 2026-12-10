@@ -131,11 +131,12 @@ export const ChainOfThoughtHeader = memo(
     className,
     title,
     description,
-    icon: Icon = ThinkingLoader,
+    icon,
     children,
     ...props
   }: ChainOfThoughtHeaderProps) => {
     const { isOpen, isStreaming, contentId } = useChainOfThought();
+    const Icon = icon === undefined ? (isStreaming ? ThinkingLoader : null) : icon;
     const t = useTranslations('chat.reasoning');
 
     return (

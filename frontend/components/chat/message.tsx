@@ -1839,6 +1839,7 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
               defaultOpen={false}
             >
               <ChainOfThoughtHeader
+                icon={isStreaming && groupIsStreaming ? undefined : null}
                 title={getTraceGroupTitle(block.entries, groupIsStreaming, isSingleTraceGroup)}
                 description={groupIsStreaming ? activeElapsedLabel : undefined}
               />

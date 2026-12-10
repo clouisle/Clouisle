@@ -2185,6 +2185,6 @@ describe('message behavior', () => {
     )
     expect(stoppedContainer.querySelector('[data-thought-elapsed="true"]')).toBeNull()
     expect(stoppedContainer.querySelector('[data-streaming="false"]')).not.toBeNull()
-    expect(stoppedContainer.querySelector('[data-thought-header="true"]')?.getAttribute('data-thought-has-icon')).toBe('true')
+    expect(stoppedContainer.querySelector('[data-thought-header="true"]')?.getAttribute('data-thought-has-icon')).toBe('false')
   })
 })
