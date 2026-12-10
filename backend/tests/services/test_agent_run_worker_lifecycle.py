@@ -819,7 +819,7 @@ async def test_claim_queued_run_handles_missing_and_started_runs(
     assert already_started.status == AgentRunStatus.RUNNING
     assert already_started.save.await_args.kwargs["update_fields"] == [
         "status",
-            "worker_generation",
+        "worker_generation",
         "updated_at",
     ]
 
@@ -979,7 +979,9 @@ async def test_run_agent_round_stop_request_stops_and_publishes(monkeypatch):
         monkeypatch.setattr(
             worker,
             "AgentRunStream",
-            lambda _id, _generation=None: SimpleNamespace(seed_sequence=AsyncMock(), publish=_publish),
+            lambda _id, _generation=None: SimpleNamespace(
+                seed_sequence=AsyncMock(), publish=_publish
+            ),
         )
 
         result = await run_agent_round({"run_id": str(run.id)})
@@ -1144,7 +1146,9 @@ async def test_run_agent_round_lock_busy_returns_unchanged_status(monkeypatch):
     monkeypatch.setattr(
         worker,
         "AgentRunStream",
-        lambda _id, _generation=None: SimpleNamespace(seed_sequence=AsyncMock(), publish=AsyncMock()),
+        lambda _id, _generation=None: SimpleNamespace(
+            seed_sequence=AsyncMock(), publish=AsyncMock()
+        ),
     )
 
     result = await run_agent_round(
@@ -1272,7 +1276,9 @@ def _prepare_full_round(
         worker, "_create_placeholder", AsyncMock(return_value=canonical)
     )
     monkeypatch.setattr(worker, "_rebuild_context", _rebuild)
-    monkeypatch.setattr(worker, "AgentRunStream", lambda _run_id, _generation=None: stream)
+    monkeypatch.setattr(
+        worker, "AgentRunStream", lambda _run_id, _generation=None: stream
+    )
     monkeypatch.setattr(
         worker.agent_run_store, "acquire_run_lock", AsyncMock(return_value=True)
     )

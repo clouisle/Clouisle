@@ -1133,6 +1133,73 @@ async def test_steer_input_persist_failure_fails_the_run(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_steer_placeholder_failure_keeps_the_finalized_round(monkeypatch):
+    """A failed steering write must not orphan the user row or rewrite round one."""
+    item = SimpleNamespace(
+        kind=AgentRunInputKind.STEER, content="please focus", sequence=3
+    )
+    initial_round_id = uuid4()
+
+    async def _consume(context):
+        await context.begin_input_round(
+            [item],
+            content="",
+            reasoning="",
+            round_index=1,
+            created_message_count=2,
+        )
+
+    run, stream, canonical, _context, _user, _loop = _prepare_round(
+        monkeypatch,
+        run=_run(active_round_id=initial_round_id),
+        loop_callback=_consume,
+    )
+    canonical.round_status = None
+    from app.services import agent_run_worker as worker
+
+    monkeypatch.setattr(worker, "in_transaction", _no_transaction)
+    monkeypatch.setattr(
+        worker.Message,
+        "create",
+        AsyncMock(return_value=SimpleNamespace(id=uuid4(), created_at=None)),
+    )
+    monkeypatch.setattr(
+        worker,
+        "_create_placeholder",
+        AsyncMock(side_effect=[canonical, RuntimeError("placeholder write failed")]),
+    )
+    monkeypatch.setattr(
+        "app.services.message_branching.activate_conversation_branch", AsyncMock()
+    )
+    monkeypatch.setattr(
+        "app.services.message_branching.get_prefix_path_before",
+        AsyncMock(return_value=[]),
+    )
+    monkeypatch.setattr(
+        worker.Conversation,
+        "filter",
+        lambda **_kwargs: SimpleNamespace(update=AsyncMock()),
+    )
+    monkeypatch.setattr(
+        worker.Agent, "filter", lambda **_kwargs: SimpleNamespace(update=AsyncMock())
+    )
+
+    output = await run_agent_round(_round_payload(run))
+
+    assert output["status"] == AgentRunStatus.FAILED.value
+    # The run still owns the finalized previous round, and failure handling left
+    # that round's terminal content and status untouched.
+    assert run.active_round_id == initial_round_id
+    assert run.canonical_message_id == canonical.id
+    assert canonical.round_status == worker.MessageRoundStatus.STEERED
+    assert canonical.content == ""
+    assert not any(
+        call.args and call.args[0] == "input_accepted"
+        for call in stream.publish.await_args_list
+    )
+
+
+@pytest.mark.asyncio
 async def test_stop_requested_short_circuits_once_the_run_is_stopping(monkeypatch):
     from app.services import agent_run_worker as worker
 

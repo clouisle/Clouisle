@@ -40,7 +40,10 @@ async def test_expired_owner_cannot_modify_replacement_lease(monkeypatch, operat
 
     monkeypatch.setattr(agent_run_store, "get_redis", get_redis)
     if operation == "refresh":
-        assert await agent_run_store.refresh_run_lock(expired_run_id, conversation_id) is False
+        assert (
+            await agent_run_store.refresh_run_lock(expired_run_id, conversation_id)
+            is False
+        )
     else:
         await agent_run_store.release_run_lock(expired_run_id, conversation_id)
 

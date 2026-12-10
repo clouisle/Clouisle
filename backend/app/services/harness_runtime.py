@@ -1633,6 +1633,49 @@ class _ProductHost:
         if override:
             self._narrative_entries.append(override[-1])
 
+    async def _persist_narrative_history(self) -> None:
+        """Write assistant narratives the round still holds only in memory.
+
+        A pause-turn response without tool calls is appended to the working
+        history override, not the database. Switching rounds clears that
+        override, so the narrative and its ``provider_parts`` would disappear
+        from every later database-built request. Persist them as non-canonical
+        steps first; steps that already have a row are never tracked here.
+        """
+        ctx = self.context
+        override = ctx.working_history_override
+        if not override or not self._narrative_entries:
+            return
+        # Entries dropped from the override (an already-switched round) are
+        # stale bookkeeping; keep only what the current history still holds.
+        pending = [
+            entry
+            for entry in self._narrative_entries
+            if any(entry is candidate for candidate in override)
+        ]
+        self._narrative_entries = list(pending)
+        assert ctx.round_id is not None
+        for entry in pending:
+            round_index = int(entry.get("round_index") or self.state.next_round_index())
+            await agent_round.persist_assistant_step(
+                conversation=ctx.conversation,
+                content=str(entry.get("content") or ""),
+                reasoning_content=entry.get("reasoning_content"),
+                tool_calls=None,
+                provider_parts=entry.get("provider_parts"),
+                model_used=ctx.model_used,
+                round_id=ctx.round_id,
+                round_index=round_index,
+                iteration_index=int(entry.get("iteration_index") or 0),
+                branch_parent_id=ctx.step_branch_parent_id,
+            )
+            self.state.created_message_count += 1
+            self._narrative_entries = [
+                candidate
+                for candidate in self._narrative_entries
+                if candidate is not entry
+            ]
+
     # -- pause ---------------------------------------------------------
     async def pause(self, checkpoint: Checkpoint) -> None:
         ctx = self.context
