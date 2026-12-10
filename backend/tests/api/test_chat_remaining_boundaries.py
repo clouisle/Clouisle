@@ -676,6 +676,47 @@ async def test_stream_chat_run_requires_owner_scoped_run(monkeypatch):
 
 
 @pytest.mark.anyio
+async def test_get_run_snapshot_preserves_projection_cursor(monkeypatch):
+    from app.services import agent_run_snapshot
+
+    run_id = uuid4()
+    agent_id = uuid4()
+    epoch = uuid4()
+    run = SimpleNamespace(
+        id=run_id,
+        stream_epoch=epoch,
+        stream_sequence=12,
+    )
+    current_user = _run_route_stubs(monkeypatch, run)
+    monkeypatch.setattr(
+        agent_run_snapshot,
+        "live_run_snapshot",
+        AsyncMock(return_value=None),
+    )
+    monkeypatch.setattr(
+        agent_run_snapshot,
+        "durable_snapshot_floor",
+        AsyncMock(
+            return_value=(
+                {"message_id": str(uuid4()), "parts": [], "text": "saved"},
+                8,
+            )
+        ),
+    )
+
+    result = await chat.get_run_snapshot(
+        agent_id,
+        run_id,
+        auth_result=(current_user, None),
+    )
+
+    assert result["data"]["through_sequence"] == 8
+    assert result["data"]["latest_sequence"] == 12
+    assert result["data"]["stream_epoch"] == str(epoch)
+    assert result["data"]["text"] == "saved"
+
+
+@pytest.mark.anyio
 async def test_get_run_events_filters_by_after_sequence(monkeypatch):
     from app.schemas.response import ResponseCode
 
@@ -684,8 +725,8 @@ async def test_get_run_events_filters_by_after_sequence(monkeypatch):
     current_user = _run_route_stubs(monkeypatch, SimpleNamespace(id=run_id))
 
     class _Stream:
-        async def get_all_events(self):
-            return [
+        async def get_events(self, from_sequence=0, limit=200):
+            events = [
                 {
                     "run_id": str(run_id),
                     "sequence": 1,
@@ -701,13 +742,22 @@ async def test_get_run_events_filters_by_after_sequence(monkeypatch):
                     "payload": {"delta": "hello"},
                 },
             ]
+            return [
+                event
+                for event in events
+                if event["sequence"] > from_sequence
+            ][:limit]
 
     monkeypatch.setattr(
         "app.services.agent_run_stream.AgentRunStream", lambda _id: _Stream()
     )
 
     result = await chat.get_run_events(
-        agent_id, run_id, after_sequence=1, auth_result=(current_user, None)
+        agent_id,
+        run_id,
+        after_sequence=1,
+        auth_result=(current_user, None),
+        limit=200,
     )
 
     assert result["code"] == ResponseCode.SUCCESS

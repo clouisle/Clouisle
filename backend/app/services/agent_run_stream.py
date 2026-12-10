@@ -1,15 +1,4 @@
-"""Replayable per-run event transport.
-
-Follows the workflow ``StreamManager`` replay-before-live pattern: events are
-persisted to a bounded Redis list BEFORE publication, sequences are monotonic
-per run, and late subscribers replay from their last applied sequence before
-switching to live Pub/Sub. Redis here is transport only; PostgreSQL remains
-the terminal source of truth.
-
-Event envelope (see ``agent_loop_events.AgentLoopEvent``):
-
-    run_id, sequence, timestamp, round_id?, message_id?, payload
-"""
+"""PostgreSQL-backed ordered AgentRun events with Redis wakeups."""
 
 from __future__ import annotations
 
@@ -20,48 +9,58 @@ from collections.abc import AsyncIterator
 from typing import Any
 from uuid import UUID
 
+from tortoise.transactions import in_transaction
+
 from app.core.redis import get_redis
+from app.core.timezone import now_utc
+from app.models.agent_run import AgentRun, AgentRunStatus
+from app.models.agent_run_event import AgentRunEvent
 from app.services.agent_loop_events import AgentLoopEvent, EventSink
 
 logger = logging.getLogger(__name__)
 
 CHANNEL_PREFIX = "agent:run:{run_id}:events"
-BUFFER_PREFIX = "agent:run:{run_id}:buffer"
-BUFFER_TTL_SECONDS = 3600 * 24
-BUFFER_COMPLETED_TTL_SECONDS = 600
+POLL_INTERVAL_SECONDS = 1.0
+TERMINAL_EVENT_GRACE_SECONDS = 5.0
+REPLAY_PAGE_SIZE = 256
 SSE_HEARTBEAT_INTERVAL_SECONDS = 15.0
 TERMINAL_EVENT_TYPES = {"run_end"}
+TERMINAL_STATUSES = {
+    AgentRunStatus.COMPLETED,
+    AgentRunStatus.STOPPED,
+    AgentRunStatus.FAILED,
+    AgentRunStatus.INTERRUPTED,
+}
+
+
+class RunEventBufferUnavailable(RuntimeError):
+    """The requested event cursor belongs to another stream epoch."""
+
+
+class StaleRunWorker(RuntimeError):
+    """A worker generation was superseded before it could append an event."""
 
 
 class AgentRunStream(EventSink):
-    """Buffers and publishes typed events for one run.
+    """Serialize events through the AgentRun row and persist each event first.
 
-    Uses the same instance for the whole worker run so ``publish`` and
-    ``subscribe`` share a monotonic sequence counter. Fresh instances created
-    by resuming subscribers must call ``seed_sequence`` first so reconnects
-    continue from the buffered tail.
+    ``worker_generation`` is set by the worker that claimed the run. Control
+    publishers leave it unset and are serialized against the same row lock.
+    Redis carries wakeups only. PostgreSQL is the cursor and replay source.
     """
 
-    def __init__(self, run_id: UUID) -> None:
+    def __init__(self, run_id: UUID, worker_generation: int | None = None) -> None:
         super().__init__()
         self.run_id = run_id
         self.assign_run_id(run_id)
+        self.worker_generation = worker_generation
         self._channel = CHANNEL_PREFIX.format(run_id=run_id)
-        self._buffer_key = BUFFER_PREFIX.format(run_id=run_id)
-        self._lock = asyncio.Lock()
 
     async def seed_sequence(self) -> None:
-        """Continue the per-run sequence from buffered events (resume passes)."""
-        redis = await get_redis()
-        buffered = await redis.lrange(self._buffer_key, 0, -1)
-        for event_json in buffered:
-            try:
-                self._sequence = max(
-                    self._sequence,
-                    int(json.loads(event_json).get("sequence", 0)),
-                )
-            except (json.JSONDecodeError, TypeError, ValueError):
-                continue
+        """Retained for callers written against the previous Redis transport."""
+        run = await AgentRun.get_or_none(id=self.run_id)
+        if run is not None:
+            self._sequence = run.stream_sequence
 
     async def publish(
         self,
@@ -69,140 +68,293 @@ class AgentRunStream(EventSink):
         payload: dict[str, Any] | None = None,
         **envelope: Any,
     ) -> AgentLoopEvent:
-        """Stamp, persist, then broadcast one event in sequence order."""
-        redis = await get_redis()
-        async with self._lock:
-            event = self.emit(event_type, payload, **envelope)
-            envelope_payload = {
-                **event.envelope(),
-                "type": event.type,
-                "payload": event.payload,
-            }
-            event_json = json.dumps(envelope_payload, ensure_ascii=False, default=str)
-            await redis.rpush(self._buffer_key, event_json)
-            ttl = (
-                BUFFER_COMPLETED_TTL_SECONDS
-                if event_type in TERMINAL_EVENT_TYPES
-                else BUFFER_TTL_SECONDS
+        event = self.emit(event_type, payload, **envelope)
+        self.events.pop()
+        async with in_transaction() as conn:
+            run = (
+                await AgentRun.filter(id=self.run_id)
+                .using_db(conn)
+                .select_for_update()
+                .first()
             )
-            await redis.expire(self._buffer_key, ttl)
-            await redis.publish(self._channel, event_json)
+            if run is None:
+                raise LookupError(f"AgentRun {self.run_id} does not exist")
+            if (
+                self.worker_generation is not None
+                and run.worker_generation != self.worker_generation
+            ):
+                raise StaleRunWorker(
+                    f"AgentRun {self.run_id} worker generation was superseded"
+                )
+            if run.status in TERMINAL_STATUSES:
+                matching_terminal = event_type == "error"
+                if event_type == "run_end":
+                    matching_terminal = (
+                        payload is not None
+                        and payload.get("status") == run.status.value
+                    )
+                if not matching_terminal:
+                    raise StaleRunWorker(f"AgentRun {self.run_id} is already terminal")
+
+            sequence = run.stream_sequence + 1
+            event.sequence = sequence
+            event_envelope = json.loads(
+                json.dumps(event.envelope(), ensure_ascii=False, default=str)
+            )
+            event_envelope["stream_epoch"] = str(run.stream_epoch)
+            run.stream_sequence = sequence
+            run.updated_at = now_utc()
+            await run.save(
+                using_db=conn,
+                update_fields=["stream_sequence", "updated_at"],
+            )
+            await AgentRunEvent.create(
+                using_db=conn,
+                run=run,
+                sequence=sequence,
+                stream_epoch=run.stream_epoch,
+                event_type=event_type,
+                envelope=event_envelope,
+                payload=json.loads(
+                    json.dumps(event.payload, ensure_ascii=False, default=str)
+                ),
+            )
+
+        # Wake-up delivery may fail after the durable event commits. Readers
+        # also poll PostgreSQL, so this cannot lose the event or its cursor.
+        try:
+            redis = await get_redis()
+            await redis.publish(self._channel, str(sequence))
+        except Exception:
+            logger.debug(
+                "AgentRun event wake-up failed for %s", self.run_id, exc_info=True
+            )
+        self._sequence = sequence
         return event
 
     async def get_all_events(self) -> list[dict[str, Any]]:
-        redis = await get_redis()
-        buffered = await redis.lrange(self._buffer_key, 0, -1)
-        events: list[dict[str, Any]] = []
-        for event_json in buffered:
-            try:
-                events.append(json.loads(event_json))
-            except json.JSONDecodeError:
-                continue
-        return events
+        rows = await AgentRunEvent.filter(run_id=self.run_id).order_by("sequence")
+        return [self._serialize_event(row) for row in rows]
+
+    async def get_events(
+        self,
+        from_sequence: int = 0,
+        limit: int = 200,
+    ) -> list[dict[str, Any]]:
+        rows = await (
+            AgentRunEvent.filter(
+                run_id=self.run_id,
+                sequence__gt=from_sequence,
+            )
+            .order_by("sequence")
+            .limit(limit)
+        )
+        return [self._serialize_event(row) for row in rows]
 
     async def subscribe(
         self,
         from_sequence: int = 0,
+        known_sequence: int = 0,
+        stream_epoch: UUID | str | None = None,
     ) -> AsyncIterator[dict[str, Any]]:
-        """Yield buffered and live events newer than ``from_sequence``.
+        run = await AgentRun.get_or_none(id=self.run_id)
+        if run is None:
+            return
+        expected_epoch = str(run.stream_epoch)
+        if known_sequence and stream_epoch is None:
+            raise RunEventBufferUnavailable(
+                "A known AgentRun cursor requires its stream epoch"
+            )
+        if stream_epoch is not None and str(stream_epoch) != expected_epoch:
+            raise RunEventBufferUnavailable("AgentRun stream epoch changed")
+        if known_sequence > run.stream_sequence:
+            raise RunEventBufferUnavailable("Known AgentRun event is unavailable")
 
-        Subscribe before reading the buffer. Events published during the
-        replay read remain queued in Pub/Sub and are deduplicated by sequence,
-        so a reconnect cannot miss the gap between replay and live delivery.
-        """
-        redis = await get_redis()
-        pubsub = redis.pubsub()
-        if hasattr(pubsub, "__await__"):
-            pubsub = await pubsub
-        await pubsub.subscribe(self._channel)
-        last_sequence = from_sequence
+        pubsub = None
+        listener = None
         try:
-            buffered = await redis.lrange(self._buffer_key, 0, -1)
-            for event_json in buffered:
+            redis = await get_redis()
+            pubsub = redis.pubsub()
+            if hasattr(pubsub, "__await__"):
+                pubsub = await pubsub
+            await pubsub.subscribe(self._channel)
+            listener = pubsub.listen().__aiter__()
+        except Exception:
+            if pubsub is not None:
                 try:
-                    event = json.loads(event_json)
-                except json.JSONDecodeError:
+                    await pubsub.close()
+                except Exception:
+                    pass
+            logger.debug("AgentRun Redis listener unavailable", exc_info=True)
+        pending_message: asyncio.Future[Any] | None = None
+        sequence = max(from_sequence, 0)
+        try:
+            if sequence > run.stream_sequence:
+                raise RunEventBufferUnavailable("AgentRun cursor is ahead of the log")
+            while True:
+                rows = await (
+                    AgentRunEvent.filter(run_id=self.run_id, sequence__gt=sequence)
+                    .order_by("sequence")
+                    .limit(REPLAY_PAGE_SIZE)
+                )
+                for row in rows:
+                    if str(row.stream_epoch) != expected_epoch:
+                        raise RunEventBufferUnavailable("AgentRun event epoch changed")
+                    if row.sequence != sequence + 1:
+                        raise RunEventBufferUnavailable(
+                            "AgentRun event sequence has a gap"
+                        )
+                    sequence = row.sequence
+                    yield self._serialize_event(row)
+                    if row.event_type in TERMINAL_EVENT_TYPES:
+                        return
+                if len(rows) == REPLAY_PAGE_SIZE:
                     continue
-                sequence = int(event.get("sequence", 0) or 0)
-                if sequence <= last_sequence:
-                    continue
-                last_sequence = sequence
-                yield event
-            if buffered:
-                try:
-                    last_event = json.loads(buffered[-1])
-                except json.JSONDecodeError:
-                    last_event = {}
-                if last_event.get("type") in TERMINAL_EVENT_TYPES:
+
+                current = await AgentRun.get_or_none(id=self.run_id)
+                if current is None:
                     return
+                if str(current.stream_epoch) != expected_epoch:
+                    raise RunEventBufferUnavailable("AgentRun stream epoch changed")
+                if sequence < current.stream_sequence:
+                    continue
+                if current.status in TERMINAL_STATUSES:
+                    terminal_event = (
+                        await AgentRunEvent.filter(
+                            run_id=self.run_id,
+                            sequence__lte=current.stream_sequence,
+                            event_type="run_end",
+                        )
+                        .order_by("-sequence")
+                        .first()
+                    )
+                    if terminal_event is not None:
+                        return
+                    terminal_deadline = asyncio.get_running_loop().time() + (
+                        TERMINAL_EVENT_GRACE_SECONDS
+                    )
+                    while asyncio.get_running_loop().time() < terminal_deadline:
+                        await asyncio.sleep(POLL_INTERVAL_SECONDS)
+                    terminal_event = (
+                        await AgentRunEvent.filter(
+                            run_id=self.run_id,
+                            sequence__gt=sequence,
+                            event_type="run_end",
+                        )
+                        .order_by("sequence")
+                        .first()
+                    )
+                    if terminal_event is not None:
+                        break
+                    if terminal_event is None:
+                        return
+                    continue
 
-            async for message in pubsub.listen():
-                if message["type"] != "message":
-                    continue
-                try:
-                    event = json.loads(message["data"])
-                    sequence = int(event.get("sequence", 0) or 0)
-                except (json.JSONDecodeError, TypeError, ValueError):
-                    continue
-                if sequence <= last_sequence:
-                    continue
-                last_sequence = sequence
-                yield event
-                if event.get("type") in TERMINAL_EVENT_TYPES:
-                    break
+                if pending_message is None and listener is not None:
+                    pending_message = asyncio.ensure_future(anext(listener))
+                if pending_message is not None:
+                    completed, _ = await asyncio.wait(
+                        {pending_message}, timeout=POLL_INTERVAL_SECONDS
+                    )
+                    if completed:
+                        try:
+                            await pending_message
+                        except StopAsyncIteration:
+                            listener = None
+                        except Exception:
+                            listener = None
+                            logger.debug(
+                                "AgentRun Redis listener disconnected", exc_info=True
+                            )
+                        pending_message = None
+                else:
+                    await asyncio.sleep(POLL_INTERVAL_SECONDS)
         finally:
-            await pubsub.unsubscribe(self._channel)
-            await pubsub.close()
+            if pending_message is not None:
+                pending_message.cancel()
+                try:
+                    await pending_message
+                except (asyncio.CancelledError, StopAsyncIteration):
+                    pass
+            if pubsub is not None:
+                try:
+                    await pubsub.unsubscribe(self._channel)
+                    await pubsub.close()
+                except Exception:
+                    logger.debug(
+                        "AgentRun Redis listener cleanup failed", exc_info=True
+                    )
 
-    async def clear(self) -> None:
-        redis = await get_redis()
-        await redis.delete(self._buffer_key)
+    @staticmethod
+    def _serialize_event(row: AgentRunEvent) -> dict[str, Any]:
+        envelope = dict(row.envelope or {})
+        envelope["sequence"] = row.sequence
+        envelope["run_id"] = str(row.run_id)
+        envelope["stream_epoch"] = str(row.stream_epoch)
+        envelope["timestamp"] = (
+            row.created_at.isoformat() if row.created_at else now_utc().isoformat()
+        )
+        return {
+            **envelope,
+            "type": row.event_type,
+            "payload": row.payload or {},
+        }
 
 
 async def sse_events(
     run_id: UUID,
     from_sequence: int = 0,
     heartbeat_interval: float = SSE_HEARTBEAT_INTERVAL_SECONDS,
+    known_sequence: int = 0,
+    stream_epoch: UUID | str | None = None,
 ) -> AsyncIterator[str]:
-    """Stream run events as SSE strings (replay then live, then terminal).
-
-    Emits standard SSE comment frames (': ping\\n\\n') when idle for
-    ``heartbeat_interval`` seconds to prevent intermediate proxies (Nginx,
-    Cloudflare, ALB) from terminating idle connections.
-    """
+    """Replay from PostgreSQL then follow durable events until run completion."""
     stream = AgentRunStream(run_id)
     event_queue: asyncio.Queue[dict[str, Any] | Exception | None] = asyncio.Queue(
         maxsize=64
     )
 
-    async def _consumer() -> None:
+    async def consume() -> None:
         try:
-            async for event in stream.subscribe(from_sequence):
+            async for event in stream.subscribe(
+                from_sequence,
+                known_sequence=known_sequence,
+                stream_epoch=stream_epoch,
+            ):
                 await event_queue.put(event)
             await event_queue.put(None)
         except Exception as exc:
             await event_queue.put(exc)
 
-    consumer_task = asyncio.create_task(_consumer())
+    task = asyncio.create_task(consume())
     try:
         while True:
             try:
-                event = await asyncio.wait_for(
+                item = await asyncio.wait_for(
                     event_queue.get(), timeout=heartbeat_interval
                 )
             except TimeoutError:
                 yield ": ping\n\n"
                 continue
-
-            if isinstance(event, Exception):
-                raise event
-            if event is None:
+            if isinstance(item, RunEventBufferUnavailable):
+                data = json.dumps(
+                    {
+                        "reason": "event_log_unavailable",
+                        "stream_epoch": str(stream_epoch) if stream_epoch else None,
+                    }
+                )
+                yield f"event: resync_required\ndata: {data}\n\n"
                 break
-            data = json.dumps(event, ensure_ascii=False, default=str)
-            yield f"event: {event.get('type', 'message')}\ndata: {data}\n\n"
+            if isinstance(item, Exception):
+                raise item
+            if item is None:
+                break
+            event_id = f"{item['stream_epoch']}:{item['sequence']}"
+            data = json.dumps(item, ensure_ascii=False, default=str)
+            yield f"id: {event_id}\nevent: {item.get('type', 'message')}\ndata: {data}\n\n"
     finally:
-        consumer_task.cancel()
+        task.cancel()
         try:
-            await consumer_task
+            await task
         except (asyncio.CancelledError, Exception):
             pass

@@ -406,6 +406,65 @@ async def test_observability_run_error_index_migration_is_idempotent(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("dialect", "index_rows", "expected_queries", "expects_create"),
+    [
+        ("sqlite", [], 0, False),
+        ("postgres", [{"indisvalid": True}], 1, False),
+        ("postgres", [], 2, True),
+        ("postgres", [{"indisvalid": False}], 3, True),
+    ],
+)
+async def test_agent_run_conversation_index_is_concurrent_and_idempotent(
+    monkeypatch: pytest.MonkeyPatch,
+    dialect: str,
+    index_rows: list[dict[str, bool]],
+    expected_queries: int,
+    expects_create: bool,
+) -> None:
+    query_results: list[tuple[int, list[dict[str, bool]]]] = [(0, index_rows)]
+    if index_rows and not index_rows[0]["indisvalid"]:
+        query_results.append((0, []))
+    query_results.append((0, []))
+    conn = SimpleNamespace(
+        capabilities=SimpleNamespace(dialect=dialect),
+        execute_query=AsyncMock(side_effect=query_results),
+    )
+    monkeypatch.setattr(init_data.Tortoise, "get_connection", lambda _name: conn)
+
+    await init_data.init_agent_run_conversation_index()
+
+    assert conn.execute_query.await_count == expected_queries
+    queries = [call.args[0] for call in conn.execute_query.await_args_list]
+    create_queries = [
+        query for query in queries if "CREATE INDEX CONCURRENTLY" in query
+    ]
+    assert bool(create_queries) is expects_create
+    if expects_create:
+        assert (
+            "ON agent_runs (conversation_id, submitted_at)"
+            in create_queries[0]
+        )
+
+
+@pytest.mark.asyncio
+async def test_agent_run_conversation_index_failure_keeps_startup_alive(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    conn = SimpleNamespace(
+        capabilities=SimpleNamespace(dialect="postgres"),
+        execute_query=AsyncMock(
+            side_effect=[(0, []), RuntimeError("index build interrupted")]
+        ),
+    )
+    monkeypatch.setattr(init_data.Tortoise, "get_connection", lambda _name: conn)
+
+    await init_data.init_agent_run_conversation_index()
+
+    assert conn.execute_query.await_count == 2
+
+
+@pytest.mark.asyncio
 async def test_workflow_tables_stop_after_database_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

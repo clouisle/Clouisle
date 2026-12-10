@@ -23,6 +23,7 @@ import { convertBackendMessages, type BackendMessage } from '@/lib/utils/message
 export interface ChatPageAdapter extends ChatStreamApi {
   getAgent(id: string): Promise<PublicAgent>
   getConversations(agentId: string, params: { page: number; pageSize: number }): Promise<{ items: ConversationListItem[]; total: number }>
+  streamConversationFeed?(agentId: string): { stream: Promise<Response>; abort: () => void }
   deleteConversation(id: string): Promise<void>
   updateConversation(id: string, data: { title: string }): Promise<void>
   uploadFile(file: File, category: string, onProgress: (p: { percent: number }) => void): Promise<UploadResult>
@@ -33,6 +34,7 @@ export interface ChatPageAdapter extends ChatStreamApi {
 export const defaultChatAdapter: ChatPageAdapter = {
   getAgent: (id) => publicAgentsApi.getPublicAgent(id),
   getConversations: (agentId, params) => publicAgentsApi.getConversations(agentId, params),
+  streamConversationFeed: (agentId) => agentsApi.streamConversationFeed(agentId),
   getConversation: async (id) => {
     const data = await publicAgentsApi.getConversation(id)
     return { messages: convertBackendMessages(data.messages as BackendMessage[]), activeRunId: data.active_run_id, updatedAt: data.updated_at }
@@ -45,8 +47,14 @@ export const defaultChatAdapter: ChatPageAdapter = {
   // ChatStreamApi – versioning/edit endpoints live on agentsApi (auth-only)
   chatStream: (agentId, request: ChatRequest) => publicAgentsApi.chatStream(agentId, request),
   startRun: (agentId, request) => agentsApi.startRun(agentId, request),
-  streamRun: (agentId, runId, afterSequence) => agentsApi.streamRun(agentId, runId, afterSequence),
+  streamRun: (agentId, runId, afterSequence, knownSequence, streamEpoch) =>
+    streamEpoch
+      ? agentsApi.streamRun(agentId, runId, afterSequence, knownSequence, streamEpoch)
+      : knownSequence
+        ? agentsApi.streamRun(agentId, runId, afterSequence, knownSequence)
+        : agentsApi.streamRun(agentId, runId, afterSequence),
   getRunStatus: (agentId, runId) => publicAgentsApi.getRunStatus(agentId, runId),
+  getRunSnapshot: (agentId, runId) => publicAgentsApi.getRunSnapshot(agentId, runId),
   getRunEvents: (agentId, runId, afterSequence) => publicAgentsApi.getRunEvents(agentId, runId, afterSequence),
   postRunInput: (agentId, runId, body) => publicAgentsApi.postRunInput(agentId, runId, body),
   postRunAnswer: (agentId, runId, body: AgentRunAnswerInput) => agentsApi.postRunAnswer(agentId, runId, body),

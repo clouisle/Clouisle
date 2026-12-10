@@ -9,6 +9,11 @@ const getPublicAgent = mock()
 const getConversations = mock()
 const getConversation = mock()
 const getRunStatus = mock()
+const getConversationState = mock()
+let feedEvents: Array<{ event: string; data: unknown }> = []
+const streamConversationFeed = mock(() => ({ stream: Promise.resolve(new Response()), abort: mock() }))
+const refreshConversationState = mock()
+const primeConversationState = mock()
 const deleteConversation = mock()
 const updateConversation = mock()
 const uploadFileWithProgress = mock()
@@ -90,7 +95,13 @@ mock.module('@/lib/i18n', () => ({ useTranslations: () => translate }))
 mock.module('sonner', () => ({ toast: { error: toastError } }))
 mock.module('@/lib/api', () => ({
   ApiError,
+  parseSSEStream: async function* () {
+    for (const event of feedEvents) yield event
+    await new Promise(() => {})
+  },
   agentsApi: {
+    streamConversationFeed,
+    getConversationState,
     chatStream: mock(() => ({ stream: Promise.resolve(new Response()), abort: mock() })),
     getConversation: mock(() => Promise.resolve({ messages: [] })),
     editMessageStream: mock(() => ({ stream: Promise.resolve(new Response()), abort: mock() })),
@@ -116,7 +127,7 @@ mock.module('@/hooks/use-chat', () => ({
   useChat: (options: { onConversationChange?: (conversationId: string) => void }) => {
     chatOptions = options
     return {
-      ...chatState, sendMessage, regenerate, editMessage, switchVersion, stop, reset: resetChat,
+      ...chatState, sendMessage, regenerate, editMessage, switchVersion, stop, reset: resetChat, refreshConversationState, primeConversationState,
       setMessages, setConversationId,
     }
   },
@@ -244,6 +255,10 @@ beforeEach(() => {
   conversationPanelResizeHandler = undefined
   faviconHref = null
   for (const fn of [push, replace, getPublicAgent, getConversations, getConversation, getRunStatus, deleteConversation, updateConversation, uploadFileWithProgress, getStoredRunSnapshot, removeRunSnapshot, convertBackendMessages, sendMessage, regenerate, editMessage, switchVersion, stop, resetChat, setMessages, setConversationId, toastError, disconnect, observe, clearInterval, clearTimeoutMock, setTimeoutMock, setIntervalMock]) fn.mockReset()
+  feedEvents = []
+  streamConversationFeed.mockClear()
+  refreshConversationState.mockClear()
+  primeConversationState.mockClear()
   timeoutCallbacks = []
   intervalCallbacks = []
   setTimeoutMock.mockImplementation((callback: () => void) => {
@@ -255,6 +270,8 @@ beforeEach(() => {
     return 0
   })
   getStoredRunSnapshot.mockImplementation(() => null)
+  getConversationState.mockReset()
+  getConversationState.mockResolvedValue({ active_run_id: null })
   convertBackendMessages.mockImplementation((messages: unknown[]) => messages.map((message, index) => ({ id: `converted-${index}`, role: 'user', content: String(message) })))
   getPublicAgent.mockResolvedValue(agent)
   getConversations.mockResolvedValue({ items: conversations, total: 2 })
@@ -338,7 +355,7 @@ describe('PublicChatPage', () => {
     await flush()
 
     expect(getPublicAgent).toHaveBeenCalledWith('agent-1')
-    expect(getConversations).toHaveBeenCalledWith('agent-1', { page: 1, pageSize: 5 })
+    expect(getConversations).toHaveBeenCalledWith('agent-1', { page: 1, pageSize: 15 })
     expect(getConversation).toHaveBeenCalledWith('conv-1')
     expect(convertBackendMessages).toHaveBeenCalledWith(['backend message'])
     expect(setMessages).toHaveBeenCalledWith([{ id: 'converted-0', role: 'user', content: 'backend message' }])
@@ -445,7 +462,7 @@ describe('PublicChatPage', () => {
     })
     await flush()
 
-    expect(getConversations).toHaveBeenNthCalledWith(2, 'agent-1', { page: 2, pageSize: 5 })
+    expect(getConversations).toHaveBeenNthCalledWith(2, 'agent-1', { page: 2, pageSize: 15 })
     expect(output()).toContain('Third chat')
   })
 
@@ -554,87 +571,46 @@ describe('PublicChatPage', () => {
     expect(output()).not.toContain('runStatusWaiting')
   })
 
-  test('shows a loading indicator for conversations with an active durable run', async () => {
-    getStoredRunSnapshot.mockImplementation((agentId: string, conversationId: string) => (
-      agentId === 'agent-1' && conversationId === 'conv-1' ? { runId: 'run-1', lastSequence: 0 } : null
-    ))
+  test('renders active background runs from the status feed without per-run polling', async () => {
+    feedEvents = [{ event: 'snapshot', data: { items: [
+      { conversation_id: 'conv-1', run_id: 'run-1', status: 'running' },
+      { conversation_id: 'conv-2', run_id: 'run-2', status: 'waiting' },
+    ], changed: false } }]
+    render()
+    await flush()
+
+    expect(streamConversationFeed).toHaveBeenCalledWith('agent-1')
+    expect(getRunStatus).not.toHaveBeenCalled()
+    const loaders = renderer!.root.findAllByType('i').filter((node) => node.props.className?.includes('group-hover:opacity-0'))
+    expect(loaders).toHaveLength(1)
+    expect(loaders[0].props['aria-label']).toBe('loading')
+  })
+
+  test('refreshes the sidebar but not an unrelated conversation after a feed change', async () => {
+    feedEvents = [
+      { event: 'snapshot', data: { items: [{ conversation_id: 'conv-1', run_id: 'run-1', status: 'running' }], changed: false } },
+      { event: 'snapshot', data: { items: [], changed: true, conversations_changed: true } },
+    ]
+    render()
+    await flush()
+    expect(renderer!.root.findAllByType('i').filter((node) => node.props.className?.includes('group-hover:opacity-0'))).toHaveLength(0)
+    await act(async () => { timeoutCallbacks.at(-1)?.(); await Promise.resolve() })
+    // No conversation is open, so a background run must not reload any history.
+    expect(refreshConversationState).not.toHaveBeenCalled()
+    expect(getConversations).toHaveBeenCalledTimes(2)
+  })
+
+  test('discovers cross-tab background runs during a feed outage', async () => {
+    streamConversationFeed.mockReturnValueOnce({ stream: Promise.reject(new Error('offline')), abort: mock() })
+    getConversationState.mockImplementation(async (id: string) => ({ active_run_id: id === 'conv-2' ? 'remote-run' : null }))
     getRunStatus.mockResolvedValue({ status: 'running' })
-
     render()
     await flush()
-
-    expect(getRunStatus).toHaveBeenCalledWith('agent-1', 'run-1')
-    expect(renderer!.root.findAllByType('i').filter((node) => node.props.className?.includes('animate-spin') && node.props.className?.includes('group-hover:opacity-0'))).toHaveLength(1)
+    expect(getConversationState).toHaveBeenCalledWith('conv-2')
+    expect(getRunStatus).toHaveBeenCalledWith('agent-1', 'remote-run')
+    expect(renderer!.root.findAllByType('i').filter((node) => node.props.className?.includes('group-hover:opacity-0'))).toHaveLength(1)
   })
 
-  test('renders running indicator overlapping dropdown actions slot with hover swapping classes', async () => {
-    getStoredRunSnapshot.mockImplementation((agentId: string, conversationId: string) => (
-      agentId === 'agent-1' && conversationId === 'conv-1' ? { runId: 'run-1', lastSequence: 0 } : null
-    ))
-    getRunStatus.mockResolvedValue({ status: 'running' })
-
-    render()
-    await flush()
-
-    const loader = renderer!.root.findAllByType('i').find((node) => node.props.className?.includes('group-hover:opacity-0'))
-    expect(loader).toBeDefined()
-    expect(loader!.props['aria-label']).toBe('loading')
-
-    const dropdownTriggers = renderer!.root.findAllByType('button').filter((node) => {
-      const className = node.props.className
-      return typeof className === 'string' && className.includes('absolute inset-0')
-    })
-    expect(dropdownTriggers).toHaveLength(2)
-    expect(dropdownTriggers[0].props.className).toContain('opacity-0 group-hover:opacity-100')
-    expect(dropdownTriggers[0].props.className).toContain('focus-visible:opacity-100')
-  })
-
-  test('removes stored snapshot for completed background conversation', async () => {
-    getStoredRunSnapshot.mockImplementation((agentId: string, conversationId: string) => (
-      agentId === 'agent-1' && conversationId === 'conv-1' ? { runId: 'run-1', lastSequence: 0 } : null
-    ))
-    getRunStatus.mockResolvedValue({ status: 'completed' })
-
-    render()
-    await flush()
-
-    expect(getRunStatus).toHaveBeenCalledWith('agent-1', 'run-1')
-    expect(removeRunSnapshot).toHaveBeenCalledWith('agent-1', 'conv-1')
-  })
-
-  test('ignores stale polls after a newer poll reports an active replacement run', async () => {
-    let snapshot = { runId: 'old-run', lastSequence: 0 }
-    let resolveOldStatus!: (status: { status: string }) => void
-    getStoredRunSnapshot.mockImplementation((agentId: string, conversationId: string) => (
-      agentId === 'agent-1' && conversationId === 'conv-1' ? snapshot : null
-    ))
-    getRunStatus.mockImplementation((_agentId: string, runId: string) => {
-      if (runId === 'old-run') {
-        return new Promise((resolve) => { resolveOldStatus = resolve })
-      }
-      return Promise.resolve({ status: 'running' })
-    })
-
-    render()
-    await flush()
-    expect(getRunStatus).toHaveBeenCalledWith('agent-1', 'old-run')
-
-    snapshot = { runId: 'replacement-run', lastSequence: 0 }
-    await act(async () => {
-      intervalCallbacks.at(-1)!()
-      await Promise.resolve()
-    })
-    expect(getRunStatus).toHaveBeenCalledWith('agent-1', 'replacement-run')
-    expect(renderer!.root.findAllByType('i').filter((node) => node.props.className?.includes('animate-spin') && node.props.className?.includes('group-hover:opacity-0'))).toHaveLength(1)
-
-    await act(async () => {
-      resolveOldStatus({ status: 'completed' })
-      await Promise.resolve()
-    })
-
-    expect(removeRunSnapshot).not.toHaveBeenCalled()
-    expect(renderer!.root.findAllByType('i').filter((node) => node.props.className?.includes('animate-spin') && node.props.className?.includes('group-hover:opacity-0'))).toHaveLength(1)
-  })
   test('places pending ask_user above the composer and forwards final answers', async () => {
     const submitAskUser = mock(async () => undefined)
     chatState.messages = [{
@@ -741,7 +717,7 @@ describe('PublicChatPage', () => {
     expect(deleteConversation).toHaveBeenCalledWith('conv-2')
 
     await act(async () => chatOptions.onConversationChange?.('conv-2'))
-    expect(getConversations).toHaveBeenCalledWith('agent-1', { page: 1, pageSize: 5 })
+    expect(getConversations).toHaveBeenCalledWith('agent-1', { page: 1, pageSize: 15 })
     const refreshCount = getConversations.mock.calls.length
     await act(async () => chatOptions.onStreamEnd?.())
     expect(getConversations).toHaveBeenCalledTimes(refreshCount)
@@ -786,14 +762,14 @@ describe('PublicChatPage', () => {
     })
     await flush()
     expect(intersectionCallback).toBeDefined()
-    expect(getConversations).toHaveBeenCalledWith('agent-1', { page: 1, pageSize: 5 })
+    expect(getConversations).toHaveBeenCalledWith('agent-1', { page: 1, pageSize: 15 })
     await act(async () => {
       intersectionCallback!([{ isIntersecting: true }])
       await Promise.resolve()
       await Promise.resolve()
     })
 
-    expect(getConversations).toHaveBeenLastCalledWith('agent-1', { page: 2, pageSize: 5 })
+    expect(getConversations).toHaveBeenLastCalledWith('agent-1', { page: 2, pageSize: 15 })
     expect(output()).toContain('Page two conversation')
     expect(output()).toContain('Page one 0')
   })

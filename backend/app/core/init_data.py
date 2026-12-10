@@ -1414,6 +1414,60 @@ async def init_message_history_index():
     logger.info("Created messages history index")
 
 
+async def init_agent_run_conversation_index() -> None:
+    """Create the per-conversation run lookup index used by Chat history.
+
+    ``external_conversation_ids`` asks for the earliest run per conversation
+    and for runs missing ``submitted_at``. Without this index PostgreSQL scans
+    the whole ``agent_runs`` heap, whose historical ``worker_payload`` churn
+    makes the scan cost seconds even for a few hundred rows.
+
+    This index is performance-only: its absence never changes authorization or
+    results, so a failed concurrent build logs and retries on a later startup
+    instead of aborting boot. An interrupted concurrent build leaves an invalid
+    index behind; it is dropped before rebuilding.
+    """
+    conn = Tortoise.get_connection("default")
+    if conn.capabilities.dialect != "postgres":
+        return
+    index_name = "idx_agent_runs_conversation_submitted"
+    try:
+        _, rows = await conn.execute_query(
+            """
+            SELECT i.indisvalid
+            FROM pg_class c
+            JOIN pg_index i ON i.indexrelid = c.oid
+            WHERE c.relname = 'idx_agent_runs_conversation_submitted'
+              AND c.relnamespace = 'public'::regnamespace
+            """
+        )
+        if rows and rows[0]["indisvalid"]:
+            return
+        if rows:
+            logger.warning("Dropping invalid %s before rebuilding", index_name)
+            await conn.execute_query(
+                f"DROP INDEX CONCURRENTLY IF EXISTS {index_name}"
+            )
+        await asyncio.wait_for(
+            conn.execute_query(
+                """
+                CREATE INDEX CONCURRENTLY IF NOT EXISTS
+                idx_agent_runs_conversation_submitted
+                ON agent_runs (conversation_id, submitted_at)
+                """
+            ),
+            timeout=120,
+        )
+        logger.info("Created agent_runs conversation index")
+    except Exception:
+        logger.warning(
+            "Could not create %s; Chat history filtering keeps scanning "
+            "agent_runs until it exists",
+            index_name,
+            exc_info=True,
+        )
+
+
 async def init_conversation_context_summary_columns() -> None:
     """Add persistent context summary columns to conversations."""
     logger.info("Initializing conversation context summary columns...")
@@ -2132,7 +2186,6 @@ async def init_agent_run_fields():
     )
     if not tables:
         return
-
     await execute_startup_migration_query(
         conn,
         """
@@ -2148,6 +2201,75 @@ async def init_agent_run_fields():
             ADD COLUMN IF NOT EXISTS message_started_at TIMESTAMPTZ,
             ADD COLUMN IF NOT EXISTS first_token_ms INTEGER
         """,
+    )
+
+
+async def init_agent_run_event_log_fields():
+    """Add the stable event epoch and worker generation to durable runs."""
+    conn = Tortoise.get_connection("default")
+    dialect = conn.capabilities.dialect
+    if dialect == "sqlite":
+        _, tables = await conn.execute_query(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='agent_runs'"
+        )
+        if not tables:
+            return
+        _, columns = await conn.execute_query("PRAGMA table_info(agent_runs)")
+        existing = {row["name"] for row in columns}
+        statements = (
+            ("stream_epoch", "TEXT"),
+            ("stream_sequence", "BIGINT NOT NULL DEFAULT 0"),
+            ("worker_generation", "BIGINT NOT NULL DEFAULT 0"),
+            ("active_projection", "JSON"),
+        )
+        for column, definition in statements:
+            if column not in existing:
+                await conn.execute_query(
+                    f"ALTER TABLE agent_runs ADD COLUMN {column} {definition}"
+                )
+        await conn.execute_query(
+            "UPDATE agent_runs SET stream_epoch = lower(hex(randomblob(16))) "
+            "WHERE stream_epoch IS NULL"
+        )
+        return
+    if dialect != "postgres":
+        return
+    await execute_startup_migration_query(
+        conn,
+        """
+        ALTER TABLE agent_runs
+            ADD COLUMN IF NOT EXISTS stream_epoch UUID,
+            ADD COLUMN IF NOT EXISTS stream_sequence BIGINT NOT NULL DEFAULT 0,
+            ADD COLUMN IF NOT EXISTS worker_generation BIGINT NOT NULL DEFAULT 0,
+            ADD COLUMN IF NOT EXISTS active_projection JSONB
+        """,
+    )
+    await conn.execute_query(
+        "UPDATE agent_runs SET stream_epoch = gen_random_uuid() WHERE stream_epoch IS NULL"
+    )
+    await conn.execute_query(
+        "ALTER TABLE agent_runs ALTER COLUMN stream_epoch SET DEFAULT gen_random_uuid()"
+    )
+    await conn.execute_query(
+        "ALTER TABLE agent_runs ALTER COLUMN stream_epoch SET NOT NULL"
+    )
+    await conn.execute_query(
+        """
+        CREATE TABLE IF NOT EXISTS agent_run_events (
+            run_id UUID NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE,
+            sequence BIGINT NOT NULL,
+            stream_epoch UUID NOT NULL,
+            event_type VARCHAR(64) NOT NULL,
+            envelope JSONB NOT NULL DEFAULT '{}'::jsonb,
+            payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (run_id, sequence)
+        )
+        """
+    )
+    await conn.execute_query(
+        "CREATE INDEX IF NOT EXISTS idx_agent_run_events_created_at "
+        "ON agent_run_events (created_at)"
     )
 
 

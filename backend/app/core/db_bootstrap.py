@@ -145,6 +145,7 @@ async def run_bootstrap_steps() -> None:
         init_message_provider_parts_field,
         init_message_branch_parent_field,
         init_message_history_index,
+        init_agent_run_conversation_index,
         init_feishu_placeholder_emails,
         init_conversation_context_summary_columns,
         init_conversation_memory_watermark_column,
@@ -422,6 +423,13 @@ async def run_bootstrap_steps() -> None:
     # Generate schemas
     await Tortoise.generate_schemas()
 
+    from app.core.conversation_feed_migration import migrate_conversation_feed
+
+    await migrate_conversation_feed()
+    from app.core.init_data import init_agent_run_event_log_fields
+
+    await init_agent_run_event_log_fields()
+
     # Every helper deferred above was skipped only because a legacy table did
     # not exist yet. Schema generation has now created it, so replay the helper
     # before the remaining migrations and seed. A partial upgrade therefore
@@ -439,6 +447,7 @@ async def run_bootstrap_steps() -> None:
     # upgraded databases and add indexes Tortoise cannot express in model Meta.
     await init_message_branch_parent_field()
     await init_message_history_index()
+    await init_agent_run_conversation_index()
     await init_memory_tables()
     await init_password_expiration()
     await init_assets_tables()

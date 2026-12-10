@@ -9,6 +9,7 @@ from typing import Any, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
+from fastapi.responses import StreamingResponse
 from tortoise.expressions import F, Q
 from tortoise.functions import Count
 from tortoise.transactions import in_transaction
@@ -1334,6 +1335,28 @@ async def list_agent_conversations(
         data=await _conversation_page(
             query, agent=agent, page=page, page_size=page_size, viewer=current_user
         )
+    )
+
+
+@router.get("/{agent_id}/conversations/feed")
+async def stream_conversation_feed(
+    agent_id: UUID, auth_result: Any = Depends(_history_reader)
+) -> StreamingResponse:
+    """Stream platform-chat run status changes for one authorized Agent."""
+    current_user, api_key = _split_auth(auth_result)
+    if api_key is not None:
+        raise BusinessError(
+            code=ResponseCode.PERMISSION_DENIED,
+            msg_key="operation_not_permitted",
+            status_code=403,
+        )
+    await check_agent_access(agent_id, current_user)
+    from app.services.conversation_feed import conversation_feed
+
+    return StreamingResponse(
+        conversation_feed(agent_id, current_user),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
 
 

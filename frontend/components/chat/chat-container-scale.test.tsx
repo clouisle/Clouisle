@@ -28,6 +28,7 @@ mock.module('@/lib/i18n', () => ({
 }))
 mock.module('lucide-react', () => ({
   ArrowDown: () => <svg data-icon="arrow-down" />,
+  ArrowDownIcon: () => <svg data-icon="arrow-down" />,
   ChevronDown: () => <svg data-icon="chevron-down" />,
   ChevronUp: () => <svg data-icon="chevron-up" />,
   Download: () => <svg data-icon="download" />,
@@ -82,7 +83,7 @@ afterEach(async () => {
 // would report so the uniform tick list can be computed.
 function assignLayoutMetrics() {
   const firstRow = container.querySelector('[data-message-id]')
-  const scroller = firstRow?.parentElement?.parentElement?.parentElement as HTMLElement | null
+  const scroller = firstRow?.parentElement?.parentElement as HTMLElement | null
   if (scroller) {
     Object.defineProperty(scroller, 'clientHeight', { configurable: true, value: 400 })
   }
@@ -161,7 +162,7 @@ describe('ChatContainer user-message scale', () => {
     // 40px rows → user message k sits at top 80 * (k - 1). Give the scroller a
     // scrollTop of 600 so the viewport bottom (600 + 400 = 1000) lands past
     // user message 13 (960) but before 14 (1040).
-    const scroller = container.querySelector('[data-message-id]')?.parentElement?.parentElement?.parentElement as HTMLElement | null
+    const scroller = container.querySelector('[data-message-id]')?.parentElement?.parentElement as HTMLElement | null
     expect(scroller).not.toBeNull()
     Object.defineProperty(scroller!, 'scrollTop', { configurable: true, value: 600 })
     const rows = Array.from(container.querySelectorAll('[data-message-id]')) as HTMLElement[]
@@ -171,7 +172,17 @@ describe('ChatContainer user-message scale', () => {
       const isUser = id.startsWith('u')
       const k = Number.parseInt(id.slice(1), 10)
       const globalIndex = isUser ? 2 * (k - 1) : 2 * k - 1
-      Object.defineProperty(row.parentElement!, 'offsetTop', { configurable: true, value: globalIndex * 40 })
+      row.parentElement!.getBoundingClientRect = () => ({
+        top: globalIndex * 40 - 600,
+        right: 0,
+        bottom: globalIndex * 40 - 560,
+        left: 0,
+        width: 0,
+        height: 40,
+        x: 0,
+        y: globalIndex * 40 - 600,
+        toJSON: () => ({}),
+      })
     })
 
     await act(async () => {

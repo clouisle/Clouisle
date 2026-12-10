@@ -25,6 +25,7 @@ import {
 import type {
   AgentRunAnswerInput,
   AgentRunEventOut,
+  AgentRunSnapshot,
   AgentRunStartOut,
   AgentRunStatus,
   AgentRunStatusOut,
@@ -81,6 +82,8 @@ export interface UseChatOptions {
   api?: ChatStreamApi
   /** Initial messages (e.g. embed greeting) */
   initialMessages?: ChatMessage[]
+  /** A connected conversation feed signals external changes to this hook. */
+  conversationStatePush?: boolean
 }
 
 // Re-export for convenience
@@ -102,8 +105,9 @@ export interface ChatStreamApi {
   getMessageVersions(agentId: string, messageId: string): Promise<MessageVersion[]>
   switchMessageVersion(agentId: string, messageId: string, versionId: string): Promise<void>
   startRun?(agentId: string, request: ChatRequest): Promise<AgentRunStartOut>
-  streamRun?(agentId: string, runId: string, afterSequence?: number): { stream: Promise<Response>; abort: () => void }
+  streamRun?(agentId: string, runId: string, afterSequence?: number, knownSequence?: number, streamEpoch?: string): { stream: Promise<Response>; abort: () => void }
   getRunStatus?(agentId: string, runId: string): Promise<AgentRunStatusOut>
+  getRunSnapshot?(agentId: string, runId: string): Promise<AgentRunSnapshot>
   getRunEvents?(agentId: string, runId: string, afterSequence?: number): Promise<AgentRunEventOut[]>
   postRunInput?(
     agentId: string,
@@ -121,13 +125,20 @@ const defaultChatApi: ChatStreamApi = {
     ? (agentId, request) => agentsApi.startRun!(agentId, request)
     : undefined,
   streamRun: agentsApi.streamRun
-    ? (agentId, runId, afterSequence) => agentsApi.streamRun!(agentId, runId, afterSequence)
+    ? (agentId, runId, afterSequence, knownSequence, streamEpoch) =>
+      streamEpoch
+        ? agentsApi.streamRun!(agentId, runId, afterSequence, knownSequence, streamEpoch)
+        : knownSequence
+          ? agentsApi.streamRun!(agentId, runId, afterSequence, knownSequence)
+          : agentsApi.streamRun!(agentId, runId, afterSequence)
     : undefined,
   getConversation: async (conversationId) => {
     const data = await agentsApi.getConversation(conversationId)
     return { messages: convertBackendMessages(data.messages as BackendMessage[]), activeRunId: data.active_run_id, updatedAt: data.updated_at }
   },
-  getConversationState: (conversationId) => agentsApi.getConversationState(conversationId),
+  getConversationState: agentsApi.getConversationState
+    ? (conversationId) => agentsApi.getConversationState!(conversationId)
+    : undefined,
   editMessageStream: (agentId, messageId, content) => agentsApi.editMessageStream(agentId, messageId, content),
   regenerateStream: (agentId, messageId, variables) => agentsApi.regenerateStream(agentId, messageId, variables),
   getMessageVersions: (agentId, messageId) => agentsApi.getMessageVersions(agentId, messageId),
@@ -135,6 +146,7 @@ const defaultChatApi: ChatStreamApi = {
     await agentsApi.switchMessageVersion(agentId, messageId, versionId)
   },
   getRunStatus: (agentId, runId) => publicAgentsApi.getRunStatus(agentId, runId),
+  getRunSnapshot: (agentId, runId) => publicAgentsApi.getRunSnapshot(agentId, runId),
   getRunEvents: (agentId, runId, afterSequence) => publicAgentsApi.getRunEvents(agentId, runId, afterSequence),
   postRunInput: (agentId, runId, body) => publicAgentsApi.postRunInput(agentId, runId, body),
   postRunAnswer: (agentId, runId, body) => publicAgentsApi.postRunAnswer(agentId, runId, body),
@@ -177,6 +189,9 @@ export interface UseChatReturn {
   stop: () => Promise<void>
   /** Replay buffered events for the current conversation's active run. */
   reconnect: () => void
+  refreshConversationState: () => void
+  /** Record history already loaded by the page so discovery never refetches it. */
+  primeConversationState: (conversationId: string, state: ConversationHistory) => void
   /** Reset chat (clear messages and conversation) */
   reset: () => void
   /** Set messages (for loading history) */
@@ -199,6 +214,7 @@ export function useChat(options: UseChatOptions): UseChatReturn {
     onStreamEnd,
     api: overrideApi,
     initialMessages = [],
+    conversationStatePush = false,
   } = options
 
   const api = useMemo(() => overrideApi ?? defaultChatApi, [overrideApi])
@@ -208,6 +224,7 @@ export function useChat(options: UseChatOptions): UseChatReturn {
       startRun: api.startRun,
       streamRun: api.streamRun,
       getRunStatus: api.getRunStatus ?? (useDefaultRunControls ? publicAgentsApi.getRunStatus : undefined),
+      getRunSnapshot: api.getRunSnapshot ?? (useDefaultRunControls ? publicAgentsApi.getRunSnapshot : undefined),
       getRunEvents: api.getRunEvents ?? (useDefaultRunControls ? publicAgentsApi.getRunEvents : undefined),
       postRunInput: api.postRunInput ?? (useDefaultRunControls ? publicAgentsApi.postRunInput : undefined),
       postRunAnswer: api.postRunAnswer ?? (useDefaultRunControls ? publicAgentsApi.postRunAnswer : undefined),
@@ -234,6 +251,8 @@ export function useChat(options: UseChatOptions): UseChatReturn {
   const runStatusRef = useRef<AgentRunStatus | null>(null)
   const pendingAskUserToolCallIdRef = useRef<string | null>(null)
   const lastSequenceRef = useRef(0)
+  const knownSequenceRef = useRef(0)
+  const streamEpochRef = useRef<string | null>(null)
   const appliedSequenceKeysRef = useRef(new Set<string>())
   const subscriptionAbortRef = useRef<(() => void) | null>(null)
   const abortRef = useRef<(() => void) | null>(null)
@@ -246,6 +265,7 @@ export function useChat(options: UseChatOptions): UseChatReturn {
   const sessionsByRunRef = useRef(new Map<string, AssistantStreamSession>())
   const sessionsByMessageRef = useRef(new Map<string, AssistantStreamSession>())
   const replayedFinishedMessageIdsRef = useRef(new Set<string>())
+  const replayRebuildMessageRef = useRef<string | null>(null)
   const pendingRunInputsRef = useRef<PendingRunInput[]>([])
   const flushPendingInputsRef = useRef<(runId: string) => void>(() => undefined)
   const [pendingInputsState, setPendingInputsState] = useState<Array<{ content: string; requestId: string }>>([])
@@ -318,7 +338,7 @@ export function useChat(options: UseChatOptions): UseChatReturn {
     if (!agentId || !conversation || !activeRunId) return
     saveRunSnapshot(agentId, conversation, {
       runId: activeRunId,
-      lastSequence: lastSequenceRef.current,
+      lastSequence: Math.max(lastSequenceRef.current, knownSequenceRef.current),
     })
   }, [agentId])
 
@@ -331,6 +351,8 @@ export function useChat(options: UseChatOptions): UseChatReturn {
     if (runIdRef.current !== nextRunId) {
       runIdRef.current = nextRunId
       lastSequenceRef.current = 0
+      knownSequenceRef.current = 0
+      streamEpochRef.current = null
       appliedSequenceKeysRef.current.clear()
       replayedFinishedMessageIdsRef.current.clear()
       setRunId(nextRunId)
@@ -535,6 +557,7 @@ export function useChat(options: UseChatOptions): UseChatReturn {
     return session
   }, [syncStreamingState])
 
+  const initialConversationRef = useRef<string | null>(initialConversationId ?? null)
   const loadedHistory = useRef<{ conversationId: string; updatedAt: string } | null>(null)
   const reloadConversationMessages = useCallback(async (
     targetConversationId = conversationIdRef.current,
@@ -801,6 +824,17 @@ export function useChat(options: UseChatOptions): UseChatReturn {
 
   const applyIncomingEvent = useCallback((rawEvent: { event: string; data: unknown }, providedSession?: AssistantStreamSession) => {
     const event = normalizeStreamEvent(rawEvent)
+    if (event.event === 'resync_required') {
+      const session = providedSession ?? activeSessionRef.current
+      const recoveryError: ChatError = { message: tError('runRecoveryUnavailable'), msgKey: 'runRecoveryUnavailable' }
+      if (session) markAssistantError(session, recoveryError)
+      setError(recoveryError)
+      onError?.(recoveryError)
+      setCurrentStatus('idle')
+      subscriptionAbortRef.current?.()
+      activeSessionRef.current = null
+      return
+    }
     const eventMessageId = event.envelope?.message_id ?? getEventMessageId(event)
     let session = (eventMessageId ? sessionsByMessageRef.current.get(eventMessageId) : undefined)
       ?? providedSession
@@ -809,6 +843,18 @@ export function useChat(options: UseChatOptions): UseChatReturn {
     const envelope = event.envelope
 
     if (envelope) {
+      const rawEnvelope = envelope as unknown as Record<string, unknown>
+      const eventEpoch = typeof rawEnvelope.stream_epoch === 'string'
+        ? String(rawEnvelope.stream_epoch)
+        : null
+      if (eventEpoch && streamEpochRef.current && eventEpoch !== streamEpochRef.current) {
+        const recoveryError: ChatError = { message: tError('runRecoveryUnavailable'), msgKey: 'runRecoveryUnavailable' }
+        if (session) markAssistantError(session, recoveryError)
+        setError(recoveryError)
+        subscriptionAbortRef.current?.()
+        return
+      }
+      if (eventEpoch) streamEpochRef.current = eventEpoch
       const currentRunId = runIdRef.current
       if (currentRunId && currentRunId !== envelope.run_id) {
         lastSequenceRef.current = 0
@@ -820,6 +866,7 @@ export function useChat(options: UseChatOptions): UseChatReturn {
       if (lastSequenceRef.current !== 0 && envelope.sequence <= lastSequenceRef.current) return
       appliedSequenceKeysRef.current.add(sequenceKey)
       lastSequenceRef.current = Math.max(lastSequenceRef.current, envelope.sequence)
+      knownSequenceRef.current = Math.max(knownSequenceRef.current, envelope.sequence)
       if (session) {
         session.runId = envelope.run_id
         sessionsByRunRef.current.set(envelope.run_id, session)
@@ -933,6 +980,17 @@ export function useChat(options: UseChatOptions): UseChatReturn {
         }
       }
       if (!session) return
+      // A cursor stored on its own cannot describe the in-memory projection.
+      // When replay starts from the beginning, replace the active message's
+      // persisted partial projection instead of appending its deltas twice.
+      if (eventMessageId && replayRebuildMessageRef.current === eventMessageId) {
+        replayRebuildMessageRef.current = null
+        session.state = createAssistantStreamState()
+        session.receivedMessageEnd = false
+        session.receivedTerminalEvent = false
+        syncStreamingState(session)
+        renderSession(session, true)
+      }
       const startVersionNumber = typeof startData.version_number === 'number' ? startData.version_number : undefined
       const startVersionCount = typeof startData.version_count === 'number' ? startData.version_count : undefined
       if (startVersionNumber !== undefined) session.versionNumber = startVersionNumber
@@ -1044,8 +1102,8 @@ export function useChat(options: UseChatOptions): UseChatReturn {
         const terminalConversationId = terminalSession.conversationId
         if (terminalStatus === 'stopped') {
           markAssistantStopped(terminalSession)
-        } else if (terminalStatus === 'failed') {
-          if (!terminalSession.receivedTerminalEvent) {
+        } else if (terminalStatus === 'failed' || terminalStatus === 'interrupted') {
+          if (terminalStatus === 'interrupted' || !terminalSession.receivedTerminalEvent) {
             markAssistantError(terminalSession, {
               message: typeof data.msg === 'string' ? data.msg : 'Run failed',
             })
@@ -1053,7 +1111,7 @@ export function useChat(options: UseChatOptions): UseChatReturn {
         } else if (!terminalSession.receivedMessageEnd) {
           finishAssistantMessage(terminalSession)
         }
-        if (terminalSession.reloadAfterTerminal && terminalConversationId && terminalStatus !== 'failed') {
+        if (terminalSession.reloadAfterTerminal && terminalConversationId && terminalStatus !== 'failed' && terminalStatus !== 'interrupted') {
           void reloadConversationMessages(
             terminalConversationId,
             () => conversationIdRef.current === terminalConversationId,
@@ -1116,14 +1174,16 @@ export function useChat(options: UseChatOptions): UseChatReturn {
     resolveRunStart,
     clearSessionsForRun,
     clearStoredRunSnapshot,
+    tError,
   ])
 
-  const startSubscription = useCallback((targetRunId: string) => {
+  const startSubscription = useCallback((targetRunId: string, retryAttempt = 0) => {
     subscriptionAbortRef.current?.()
     const subscriptionGeneration = ++subscriptionGenerationRef.current
     let cancelled = false
     let timer: NodeJS.Timeout | number | null = null
     let streamAbort: (() => void) | null = null
+    let receivedEvent = false
     const isCurrentSubscription = () => (
       !cancelled
       && subscriptionGenerationRef.current === subscriptionGeneration
@@ -1131,10 +1191,52 @@ export function useChat(options: UseChatOptions): UseChatReturn {
     )
     const scheduleRetry = () => {
       if (!isCurrentSubscription() || !isReconnectableRunStatus(runStatusRef.current)) return
+      const attempt = receivedEvent ? 0 : retryAttempt
+      const delay = Math.min(30000, 1000 * 2 ** Math.min(attempt, 5))
       timer = globalThis.setTimeout(() => {
         timer = null
-        if (isCurrentSubscription()) startSubscription(targetRunId)
-      }, 1000)
+        if (isCurrentSubscription()) startSubscription(targetRunId, attempt + 1)
+      }, delay * (0.8 + Math.random() * 0.4))
+    }
+    const reconcileAfterDisconnect = async () => {
+      if (!isCurrentSubscription()) return
+      try {
+        const current = await runApi.getRunStatus?.(agentId, targetRunId)
+        if (!isCurrentSubscription()) return
+        if (current && !isReconnectableRunStatus(current.status)) {
+          const targetConversationId = activeRunConversationRef.current
+          const session = sessionsByRunRef.current.get(targetRunId) ?? activeSessionRef.current
+          const isCurrent = () => isCurrentSubscription() && conversationIdRef.current === targetConversationId
+          setCurrentRunStatus(current.status)
+          if (session && (current.status === 'failed' || current.status === 'interrupted')) {
+            markAssistantError(session, { message: current.error_message || 'Run failed' })
+          } else if (session && current.status === 'stopped') {
+            markAssistantStopped(session)
+          }
+          if (targetConversationId && current.status !== 'failed' && current.status !== 'interrupted') {
+            try {
+              await reloadConversationMessages(targetConversationId, isCurrent)
+            } catch {
+              // Preserve the current projection when the final read fails.
+            }
+          }
+          if (!isCurrent()) return
+          if (session) notifyStreamEnd(session)
+          clearStoredRunSnapshot(targetConversationId)
+          clearSessionsForRun(targetRunId)
+          activeSessionRef.current = null
+          runIdRef.current = null
+          setRunId(null)
+          setPendingAskUserToolCallId(null)
+          setPendingToolApproval(null)
+          setCurrentStatus('idle')
+          resetStreamingState()
+          return
+        }
+      } catch {
+        // The stream may still be alive while the status endpoint is unavailable.
+      }
+      scheduleRetry()
     }
     subscriptionAbortRef.current = () => {
       cancelled = true
@@ -1146,7 +1248,17 @@ export function useChat(options: UseChatOptions): UseChatReturn {
 
     if (runApi.streamRun) {
       try {
-        const source = runApi.streamRun(agentId, targetRunId, lastSequenceRef.current)
+        const source = streamEpochRef.current
+          ? runApi.streamRun(
+            agentId,
+            targetRunId,
+            lastSequenceRef.current,
+            knownSequenceRef.current,
+            streamEpochRef.current,
+          )
+          : knownSequenceRef.current > 0
+            ? runApi.streamRun(agentId, targetRunId, lastSequenceRef.current, knownSequenceRef.current)
+            : runApi.streamRun(agentId, targetRunId, lastSequenceRef.current)
         streamAbort = source.abort
         const consumeSubscription = async () => {
           try {
@@ -1155,11 +1267,12 @@ export function useChat(options: UseChatOptions): UseChatReturn {
             if (!response.ok) throw new Error(`Run stream failed (${response.status})`)
             for await (const event of parseSSEStream(response)) {
               if (!isCurrentSubscription()) return
+              receivedEvent = true
               applyIncomingEvent(event)
             }
-            scheduleRetry()
+            await reconcileAfterDisconnect()
           } catch {
-            scheduleRetry()
+            await reconcileAfterDisconnect()
           }
         }
         void consumeSubscription()
@@ -1189,7 +1302,7 @@ export function useChat(options: UseChatOptions): UseChatReturn {
     }
 
     void poll()
-  }, [agentId, applyIncomingEvent, runApi])
+  }, [agentId, applyIncomingEvent, clearSessionsForRun, clearStoredRunSnapshot, markAssistantError, markAssistantStopped, notifyStreamEnd, reloadConversationMessages, resetStreamingState, runApi, setCurrentRunStatus, setCurrentStatus, setPendingAskUserToolCallId])
 
   const disconnectLocalSubscription = useCallback(() => {
     connectionEpochRef.current += 1
@@ -1202,7 +1315,11 @@ export function useChat(options: UseChatOptions): UseChatReturn {
     cancelScheduledStreamingFlush()
   }, [cancelScheduledStreamingFlush])
 
-  const reconnectToRun = useCallback(async (targetConversationId = conversationIdRef.current, checkState = false) => {
+  const reconnectToRun = useCallback(async (
+    targetConversationId = conversationIdRef.current,
+    checkState = false,
+    trustPrimedHistory = false,
+  ) => {
     const generation = ++reconnectGenerationRef.current
     if (!agentId || !targetConversationId || !runApi.getRunStatus) return
     const currentRunId = activeRunConversationRef.current === targetConversationId
@@ -1215,25 +1332,67 @@ export function useChat(options: UseChatOptions): UseChatReturn {
       const isCurrent = () => reconnectGenerationRef.current === generation
         && conversationIdRef.current === targetConversationId
         && (!checkState || (!runIdRef.current && statusRef.current === 'idle'))
-      try {
-        let discoveredRunId: string | null = null
-        if (checkState) {
-          if (!api.getConversationState) return
+      if (
+        trustPrimedHistory
+        && loadedHistory.current?.conversationId === targetConversationId
+      ) {
+        // The page just loaded this conversation (including its active run),
+        // so a switch needs no extra status round trip.
+        return
+      }
+      if (
+        initialConversationRef.current === targetConversationId
+        && loadedHistory.current?.conversationId !== targetConversationId
+      ) {
+        // Consumers without a page-level history loader (the run page) pass
+        // the initial conversation as an option and expect it hydrated once.
+        try {
+          await reloadConversationMessages(targetConversationId, isCurrent)
+        } catch {
+          return
+        }
+        if (!isCurrent()) return
+      }
+      if (!api.getConversationState) {
+        // Legacy adapter without a state endpoint: fall back to the detail,
+        // which remains the only way to discover the conversation's run.
+        try {
+          const conversation = await api.getConversation(targetConversationId)
+          if (!isCurrent()) return
+          await reloadConversationMessages(targetConversationId, isCurrent, conversation)
+          if (!isCurrent() || !conversation.activeRunId) return
+          stored = { runId: conversation.activeRunId, lastSequence: 0 }
+        } catch {
+          return
+        }
+      } else {
+        // Discovery is a status read, never a second history load: the page
+        // has already fetched (and primed) this conversation's messages.
+        try {
           const state = await api.getConversationState(targetConversationId)
           if (!isCurrent()) return
-          const loaded = loadedHistory.current
-          if (!state.active_run_id && loaded?.conversationId === targetConversationId && loaded.updatedAt === state.updated_at) return
-          discoveredRunId = state.active_run_id
+          if (!state.active_run_id) {
+            const loaded = loadedHistory.current
+            const stale = !loaded
+              || loaded.conversationId !== targetConversationId
+              || Boolean(state.updated_at && loaded.updatedAt !== state.updated_at)
+            if (checkState && stale) {
+              try {
+                await reloadConversationMessages(targetConversationId, isCurrent)
+              } catch {
+                return
+              }
+              if (!isCurrent()) return
+            }
+            if (state.updated_at && loadedHistory.current?.conversationId !== targetConversationId) {
+              loadedHistory.current = { conversationId: targetConversationId, updatedAt: state.updated_at }
+            }
+            return
+          }
+          stored = { runId: state.active_run_id, lastSequence: 0 }
+        } catch {
+          return
         }
-        const conversation = await api.getConversation(targetConversationId)
-        if (!isCurrent()) return
-        await reloadConversationMessages(targetConversationId, isCurrent, conversation)
-        if (!isCurrent()) return
-        const foundRunId = conversation.activeRunId ?? discoveredRunId
-        if (!foundRunId) return
-        stored = { runId: foundRunId, lastSequence: 0 }
-      } catch {
-        return
       }
     }
 
@@ -1246,15 +1405,56 @@ export function useChat(options: UseChatOptions): UseChatReturn {
     // session was cleared during the outward switch.
     if (activeSessionRef.current?.runId === stored.runId) return
 
+    // sessionStorage contains only a cursor, not the state it describes.
+    // Rebuild from the buffered beginning whenever the previous session has
+    // been detached. Retrying a still-connected session keeps its live state.
+    clearSessionsForRun(stored.runId)
     trackRun(stored.runId, targetConversationId)
-    lastSequenceRef.current = stored.lastSequence
     const isCurrentReconnect = () => (
       reconnectGenerationRef.current === generation
       && conversationIdRef.current === targetConversationId
       && activeRunConversationRef.current === targetConversationId
       && runIdRef.current === stored.runId
     )
-
+    let snapshot: AgentRunSnapshot | null = null
+    if (runApi.getRunSnapshot) {
+      try {
+        snapshot = await runApi.getRunSnapshot(agentId, stored.runId)
+      } catch {
+        snapshot = null
+      }
+    }
+      if (!isCurrentReconnect()) return
+      if (snapshot) {
+        if (snapshot.parts?.some((part: Record<string, unknown>) => part.type === '__resync_required__')) {
+          const recoveryError: ChatError = { message: tError('runRecoveryUnavailable'), msgKey: 'runRecoveryUnavailable' }
+          setError(recoveryError)
+          onError?.(recoveryError)
+          setCurrentStatus('idle')
+          return
+        }
+        const snapshotParts = messagePartsFromRunSnapshot(snapshot)
+        if (snapshot.through_sequence > 0 || snapshotParts.length > 0) {
+          const snapshotSession = ensureSession(
+            snapshot.message_id ?? `assistant-run-${stored.runId}`,
+            stored.runId,
+          )
+          if (snapshotSession) {
+            snapshotSession.state = createAssistantStreamStateFromParts(snapshotParts)
+            syncStreamingState(snapshotSession)
+            renderSession(snapshotSession, true)
+          }
+        }
+        lastSequenceRef.current = snapshot.through_sequence
+        knownSequenceRef.current = snapshot.through_sequence
+        streamEpochRef.current = snapshot.stream_epoch
+      } else {
+        lastSequenceRef.current = 0
+        knownSequenceRef.current = stored.lastSequence
+        streamEpochRef.current = null
+      }
+    appliedSequenceKeysRef.current.clear()
+    replayRebuildMessageRef.current = null
     // Optimistically mark the UI as loading while we await the authoritative
     // status so that switching to a conversation with a live background run
     // gives instant visual feedback (spinner) instead of a blank flash.
@@ -1270,7 +1470,7 @@ export function useChat(options: UseChatOptions): UseChatReturn {
           if (!isCurrentReconnect()) return
         }
         if (!isCurrentReconnect()) return
-        if (current.status === 'failed') {
+        if (current.status === 'failed' || current.status === 'interrupted') {
           const failedSession = ensureSession(
             current.canonical_message_id ?? `assistant-run-${stored.runId}`,
             stored.runId,
@@ -1299,6 +1499,7 @@ export function useChat(options: UseChatOptions): UseChatReturn {
       }
 
       if (!isCurrentReconnect()) return
+      replayRebuildMessageRef.current = current.canonical_message_id ?? null
       const session = ensureSession(
         current.canonical_message_id ?? `assistant-run-${stored.runId}`,
         stored.runId,
@@ -1351,12 +1552,36 @@ export function useChat(options: UseChatOptions): UseChatReturn {
     setPendingAskUserToolCallId,
     startSubscription,
     syncStreamingState,
+    tError,
     trackRun,
   ])
 
   const reconnect = useCallback(() => {
     void reconnectToRun()
   }, [reconnectToRun])
+
+  const refreshConversationState = useCallback(() => {
+    const targetConversationId = conversationIdRef.current
+    if (!targetConversationId || runIdRef.current || statusRef.current !== 'idle') return
+    void reconnectToRunRef.current(targetConversationId, true)
+  }, [])
+
+  const primeConversationState = useCallback((targetConversationId: string, history: ConversationHistory) => {
+    if (history.updatedAt) {
+      loadedHistory.current = { conversationId: targetConversationId, updatedAt: history.updatedAt }
+    }
+    if (!agentId) return
+    if (history.activeRunId) {
+      if (!getStoredRunSnapshot(agentId, targetConversationId)) {
+        saveRunSnapshot(agentId, targetConversationId, {
+          runId: history.activeRunId,
+          lastSequence: 0,
+        })
+      }
+    } else if (activeRunConversationRef.current !== targetConversationId) {
+      removeRunSnapshot(agentId, targetConversationId)
+    }
+  }, [agentId])
 
   // Consumers pass inline callbacks, so ``reconnectToRun`` gets a new identity
   // on every parent render. Effects below must not re-run (and re-fetch the
@@ -1377,6 +1602,7 @@ export function useChat(options: UseChatOptions): UseChatReturn {
         }
         runIdRef.current = null
         lastSequenceRef.current = 0
+        knownSequenceRef.current = 0
         appliedSequenceKeysRef.current.clear()
         setRunId(null)
         setCurrentRunStatus(null)
@@ -1386,7 +1612,7 @@ export function useChat(options: UseChatOptions): UseChatReturn {
       }
       previousConversationRef.current = conversationId
     }
-    if (conversationId) void reconnectToRunRef.current(conversationId)
+    if (conversationId) void reconnectToRunRef.current(conversationId, false, true)
   }, [conversationId, disconnectLocalSubscription, resetStreamingState, setCurrentRunStatus, setCurrentStatus, setPendingAskUserToolCallId])
 
   useEffect(() => {
@@ -1397,7 +1623,7 @@ export function useChat(options: UseChatOptions): UseChatReturn {
   }, [reconnect])
 
   useEffect(() => {
-    if (!conversationId || !runApi.getRunStatus || !api.getConversationState) return
+    if (conversationStatePush || !conversationId || !runApi.getRunStatus || !api.getConversationState) return
     let cancelled = false
     let checking = false
     const refresh = async () => {
@@ -1411,7 +1637,7 @@ export function useChat(options: UseChatOptions): UseChatReturn {
     }
     const timer = globalThis.setInterval(() => { void refresh() }, 3000)
     return () => { cancelled = true; globalThis.clearInterval(timer) }
-  }, [api, conversationId, runApi])
+  }, [api, conversationId, runApi, conversationStatePush])
 
   useEffect(() => () => {
     disconnectLocalSubscription()
@@ -1560,6 +1786,7 @@ export function useChat(options: UseChatOptions): UseChatReturn {
     setError(null)
     runIdRef.current = null
     lastSequenceRef.current = 0
+    knownSequenceRef.current = 0
     appliedSequenceKeysRef.current.clear()
     setRunId(null)
     setCurrentRunStatus(null)
@@ -1614,9 +1841,28 @@ export function useChat(options: UseChatOptions): UseChatReturn {
       runStartWaiterRef.current = startWaiter
       try {
         await consumeStream(session, async () => {
+          const startEpoch = connectionEpochRef.current
+          const startConversationId = request.conversation_id ?? null
           const started = await api.startRun!(agentId, request)
           session.runId = started.run_id
           session.conversationId = started.conversation_id
+
+          // The server has accepted this run even if navigation detached the
+          // originating view while the request was in flight. Record it for
+          // discovery without changing the newly selected conversation.
+          if (
+            connectionEpochRef.current !== startEpoch
+            || activeSessionRef.current !== session
+            || conversationIdRef.current !== startConversationId
+          ) {
+            if (!getStoredRunSnapshot(agentId, started.conversation_id)) {
+              saveRunSnapshot(agentId, started.conversation_id, {
+                runId: started.run_id,
+                lastSequence: 0,
+              })
+            }
+            throw new DOMException('Conversation changed before the run started', 'AbortError')
+          }
 
           reconcileOptimisticUserMessage(session, started.user_message_id)
           trackRun(started.run_id, started.conversation_id)
@@ -1743,6 +1989,7 @@ export function useChat(options: UseChatOptions): UseChatReturn {
     sessionsByRunRef.current.clear()
     sessionsByMessageRef.current.clear()
     replayedFinishedMessageIdsRef.current.clear()
+    replayRebuildMessageRef.current = null
     runIdRef.current = null
     lastSequenceRef.current = 0
     appliedSequenceKeysRef.current.clear()
@@ -1929,6 +2176,8 @@ export function useChat(options: UseChatOptions): UseChatReturn {
     switchVersion,
     stop,
     reconnect,
+    refreshConversationState,
+    primeConversationState,
     reset,
     setMessages,
     setConversationId,
@@ -2282,6 +2531,78 @@ function createAssistantStreamStateFromParts(parts: MessagePart[]): AssistantStr
     state.taskState.toolCalling = 'completed'
   }
   return state
+}
+
+export function messagePartsFromRunSnapshot(snapshot: AgentRunSnapshot): MessagePart[] {
+  const parts: MessagePart[] = []
+  if (!snapshot.parts?.length && snapshot.text) {
+    parts.push({ type: 'text', text: snapshot.text })
+  }
+  if (!snapshot.parts?.length && snapshot.reasoning) {
+    parts.push({ type: 'reasoning', text: snapshot.reasoning, state: 'done' })
+  }
+  for (const raw of snapshot.parts ?? []) {
+    const type = typeof raw?.type === 'string' ? raw.type : ''
+    if (type === 'text' && typeof raw.text === 'string') {
+      parts.push({ type: 'text', text: raw.text })
+      continue
+    }
+    if (type === 'reasoning' && typeof raw.text === 'string') {
+      parts.push({
+        type: 'reasoning',
+        text: raw.text,
+        state: raw.state === 'streaming' ? 'streaming' : 'done',
+      })
+      continue
+    }
+    const payload = raw?.payload
+    if (!payload || typeof payload !== 'object') continue
+    const item = payload as Record<string, unknown>
+    if (type === 'rag_context' && Array.isArray(item.contexts)) {
+      for (const context of item.contexts) {
+        if (!context || typeof context !== 'object') continue
+        const source = context as Record<string, unknown>
+        parts.push({
+          type: 'source-document',
+          sourceId: typeof source.citation_id === 'string' ? source.citation_id : undefined,
+          documentId: String(source.document_id ?? ''),
+          documentName: String(source.document_name ?? ''),
+          content: String(source.content ?? ''),
+        })
+      }
+    } else if (type === 'tool_call') {
+      parts.push({
+        type: 'tool-call',
+        toolCallId: String(item.tool_call_id ?? ''),
+        toolName: String(item.tool_name ?? ''),
+        toolDisplayName: typeof item.tool_display_name === 'string' ? item.tool_display_name : undefined,
+        input: (item.arguments ?? {}) as Record<string, unknown>,
+        state: 'running',
+      })
+    } else if (type === 'tool_result') {
+      parts.push({
+        type: 'tool-result',
+        toolCallId: String(item.tool_call_id ?? ''),
+        toolName: String(item.tool_name ?? ''),
+        output: item.result,
+        isError: item.is_error === true,
+      })
+    } else if (type === 'compression_start' || type === 'compression_end') {
+      parts.push({
+        type: 'task',
+        taskType: 'compression',
+        state: type === 'compression_end' ? 'completed' : 'running',
+        info: item,
+      })
+    } else if (type === 'media_result') {
+      parts.push({ type: 'media-result', output: item as Record<string, unknown> })
+    } else if (type === 'output_truncated') {
+      parts.push({ type: 'truncated' })
+    } else if (type === 'iteration_cap_reached') {
+      parts.push({ type: 'iteration-cap-reached' })
+    }
+  }
+  return parts
 }
 
 function appendTimelineTask(
@@ -2895,6 +3216,7 @@ function getErrorMessage(
   tError: ReturnType<typeof useTranslations>,
   tAuth: ReturnType<typeof useTranslations>
 ): string {
+  if (error.msgKey === 'runRecoveryUnavailable') return tError('runRecoveryUnavailable')
   const { code, message, quotaType } = error
 
   if (

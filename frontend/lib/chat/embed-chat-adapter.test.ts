@@ -4,6 +4,7 @@ import { createEmbedChatAdapter } from '@/lib/chat/embed-chat-adapter'
 const startRun = mock(async () => ({ run_id: 'run-1', conversation_id: 'conv-1', user_message_id: 'user-1', status: 'queued', stream_url: '/stream' }))
 const streamRun = mock(() => ({ stream: Promise.resolve(new Response()), abort: mock() }))
 const getRunStatus = mock(async () => ({ id: 'run-1', agent_id: 'agent-1', conversation_id: 'conv-1', mode: 'send', status: 'running' }))
+const getRunSnapshot = mock(async () => ({ run_id: 'run-1', stream_epoch: 'epoch-1', through_sequence: 4, parts: [] }))
 const getRunEvents = mock(async () => [])
 const postRunInput = mock(async () => ({ id: 'run-1', agent_id: 'agent-1', conversation_id: 'conv-1', mode: 'send', status: 'running' }))
 const postRunAnswer = mock(async () => ({ id: 'run-1', agent_id: 'agent-1', conversation_id: 'conv-1', mode: 'send', status: 'queued' }))
@@ -53,6 +54,7 @@ mock.module('@/lib/api/embed', () => ({
     startRun,
     streamRun,
     getRunStatus,
+    getRunSnapshot,
     getRunEvents,
     postRunInput,
     postRunAnswer,
@@ -194,6 +196,8 @@ describe('createEmbedChatAdapter', () => {
 
     adapter.streamRun?.('agent-1', 'run-1', 4)
     expect(streamRun).toHaveBeenCalledWith('agent-1', 'run-1', 'key-123', 4)
+    await expect(adapter.getRunSnapshot?.('agent-1', 'run-1')).resolves.toMatchObject({ through_sequence: 4 })
+    expect(getRunSnapshot).toHaveBeenCalledWith('agent-1', 'run-1', 'key-123')
     await expect(adapter.getRunStatus?.('agent-1', 'run-1')).resolves.toMatchObject({ status: 'running' })
     await expect(adapter.getRunEvents?.('agent-1', 'run-1', 4)).resolves.toEqual([])
     await expect(adapter.postRunInput?.('agent-1', 'run-1', { delivery: 'steer', content: 'focus' })).resolves.toMatchObject({ status: 'running' })

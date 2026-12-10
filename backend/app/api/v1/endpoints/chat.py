@@ -19,7 +19,7 @@ from uuid import UUID, uuid4
 if TYPE_CHECKING:
     from app.models.api_key import APIKey
 
-from fastapi import APIRouter, Depends, File, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Query, Request, UploadFile
 from fastapi.responses import StreamingResponse
 from tortoise.expressions import F, Q
 from tortoise.transactions import in_transaction
@@ -2324,6 +2324,8 @@ async def stream_chat_run(
     agent_id: UUID,
     run_id: UUID,
     after_sequence: int = 0,
+    known_sequence: int = 0,
+    stream_epoch: str | None = None,
     auth_result: Any = Depends(deps.get_current_user_or_api_key),
 ) -> StreamingResponse:
     """Replay and follow one durable run until its terminal event."""
@@ -2332,8 +2334,13 @@ async def stream_chat_run(
     await _load_owned_run(agent_id, run_id, current_user, api_key=api_key)
     from app.services.agent_run_stream import sse_events
 
+    stream_options: dict[str, Any] = {"from_sequence": max(after_sequence, 0)}
+    if known_sequence > 0:
+        stream_options["known_sequence"] = known_sequence
+    if stream_epoch:
+        stream_options["stream_epoch"] = stream_epoch
     return StreamingResponse(
-        sse_events(run_id, from_sequence=max(after_sequence, 0)),
+        sse_events(run_id, **stream_options),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
@@ -2360,6 +2367,40 @@ async def get_run_status(
 
 
 @router.get(
+    "/{agent_id}/chat/runs/{run_id}/snapshot",
+    response_model=Response[dict[str, Any]],
+)
+async def get_run_snapshot(
+    agent_id: UUID,
+    run_id: UUID,
+    auth_result: Any = Depends(deps.get_current_user_or_api_key),
+) -> Any:
+    """Return a durable visible projection with its event cursor."""
+    from app.services.agent_run_snapshot import (
+        durable_snapshot_floor,
+        live_run_snapshot,
+    )
+
+    current_user, api_key = _split_run_auth(auth_result)
+    await deps.check_api_key_agent_access(api_key, agent_id)
+    run = await _load_owned_run(agent_id, run_id, current_user, api_key=api_key)
+    projection = await live_run_snapshot(run_id)
+    if projection is None:
+        projection, through_sequence = await durable_snapshot_floor(run_id)
+        projection["through_sequence"] = through_sequence
+    projection_through = int(projection.get("through_sequence") or 0)
+    projection["through_sequence"] = projection_through
+    return success(
+        data={
+            **projection,
+            "run_id": str(run.id),
+            "stream_epoch": str(run.stream_epoch),
+            "latest_sequence": run.stream_sequence,
+        }
+    )
+
+
+@router.get(
     "/{agent_id}/chat/runs/{run_id}/events",
     response_model=Response[list[RunEventOut]],
 )
@@ -2368,6 +2409,7 @@ async def get_run_events(
     run_id: UUID,
     after_sequence: int = 0,
     auth_result: Any = Depends(deps.get_current_user_or_api_key),
+    limit: int = Query(200, ge=1, le=500),
 ) -> Any:
     """Replay buffered run events after ``after_sequence`` (authorized scope)."""
     current_user, api_key = _split_run_auth(auth_result)
@@ -2375,10 +2417,8 @@ async def get_run_events(
     await _load_owned_run(agent_id, run_id, current_user, api_key=api_key)
     from app.services.agent_run_stream import AgentRunStream
 
-    stream = AgentRunStream(run_id)
-    events = await stream.get_all_events()
-    filtered = [e for e in events if e.get("sequence", 0) > after_sequence]
-    return success(data=[RunEventOut(**e) for e in filtered])
+    events = await AgentRunStream(run_id).get_events(after_sequence, limit)
+    return success(data=[RunEventOut(**event) for event in events])
 
 
 @router.post(
@@ -2536,7 +2576,6 @@ async def post_run_answer(
             from app.services.agent_run_stream import AgentRunStream
 
             stream = AgentRunStream(run_id)
-            await stream.seed_sequence()
             await stream.publish(
                 "error", {"code": "enqueue_failed", "msg": "Unable to resume run"}
             )
@@ -2574,7 +2613,6 @@ async def stop_run(
             from app.services.agent_run_stream import AgentRunStream
 
             stream = AgentRunStream(run_id)
-            await stream.seed_sequence()
             await stream.publish("run_end", {"status": "stopped"})
             return success(data=_run_to_out(stopped))
         run = await _AgentRunModel.get_or_none(id=run_id) or run
@@ -2593,7 +2631,6 @@ async def stop_run(
             from app.services.agent_run_stream import AgentRunStream
 
             stream = AgentRunStream(run_id)
-            await stream.seed_sequence()
             await stream.publish("run_end", {"status": "stopped"})
             return success(data=_run_to_out(stopped))
         run = await _AgentRunModel.get_or_none(id=run_id) or run

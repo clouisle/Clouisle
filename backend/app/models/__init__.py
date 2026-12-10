@@ -142,6 +142,7 @@ from .agent_run import (
     AgentRunInputKind,
     AgentRunInputStatus,
 )
+from .agent_run_event import AgentRunEvent
 from .observability import (
     ObservabilityRun,
     ObservabilityAlertRule,
@@ -315,6 +316,7 @@ __all__ = [
     "AgentRunMode",
     "AgentRunInputKind",
     "AgentRunInputStatus",
+    "AgentRunEvent",
     "ObservabilityRun",
     "ObservabilityAlertRule",
     "ObservabilityAlertEvent",

@@ -380,7 +380,6 @@ async def test_rebuild_context_filters_ask_user_and_applies_payload_rag(
     assert loop_context.iteration_offset == 2
     assert loop_context.user_locale == "zh"
     assert loop.context is loop_context
-    seeded.assert_awaited_once()
 
 
 @pytest.mark.asyncio

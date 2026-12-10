@@ -8,6 +8,7 @@ import { getErrorMessage } from './client'
 import type {
   AgentRunAnswerInput,
   AgentRunEventOut,
+  AgentRunSnapshot,
   AgentRunStartOut,
   AgentRunStatusOut,
   ConversationListItem,
@@ -245,10 +246,12 @@ export const embedApi = {
     runId: string,
     apiKey: string,
     afterSequence = 0,
+    knownSequence = 0,
+    streamEpoch?: string,
   ): { stream: Promise<Response>; abort: () => void } => {
     const controller = new AbortController()
     const stream = fetch(
-      `${API_BASE_URL}/embed/agents/${agentId}/chat/runs/${runId}/stream?after_sequence=${afterSequence}`,
+      `${API_BASE_URL}/embed/agents/${agentId}/chat/runs/${runId}/stream?after_sequence=${afterSequence}${knownSequence > 0 ? `&known_sequence=${knownSequence}` : ''}${streamEpoch ? `&stream_epoch=${encodeURIComponent(streamEpoch)}` : ''}`,
       {
         headers: { Accept: 'text/event-stream', Authorization: `Bearer ${apiKey}` },
         signal: controller.signal,
@@ -259,6 +262,9 @@ export const embedApi = {
 
   getRunStatus: (agentId: string, runId: string, apiKey: string): Promise<AgentRunStatusOut> =>
     requestEmbedRun<AgentRunStatusOut>(`/embed/agents/${agentId}/chat/runs/${runId}`, apiKey),
+
+  getRunSnapshot: (agentId: string, runId: string, apiKey: string): Promise<AgentRunSnapshot> =>
+    requestEmbedRun<AgentRunSnapshot>(`/embed/agents/${agentId}/chat/runs/${runId}/snapshot`, apiKey),
 
   getRunEvents: (
     agentId: string,

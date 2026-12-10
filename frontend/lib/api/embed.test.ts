@@ -135,10 +135,17 @@ describe('embed API', () => {
     )
     stream.abort()
     expect(fetchSpy.mock.calls.at(-1)?.[1]?.signal).toHaveProperty('aborted', true)
+    await embedApi.streamRun('agent-1', 'run-1', 'secret', 0, 9, 'epoch-1').stream
+    expect(fetchSpy.mock.calls.at(-1)?.[0]).toBe('/api/v1/embed/agents/agent-1/chat/runs/run-1/stream?after_sequence=0&known_sequence=9&stream_epoch=epoch-1')
 
     const status = { id: 'run-1', agent_id: 'agent-1', conversation_id: 'conversation-1', mode: 'send', status: 'running' }
     fetchSpy.mockResolvedValueOnce(Response.json({ data: status }))
     await expect(embedApi.getRunStatus('agent-1', 'run-1', 'secret')).resolves.toEqual(status)
+
+    const snapshot = { run_id: 'run-1', stream_epoch: 'epoch-1', through_sequence: 5, parts: [] }
+    fetchSpy.mockResolvedValueOnce(Response.json({ data: snapshot }))
+    await expect(embedApi.getRunSnapshot('agent-1', 'run-1', 'secret')).resolves.toEqual(snapshot)
+    expect(fetchSpy.mock.calls.at(-1)?.[0]).toBe('/api/v1/embed/agents/agent-1/chat/runs/run-1/snapshot')
 
     const events = [{ run_id: 'run-1', sequence: 5, timestamp: 'now', type: 'message_end', payload: {} }]
     fetchSpy.mockResolvedValueOnce(Response.json({ data: events }))

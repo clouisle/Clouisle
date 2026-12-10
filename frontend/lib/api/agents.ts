@@ -384,6 +384,16 @@ export interface AgentRunStatusOut {
   pending_tool_input?: Record<string, unknown> | null
 }
 
+export interface AgentRunSnapshot {
+  run_id: string
+  message_id?: string | null
+  stream_epoch: string
+  through_sequence: number
+  text?: string
+  reasoning?: string
+  parts?: Array<Record<string, unknown>>
+}
+
 /** Structured answer payload for a pending ask_user interaction. */
 export interface AgentRunAnswerInput {
   tool_call_id: string
@@ -592,6 +602,8 @@ export interface ChatResponse {
 
 // SSE Event Types
 export type SSEEventType =
+  | 'snapshot'
+  | 'resync_required'
   | 'message_start'
   | 'content_delta'
   | 'reasoning_start'
@@ -999,16 +1011,34 @@ export const agentsApi = {
     return api.post<AgentRunStartOut>(`/agents/${agentId}/chat/runs`, data)
   },
 
+  /** Subscribe to the active conversation status feed. */
+  streamConversationFeed: (
+    agentId: string,
+  ): { stream: Promise<Response>; abort: () => void } => {
+    const controller = new AbortController()
+    const token = typeof window !== 'undefined' ? localStorage.getItem('access_token') : null
+    const stream = fetch(`${API_BASE_URL}/agents/${agentId}/conversations/feed`, {
+      headers: {
+        Accept: 'text/event-stream',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      signal: controller.signal,
+    })
+    return { stream, abort: () => controller.abort() }
+  },
+
   /** Subscribe to replayed and live events for a durable AgentRun. */
   streamRun: (
     agentId: string,
     runId: string,
     afterSequence = 0,
+    knownSequence = 0,
+    streamEpoch?: string,
   ): { stream: Promise<Response>; abort: () => void } => {
     const controller = new AbortController()
     const token = typeof window !== 'undefined' ? localStorage.getItem('access_token') : null
     const stream = fetch(
-      `${API_BASE_URL}/agents/${agentId}/chat/runs/${runId}/stream?after_sequence=${afterSequence}`,
+      `${API_BASE_URL}/agents/${agentId}/chat/runs/${runId}/stream?after_sequence=${afterSequence}${knownSequence > 0 ? `&known_sequence=${knownSequence}` : ''}${streamEpoch ? `&stream_epoch=${encodeURIComponent(streamEpoch)}` : ''}`,
       {
         headers: {
           Accept: 'text/event-stream',
@@ -1022,6 +1052,15 @@ export const agentsApi = {
       stream,
       abort: () => controller.abort(),
     }
+  },
+
+  getRunSnapshot: async (
+    agentId: string,
+    runId: string,
+  ): Promise<AgentRunSnapshot> => {
+    return api.get<AgentRunSnapshot>(
+      `/agents/${agentId}/chat/runs/${runId}/snapshot`
+    )
   },
 
   /** Submit one structured answer set for a waiting ask_user run. */
@@ -1579,6 +1618,10 @@ export const publicAgentsApi = {
    */
   getRunStatus: async (agentId: string, runId: string): Promise<AgentRunStatusOut> => {
     return api.get<AgentRunStatusOut>(`/agents/${agentId}/chat/runs/${runId}`)
+  },
+
+  getRunSnapshot: async (agentId: string, runId: string): Promise<AgentRunSnapshot> => {
+    return api.get<AgentRunSnapshot>(`/agents/${agentId}/chat/runs/${runId}/snapshot`)
   },
 
   /**

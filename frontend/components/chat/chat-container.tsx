@@ -479,7 +479,10 @@ export function ChatContainer({
           <MessageScrollerViewport
             data-chat-scroller
             ref={setViewport}
-            className="scroll-fade-y pt-[60px] [scrollbar-gutter:stable] overscroll-contain"
+            className={cn(
+              "scroll-fade-y [scrollbar-gutter:stable] overscroll-contain",
+              headerInset && "pt-[60px]",
+            )}
             onScroll={handleScroll}
           >
             <MessageScrollerContent className="gap-0" aria-busy={isLoading || isStreaming}>
@@ -543,7 +546,10 @@ export function ChatContainer({
       {showUserMessageScale && (
         <div
           data-user-message-scale
-          className="pointer-events-none absolute bottom-0 right-2 z-10 w-8"
+          className={cn(
+            "pointer-events-none absolute bottom-0 right-2 z-10 w-8",
+            headerInset && "top-[60px]",
+          )}
         >
           {userMessageTicks.map((tick) => (
             <Tooltip key={tick.id}>

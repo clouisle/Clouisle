@@ -302,6 +302,164 @@ class MicroBatchingCollector:
         self.batch_type: str | None = None
         self.batch_deltas: list[str] = []
         self.batch_deadline: float | None = None
+        self.cached_projection: dict[str, Any] | None = None
+        self.cached_projection_sequence = 0
+        self.cached_projection_at = 0.0
+        self.cached_projection_saved_at = 0.0
+        self.cached_projection_part_index = 0
+
+    async def _update_cached_projection(
+        self,
+        event_type: str,
+        payload: dict[str, Any],
+        sequence: int,
+    ) -> None:
+        if not self.canonical_message_id:
+            return
+        now = asyncio.get_running_loop().time()
+        projection = self.cached_projection
+        if projection is None:
+            projection = {
+                "message_id": str(self.canonical_message_id),
+                "text": "",
+                "reasoning": "",
+                "parts": [],
+            }
+
+        if event_type == "content_delta":
+            projection["text"] = str(projection["text"]) + str(
+                payload.get("delta") or ""
+            )
+            last_part = projection["parts"][-1] if projection["parts"] else None
+            if isinstance(last_part, dict) and last_part.get("type") == "text":
+                last_part["text"] = str(last_part.get("text") or "") + str(
+                    payload.get("delta") or ""
+                )
+            else:
+                projection["parts"].append(
+                    {"type": "text", "text": str(payload.get("delta") or "")}
+                )
+        elif event_type == "reasoning_delta":
+            projection["reasoning"] = str(projection["reasoning"]) + str(
+                payload.get("delta") or ""
+            )
+            last_part = projection["parts"][-1] if projection["parts"] else None
+            if isinstance(last_part, dict) and last_part.get("type") == "reasoning":
+                last_part["text"] = str(last_part.get("text") or "") + str(
+                    payload.get("delta") or ""
+                )
+            else:
+                projection["parts"].append(
+                    {
+                        "type": "reasoning",
+                        "text": str(payload.get("delta") or ""),
+                        "state": "streaming",
+                    }
+                )
+        elif event_type == "reasoning_end":
+            last_part = projection["parts"][-1] if projection["parts"] else None
+            if isinstance(last_part, dict) and last_part.get("type") == "reasoning":
+                last_part["state"] = "done"
+        elif event_type in {
+            "tool_call",
+            "tool_result",
+            "tool_progress",
+            "rag_start",
+            "rag_context",
+            "compression_start",
+            "compression_end",
+            "media_result",
+            "output_truncated",
+            "iteration_cap_reached",
+            "message_end",
+        }:
+            projection["parts"].append(
+                {
+                    "type": event_type,
+                    "payload": payload,
+                    "part_index": self.cached_projection_part_index,
+                    "round_id": (
+                        str(self.run_obj.active_round_id)
+                        if self.run_obj and self.run_obj.active_round_id
+                        else None
+                    ),
+                }
+            )
+            self.cached_projection_part_index += 1
+        self.cached_projection = projection
+        self.cached_projection_sequence = sequence
+        self.cached_projection_at = now
+
+        if event_type not in self.BATCH_DELTA_TYPES and self.run_obj:
+            self.cached_projection_saved_at = now
+            await self._persist_cached_projection(sequence)
+        elif (
+            now - self.cached_projection_saved_at >= 1.0
+            and self.run_obj
+            and sequence == getattr(self.run_obj, "stream_sequence", 0) + 1
+        ):
+            self.cached_projection_saved_at = now
+            asyncio.create_task(self._persist_cached_projection(sequence))
+
+    async def _persist_cached_projection(self, sequence: int) -> None:
+        projection = json.loads(json.dumps(self.cached_projection or {}))
+        projection.setdefault(
+            "message_id",
+            str(self.canonical_message_id) if self.canonical_message_id else None,
+        )
+        projection.setdefault("text", "")
+        projection.setdefault("reasoning", "")
+        projection.setdefault(
+            "parts",
+            [],
+        )
+        projection["through_sequence"] = sequence
+        try:
+            from tortoise.transactions import in_transaction
+
+            async with in_transaction() as conn:
+                run = (
+                    await AgentRun.filter(id=self.run_obj.id)
+                    .using_db(conn)
+                    .select_for_update()
+                    .first()
+                )
+                if (
+                    run is None
+                    or run.stream_sequence != sequence
+                    or (
+                        getattr(self.stream, "worker_generation", None) is not None
+                        and run.worker_generation != self.stream.worker_generation
+                    )
+                ):
+                    return
+                run.active_projection = projection
+                await run.save(
+                    using_db=conn,
+                    update_fields=["active_projection"],
+                )
+        except Exception:
+            logger.debug(
+                "Failed to persist AgentRun %s projection",
+                self.run_obj.id,
+                exc_info=True,
+            )
+
+    async def snapshot(self) -> dict[str, Any]:
+        run = await AgentRun.get_or_none(id=self.run_obj.id)
+        projection = dict(self.cached_projection or {})
+        projection.setdefault(
+            "message_id",
+            str(self.canonical_message_id) if self.canonical_message_id else None,
+        )
+        projection.setdefault("text", "")
+        projection.setdefault("reasoning", "")
+        projection.setdefault("parts", [])
+        return {
+            **projection,
+            "stream_epoch": str(run.stream_epoch) if run else None,
+            "through_sequence": self.cached_projection_sequence,
+        }
 
     async def flush(self) -> None:
         """Flush currently buffered delta tokens to the event stream."""
@@ -318,11 +476,16 @@ class MicroBatchingCollector:
         round_id = (
             getattr(self.run_obj, "active_round_id", None) if self.run_obj else None
         )
-        await self.stream.publish(
+        event = await self.stream.publish(
             current_type,
             {"delta": merged},
             round_id=round_id,
             message_id=self.canonical_message_id,
+        )
+        await self._update_cached_projection(
+            current_type,
+            {"delta": merged},
+            getattr(event, "sequence", 0),
         )
 
     async def run_loop(self) -> None:
@@ -406,11 +569,16 @@ class MicroBatchingCollector:
                                 "Failed to persist compression event for AgentRun %s",
                                 self.run_obj.id,
                             )
-                    await self.stream.publish(
+                    published = await self.stream.publish(
                         event_type,
                         event_payload,
                         round_id=round_id,
                         message_id=self.canonical_message_id,
+                    )
+                    await self._update_cached_projection(
+                        event_type,
+                        event_payload,
+                        published.sequence,
                     )
             except Exception:
                 run_id = (
@@ -553,8 +721,9 @@ async def _rebuild_context(
         )
     image_inventory_text = user_message_text
 
-    stream = AgentRunStream(UUID(payload["run_id"]))
-    await stream.seed_sequence()
+    # The durable run is loaded by run_agent_round before this context is
+    # built. The collector receives that generation through the stream passed
+    # to the formatter below.
 
     loop_context = AgentLoopContext(
         agent=agent,
@@ -1185,6 +1354,8 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
             if current is None:
                 raise LookupError("run not found")
             return {"status": current.status.value}
+    stream = AgentRunStream(run.id)
+    stream.worker_generation = getattr(run, "worker_generation", 0)
     if (
         run.status == AgentRunStatus.STOPPING
         or await agent_run_store.has_pending_inputs(run.id, kind=AgentRunInputKind.STOP)
@@ -1213,8 +1384,6 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
         if stopped is None:
             raise LookupError("run not found")
         if transitioned and stopped.status == AgentRunStatus.STOPPED:
-            stream = AgentRunStream(run.id)
-            await stream.seed_sequence()
             await stream.publish("run_end", {"status": "stopped"})
         return {"status": stopped.status.value}
     agent = await Agent.get_or_none(id=UUID(payload["agent_id"]))
@@ -1222,7 +1391,7 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
     if not agent or not conversation:
         from app.services.agent_run_errors import friendly_context_lost_error
 
-        failed, _ = await _transition_active_run(
+        failed, transitioned = await _transition_active_run(
             run,
             AgentRunStatus.FAILED,
             allowed_statuses=(AgentRunStatus.RUNNING, AgentRunStatus.STOPPING),
@@ -1232,9 +1401,16 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
         )
         if failed is None:
             raise LookupError("run not found")
+        if transitioned:
+            await stream.publish(
+                "error",
+                {
+                    "code": "context_lost",
+                    "msg": failed.error_message or "Run context lost",
+                },
+            )
+            await stream.publish("run_end", {"status": "failed"})
         return {"status": failed.status.value}
-    stream = AgentRunStream(run.id)
-    await stream.seed_sequence()
     owned = await agent_run_store.acquire_run_lock(run.id, conversation.id)
     if not owned:
         current = await agent_run_store.get_run(run.id)
@@ -1281,9 +1457,44 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
         await stream.publish("run_end", {"status": "failed"})
         return {"status": AgentRunStatus.FAILED.value}
     lease_stop = asyncio.Event()
+    execution_task = asyncio.current_task()
+    run_generation = getattr(run, "worker_generation", 0)
+
+    async def generation_fence() -> None:
+        while not lease_stop.is_set():
+            try:
+                await asyncio.wait_for(lease_stop.wait(), timeout=5)
+                return
+            except asyncio.TimeoutError:
+                pass
+            try:
+                current = await agent_run_store.get_run(run.id)
+                if (
+                    current is None
+                    or getattr(current, "worker_generation", run_generation)
+                    != run_generation
+                    or current.status
+                    in {
+                        AgentRunStatus.COMPLETED,
+                        AgentRunStatus.STOPPED,
+                        AgentRunStatus.FAILED,
+                        AgentRunStatus.INTERRUPTED,
+                    }
+                ):
+                    if execution_task is not None and not execution_task.done():
+                        execution_task.cancel()
+                    return
+            except Exception:
+                logger.warning(
+                    "Failed to verify AgentRun %s generation fence",
+                    run.id,
+                    exc_info=True,
+                )
+
     heartbeat_task = asyncio.create_task(
         agent_run_store.heartbeat_run_lock(run.id, conversation.id, lease_stop)
     )
+    generation_fence_task = asyncio.create_task(generation_fence())
 
     event_queue: asyncio.Queue[tuple[str, dict[str, Any]] | None] = asyncio.Queue()
     publisher_task: asyncio.Task[None] | None = None
@@ -1299,6 +1510,12 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
         run=run,
         canonical_message_id=canonical_message_id,
     )
+    from app.services.agent_run_snapshot import register_projection_reader
+
+    async def read_projection(target_run_id: UUID) -> dict[str, Any] | None:
+        return await collector.snapshot() if target_run_id == run.id else None
+
+    register_projection_reader(read_projection)
 
     async def publish_queued_events() -> None:
         await collector.run_loop()
@@ -1421,6 +1638,8 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
                     )
                     if current is not None and transitioned:
                         await stream.publish("run_end", {"status": "stopped"})
+                    if current is None:
+                        raise LookupError("run not found")
                 return {"status": current.status.value}
             payload = updated_payload
             resume_tool_result = payload.pop("resume_tool_result", None)
@@ -2081,6 +2300,11 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
         try:
             await heartbeat_task
         finally:
+            generation_fence_task.cancel()
+            try:
+                await generation_fence_task
+            except asyncio.CancelledError:
+                pass
             try:
                 if publisher_task is not None:
                     await event_queue.put(None)

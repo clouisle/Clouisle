@@ -12,6 +12,7 @@
     "backToWorkspace": "Back to Workspace",
     "unknown": "An unknown error occurred",
     "networkError": "Network connection failed",
+    "runRecoveryUnavailable": "The full run progress could not be recovered. Reopen the conversation later to see the result.",
     "quotaExceeded": "{type} quota exceeded",
     "quotaTypeInput": "Input",
     "quotaTypeOutput": "Output",
