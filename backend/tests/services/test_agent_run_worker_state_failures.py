@@ -98,6 +98,12 @@ def _stream():
     return SimpleNamespace(seed_sequence=AsyncMock(), publish=AsyncMock())
 
 
+@asynccontextmanager
+async def _no_transaction():
+    """Faked ORM writes need no connection for the unit transition."""
+    yield SimpleNamespace()
+
+
 def _run(status=AgentRunStatus.RUNNING, **values):
     run = SimpleNamespace(
         id=uuid4(),
@@ -513,6 +519,7 @@ async def test_steer_input_extends_an_existing_working_history(monkeypatch):
         branch_parent_id=new_user.id,
         save=AsyncMock(),
     )
+    monkeypatch.setattr(worker, "in_transaction", _no_transaction)
     monkeypatch.setattr(worker.Message, "create", AsyncMock(return_value=new_user))
     monkeypatch.setattr(
         worker,

@@ -1416,6 +1416,9 @@ class _ProductHost:
         self.state = state
         self.provider = provider
         self.adapter = adapter
+        # Assistant narratives that live only in ``working_history_override``
+        # (pause-turn continuations) until the round switch persists them.
+        self._narrative_entries: list[dict[str, Any]] = []
 
     # -- directory -----------------------------------------------------
     async def tools_for_turn(self, iteration: int | None = None) -> Sequence[ToolSpec]:
@@ -1626,6 +1629,9 @@ class _ProductHost:
             round_index=self.state.next_round_index(),
             iteration=iteration,
         )
+        override = self.context.working_history_override
+        if override:
+            self._narrative_entries.append(override[-1])
 
     # -- pause ---------------------------------------------------------
     async def pause(self, checkpoint: Checkpoint) -> None:
@@ -1656,6 +1662,7 @@ class _ProductHost:
             ),
             remaining_tool_calls=remaining,
             output_truncated=checkpoint.output_truncated,
+            created_message_count=self.state.created_message_count,
         )
 
     # -- inputs / stop / heartbeat ------------------------------------
@@ -1686,6 +1693,7 @@ class _ProductHost:
             for item in items:
                 await self.input_consumed(item)
             return
+        await self._persist_narrative_history()
         self.state.sync_live_result()
         await self.context.begin_input_round(
             items,

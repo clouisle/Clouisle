@@ -1044,8 +1044,6 @@ async def test_load_authorized_tools_dedupes_catalog_and_readback(monkeypatch):
 async def test_run_formatter_persists_compression_only_for_matching_round(
     monkeypatch,
 ):
-    import tortoise.transactions
-
     from app.services import agent_run_worker as worker
 
     class _Query:
@@ -1065,7 +1063,7 @@ async def test_run_formatter_persists_compression_only_for_matching_round(
     async def transaction(*_args, **_kwargs):
         yield object()
 
-    monkeypatch.setattr(tortoise.transactions, "in_transaction", transaction)
+    monkeypatch.setattr(worker, "in_transaction", transaction)
 
     async def exercise(fresh):
         class _AgentRun:
@@ -1102,6 +1100,42 @@ async def test_run_formatter_persists_compression_only_for_matching_round(
     stream, run = await exercise(failing)
     failing.save.assert_awaited_once()
     assert stream.publish.await_args_list[0].args[0] == "compression_end"
+
+
+@pytest.mark.asyncio
+async def test_collector_begin_round_reanchors_the_projection():
+    """A new assistant round must not inherit the previous row's cached parts."""
+    from app.services import agent_run_worker as worker
+
+    old_canonical = uuid4()
+    new_canonical = uuid4()
+    collector = worker.MicroBatchingCollector(
+        event_queue=asyncio.Queue(),
+        stream=SimpleNamespace(publish=AsyncMock()),
+        run=None,
+        canonical_message_id=old_canonical,
+    )
+    collector.cached_projection = {
+        "message_id": str(old_canonical),
+        "text": "first answer",
+        "reasoning": "",
+        "parts": [{"type": "text", "text": "first answer"}],
+    }
+    collector.cached_projection_sequence = 5
+    collector.cached_projection_part_index = 3
+
+    await collector.begin_round(new_canonical, sequence=9)
+
+    assert collector.canonical_message_id == new_canonical
+    assert collector.cached_projection == {
+        "message_id": str(new_canonical),
+        "text": "",
+        "reasoning": "",
+        "parts": [],
+    }
+    # The stream cursor moves with the new round instead of rewinding.
+    assert collector.cached_projection_sequence == 9
+    assert collector.cached_projection_part_index == 0
 
 
 @pytest.mark.asyncio

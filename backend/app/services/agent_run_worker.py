@@ -36,6 +36,8 @@ from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
+from tortoise.transactions import in_transaction
+
 from app.core.config import settings
 from app.core.timezone import now_utc
 from app.core.tool_secrets import decrypt_tool_secret, encrypt_tool_secret
@@ -308,6 +310,21 @@ class MicroBatchingCollector:
         self.cached_projection_saved_at = 0.0
         self.cached_projection_part_index = 0
 
+    async def begin_round(self, canonical_message_id: UUID, sequence: int) -> None:
+        """Start a fresh projection for a newly created assistant round.
+
+        The cached projection belongs to the previous assistant. Keeping it
+        would append the new round's deltas to the old ``message_id`` and
+        persist the combined parts under the finished row, so reconnects would
+        replay the first assistant with the second round's output. The reset is
+        stored with the round's first sequence so the replay cursor advances
+        instead of rewinding.
+        """
+        self.canonical_message_id = canonical_message_id
+        self.cached_projection = None
+        self.cached_projection_part_index = 0
+        await self._update_cached_projection("message_start", {}, sequence)
+
     async def _update_cached_projection(
         self,
         event_type: str,
@@ -415,8 +432,6 @@ class MicroBatchingCollector:
         )
         projection["through_sequence"] = sequence
         try:
-            from tortoise.transactions import in_transaction
-
             async with in_transaction() as conn:
                 run = (
                     await AgentRun.filter(id=self.run_obj.id)
@@ -535,8 +550,6 @@ class MicroBatchingCollector:
                     )
                     if event_type == "compression_end" and self.run_obj:
                         try:
-                            from tortoise.transactions import in_transaction
-
                             async with in_transaction() as conn:
                                 fresh = (
                                     await AgentRun.filter(id=self.run_obj.id)
@@ -1548,6 +1561,21 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
             "is_first_round": True,
         },
     }
+    # Identity fields a durable pause copies into its resume payload. A steer
+    # replaces them so the resumed worker rebuilds the active user message and
+    # round instead of the run's original input.
+    resume_identity: dict[str, Any] = {
+        "user_message_id": payload.get("user_message_id"),
+        "round_id": payload.get("round_id"),
+        "message": payload.get("message"),
+        "history_before_message_created_at": payload.get(
+            "history_before_message_created_at"
+        ),
+        "include_current_user_message": payload.get(
+            "include_current_user_message", True
+        ),
+        "exclude_message_ids": list(payload.get("exclude_message_ids") or []),
+    }
     persisted_dependency_metrics = 0
 
     async def _persist_dependency_metrics() -> None:
@@ -1825,54 +1853,45 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
             accepted_request_id = getattr(last_item, "request_id", None)
 
             new_round_id = uuid4()
+            previous_round_id = run.active_round_id
+            previous_canonical_id = run.canonical_message_id
             try:
-                new_user = await Message.create(
-                    conversation=conversation,
-                    role=MessageRole.USER,
-                    content=combined_content,
-                    branch_parent_id=prev_canonical.id,
-                    round_id=new_round_id,
-                    round_index=0,
-                    round_role=MessageRoundRole.USER_INPUT,
-                    is_round_canonical=True,
-                    is_active=True,
-                    agent_run_id=run.id,
-                )
-                new_canonical = await _create_placeholder(
-                    conversation,
-                    new_user,
-                    run,
-                    round_id=new_round_id,
-                )
-
-                from app.models.user import User
-                from app.services.audit_log import AuditLogService
-
-                run_user = await User.get_or_none(id=conversation.user_id)
-                for created_msg, role_label in (
-                    (new_user, "user_input"),
-                    (new_canonical, "assistant_final"),
-                ):
-                    after_snapshot = AuditLogService.snapshot(created_msg, "message")
-                    changes = AuditLogService.build_changes({}, after_snapshot)
-                    await AuditLogService.log(
-                        user=run_user,
-                        action="create_message",
-                        resource_type="message",
-                        resource_id=created_msg.id,
-                        resource_name=str(created_msg.id),
-                        operation="create",
-                        status="success",
-                        changes=changes,
-                        metadata={
-                            "run_id": str(run.id),
-                            "conversation_id": str(conversation.id),
-                            "round_id": str(new_round_id),
-                            "round_role": role_label,
-                            "sequence": accepted_sequence,
-                        },
+                # A steer becomes visible only once its assistant row exists:
+                # commit the user row, the placeholder and the run pointers as
+                # one transition so a partial write cannot leave an active
+                # user message without the round that answers it.
+                async with in_transaction() as conn:
+                    new_user = await Message.create(
+                        conversation=conversation,
+                        role=MessageRole.USER,
+                        content=combined_content,
+                        branch_parent_id=prev_canonical.id,
+                        round_id=new_round_id,
+                        round_index=0,
+                        round_role=MessageRoundRole.USER_INPUT,
+                        is_round_canonical=True,
+                        is_active=True,
+                        agent_run_id=run.id,
+                        using_db=conn,
+                    )
+                    new_canonical = await _create_placeholder(
+                        conversation,
+                        new_user,
+                        run,
+                        round_id=new_round_id,
+                        using_db=conn,
+                    )
+                    run.active_round_id = new_round_id
+                    run.canonical_message_id = new_canonical.id
+                    await run.save(
+                        using_db=conn,
+                        update_fields=["active_round_id", "canonical_message_id"],
                     )
             except Exception as persist_err:
+                # The previous round stays the run's finalized owner; only the
+                # run itself records the transition failure.
+                run.active_round_id = previous_round_id
+                run.canonical_message_id = previous_canonical_id
                 logger.error(
                     "Failed to persist input round messages for run %s: %s",
                     run.id,
@@ -1881,14 +1900,9 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
                 )
                 raise
 
-            run.active_round_id = new_round_id
-            run.canonical_message_id = new_canonical.id
-            await run.save(update_fields=["active_round_id", "canonical_message_id"])
-
             round_state["canonical"] = new_canonical
             canonical = new_canonical
             canonical_message_id = new_canonical.id
-            collector.canonical_message_id = new_canonical.id
 
             loop_context.round_id = new_round_id
             loop_context.protected_round_id = new_round_id
@@ -1899,6 +1913,48 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
             loop_context.include_current_user_message = True
             loop_context.current_images = None
             loop_context.exclude_message_ids = [new_canonical.id]
+
+            resume_identity.update(
+                user_message_id=str(new_user.id),
+                round_id=str(new_round_id),
+                message=combined_content,
+                history_before_message_created_at=None,
+                include_current_user_message=True,
+                exclude_message_ids=[str(new_canonical.id)],
+            )
+            # Retrieval and start metadata describe the run's original input;
+            # the steered message has neither, so a later resume must not
+            # replay them onto the new round.
+            payload.pop("rag_contexts", None)
+            payload.pop("message_start", None)
+
+            from app.models.user import User
+            from app.services.audit_log import AuditLogService
+
+            run_user = await User.get_or_none(id=conversation.user_id)
+            for created_msg, role_label in (
+                (new_user, "user_input"),
+                (new_canonical, "assistant_final"),
+            ):
+                after_snapshot = AuditLogService.snapshot(created_msg, "message")
+                changes = AuditLogService.build_changes({}, after_snapshot)
+                await AuditLogService.log(
+                    user=run_user,
+                    action="create_message",
+                    resource_type="message",
+                    resource_id=created_msg.id,
+                    resource_name=str(created_msg.id),
+                    operation="create",
+                    status="success",
+                    changes=changes,
+                    metadata={
+                        "run_id": str(run.id),
+                        "conversation_id": str(conversation.id),
+                        "round_id": str(new_round_id),
+                        "round_role": role_label,
+                        "sequence": accepted_sequence,
+                    },
+                )
 
             created_at_iso = (
                 new_user.created_at.isoformat()
@@ -1922,7 +1978,7 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
                 round_id=new_round_id,
                 message_id=new_canonical.id,
             )
-            await stream.publish(
+            start_event = await stream.publish(
                 "message_start",
                 {
                     "conversation_id": str(conversation.id),
@@ -1931,6 +1987,10 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
                 },
                 round_id=new_round_id,
                 message_id=new_canonical.id,
+            )
+            await collector.begin_round(
+                new_canonical.id,
+                int(getattr(start_event, "sequence", 0) or 0),
             )
 
             round_state["baseline"] = {
@@ -1971,6 +2031,10 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
         async def _pause_for_user(**interaction: Any) -> None:
             nonlocal pending_interaction
             resume_payload = dict(payload)
+            # Rebuild the paused round from the active user message and round
+            # after a steer, so resumed tool traces stay attached to it. The
+            # initial-round values survive untouched until a steer lands.
+            resume_payload.update(resume_identity)
             remaining_calls = interaction.get("remaining_tool_calls") or []
             if remaining_calls:
                 serialized: list[dict[str, Any]] = []
@@ -2003,7 +2067,11 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
                 loop_context.working_history_override or []
             )
             resume_payload["first_round_index"] = int(interaction["round_index"]) + 1
-            resume_payload["created_message_count"] = loop_context.created_message_count
+            resume_payload["created_message_count"] = int(
+                interaction.get(
+                    "created_message_count", loop_context.created_message_count
+                )
+            )
             resume_payload["iteration_offset"] = int(interaction["iteration_index"])
             resume_payload["output_truncated"] = bool(
                 interaction.get("output_truncated", False)
@@ -2348,6 +2416,7 @@ async def _create_placeholder(
     run: AgentRun,
     *,
     round_id: UUID | None = None,
+    using_db: Any = None,
 ) -> Message:
     return await Message.create(
         conversation=conversation,
@@ -2359,6 +2428,7 @@ async def _create_placeholder(
         round_role=MessageRoundRole.ASSISTANT_FINAL,
         is_round_canonical=True,
         agent_run_id=run.id,
+        using_db=using_db,
     )
 
 

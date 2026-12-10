@@ -1,11 +1,18 @@
 """Remaining durable AgentRun worker finalization boundaries."""
 
 import asyncio
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
+
+
+@asynccontextmanager
+async def _no_transaction():
+    """The consumer-visible unit test fakes every write."""
+    yield SimpleNamespace()
 
 
 @pytest.mark.asyncio
@@ -1184,6 +1191,7 @@ async def test_run_agent_round_consumed_inputs_persist_step_message_and_history(
     monkeypatch.setattr(
         agent_run_worker.Message, "get_or_none", AsyncMock(return_value=None)
     )
+    monkeypatch.setattr(agent_run_worker, "in_transaction", _no_transaction)
     monkeypatch.setattr(agent_run_worker.Message, "create", _message_create)
     monkeypatch.setattr(
         agent_run_worker,

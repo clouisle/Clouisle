@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
 import pytest
+
+
+@asynccontextmanager
+async def _no_transaction():
+    """The steering unit test fakes every write, so no connection is needed."""
+    yield SimpleNamespace()
 
 
 @pytest.mark.asyncio
@@ -105,6 +112,96 @@ async def test_product_host_begin_input_round_syncs_usage_and_resets_counters():
 
 
 @pytest.mark.asyncio
+async def test_product_host_persists_memory_only_assistant_history_before_switch(
+    monkeypatch,
+):
+    from app.services import agent_round
+    from app.services.harness_runtime import (
+        AgentLoopContext,
+        AgentLoopResult,
+        ClouisleModelAdapter,
+        ClouisleToolProvider,
+        _ProductHost,
+        _ProductState,
+    )
+    from clouisle_harness.types import Usage
+
+    persisted = AsyncMock(return_value=2)
+    monkeypatch.setattr(agent_round, "persist_assistant_step", persisted)
+
+    switched: list[tuple[int, int]] = []
+
+    async def _begin_input_round(
+        items,
+        *,
+        content: str,
+        reasoning: str,
+        round_index: int,
+        created_message_count: int,
+    ) -> None:
+        switched.append((round_index, created_message_count))
+
+    ctx = AgentLoopContext(
+        agent=SimpleNamespace(id=uuid4(), team_id=None),
+        conversation=SimpleNamespace(id=uuid4(), user_id=uuid4()),
+        user=SimpleNamespace(id=uuid4()),
+        model_id="gpt-4o",
+        tokenizer_model_id=None,
+        model_provider=None,
+        model_context_limit=None,
+        model_max_output_tokens=None,
+        model_used="gpt-4o",
+        user_message="hi",
+        round_id=uuid4(),
+        first_round_index=1,
+        created_message_count=2,
+        begin_input_round=_begin_input_round,
+    )
+    state = _ProductState(ctx)
+    state.result_owner = AgentLoopResult()
+    state.engine = SimpleNamespace(
+        usage=Usage(
+            prompt_tokens=1,
+            completion_tokens=1,
+            cache_read_tokens=0,
+            cache_creation_tokens=0,
+            total_input_tokens=1,
+        ),
+        _elapsed_ms=lambda: 10,
+        _first_token_time=None,
+        _started_monotonic=0.0,
+    )
+    host = _ProductHost(
+        ctx, state, ClouisleToolProvider(ctx, state), ClouisleModelAdapter(ctx)
+    )
+
+    await host.append_assistant_history(
+        content="pause narrative",
+        reasoning="thinking",
+        iteration=4,
+        provider_parts=[{"type": "text", "text": "pause narrative"}],
+    )
+    await host.begin_input_round(["steer"], content="", reasoning="", iteration=5)
+
+    # The narrative is durable before the round switch and counts as a step.
+    assert switched == [(2, 3)]
+    call = persisted.await_args
+    assert call.kwargs["content"] == "pause narrative"
+    assert call.kwargs["reasoning_content"] == "thinking"
+    assert call.kwargs["tool_calls"] is None
+    assert call.kwargs["provider_parts"] == [
+        {"type": "text", "text": "pause narrative"}
+    ]
+    assert call.kwargs["round_id"] == ctx.round_id
+    assert call.kwargs["round_index"] == 1
+
+    # The override mirror still carries the entry; a later switch must not
+    # write a duplicate row for it.
+    await host.begin_input_round(["steer"], content="", reasoning="", iteration=6)
+    persisted.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_worker_multi_round_steering_combines_inputs_and_tracks_usage_deltas(
     monkeypatch,
 ):
@@ -177,7 +274,7 @@ async def test_worker_multi_round_steering_combines_inputs_and_tracks_usage_delt
 
     placeholders_created: list[SimpleNamespace] = []
 
-    async def _placeholder(conv, u_msg, r, *, round_id=None):
+    async def _placeholder(conv, u_msg, r, *, round_id=None, using_db=None):
         msg = SimpleNamespace(
             id=uuid4(),
             conversation_id=conv.id,
@@ -341,6 +438,7 @@ async def test_worker_multi_round_steering_combines_inputs_and_tracks_usage_delt
         AsyncMock(return_value=[]),
     )
     monkeypatch.setattr(worker.Message, "get_or_none", AsyncMock(return_value=None))
+    monkeypatch.setattr(worker, "in_transaction", _no_transaction)
     monkeypatch.setattr(worker.Message, "create", _message_create)
     monkeypatch.setattr(worker, "_create_placeholder", _placeholder)
     monkeypatch.setattr(worker, "_rebuild_context", _rebuild)
