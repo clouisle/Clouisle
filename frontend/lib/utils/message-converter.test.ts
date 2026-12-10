@@ -215,33 +215,53 @@ describe('message converter', () => {
     ])
   })
 
-  it('converts user_input step into user-instruction part in assistant message', () => {
-    const converted = convertBackendMessage(message({
-      content: 'Here is the Beijing weather report',
-      steps: [
-        {
-          id: 'step-1',
-          role: 'assistant',
-          content: 'Checking Shanghai weather',
-          tool_calls: [{ id: 'call-1', name: 'web_search', display_name: 'Search', arguments: { query: 'Shanghai' } }],
-          round_index: 1,
-          created_at: '2026-07-19T00:00:01.000Z',
-        },
-        {
-          id: 'step-2',
-          role: 'user',
-          round_role: 'user_input',
-          content: 'What about Beijing?',
-          round_index: 2,
-          created_at: '2026-07-19T00:00:02.000Z',
-        },
-      ],
-    }))
+  it('preserves steered assistant rounds as normal non-errored messages alongside canonical user messages', () => {
+    const converted = convertBackendMessages([
+      message({
+        id: 'u-1',
+        role: 'user',
+        content: 'Check Shanghai weather',
+      }),
+      message({
+        id: 'a-1',
+        role: 'assistant',
+        content: '',
+        round_status: 'steered',
+        steps: [
+          {
+            id: 'step-1',
+            role: 'assistant',
+            content: 'Checking Shanghai weather',
+            tool_calls: [{ id: 'call-1', name: 'web_search', display_name: 'Search', arguments: { query: 'Shanghai' } }],
+            round_index: 1,
+            created_at: '2026-07-19T00:00:01.000Z',
+          },
+        ],
+      }),
+      message({
+        id: 'u-2',
+        role: 'user',
+        content: 'What about Beijing?',
+        round_role: 'user_input',
+      }),
+      message({
+        id: 'a-2',
+        role: 'assistant',
+        content: 'Here is the Beijing weather report',
+        round_status: 'completed',
+      }),
+    ])
 
-    expect(converted?.parts).toContainEqual({
-      type: 'user-instruction',
-      content: 'What about Beijing?',
-    })
+    expect(converted.map((m) => [m.id, m.role])).toEqual([
+      ['u-1', 'user'],
+      ['a-1', 'assistant'],
+      ['u-2', 'user'],
+      ['a-2', 'assistant'],
+    ])
+    expect(converted[1].metadata?.isError).toBe(false)
+    expect(converted[1].metadata?.isManuallyStopped).toBe(false)
+    expect(converted[1].parts.some((p) => p.type === 'tool-call')).toBe(true)
+    expect(converted[2].parts).toEqual([{ type: 'text', text: 'What about Beijing?', state: 'done' }])
   })
   it('restores citation sources from persisted Agentic tool results', () => {
     const converted = convertBackendMessage(message({

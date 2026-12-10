@@ -1239,4 +1239,20 @@ describe('PublicChatPage', () => {
     expect(getConversation).toHaveBeenCalledWith('conv-2')
     expect(output()).not.toContain('data-preview')
   })
+
+  test('renders queued input indicator with +N badge when multiple inputs are queued', async () => {
+    chatState.messages = [{ id: 'm-1', role: 'user', parts: [{ type: 'text', text: 'hi' }] }]
+    chatState.pendingRunInputs = [
+      { content: 'First steer instruction', requestId: 'req-1' },
+      { content: 'Second steer instruction', requestId: 'req-2' },
+      { content: 'Third steer instruction', requestId: 'req-3' },
+    ]
+    render()
+    await flush()
+
+    const rendered = output()
+    expect(rendered).toContain('queuedInputs')
+    expect(rendered).toContain('First steer instruction')
+    expect(rendered).toContain('+2')
+  })
 })

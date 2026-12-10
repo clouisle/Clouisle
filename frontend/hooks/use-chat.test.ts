@@ -2088,17 +2088,25 @@ describe('useChat', () => {
     )
   })
 
-  it('submits steering to the active run and commits the queued user message', async () => {
-    const release = deferred<StreamEvent>()
-    const runEvent = (sequence: number, type: string, payload: Record<string, unknown>) => ({
+  it('submits steering to the active run and commits a new user + assistant round', async () => {
+    const releaseEnd = deferred<StreamEvent>()
+    const releaseAccepted = deferred<StreamEvent>()
+    const releaseStart = deferred<StreamEvent>()
+    const releaseDelta = deferred<StreamEvent>()
+    const releaseFinalEnd = deferred<StreamEvent>()
+    const runEvent = (sequence: number, type: string, payload: Record<string, unknown>, messageId = 'assistant-1') => ({
       event: type,
-      data: { run_id: 'run-1', sequence, timestamp: '2026-08-31T00:00:00Z', type, payload },
+      data: { run_id: 'run-1', sequence, timestamp: '2026-08-31T00:00:00Z', message_id: messageId, type, payload },
     })
     streamEvents = [
       runEvent(1, 'run_start', { status: 'running', run_id: 'run-1' }),
       runEvent(2, 'message_start', { conversation_id: 'conversation-1', message_id: 'assistant-1' }),
-      release.promise,
-      runEvent(4, 'run_end', { status: 'completed', message_id: 'assistant-1' }),
+      releaseEnd.promise,
+      releaseAccepted.promise,
+      releaseStart.promise,
+      releaseDelta.promise,
+      releaseFinalEnd.promise,
+      runEvent(8, 'run_end', { status: 'completed', message_id: 'assistant-2' }, 'assistant-2'),
     ]
     chatStream.mockReturnValue({ stream: Promise.resolve(new Response()), abort: mock() })
 
@@ -2109,32 +2117,49 @@ describe('useChat', () => {
       expect.objectContaining({ content: 'steer this run' }),
     ])
 
-    release.resolve(runEvent(3, 'input_accepted', {
+    releaseEnd.resolve(runEvent(3, 'message_end', { usage: {} }, 'assistant-1'))
+    releaseAccepted.resolve(runEvent(4, 'input_accepted', {
       kind: 'steer',
       content: 'steer this run',
       sequence: 1,
-    }))
+      user_message_id: 'user-steer-1',
+      message_id: 'assistant-2',
+      created_at: '2026-08-31T00:00:01Z',
+    }, 'assistant-2'))
+    releaseStart.resolve(runEvent(5, 'message_start', {
+      conversation_id: 'conversation-1',
+      message_id: 'assistant-2',
+      user_message_id: 'user-steer-1',
+    }, 'assistant-2'))
+    releaseDelta.resolve(runEvent(6, 'content_delta', { delta: 'steered reply' }, 'assistant-2'))
+    releaseFinalEnd.resolve(runEvent(7, 'message_end', { usage: {} }, 'assistant-2'))
     await sending
 
     expect(postRunInput).toHaveBeenCalledWith('agent-1', 'run-1', expect.objectContaining({
       delivery: 'steer',
       content: 'steer this run',
     }))
-
-    const assistant = result.messages.find((message) => message.role === 'assistant')
-    expect(assistant?.parts).toContainEqual({
-      type: 'user-instruction',
-      content: 'steer this run',
-    })
+    expect(result.pendingRunInputs).toEqual([])
+    expect(result.messages.map((m) => [m.id, m.role])).toEqual([
+      [expect.any(String), 'user'],
+      ['assistant-1', 'assistant'],
+      ['user-steer-1', 'user'],
+      ['assistant-2', 'assistant'],
+    ])
+    expect(result.messages[2].parts).toEqual([{ type: 'text', text: 'steer this run' }])
+    expect(result.messages[3].parts).toEqual([
+      { type: 'task', taskType: 'generating', state: 'completed' },
+      { type: 'text', text: 'steered reply', state: 'done' },
+    ])
   })
-  it('creates a user message when a replayed input acceptance has no local pending row', async () => {
-    const runEvent = (sequence: number, type: string, payload: Record<string, unknown>) => ({
+  it('inserts a canonical user message idempotently when replaying input_accepted without local pending row', async () => {
+    const runEvent = (sequence: number, type: string, payload: Record<string, unknown>, messageId = 'assistant-1') => ({
       event: type,
       data: {
         run_id: 'run-1',
         sequence,
         timestamp: '2026-08-31T00:00:00Z',
-        message_id: type === 'input_accepted' ? 'assistant-1' : undefined,
+        message_id: messageId,
         type,
         payload,
       },
@@ -2142,18 +2167,31 @@ describe('useChat', () => {
     streamEvents = [
       runEvent(1, 'run_start', { status: 'running', run_id: 'run-1' }),
       runEvent(2, 'message_start', { conversation_id: 'conversation-1', message_id: 'assistant-1' }),
-      runEvent(3, 'input_accepted', { kind: 'steer', content: 'replayed instruction', sequence: 1 }),
-      runEvent(4, 'run_end', { status: 'completed', message_id: 'assistant-1' }),
+      runEvent(3, 'message_end', { usage: {} }, 'assistant-1'),
+      runEvent(4, 'input_accepted', {
+        kind: 'steer',
+        content: 'replayed instruction',
+        sequence: 1,
+        user_message_id: 'user-steer-replayed',
+        message_id: 'assistant-2',
+        created_at: '2026-08-31T00:00:01Z',
+      }, 'assistant-2'),
+      runEvent(5, 'message_start', {
+        conversation_id: 'conversation-1',
+        message_id: 'assistant-2',
+        user_message_id: 'user-steer-replayed',
+      }, 'assistant-2'),
+      runEvent(6, 'run_end', { status: 'completed', message_id: 'assistant-2' }, 'assistant-2'),
     ]
     chatStream.mockReturnValue({ stream: Promise.resolve(new Response()), abort: mock() })
 
     await result.sendMessage('question')
 
-    const assistant = result.messages.find((message) => message.id === 'assistant-1')
-    expect(assistant?.parts).toContainEqual({
-      type: 'user-instruction',
-      content: 'replayed instruction',
-    })
+    const steeredUsers = result.messages.filter((message) => message.id === 'user-steer-replayed')
+    expect(steeredUsers).toHaveLength(1)
+    expect(steeredUsers[0].role).toBe('user')
+    expect(steeredUsers[0].parts).toEqual([{ type: 'text', text: 'replayed instruction' }])
+    expect(result.messages.some((message) => message.id === 'assistant-2')).toBe(true)
     expect(result.messages.find((message) => message.id === 'assistant-1')?.metadata).not.toHaveProperty('runInputState')
   })
 
@@ -2266,7 +2304,7 @@ describe('useChat', () => {
       text: 'late',
     })
   })
-  it('clears pendingRunInputs when stop is called and preserves user-instruction on reconnect', async () => {
+  it('clears pendingRunInputs when stop is called', async () => {
     const startRun = mock(async () => ({
       run_id: 'run-1',
       conversation_id: 'conversation-1',
@@ -2313,5 +2351,97 @@ describe('useChat', () => {
     expect(onError).toHaveBeenCalledWith({ message: 'Run input was rejected' })
     release.resolve(runEvent(3, 'run_end', { status: 'completed', message_id: 'assistant-1' }))
     await sending
+  })
+
+  it('skips replayed finished round messages and inserts input_accepted before existing next placeholder', async () => {
+    const storage = new Map<string, string>([
+      ['clouisle:agent-run:agent-1:conversation-1', JSON.stringify({ runId: 'run-1', lastSequence: 0 })],
+    ])
+    const originalWindow = globalThis.window
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: {
+        sessionStorage: {
+          getItem: (key: string) => storage.get(key) ?? null,
+          setItem: (key: string, value: string) => storage.set(key, value),
+          removeItem: (key: string) => storage.delete(key),
+        },
+      },
+    })
+    const onStreamEnd = mock()
+    try {
+      getRunStatus.mockResolvedValue({
+        id: 'run-1',
+        agent_id: 'agent-1',
+        conversation_id: 'conversation-1',
+        mode: 'send',
+        status: 'running',
+        canonical_message_id: 'assistant-2',
+      })
+      const release = deferred<StreamEvent>()
+      const runEvent = (sequence: number, type: string, payload: Record<string, unknown>, messageId = 'assistant-1') => ({
+        event: type,
+        data: { run_id: 'run-1', sequence, timestamp: '2026-08-31T00:00:00Z', message_id: messageId, type, payload },
+      })
+      streamEvents = [
+        runEvent(1, 'message_start', { conversation_id: 'conversation-1', message_id: 'assistant-1' }, 'assistant-1'),
+        runEvent(2, 'content_delta', { delta: 'should skip' }, 'assistant-1'),
+        runEvent(3, 'message_end', { usage: {} }, 'assistant-1'),
+        runEvent(4, 'input_accepted', {
+          kind: 'steer',
+          content: 'inserted before round 2 placeholder',
+          sequence: 1,
+          user_message_id: 'user-2',
+          message_id: 'assistant-2',
+          created_at: '2026-08-31T00:00:02Z',
+        }, 'assistant-2'),
+        runEvent(5, 'message_start', {
+          conversation_id: 'conversation-1',
+          message_id: 'assistant-2',
+          user_message_id: 'user-2',
+        }, 'assistant-2'),
+        release.promise,
+        runEvent(7, 'message_end', { usage: {} }, 'assistant-2'),
+      ]
+
+      streamRun.mockReturnValue({
+        stream: Promise.resolve(new Response()),
+        abort: mock(() => {}),
+      })
+      options = {
+        agentId: 'agent-1',
+        conversationId: 'conversation-1',
+        initialMessages: [
+          { id: 'user-1', role: 'user', parts: [{ type: 'text', text: 'first' }] },
+          { id: 'assistant-1', role: 'assistant', parts: [{ type: 'text', text: 'done round 1', state: 'done' }] },
+          {
+            id: 'assistant-2',
+            role: 'assistant',
+            parts: [{ type: 'task', taskType: 'generating', state: 'active' }],
+            metadata: { isLoading: true },
+          },
+        ],
+        onStreamEnd,
+      }
+      stateSlots = []
+      refSlots = []
+      renderHookHarness()
+      result.reconnect()
+      for (let i = 0; i < 12; i += 1) await flush()
+
+      release.resolve(runEvent(6, 'content_delta', { delta: 'round 2 answer' }, 'assistant-2'))
+      for (let i = 0; i < 8; i += 1) await flush()
+
+      expect(result.messages.find((m) => m.id === 'assistant-1')?.parts).toEqual([
+        { type: 'text', text: 'done round 1', state: 'done' },
+      ])
+      const user2Idx = result.messages.findIndex((m) => m.id === 'user-2')
+      const assistant2Idx = result.messages.findIndex((m) => m.id === 'assistant-2')
+      expect(user2Idx).toBeGreaterThan(-1)
+      expect(assistant2Idx).toBe(user2Idx + 1)
+      expect(result.messages[assistant2Idx].parts.some((p) => p.type === 'text' && p.text.includes('round 2 answer'))).toBe(true)
+    } finally {
+      Object.defineProperty(globalThis, 'window', { configurable: true, value: originalWindow })
+    }
   })
 })

@@ -729,7 +729,9 @@ def _prepare_round(
 
     run = run or _run()
     result = result or _round_result()
-    agent = SimpleNamespace(id=run.agent_id, rag_mode=OFF)
+    agent = SimpleNamespace(
+        id=run.agent_id, rag_mode=OFF, message_count=0, total_tokens=0
+    )
     conversation = SimpleNamespace(
         id=run.conversation_id,
         user_id=run.user_id,
@@ -738,10 +740,18 @@ def _prepare_round(
         token_usage=0,
     )
     user_message = SimpleNamespace(
-        id=uuid4(), content="question", rag_context=None, round_id=uuid4()
+        id=uuid4(),
+        conversation_id=run.conversation_id,
+        content="question",
+        rag_context=None,
+        round_id=uuid4(),
     )
     canonical = canonical or SimpleNamespace(
-        id=uuid4(), branch_parent_id=None, save=AsyncMock()
+        id=uuid4(),
+        conversation_id=run.conversation_id,
+        round_id=run.active_round_id,
+        branch_parent_id=user_message.id,
+        save=AsyncMock(),
     )
     stream = _stream()
     context = AgentLoopContext(
@@ -878,19 +888,39 @@ async def test_resume_reuses_canonical_message_and_publishes_tool_result(monkeyp
 @pytest.mark.asyncio
 async def test_steer_input_is_persisted_and_visible_as_a_step_message(monkeypatch):
     item = SimpleNamespace(
-        kind=AgentRunInputKind.STEER, content="please focus", sequence=3
+        kind=AgentRunInputKind.STEER,
+        content="please focus",
+        sequence=3,
+        request_id="req-3",
     )
-    step = SimpleNamespace(id=uuid4())
+    new_user = SimpleNamespace(id=uuid4(), created_at=None)
+    new_placeholder = SimpleNamespace(
+        id=uuid4(),
+        round_id=None,
+        branch_parent_id=new_user.id,
+        save=AsyncMock(),
+    )
 
     async def _consume(context):
-        await context.input_consumed(item)
+        await context.begin_input_round(
+            [item],
+            content="",
+            reasoning="",
+            round_index=1,
+            created_message_count=2,
+        )
 
-    run, stream, _canonical, context, _user_msg, _loop = _prepare_round(
+    run, stream, canonical, context, _user_msg, _loop = _prepare_round(
         monkeypatch, loop_callback=_consume
     )
     from app.services import agent_run_worker as worker
 
-    monkeypatch.setattr(worker.Message, "create", AsyncMock(return_value=step))
+    monkeypatch.setattr(worker.Message, "create", AsyncMock(return_value=new_user))
+    monkeypatch.setattr(
+        worker,
+        "_create_placeholder",
+        AsyncMock(side_effect=[canonical, new_placeholder]),
+    )
     monkeypatch.setattr(
         "app.models.user.User.get_or_none",
         AsyncMock(return_value=SimpleNamespace(id=run.user_id)),
@@ -903,25 +933,47 @@ async def test_steer_input_is_persisted_and_visible_as_a_step_message(monkeypatc
     )
     log = AsyncMock()
     monkeypatch.setattr("app.services.audit_log.AuditLogService.log", log)
+    monkeypatch.setattr(
+        "app.services.message_branching.activate_conversation_branch", AsyncMock()
+    )
+    monkeypatch.setattr(
+        "app.services.message_branching.get_prefix_path_before",
+        AsyncMock(return_value=[]),
+    )
+    monkeypatch.setattr(
+        worker.Conversation,
+        "filter",
+        lambda **_kwargs: SimpleNamespace(update=AsyncMock()),
+    )
+    monkeypatch.setattr(
+        worker.Agent, "filter", lambda **_kwargs: SimpleNamespace(update=AsyncMock())
+    )
 
     output = await run_agent_round(_round_payload(run))
 
     assert output["status"] == AgentRunStatus.COMPLETED.value
-    assert context.working_history_override[-1] == {
-        "role": "user",
-        "content": "please focus",
-        "round_id": str(run.active_round_id),
-        "round_index": 10_003,
-        "round_role": "user_input",
-        "is_round_canonical": True,
-        "round_status": "completed",
-    }
+    assert canonical.round_status == worker.MessageRoundStatus.STEERED
+    assert run.canonical_message_id == new_placeholder.id
+    assert context.working_history_override is None
+    assert context.current_user_message_id == new_user.id
     accepted = [
         call.args[1]
         for call in stream.publish.await_args_list
         if call.args and call.args[0] == "input_accepted"
     ]
-    assert accepted == [{"kind": "steer", "content": "please focus", "sequence": 3}]
+    assert len(accepted) == 1
+    assert accepted[0]["kind"] == "steer"
+    assert accepted[0]["content"] == "please focus"
+    assert accepted[0]["sequence"] == 3
+    assert accepted[0]["request_id"] == "req-3"
+    assert accepted[0]["user_message_id"] == str(new_user.id)
+    assert accepted[0]["message_id"] == str(new_placeholder.id)
+    event_names = [call.args[0] for call in stream.publish.await_args_list if call.args]
+    assert "message_end" in event_names
+    end_idx = event_names.index("message_end")
+    accepted_idx = event_names.index("input_accepted")
+    second_start_idx = event_names.index("message_start", accepted_idx)
+    assert end_idx < accepted_idx < second_start_idx
 
 
 @pytest.mark.asyncio
@@ -931,7 +983,13 @@ async def test_steer_input_persist_failure_fails_the_run(monkeypatch):
     )
 
     async def _consume(context):
-        await context.input_consumed(item)
+        await context.begin_input_round(
+            [item],
+            content="",
+            reasoning="",
+            round_index=1,
+            created_message_count=2,
+        )
 
     run, stream, _canonical, _context, _user, _loop = _prepare_round(
         monkeypatch, loop_callback=_consume

@@ -1245,6 +1245,9 @@ async def test_enqueue_existing_message_run_marks_failure_when_broker_rejects(
     monkeypatch.setattr(
         "app.services.agent_run_store.transition_run_if_status", transition
     )
+    monkeypatch.setattr(
+        chat.Message, "filter", lambda **_k: SimpleNamespace(update=AsyncMock())
+    )
 
     with pytest.raises(RuntimeError, match="broker down"):
         await chat._enqueue_existing_message_run(
@@ -1309,6 +1312,9 @@ async def test_enqueue_existing_message_run_records_celery_task_id(monkeypatch):
         run_agent_task,
         "apply_async",
         Mock(return_value=SimpleNamespace(id="task-42")),
+    )
+    monkeypatch.setattr(
+        chat.Message, "filter", lambda **_k: SimpleNamespace(update=AsyncMock())
     )
 
     result = await chat._enqueue_existing_message_run(

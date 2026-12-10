@@ -1,13 +1,14 @@
 import type { McpToolCallPart, MessagePart, ToolCallPart } from './types'
 import {
+  isFilePart,
   isToolCallPart,
   isMcpToolCallPart,
   isToolResultPart,
   isMcpToolResultPart,
+  isStoppedPart,
   isTaskPart,
   isTextPart,
   isReasoningPart,
-  isUserInstructionPart,
 } from './types'
 
 export type ToolActionCategory =
@@ -164,44 +165,101 @@ export function getActiveToolActions(parts: MessagePart[]): ActiveToolAction[] {
   return actions
 }
 
+export interface IndexedMessagePart {
+  part: MessagePart
+  index: number
+}
+
+export type AssistantTimelineBlock =
+  | { kind: 'text'; entry: IndexedMessagePart }
+  | { kind: 'trace'; entries: IndexedMessagePart[] }
+  | { kind: 'other'; entry: IndexedMessagePart }
+
+function isTraceTimelinePart(part: MessagePart, hideToolCalls: boolean): boolean {
+  if (isReasoningPart(part)) return true
+  if (isTaskPart(part)) return part.taskType !== 'thinking' && part.taskType !== 'generating'
+  if (!hideToolCalls && (
+    isToolCallPart(part)
+    || isMcpToolCallPart(part)
+    || isToolResultPart(part)
+    || isMcpToolResultPart(part)
+  )) {
+    return true
+  }
+  return false
+}
+
 /**
- * Identify TextParts that occur BEFORE a subsequent trace activity (tool call,
- * reasoning, RAG/compression task, or user instruction) in the same assistant
- * turn. Those parts are intermediate narration ("Let me check the config...")
- * and belong inside the collapsible process trace rather than the final reply.
+ * Partition an assistant message's ordered parts into interleaved blocks:
+ * visible narrative text paragraphs, contiguous collapsible trace groups
+ * (reasoning / tasks / tools), and other standalone parts (media, markers).
+ * Empty/whitespace-only text never splits adjacent trace groups.
  */
-export function findIntermediateTextPartIndexes(
-  entries: ReadonlyArray<{ part: MessagePart; index: number }>,
-): Set<number> {
-  let lastActivityOffset = -1
-  for (let offset = entries.length - 1; offset >= 0; offset -= 1) {
-    const { part } = entries[offset]
-    if (
+export function buildAssistantTimelineBlocks(
+  entries: ReadonlyArray<IndexedMessagePart>,
+  options: { hideReasoning?: boolean; hideToolCalls?: boolean } = {},
+): AssistantTimelineBlock[] {
+  const { hideReasoning = false, hideToolCalls = false } = options
+  const blocks: AssistantTimelineBlock[] = []
+  let currentTrace: IndexedMessagePart[] | null = null
+
+  const flushTrace = () => {
+    if (currentTrace && currentTrace.length > 0) {
+      blocks.push({ kind: 'trace', entries: currentTrace })
+    }
+    currentTrace = null
+  }
+
+  for (const entry of entries) {
+    const { part } = entry
+    if (isFilePart(part) || isStoppedPart(part)) {
+      continue
+    }
+    if (isTaskPart(part) && (part.taskType === 'thinking' || part.taskType === 'generating')) {
+      continue
+    }
+    if (isTextPart(part)) {
+      if (!part.text.trim()) {
+        continue
+      }
+      flushTrace()
+      blocks.push({ kind: 'text', entry })
+      continue
+    }
+    if (hideReasoning) {
+      if (isReasoningPart(part) || isTaskPart(part)) {
+        continue
+      }
+      if (!hideToolCalls && (
+        isToolCallPart(part)
+        || isMcpToolCallPart(part)
+        || isToolResultPart(part)
+        || isMcpToolResultPart(part)
+      )) {
+        flushTrace()
+        blocks.push({ kind: 'other', entry })
+        continue
+      }
+    }
+    if (isTraceTimelinePart(part, hideToolCalls)) {
+      if (!currentTrace) currentTrace = []
+      currentTrace.push(entry)
+      continue
+    }
+    if (hideToolCalls && (
       isToolCallPart(part)
       || isMcpToolCallPart(part)
       || isToolResultPart(part)
       || isMcpToolResultPart(part)
-      || isReasoningPart(part)
-      || isUserInstructionPart(part)
-      || (isTaskPart(part) && part.taskType !== 'generating')
-    ) {
-      lastActivityOffset = offset
-      break
+    )) {
+      continue
     }
+    flushTrace()
+    blocks.push({ kind: 'other', entry })
   }
 
-  const intermediate = new Set<number>()
-  if (lastActivityOffset <= 0) {
-    return intermediate
-  }
-
-  for (let offset = 0; offset < lastActivityOffset; offset += 1) {
-    const entry = entries[offset]
-    if (isTextPart(entry.part)) {
-      intermediate.add(entry.index)
-    }
-  }
-  return intermediate
+  flushTrace()
+  return blocks
 }
 
 export type SemanticTraceTranslator = (
@@ -479,6 +537,21 @@ export function summarizeCompletedTraceActions(
 ): string | null {
   const counts = new Map<TraceSummaryBucket, number>()
   let toolCount = 0
+  let failedCount = 0
+  const finishedToolCalls: Array<{
+    part: ToolCallPart | McpToolCallPart
+    category: ToolActionCategory
+  }> = []
+
+  const resultErrorByCallId = new Map<string, boolean>()
+  const callIds = new Set<string>()
+  for (const part of parts) {
+    if (isToolCallPart(part) || isMcpToolCallPart(part)) {
+      callIds.add(part.toolCallId)
+    } else if (isToolResultPart(part) || isMcpToolResultPart(part)) {
+      resultErrorByCallId.set(part.toolCallId, Boolean(part.isError))
+    }
+  }
 
   const bump = (bucket: TraceSummaryBucket, amount = 1) => {
     counts.set(bucket, (counts.get(bucket) ?? 0) + amount)
@@ -487,7 +560,7 @@ export function summarizeCompletedTraceActions(
   for (const part of parts) {
     if (isToolCallPart(part) || isMcpToolCallPart(part)) {
       if (part.toolName.toLowerCase().trim() === 'ask_user') continue
-      if (part.state !== 'done') continue
+      if (part.state !== 'done' && part.state !== 'error') continue
       const category = categorizeTool(
         part.toolName,
         part.input,
@@ -495,8 +568,18 @@ export function summarizeCompletedTraceActions(
       )
       bump(categoryToSummaryBucket(category))
       toolCount += 1
+      finishedToolCalls.push({ part, category })
+      if (part.state === 'error' || resultErrorByCallId.get(part.toolCallId) === true) {
+        failedCount += 1
+      }
     } else if (isTaskPart(part) && part.taskType === 'rag' && part.state === 'completed') {
       bump('kbSearches')
+    } else if (
+      (isToolResultPart(part) || isMcpToolResultPart(part))
+      && !callIds.has(part.toolCallId)
+      && part.isError
+    ) {
+      failedCount += 1
     }
   }
 
@@ -505,9 +588,29 @@ export function summarizeCompletedTraceActions(
     toolCount += unpairedToolResultCount
   }
 
-  // Pure reasoning / pure RAG without tool calls keeps its duration-based header.
+  // Pure reasoning / pure RAG without tool calls keeps its dedicated header.
   if (toolCount === 0) {
     return null
+  }
+
+  const sep = tReasoning('summaryListSeparator')
+  if (finishedToolCalls.length === 1 && unpairedToolResultCount === 0) {
+    const single = finishedToolCalls[0]
+    const isMcp = isMcpToolCallPart(single.part) || single.part.toolName.trim().toLowerCase().startsWith('mcp_')
+    if (!isMcp && (single.category === 'reading_file' || single.category === 'editing_file')) {
+      const displayName = cleanToolDisplayName(
+        single.part.toolName,
+        isToolCallPart(single.part) ? single.part.toolDisplayName : undefined,
+      )
+      const semantic = getSemanticToolCallLabel(single.part, displayName, tReasoning)
+      if (semantic) {
+        const segments = [semantic]
+        if (failedCount > 0) {
+          segments.push(tReasoning('summaryFailed', { count: failedCount }))
+        }
+        return segments.join(sep)
+      }
+    }
   }
 
   const ordered = SUMMARY_BUCKET_ORDER
@@ -530,8 +633,11 @@ export function summarizeCompletedTraceActions(
   if (overflowCount > 0) {
     segments.push(tReasoning('summaryMoreActions', { count: overflowCount }))
   }
+  if (failedCount > 0) {
+    segments.push(tReasoning('summaryFailed', { count: failedCount }))
+  }
 
-  const joined = segments.join(tReasoning('summaryListSeparator'))
+  const joined = segments.join(sep)
   // Capitalize leading lowercase English word (e.g. "ran 2 commands" -> "Ran 2 commands")
   // without altering CJK text or dotted translation keys in unit tests.
   return joined.replace(/^[a-z]+(?=\s)/, (word) => word[0].toUpperCase() + word.slice(1))

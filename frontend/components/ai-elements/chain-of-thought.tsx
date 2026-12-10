@@ -123,7 +123,7 @@ ChainOfThought.displayName = "ChainOfThought";
 export type ChainOfThoughtHeaderProps = ComponentProps<"button"> & {
   title?: string;
   description?: ReactNode;
-  icon?: ComponentType<{ className?: string; active?: boolean }>;
+  icon?: ComponentType<{ className?: string; active?: boolean }> | null;
 };
 
 export const ChainOfThoughtHeader = memo(
@@ -149,9 +149,11 @@ export const ChainOfThoughtHeader = memo(
         {...props}
       >
         <TraceLine status={isStreaming ? "running" : undefined}>
-          <TraceIcon className="size-7">
-            <Icon className="size-7" active={isStreaming} />
-          </TraceIcon>
+          {Icon ? (
+            <TraceIcon className="size-7">
+              <Icon className="size-7" active={isStreaming} />
+            </TraceIcon>
+          ) : null}
           <TraceTitle>{children ?? title ?? (isStreaming ? t('thinkingDefault') : t('thoughtDefault'))}</TraceTitle>
           {description ? <TraceDescription>{description}</TraceDescription> : null}
         </TraceLine>

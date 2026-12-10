@@ -80,6 +80,14 @@ The `api_key_origin_unknown` column is added by the same statement because the a
 
 The backfill (now removed) used to classify rows once; the current migration only adds columns, so a record written by an old binary after the migration stays `api_key_id = NULL` and is served as the owner's own history. That is the intended outcome, not a leak: a historical API call is treated as ordinary user history. The coordinated cutover is still required because an old process also cannot write the key binding that *new* key-created records need.
 
+## Agent run multi-round message linkage
+
+`SCHEMA_REVISION = 15` adds nullable `agent_run_id` (`UUID`, indexed) on
+`messages` via `init_message_agent_run_field()` so multiple user and assistant
+rounds executed within a single `AgentRun` stay associated with their run
+during history reconstruction and `round_id` / `run_id` payload hydration without
+breaking rolling upgrades.
+
 ## Related docs
 
 - `./api-conventions.md`

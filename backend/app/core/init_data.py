@@ -1097,6 +1097,64 @@ async def init_message_first_token_field():
     logger.info("Message first_token_ms migration complete")
 
 
+async def init_message_agent_run_field():
+    """Add agent_run_id field and index to messages table if it does not exist."""
+    logger.info("Checking message agent_run_id field...")
+
+    conn = Tortoise.get_connection("default")
+    dialect = getattr(getattr(conn, "capabilities", None), "dialect", "")
+    is_sqlite = dialect == "sqlite" or "sqlite" in conn.__class__.__name__.lower()
+
+    if is_sqlite:
+        _, tables = await conn.execute_query("""
+            SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'messages'
+        """)
+    else:
+        _, tables = await conn.execute_query("""
+            SELECT table_name FROM information_schema.tables
+            WHERE table_name = 'messages' AND table_schema = 'public'
+        """)
+
+    if not tables:
+        logger.info(
+            "Messages table does not exist yet, skipping agent_run_id migration"
+        )
+        return
+
+    if is_sqlite:
+        _, columns = await conn.execute_query("PRAGMA table_info(messages)")
+        column_exists = any(
+            (column.get("name") if isinstance(column, dict) else column[1])
+            == "agent_run_id"
+            for column in columns
+        )
+        if not column_exists:
+            await conn.execute_query("""
+                ALTER TABLE messages
+                ADD COLUMN agent_run_id CHAR(36) NULL
+            """)
+        await conn.execute_query("""
+            CREATE INDEX IF NOT EXISTS idx_messages_agent_run_id
+            ON messages (agent_run_id)
+        """)
+    else:
+        await execute_startup_migration_query(
+            conn,
+            """
+            ALTER TABLE messages
+            ADD COLUMN IF NOT EXISTS agent_run_id UUID NULL
+            """,
+        )
+        await execute_startup_migration_query(
+            conn,
+            """
+            CREATE INDEX IF NOT EXISTS idx_messages_agent_run_id
+            ON messages (agent_run_id)
+            """,
+        )
+    logger.info("Message agent_run_id migration complete")
+
+
 async def init_message_round_fields():
     """
     Add round-aware metadata fields to messages table.

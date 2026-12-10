@@ -843,9 +843,14 @@ function AgentChat({
       <div className="rounded-t-lg border border-b-0 bg-muted/40 backdrop-blur-xs px-3 py-1.5 flex items-center justify-between text-xs w-[75%] mx-auto">
         <div className="flex items-center gap-2 min-w-0">
           <span className="flex h-2 w-2 rounded-full bg-orange-500 animate-pulse shrink-0" />
-          <span className="font-medium text-muted-foreground shrink-0">{tChatMessage('userGuidancePending')}：</span>
+          <span className="font-medium text-muted-foreground shrink-0">{tChatMessage('queuedInputs')}：</span>
           <span className="truncate text-foreground/90">{pendingRunInputs[0].content}</span>
         </div>
+        {pendingRunInputs.length > 1 && (
+          <span className="ml-2 shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+            {`+${pendingRunInputs.length - 1}`}
+          </span>
+        )}
       </div>
     </div>
   ) : null

@@ -798,7 +798,6 @@ describe('useChat failure and lifecycle actions', () => {
 
   it('rebuilds an in-flight assistant message from persisted parts on reconnect', async () => {
     const parts: MessagePart[] = [
-      { type: 'user-instruction', content: 'earlier steer' },
       { type: 'text', text: 'existing answer' },
       { type: 'reasoning', text: 'existing reasoning', state: 'done', duration: 12 },
       { type: 'task', taskType: 'rag', state: 'completed', info: 2 },
@@ -842,7 +841,6 @@ describe('useChat failure and lifecycle actions', () => {
     expect(hydrated.id).toBe('msg-1')
     expect(hydrated.parts).toContainEqual({ type: 'text', text: 'existing answer', state: 'streaming' })
     expect(hydrated.parts).toContainEqual({ type: 'reasoning', text: 'existing reasoning', state: 'done', duration: 12 })
-    expect(hydrated.parts).toContainEqual({ type: 'user-instruction', content: 'earlier steer' })
     expect(hydrated.parts).toContainEqual({
       type: 'tool-call', toolCallId: 'tool-1', toolName: 'lookup', input: { q: 'x' }, state: 'done',
     })

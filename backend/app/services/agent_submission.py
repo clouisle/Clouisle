@@ -310,6 +310,7 @@ async def submit_chat_run(
         source_message_id=user_msg.id,
         api_key_id=getattr(api_key, "id", None),
     )
+    await Message.filter(id=user_msg.id).update(agent_run_id=run.id)
     if document_task_id is not None:
         # Link the run before any payload publication. A crash between the run
         # row and this update is recoverable by the worker, which re-links by

@@ -212,6 +212,7 @@ class AgentLoopContext:
     consume_inputs: Callable[[], Any] | None = None
     stop_requested: Callable[[], Any] | None = None
     input_consumed: Callable[[Any], Any] | None = None
+    begin_input_round: Callable[..., Any] | None = None
     formatter: Callable[[str, dict[str, Any]], str | None] | None = None
     persist_step_per_tool: bool = False
     collect_dependency_metrics: bool = False
@@ -685,6 +686,27 @@ class _ProductState:
         self.result_owner: Any = None
         self.round_index = context.first_round_index
         self.current_model_entry_id: Any = None
+        self.engine: Any = None
+
+    def sync_live_result(self) -> None:
+        if self.result_owner is None or self.engine is None:
+            return
+        usage = self.engine.usage
+        self.result_owner.aggregate_input_tokens = usage.prompt_tokens or 0
+        self.result_owner.aggregate_output_tokens = usage.completion_tokens or 0
+        self.result_owner.aggregate_cache_read_tokens = usage.cache_read_tokens or 0
+        self.result_owner.aggregate_cache_creation_tokens = (
+            usage.cache_creation_tokens or 0
+        )
+        self.result_owner.aggregate_total_input_tokens = usage.total_input_tokens or 0
+        self.result_owner.duration_ms = self.engine._elapsed_ms()
+        self.result_owner.first_token_ms = (
+            int((self.engine._first_token_time - self.engine._started_monotonic) * 1000)
+            if self.engine._first_token_time is not None
+            else None
+        )
+        self.result_owner.created_message_count = self.created_message_count
+        self.result_owner.final_round_index = self.round_index
 
     @property
     def created_message_count(self) -> int:
@@ -1646,6 +1668,35 @@ class _ProductHost:
         if self.context.input_consumed is not None:
             await self.context.input_consumed(item)
 
+    @property
+    def begin_input_round(self) -> Callable[..., Any] | None:
+        if self.context.begin_input_round is None:
+            return None
+        return self._begin_input_round
+
+    async def _begin_input_round(
+        self,
+        items: Sequence[object],
+        *,
+        content: str,
+        reasoning: str,
+        iteration: int,
+    ) -> None:
+        if self.context.begin_input_round is None:
+            for item in items:
+                await self.input_consumed(item)
+            return
+        self.state.sync_live_result()
+        await self.context.begin_input_round(
+            items,
+            content=content,
+            reasoning=reasoning,
+            round_index=self.state.round_index,
+            created_message_count=self.state.created_message_count,
+        )
+        self.state.round_index = 1
+        self.state.created_message_count = 2
+
     async def stop_requested(self) -> bool:
         if self.context.stop_requested is None:
             return False
@@ -2195,6 +2246,7 @@ class AgentLoop:
             output_truncated=ctx.initial_output_truncated,
         )
         core: RunResult | None = None
+        self._state.engine = engine
         try:
             try:
                 core = await engine.execute()
@@ -2205,6 +2257,7 @@ class AgentLoop:
                     raise exc.__cause__
                 raise
         finally:
+            self._state.engine = None
             self._apply_result(core if core is not None else engine.partial_result())
         for output in self._emitted:
             yield output

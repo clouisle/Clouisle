@@ -188,12 +188,24 @@ data: {"status": "running", "run_id": "run-123"}
 event: run_status
 data: {"status": "waiting", "pending_tool_call_id": "call-123", "pending_tool_name": "ask_user", "pending_tool_input": {"questions": [...]}}
 
+event: message_end
+data: {"usage": {"prompt_tokens": 150, "completion_tokens": 25, "total_tokens": 175}, "timing": {"first_token_ms": 320, "duration_ms": 2300, "tokens_per_second": 10.9}}
+
 event: input_accepted
-data: {"kind": "steer", "content": "..."}
+data: {"kind": "steer", "content": "...", "sequence": 1, "user_message_id": "msg-user-2", "message_id": "msg-assistant-2", "created_at": "2026-08-31T00:00:01Z", "request_id": "req-123"}
+
+event: message_start
+data: {"conversation_id": "conv-123", "message_id": "msg-assistant-2", "user_message_id": "msg-user-2"}
 
 event: run_end
 data: {"status": "completed", "message_id": "msg-456"}
 ```
+
+When queued `steer` or `follow_up` input is accepted inside an active run, the
+previous round closes with `message_end`, `input_accepted` announces the new
+canonical `user_message_id` and assistant placeholder `message_id` (`request_id` is
+present when supplied by the caller), and `message_start` opens the next round
+under the same `run_id`.
 
 `run_status` reports run lifecycle transitions. A run enters `waiting` when the
 model calls `ask_user` or a tool call requires approval.

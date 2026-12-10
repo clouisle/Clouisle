@@ -1319,6 +1319,18 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
     loop: AgentLoop | None = None
     loop_context: AgentLoopContext | None = None
     canonical: Message | None = None
+    round_state: dict[str, Any] = {
+        "canonical": None,
+        "baseline": {
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "cache_read_tokens": 0,
+            "cache_creation_tokens": 0,
+            "total_input_tokens": 0,
+            "duration_ms": 0,
+            "is_first_round": True,
+        },
+    }
     persisted_dependency_metrics = 0
 
     async def _persist_dependency_metrics() -> None:
@@ -1448,6 +1460,7 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
             await run.save(update_fields=["canonical_message_id"])
         canonical_message_id = canonical.id
         collector.canonical_message_id = canonical.id
+        round_state["canonical"] = canonical
         publisher_task = asyncio.create_task(publish_queued_events())
         if isinstance(resume_tool_result, dict):
             await stream.publish(
@@ -1500,75 +1513,226 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
                 collected.append(item)
             return collected
 
-        async def _input_consumed(item) -> None:
-            from app.models.agent_run import AgentRunInputKind
+        async def _begin_input_round(
+            items: list[Any],
+            *,
+            content: str,
+            reasoning: str,
+            round_index: int,
+            created_message_count: int,
+        ) -> None:
+            nonlocal canonical, canonical_message_id
 
-            payload = {
-                "kind": item.kind.value
-                if hasattr(item.kind, "value")
-                else str(item.kind),
-                "content": item.content,
-                "sequence": item.sequence,
-            }
-            event_queue.put_nowait(("input_accepted", payload))
-            if item.kind in (AgentRunInputKind.STEER, AgentRunInputKind.FOLLOW_UP):
-                # 形态 B：作为当前轮次的内部 step 消息持久化（is_round_canonical=False）
-                # 随同当前 Assistant 消息保存在 steps 数组中，刷新时还原到 CoT 时间线
-                try:
-                    step_msg = await Message.create(
-                        conversation=conversation,
-                        role=MessageRole.USER,
-                        content=item.content or "",
-                        round_id=run.active_round_id or user_msg.round_id,
-                        round_index=10_000 + item.sequence,
-                        round_role=MessageRoundRole.USER_INPUT,
-                        is_round_canonical=False,
-                        is_active=True,
+            def _input_kind_str(entry: Any) -> str:
+                kind = getattr(entry, "kind", None)
+                return (
+                    str(kind.value)
+                    if kind is not None and hasattr(kind, "value")
+                    else str(kind or "steer")
+                )
+
+            input_items = [
+                entry
+                for entry in items
+                if _input_kind_str(entry) in ("steer", "follow_up")
+            ]
+            if not input_items:
+                current_canonical = round_state["canonical"] or canonical
+                for entry in items:
+                    await stream.publish(
+                        "input_accepted",
+                        {
+                            "kind": _input_kind_str(entry),
+                            "content": getattr(entry, "content", "") or "",
+                            "sequence": getattr(entry, "sequence", 0),
+                        },
+                        round_id=getattr(current_canonical, "round_id", None)
+                        or run.active_round_id,
+                        message_id=getattr(current_canonical, "id", None)
+                        or canonical_message_id,
                     )
-                    from app.models.user import User
-                    from app.services.audit_log import AuditLogService
+                return
 
-                    run_user = await User.get_or_none(id=conversation.user_id)
-                    after_snapshot = AuditLogService.snapshot(step_msg, "message")
+            await flush_queued_events()
+
+            prev_canonical = round_state["canonical"] or canonical
+            baseline = round_state["baseline"]
+            assert prev_canonical is not None
+            assert loop is not None and loop_context is not None
+
+            live_result = loop.result
+            usage_delta = _compute_usage_delta(live_result, baseline)
+            duration_delta = max(
+                0,
+                int(getattr(live_result, "duration_ms", 0) or 0)
+                - int(baseline.get("duration_ms", 0) or 0),
+            )
+            first_token_ms = (
+                getattr(live_result, "first_token_ms", None)
+                if baseline.get("is_first_round", True)
+                else None
+            )
+            prev_status = (
+                MessageRoundStatus.COMPLETED if content else MessageRoundStatus.STEERED
+            )
+            await _finalize_round(
+                prev_canonical,
+                conversation=conversation,
+                agent=agent,
+                stream=stream,
+                content=content,
+                reasoning=reasoning,
+                status=prev_status,
+                usage_delta=usage_delta,
+                duration_ms=duration_delta,
+                first_token_ms=first_token_ms,
+                round_index=round_index,
+                model_used=loop_context.model_used,
+                created_message_count=created_message_count,
+                is_output_truncated=False,
+                title_source=user_msg.content,
+                publish_envelope=True,
+            )
+
+            combined_parts = [
+                part
+                for entry in input_items
+                if (part := (getattr(entry, "content", None) or ""))
+            ]
+            combined_content = "\n\n".join(combined_parts)
+            last_item = input_items[-1]
+            accepted_kind = _input_kind_str(last_item)
+            accepted_sequence = getattr(last_item, "sequence", 0)
+            accepted_request_id = getattr(last_item, "request_id", None)
+
+            new_round_id = uuid4()
+            try:
+                new_user = await Message.create(
+                    conversation=conversation,
+                    role=MessageRole.USER,
+                    content=combined_content,
+                    branch_parent_id=prev_canonical.id,
+                    round_id=new_round_id,
+                    round_index=0,
+                    round_role=MessageRoundRole.USER_INPUT,
+                    is_round_canonical=True,
+                    is_active=True,
+                    agent_run_id=run.id,
+                )
+                new_canonical = await _create_placeholder(
+                    conversation,
+                    new_user,
+                    run,
+                    round_id=new_round_id,
+                )
+
+                from app.models.user import User
+                from app.services.audit_log import AuditLogService
+
+                run_user = await User.get_or_none(id=conversation.user_id)
+                for created_msg, role_label in (
+                    (new_user, "user_input"),
+                    (new_canonical, "assistant_final"),
+                ):
+                    after_snapshot = AuditLogService.snapshot(created_msg, "message")
                     changes = AuditLogService.build_changes({}, after_snapshot)
                     await AuditLogService.log(
                         user=run_user,
                         action="create_message",
                         resource_type="message",
-                        resource_id=step_msg.id,
-                        resource_name=str(step_msg.id),
+                        resource_id=created_msg.id,
+                        resource_name=str(created_msg.id),
                         operation="create",
                         status="success",
                         changes=changes,
                         metadata={
                             "run_id": str(run.id),
                             "conversation_id": str(conversation.id),
-                            "sequence": item.sequence,
+                            "round_id": str(new_round_id),
+                            "round_role": role_label,
+                            "sequence": accepted_sequence,
                         },
                     )
-                except Exception as persist_err:
-                    logger.error(
-                        "Failed to persist consumed input step message for run %s: %s",
-                        run.id,
-                        persist_err,
-                        exc_info=True,
-                    )
-                    raise
-
-                if loop_context.working_history_override is None:
-                    loop_context.working_history_override = []
-
-                loop_context.working_history_override.append(
-                    {
-                        "role": "user",
-                        "content": item.content or "",
-                        "round_id": str(run.active_round_id or user_msg.round_id),
-                        "round_index": 10_000 + item.sequence,
-                        "round_role": "user_input",
-                        "is_round_canonical": True,
-                        "round_status": "completed",
-                    }
+            except Exception as persist_err:
+                logger.error(
+                    "Failed to persist input round messages for run %s: %s",
+                    run.id,
+                    persist_err,
+                    exc_info=True,
                 )
+                raise
+
+            run.active_round_id = new_round_id
+            run.canonical_message_id = new_canonical.id
+            await run.save(update_fields=["active_round_id", "canonical_message_id"])
+
+            round_state["canonical"] = new_canonical
+            canonical = new_canonical
+            canonical_message_id = new_canonical.id
+            collector.canonical_message_id = new_canonical.id
+
+            loop_context.round_id = new_round_id
+            loop_context.protected_round_id = new_round_id
+            loop_context.current_user_message_id = new_user.id
+            loop_context.user_message = combined_content
+            loop_context.working_history_override = None
+            loop_context.history_before_message_created_at = None
+            loop_context.include_current_user_message = True
+            loop_context.current_images = None
+            loop_context.exclude_message_ids = [new_canonical.id]
+
+            created_at_iso = (
+                new_user.created_at.isoformat()
+                if getattr(new_user, "created_at", None) is not None
+                else now_utc().isoformat()
+            )
+            accepted_payload: dict[str, Any] = {
+                "kind": accepted_kind,
+                "content": combined_content,
+                "sequence": accepted_sequence,
+                "user_message_id": str(new_user.id),
+                "message_id": str(new_canonical.id),
+                "created_at": created_at_iso,
+            }
+            if accepted_request_id is not None:
+                accepted_payload["request_id"] = accepted_request_id
+
+            await stream.publish(
+                "input_accepted",
+                accepted_payload,
+                round_id=new_round_id,
+                message_id=new_canonical.id,
+            )
+            await stream.publish(
+                "message_start",
+                {
+                    "conversation_id": str(conversation.id),
+                    "message_id": str(new_canonical.id),
+                    "user_message_id": str(new_user.id),
+                },
+                round_id=new_round_id,
+                message_id=new_canonical.id,
+            )
+
+            round_state["baseline"] = {
+                "input_tokens": int(
+                    getattr(live_result, "aggregate_input_tokens", 0) or 0
+                ),
+                "output_tokens": int(
+                    getattr(live_result, "aggregate_output_tokens", 0) or 0
+                ),
+                "cache_read_tokens": int(
+                    getattr(live_result, "aggregate_cache_read_tokens", 0) or 0
+                ),
+                "cache_creation_tokens": int(
+                    getattr(live_result, "aggregate_cache_creation_tokens", 0) or 0
+                ),
+                "total_input_tokens": int(
+                    getattr(live_result, "aggregate_total_input_tokens", 0) or 0
+                ),
+                "duration_ms": int(getattr(live_result, "duration_ms", 0) or 0),
+                "is_first_round": False,
+            }
 
         async def _stop_requested() -> bool:
             if run.status == AgentRunStatus.STOPPING:
@@ -1580,7 +1744,7 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
             )
 
         loop_context.consume_inputs = _consume_inputs
-        loop_context.input_consumed = _input_consumed
+        loop_context.begin_input_round = _begin_input_round
         loop_context.stop_requested = _stop_requested
         loop_context.is_disconnected = _stop_requested
         pending_interaction: dict[str, Any] | None = None
@@ -1720,7 +1884,8 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
         if result.deadline_exceeded:
             await agent_run_store.drop_pending_inputs(run.id)
             await flush_queued_events()
-            await _finalize_stopped(canonical, result, stream)
+            active_canonical = round_state["canonical"] or canonical
+            await _finalize_stopped(active_canonical, result, stream)
             stopped, transitioned = await _transition_active_run(
                 run,
                 AgentRunStatus.STOPPED,
@@ -1740,7 +1905,8 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
         if result.manually_stopped:
             await agent_run_store.drop_pending_inputs(run.id)
             await flush_queued_events()
-            await _finalize_stopped(canonical, result, stream)
+            active_canonical = round_state["canonical"] or canonical
+            await _finalize_stopped(active_canonical, result, stream)
             stopped, transitioned = await _transition_active_run(
                 run,
                 AgentRunStatus.STOPPED,
@@ -1750,11 +1916,12 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
                 raise LookupError("run not found")
             if stopped.status == AgentRunStatus.STOPPED and transitioned:
                 await stream.publish(
-                    "run_end", {"status": "stopped", "message_id": str(canonical.id)}
+                    "run_end",
+                    {"status": "stopped", "message_id": str(active_canonical.id)},
                 )
             return {
                 "status": stopped.status.value,
-                "message_id": str(canonical.id),
+                "message_id": str(active_canonical.id),
             }
 
         # Atomically claim completion so a concurrent stop cannot be
@@ -1771,7 +1938,8 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
             if current.status == AgentRunStatus.STOPPING:
                 await agent_run_store.drop_pending_inputs(run.id)
                 await flush_queued_events()
-                await _finalize_stopped(canonical, result, stream)
+                active_canonical = round_state["canonical"] or canonical
+                await _finalize_stopped(active_canonical, result, stream)
                 stopped, stopped_claimed = await _transition_active_run(
                     current,
                     AgentRunStatus.STOPPED,
@@ -1782,18 +1950,19 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
                 if stopped.status == AgentRunStatus.STOPPED and stopped_claimed:
                     await stream.publish(
                         "run_end",
-                        {"status": "stopped", "message_id": str(canonical.id)},
+                        {"status": "stopped", "message_id": str(active_canonical.id)},
                     )
                 return {
                     "status": stopped.status.value,
-                    "message_id": str(canonical.id),
+                    "message_id": str(active_canonical.id),
                 }
             return {"status": current.status.value}
 
         await agent_run_store.drop_pending_inputs(run.id)
         await flush_queued_events()
+        active_canonical = round_state["canonical"] or canonical
         await _finalize_completed(
-            canonical,
+            active_canonical,
             result,
             conversation,
             agent,
@@ -1801,11 +1970,12 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
             user_message=user_msg,
             model_used=loop_context.model_used,
             locale=payload.get("locale"),
+            usage_baseline=round_state["baseline"],
         )
         if payload.get("document_task_id"):
             from app.services.document_agent import store_document_task_result
 
-            await store_document_task_result(payload, canonical.id)
+            await store_document_task_result(payload, active_canonical.id)
         completed, completed_claimed = await _transition_active_run(
             run,
             AgentRunStatus.COMPLETED,
@@ -1821,10 +1991,10 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
         if not completed_claimed:
             return {
                 "status": completed.status.value,
-                "message_id": str(canonical.id),
+                "message_id": str(active_canonical.id),
             }
         await stream.publish(
-            "run_end", {"status": "completed", "message_id": str(canonical.id)}
+            "run_end", {"status": "completed", "message_id": str(active_canonical.id)}
         )
         try:
             from app.tasks.memory import schedule_background_memory_extraction
@@ -1842,7 +2012,7 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
             )
         return {
             "status": AgentRunStatus.COMPLETED.value,
-            "message_id": str(canonical.id),
+            "message_id": str(active_canonical.id),
         }
     except Exception as exc:
         await _persist_dependency_metrics()
@@ -1879,7 +2049,7 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
                 run=run,
                 payload=payload,
                 conversation=conversation,
-                canonical=canonical,
+                canonical=round_state["canonical"] or canonical,
             )
             if failed_canonical is not None:
                 await _finalize_failed(
@@ -1889,6 +2059,7 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
                         loop_context.model_used if loop_context is not None else None
                     ),
                     error_message=error_message,
+                    usage_baseline=round_state["baseline"],
                 )
         except Exception:
             # Error persistence is best-effort: the live client must still
@@ -1951,17 +2122,155 @@ async def _create_placeholder(
     conversation: Conversation,
     user_msg: Message,
     run: AgentRun,
+    *,
+    round_id: UUID | None = None,
 ) -> Message:
     return await Message.create(
         conversation=conversation,
         role=MessageRole.ASSISTANT,
         content="",
         branch_parent_id=user_msg.id,
-        round_id=run.active_round_id or user_msg.round_id,
+        round_id=round_id or run.active_round_id or user_msg.round_id,
         round_index=0,
         round_role=MessageRoundRole.ASSISTANT_FINAL,
         is_round_canonical=True,
+        agent_run_id=run.id,
     )
+
+
+def _compute_usage_delta(
+    result: Any,
+    baseline: dict[str, Any] | None = None,
+) -> dict[str, int]:
+    base = baseline or {}
+    return {
+        "input_tokens": max(
+            0,
+            int(getattr(result, "aggregate_input_tokens", 0) or 0)
+            - int(base.get("input_tokens", 0) or 0),
+        ),
+        "output_tokens": max(
+            0,
+            int(getattr(result, "aggregate_output_tokens", 0) or 0)
+            - int(base.get("output_tokens", 0) or 0),
+        ),
+        "cache_read_tokens": max(
+            0,
+            int(getattr(result, "aggregate_cache_read_tokens", 0) or 0)
+            - int(base.get("cache_read_tokens", 0) or 0),
+        ),
+        "cache_creation_tokens": max(
+            0,
+            int(getattr(result, "aggregate_cache_creation_tokens", 0) or 0)
+            - int(base.get("cache_creation_tokens", 0) or 0),
+        ),
+        "total_input_tokens": max(
+            0,
+            int(getattr(result, "aggregate_total_input_tokens", 0) or 0)
+            - int(base.get("total_input_tokens", 0) or 0),
+        ),
+    }
+
+
+async def _finalize_round(
+    canonical: Message,
+    *,
+    conversation: Conversation,
+    agent: Agent,
+    stream: AgentRunStream,
+    content: str,
+    reasoning: str | None,
+    status: MessageRoundStatus,
+    usage_delta: dict[str, int],
+    duration_ms: int,
+    first_token_ms: int | None,
+    round_index: int,
+    model_used: str | None,
+    created_message_count: int,
+    is_manually_stopped: bool = False,
+    is_output_truncated: bool = False,
+    title_source: str | None = None,
+    publish_envelope: bool = False,
+) -> None:
+    from app.models.agent import Message as M
+    from app.services.message_branching import (
+        activate_conversation_branch,
+        get_prefix_path_before,
+    )
+
+    input_tokens = usage_delta["input_tokens"]
+    output_tokens = usage_delta["output_tokens"]
+    cache_read_tokens = usage_delta["cache_read_tokens"]
+    cache_creation_tokens = usage_delta["cache_creation_tokens"]
+    total_input_tokens = usage_delta["total_input_tokens"]
+
+    token_usage = {
+        "prompt": input_tokens,
+        "completion": output_tokens,
+        "cache_read": cache_read_tokens,
+        "cache_creation": cache_creation_tokens,
+        "total_input": total_input_tokens,
+    }
+    canonical.content = content
+    canonical.reasoning_content = reasoning or None  # type: ignore[assignment]
+    canonical.model_used = model_used  # type: ignore[assignment]
+    canonical.duration_ms = duration_ms
+    canonical.first_token_ms = first_token_ms
+    canonical.is_manually_stopped = is_manually_stopped
+    canonical.is_output_truncated = is_output_truncated
+    canonical.round_status = status
+    canonical.round_index = round_index
+    canonical.token_usage = token_usage
+    await canonical.save()
+
+    branch_parent = await M.get_or_none(id=canonical.branch_parent_id)
+    if branch_parent is not None:
+        branch_prefix = await get_prefix_path_before(branch_parent)
+        branch_path = [*branch_prefix, branch_parent, canonical]
+    else:
+        branch_path = [canonical]
+    await activate_conversation_branch(conversation.id, branch_path)
+
+    msg_delta = max(created_message_count, 2)
+    total_tokens = input_tokens + output_tokens
+    title_update = {}
+    if not conversation.title and title_source is not None:
+        title_update["title"] = title_source[:50] + (
+            "..." if len(title_source) > 50 else ""
+        )
+    await Conversation.filter(id=conversation.id).update(
+        message_count=conversation.message_count + msg_delta,
+        token_usage=conversation.token_usage + total_tokens,
+        updated_at=now_utc(),
+        **title_update,
+    )
+    await Agent.filter(id=agent.id).update(
+        message_count=agent.message_count + msg_delta,
+        total_tokens=agent.total_tokens + total_tokens,
+    )
+    conversation.message_count = conversation.message_count + msg_delta
+    conversation.token_usage = conversation.token_usage + total_tokens
+    if "title" in title_update:
+        conversation.title = title_update["title"]
+    agent.message_count = agent.message_count + msg_delta
+    agent.total_tokens = agent.total_tokens + total_tokens
+    usage = {
+        "prompt_tokens": input_tokens,
+        "completion_tokens": output_tokens,
+        "total_tokens": total_tokens,
+        "cache_read_tokens": cache_read_tokens,
+        "cache_creation_tokens": cache_creation_tokens,
+        "total_input_tokens": total_input_tokens,
+    }
+    if publish_envelope:
+        await stream.publish(
+            "message_end",
+            {"usage": usage},
+            round_id=canonical.round_id,
+            message_id=canonical.id,
+        )
+    else:
+        await stream.publish("message_end", {"usage": usage})
 
 
 async def _finalize_completed(
@@ -1974,13 +2283,12 @@ async def _finalize_completed(
     user_message: Message,
     model_used: str | None,
     locale: str | None,
+    usage_baseline: dict[str, Any] | None = None,
 ) -> None:
     from app.api.v1.endpoints.chat import (
         build_max_iterations_terminal_content,
         get_round_terminal_status,
     )
-    from app.models.agent import Message as M
-
     from app.core.i18n import resolve_language
 
     effective_locale = await resolve_language(locale)
@@ -1993,65 +2301,31 @@ async def _finalize_completed(
         completed=not result.max_iterations_reached,
         max_iterations_reached=result.max_iterations_reached,
     )
-    token_usage = {
-        "prompt": result.aggregate_input_tokens,
-        "completion": result.aggregate_output_tokens,
-        "cache_read": result.aggregate_cache_read_tokens,
-        "cache_creation": result.aggregate_cache_creation_tokens,
-        "total_input": result.aggregate_total_input_tokens,
-    }
-    canonical.content = terminal_content
-    canonical.reasoning_content = result.full_reasoning or None  # type: ignore[assignment]
-    canonical.model_used = model_used  # type: ignore[assignment]
-    canonical.duration_ms = result.duration_ms
-    canonical.first_token_ms = result.first_token_ms
-    canonical.is_manually_stopped = False
-    canonical.is_output_truncated = bool(getattr(result, "output_truncated", False))
-    canonical.round_status = round_status
-    canonical.round_index = result.final_round_index
-    canonical.token_usage = token_usage
-    await canonical.save()
-
-    from app.services.message_branching import (
-        activate_conversation_branch,
-        get_prefix_path_before,
+    usage_delta = _compute_usage_delta(result, usage_baseline)
+    base_duration = int((usage_baseline or {}).get("duration_ms", 0) or 0)
+    duration_ms = max(0, int(result.duration_ms or 0) - base_duration)
+    first_token_ms = (
+        result.first_token_ms
+        if (usage_baseline or {}).get("is_first_round", True)
+        else None
     )
-
-    branch_parent = await M.get_or_none(id=canonical.branch_parent_id)
-    if branch_parent is not None:
-        branch_prefix = await get_prefix_path_before(branch_parent)
-        branch_path = [*branch_prefix, branch_parent, canonical]
-    else:
-        branch_path = [canonical]
-    await activate_conversation_branch(conversation.id, branch_path)
-
-    created_message_count = max(result.created_message_count, 2)
-    total_tokens = result.aggregate_input_tokens + result.aggregate_output_tokens
-    title_update = {}
-    if not conversation.title:
-        title_source = user_message.content or ""
-        title_update["title"] = title_source[:50] + (
-            "..." if len(title_source) > 50 else ""
-        )
-    await Conversation.filter(id=conversation.id).update(
-        message_count=conversation.message_count + created_message_count,
-        token_usage=conversation.token_usage + total_tokens,
-        updated_at=now_utc(),
-        **title_update,
+    await _finalize_round(
+        canonical,
+        conversation=conversation,
+        agent=agent,
+        stream=stream,
+        content=terminal_content,
+        reasoning=result.full_reasoning,
+        status=round_status,
+        usage_delta=usage_delta,
+        duration_ms=duration_ms,
+        first_token_ms=first_token_ms,
+        round_index=result.final_round_index,
+        model_used=model_used,
+        created_message_count=result.created_message_count,
+        is_output_truncated=bool(getattr(result, "output_truncated", False)),
+        title_source=user_message.content or "",
     )
-    await Agent.filter(id=agent.id).update(
-        message_count=agent.message_count + created_message_count,
-        total_tokens=agent.total_tokens + total_tokens,
-    )
-    usage = {
-        "prompt_tokens": result.aggregate_input_tokens,
-        "completion_tokens": result.aggregate_output_tokens,
-        "total_tokens": total_tokens,
-        "cache_read_tokens": result.aggregate_cache_read_tokens,
-        "cache_creation_tokens": result.aggregate_cache_creation_tokens,
-        "total_input_tokens": result.aggregate_total_input_tokens,
-    }
-    await stream.publish("message_end", {"usage": usage})
 
 
 async def _finalize_stopped(
@@ -2108,6 +2382,7 @@ async def _finalize_failed(
     result: AgentLoopResult | None,
     model_used: str | None,
     error_message: str,
+    usage_baseline: dict[str, Any] | None = None,
 ) -> None:
     """Persist terminal error state so the failure survives a reload.
 
@@ -2119,6 +2394,7 @@ async def _finalize_failed(
 
     if getattr(canonical, "round_status", None) in (
         MessageRoundStatus.COMPLETED,
+        MessageRoundStatus.STEERED,
         MessageRoundStatus.MANUALLY_STOPPED,
         MessageRoundStatus.MAX_ITERATIONS_REACHED,
     ):
@@ -2136,21 +2412,28 @@ async def _finalize_failed(
     if model_used:
         canonical.model_used = model_used  # type: ignore[assignment]
     if result is not None:
-        if result.duration_ms:
-            canonical.duration_ms = result.duration_ms
-        canonical.first_token_ms = result.first_token_ms
+        base_duration = int((usage_baseline or {}).get("duration_ms", 0) or 0)
+        duration_delta = max(0, int(result.duration_ms or 0) - base_duration)
+        if duration_delta:
+            canonical.duration_ms = duration_delta
+        canonical.first_token_ms = (
+            result.first_token_ms
+            if (usage_baseline or {}).get("is_first_round", True)
+            else None
+        )
         canonical.round_index = result.final_round_index
+        usage_delta = _compute_usage_delta(result, usage_baseline)
         if (
-            result.aggregate_input_tokens
-            or result.aggregate_output_tokens
-            or result.aggregate_total_input_tokens
+            usage_delta["input_tokens"]
+            or usage_delta["output_tokens"]
+            or usage_delta["total_input_tokens"]
         ):
             canonical.token_usage = {
-                "prompt": result.aggregate_input_tokens,
-                "completion": result.aggregate_output_tokens,
-                "cache_read": result.aggregate_cache_read_tokens,
-                "cache_creation": result.aggregate_cache_creation_tokens,
-                "total_input": result.aggregate_total_input_tokens,
+                "prompt": usage_delta["input_tokens"],
+                "completion": usage_delta["output_tokens"],
+                "cache_read": usage_delta["cache_read_tokens"],
+                "cache_creation": usage_delta["cache_creation_tokens"],
+                "total_input": usage_delta["total_input_tokens"],
             }
     canonical.is_manually_stopped = False
     canonical.is_output_truncated = False

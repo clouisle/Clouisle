@@ -140,6 +140,7 @@ async def run_bootstrap_steps() -> None:
         init_agent_context_compression_config,
         init_message_manual_stop_field,
         init_message_first_token_field,
+        init_message_agent_run_field,
         init_message_round_fields,
         init_message_provider_parts_field,
         init_message_branch_parent_field,
@@ -267,6 +268,11 @@ async def run_bootstrap_steps() -> None:
     await required(
         "message first token migration",
         init_message_first_token_field,
+        requires=("messages",),
+    )
+    await required(
+        "message agent_run_id migration",
+        init_message_agent_run_field,
         requires=("messages",),
     )
     await required(

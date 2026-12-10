@@ -203,9 +203,10 @@ before; additionally, run-scoped events carry an envelope with `run_id`,
 resume without duplicates (`after_sequence`).
 
 Additional run events: `run_start` (run identity/status), `run_status`
-(queued/running/stopping/waiting transitions), `input_accepted` (a queued
-steering/follow-up was committed), `run_end` (exactly one terminal event with
-`completed | stopped | failed | interrupted`).
+(queued/running/stopping/waiting transitions), `input_accepted` (closes the
+previous round with `message_end`, persists a new user + assistant round under
+the same `run_id`, and emits `input_accepted` followed by `message_start`),
+`run_end` (exactly one terminal event with `completed | stopped | failed | interrupted`).
 
 **Endpoints:**
 

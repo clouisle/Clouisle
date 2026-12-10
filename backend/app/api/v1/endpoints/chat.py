@@ -708,12 +708,21 @@ async def build_message_round_payloads(
         if message.is_round_canonical
         and message.round_role == MessageRoundRole.ASSISTANT_FINAL
     }
+    agent_run_ids = list(
+        {
+            run_id
+            for message in messages
+            if message.is_round_canonical
+            and message.round_role == MessageRoundRole.ASSISTANT_FINAL
+            and (run_id := getattr(message, "agent_run_id", None)) is not None
+        }
+    )
     events_by_message: dict[str, list[dict[str, Any]]] = {}
     run_id_by_message: dict[str, str] = {}
     latest_outcome_by_message: dict[str, tuple[str, Any, Any]] = {}
     failed_by_message: dict[str, tuple[str | None, str | None, str | None]] = {}
     if final_rounds:
-        runs = await (
+        canonical_runs = await (
             _AgentRunModel.filter(canonical_message_id__in=list(final_rounds))
             .annotate(compression_events=F("worker_payload__compression_events"))
             .values(
@@ -728,6 +737,31 @@ async def build_message_round_payloads(
                 "finished_at",
             )
         )
+        runs: list[dict[str, Any]] = list(canonical_runs)
+        if agent_run_ids:
+            seen_run_ids = {run.get("id") for run in runs if run.get("id") is not None}
+            linked_runs = await (
+                _AgentRunModel.filter(id__in=agent_run_ids)
+                .annotate(compression_events=F("worker_payload__compression_events"))
+                .values(
+                    "id",
+                    "canonical_message_id",
+                    "active_round_id",
+                    "compression_events",
+                    "status",
+                    "error_code",
+                    "error_message",
+                    "error_detail",
+                    "finished_at",
+                )
+            )
+            for run in linked_runs:
+                run_id_val = run.get("id")
+                if run_id_val is None or run_id_val not in seen_run_ids:
+                    if run_id_val is not None:
+                        seen_run_ids.add(run_id_val)
+                    runs.append(run)
+
         latest_run: dict[str, tuple[str, str]] = {}
         latest_failed: dict[str, tuple[str, str | None, str | None, str | None]] = {}
         for run in runs:
@@ -761,6 +795,13 @@ async def build_message_round_payloads(
                         str(run_error_detail) if run_error_detail else None,
                     )
         run_id_by_message = {key: value[1] for key, value in latest_run.items()}
+        for message in messages:
+            if (
+                message.is_round_canonical
+                and message.round_role == MessageRoundRole.ASSISTANT_FINAL
+                and getattr(message, "agent_run_id", None) is not None
+            ):
+                run_id_by_message.setdefault(str(message.id), str(message.agent_run_id))
         failed_by_message = {
             key: (value[1], value[2], value[3]) for key, value in latest_failed.items()
         }
@@ -776,14 +817,14 @@ async def build_message_round_payloads(
             for event in compression_events:
                 if not isinstance(event, dict):
                     continue
-                if event.get("message_id") == str(
-                    run["canonical_message_id"]
-                ) and event.get("round_id") == str(
-                    run["active_round_id"]
-                ) == final_rounds.get(str(run["canonical_message_id"])):
-                    events_by_message.setdefault(
-                        str(run["canonical_message_id"]), []
-                    ).append(event)
+                event_msg_id = event.get("message_id")
+                event_round_id = event.get("round_id")
+                if (
+                    isinstance(event_msg_id, str)
+                    and event_msg_id in final_rounds
+                    and event_round_id == final_rounds[event_msg_id]
+                ):
+                    events_by_message.setdefault(event_msg_id, []).append(event)
     payloads: list[dict[str, Any]] = []
     for message in messages:
         if message.round_id and not message.is_round_canonical:
@@ -2168,6 +2209,10 @@ async def _enqueue_existing_message_run(
     run.active_round_id = round_id
     run.canonical_message_id = canonical_message_id
     await run.save(update_fields=["active_round_id", "canonical_message_id"])
+    message_ids_to_link = [canonical_message_id]
+    if getattr(mode, "value", str(mode)) == "edit":
+        message_ids_to_link.append(user_message.id)
+    await Message.filter(id__in=message_ids_to_link).update(agent_run_id=run.id)
     payload = build_payload(
         agent_id=agent.id,
         conversation_id=conversation.id,

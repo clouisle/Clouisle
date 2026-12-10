@@ -1623,7 +1623,13 @@ async def test_consumed_non_steering_input_is_only_announced(monkeypatch):
 
     async def observe(context):
         assert await context.consume_inputs() == [item]
-        await context.input_consumed(item)
+        await context.begin_input_round(
+            [item],
+            content="",
+            reasoning="",
+            round_index=1,
+            created_message_count=2,
+        )
 
     run, _stream, _canonical, _user, _loop = _prepare_worker_round(
         monkeypatch, loop_callback=observe

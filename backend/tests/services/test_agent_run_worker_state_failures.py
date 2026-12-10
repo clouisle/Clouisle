@@ -184,7 +184,9 @@ def _prepare_round(
 
     run = run or _run()
     result = result or _round_result()
-    agent = SimpleNamespace(id=run.agent_id, rag_mode=OFF)
+    agent = SimpleNamespace(
+        id=run.agent_id, rag_mode=OFF, message_count=0, total_tokens=0
+    )
     conversation = SimpleNamespace(
         id=run.conversation_id,
         user_id=run.user_id,
@@ -193,10 +195,18 @@ def _prepare_round(
         token_usage=0,
     )
     user_message = SimpleNamespace(
-        id=uuid4(), content="question", rag_context=None, round_id=uuid4()
+        id=uuid4(),
+        conversation_id=run.conversation_id,
+        content="question",
+        rag_context=None,
+        round_id=uuid4(),
     )
     canonical = canonical or SimpleNamespace(
-        id=uuid4(), branch_parent_id=None, save=AsyncMock()
+        id=uuid4(),
+        conversation_id=run.conversation_id,
+        round_id=run.active_round_id,
+        branch_parent_id=user_message.id,
+        save=AsyncMock(),
     )
     stream = _stream()
     context = AgentLoopContext(
@@ -469,7 +479,10 @@ async def test_steer_input_extends_an_existing_working_history(monkeypatch):
     from app.services import agent_run_worker as worker
 
     item = SimpleNamespace(
-        kind=AgentRunInputKind.STEER, content="please focus", sequence=4
+        kind=AgentRunInputKind.STEER,
+        content="please focus",
+        sequence=4,
+        request_id="req-4",
     )
     prior = {"role": "user", "content": "earlier"}
 
@@ -477,9 +490,15 @@ async def test_steer_input_extends_an_existing_working_history(monkeypatch):
         context.working_history_override = [prior]
         consumed = await context.consume_inputs()
         assert consumed == [item]
-        await context.input_consumed(item)
+        await context.begin_input_round(
+            consumed,
+            content="",
+            reasoning="",
+            round_index=2,
+            created_message_count=2,
+        )
 
-    run, _stream, _canonical, context, _user, _loop = _prepare_round(
+    run, _stream, canonical, context, _user, _loop = _prepare_round(
         monkeypatch, loop_callback=_steer
     )
     monkeypatch.setattr(
@@ -487,8 +506,18 @@ async def test_steer_input_extends_an_existing_working_history(monkeypatch):
         "consume_next_input",
         AsyncMock(side_effect=[item, None]),
     )
+    new_user = SimpleNamespace(id=uuid4(), created_at=None)
+    new_placeholder = SimpleNamespace(
+        id=uuid4(),
+        round_id=None,
+        branch_parent_id=new_user.id,
+        save=AsyncMock(),
+    )
+    monkeypatch.setattr(worker.Message, "create", AsyncMock(return_value=new_user))
     monkeypatch.setattr(
-        worker.Message, "create", AsyncMock(return_value=SimpleNamespace(id=uuid4()))
+        worker,
+        "_create_placeholder",
+        AsyncMock(side_effect=[canonical, new_placeholder]),
     )
     monkeypatch.setattr(
         "app.models.user.User.get_or_none",
@@ -503,16 +532,30 @@ async def test_steer_input_extends_an_existing_working_history(monkeypatch):
         lambda *_args, **_kwargs: {},
     )
     monkeypatch.setattr("app.services.audit_log.AuditLogService.log", AsyncMock())
+    monkeypatch.setattr(
+        "app.services.message_branching.activate_conversation_branch", AsyncMock()
+    )
+    monkeypatch.setattr(
+        "app.services.message_branching.get_prefix_path_before",
+        AsyncMock(return_value=[]),
+    )
+    monkeypatch.setattr(
+        worker.Conversation,
+        "filter",
+        lambda **_kwargs: SimpleNamespace(update=AsyncMock()),
+    )
+    monkeypatch.setattr(
+        worker.Agent, "filter", lambda **_kwargs: SimpleNamespace(update=AsyncMock())
+    )
 
     output = await run_agent_round(_round_payload(run))
 
     assert output["status"] == AgentRunStatus.COMPLETED.value
-    assert context.working_history_override[0] == prior
-    assert len(context.working_history_override) == 2
-    appended = context.working_history_override[1]
-    assert appended["content"] == "please focus"
-    assert appended["round_index"] == 10_000 + item.sequence
-    assert appended["is_round_canonical"] is True
+    assert context.working_history_override is None
+    assert context.current_user_message_id == new_user.id
+    assert context.user_message == "please focus"
+    assert context.exclude_message_ids == [new_placeholder.id]
+    assert canonical.round_status == worker.MessageRoundStatus.STEERED
 
 
 @pytest.mark.asyncio

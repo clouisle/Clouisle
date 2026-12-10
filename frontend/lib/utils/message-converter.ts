@@ -96,7 +96,7 @@ export interface BackendMessage {
   duration_ms?: number | null
   first_token_ms?: number | null
   is_manually_stopped?: boolean | null
-  round_status?: 'completed' | 'output_truncated' | 'max_iterations_reached' | 'manually_stopped' | 'error' | null
+  round_status?: 'completed' | 'steered' | 'output_truncated' | 'max_iterations_reached' | 'manually_stopped' | 'error' | null
   /** Associated AgentRun ID when recorded for this canonical assistant message. */
   run_id?: string | null
   /** Terminal failure error code/type persisted with the failed run. */
@@ -349,15 +349,6 @@ export function convertBackendMessage(message: BackendMessage): ChatMessage | nu
       for (let i = 0; i < sortedSteps.length; i++) {
         appendCompressionBefore(Date.parse(sortedSteps[i].created_at))
         const step = sortedSteps[i]
-        if (step.role === 'user' || step.round_role === 'user_input') {
-          if (step.content?.trim()) {
-            parts.push({
-              type: 'user-instruction',
-              content: step.content.trim(),
-            })
-          }
-          continue
-        }
         if (step.role !== 'assistant') continue
         const stepParts = buildAssistantStepParts(
           step,

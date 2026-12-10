@@ -64,6 +64,7 @@
       "summaryMoreActions": "{count, plural, one {and # more action} other {and # more actions}}",
       "summaryListSeparator": ", ",
       "summaryWithDuration": "{summary} · {duration}",
+      "summaryFailed": "{count} failed",
       "stepReadFile": "Read {file}",
       "stepViewFile": "View {file}",
       "stepReadFileRange": "Read {file} ({start}-{end})",
@@ -278,8 +279,7 @@
       "runStatusStopping": "Stopping",
       "queuedSteering": "Queued steering",
       "queuedFollowUp": "Queued follow-up",
-      "userGuidance": "User guidance",
-      "userGuidancePending": "User guidance (pending)",
+      "queuedInputs": "Queued — sends after the current step",
       "attachmentsDisabledDuringRun": "Attachments are disabled while the agent is running",
       "askUser": {
         "title": "Questions",

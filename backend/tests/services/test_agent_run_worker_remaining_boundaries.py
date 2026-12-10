@@ -619,7 +619,13 @@ async def test_run_agent_round_records_first_token_progress_and_dependency_metri
     conversation_update = AsyncMock()
     agent_update = AsyncMock()
     round_id = uuid4()
-    canonical = SimpleNamespace(id=uuid4(), branch_parent_id=None, save=AsyncMock())
+    canonical = SimpleNamespace(
+        id=uuid4(),
+        conversation_id=run.conversation_id,
+        round_id=run.active_round_id,
+        branch_parent_id=user_msg.id,
+        save=AsyncMock(),
+    )
     metrics_recorded: list[tuple] = []
 
     async def _record_metrics(run_id, metrics, *, truncated=False):
@@ -715,6 +721,10 @@ async def test_run_agent_round_records_first_token_progress_and_dependency_metri
     )
     monkeypatch.setattr(
         "app.services.message_branching.activate_conversation_branch", AsyncMock()
+    )
+    monkeypatch.setattr(
+        "app.services.message_branching.get_prefix_path_before",
+        AsyncMock(return_value=[]),
     )
     monkeypatch.setattr(agent_run_worker, "_rebuild_context", _rebuild_context)
     monkeypatch.setattr(
@@ -928,6 +938,10 @@ async def test_run_agent_round_output_truncated_sets_error_code_with_completed_m
     monkeypatch.setattr(
         "app.services.message_branching.activate_conversation_branch", AsyncMock()
     )
+    monkeypatch.setattr(
+        "app.services.message_branching.get_prefix_path_before",
+        AsyncMock(return_value=[]),
+    )
     monkeypatch.setattr(agent_run_worker, "_rebuild_context", _rebuild_context)
     monkeypatch.setattr(
         agent_run_worker,
@@ -1039,7 +1053,13 @@ async def test_run_agent_round_consumed_inputs_persist_step_message_and_history(
     user_msg = SimpleNamespace(
         id=uuid4(), content="q", rag_context=[], round_id=run.active_round_id
     )
-    canonical = SimpleNamespace(id=uuid4(), branch_parent_id=None, save=AsyncMock())
+    canonical = SimpleNamespace(
+        id=uuid4(),
+        conversation_id=run.conversation_id,
+        round_id=run.active_round_id,
+        branch_parent_id=user_msg.id,
+        save=AsyncMock(),
+    )
     consumed_items = [
         SimpleNamespace(
             kind=AgentRunInputKind.STEER,
@@ -1099,8 +1119,15 @@ async def test_run_agent_round_consumed_inputs_persist_step_message_and_history(
             self.context = None
 
         async def run(self):
-            for item in await self.context.consume_inputs():
-                await self.context.input_consumed(item)
+            items = await self.context.consume_inputs()
+            if items:
+                await self.context.begin_input_round(
+                    items,
+                    content="",
+                    reasoning="",
+                    round_index=2,
+                    created_message_count=3,
+                )
             if False:
                 yield None
 
@@ -1150,6 +1177,10 @@ async def test_run_agent_round_consumed_inputs_persist_step_message_and_history(
     )
     monkeypatch.setattr(
         "app.services.message_branching.activate_conversation_branch", AsyncMock()
+    )
+    monkeypatch.setattr(
+        "app.services.message_branching.get_prefix_path_before",
+        AsyncMock(return_value=[]),
     )
     monkeypatch.setattr(
         agent_run_worker.Message, "get_or_none", AsyncMock(return_value=None)
@@ -1224,25 +1255,20 @@ async def test_run_agent_round_consumed_inputs_persist_step_message_and_history(
 
     assert output["status"] == AgentRunStatus.COMPLETED.value
     assert len(created_messages) == 1
-    step = created_messages[0]
-    assert step["content"] == "steer text"
-    assert step["round_index"] == 10_007
-    assert step["is_round_canonical"] is False
+    steer_user = created_messages[0]
+    assert steer_user["content"] == "steer text"
+    assert steer_user["role"] == agent_run_worker.MessageRole.USER
+    assert steer_user["round_role"] == agent_run_worker.MessageRoundRole.USER_INPUT
+    assert steer_user["round_index"] == 0
+    assert steer_user["is_round_canonical"] is True
+    assert steer_user["branch_parent_id"] == canonical.id
+    assert steer_user["agent_run_id"] == run.id
     assert audit_logs and audit_logs[0]["action"] == "create_message"
     assert audit_logs[0]["metadata"]["sequence"] == 7
     assert ("input_accepted",) in [call[:1] for call in published]
-    override = loop_instance.context.working_history_override
-    assert override == [
-        {
-            "role": "user",
-            "content": "steer text",
-            "round_id": str(run.active_round_id),
-            "round_index": 10_007,
-            "round_role": "user_input",
-            "is_round_canonical": True,
-            "round_status": "completed",
-        }
-    ]
+    assert loop_instance.context.working_history_override is None
+    assert loop_instance.context.user_message == "steer text"
+    assert loop_instance.context.include_current_user_message is True
 
 
 @pytest.mark.asyncio
@@ -1278,7 +1304,13 @@ async def test_run_agent_round_stop_requested_callback_detects_pending_stop_inpu
     )
     conversation = SimpleNamespace(id=run.conversation_id, user_id=run.user_id)
     user_msg = SimpleNamespace(id=uuid4(), content="q", rag_context=[])
-    canonical = SimpleNamespace(id=uuid4(), branch_parent_id=None, save=AsyncMock())
+    canonical = SimpleNamespace(
+        id=uuid4(),
+        conversation_id=run.conversation_id,
+        round_id=run.active_round_id,
+        branch_parent_id=user_msg.id,
+        save=AsyncMock(),
+    )
     stop_checks: list[object] = []
     contexts: list[object] = []
 
@@ -1447,7 +1479,13 @@ async def test_run_agent_round_waiting_without_pending_interaction_raises(monkey
     )
     conversation = SimpleNamespace(id=run.conversation_id, user_id=run.user_id)
     user_msg = SimpleNamespace(id=uuid4(), content="q", rag_context=[])
-    canonical = SimpleNamespace(id=uuid4(), branch_parent_id=None, save=AsyncMock())
+    canonical = SimpleNamespace(
+        id=uuid4(),
+        conversation_id=run.conversation_id,
+        round_id=run.active_round_id,
+        branch_parent_id=user_msg.id,
+        save=AsyncMock(),
+    )
 
     async def _transition(run_obj, expected, status, **values):
         assert run_obj.status == expected

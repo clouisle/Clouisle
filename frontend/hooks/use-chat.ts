@@ -244,6 +244,8 @@ export function useChat(options: UseChatOptions): UseChatReturn {
   const activeRunConversationRef = useRef<string | null>(conversationId)
   const activeSessionRef = useRef<AssistantStreamSession | null>(null)
   const sessionsByRunRef = useRef(new Map<string, AssistantStreamSession>())
+  const sessionsByMessageRef = useRef(new Map<string, AssistantStreamSession>())
+  const replayedFinishedMessageIdsRef = useRef(new Set<string>())
   const pendingRunInputsRef = useRef<PendingRunInput[]>([])
   const flushPendingInputsRef = useRef<(runId: string) => void>(() => undefined)
   const [pendingInputsState, setPendingInputsState] = useState<Array<{ content: string; requestId: string }>>([])
@@ -330,6 +332,7 @@ export function useChat(options: UseChatOptions): UseChatReturn {
       runIdRef.current = nextRunId
       lastSequenceRef.current = 0
       appliedSequenceKeysRef.current.clear()
+      replayedFinishedMessageIdsRef.current.clear()
       setRunId(nextRunId)
     }
     if (conversation) {
@@ -426,25 +429,50 @@ export function useChat(options: UseChatOptions): UseChatReturn {
     const resolvedVersionCount = adoptedMessage?.versionCount ?? canonicalVersion?.versionCount
     const sessionConversationId = activeRunConversationRef.current ?? conversationIdRef.current
 
+    if (messageId) {
+      const existingByMessage = sessionsByMessageRef.current.get(messageId)
+      if (existingByMessage && (!runIdForSession || existingByMessage.runId === runIdForSession)) {
+        existingByMessage.reloadAfterTerminal = true
+        if (sessionConversationId) existingByMessage.conversationId = sessionConversationId
+        if (resolvedVersionNumber != null) existingByMessage.versionNumber = resolvedVersionNumber
+        if (resolvedVersionCount != null) existingByMessage.versionCount = resolvedVersionCount
+        activeSessionRef.current = existingByMessage
+        if (runIdForSession) sessionsByRunRef.current.set(runIdForSession, existingByMessage)
+        syncStreamingState(existingByMessage)
+        return existingByMessage
+      }
+    }
+
+    let inheritedReloadAfterTerminal = true
     if (runIdForSession) {
       const existing = sessionsByRunRef.current.get(runIdForSession)
       if (existing) {
-        existing.reloadAfterTerminal = true
-        if (sessionConversationId) existing.conversationId = sessionConversationId
-        if (effectiveDisplayId && existing.displayMessageId !== effectiveDisplayId) {
-          existing.displayMessageId = effectiveDisplayId
+        inheritedReloadAfterTerminal = Boolean(existing.reloadAfterTerminal)
+        const isNextRound = Boolean(
+          messageId
+          && existing.backendMessageId
+          && existing.backendMessageId !== messageId
+          && existing.receivedMessageEnd
+        )
+        if (!isNextRound && (!messageId || !existing.backendMessageId || existing.backendMessageId === messageId)) {
+          existing.reloadAfterTerminal = true
+          if (sessionConversationId) existing.conversationId = sessionConversationId
+          if (effectiveDisplayId && existing.displayMessageId !== effectiveDisplayId) {
+            existing.displayMessageId = effectiveDisplayId
+          }
+          if (messageId && existing.backendMessageId !== messageId) {
+            existing.backendMessageId = messageId
+          }
+          if (resolvedVersionNumber != null) existing.versionNumber = resolvedVersionNumber
+          if (resolvedVersionCount != null) existing.versionCount = resolvedVersionCount
+          if (adoptedMessage && existing.state.segments.length === 0 && adoptedMessage.parts.length > 0) {
+            existing.state = createAssistantStreamStateFromParts(adoptedMessage.parts)
+          }
+          if (messageId) sessionsByMessageRef.current.set(messageId, existing)
+          activeSessionRef.current = existing
+          syncStreamingState(existing)
+          return existing
         }
-        if (messageId && existing.backendMessageId !== messageId) {
-          existing.backendMessageId = messageId
-        }
-        if (resolvedVersionNumber != null) existing.versionNumber = resolvedVersionNumber
-        if (resolvedVersionCount != null) existing.versionCount = resolvedVersionCount
-        if (adoptedMessage && existing.state.segments.length === 0 && adoptedMessage.parts.length > 0) {
-          existing.state = createAssistantStreamStateFromParts(adoptedMessage.parts)
-        }
-        activeSessionRef.current = existing
-        syncStreamingState(existing)
-        return existing
       }
     }
 
@@ -455,7 +483,7 @@ export function useChat(options: UseChatOptions): UseChatReturn {
       displayMessageId: effectiveDisplayId,
       backendMessageId: messageId,
       keepDisplayIdOnStart: Boolean(adoptablePlaceholderId),
-      reloadAfterTerminal: true,
+      reloadAfterTerminal: inheritedReloadAfterTerminal,
       state: adoptedMessage ? createAssistantStreamStateFromParts(adoptedMessage.parts) : createAssistantStreamState(),
       versionNumber: resolvedVersionNumber ?? 1,
       versionCount: resolvedVersionCount ?? 1,
@@ -502,6 +530,7 @@ export function useChat(options: UseChatOptions): UseChatReturn {
     })
     activeSessionRef.current = session
     if (runIdForSession) sessionsByRunRef.current.set(runIdForSession, session)
+    if (messageId) sessionsByMessageRef.current.set(messageId, session)
     syncStreamingState(session)
     return session
   }, [syncStreamingState])
@@ -712,45 +741,71 @@ export function useChat(options: UseChatOptions): UseChatReturn {
     }))
   }, [])
 
+  const clearSessionsForRun = useCallback((targetRunId: string) => {
+    sessionsByRunRef.current.delete(targetRunId)
+    for (const [msgId, mappedSession] of sessionsByMessageRef.current.entries()) {
+      if (mappedSession.runId === targetRunId) {
+        sessionsByMessageRef.current.delete(msgId)
+      }
+    }
+    replayedFinishedMessageIdsRef.current.clear()
+  }, [])
+
   const markRunInputAccepted = useCallback((data: Record<string, unknown>) => {
     const kind = data.kind === 'follow_up' ? 'follow_up' : 'steer'
     const content = typeof data.content === 'string' ? data.content : ''
+    const requestId = typeof data.request_id === 'string' ? data.request_id : undefined
+    const userMessageId = typeof data.user_message_id === 'string' ? data.user_message_id : undefined
+    const nextAssistantMessageId = typeof data.message_id === 'string' ? data.message_id : undefined
+    const createdAtRaw = typeof data.created_at === 'string' ? data.created_at : undefined
+
     const pendingIndex = pendingRunInputsRef.current.findIndex((input) => (
-      input.kind === kind && input.content === content
+      (requestId && input.requestId === requestId)
+      || (input.kind === kind && input.content === content)
     ))
-    const pending = pendingIndex >= 0 ? pendingRunInputsRef.current.splice(pendingIndex, 1)[0] : undefined
-    setPendingInputsState(pendingRunInputsRef.current.map((i) => ({ content: i.content, requestId: i.requestId })))
-    const targetSession = activeSessionRef.current
-    if (targetSession && content.trim()) {
-      targetSession.state.segments.push({
-        type: 'user-instruction',
-        instructionContent: content.trim(),
-      })
-      renderSession(targetSession, true)
+    if (pendingIndex >= 0) {
+      pendingRunInputsRef.current.splice(pendingIndex, 1)
+      setPendingInputsState(pendingRunInputsRef.current.map((i) => ({ content: i.content, requestId: i.requestId })))
     }
-    // 同时直接更新 messages 状态，将 user-instruction 注入到 assistant 消息的 parts 中并清除 pending 气泡
+
+    if (!content.trim()) return
+
+    const resolvedUserId = userMessageId
+      ?? (requestId ? `user-input-${requestId}` : `user-input-${kind}-${String(data.sequence ?? Date.now())}`)
+
     setMessages((previous) => {
-      const filtered = pending ? previous.filter((msg) => msg.id !== pending.messageId) : [...previous]
-      if (content.trim()) {
-        const assistantIdx = filtered.findLastIndex((msg) => msg.role === 'assistant')
+      if (previous.some((msg) => msg.id === resolvedUserId)) {
+        return previous
+      }
+      const parsedDate = createdAtRaw ? new Date(createdAtRaw) : new Date()
+      const createdAt = Number.isNaN(parsedDate.getTime()) ? new Date() : parsedDate
+      const nextUserMessage: ChatMessage = {
+        id: resolvedUserId,
+        role: 'user',
+        parts: [{ type: 'text', text: content }],
+        createdAt,
+      }
+      if (nextAssistantMessageId) {
+        const assistantIdx = previous.findIndex((msg) => msg.id === nextAssistantMessageId)
         if (assistantIdx >= 0) {
-          const assistant = filtered[assistantIdx]
-          const exists = assistant.parts.some((p) => p.type === 'user-instruction' && 'content' in p && p.content === content.trim())
-          if (!exists) {
-            filtered[assistantIdx] = {
-              ...assistant,
-              parts: [...assistant.parts, { type: 'user-instruction', content: content.trim() }],
-            }
-          }
+          return [
+            ...previous.slice(0, assistantIdx),
+            nextUserMessage,
+            ...previous.slice(assistantIdx),
+          ]
         }
       }
-      return filtered
+      return [...previous, nextUserMessage]
     })
-  }, [renderSession, setMessages])
+  }, [setMessages])
 
   const applyIncomingEvent = useCallback((rawEvent: { event: string; data: unknown }, providedSession?: AssistantStreamSession) => {
     const event = normalizeStreamEvent(rawEvent)
-    let session = providedSession ?? activeSessionRef.current
+    const eventMessageId = event.envelope?.message_id ?? getEventMessageId(event)
+    let session = (eventMessageId ? sessionsByMessageRef.current.get(eventMessageId) : undefined)
+      ?? providedSession
+      ?? (event.envelope?.run_id ? sessionsByRunRef.current.get(event.envelope.run_id) : undefined)
+      ?? activeSessionRef.current
     const envelope = event.envelope
 
     if (envelope) {
@@ -839,7 +894,11 @@ export function useChat(options: UseChatOptions): UseChatReturn {
       return
     }
 
-    const eventMessageId = envelope?.message_id ?? getEventMessageId(event)
+    if (eventMessageId && replayedFinishedMessageIdsRef.current.has(eventMessageId)) {
+      storeRunSnapshot()
+      return
+    }
+
     if (!session && eventMessageId) {
       session = ensureSession(eventMessageId, envelope?.run_id)
     }
@@ -854,6 +913,24 @@ export function useChat(options: UseChatOptions): UseChatReturn {
         edited_version_count?: number
         version_number?: number
         version_count?: number
+      }
+      if (
+        session
+        && eventMessageId
+        && session.backendMessageId
+        && session.backendMessageId !== eventMessageId
+      ) {
+        if (session.receivedMessageEnd) {
+          session = ensureSession(eventMessageId, envelope?.run_id ?? session.runId)
+        } else {
+          const existingLoaded = messagesRef.current.find((message) => message.id === eventMessageId)
+          if (existingLoaded && !existingLoaded.metadata?.isLoading) {
+            replayedFinishedMessageIdsRef.current.add(eventMessageId)
+            storeRunSnapshot()
+            return
+          }
+          session = ensureSession(eventMessageId, envelope?.run_id ?? session.runId)
+        }
       }
       if (!session) return
       const startVersionNumber = typeof startData.version_number === 'number' ? startData.version_number : undefined
@@ -872,9 +949,10 @@ export function useChat(options: UseChatOptions): UseChatReturn {
       if (startData.user_message_id) {
         reconcileOptimisticUserMessage(session, startData.user_message_id)
       }
-      if (session.sourceMessageId && startData.edited_message_id) {
+      const sourceMessageId = session.sourceMessageId
+      if (sourceMessageId && startData.edited_message_id) {
         setMessages((previous) => previous.map((message) => (
-          message.id === session.sourceMessageId
+          message.id === sourceMessageId
             ? {
                 ...message,
                 id: startData.edited_message_id ?? message.id,
@@ -888,6 +966,7 @@ export function useChat(options: UseChatOptions): UseChatReturn {
       if (startData.message_id) {
         const nextMessageId = startData.message_id
         session.backendMessageId = nextMessageId
+        sessionsByMessageRef.current.set(nextMessageId, session)
         if (!session.keepDisplayIdOnStart) {
           const previousMessageId = session.displayMessageId
           session.displayMessageId = nextMessageId
@@ -956,7 +1035,11 @@ export function useChat(options: UseChatOptions): UseChatReturn {
 
     if (event.event === 'run_end') {
       const terminalStatus = data.status as AgentRunStatus | undefined
-      const terminalSession = session ?? (eventMessageId ? ensureSession(eventMessageId, envelope?.run_id) : null)
+      const terminalRunId = envelope?.run_id ?? runIdRef.current
+      const terminalSession = (eventMessageId ? sessionsByMessageRef.current.get(eventMessageId) : undefined)
+        ?? (terminalRunId ? sessionsByRunRef.current.get(terminalRunId) : undefined)
+        ?? session
+        ?? (eventMessageId ? ensureSession(eventMessageId, envelope?.run_id) : null)
       if (terminalSession) {
         const terminalConversationId = terminalSession.conversationId
         if (terminalStatus === 'stopped') {
@@ -980,11 +1063,10 @@ export function useChat(options: UseChatOptions): UseChatReturn {
       }
 
       if (terminalStatus) setCurrentRunStatus(terminalStatus)
-      const terminalRunId = envelope?.run_id ?? runIdRef.current
       if (terminalRunId) {
         resolveRunEnd(terminalRunId)
         clearStoredRunSnapshot()
-        sessionsByRunRef.current.delete(terminalRunId)
+        clearSessionsForRun(terminalRunId)
         if (activeSessionRef.current === terminalSession) activeSessionRef.current = null
       }
       setPendingAskUserToolCallId(null)
@@ -1032,6 +1114,7 @@ export function useChat(options: UseChatOptions): UseChatReturn {
     trackRun,
     resolveRunEnd,
     resolveRunStart,
+    clearSessionsForRun,
     clearStoredRunSnapshot,
   ])
 
@@ -1205,7 +1288,7 @@ export function useChat(options: UseChatOptions): UseChatReturn {
         }
         disconnectLocalSubscription()
         if (activeSessionRef.current?.runId === stored.runId) activeSessionRef.current = null
-        sessionsByRunRef.current.delete(stored.runId)
+        clearSessionsForRun(stored.runId)
         clearStoredRunSnapshot(targetConversationId)
         runIdRef.current = null
         setRunId(null)
@@ -1254,6 +1337,7 @@ export function useChat(options: UseChatOptions): UseChatReturn {
   }, [
     agentId,
     api,
+    clearSessionsForRun,
     clearStoredRunSnapshot,
     disconnectLocalSubscription,
     ensureSession,
@@ -1610,7 +1694,7 @@ export function useChat(options: UseChatOptions): UseChatReturn {
             notifyStreamEnd(session)
           }
           clearStoredRunSnapshot(stopConversationId)
-          sessionsByRunRef.current.delete(activeRunId)
+          clearSessionsForRun(activeRunId)
           setPendingAskUserToolCallId(null)
           setPendingToolApproval(null)
           setCurrentStatus('idle')
@@ -1647,7 +1731,7 @@ export function useChat(options: UseChatOptions): UseChatReturn {
     }
     setCurrentStatus('idle')
     resetStreamingState()
-  }, [agentId, clearStoredRunSnapshot, disconnectLocalSubscription, markAssistantStopped, notifyStreamEnd, onError, resetStreamingState, resolveRunEnd, runApi, setCurrentRunStatus, setCurrentStatus, setPendingAskUserToolCallId])
+  }, [agentId, clearSessionsForRun, clearStoredRunSnapshot, disconnectLocalSubscription, markAssistantStopped, notifyStreamEnd, onError, resetStreamingState, resolveRunEnd, runApi, setCurrentRunStatus, setCurrentStatus, setPendingAskUserToolCallId])
 
   const reset = useCallback(() => {
     disconnectLocalSubscription()
@@ -1656,6 +1740,9 @@ export function useChat(options: UseChatOptions): UseChatReturn {
       runStartWaiterRef.current = null
     }
     activeSessionRef.current = null
+    sessionsByRunRef.current.clear()
+    sessionsByMessageRef.current.clear()
+    replayedFinishedMessageIdsRef.current.clear()
     runIdRef.current = null
     lastSequenceRef.current = 0
     appliedSequenceKeysRef.current.clear()
@@ -1870,11 +1957,9 @@ type StreamToolResultPart = ToolResultPart | McpToolResultPart
  * fixed prelude to the rest of the thinking timeline.
  */
 interface ContentSegment {
-  type: 'text' | 'tool' | 'reasoning' | 'task' | 'media-result' | 'truncated' | 'iteration-cap-reached' | 'user-instruction'
+  type: 'text' | 'tool' | 'reasoning' | 'task' | 'media-result' | 'truncated' | 'iteration-cap-reached'
   // For text type
   text?: string
-  // For user-instruction type
-  instructionContent?: string
   // For tool type
   toolCall?: StreamToolCallPart
   toolResult?: StreamToolResultPart
@@ -2118,12 +2203,6 @@ function createAssistantStreamStateFromParts(parts: MessagePart[]): AssistantStr
         })
         break
       }
-      case 'user-instruction':
-        state.segments.push({
-          type: 'user-instruction',
-          instructionContent: 'content' in part && typeof part.content === 'string' ? part.content : '',
-        })
-        break
       case 'task':
         state.segments.push({ type: 'task', task: { ...part } })
         if (part.taskType === 'rag') {
@@ -2652,8 +2731,6 @@ function buildMessageParts(
       parts.push({ type: 'truncated' })
     } else if (segment.type === 'iteration-cap-reached') {
       parts.push({ type: 'iteration-cap-reached' })
-    } else if (segment.type === 'user-instruction' && segment.instructionContent) {
-      parts.push({ type: 'user-instruction', content: segment.instructionContent })
     }
   }
 
