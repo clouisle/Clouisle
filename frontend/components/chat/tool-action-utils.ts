@@ -594,7 +594,12 @@ export function summarizeCompletedTraceActions(
   }
 
   const sep = tReasoning('summaryListSeparator')
-  if (finishedToolCalls.length === 1 && unpairedToolResultCount === 0) {
+  // The filename shortcut may only stand in for the whole trace: a knowledge-base
+  // search (or any other completed action) in the same group still needs the
+  // aggregate header, otherwise its count disappears from the summary.
+  const summarizedActionCount = Array.from(counts.values())
+    .reduce((sum, count) => sum + count, 0)
+  if (finishedToolCalls.length === 1 && unpairedToolResultCount === 0 && summarizedActionCount === 1) {
     const single = finishedToolCalls[0]
     const isMcp = isMcpToolCallPart(single.part) || single.part.toolName.trim().toLowerCase().startsWith('mcp_')
     if (!isMcp && (single.category === 'reading_file' || single.category === 'editing_file')) {

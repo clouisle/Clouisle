@@ -500,6 +500,13 @@ export function convertBackendMessage(message: BackendMessage): ChatMessage | nu
 export function convertBackendMessages(messages: BackendMessage[]): ChatMessage[] {
   const result: ChatMessage[] = []
 
+  // Rounds persisted before mid-run steering split into canonical user messages
+  // stored steering text as a noncanonical user step nested in the assistant
+  // round. Restore those steps as standalone user messages. Deduplicate by
+  // message row ID, never by text: the same text may legitimately be submitted
+  // in distinct turns.
+  const topLevelMessageIds = new Set(messages.map((message) => message.id))
+
   // Keep every legacy result so repeated call IDs are consumed by occurrence.
   const toolResults = new Map<string, BackendMessage[]>()
   for (const msg of messages) {
@@ -568,6 +575,26 @@ export function convertBackendMessages(messages: BackendMessage[]): ChatMessage[
     }
     const chatMessage = convertBackendMessage(message)
     if (!chatMessage) continue
+
+    const legacySteeringMessages: ChatMessage[] = []
+    if (message.role === 'assistant' && Array.isArray(message.steps)) {
+      const steeringSteps = message.steps.filter((step) => (
+        (step.role === 'user' || step.round_role === 'user_input')
+        && Boolean(step.content?.trim())
+      ))
+      for (const step of steeringSteps) {
+        if (topLevelMessageIds.has(step.id)) continue
+        topLevelMessageIds.add(step.id)
+        const text = step.content.trim()
+        const createdAt = Date.parse(step.created_at)
+        legacySteeringMessages.push({
+          id: step.id,
+          role: 'user',
+          parts: [{ type: 'text', text, state: 'done' } as TextPart],
+          createdAt: Number.isFinite(createdAt) ? new Date(createdAt) : undefined,
+        })
+      }
+    }
 
     // If assistant message, add pending RAG context from previous user message
     if (message.role === 'assistant') {
@@ -655,7 +682,7 @@ export function convertBackendMessages(messages: BackendMessage[]): ChatMessage[
       chatMessage.parts = appendToolResultCitations(chatMessage.parts)
     }
 
-    result.push(chatMessage)
+    result.push(...legacySteeringMessages, chatMessage)
   }
 
   return result

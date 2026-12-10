@@ -63,8 +63,9 @@ describe('WatermarkOverlay', () => {
     expect(wide.props.height - narrow.props.height).toBeCloseTo(120 - 60, 6)
   })
 
-  test('shrinks the mark so a long template still fits a narrow viewport', () => {
+  test('shrinks the mark to the viewport width even when the gap exceeds it', () => {
     const longText = 'alice@example.com 2026-11-02 09:07 '.repeat(5).trim()
+    const gap = 2000
     globalThis.window = {
       innerWidth: 390,
       addEventListener: () => {},
@@ -72,13 +73,13 @@ describe('WatermarkOverlay', () => {
     } as unknown as Window & typeof globalThis
 
     try {
-      const { root } = render({ ...BASE, text: longText, gap: 120 })
+      const { root } = render({ ...BASE, text: longText, gap })
       const pattern = root.findByType('pattern')
       const mark = pattern.findAllByType('text')[0]
-      const markWidth = pattern.props.width / 2 - 120
+      const markWidth = pattern.props.width / 2 - gap
 
       expect(mark.props.fontSize).toBeLessThan(BASE.fontSize)
-      expect(markWidth).toBeLessThanOrEqual(390 - 120)
+      expect(markWidth).toBeLessThanOrEqual(390)
     } finally {
       delete (globalThis as { window?: unknown }).window
     }

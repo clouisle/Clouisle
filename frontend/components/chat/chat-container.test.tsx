@@ -312,6 +312,14 @@ describe('ChatContainer', () => {
     expect(track).toContain('top-[60px]')
   })
 
+  test('user message scale track spans the full viewport without a header inset', () => {
+    const messages = [textMessage('u1', 'user', 'hello')]
+    const html = renderContainer(<ChatContainer messages={messages} showUserMessageScale />)
+    const track = html.match(/<div data-user-message-scale[^>]*>/)?.[0] ?? ''
+    expect(track).toContain('top-0')
+    expect(track).not.toContain('top-[60px]')
+  })
+
   test('renders no scale ticks under SSR because positions come from measured layout', () => {
     const messages = [
       textMessage('u1', 'user', 'hello'),

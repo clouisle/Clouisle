@@ -310,6 +310,7 @@ export function ChatContainer({
   const scrollerRef = useRef<HTMLDivElement>(null);
   const detachWheelChainingRef = useRef<(() => void) | null>(null);
   const messageRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const loadOlderAnchorRef = useRef<{ element: HTMLDivElement; viewportTop: number } | null>(null);
   const setViewport = useCallback((element: HTMLDivElement | null) => {
     scrollerRef.current = element;
     detachWheelChainingRef.current?.();
@@ -361,8 +362,38 @@ export function ChatContainer({
   }, [messages.length]);
 
   const handleLoadOlder = useCallback(() => {
+    const scroller = scrollerRef.current;
+    if (scroller) {
+      const scrollerTop = scroller.getBoundingClientRect().top;
+      let anchor: HTMLDivElement | null = null;
+      for (const message of visibleMessages) {
+        const element = messageRefs.current[message.id];
+        if (!element) continue;
+        if (element.getBoundingClientRect().bottom > scrollerTop) {
+          anchor = element;
+          break;
+        }
+      }
+      loadOlderAnchorRef.current = anchor
+        ? { element: anchor, viewportTop: anchor.getBoundingClientRect().top - scrollerTop }
+        : null;
+    }
     setRenderedMessageCount((count) => Math.min(messages.length, count + MESSAGE_RENDER_BATCH_SIZE));
-  }, [messages.length]);
+  }, [messages.length, visibleMessages]);
+
+  // Keep the reader's place when a batch of older rows is prepended above the
+  // first visible message.
+  useIsomorphicLayoutEffect(() => {
+    const anchor = loadOlderAnchorRef.current;
+    if (!anchor) return;
+    loadOlderAnchorRef.current = null;
+    const scroller = scrollerRef.current;
+    if (!scroller || !anchor.element.isConnected) return;
+    const delta = anchor.element.getBoundingClientRect().top
+      - scroller.getBoundingClientRect().top
+      - anchor.viewportTop;
+    if (Math.abs(delta) > 0.5) scroller.scrollTop += delta;
+  }, [renderedMessageCount]);
 
   const requestMessageScrollIntoView = useCallback((messageId: string) => {
     const scroller = scrollerRef.current;
@@ -486,13 +517,6 @@ export function ChatContainer({
             onScroll={handleScroll}
           >
             <MessageScrollerContent className="gap-0" aria-busy={isLoading || isStreaming}>
-          {hiddenMessageCount > 0 && (
-            <MessageScrollerItem className="flex justify-center py-3">
-              <Button type="button" variant="ghost" size="sm" onClick={handleLoadOlder}>
-                {t('message.loadOlderMessages', { count: Math.min(hiddenMessageCount, MESSAGE_RENDER_BATCH_SIZE) })}
-              </Button>
-            </MessageScrollerItem>
-          )}
           {visibleMessages.map((message, index) => {
             const messageIndex = hiddenMessageCount + index;
             const isCurrentStreaming = isStreaming && messageIndex === messages.length - 1;
@@ -504,6 +528,16 @@ export function ChatContainer({
                 messageId={message.id}
                 ref={(element) => { messageRefs.current[message.id] = element; }}
               >
+              {/* Kept inside the first rendered message so older batches
+                  prepend above a stable first child; the pinned scroller only
+                  restores the reading position when that child moves. */}
+              {index === 0 && hiddenMessageCount > 0 && (
+                <div className="flex justify-center py-3">
+                  <Button type="button" variant="ghost" size="sm" onClick={handleLoadOlder}>
+                    {t('message.loadOlderMessages', { count: Math.min(hiddenMessageCount, MESSAGE_RENDER_BATCH_SIZE) })}
+                  </Button>
+                </div>
+              )}
               <ChatMessageRow
                 message={message}
                 loadingLabel={loadingLabel}
@@ -548,7 +582,7 @@ export function ChatContainer({
           data-user-message-scale
           className={cn(
             "pointer-events-none absolute bottom-0 right-2 z-10 w-8",
-            headerInset && "top-[60px]",
+            headerInset ? "top-[60px]" : "top-0",
           )}
         >
           {userMessageTicks.map((tick) => (

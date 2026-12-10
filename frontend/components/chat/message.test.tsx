@@ -1017,6 +1017,47 @@ describe('message behavior', () => {
     expect(multiRoundExecuting).toContain('<h3>chat.reasoning.stepSearchWeb query=latest</h3>')
     expect(multiRoundExecuting).toContain('I will now search the web for more information.')
   })
+  test('keeps the running trace active when narration streams after the tool call', () => {
+    const container = render(<Message
+      isStreaming
+      message={{
+        id: 'narration-after-tool',
+        role: 'assistant',
+        parts: [
+          { type: 'tool-call', toolCallId: 't4', toolName: 'web_search', input: { q: 'latest' }, state: 'running' },
+          { type: 'text', text: 'Searching the web before answering.', state: 'streaming' },
+        ],
+      }}
+    />)
+
+    const traces = container.querySelectorAll('[data-chat-thought-process="true"]')
+    expect(traces).toHaveLength(1)
+    expect(traces[0].getAttribute('data-streaming')).toBe('true')
+    expect(traces[0].querySelector('h3')?.textContent).toBe('chat.reasoning.stepSearchWeb query=latest')
+    expect(container.textContent).toContain('Searching the web before answering.')
+  })
+  test('shows the running trace on only the latest group with active work', () => {
+    const container = render(<Message
+      isStreaming
+      message={{
+        id: 'multiple-active-traces',
+        role: 'assistant',
+        parts: [
+          { type: 'tool-call', toolCallId: 't5', toolName: 'web_search', input: { q: 'first' }, state: 'running' },
+          { type: 'text', text: 'First round narration.', state: 'streaming' },
+          { type: 'tool-call', toolCallId: 't6', toolName: 'web_search', input: { q: 'second' }, state: 'running' },
+          { type: 'text', text: 'Second round narration.', state: 'streaming' },
+        ],
+      }}
+    />)
+
+    const traces = container.querySelectorAll('[data-chat-thought-process="true"]')
+    expect(traces).toHaveLength(2)
+    expect(traces[0].getAttribute('data-streaming')).toBe('false')
+    expect(traces[0].querySelectorAll('[data-thought-elapsed="true"]')).toHaveLength(0)
+    expect(traces[1].getAttribute('data-streaming')).toBe('true')
+    expect(traces[1].querySelector('h3')?.textContent).toBe('chat.reasoning.stepSearchWeb query=second')
+  })
   test('keeps knowledge retrieval in the received thought-process order', () => {
     const container = render(<Message
       chainOfThoughtOpen

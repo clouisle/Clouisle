@@ -91,7 +91,9 @@ export function WatermarkOverlay({
     return () => window.removeEventListener('resize', read)
   }, [])
 
-  const availableWidth = viewportWidth === null ? null : viewportWidth - gap
+  // Tile spacing only sets the pitch, so it must not consume the fitting budget: a gap wider
+  // than the viewport would otherwise make the budget negative and disable shrinking entirely.
+  const availableWidth = viewportWidth
   const renderFontSize =
     availableWidth !== null && availableWidth > 0 && requestedWidth > availableWidth
       ? Math.max(1, Math.floor((fontSize * availableWidth) / requestedWidth))

@@ -409,7 +409,9 @@ function AgentChat({
     let pendingListRefresh = false
     // Only the current conversation's own run change can require a message
     // reconciliation; unrelated background runs must not refetch this history.
-    let refreshCurrentConversation = false
+    // The id stays pending until the scheduled refresh consumes it, so a later
+    // unrelated snapshot cannot cancel it.
+    let refreshConversationId: string | null = null
     const connect = async () => {
       if (cancelled) return
       let firstSnapshot = true
@@ -436,9 +438,14 @@ function AgentChat({
             }
           }
           const currentId = activeConversationIdRef.current
-          refreshCurrentConversation = Boolean(
+          const reconnected = firstSnapshot && receivedSnapshot
+          const runChanged = Boolean(
             currentId && nextRuns.get(currentId) !== conversationFeedRunsRef.current.get(currentId),
           )
+          // A reconnect can hide a run that started and finished during the
+          // outage: both snapshots omit the conversation. Reconcile once anyway;
+          // the hook skips unchanged history through its updated_at check.
+          if (currentId && (runChanged || reconnected)) refreshConversationId = currentId
           conversationFeedRunsRef.current = nextRuns
           failures = 0
           setRunningConversationIds((previous) => {
@@ -446,15 +453,14 @@ function AgentChat({
             return next
           })
           if (data.changed === true || firstSnapshot) {
-            pendingListRefresh ||= data.conversations_changed === true || (firstSnapshot && receivedSnapshot)
+            pendingListRefresh ||= data.conversations_changed === true || reconnected
             if (refresh) globalThis.clearTimeout(refresh)
             refresh = globalThis.setTimeout(() => {
               if (pendingListRefresh) void refreshConversations()
               pendingListRefresh = false
-              if (refreshCurrentConversation) {
-                refreshCurrentConversation = false
-                refreshConversationStateRef.current?.()
-              }
+              const refreshId = refreshConversationId
+              refreshConversationId = null
+              if (refreshId && refreshId === activeConversationIdRef.current) refreshConversationStateRef.current?.()
             }, 250)
           }
           receivedSnapshot = true

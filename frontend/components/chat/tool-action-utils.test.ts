@@ -233,6 +233,16 @@ describe('tool-action-utils', () => {
       'stepEditFile file=Composer.test.tsx',
     )
 
+    // A KB search alongside the single file call keeps the aggregate header so
+    // the search count is not dropped from the summary.
+    const mixedKbAndFileParts: MessagePart[] = [
+      { type: 'task', taskType: 'rag', state: 'completed', info: { count: 1 } },
+      { type: 'tool-call', toolCallId: 'f3', toolName: 'read', input: { path: 'a.ts' }, state: 'done' },
+    ]
+    expect(summarizeCompletedTraceActions(mixedKbAndFileParts, 0, tMock)).toBe(
+      'Read 1 files, searched knowledge base 1 times',
+    )
+
     // Paired tool-result error counts towards failure suffix
     const pairedErrorParts: MessagePart[] = [
       { type: 'tool-call', toolCallId: 'c1', toolName: 'bash', input: { command: 'test' }, state: 'done' },

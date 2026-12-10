@@ -263,6 +263,129 @@ describe('message converter', () => {
     expect(converted[1].parts.some((p) => p.type === 'tool-call')).toBe(true)
     expect(converted[2].parts).toEqual([{ type: 'text', text: 'What about Beijing?', state: 'done' }])
   })
+
+  it('restores legacy nested steering steps as standalone user messages', () => {
+    const converted = convertBackendMessages([
+      message({
+        id: 'u-1',
+        role: 'user',
+        content: 'Check Shanghai weather',
+      }),
+      message({
+        id: 'a-1',
+        content: 'Shanghai is sunny.',
+        steps: [
+          {
+            id: 'step-1',
+            role: 'assistant',
+            content: 'Checking Shanghai weather',
+            round_index: 1,
+            created_at: '2026-07-19T00:00:01.000Z',
+          },
+          {
+            id: 'steer-1',
+            role: 'user',
+            round_role: 'user_input',
+            content: 'What about Beijing?',
+            round_index: 10001,
+            created_at: '2026-07-19T00:00:02.000Z',
+          },
+        ],
+      }),
+    ])
+
+    expect(converted.map((m) => [m.id, m.role])).toEqual([
+      ['u-1', 'user'],
+      ['steer-1', 'user'],
+      ['a-1', 'assistant'],
+    ])
+    expect(converted[1].parts).toEqual([{ type: 'text', text: 'What about Beijing?', state: 'done' }])
+    expect(converted[1].createdAt?.toISOString()).toBe('2026-07-19T00:00:02.000Z')
+  })
+
+  it('keeps legacy steering text identical to a canonical user message from another turn', () => {
+    const converted = convertBackendMessages([
+      message({
+        id: 'u-1',
+        role: 'user',
+        content: 'Check Shanghai weather',
+      }),
+      message({
+        id: 'a-1',
+        content: 'Shanghai is sunny.',
+        steps: [
+          {
+            id: 'steer-1',
+            role: 'user',
+            round_role: 'user_input',
+            content: 'Continue',
+            round_index: 10001,
+            created_at: '2026-07-19T00:00:02.000Z',
+          },
+        ],
+      }),
+      message({
+        id: 'u-2',
+        role: 'user',
+        content: 'Continue',
+        round_role: 'user_input',
+      }),
+      message({
+        id: 'a-2',
+        content: 'Beijing is windy.',
+      }),
+    ])
+
+    expect(converted.map((m) => [m.id, m.role])).toEqual([
+      ['u-1', 'user'],
+      ['steer-1', 'user'],
+      ['a-1', 'assistant'],
+      ['u-2', 'user'],
+      ['a-2', 'assistant'],
+    ])
+  })
+
+  it('skips a nested steering row that is already present as a canonical message', () => {
+    const converted = convertBackendMessages([
+      message({
+        id: 'u-1',
+        role: 'user',
+        content: 'Check Shanghai weather',
+      }),
+      message({
+        id: 'a-1',
+        content: 'Shanghai is sunny.',
+        steps: [
+          {
+            id: 'u-2',
+            role: 'user',
+            round_role: 'user_input',
+            content: 'What about Beijing?',
+            round_index: 10001,
+            created_at: '2026-07-19T00:00:02.000Z',
+          },
+        ],
+      }),
+      message({
+        id: 'u-2',
+        role: 'user',
+        content: 'What about Beijing?',
+        round_role: 'user_input',
+      }),
+      message({
+        id: 'a-2',
+        content: 'Beijing is windy.',
+      }),
+    ])
+
+    expect(converted.map((m) => [m.id, m.role])).toEqual([
+      ['u-1', 'user'],
+      ['a-1', 'assistant'],
+      ['u-2', 'user'],
+      ['a-2', 'assistant'],
+    ])
+  })
+
   it('restores citation sources from persisted Agentic tool results', () => {
     const converted = convertBackendMessage(message({
       content: 'Cited answer[[cite:web_result_1]]',

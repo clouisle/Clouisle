@@ -193,10 +193,10 @@ export const ToolInput = ({ className, input, ...props }: ToolInputProps) => {
       <h4 className="font-medium text-muted-foreground text-xs uppercase tracking-wide">
         {t("parameters")}
       </h4>
-      <MessageScrollerProvider>
+      <MessageScrollerProvider defaultScrollPosition="start">
         <ToolDetailScroller label={t("parameters")}>
           <CodeBlock size="sm" className="bg-muted/50">
-            <CodeBlockContent wrap>{JSON.stringify(input, null, 2)}</CodeBlockContent>
+            <CodeBlockContent wrap tabIndex={-1}>{JSON.stringify(input, null, 2)}</CodeBlockContent>
           </CodeBlock>
         </ToolDetailScroller>
       </MessageScrollerProvider>
@@ -224,9 +224,9 @@ export const ToolOutput = ({
   let Output = <>{output as ReactNode}</>;
 
   if (typeof output === "object" && output !== null && !isValidElement(output)) {
-    Output = <CodeBlock size="sm"><CodeBlockContent wrap>{JSON.stringify(output, null, 2)}</CodeBlockContent></CodeBlock>;
+    Output = <CodeBlock size="sm"><CodeBlockContent wrap tabIndex={-1}>{JSON.stringify(output, null, 2)}</CodeBlockContent></CodeBlock>;
   } else if (typeof output === "string") {
-    Output = <CodeBlock size="sm"><CodeBlockContent wrap>{output}</CodeBlockContent></CodeBlock>;
+    Output = <CodeBlock size="sm"><CodeBlockContent wrap tabIndex={-1}>{output}</CodeBlockContent></CodeBlock>;
   }
   return (
     <div className={cn("space-y-2 p-4", className)} {...props}>
@@ -241,7 +241,7 @@ export const ToolOutput = ({
             : "bg-muted/50 text-foreground"
         )}
       >
-        <MessageScrollerProvider>
+        <MessageScrollerProvider defaultScrollPosition="start">
           <ToolDetailScroller label={errorText ? t("error") : t("result")}>
             {errorText && (
               <div className="px-4 py-3 whitespace-pre-wrap break-words">

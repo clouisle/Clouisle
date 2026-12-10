@@ -11,6 +11,7 @@ const getConversation = mock()
 const getRunStatus = mock()
 const getConversationState = mock()
 let feedEvents: Array<{ event: string; data: unknown }> = []
+let feedError: Error | null = null
 const streamConversationFeed = mock(() => ({ stream: Promise.resolve(new Response()), abort: mock() }))
 const refreshConversationState = mock()
 const primeConversationState = mock()
@@ -97,6 +98,7 @@ mock.module('@/lib/api', () => ({
   ApiError,
   parseSSEStream: async function* () {
     for (const event of feedEvents) yield event
+    if (feedError) throw feedError
     await new Promise(() => {})
   },
   agentsApi: {
@@ -256,6 +258,7 @@ beforeEach(() => {
   faviconHref = null
   for (const fn of [push, replace, getPublicAgent, getConversations, getConversation, getRunStatus, deleteConversation, updateConversation, uploadFileWithProgress, getStoredRunSnapshot, removeRunSnapshot, convertBackendMessages, sendMessage, regenerate, editMessage, switchVersion, stop, resetChat, setMessages, setConversationId, toastError, disconnect, observe, clearInterval, clearTimeoutMock, setTimeoutMock, setIntervalMock]) fn.mockReset()
   feedEvents = []
+  feedError = null
   streamConversationFeed.mockClear()
   refreshConversationState.mockClear()
   primeConversationState.mockClear()
@@ -598,6 +601,46 @@ describe('PublicChatPage', () => {
     // No conversation is open, so a background run must not reload any history.
     expect(refreshConversationState).not.toHaveBeenCalled()
     expect(getConversations).toHaveBeenCalledTimes(2)
+  })
+
+  test('keeps a pending transcript refresh when an unrelated snapshot arrives', async () => {
+    chatState.conversationId = 'conv-1'
+    const backgroundRun = { conversation_id: 'conv-2', run_id: 'run-2', status: 'running' }
+    const openRun = { conversation_id: 'conv-1', run_id: 'run-1', status: 'running' }
+    feedEvents = [
+      { event: 'snapshot', data: { items: [backgroundRun], changed: true } },
+      { event: 'snapshot', data: { items: [backgroundRun, openRun], changed: true } },
+      // The open conversation's status is unchanged here, so this snapshot
+      // must not drop the refresh that the previous snapshot queued for it.
+      { event: 'snapshot', data: { items: [backgroundRun, openRun], changed: true } },
+    ]
+    render()
+    await flush()
+
+    await act(async () => { timeoutCallbacks.at(-1)?.(); await Promise.resolve() })
+
+    expect(refreshConversationState).toHaveBeenCalledTimes(1)
+  })
+
+  test('reconciles the open conversation when a feed reconnect looks unchanged', async () => {
+    chatState.conversationId = 'conv-1'
+    const snapshot = { event: 'snapshot', data: { items: [{ conversation_id: 'conv-2', run_id: 'run-2', status: 'running' }], changed: false } }
+    // A run for conv-1 starts and finishes while the feed is down, so both the
+    // last snapshot and the reconnect snapshot omit it.
+    feedEvents = [snapshot]
+    feedError = new Error('offline')
+    render()
+    await flush()
+
+    feedError = null
+    feedEvents = [snapshot]
+    // The retry timer reconnects before the scheduled refresh for the outage.
+    await act(async () => { timeoutCallbacks.at(-1)?.(); await Promise.resolve() })
+    await flush()
+    await act(async () => { timeoutCallbacks.at(-1)?.(); await Promise.resolve() })
+
+    expect(streamConversationFeed).toHaveBeenCalledTimes(2)
+    expect(refreshConversationState).toHaveBeenCalledTimes(1)
   })
 
   test('discovers cross-tab background runs during a feed outage', async () => {

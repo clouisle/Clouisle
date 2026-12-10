@@ -1814,20 +1814,38 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
 
       let seenTraceCount = 0
       const isSingleTraceGroup = traceBlockCount === 1
+      const groupHasActiveActivity = (entries: IndexedMessagePart[]) => entries.some(({ part }) => (
+        (isTaskPart(part) && part.state === 'running')
+        || (isReasoningPart(part) && part.state === 'streaming')
+        || ((isToolCallPart(part) || isMcpToolCallPart(part)) && (part.state === 'pending' || part.state === 'running'))
+      ))
+      // At most one trace may report active work: a running call can stop being
+      // the last block when narration streams after it, but stale running parts
+      // must not stack loaders across groups. Select the latest active group.
+      let activeTraceGroupIndex = -1
+      if (!isTerminalMessage) {
+        for (let index = timelineBlocks.length - 1; index >= 0; index -= 1) {
+          const block = timelineBlocks[index]
+          if (block.kind === 'trace' && groupHasActiveActivity(block.entries)) {
+            activeTraceGroupIndex = index
+            break
+          }
+        }
+      }
       return timelineBlocks.map((block, blockIndex) => {
         if (block.kind === 'trace') {
           seenTraceCount += 1
           const isLastBlock = blockIndex === timelineBlocks.length - 1
           const isLastTraceGroup = seenTraceCount === traceBlockCount
-          const groupHasActiveActivity = block.entries.some(({ part }) => (
-            (isTaskPart(part) && part.state === 'running')
-            || (isReasoningPart(part) && part.state === 'streaming')
-            || ((isToolCallPart(part) || isMcpToolCallPart(part)) && (part.state === 'pending' || part.state === 'running'))
-          ))
+          // Keep the running title/elapsed/loader on the active group until its
+          // work settles. With no active group, the last block still carries the
+          // loader while the message streams.
           const groupIsStreaming = Boolean(
             !isTerminalMessage
-            && isLastBlock
-            && (groupHasActiveActivity || isStreaming)
+            && (
+              blockIndex === activeTraceGroupIndex
+              || (activeTraceGroupIndex === -1 && isLastBlock && isStreaming)
+            )
           )
           const firstIndex = block.entries[0]?.index ?? blockIndex
           return (
