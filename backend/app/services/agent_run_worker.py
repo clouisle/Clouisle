@@ -57,6 +57,7 @@ from app.models.agent_run import (
     AgentRunMode,
     AgentRunStatus,
 )
+from app.models.agent_run_event import AgentRunEvent
 from app.services import agent_run_store
 from app.services.observability_v2 import record_dependency_metrics
 from app.services.harness_runtime import (
@@ -288,6 +289,7 @@ class MicroBatchingCollector:
     BATCH_DELTA_TYPES = {"content_delta", "reasoning_delta"}
     BATCH_WINDOW_SECONDS = 0.02
     BATCH_MAX_DELTA_COUNT = 6
+    PROJECTION_REPLAY_PAGE = 256
 
     def __init__(
         self,
@@ -309,6 +311,10 @@ class MicroBatchingCollector:
         self.cached_projection_at = 0.0
         self.cached_projection_saved_at = 0.0
         self.cached_projection_part_index = 0
+        # Degraded means the persisted projection of the current canonical
+        # message cannot be proven complete. The collector then stops touching
+        # it so reconnects keep falling back to the last durable snapshot.
+        self.projection_degraded = False
 
     async def begin_round(self, canonical_message_id: UUID, sequence: int) -> None:
         """Start a fresh projection for a newly created assistant round.
@@ -323,7 +329,132 @@ class MicroBatchingCollector:
         self.canonical_message_id = canonical_message_id
         self.cached_projection = None
         self.cached_projection_part_index = 0
+        self.projection_degraded = False
         await self._update_cached_projection("message_start", {}, sequence)
+
+    async def restore_round(self, canonical_message_id: UUID) -> None:
+        """Restore the persisted projection of an assistant message that resumes.
+
+        An ``ask_user`` or approval pause ends the worker task while the run
+        keeps its canonical assistant row and its persisted projection. A
+        fresh collector starts with an empty cache, so the first post-resume
+        event would persist only that fragment under a cursor beyond every
+        pre-pause event; reconnects then replace the history-loaded assistant
+        with the truncated snapshot and skip the earlier replay, dropping its
+        text, reasoning and tool calls. Restore that same message's projection
+        and replay the events saved after its cursor so advancing the cursor
+        cannot skip them either.
+        """
+        self.canonical_message_id = canonical_message_id
+        self.cached_projection = None
+        self.cached_projection_part_index = 0
+        self.cached_projection_sequence = 0
+        self.cached_projection_at = 0.0
+        self.cached_projection_saved_at = 0.0
+        self.projection_degraded = False
+        if self.run_obj is None:
+            return
+        stored = getattr(self.run_obj, "active_projection", None)
+        if not isinstance(stored, dict) or not stored:
+            # A non-dict value cannot be reconciled with the event log.
+            self.projection_degraded = bool(stored)
+            return
+        # A projection belongs to one assistant row: a mismatch is the
+        # previous round's cache, so the resumed message starts empty instead.
+        if str(stored.get("message_id") or "") != str(canonical_message_id):
+            return
+        stored_parts = stored.get("parts")
+        if not isinstance(stored_parts, list):
+            self.projection_degraded = True
+            return
+        through_sequence = stored.get("through_sequence")
+        if not isinstance(through_sequence, int):
+            self.projection_degraded = True
+            return
+        parts = [
+            dict(part) if isinstance(part, dict) else part for part in stored_parts
+        ]
+        next_part_index = 0
+        for part in parts:
+            if not isinstance(part, dict):
+                continue
+            index = part.get("part_index")
+            if isinstance(index, int):
+                next_part_index = max(next_part_index, index + 1)
+        self.cached_projection = {
+            "message_id": str(canonical_message_id),
+            "text": str(stored.get("text") or ""),
+            "reasoning": str(stored.get("reasoning") or ""),
+            "parts": parts,
+        }
+        self.cached_projection_sequence = through_sequence
+        self.cached_projection_part_index = next_part_index
+        now = asyncio.get_running_loop().time()
+        self.cached_projection_at = now
+        self.cached_projection_saved_at = now
+        await self._replay_projection_events()
+
+    async def _replay_projection_events(self) -> None:
+        """Apply events saved after the restored cursor, paging until caught up."""
+        run_id = getattr(self.run_obj, "id", None) if self.run_obj else None
+        if run_id is None:
+            # Without a run handle the cursor cannot be proven to cover the
+            # event log, so the projection must not advance past it.
+            self.projection_degraded = True
+            return
+        while True:
+            try:
+                rows = await (
+                    AgentRunEvent.filter(
+                        run_id=run_id,
+                        sequence__gt=self.cached_projection_sequence,
+                    )
+                    .order_by("sequence")
+                    .limit(self.PROJECTION_REPLAY_PAGE)
+                )
+            except Exception:
+                logger.warning(
+                    "Failed to replay AgentRun %s projection events",
+                    run_id,
+                    exc_info=True,
+                )
+                self.projection_degraded = True
+                return
+            if not rows:
+                return
+            for row in rows:
+                sequence = int(getattr(row, "sequence", 0) or 0)
+                if sequence != self.cached_projection_sequence + 1:
+                    logger.warning(
+                        "AgentRun %s projection event gap before %s",
+                        run_id,
+                        sequence,
+                    )
+                    self.projection_degraded = True
+                    return
+                payload = getattr(row, "payload", None)
+                self._apply_projection_event(
+                    str(getattr(row, "event_type", "") or ""),
+                    payload if isinstance(payload, dict) else {},
+                )
+                self.cached_projection_sequence = sequence
+            if len(rows) < self.PROJECTION_REPLAY_PAGE:
+                return
+
+    async def observe_external_event(
+        self,
+        event_type: str,
+        payload: dict[str, Any],
+        sequence: int,
+    ) -> None:
+        """Fold an event published outside the batch queue into the projection.
+
+        Startup publications (the resumed tool result, retrieval context and
+        message_start) go straight to the stream. Leaving them out of the
+        cache would let the next collected event advance the snapshot cursor
+        past them, so reconnects would skip their payload and parts.
+        """
+        await self._update_cached_projection(event_type, payload, sequence)
 
     async def _update_cached_projection(
         self,
@@ -331,9 +462,32 @@ class MicroBatchingCollector:
         payload: dict[str, Any],
         sequence: int,
     ) -> None:
-        if not self.canonical_message_id:
+        if not self.canonical_message_id or self.projection_degraded:
             return
         now = asyncio.get_running_loop().time()
+        self._apply_projection_event(event_type, payload)
+        self.cached_projection_sequence = sequence
+        self.cached_projection_at = now
+
+        if event_type not in self.BATCH_DELTA_TYPES and self.run_obj:
+            self.cached_projection_saved_at = now
+            await self._persist_cached_projection(sequence)
+        elif (
+            now - self.cached_projection_saved_at >= 1.0
+            and self.run_obj
+            and sequence == getattr(self.run_obj, "stream_sequence", 0) + 1
+        ):
+            self.cached_projection_saved_at = now
+            asyncio.create_task(self._persist_cached_projection(sequence))
+
+    def _apply_projection_event(
+        self,
+        event_type: str,
+        payload: dict[str, Any],
+    ) -> None:
+        """Apply one stream event to the cached projection."""
+        if not self.canonical_message_id:
+            return
         projection = self.cached_projection
         if projection is None:
             projection = {
@@ -404,19 +558,6 @@ class MicroBatchingCollector:
             )
             self.cached_projection_part_index += 1
         self.cached_projection = projection
-        self.cached_projection_sequence = sequence
-        self.cached_projection_at = now
-
-        if event_type not in self.BATCH_DELTA_TYPES and self.run_obj:
-            self.cached_projection_saved_at = now
-            await self._persist_cached_projection(sequence)
-        elif (
-            now - self.cached_projection_saved_at >= 1.0
-            and self.run_obj
-            and sequence == getattr(self.run_obj, "stream_sequence", 0) + 1
-        ):
-            self.cached_projection_saved_at = now
-            asyncio.create_task(self._persist_cached_projection(sequence))
 
     async def _persist_cached_projection(self, sequence: int) -> None:
         projection = json.loads(json.dumps(self.cached_projection or {}))
@@ -460,7 +601,11 @@ class MicroBatchingCollector:
                 exc_info=True,
             )
 
-    async def snapshot(self) -> dict[str, Any]:
+    async def snapshot(self) -> dict[str, Any] | None:
+        if self.projection_degraded:
+            # Keep the last durable snapshot authoritative instead of handing
+            # out a projection that is known to be missing events.
+            return None
         run = await AgentRun.get_or_none(id=self.run_obj.id)
         projection = dict(self.cached_projection or {})
         projection.setdefault(
@@ -1523,6 +1668,11 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
         run=run,
         canonical_message_id=canonical_message_id,
     )
+    # A resumed run reuses its canonical assistant row: restore that row's
+    # projection before publishing anything, so the first post-resume save
+    # never replaces the pre-pause content with a fragment.
+    if getattr(run, "canonical_message_id", None):
+        await collector.restore_round(run.canonical_message_id)
     from app.services.agent_run_snapshot import register_projection_reader
 
     async def read_projection(target_run_id: UUID) -> dict[str, Any] | None:
@@ -1706,24 +1856,42 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
             run.canonical_message_id = canonical.id
             await run.save(update_fields=["canonical_message_id"])
         canonical_message_id = canonical.id
-        collector.canonical_message_id = canonical.id
+        if collector.canonical_message_id != canonical.id:
+            await collector.restore_round(canonical.id)
         round_state["canonical"] = canonical
         publisher_task = asyncio.create_task(publish_queued_events())
         if isinstance(resume_tool_result, dict):
-            await stream.publish(
+            published = await stream.publish(
                 "tool_result",
                 resume_tool_result,
                 round_id=run.active_round_id,
                 message_id=canonical.id,
             )
+            await collector.observe_external_event(
+                "tool_result",
+                resume_tool_result,
+                int(getattr(published, "sequence", 0) or 0),
+            )
         rag_contexts = payload.get("rag_contexts")
         if rag_contexts is None:
             rag_contexts = user_msg.rag_context
         if agent.rag_mode == RAGMode.AUTO and rag_contexts is not None:
-            await stream.publish("rag_start", {})
-            await stream.publish(
+            published = await stream.publish("rag_start", {})
+            await collector.observe_external_event(
+                "rag_start", {}, int(getattr(published, "sequence", 0) or 0)
+            )
+            rag_payload = {
+                "contexts": rag_contexts,
+                "query": user_msg.content,
+            }
+            published = await stream.publish(
                 "rag_context",
-                {"contexts": rag_contexts, "query": user_msg.content},
+                rag_payload,
+            )
+            await collector.observe_external_event(
+                "rag_context",
+                rag_payload,
+                int(getattr(published, "sequence", 0) or 0),
             )
         if run.message_started_at is None:
             run.message_started_at = now_utc()
@@ -1732,7 +1900,7 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
             run.id,
             message_started_at=run.message_started_at,
         )
-        await stream.publish(
+        published = await stream.publish(
             "message_start",
             {
                 "conversation_id": str(conversation.id),
@@ -1742,6 +1910,9 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
             },
             round_id=run.active_round_id,
             message_id=canonical.id,
+        )
+        await collector.observe_external_event(
+            "message_start", {}, int(getattr(published, "sequence", 0) or 0)
         )
 
         # Close the terminal race: consume inputs accepted before we flip to

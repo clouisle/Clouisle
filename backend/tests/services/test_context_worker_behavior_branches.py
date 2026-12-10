@@ -1138,6 +1138,24 @@ async def test_collector_begin_round_reanchors_the_projection():
     assert collector.cached_projection_part_index == 0
 
 
+class _EventRows:
+    def __init__(self, rows):
+        self.rows = list(rows)
+
+    def order_by(self, *_args):
+        return self
+
+    def limit(self, limit):
+        self.rows = self.rows[:limit]
+        return self
+
+    def __await__(self):
+        async def result():
+            return list(self.rows)
+
+        return result().__await__()
+
+
 @pytest.mark.asyncio
 async def test_failure_canonical_message_resolution_fallbacks(monkeypatch):
     from app.services import agent_run_worker as worker
