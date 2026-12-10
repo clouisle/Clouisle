@@ -521,7 +521,6 @@ describe('useChat failure and lifecycle actions', () => {
     const onError = mock()
     storage.set(storageKey, JSON.stringify({ runId: 'run-1', lastSequence: 2 }))
     getRunStatus.mockRejectedValueOnce(new Error('status unavailable'))
-    getConversation.mockRejectedValueOnce(new Error('history unavailable'))
     options = { agentId: 'agent-1', conversationId: 'conversation-1', onError }
     renderHookHarness()
 
