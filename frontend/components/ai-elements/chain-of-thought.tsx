@@ -267,7 +267,7 @@ export const ChainOfThoughtStep = memo(
       <div className={cn("text-muted-foreground", className)} {...props}>
         <TraceLine status={status === "active" ? "running" : status === "complete" ? undefined : status}>
           <TraceIcon className={cn(status === "error" && "text-destructive", status === "active" && "text-primary")}>{stepIcon}</TraceIcon>
-          <TraceTitle className="text-xs">{label}</TraceTitle>
+          <TraceTitle>{label}</TraceTitle>
           {description != null && <TraceDescription>{description}</TraceDescription>}
         </TraceLine>
         {children && <div className="ml-5 mt-1.5">{children}</div>}
