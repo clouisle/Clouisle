@@ -185,15 +185,12 @@ async def test_missing_run_and_sequence_seeding_paths(monkeypatch):
         assert missing._sequence == 0
         with pytest.raises(LookupError, match="does not exist"):
             await missing.publish("run_start", {"status": "running"})
-        assert (
-            [
-                event
-                async for event in agent_run_stream.AgentRunStream(
-                    missing_run_id
-                ).subscribe()
-            ]
-            == []
-        )
+        assert [
+            event
+            async for event in agent_run_stream.AgentRunStream(
+                missing_run_id
+            ).subscribe()
+        ] == []
 
         stream = agent_run_stream.AgentRunStream(run.id)
         await stream.publish("run_start", {"status": "running"})
@@ -228,9 +225,49 @@ async def test_known_cursor_ahead_and_async_pubsub_are_handled(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_terminal_grace_replays_run_end_appended_after_status(monkeypatch):
+    run = await _database()
+    try:
+
+        async def no_redis():
+            raise ConnectionError("redis unavailable")
+
+        monkeypatch.setattr(agent_run_stream, "get_redis", no_redis)
+        monkeypatch.setattr(agent_run_stream, "TERMINAL_EVENT_GRACE_SECONDS", 2.0)
+        monkeypatch.setattr(agent_run_stream, "POLL_INTERVAL_SECONDS", 0.01)
+
+        stream = agent_run_stream.AgentRunStream(run.id, run.worker_generation)
+        await stream.publish("run_start", {"status": "running"})
+        await stream.publish("content_delta", {"delta": "hi"})
+        # A worker can commit the terminal status before appending run_end.
+        await AgentRun.filter(id=run.id).update(status=AgentRunStatus.COMPLETED)
+
+        async def append_run_end():
+            await asyncio.sleep(0.05)
+            await agent_run_stream.AgentRunStream(
+                run.id, run.worker_generation
+            ).publish("run_end", {"status": "completed"})
+
+        task = asyncio.create_task(append_run_end())
+        events = [
+            event async for event in agent_run_stream.AgentRunStream(run.id).subscribe()
+        ]
+        await task
+
+        assert [event["type"] for event in events] == [
+            "run_start",
+            "content_delta",
+            "run_end",
+        ]
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.asyncio
 async def test_subscribe_awaits_async_pubsub(monkeypatch):
     run = await _database()
     try:
+
         async def async_redis():
             return AsyncRedis()
 
@@ -253,8 +290,7 @@ async def test_subscribe_awaits_async_pubsub(monkeypatch):
         )
 
         events = [
-            event
-            async for event in agent_run_stream.AgentRunStream(run.id).subscribe()
+            event async for event in agent_run_stream.AgentRunStream(run.id).subscribe()
         ]
         assert [event["type"] for event in events] == ["run_end"]
     finally:
@@ -305,8 +341,7 @@ async def test_subscribe_pages_through_large_log(monkeypatch):
 
         monkeypatch.setattr(agent_run_stream, "get_redis", no_redis)
         events = [
-            event
-            async for event in agent_run_stream.AgentRunStream(run.id).subscribe()
+            event async for event in agent_run_stream.AgentRunStream(run.id).subscribe()
         ]
         assert len(events) == 257
         assert events[-1]["type"] == "run_end"
@@ -375,8 +410,7 @@ async def test_subscribe_degrades_when_pubsub_setup_fails(monkeypatch):
 
         monkeypatch.setattr(agent_run_stream, "get_redis", broken_redis)
         events = [
-            event
-            async for event in agent_run_stream.AgentRunStream(run.id).subscribe()
+            event async for event in agent_run_stream.AgentRunStream(run.id).subscribe()
         ]
         assert [event["type"] for event in events] == ["run_end"]
     finally:

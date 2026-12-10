@@ -58,7 +58,12 @@ async def test_durable_snapshot_merges_consecutive_deltas(monkeypatch):
         "get_or_none",
         AsyncMock(
             return_value=SimpleNamespace(
-                active_projection={"through_sequence": 2, "text": "a"}
+                active_projection={
+                    "through_sequence": 2,
+                    "text": "a",
+                    "reasoning": "",
+                    "parts": [{"type": "text", "text": "a"}],
+                }
             )
         ),
     )
@@ -80,6 +85,10 @@ async def test_durable_snapshot_merges_consecutive_deltas(monkeypatch):
 
     assert projection["text"] == "ab"
     assert projection["reasoning"] == "thought"
+    assert projection["parts"] == [
+        {"type": "text", "text": "ab"},
+        {"type": "reasoning", "text": "thought", "state": "streaming"},
+    ]
     assert through == 4
 
 
@@ -125,3 +134,76 @@ async def test_durable_snapshot_stops_at_boundary_and_rejects_gap(monkeypatch):
     )
     with pytest.raises(RuntimeError, match="event gap"):
         await snapshots.durable_snapshot_floor(uuid4())
+
+
+@pytest.mark.asyncio
+async def test_durable_snapshot_cursor_matches_structured_parts(monkeypatch):
+    monkeypatch.setattr(
+        snapshots.AgentRun,
+        "get_or_none",
+        AsyncMock(
+            return_value=SimpleNamespace(
+                active_projection={
+                    "through_sequence": 2,
+                    "text": "a",
+                    "parts": [{"type": "text", "text": "a"}],
+                }
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        snapshots.AgentRunEvent,
+        "filter",
+        lambda **_kwargs: Rows(
+            [
+                SimpleNamespace(
+                    sequence=3,
+                    event_type="content_delta",
+                    payload={"delta": "b"},
+                ),
+                SimpleNamespace(
+                    sequence=4,
+                    event_type="tool_call",
+                    payload={"tool_call_id": "call-1"},
+                ),
+            ]
+        ),
+    )
+
+    projection, through = await snapshots.durable_snapshot_floor(uuid4())
+
+    assert projection["text"] == "ab"
+    assert projection["parts"] == [{"type": "text", "text": "ab"}]
+    # The tool_call is not in the projection, so SSE must replay it.
+    assert through == 3
+
+
+@pytest.mark.asyncio
+async def test_durable_snapshot_without_parts_keeps_cursor(monkeypatch):
+    monkeypatch.setattr(
+        snapshots.AgentRun,
+        "get_or_none",
+        AsyncMock(
+            return_value=SimpleNamespace(
+                active_projection={"through_sequence": 2, "text": "a"}
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        snapshots.AgentRunEvent,
+        "filter",
+        lambda **_kwargs: Rows(
+            [
+                SimpleNamespace(
+                    sequence=3,
+                    event_type="content_delta",
+                    payload={"delta": "b"},
+                )
+            ]
+        ),
+    )
+
+    assert await snapshots.durable_snapshot_floor(uuid4()) == (
+        {"through_sequence": 2, "text": "a"},
+        2,
+    )

@@ -12,7 +12,7 @@ import asyncio
 import json
 import logging
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, Any
 from urllib.parse import quote
 from uuid import UUID, uuid4
 
@@ -2409,7 +2409,7 @@ async def get_run_events(
     run_id: UUID,
     after_sequence: int = 0,
     auth_result: Any = Depends(deps.get_current_user_or_api_key),
-    limit: int = Query(200, ge=1, le=500),
+    limit: Annotated[int, Query(ge=1, le=500)] = 200,
 ) -> Any:
     """Replay buffered run events after ``after_sequence`` (authorized scope)."""
     current_user, api_key = _split_run_auth(auth_result)

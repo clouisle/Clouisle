@@ -245,10 +245,10 @@ class AgentRunStream(EventSink):
                         .first()
                     )
                     if terminal_event is not None:
-                        break
-                    if terminal_event is None:
-                        return
-                    continue
+                        # Re-enter the replay loop so every event before
+                        # ``run_end`` (including ``error``) is yielded first.
+                        continue
+                    return
 
                 if pending_message is None and listener is not None:
                     pending_message = asyncio.ensure_future(anext(listener))

@@ -121,6 +121,42 @@ async def execute_startup_migration_query(
         await conn.execute_query("RESET lock_timeout")
 
 
+async def ensure_concurrent_index(
+    conn: Any,
+    index_name: str,
+    create_statement: str,
+    *,
+    timeout_seconds: float = 120,
+) -> None:
+    """Create a performance-only index without holding up startup.
+
+    A full-table ``CREATE INDEX`` on a populated table can exceed the short
+    column-DDL deadline and blocks writes for the whole build. ``CONCURRENTLY``
+    avoids the write lock; the longer deadline bounds an otherwise unbounded
+    build. Failure only costs query performance, so callers log it instead of
+    aborting bootstrap. An interrupted concurrent build leaves an invalid
+    index behind; it is dropped before rebuilding.
+    """
+    _, rows = await conn.execute_query(
+        f"""
+        SELECT i.indisvalid
+        FROM pg_class c
+        JOIN pg_index i ON i.indexrelid = c.oid
+        WHERE c.relname = '{index_name}'
+          AND c.relnamespace = 'public'::regnamespace
+        """
+    )
+    if rows and rows[0]["indisvalid"]:
+        return
+    if rows:
+        logger.warning("Dropping invalid %s before rebuilding", index_name)
+        await conn.execute_query(f"DROP INDEX CONCURRENTLY IF EXISTS {index_name}")
+    await asyncio.wait_for(
+        conn.execute_query(create_statement), timeout=timeout_seconds
+    )
+    logger.info("Created index %s", index_name)
+
+
 async def _execute_ddl(conn: Any, query: str) -> None:
     """Execute DDL script, using execute_script on real PostgreSQL/asyncpg connections
 
@@ -1145,13 +1181,21 @@ async def init_message_agent_run_field():
             ADD COLUMN IF NOT EXISTS agent_run_id UUID NULL
             """,
         )
-        await execute_startup_migration_query(
-            conn,
-            """
-            CREATE INDEX IF NOT EXISTS idx_messages_agent_run_id
-            ON messages (agent_run_id)
-            """,
-        )
+        try:
+            await ensure_concurrent_index(
+                conn,
+                "idx_messages_agent_run_id",
+                """
+                CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_messages_agent_run_id
+                ON messages (agent_run_id)
+                """,
+            )
+        except Exception:
+            logger.warning(
+                "Could not create idx_messages_agent_run_id; run lookups keep "
+                "scanning messages until it exists",
+                exc_info=True,
+            )
     logger.info("Message agent_run_id migration complete")
 
 
@@ -1430,40 +1474,21 @@ async def init_agent_run_conversation_index() -> None:
     conn = Tortoise.get_connection("default")
     if conn.capabilities.dialect != "postgres":
         return
-    index_name = "idx_agent_runs_conversation_submitted"
     try:
-        _, rows = await conn.execute_query(
+        await ensure_concurrent_index(
+            conn,
+            "idx_agent_runs_conversation_submitted",
             """
-            SELECT i.indisvalid
-            FROM pg_class c
-            JOIN pg_index i ON i.indexrelid = c.oid
-            WHERE c.relname = 'idx_agent_runs_conversation_submitted'
-              AND c.relnamespace = 'public'::regnamespace
-            """
+            CREATE INDEX CONCURRENTLY IF NOT EXISTS
+            idx_agent_runs_conversation_submitted
+            ON agent_runs (conversation_id, submitted_at)
+            """,
         )
-        if rows and rows[0]["indisvalid"]:
-            return
-        if rows:
-            logger.warning("Dropping invalid %s before rebuilding", index_name)
-            await conn.execute_query(
-                f"DROP INDEX CONCURRENTLY IF EXISTS {index_name}"
-            )
-        await asyncio.wait_for(
-            conn.execute_query(
-                """
-                CREATE INDEX CONCURRENTLY IF NOT EXISTS
-                idx_agent_runs_conversation_submitted
-                ON agent_runs (conversation_id, submitted_at)
-                """
-            ),
-            timeout=120,
-        )
-        logger.info("Created agent_runs conversation index")
     except Exception:
         logger.warning(
-            "Could not create %s; Chat history filtering keeps scanning "
+            "Could not create idx_agent_runs_conversation_submitted; Chat history "
+            "filtering keeps scanning "
             "agent_runs until it exists",
-            index_name,
             exc_info=True,
         )
 

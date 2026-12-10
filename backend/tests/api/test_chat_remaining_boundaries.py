@@ -742,11 +742,9 @@ async def test_get_run_events_filters_by_after_sequence(monkeypatch):
                     "payload": {"delta": "hello"},
                 },
             ]
-            return [
-                event
-                for event in events
-                if event["sequence"] > from_sequence
-            ][:limit]
+            return [event for event in events if event["sequence"] > from_sequence][
+                :limit
+            ]
 
     monkeypatch.setattr(
         "app.services.agent_run_stream.AgentRunStream", lambda _id: _Stream()
@@ -763,6 +761,33 @@ async def test_get_run_events_filters_by_after_sequence(monkeypatch):
     assert result["code"] == ResponseCode.SUCCESS
     assert [event.type for event in result["data"]] == ["content_delta"]
     assert result["data"][0].sequence == 2
+
+
+@pytest.mark.anyio
+async def test_get_run_events_defaults_to_integer_limit(monkeypatch):
+    run_id = uuid4()
+    agent_id = uuid4()
+    current_user = _run_route_stubs(monkeypatch, SimpleNamespace(id=run_id))
+    seen: dict[str, object] = {}
+
+    class _Stream:
+        async def get_events(self, from_sequence=0, limit=200):
+            seen["limit"] = limit
+            return []
+
+    monkeypatch.setattr(
+        "app.services.agent_run_stream.AgentRunStream", lambda _id: _Stream()
+    )
+
+    result = await chat.get_run_events(
+        agent_id,
+        run_id,
+        auth_result=(current_user, None),
+    )
+
+    assert result["data"] == []
+    assert isinstance(seen["limit"], int)
+    assert seen["limit"] == 200
 
 
 @pytest.mark.anyio

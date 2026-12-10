@@ -441,10 +441,7 @@ async def test_agent_run_conversation_index_is_concurrent_and_idempotent(
     ]
     assert bool(create_queries) is expects_create
     if expects_create:
-        assert (
-            "ON agent_runs (conversation_id, submitted_at)"
-            in create_queries[0]
-        )
+        assert "ON agent_runs (conversation_id, submitted_at)" in create_queries[0]
 
 
 @pytest.mark.asyncio
@@ -460,6 +457,65 @@ async def test_agent_run_conversation_index_failure_keeps_startup_alive(
     monkeypatch.setattr(init_data.Tortoise, "get_connection", lambda _name: conn)
 
     await init_data.init_agent_run_conversation_index()
+
+    assert conn.execute_query.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_message_agent_run_index_is_concurrent_on_postgres(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    conn = SimpleNamespace(
+        capabilities=SimpleNamespace(dialect="postgres"),
+        execute_query=AsyncMock(
+            side_effect=[
+                (0, [{"table_name": "messages"}]),
+                (0, []),
+                (0, []),
+            ]
+        ),
+    )
+    migration = AsyncMock()
+    monkeypatch.setattr(init_data.Tortoise, "get_connection", lambda _name: conn)
+    monkeypatch.setattr(init_data, "execute_startup_migration_query", migration)
+
+    await init_data.init_message_agent_run_field()
+
+    migration.assert_awaited_once()
+    assert (
+        "ADD COLUMN IF NOT EXISTS agent_run_id UUID NULL"
+        in (migration.await_args.args[1])
+    )
+    create_queries = [
+        call.args[0]
+        for call in conn.execute_query.await_args_list
+        if "CREATE INDEX" in call.args[0]
+    ]
+    assert len(create_queries) == 1
+    assert (
+        "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_messages_agent_run_id"
+        in (create_queries[0])
+    )
+
+
+@pytest.mark.asyncio
+async def test_message_agent_run_index_failure_keeps_startup_alive(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    conn = SimpleNamespace(
+        capabilities=SimpleNamespace(dialect="postgres"),
+        execute_query=AsyncMock(
+            side_effect=[
+                (0, [{"table_name": "messages"}]),
+                RuntimeError("index build interrupted"),
+            ]
+        ),
+    )
+    migration = AsyncMock()
+    monkeypatch.setattr(init_data.Tortoise, "get_connection", lambda _name: conn)
+    monkeypatch.setattr(init_data, "execute_startup_migration_query", migration)
+
+    await init_data.init_message_agent_run_field()
 
     assert conn.execute_query.await_count == 2
 
