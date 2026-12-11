@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from contextlib import asynccontextmanager
 from typing import Any
 
 from tortoise import Tortoise
@@ -110,18 +111,88 @@ async def init_model_endpoint_allowlist() -> None:
     )
 
 
+class _SessionConnection:
+    """Run statements on one acquired connection.
+
+    Tortoise checks a pooled connection out for every ``execute_query`` call,
+    so a session-level ``SET`` can land on a different connection than the
+    statement it has to constrain, and the ``RESET`` can land elsewhere again.
+    Startup statements that change the session therefore reuse a single
+    connection and mirror Tortoise's ``(rows_affected, rows)`` result shape.
+    """
+
+    def __init__(self, connection: Any) -> None:
+        self._connection = connection
+
+    async def execute_query(self, query: str) -> tuple[int, list[Any]]:
+        normalized = query.lstrip().upper()
+        if normalized.startswith(("UPDATE", "DELETE", "INSERT")):
+            status = await self._connection.execute(query)
+            try:
+                return int(status.split(" ")[1]), []
+            except (IndexError, ValueError):
+                return 0, []
+        rows = await self._connection.fetch(query)
+        return len(rows), rows
+
+
+@asynccontextmanager
+async def _startup_session(conn: Any):
+    """Yield an executor pinned to a single connection for session settings.
+
+    Only the Postgres asyncpg client pins, because the pinned executor uses
+    asyncpg's ``fetch``/``execute``. Test doubles expose only
+    ``execute_query``; those keep the per-call behavior because there is no
+    pool to pin.
+    """
+    acquire_connection = getattr(conn, "acquire_connection", None)
+    dialect = getattr(getattr(conn, "capabilities", None), "dialect", "")
+    if dialect != "postgres" or acquire_connection is None:
+        yield conn
+        return
+    async with acquire_connection() as connection:
+        yield _SessionConnection(connection)
+
+
+async def _reset_lock_timeout(
+    session: Any, timeout_seconds: float, subject: str
+) -> None:
+    """Reset the session lock limit without masking the statement's error.
+
+    A hung or broken session must not turn a DDL failure into a reset failure,
+    so cleanup logs instead of raising.
+    """
+    try:
+        await asyncio.wait_for(
+            session.execute_query("RESET lock_timeout"), timeout=timeout_seconds
+        )
+    except Exception:
+        logger.warning(
+            "Could not reset lock_timeout after %s; the connection keeps the "
+            "startup limit until it is recycled",
+            subject,
+            exc_info=True,
+        )
+
+
 async def execute_startup_migration_query(
     conn,
     query: str,
     timeout_seconds: float = STARTUP_MIGRATION_QUERY_TIMEOUT_SECONDS,
 ):
-    await conn.execute_query(f"SET lock_timeout = '{STARTUP_MIGRATION_LOCK_TIMEOUT}'")
-    try:
-        return await asyncio.wait_for(
-            conn.execute_query(query), timeout=timeout_seconds
+    async with _startup_session(conn) as session:
+        await asyncio.wait_for(
+            session.execute_query(
+                f"SET lock_timeout = '{STARTUP_MIGRATION_LOCK_TIMEOUT}'"
+            ),
+            timeout=timeout_seconds,
         )
-    finally:
-        await conn.execute_query("RESET lock_timeout")
+        try:
+            return await asyncio.wait_for(
+                session.execute_query(query), timeout=timeout_seconds
+            )
+        finally:
+            await _reset_lock_timeout(session, timeout_seconds, "a startup migration")
 
 
 async def ensure_concurrent_index(
@@ -142,33 +213,44 @@ async def ensure_concurrent_index(
     lock. Failure only costs query performance, so callers log it instead of
     aborting bootstrap. An interrupted concurrent build leaves an invalid
     index behind; it is dropped before rebuilding. ``CONCURRENTLY`` cannot run
-    inside a transaction block, so no statement here opens one.
+    inside a transaction block, so no statement here opens one. All statements
+    share one acquired connection, because Tortoise checks a pooled connection
+    out per call and the session ``lock_timeout`` would otherwise not apply to
+    the build.
     """
-    _, rows = await conn.execute_query(
-        f"""
-        SELECT i.indisvalid
-        FROM pg_class c
-        JOIN pg_index i ON i.indexrelid = c.oid
-        WHERE c.relname = '{index_name}'
-          AND c.relnamespace = 'public'::regnamespace
-        """
-    )
-    if rows and rows[0]["indisvalid"]:
-        return
-    lock_timeout_ms = max(1, int(timeout_seconds * 1000))
-    await conn.execute_query(f"SET lock_timeout = '{lock_timeout_ms}ms'")
-    try:
-        if rows:
-            logger.warning("Dropping invalid %s before rebuilding", index_name)
-            await asyncio.wait_for(
-                conn.execute_query(f"DROP INDEX CONCURRENTLY IF EXISTS {index_name}"),
-                timeout=timeout_seconds,
-            )
-        await asyncio.wait_for(
-            conn.execute_query(create_statement), timeout=timeout_seconds
+    async with _startup_session(conn) as session:
+        _, rows = await session.execute_query(
+            f"""
+            SELECT i.indisvalid
+            FROM pg_class c
+            JOIN pg_index i ON i.indexrelid = c.oid
+            WHERE c.relname = '{index_name}'
+              AND c.relnamespace = 'public'::regnamespace
+            """
         )
-    finally:
-        await conn.execute_query("RESET lock_timeout")
+        if rows and rows[0]["indisvalid"]:
+            return
+        lock_timeout_ms = max(1, int(timeout_seconds * 1000))
+        await asyncio.wait_for(
+            session.execute_query(f"SET lock_timeout = '{lock_timeout_ms}ms'"),
+            timeout=timeout_seconds,
+        )
+        try:
+            if rows:
+                logger.warning("Dropping invalid %s before rebuilding", index_name)
+                await asyncio.wait_for(
+                    session.execute_query(
+                        f"DROP INDEX CONCURRENTLY IF EXISTS {index_name}"
+                    ),
+                    timeout=timeout_seconds,
+                )
+            await asyncio.wait_for(
+                session.execute_query(create_statement), timeout=timeout_seconds
+            )
+        finally:
+            await _reset_lock_timeout(
+                session, timeout_seconds, f"the {index_name} rebuild"
+            )
     logger.info("Created index %s", index_name)
 
 
