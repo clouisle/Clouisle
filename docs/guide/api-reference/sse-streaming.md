@@ -178,10 +178,33 @@ data: {"usage": {"prompt_tokens": 150, "completion_tokens": 25, "total_tokens": 
 ```
 
 Agent chat runs are durable (`AgentRun`): events carry an envelope with
-`run_id`, `sequence`, `timestamp`, `round_id`, `message_id` and `type` so
-reconnects resume via `after_sequence` without duplicates. The run-scoped
-`data` below shows each event's payload; the shared envelope is omitted for
-brevity (one complete wire event follows):
+`run_id`, `sequence`, `stream_epoch`, `timestamp`, `round_id`, `message_id`
+and `type`, and each SSE frame's `id` is `<stream_epoch>:<sequence>`. Persist
+both halves of the last applied event; a cursor from an earlier stream epoch
+is not a valid cursor for the current run.
+
+Reconnect to `GET /api/v1/agents/{agent_id}/chat/runs/{run_id}/stream` with
+`after_sequence` set to the last applied `sequence`, together with the saved
+`stream_epoch` and `known_sequence` (the last sequence the client has
+applied). The server replays only events after the cursor, so a cursor from
+the current epoch resumes incrementally without duplicates. `known_sequence`
+is only meaningful alongside `stream_epoch`: send both or neither. Replaying
+`after_sequence` alone cannot detect an epoch change, so send the epoch.
+
+If the epoch no longer matches, `known_sequence` is ahead of the durable log,
+or replay finds an epoch change or sequence gap, the stream emits
+`event: resync_required` with
+`data: {"reason": "event_log_unavailable", "stream_epoch": ...}` and closes.
+Do not retry the same cursor. Reload authoritative state through
+`GET /api/v1/agents/{agent_id}/chat/runs/{run_id}/snapshot` (which returns
+`stream_epoch`, `through_sequence` and `latest_sequence`); the run status
+endpoint `GET /api/v1/agents/{agent_id}/chat/runs/{run_id}` confirms the run's
+lifecycle state. Rebuild from that projection, then reconnect with the
+snapshot's `stream_epoch` and `through_sequence` — or replay from
+`after_sequence=0` when no trustworthy cursor exists.
+
+The run-scoped `data` below shows each event's payload; the shared envelope is
+omitted for brevity (one complete wire event follows):
 
 ```
 event: run_start
@@ -217,11 +240,13 @@ data: {"run_id": "run-123", "sequence": 42, "timestamp": "2026-08-31T00:00:01.20
 
 When queued `steer` or `follow_up` input is accepted inside an active run, the
 previous round closes with `message_end`, `input_accepted` announces the new
-canonical `user_message_id` and assistant placeholder `message_id` (`request_id`
-and `request_ids` are present when supplied by the caller), and `message_start`
-opens the next round under the same `run_id`. When several inputs are consumed
-into one combined round, the single `input_accepted` event lists every consumed
-`request_id` in `request_ids`; `request_id` identifies the last input only.
+canonical `user_message_id` and assistant placeholder `message_id`, and
+`message_start` opens the next round under the same `run_id`. When several
+inputs are consumed into one combined round, the single `input_accepted` event
+lists every consumed client `request_id` in `request_ids` (the array is absent
+when no consumed input supplied one). `request_id` is present only when the
+last combined input supplied it, so it can be missing even while `request_ids`
+is present — match acknowledgements against `request_ids`, not `request_id`.
 
 `run_status` reports run lifecycle transitions. A run enters `waiting` when the
 model calls `ask_user` or a tool call requires approval.
@@ -281,10 +306,10 @@ projection from `GET /api/v1/tool-executions/{execution_id}`, whose
 
 An API-key Agent run parks in `waiting` exactly like an interactive run; the
 stream then closes. After the same key approves, reconnect to
-`/agents/{agent_id}/chat/runs/{run_id}/stream?after_sequence=N` and the resumed
-worker emits the `tool_result` and continues. The non-streaming `/chat`
-endpoint cannot complete an approval-required call; start it through
-`/chat/runs` (202) instead.
+`/agents/{agent_id}/chat/runs/{run_id}/stream?after_sequence=N&stream_epoch=EPOCH`
+and the resumed worker emits the `tool_result` and continues. The
+non-streaming `/chat` endpoint cannot complete an approval-required call;
+start it through `/chat/runs` (202) instead.
 
 Embed, legacy-channel and scheduled entrypoints remain non-interactive: they
 never wait for approval. A tool whose policy requires confirmation fails closed
