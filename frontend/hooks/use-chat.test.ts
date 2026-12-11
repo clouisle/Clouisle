@@ -793,7 +793,12 @@ describe('useChat', () => {
       getRunStatus.mockResolvedValue({ id: 'run-1', status: 'completed', canonical_message_id: 'assistant-1' })
       getConversation
         .mockResolvedValueOnce({
-          messages: [{ id: 'assistant-1', role: 'assistant', parts: [{ type: 'text', text: 'final' }] }],
+          messages: [{
+            id: 'assistant-1',
+            role: 'assistant',
+            parts: [{ type: 'text', text: 'final' }],
+            metadata: { roundStatus: 'completed' },
+          }],
           updated_at: '2026-12-10T00:00:05Z',
         })
         .mockRejectedValue(new Error('history unavailable'))
@@ -1000,6 +1005,7 @@ describe('useChat', () => {
               content: 'steer',
               kind: 'steer',
               user_message_id: 'user-steer',
+              message_id: 'assistant-1',
             },
           }]
         : []))
@@ -1024,8 +1030,147 @@ describe('useChat', () => {
 
       expect(getRunEvents).toHaveBeenCalledWith('agent-1', 'run-1', 0)
       expect(result.pendingRunInputs).toHaveLength(0)
+      const recoveredIndices = result.messages
+        .map((message, index) => message.id === 'user-steer' ? index : -1)
+        .filter((index) => index >= 0)
+      const assistantIndex = result.messages.findIndex((message) => message.id === 'assistant-1')
+      expect(recoveredIndices).toHaveLength(1)
+      expect(assistantIndex).toBeGreaterThan(0)
+      expect(recoveredIndices[0]).toBe(assistantIndex - 1)
       expect(streamRun.mock.calls[streamRun.mock.calls.length - 1])
         .toEqual(['agent-1', 'run-1', 5, 5, 'epoch-1'])
+      void sending
+    } finally {
+      result.reset()
+      globalThis.setTimeout = originalSetTimeout
+      Object.defineProperty(globalThis, 'window', { configurable: true, value: originalWindow })
+    }
+  })
+
+  it('keeps the snapshot overlay for a running round whose persisted row is not finalized', async () => {
+    const originalWindow = globalThis.window
+    const storage = new Map<string, string>([
+      ['clouisle:agent-run:agent-1:conversation-1', JSON.stringify({
+        runId: 'run-1', lastSequence: 5, streamEpoch: 'epoch-1',
+      })],
+    ])
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: { sessionStorage: {
+        getItem: (key: string) => storage.get(key) ?? null,
+        setItem: (key: string, value: string) => storage.set(key, value),
+        removeItem: (key: string) => storage.delete(key),
+      } },
+    })
+    try {
+      const hang = deferred<Response>()
+      getRunSnapshot.mockResolvedValue({
+        run_id: 'run-1',
+        message_id: 'assistant-1',
+        stream_epoch: 'epoch-1',
+        through_sequence: 5,
+        parts: [{ type: 'text', text: 'snapshot answer' }],
+      })
+      getRunStatus.mockResolvedValue({ id: 'run-1', status: 'running', canonical_message_id: 'assistant-1' })
+      getConversation.mockResolvedValue({
+        messages: [{
+          id: 'assistant-1',
+          role: 'assistant',
+          parts: [{ type: 'text', text: 'partial from history' }],
+        }],
+        updated_at: '2026-12-10T00:00:05Z',
+      })
+      streamRun.mockReturnValue({ stream: hang.promise, abort: mock() })
+      streamEvents = []
+      options = { agentId: 'agent-1', conversationId: 'conversation-1' }
+      stateSlots = []
+      refSlots = []
+      renderHookHarness()
+      result.reconnect()
+      for (let i = 0; i < 12; i += 1) await flush()
+
+      const assistant = result.messages.find((message) => message.id === 'assistant-1')
+      expect(assistant?.parts.some((part) => part.type === 'text' && part.text === 'snapshot answer')).toBe(true)
+      expect(assistant?.parts.some((part) => part.type === 'text' && part.text === 'partial from history')).toBe(false)
+      expect(assistant?.metadata?.isLoading).toBe(true)
+      expect(streamRun).toHaveBeenCalledWith('agent-1', 'run-1', 5, 5, 'epoch-1')
+    } finally {
+      result.reset()
+      Object.defineProperty(globalThis, 'window', { configurable: true, value: originalWindow })
+    }
+  })
+
+  it('does not apply recovered acknowledgments after switching conversations', async () => {
+    const originalWindow = globalThis.window
+    const originalSetTimeout = globalThis.setTimeout
+    globalThis.setTimeout = (() => 1) as unknown as typeof setTimeout
+    const startRun = mock(async () => ({
+      run_id: 'run-1',
+      conversation_id: 'conversation-1',
+      user_message_id: 'user-1',
+      status: 'running' as const,
+      stream_url: '/agents/agent-1/chat/runs/run-1/stream',
+    }))
+    const runEvents = deferred<Array<{
+      run_id: string
+      sequence: number
+      timestamp: string
+      type: string
+      payload: Record<string, unknown>
+    }>>()
+    const eventsRequested = deferred<void>()
+    try {
+      streamRun.mockReturnValue({ stream: Promise.resolve(new Response()), abort: mock() })
+      getRunStatus.mockResolvedValue({ id: 'run-1', status: 'running', canonical_message_id: 'assistant-1' })
+      getConversation.mockResolvedValue({ messages: [], updated_at: '2026-12-10T00:00:05Z' })
+      getRunSnapshot.mockResolvedValue({
+        run_id: 'run-1',
+        message_id: 'assistant-1',
+        stream_epoch: 'epoch-1',
+        through_sequence: 5,
+        parts: [{ type: 'text', text: 'snapshot answer' }],
+      })
+      getRunEvents.mockImplementation(() => {
+        eventsRequested.resolve()
+        return runEvents.promise
+      })
+      options = {
+        agentId: 'agent-1',
+        api: { ...agentsApi, startRun } as unknown as NonNullable<HookOptions['api']>,
+      }
+      stateSlots = []
+      refSlots = []
+      renderHookHarness()
+      const sending = result.sendMessage('first')
+      for (let i = 0; i < 16; i += 1) await flush()
+
+      await result.sendMessage('steer')
+      const steerRequestId = postRunInput.mock.calls[0]?.[2]?.request_id as string
+      expect(steerRequestId).toBeTruthy()
+      expect(result.pendingRunInputs).toHaveLength(1)
+
+      result.reconnect()
+      await eventsRequested.promise
+      result.setConversationId('conversation-2')
+      for (let i = 0; i < 4; i += 1) await flush()
+
+      runEvents.resolve([{
+        run_id: 'run-1',
+        sequence: 3,
+        timestamp: '2026-12-10T00:00:01Z',
+        type: 'input_accepted',
+        payload: {
+          request_id: steerRequestId,
+          content: 'steer',
+          kind: 'steer',
+          user_message_id: 'user-steer',
+        },
+      }])
+      for (let i = 0; i < 12; i += 1) await flush()
+
+      expect(result.conversationId).toBe('conversation-2')
+      expect(result.messages.some((message) => message.id === 'user-steer')).toBe(false)
+      expect(result.pendingRunInputs).toHaveLength(1)
       void sending
     } finally {
       result.reset()

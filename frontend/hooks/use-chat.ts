@@ -1571,6 +1571,10 @@ export function useChat(options: UseChatOptions): UseChatReturn {
       if (!readRunEvents) return false
       try {
         const events = await readRunEvents(agentId, targetRunId, 0)
+        // The user may switch conversations while the log read is in flight.
+        // Applying the acknowledgment afterwards would insert this run's user
+        // message into the newly selected conversation's transcript.
+        if (!isCurrentReconnect()) return false
         for (const event of events) {
           if (event.sequence > throughSequence) continue
           if (event.type !== 'input_accepted') continue
@@ -1618,14 +1622,18 @@ export function useChat(options: UseChatOptions): UseChatReturn {
       if (!isCurrentReconnect()) return
       const historyReconciled = historyMessages !== undefined
       // History was read after the snapshot, so a persisted row for the
-      // snapshot's message is the final reply. Overlaying the partial snapshot
-      // would replace it with stale text marked loading when the worker
-      // completed between the two reads.
+      // snapshot's message is the final reply only when its round is finalized.
+      // A still-running round also has a persisted row (with a null/undefined
+      // roundStatus); overlaying it would drop text committed between the two
+      // reads once the cursor advances. The worker can complete between the
+      // reads, so a finalized row wins over the partial snapshot.
       const snapshotMessagePersisted = Boolean(
         snapshot.message_id
-        && historyMessages?.some((message) => (
-          message.id === snapshot.message_id && message.metadata?.isLoading !== true
-        )),
+        && historyMessages?.some((message) => {
+          if (message.id !== snapshot.message_id || message.metadata?.isLoading === true) return false
+          const roundStatus = message.metadata?.roundStatus
+          return typeof roundStatus === 'string' && roundStatus.length > 0
+        }),
       )
       const snapshotParts = messagePartsFromRunSnapshot(snapshot)
       if (!snapshotMessagePersisted && (snapshot.through_sequence > 0 || snapshotParts.length > 0)) {
