@@ -16,12 +16,13 @@ const startRun = mock(async () => ({ run_id: 'run-1', conversation_id: 'conv-1',
 const streamRun = mock(() => ({ stream: Promise.resolve(new Response()), abort: mock() }))
 const postRunAnswer = mock(async () => ({ id: 'run-1', agent_id: 'agent-1', conversation_id: 'conv-1', mode: 'send', status: 'queued' }))
 const getRunStatus = mock(async () => ({ id: 'run-1', agent_id: 'agent-1', conversation_id: 'conv-1', mode: 'send', status: 'waiting' as const, pending_tool_call_id: 'call-ask' }))
+const getRunSnapshot = mock(async () => ({ run_id: 'run-1', stream_epoch: 'epoch-1', through_sequence: 4, parts: [] }))
 const getRunEvents = mock(async () => [])
 const postRunInput = mock(async () => ({ id: 'run-1', agent_id: 'agent-1', conversation_id: 'conv-1', mode: 'send', status: 'running' as const }))
 const stopRun = mock(async () => ({ id: 'run-1', agent_id: 'agent-1', conversation_id: 'conv-1', mode: 'send', status: 'stopping' as const }))
 
 mock.module('@/lib/api', () => ({
-  publicAgentsApi: { getPublicAgent, getConversations, getConversation, deleteConversation, updateConversation, chatStream, getRunStatus, getRunEvents, postRunInput, stopRun },
+  publicAgentsApi: { getPublicAgent, getConversations, getConversation, deleteConversation, updateConversation, chatStream, getRunStatus, getRunSnapshot, getRunEvents, postRunInput, stopRun },
   agentsApi: { editMessageStream, regenerateStream, getMessageVersions, switchMessageVersion, startRun, streamRun, getRunStatus, getRunEvents, postRunInput, postRunAnswer, stopRun },
   uploadApi: { uploadFileWithProgress },
 }))
@@ -48,6 +49,8 @@ describe('defaultChatAdapter', () => {
     expect(streamRun).toHaveBeenCalledWith('agent-1', 'run-1', 3)
     await defaultChatAdapter.getRunStatus?.('agent-1', 'run-1')
     expect(getRunStatus).toHaveBeenCalledWith('agent-1', 'run-1')
+    await defaultChatAdapter.getRunSnapshot?.('agent-1', 'run-1')
+    expect(getRunSnapshot).toHaveBeenCalledWith('agent-1', 'run-1')
     await defaultChatAdapter.getRunEvents?.('agent-1', 'run-1', 3)
     expect(getRunEvents).toHaveBeenCalledWith('agent-1', 'run-1', 3)
     await defaultChatAdapter.postRunInput?.('agent-1', 'run-1', { delivery: 'follow_up', content: 'continue' })

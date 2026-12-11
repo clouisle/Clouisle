@@ -36,6 +36,8 @@ from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
+from tortoise.transactions import in_transaction
+
 from app.core.config import settings
 from app.core.timezone import now_utc
 from app.core.tool_secrets import decrypt_tool_secret, encrypt_tool_secret
@@ -55,6 +57,7 @@ from app.models.agent_run import (
     AgentRunMode,
     AgentRunStatus,
 )
+from app.models.agent_run_event import AgentRunEvent
 from app.services import agent_run_store
 from app.services.observability_v2 import record_dependency_metrics
 from app.services.harness_runtime import (
@@ -67,6 +70,8 @@ from app.services.agent_run_stream import AgentRunStream
 from app.services.sandbox.gateway import sandbox_gateway
 
 logger = logging.getLogger(__name__)
+
+GENERATION_FENCE_POLL_SECONDS = 5.0
 
 
 async def _sync_agent_skill_packages(sandbox_session_id: str, agent: Agent) -> None:
@@ -286,6 +291,20 @@ class MicroBatchingCollector:
     BATCH_DELTA_TYPES = {"content_delta", "reasoning_delta"}
     BATCH_WINDOW_SECONDS = 0.02
     BATCH_MAX_DELTA_COUNT = 6
+    PROJECTION_REPLAY_PAGE = 256
+    PROJECTION_PART_EVENT_TYPES = {
+        "tool_call",
+        "tool_result",
+        "tool_progress",
+        "rag_start",
+        "rag_context",
+        "compression_start",
+        "compression_end",
+        "media_result",
+        "output_truncated",
+        "iteration_cap_reached",
+        "message_end",
+    }
 
     def __init__(
         self,
@@ -302,6 +321,403 @@ class MicroBatchingCollector:
         self.batch_type: str | None = None
         self.batch_deltas: list[str] = []
         self.batch_deadline: float | None = None
+        self.cached_projection: dict[str, Any] | None = None
+        self.cached_projection_sequence = 0
+        self.cached_projection_at = 0.0
+        self.cached_projection_saved_at = 0.0
+        self.cached_projection_part_index = 0
+        # Degraded means the persisted projection of the current canonical
+        # message cannot be proven complete. The collector then stops touching
+        # it so reconnects keep falling back to the last durable snapshot.
+        self.projection_degraded = False
+
+    async def begin_round(self, canonical_message_id: UUID, sequence: int) -> None:
+        """Start a fresh projection for a newly created assistant round.
+
+        The cached projection belongs to the previous assistant. Keeping it
+        would append the new round's deltas to the old ``message_id`` and
+        persist the combined parts under the finished row, so reconnects would
+        replay the first assistant with the second round's output. The reset is
+        stored with the round's first sequence so the replay cursor advances
+        instead of rewinding.
+        """
+        self.canonical_message_id = canonical_message_id
+        self.cached_projection = None
+        self.cached_projection_part_index = 0
+        self.projection_degraded = False
+        await self._update_cached_projection("message_start", {}, sequence)
+
+    async def restore_round(self, canonical_message_id: UUID) -> None:
+        """Restore the persisted projection of an assistant message that resumes.
+
+        An ``ask_user`` or approval pause ends the worker task while the run
+        keeps its canonical assistant row and its persisted projection. A
+        fresh collector starts with an empty cache, so the first post-resume
+        event would persist only that fragment under a cursor beyond every
+        pre-pause event; reconnects then replace the history-loaded assistant
+        with the truncated snapshot and skip the earlier replay, dropping its
+        text, reasoning and tool calls. Restore that same message's projection
+        and replay the events saved after its cursor so advancing the cursor
+        cannot skip them either.
+
+        When no usable checkpoint exists (it was never written, belongs to
+        another assistant row, or was overwritten) the projection is rebuilt
+        from this assistant's durable events. Starting empty at cursor zero
+        would let the next save skip every pre-pause row instead.
+        """
+        self.canonical_message_id = canonical_message_id
+        self.cached_projection = None
+        self.cached_projection_part_index = 0
+        self.cached_projection_sequence = 0
+        self.cached_projection_at = 0.0
+        self.cached_projection_saved_at = 0.0
+        self.projection_degraded = False
+        if self.run_obj is None:
+            return
+        stored = getattr(self.run_obj, "active_projection", None)
+        if not stored:
+            # No checkpoint was written (or it is empty): the durable event
+            # log is the only source of this assistant's visible progress.
+            await self._rebuild_projection_from_events()
+            return
+        if not isinstance(stored, dict):
+            # A non-empty non-dict value cannot be reconciled with the log.
+            self.projection_degraded = True
+            return
+        if str(stored.get("message_id") or "") != str(canonical_message_id):
+            # The checkpoint belongs to another assistant row. Rebuild this
+            # row from its own events; adopting the other row's cache or
+            # starting empty at cursor zero would drop its earlier content.
+            await self._rebuild_projection_from_events()
+            return
+        stored_parts = stored.get("parts")
+        through_sequence = stored.get("through_sequence")
+        if not isinstance(stored_parts, list) or not isinstance(through_sequence, int):
+            # A malformed checkpoint cannot be proven complete. Keep the last
+            # durable snapshot authoritative instead of advancing past it.
+            self.projection_degraded = True
+            return
+        parts = [
+            dict(part) if isinstance(part, dict) else part for part in stored_parts
+        ]
+        next_part_index = 0
+        for part in parts:
+            if not isinstance(part, dict):
+                continue
+            index = part.get("part_index")
+            if isinstance(index, int):
+                next_part_index = max(next_part_index, index + 1)
+        self.cached_projection = {
+            "message_id": str(canonical_message_id),
+            "text": str(stored.get("text") or ""),
+            "reasoning": str(stored.get("reasoning") or ""),
+            "parts": parts,
+        }
+        self.cached_projection_sequence = through_sequence
+        self.cached_projection_part_index = next_part_index
+        now = asyncio.get_running_loop().time()
+        self.cached_projection_at = now
+        self.cached_projection_saved_at = now
+        await self._replay_projection_events()
+
+    async def _rebuild_projection_from_events(self) -> None:
+        """Rebuild this assistant's projection from its durable events.
+
+        Events are run-scoped, so only rows whose envelope names the current
+        canonical assistant are applied. The cursor still advances across
+        every scanned row (previous rounds included), because the next save
+        must never jump over rows this collector has not inspected.
+        """
+        run_id = getattr(self.run_obj, "id", None) if self.run_obj else None
+        if run_id is None:
+            # Without a run handle the cursor cannot be proven to cover the
+            # event log, so the projection must not advance past it.
+            self.projection_degraded = True
+            return
+        self.cached_projection = {
+            "message_id": str(self.canonical_message_id),
+            "text": "",
+            "reasoning": "",
+            "parts": [],
+        }
+        self.cached_projection_part_index = 0
+        self.cached_projection_sequence = 0
+        while True:
+            try:
+                rows = await (
+                    AgentRunEvent.filter(
+                        run_id=run_id,
+                        sequence__gt=self.cached_projection_sequence,
+                    )
+                    .order_by("sequence")
+                    .limit(self.PROJECTION_REPLAY_PAGE)
+                )
+            except Exception:
+                logger.warning(
+                    "Failed to rebuild AgentRun %s projection events",
+                    run_id,
+                    exc_info=True,
+                )
+                self.projection_degraded = True
+                return
+            if not rows:
+                return
+            for row in rows:
+                sequence = int(getattr(row, "sequence", 0) or 0)
+                if sequence != self.cached_projection_sequence + 1:
+                    logger.warning(
+                        "AgentRun %s projection event gap before %s",
+                        run_id,
+                        sequence,
+                    )
+                    self.projection_degraded = True
+                    return
+                event_type = str(getattr(row, "event_type", "") or "")
+                envelope = getattr(row, "envelope", None)
+                row_message_id = (
+                    envelope.get("message_id") if isinstance(envelope, dict) else None
+                )
+                same_message = row_message_id is not None and str(
+                    row_message_id
+                ) == str(self.canonical_message_id)
+                if same_message:
+                    payload = getattr(row, "payload", None)
+                    self._apply_projection_event(
+                        event_type,
+                        payload if isinstance(payload, dict) else {},
+                    )
+                elif row_message_id is None and (
+                    event_type in self.BATCH_DELTA_TYPES
+                    or event_type == "reasoning_end"
+                    or event_type in self.PROJECTION_PART_EVENT_TYPES
+                ):
+                    # Visible progress that cannot be attributed to an
+                    # assistant row cannot be rebuilt safely.
+                    logger.warning(
+                        "AgentRun %s projection event %s has no message id",
+                        run_id,
+                        sequence,
+                    )
+                    self.projection_degraded = True
+                    return
+                self.cached_projection_sequence = sequence
+            if len(rows) < self.PROJECTION_REPLAY_PAGE:
+                return
+
+    async def _replay_projection_events(self) -> None:
+        """Apply events saved after the restored cursor, paging until caught up."""
+        run_id = getattr(self.run_obj, "id", None) if self.run_obj else None
+        if run_id is None:
+            # Without a run handle the cursor cannot be proven to cover the
+            # event log, so the projection must not advance past it.
+            self.projection_degraded = True
+            return
+        while True:
+            try:
+                rows = await (
+                    AgentRunEvent.filter(
+                        run_id=run_id,
+                        sequence__gt=self.cached_projection_sequence,
+                    )
+                    .order_by("sequence")
+                    .limit(self.PROJECTION_REPLAY_PAGE)
+                )
+            except Exception:
+                logger.warning(
+                    "Failed to replay AgentRun %s projection events",
+                    run_id,
+                    exc_info=True,
+                )
+                self.projection_degraded = True
+                return
+            if not rows:
+                return
+            for row in rows:
+                sequence = int(getattr(row, "sequence", 0) or 0)
+                if sequence != self.cached_projection_sequence + 1:
+                    logger.warning(
+                        "AgentRun %s projection event gap before %s",
+                        run_id,
+                        sequence,
+                    )
+                    self.projection_degraded = True
+                    return
+                payload = getattr(row, "payload", None)
+                self._apply_projection_event(
+                    str(getattr(row, "event_type", "") or ""),
+                    payload if isinstance(payload, dict) else {},
+                )
+                self.cached_projection_sequence = sequence
+            if len(rows) < self.PROJECTION_REPLAY_PAGE:
+                return
+
+    async def observe_external_event(
+        self,
+        event_type: str,
+        payload: dict[str, Any],
+        sequence: int,
+    ) -> None:
+        """Fold an event published outside the batch queue into the projection.
+
+        Startup publications (the resumed tool result, retrieval context and
+        message_start) go straight to the stream. Leaving them out of the
+        cache would let the next collected event advance the snapshot cursor
+        past them, so reconnects would skip their payload and parts.
+        """
+        await self._update_cached_projection(event_type, payload, sequence)
+
+    async def _update_cached_projection(
+        self,
+        event_type: str,
+        payload: dict[str, Any],
+        sequence: int,
+    ) -> None:
+        if not self.canonical_message_id or self.projection_degraded:
+            return
+        now = asyncio.get_running_loop().time()
+        self._apply_projection_event(event_type, payload)
+        self.cached_projection_sequence = sequence
+        self.cached_projection_at = now
+
+        if event_type not in self.BATCH_DELTA_TYPES and self.run_obj:
+            self.cached_projection_saved_at = now
+            await self._persist_cached_projection(sequence)
+        elif (
+            now - self.cached_projection_saved_at >= 1.0
+            and self.run_obj
+            and sequence == getattr(self.run_obj, "stream_sequence", 0) + 1
+        ):
+            self.cached_projection_saved_at = now
+            asyncio.create_task(self._persist_cached_projection(sequence))
+
+    def _apply_projection_event(
+        self,
+        event_type: str,
+        payload: dict[str, Any],
+    ) -> None:
+        """Apply one stream event to the cached projection."""
+        if not self.canonical_message_id:
+            return
+        projection = self.cached_projection
+        if projection is None:
+            projection = {
+                "message_id": str(self.canonical_message_id),
+                "text": "",
+                "reasoning": "",
+                "parts": [],
+            }
+
+        if event_type == "content_delta":
+            projection["text"] = str(projection["text"]) + str(
+                payload.get("delta") or ""
+            )
+            last_part = projection["parts"][-1] if projection["parts"] else None
+            if isinstance(last_part, dict) and last_part.get("type") == "text":
+                last_part["text"] = str(last_part.get("text") or "") + str(
+                    payload.get("delta") or ""
+                )
+            else:
+                projection["parts"].append(
+                    {"type": "text", "text": str(payload.get("delta") or "")}
+                )
+        elif event_type == "reasoning_delta":
+            projection["reasoning"] = str(projection["reasoning"]) + str(
+                payload.get("delta") or ""
+            )
+            last_part = projection["parts"][-1] if projection["parts"] else None
+            if isinstance(last_part, dict) and last_part.get("type") == "reasoning":
+                last_part["text"] = str(last_part.get("text") or "") + str(
+                    payload.get("delta") or ""
+                )
+            else:
+                projection["parts"].append(
+                    {
+                        "type": "reasoning",
+                        "text": str(payload.get("delta") or ""),
+                        "state": "streaming",
+                    }
+                )
+        elif event_type == "reasoning_end":
+            last_part = projection["parts"][-1] if projection["parts"] else None
+            if isinstance(last_part, dict) and last_part.get("type") == "reasoning":
+                last_part["state"] = "done"
+        elif event_type in self.PROJECTION_PART_EVENT_TYPES:
+            projection["parts"].append(
+                {
+                    "type": event_type,
+                    "payload": payload,
+                    "part_index": self.cached_projection_part_index,
+                    "round_id": (
+                        str(self.run_obj.active_round_id)
+                        if self.run_obj and self.run_obj.active_round_id
+                        else None
+                    ),
+                }
+            )
+            self.cached_projection_part_index += 1
+        self.cached_projection = projection
+
+    async def _persist_cached_projection(self, sequence: int) -> None:
+        projection = json.loads(json.dumps(self.cached_projection or {}))
+        projection.setdefault(
+            "message_id",
+            str(self.canonical_message_id) if self.canonical_message_id else None,
+        )
+        projection.setdefault("text", "")
+        projection.setdefault("reasoning", "")
+        projection.setdefault(
+            "parts",
+            [],
+        )
+        projection["through_sequence"] = sequence
+        try:
+            async with in_transaction() as conn:
+                run = (
+                    await AgentRun.filter(id=self.run_obj.id)
+                    .using_db(conn)
+                    .select_for_update()
+                    .first()
+                )
+                if (
+                    run is None
+                    or run.stream_sequence != sequence
+                    or (
+                        getattr(self.stream, "worker_generation", None) is not None
+                        and run.worker_generation != self.stream.worker_generation
+                    )
+                ):
+                    return
+                run.active_projection = projection
+                await run.save(
+                    using_db=conn,
+                    update_fields=["active_projection"],
+                )
+        except Exception:
+            logger.debug(
+                "Failed to persist AgentRun %s projection",
+                self.run_obj.id,
+                exc_info=True,
+            )
+
+    async def snapshot(self) -> dict[str, Any] | None:
+        if self.projection_degraded:
+            # Keep the last durable snapshot authoritative instead of handing
+            # out a projection that is known to be missing events.
+            return None
+        run = await AgentRun.get_or_none(id=self.run_obj.id)
+        projection = dict(self.cached_projection or {})
+        projection.setdefault(
+            "message_id",
+            str(self.canonical_message_id) if self.canonical_message_id else None,
+        )
+        projection.setdefault("text", "")
+        projection.setdefault("reasoning", "")
+        projection.setdefault("parts", [])
+        return {
+            **projection,
+            "stream_epoch": str(run.stream_epoch) if run else None,
+            "through_sequence": self.cached_projection_sequence,
+        }
 
     async def flush(self) -> None:
         """Flush currently buffered delta tokens to the event stream."""
@@ -318,11 +734,16 @@ class MicroBatchingCollector:
         round_id = (
             getattr(self.run_obj, "active_round_id", None) if self.run_obj else None
         )
-        await self.stream.publish(
+        event = await self.stream.publish(
             current_type,
             {"delta": merged},
             round_id=round_id,
             message_id=self.canonical_message_id,
+        )
+        await self._update_cached_projection(
+            current_type,
+            {"delta": merged},
+            getattr(event, "sequence", 0),
         )
 
     async def run_loop(self) -> None:
@@ -372,8 +793,6 @@ class MicroBatchingCollector:
                     )
                     if event_type == "compression_end" and self.run_obj:
                         try:
-                            from tortoise.transactions import in_transaction
-
                             async with in_transaction() as conn:
                                 fresh = (
                                     await AgentRun.filter(id=self.run_obj.id)
@@ -406,11 +825,16 @@ class MicroBatchingCollector:
                                 "Failed to persist compression event for AgentRun %s",
                                 self.run_obj.id,
                             )
-                    await self.stream.publish(
+                    published = await self.stream.publish(
                         event_type,
                         event_payload,
                         round_id=round_id,
                         message_id=self.canonical_message_id,
+                    )
+                    await self._update_cached_projection(
+                        event_type,
+                        event_payload,
+                        published.sequence,
                     )
             except Exception:
                 run_id = (
@@ -553,8 +977,9 @@ async def _rebuild_context(
         )
     image_inventory_text = user_message_text
 
-    stream = AgentRunStream(UUID(payload["run_id"]))
-    await stream.seed_sequence()
+    # The durable run is loaded by run_agent_round before this context is
+    # built. The collector receives that generation through the stream passed
+    # to the formatter below.
 
     loop_context = AgentLoopContext(
         agent=agent,
@@ -1185,6 +1610,8 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
             if current is None:
                 raise LookupError("run not found")
             return {"status": current.status.value}
+    stream = AgentRunStream(run.id)
+    stream.worker_generation = getattr(run, "worker_generation", 0)
     if (
         run.status == AgentRunStatus.STOPPING
         or await agent_run_store.has_pending_inputs(run.id, kind=AgentRunInputKind.STOP)
@@ -1213,8 +1640,6 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
         if stopped is None:
             raise LookupError("run not found")
         if transitioned and stopped.status == AgentRunStatus.STOPPED:
-            stream = AgentRunStream(run.id)
-            await stream.seed_sequence()
             await stream.publish("run_end", {"status": "stopped"})
         return {"status": stopped.status.value}
     agent = await Agent.get_or_none(id=UUID(payload["agent_id"]))
@@ -1222,7 +1647,7 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
     if not agent or not conversation:
         from app.services.agent_run_errors import friendly_context_lost_error
 
-        failed, _ = await _transition_active_run(
+        failed, transitioned = await _transition_active_run(
             run,
             AgentRunStatus.FAILED,
             allowed_statuses=(AgentRunStatus.RUNNING, AgentRunStatus.STOPPING),
@@ -1232,9 +1657,16 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
         )
         if failed is None:
             raise LookupError("run not found")
+        if transitioned:
+            await stream.publish(
+                "error",
+                {
+                    "code": "context_lost",
+                    "msg": failed.error_message or "Run context lost",
+                },
+            )
+            await stream.publish("run_end", {"status": "failed"})
         return {"status": failed.status.value}
-    stream = AgentRunStream(run.id)
-    await stream.seed_sequence()
     owned = await agent_run_store.acquire_run_lock(run.id, conversation.id)
     if not owned:
         current = await agent_run_store.get_run(run.id)
@@ -1281,9 +1713,55 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
         await stream.publish("run_end", {"status": "failed"})
         return {"status": AgentRunStatus.FAILED.value}
     lease_stop = asyncio.Event()
+    execution_task = asyncio.current_task()
+    run_generation = getattr(run, "worker_generation", 0)
+    # Marked before this worker performs a terminal transition. The fence must
+    # not cancel the finalization that is publishing its own run_end.
+    terminal_finalization_owned = False
+
+    async def generation_fence() -> None:
+        while not lease_stop.is_set():
+            try:
+                await asyncio.wait_for(
+                    lease_stop.wait(), timeout=GENERATION_FENCE_POLL_SECONDS
+                )
+                return
+            except asyncio.TimeoutError:
+                pass
+            try:
+                current = await agent_run_store.get_run(run.id)
+                if (
+                    current is None
+                    or getattr(current, "worker_generation", run_generation)
+                    != run_generation
+                ):
+                    if execution_task is not None and not execution_task.done():
+                        execution_task.cancel()
+                    return
+                if current.status in {
+                    AgentRunStatus.COMPLETED,
+                    AgentRunStatus.STOPPED,
+                    AgentRunStatus.FAILED,
+                    AgentRunStatus.INTERRUPTED,
+                }:
+                    # A superseded worker was canceled above. The current
+                    # generation may be publishing run_end right now, so only
+                    # an externally set terminal state cancels execution.
+                    if not terminal_finalization_owned:
+                        if execution_task is not None and not execution_task.done():
+                            execution_task.cancel()
+                    return
+            except Exception:
+                logger.warning(
+                    "Failed to verify AgentRun %s generation fence",
+                    run.id,
+                    exc_info=True,
+                )
+
     heartbeat_task = asyncio.create_task(
         agent_run_store.heartbeat_run_lock(run.id, conversation.id, lease_stop)
     )
+    generation_fence_task = asyncio.create_task(generation_fence())
 
     event_queue: asyncio.Queue[tuple[str, dict[str, Any]] | None] = asyncio.Queue()
     publisher_task: asyncio.Task[None] | None = None
@@ -1299,6 +1777,12 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
         run=run,
         canonical_message_id=canonical_message_id,
     )
+    from app.services.agent_run_snapshot import register_projection_reader
+
+    async def read_projection(target_run_id: UUID) -> dict[str, Any] | None:
+        return await collector.snapshot() if target_run_id == run.id else None
+
+    register_projection_reader(read_projection)
 
     async def publish_queued_events() -> None:
         await collector.run_loop()
@@ -1319,6 +1803,33 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
     loop: AgentLoop | None = None
     loop_context: AgentLoopContext | None = None
     canonical: Message | None = None
+    round_state: dict[str, Any] = {
+        "canonical": None,
+        "baseline": {
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "cache_read_tokens": 0,
+            "cache_creation_tokens": 0,
+            "total_input_tokens": 0,
+            "duration_ms": 0,
+            "is_first_round": True,
+        },
+    }
+    # Identity fields a durable pause copies into its resume payload. A steer
+    # replaces them so the resumed worker rebuilds the active user message and
+    # round instead of the run's original input.
+    resume_identity: dict[str, Any] = {
+        "user_message_id": payload.get("user_message_id"),
+        "round_id": payload.get("round_id"),
+        "message": payload.get("message"),
+        "history_before_message_created_at": payload.get(
+            "history_before_message_created_at"
+        ),
+        "include_current_user_message": payload.get(
+            "include_current_user_message", True
+        ),
+        "exclude_message_ids": list(payload.get("exclude_message_ids") or []),
+    }
     persisted_dependency_metrics = 0
 
     async def _persist_dependency_metrics() -> None:
@@ -1335,6 +1846,13 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
         persisted_dependency_metrics = len(metrics)
 
     try:
+        # A resumed run reuses its canonical assistant row: restore that row's
+        # projection before publishing anything, so the first post-resume save
+        # never replaces the pre-pause content with a fragment. It stays inside
+        # the protected lifecycle so a cancellation here still stops the
+        # heartbeat and releases the run lock.
+        if getattr(run, "canonical_message_id", None):
+            await collector.restore_round(run.canonical_message_id)
         # The queued claim above owns RUNNING before publication. Keep this
         # inside the protected lifecycle so stream errors still release locks.
         await stream.publish("run_start", {"status": "running", "run_id": str(run.id)})
@@ -1363,6 +1881,7 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
                         exc_info=True,
                     )
                 await agent_run_store.drop_pending_inputs(run.id)
+                terminal_finalization_owned = True
                 stopped, transitioned = await _transition_active_run(
                     run,
                     AgentRunStatus.STOPPED,
@@ -1399,6 +1918,7 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
                     raise LookupError("run not found")
                 if current.status == AgentRunStatus.STOPPING:
                     await agent_run_store.drop_pending_inputs(run.id)
+                    terminal_finalization_owned = True
                     current, transitioned = await _transition_active_run(
                         current,
                         AgentRunStatus.STOPPED,
@@ -1409,6 +1929,8 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
                     )
                     if current is not None and transitioned:
                         await stream.publish("run_end", {"status": "stopped"})
+                    if current is None:
+                        raise LookupError("run not found")
                 return {"status": current.status.value}
             payload = updated_payload
             resume_tool_result = payload.pop("resume_tool_result", None)
@@ -1447,23 +1969,42 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
             run.canonical_message_id = canonical.id
             await run.save(update_fields=["canonical_message_id"])
         canonical_message_id = canonical.id
-        collector.canonical_message_id = canonical.id
+        if collector.canonical_message_id != canonical.id:
+            await collector.restore_round(canonical.id)
+        round_state["canonical"] = canonical
         publisher_task = asyncio.create_task(publish_queued_events())
         if isinstance(resume_tool_result, dict):
-            await stream.publish(
+            published = await stream.publish(
                 "tool_result",
                 resume_tool_result,
                 round_id=run.active_round_id,
                 message_id=canonical.id,
             )
+            await collector.observe_external_event(
+                "tool_result",
+                resume_tool_result,
+                int(getattr(published, "sequence", 0) or 0),
+            )
         rag_contexts = payload.get("rag_contexts")
         if rag_contexts is None:
             rag_contexts = user_msg.rag_context
         if agent.rag_mode == RAGMode.AUTO and rag_contexts is not None:
-            await stream.publish("rag_start", {})
-            await stream.publish(
+            published = await stream.publish("rag_start", {})
+            await collector.observe_external_event(
+                "rag_start", {}, int(getattr(published, "sequence", 0) or 0)
+            )
+            rag_payload = {
+                "contexts": rag_contexts,
+                "query": user_msg.content,
+            }
+            published = await stream.publish(
                 "rag_context",
-                {"contexts": rag_contexts, "query": user_msg.content},
+                rag_payload,
+            )
+            await collector.observe_external_event(
+                "rag_context",
+                rag_payload,
+                int(getattr(published, "sequence", 0) or 0),
             )
         if run.message_started_at is None:
             run.message_started_at = now_utc()
@@ -1472,7 +2013,7 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
             run.id,
             message_started_at=run.message_started_at,
         )
-        await stream.publish(
+        published = await stream.publish(
             "message_start",
             {
                 "conversation_id": str(conversation.id),
@@ -1482,6 +2023,9 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
             },
             round_id=run.active_round_id,
             message_id=canonical.id,
+        )
+        await collector.observe_external_event(
+            "message_start", {}, int(getattr(published, "sequence", 0) or 0)
         )
 
         # Close the terminal race: consume inputs accepted before we flip to
@@ -1500,75 +2044,265 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
                 collected.append(item)
             return collected
 
-        async def _input_consumed(item) -> None:
-            from app.models.agent_run import AgentRunInputKind
+        async def _begin_input_round(
+            items: list[Any],
+            *,
+            content: str,
+            reasoning: str,
+            round_index: int,
+            created_message_count: int,
+        ) -> None:
+            nonlocal canonical, canonical_message_id
 
-            payload = {
-                "kind": item.kind.value
-                if hasattr(item.kind, "value")
-                else str(item.kind),
-                "content": item.content,
-                "sequence": item.sequence,
-            }
-            event_queue.put_nowait(("input_accepted", payload))
-            if item.kind in (AgentRunInputKind.STEER, AgentRunInputKind.FOLLOW_UP):
-                # 形态 B：作为当前轮次的内部 step 消息持久化（is_round_canonical=False）
-                # 随同当前 Assistant 消息保存在 steps 数组中，刷新时还原到 CoT 时间线
-                try:
-                    step_msg = await Message.create(
+            def _input_kind_str(entry: Any) -> str:
+                kind = getattr(entry, "kind", None)
+                return (
+                    str(kind.value)
+                    if kind is not None and hasattr(kind, "value")
+                    else str(kind or "steer")
+                )
+
+            input_items = [
+                entry
+                for entry in items
+                if _input_kind_str(entry) in ("steer", "follow_up")
+            ]
+            if not input_items:
+                current_canonical = round_state["canonical"] or canonical
+                for entry in items:
+                    await stream.publish(
+                        "input_accepted",
+                        {
+                            "kind": _input_kind_str(entry),
+                            "content": getattr(entry, "content", "") or "",
+                            "sequence": getattr(entry, "sequence", 0),
+                        },
+                        round_id=getattr(current_canonical, "round_id", None)
+                        or run.active_round_id,
+                        message_id=getattr(current_canonical, "id", None)
+                        or canonical_message_id,
+                    )
+                return
+
+            await flush_queued_events()
+
+            prev_canonical = round_state["canonical"] or canonical
+            baseline = round_state["baseline"]
+            assert prev_canonical is not None
+            assert loop is not None and loop_context is not None
+
+            live_result = loop.result
+            usage_delta = _compute_usage_delta(live_result, baseline)
+            duration_delta = max(
+                0,
+                int(getattr(live_result, "duration_ms", 0) or 0)
+                - int(baseline.get("duration_ms", 0) or 0),
+            )
+            first_token_ms = (
+                getattr(live_result, "first_token_ms", None)
+                if baseline.get("is_first_round", True)
+                else None
+            )
+            prev_status = (
+                MessageRoundStatus.COMPLETED if content else MessageRoundStatus.STEERED
+            )
+            await _finalize_round(
+                prev_canonical,
+                conversation=conversation,
+                agent=agent,
+                stream=stream,
+                content=content,
+                reasoning=reasoning,
+                status=prev_status,
+                usage_delta=usage_delta,
+                duration_ms=duration_delta,
+                first_token_ms=first_token_ms,
+                round_index=round_index,
+                model_used=loop_context.model_used,
+                created_message_count=created_message_count,
+                is_output_truncated=False,
+                title_source=user_msg.content,
+                publish_envelope=True,
+            )
+
+            combined_parts = [
+                part
+                for entry in input_items
+                if (part := (getattr(entry, "content", None) or ""))
+            ]
+            combined_content = "\n\n".join(combined_parts)
+            last_item = input_items[-1]
+            accepted_kind = _input_kind_str(last_item)
+            accepted_sequence = getattr(last_item, "sequence", 0)
+            accepted_request_id = getattr(last_item, "request_id", None)
+            accepted_request_ids = [
+                request_id
+                for entry in input_items
+                if (request_id := getattr(entry, "request_id", None))
+            ]
+
+            new_round_id = uuid4()
+            previous_round_id = run.active_round_id
+            previous_canonical_id = run.canonical_message_id
+            try:
+                # A steer becomes visible only once its assistant row exists:
+                # commit the user row, the placeholder and the run pointers as
+                # one transition so a partial write cannot leave an active
+                # user message without the round that answers it.
+                async with in_transaction() as conn:
+                    new_user = await Message.create(
                         conversation=conversation,
                         role=MessageRole.USER,
-                        content=item.content or "",
-                        round_id=run.active_round_id or user_msg.round_id,
-                        round_index=10_000 + item.sequence,
+                        content=combined_content,
+                        branch_parent_id=prev_canonical.id,
+                        round_id=new_round_id,
+                        round_index=0,
                         round_role=MessageRoundRole.USER_INPUT,
-                        is_round_canonical=False,
+                        is_round_canonical=True,
                         is_active=True,
+                        agent_run_id=run.id,
+                        using_db=conn,
                     )
-                    from app.models.user import User
-                    from app.services.audit_log import AuditLogService
-
-                    run_user = await User.get_or_none(id=conversation.user_id)
-                    after_snapshot = AuditLogService.snapshot(step_msg, "message")
-                    changes = AuditLogService.build_changes({}, after_snapshot)
-                    await AuditLogService.log(
-                        user=run_user,
-                        action="create_message",
-                        resource_type="message",
-                        resource_id=step_msg.id,
-                        resource_name=str(step_msg.id),
-                        operation="create",
-                        status="success",
-                        changes=changes,
-                        metadata={
-                            "run_id": str(run.id),
-                            "conversation_id": str(conversation.id),
-                            "sequence": item.sequence,
-                        },
+                    new_canonical = await _create_placeholder(
+                        conversation,
+                        new_user,
+                        run,
+                        round_id=new_round_id,
+                        using_db=conn,
                     )
-                except Exception as persist_err:
-                    logger.error(
-                        "Failed to persist consumed input step message for run %s: %s",
-                        run.id,
-                        persist_err,
-                        exc_info=True,
+                    run.active_round_id = new_round_id
+                    run.canonical_message_id = new_canonical.id
+                    await run.save(
+                        using_db=conn,
+                        update_fields=["active_round_id", "canonical_message_id"],
                     )
-                    raise
-
-                if loop_context.working_history_override is None:
-                    loop_context.working_history_override = []
-
-                loop_context.working_history_override.append(
-                    {
-                        "role": "user",
-                        "content": item.content or "",
-                        "round_id": str(run.active_round_id or user_msg.round_id),
-                        "round_index": 10_000 + item.sequence,
-                        "round_role": "user_input",
-                        "is_round_canonical": True,
-                        "round_status": "completed",
-                    }
+            except Exception as persist_err:
+                # The previous round stays the run's finalized owner; only the
+                # run itself records the transition failure.
+                run.active_round_id = previous_round_id
+                run.canonical_message_id = previous_canonical_id
+                logger.error(
+                    "Failed to persist input round messages for run %s: %s",
+                    run.id,
+                    persist_err,
+                    exc_info=True,
                 )
+                raise
+
+            round_state["canonical"] = new_canonical
+            canonical = new_canonical
+            canonical_message_id = new_canonical.id
+
+            loop_context.round_id = new_round_id
+            loop_context.protected_round_id = new_round_id
+            loop_context.current_user_message_id = new_user.id
+            loop_context.user_message = combined_content
+            loop_context.working_history_override = None
+            loop_context.history_before_message_created_at = None
+            loop_context.include_current_user_message = True
+            loop_context.current_images = None
+            loop_context.exclude_message_ids = [new_canonical.id]
+
+            resume_identity.update(
+                user_message_id=str(new_user.id),
+                round_id=str(new_round_id),
+                message=combined_content,
+                history_before_message_created_at=None,
+                include_current_user_message=True,
+                exclude_message_ids=[str(new_canonical.id)],
+            )
+            # Retrieval and start metadata describe the run's original input;
+            # the steered message has neither, so a later resume must not
+            # replay them onto the new round.
+            payload.pop("rag_contexts", None)
+            payload.pop("message_start", None)
+
+            from app.models.user import User
+            from app.services.audit_log import AuditLogService
+
+            run_user = await User.get_or_none(id=conversation.user_id)
+            for created_msg, role_label in (
+                (new_user, "user_input"),
+                (new_canonical, "assistant_final"),
+            ):
+                after_snapshot = AuditLogService.snapshot(created_msg, "message")
+                changes = AuditLogService.build_changes({}, after_snapshot)
+                await AuditLogService.log(
+                    user=run_user,
+                    action="create_message",
+                    resource_type="message",
+                    resource_id=created_msg.id,
+                    resource_name=str(created_msg.id),
+                    operation="create",
+                    status="success",
+                    changes=changes,
+                    metadata={
+                        "run_id": str(run.id),
+                        "conversation_id": str(conversation.id),
+                        "round_id": str(new_round_id),
+                        "round_role": role_label,
+                        "sequence": accepted_sequence,
+                    },
+                )
+
+            created_at_iso = (
+                new_user.created_at.isoformat()
+                if getattr(new_user, "created_at", None) is not None
+                else now_utc().isoformat()
+            )
+            accepted_payload: dict[str, Any] = {
+                "kind": accepted_kind,
+                "content": combined_content,
+                "sequence": accepted_sequence,
+                "user_message_id": str(new_user.id),
+                "message_id": str(new_canonical.id),
+                "created_at": created_at_iso,
+            }
+            if accepted_request_id is not None:
+                accepted_payload["request_id"] = accepted_request_id
+            if accepted_request_ids:
+                accepted_payload["request_ids"] = accepted_request_ids
+
+            await stream.publish(
+                "input_accepted",
+                accepted_payload,
+                round_id=new_round_id,
+                message_id=new_canonical.id,
+            )
+            start_event = await stream.publish(
+                "message_start",
+                {
+                    "conversation_id": str(conversation.id),
+                    "message_id": str(new_canonical.id),
+                    "user_message_id": str(new_user.id),
+                },
+                round_id=new_round_id,
+                message_id=new_canonical.id,
+            )
+            await collector.begin_round(
+                new_canonical.id,
+                int(getattr(start_event, "sequence", 0) or 0),
+            )
+
+            round_state["baseline"] = {
+                "input_tokens": int(
+                    getattr(live_result, "aggregate_input_tokens", 0) or 0
+                ),
+                "output_tokens": int(
+                    getattr(live_result, "aggregate_output_tokens", 0) or 0
+                ),
+                "cache_read_tokens": int(
+                    getattr(live_result, "aggregate_cache_read_tokens", 0) or 0
+                ),
+                "cache_creation_tokens": int(
+                    getattr(live_result, "aggregate_cache_creation_tokens", 0) or 0
+                ),
+                "total_input_tokens": int(
+                    getattr(live_result, "aggregate_total_input_tokens", 0) or 0
+                ),
+                "duration_ms": int(getattr(live_result, "duration_ms", 0) or 0),
+                "is_first_round": False,
+            }
 
         async def _stop_requested() -> bool:
             if run.status == AgentRunStatus.STOPPING:
@@ -1580,7 +2314,7 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
             )
 
         loop_context.consume_inputs = _consume_inputs
-        loop_context.input_consumed = _input_consumed
+        loop_context.begin_input_round = _begin_input_round
         loop_context.stop_requested = _stop_requested
         loop_context.is_disconnected = _stop_requested
         pending_interaction: dict[str, Any] | None = None
@@ -1588,6 +2322,10 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
         async def _pause_for_user(**interaction: Any) -> None:
             nonlocal pending_interaction
             resume_payload = dict(payload)
+            # Rebuild the paused round from the active user message and round
+            # after a steer, so resumed tool traces stay attached to it. The
+            # initial-round values survive untouched until a steer lands.
+            resume_payload.update(resume_identity)
             remaining_calls = interaction.get("remaining_tool_calls") or []
             if remaining_calls:
                 serialized: list[dict[str, Any]] = []
@@ -1620,7 +2358,11 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
                 loop_context.working_history_override or []
             )
             resume_payload["first_round_index"] = int(interaction["round_index"]) + 1
-            resume_payload["created_message_count"] = loop_context.created_message_count
+            resume_payload["created_message_count"] = int(
+                interaction.get(
+                    "created_message_count", loop_context.created_message_count
+                )
+            )
             resume_payload["iteration_offset"] = int(interaction["iteration_index"])
             resume_payload["output_truncated"] = bool(
                 interaction.get("output_truncated", False)
@@ -1720,7 +2462,9 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
         if result.deadline_exceeded:
             await agent_run_store.drop_pending_inputs(run.id)
             await flush_queued_events()
-            await _finalize_stopped(canonical, result, stream)
+            active_canonical = round_state["canonical"] or canonical
+            await _finalize_stopped(active_canonical, result, stream)
+            terminal_finalization_owned = True
             stopped, transitioned = await _transition_active_run(
                 run,
                 AgentRunStatus.STOPPED,
@@ -1740,7 +2484,9 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
         if result.manually_stopped:
             await agent_run_store.drop_pending_inputs(run.id)
             await flush_queued_events()
-            await _finalize_stopped(canonical, result, stream)
+            active_canonical = round_state["canonical"] or canonical
+            await _finalize_stopped(active_canonical, result, stream)
+            terminal_finalization_owned = True
             stopped, transitioned = await _transition_active_run(
                 run,
                 AgentRunStatus.STOPPED,
@@ -1750,11 +2496,12 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
                 raise LookupError("run not found")
             if stopped.status == AgentRunStatus.STOPPED and transitioned:
                 await stream.publish(
-                    "run_end", {"status": "stopped", "message_id": str(canonical.id)}
+                    "run_end",
+                    {"status": "stopped", "message_id": str(active_canonical.id)},
                 )
             return {
                 "status": stopped.status.value,
-                "message_id": str(canonical.id),
+                "message_id": str(active_canonical.id),
             }
 
         # Atomically claim completion so a concurrent stop cannot be
@@ -1771,7 +2518,9 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
             if current.status == AgentRunStatus.STOPPING:
                 await agent_run_store.drop_pending_inputs(run.id)
                 await flush_queued_events()
-                await _finalize_stopped(canonical, result, stream)
+                active_canonical = round_state["canonical"] or canonical
+                await _finalize_stopped(active_canonical, result, stream)
+                terminal_finalization_owned = True
                 stopped, stopped_claimed = await _transition_active_run(
                     current,
                     AgentRunStatus.STOPPED,
@@ -1782,18 +2531,19 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
                 if stopped.status == AgentRunStatus.STOPPED and stopped_claimed:
                     await stream.publish(
                         "run_end",
-                        {"status": "stopped", "message_id": str(canonical.id)},
+                        {"status": "stopped", "message_id": str(active_canonical.id)},
                     )
                 return {
                     "status": stopped.status.value,
-                    "message_id": str(canonical.id),
+                    "message_id": str(active_canonical.id),
                 }
             return {"status": current.status.value}
 
         await agent_run_store.drop_pending_inputs(run.id)
         await flush_queued_events()
+        active_canonical = round_state["canonical"] or canonical
         await _finalize_completed(
-            canonical,
+            active_canonical,
             result,
             conversation,
             agent,
@@ -1801,11 +2551,13 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
             user_message=user_msg,
             model_used=loop_context.model_used,
             locale=payload.get("locale"),
+            usage_baseline=round_state["baseline"],
         )
         if payload.get("document_task_id"):
             from app.services.document_agent import store_document_task_result
 
-            await store_document_task_result(payload, canonical.id)
+            await store_document_task_result(payload, active_canonical.id)
+        terminal_finalization_owned = True
         completed, completed_claimed = await _transition_active_run(
             run,
             AgentRunStatus.COMPLETED,
@@ -1821,10 +2573,10 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
         if not completed_claimed:
             return {
                 "status": completed.status.value,
-                "message_id": str(canonical.id),
+                "message_id": str(active_canonical.id),
             }
         await stream.publish(
-            "run_end", {"status": "completed", "message_id": str(canonical.id)}
+            "run_end", {"status": "completed", "message_id": str(active_canonical.id)}
         )
         try:
             from app.tasks.memory import schedule_background_memory_extraction
@@ -1842,7 +2594,7 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
             )
         return {
             "status": AgentRunStatus.COMPLETED.value,
-            "message_id": str(canonical.id),
+            "message_id": str(active_canonical.id),
         }
     except Exception as exc:
         await _persist_dependency_metrics()
@@ -1858,6 +2610,7 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
         error_code, error_message, error_detail = classify_and_format_agent_error(
             exc, locale=payload.get("locale")
         )
+        terminal_finalization_owned = True
         failed, transitioned = await _transition_active_run(
             run,
             AgentRunStatus.FAILED,
@@ -1879,7 +2632,7 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
                 run=run,
                 payload=payload,
                 conversation=conversation,
-                canonical=canonical,
+                canonical=round_state["canonical"] or canonical,
             )
             if failed_canonical is not None:
                 await _finalize_failed(
@@ -1889,6 +2642,7 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
                         loop_context.model_used if loop_context is not None else None
                     ),
                     error_message=error_message,
+                    usage_baseline=round_state["baseline"],
                 )
         except Exception:
             # Error persistence is best-effort: the live client must still
@@ -1910,6 +2664,11 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
         try:
             await heartbeat_task
         finally:
+            generation_fence_task.cancel()
+            try:
+                await generation_fence_task
+            except asyncio.CancelledError:
+                pass
             try:
                 if publisher_task is not None:
                     await event_queue.put(None)
@@ -1951,17 +2710,157 @@ async def _create_placeholder(
     conversation: Conversation,
     user_msg: Message,
     run: AgentRun,
+    *,
+    round_id: UUID | None = None,
+    using_db: Any = None,
 ) -> Message:
     return await Message.create(
         conversation=conversation,
         role=MessageRole.ASSISTANT,
         content="",
         branch_parent_id=user_msg.id,
-        round_id=run.active_round_id or user_msg.round_id,
+        round_id=round_id or run.active_round_id or user_msg.round_id,
         round_index=0,
         round_role=MessageRoundRole.ASSISTANT_FINAL,
         is_round_canonical=True,
+        agent_run_id=run.id,
+        using_db=using_db,
     )
+
+
+def _compute_usage_delta(
+    result: Any,
+    baseline: dict[str, Any] | None = None,
+) -> dict[str, int]:
+    base = baseline or {}
+    return {
+        "input_tokens": max(
+            0,
+            int(getattr(result, "aggregate_input_tokens", 0) or 0)
+            - int(base.get("input_tokens", 0) or 0),
+        ),
+        "output_tokens": max(
+            0,
+            int(getattr(result, "aggregate_output_tokens", 0) or 0)
+            - int(base.get("output_tokens", 0) or 0),
+        ),
+        "cache_read_tokens": max(
+            0,
+            int(getattr(result, "aggregate_cache_read_tokens", 0) or 0)
+            - int(base.get("cache_read_tokens", 0) or 0),
+        ),
+        "cache_creation_tokens": max(
+            0,
+            int(getattr(result, "aggregate_cache_creation_tokens", 0) or 0)
+            - int(base.get("cache_creation_tokens", 0) or 0),
+        ),
+        "total_input_tokens": max(
+            0,
+            int(getattr(result, "aggregate_total_input_tokens", 0) or 0)
+            - int(base.get("total_input_tokens", 0) or 0),
+        ),
+    }
+
+
+async def _finalize_round(
+    canonical: Message,
+    *,
+    conversation: Conversation,
+    agent: Agent,
+    stream: AgentRunStream,
+    content: str,
+    reasoning: str | None,
+    status: MessageRoundStatus,
+    usage_delta: dict[str, int],
+    duration_ms: int,
+    first_token_ms: int | None,
+    round_index: int,
+    model_used: str | None,
+    created_message_count: int,
+    is_manually_stopped: bool = False,
+    is_output_truncated: bool = False,
+    title_source: str | None = None,
+    publish_envelope: bool = False,
+) -> None:
+    from app.models.agent import Message as M
+    from app.services.message_branching import (
+        activate_conversation_branch,
+        get_prefix_path_before,
+    )
+
+    input_tokens = usage_delta["input_tokens"]
+    output_tokens = usage_delta["output_tokens"]
+    cache_read_tokens = usage_delta["cache_read_tokens"]
+    cache_creation_tokens = usage_delta["cache_creation_tokens"]
+    total_input_tokens = usage_delta["total_input_tokens"]
+
+    token_usage = {
+        "prompt": input_tokens,
+        "completion": output_tokens,
+        "cache_read": cache_read_tokens,
+        "cache_creation": cache_creation_tokens,
+        "total_input": total_input_tokens,
+    }
+    canonical.content = content
+    canonical.reasoning_content = reasoning or None  # type: ignore[assignment]
+    canonical.model_used = model_used  # type: ignore[assignment]
+    canonical.duration_ms = duration_ms
+    canonical.first_token_ms = first_token_ms
+    canonical.is_manually_stopped = is_manually_stopped
+    canonical.is_output_truncated = is_output_truncated
+    canonical.round_status = status
+    canonical.round_index = round_index
+    canonical.token_usage = token_usage
+    await canonical.save()
+
+    branch_parent = await M.get_or_none(id=canonical.branch_parent_id)
+    if branch_parent is not None:
+        branch_prefix = await get_prefix_path_before(branch_parent)
+        branch_path = [*branch_prefix, branch_parent, canonical]
+    else:
+        branch_path = [canonical]
+    await activate_conversation_branch(conversation.id, branch_path)
+
+    msg_delta = max(created_message_count, 2)
+    total_tokens = input_tokens + output_tokens
+    title_update = {}
+    if not conversation.title and title_source is not None:
+        title_update["title"] = title_source[:50] + (
+            "..." if len(title_source) > 50 else ""
+        )
+    await Conversation.filter(id=conversation.id).update(
+        message_count=conversation.message_count + msg_delta,
+        token_usage=conversation.token_usage + total_tokens,
+        updated_at=now_utc(),
+        **title_update,
+    )
+    await Agent.filter(id=agent.id).update(
+        message_count=agent.message_count + msg_delta,
+        total_tokens=agent.total_tokens + total_tokens,
+    )
+    conversation.message_count = conversation.message_count + msg_delta
+    conversation.token_usage = conversation.token_usage + total_tokens
+    if "title" in title_update:
+        conversation.title = title_update["title"]
+    agent.message_count = agent.message_count + msg_delta
+    agent.total_tokens = agent.total_tokens + total_tokens
+    usage = {
+        "prompt_tokens": input_tokens,
+        "completion_tokens": output_tokens,
+        "total_tokens": total_tokens,
+        "cache_read_tokens": cache_read_tokens,
+        "cache_creation_tokens": cache_creation_tokens,
+        "total_input_tokens": total_input_tokens,
+    }
+    if publish_envelope:
+        await stream.publish(
+            "message_end",
+            {"usage": usage},
+            round_id=canonical.round_id,
+            message_id=canonical.id,
+        )
+    else:
+        await stream.publish("message_end", {"usage": usage})
 
 
 async def _finalize_completed(
@@ -1974,13 +2873,12 @@ async def _finalize_completed(
     user_message: Message,
     model_used: str | None,
     locale: str | None,
+    usage_baseline: dict[str, Any] | None = None,
 ) -> None:
     from app.api.v1.endpoints.chat import (
         build_max_iterations_terminal_content,
         get_round_terminal_status,
     )
-    from app.models.agent import Message as M
-
     from app.core.i18n import resolve_language
 
     effective_locale = await resolve_language(locale)
@@ -1993,65 +2891,31 @@ async def _finalize_completed(
         completed=not result.max_iterations_reached,
         max_iterations_reached=result.max_iterations_reached,
     )
-    token_usage = {
-        "prompt": result.aggregate_input_tokens,
-        "completion": result.aggregate_output_tokens,
-        "cache_read": result.aggregate_cache_read_tokens,
-        "cache_creation": result.aggregate_cache_creation_tokens,
-        "total_input": result.aggregate_total_input_tokens,
-    }
-    canonical.content = terminal_content
-    canonical.reasoning_content = result.full_reasoning or None  # type: ignore[assignment]
-    canonical.model_used = model_used  # type: ignore[assignment]
-    canonical.duration_ms = result.duration_ms
-    canonical.first_token_ms = result.first_token_ms
-    canonical.is_manually_stopped = False
-    canonical.is_output_truncated = bool(getattr(result, "output_truncated", False))
-    canonical.round_status = round_status
-    canonical.round_index = result.final_round_index
-    canonical.token_usage = token_usage
-    await canonical.save()
-
-    from app.services.message_branching import (
-        activate_conversation_branch,
-        get_prefix_path_before,
+    usage_delta = _compute_usage_delta(result, usage_baseline)
+    base_duration = int((usage_baseline or {}).get("duration_ms", 0) or 0)
+    duration_ms = max(0, int(result.duration_ms or 0) - base_duration)
+    first_token_ms = (
+        result.first_token_ms
+        if (usage_baseline or {}).get("is_first_round", True)
+        else None
     )
-
-    branch_parent = await M.get_or_none(id=canonical.branch_parent_id)
-    if branch_parent is not None:
-        branch_prefix = await get_prefix_path_before(branch_parent)
-        branch_path = [*branch_prefix, branch_parent, canonical]
-    else:
-        branch_path = [canonical]
-    await activate_conversation_branch(conversation.id, branch_path)
-
-    created_message_count = max(result.created_message_count, 2)
-    total_tokens = result.aggregate_input_tokens + result.aggregate_output_tokens
-    title_update = {}
-    if not conversation.title:
-        title_source = user_message.content or ""
-        title_update["title"] = title_source[:50] + (
-            "..." if len(title_source) > 50 else ""
-        )
-    await Conversation.filter(id=conversation.id).update(
-        message_count=conversation.message_count + created_message_count,
-        token_usage=conversation.token_usage + total_tokens,
-        updated_at=now_utc(),
-        **title_update,
+    await _finalize_round(
+        canonical,
+        conversation=conversation,
+        agent=agent,
+        stream=stream,
+        content=terminal_content,
+        reasoning=result.full_reasoning,
+        status=round_status,
+        usage_delta=usage_delta,
+        duration_ms=duration_ms,
+        first_token_ms=first_token_ms,
+        round_index=result.final_round_index,
+        model_used=model_used,
+        created_message_count=result.created_message_count,
+        is_output_truncated=bool(getattr(result, "output_truncated", False)),
+        title_source=user_message.content or "",
     )
-    await Agent.filter(id=agent.id).update(
-        message_count=agent.message_count + created_message_count,
-        total_tokens=agent.total_tokens + total_tokens,
-    )
-    usage = {
-        "prompt_tokens": result.aggregate_input_tokens,
-        "completion_tokens": result.aggregate_output_tokens,
-        "total_tokens": total_tokens,
-        "cache_read_tokens": result.aggregate_cache_read_tokens,
-        "cache_creation_tokens": result.aggregate_cache_creation_tokens,
-        "total_input_tokens": result.aggregate_total_input_tokens,
-    }
-    await stream.publish("message_end", {"usage": usage})
 
 
 async def _finalize_stopped(
@@ -2108,6 +2972,7 @@ async def _finalize_failed(
     result: AgentLoopResult | None,
     model_used: str | None,
     error_message: str,
+    usage_baseline: dict[str, Any] | None = None,
 ) -> None:
     """Persist terminal error state so the failure survives a reload.
 
@@ -2119,6 +2984,7 @@ async def _finalize_failed(
 
     if getattr(canonical, "round_status", None) in (
         MessageRoundStatus.COMPLETED,
+        MessageRoundStatus.STEERED,
         MessageRoundStatus.MANUALLY_STOPPED,
         MessageRoundStatus.MAX_ITERATIONS_REACHED,
     ):
@@ -2136,21 +3002,28 @@ async def _finalize_failed(
     if model_used:
         canonical.model_used = model_used  # type: ignore[assignment]
     if result is not None:
-        if result.duration_ms:
-            canonical.duration_ms = result.duration_ms
-        canonical.first_token_ms = result.first_token_ms
+        base_duration = int((usage_baseline or {}).get("duration_ms", 0) or 0)
+        duration_delta = max(0, int(result.duration_ms or 0) - base_duration)
+        if duration_delta:
+            canonical.duration_ms = duration_delta
+        canonical.first_token_ms = (
+            result.first_token_ms
+            if (usage_baseline or {}).get("is_first_round", True)
+            else None
+        )
         canonical.round_index = result.final_round_index
+        usage_delta = _compute_usage_delta(result, usage_baseline)
         if (
-            result.aggregate_input_tokens
-            or result.aggregate_output_tokens
-            or result.aggregate_total_input_tokens
+            usage_delta["input_tokens"]
+            or usage_delta["output_tokens"]
+            or usage_delta["total_input_tokens"]
         ):
             canonical.token_usage = {
-                "prompt": result.aggregate_input_tokens,
-                "completion": result.aggregate_output_tokens,
-                "cache_read": result.aggregate_cache_read_tokens,
-                "cache_creation": result.aggregate_cache_creation_tokens,
-                "total_input": result.aggregate_total_input_tokens,
+                "prompt": usage_delta["input_tokens"],
+                "completion": usage_delta["output_tokens"],
+                "cache_read": usage_delta["cache_read_tokens"],
+                "cache_creation": usage_delta["cache_creation_tokens"],
+                "total_input": usage_delta["total_input_tokens"],
             }
     canonical.is_manually_stopped = False
     canonical.is_output_truncated = False

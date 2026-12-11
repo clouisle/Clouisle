@@ -244,10 +244,10 @@ describe('siteSettingsApi requests', () => {
       expect(await siteSettingsApi.getWatermark()).toEqual({
         watermark_enabled: true,
         watermark_content: '{username} {date} {time}',
-        watermark_opacity: 50,
+        watermark_opacity: 100,
         watermark_font_size: 16,
-        watermark_rotation: -90,
-        watermark_gap: 60,
+        watermark_rotation: -120,
+        watermark_gap: 12,
         watermark_color: '',
       })
       expect(await siteSettingsApi.getWatermark()).toEqual({

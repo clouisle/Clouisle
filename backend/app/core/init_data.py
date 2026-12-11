@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from contextlib import asynccontextmanager
 from typing import Any
 
 from tortoise import Tortoise
@@ -16,6 +17,9 @@ logger = logging.getLogger(__name__)
 SUPER_ADMIN_ROLE = "Super Admin"
 STARTUP_MIGRATION_LOCK_TIMEOUT = "2s"
 STARTUP_MIGRATION_QUERY_TIMEOUT_SECONDS = 3
+# Concurrent index maintenance cannot use the short column-DDL deadline: it
+# waits for in-flight transactions instead of blocking writers.
+CONCURRENT_INDEX_TIMEOUT_SECONDS = 120
 
 
 async def _existing_tables(conn: Any, *table_names: str) -> set[str]:
@@ -107,18 +111,225 @@ async def init_model_endpoint_allowlist() -> None:
     )
 
 
+class _SessionConnection:
+    """Run statements on one acquired connection.
+
+    Tortoise checks a pooled connection out for every ``execute_query`` call,
+    so a session-level ``SET`` can land on a different connection than the
+    statement it has to constrain, and the ``RESET`` can land elsewhere again.
+    Startup statements that change the session therefore reuse a single
+    connection and mirror Tortoise's ``(rows_affected, rows)`` result shape.
+    """
+
+    def __init__(self, connection: Any) -> None:
+        self._connection = connection
+
+    async def execute_query(self, query: str) -> tuple[int, list[Any]]:
+        normalized = query.lstrip().upper()
+        if normalized.startswith(("UPDATE", "DELETE", "INSERT")):
+            status = await self._connection.execute(query)
+            try:
+                return int(status.split(" ")[1]), []
+            except (IndexError, ValueError):
+                return 0, []
+        rows = await self._connection.fetch(query)
+        return len(rows), rows
+
+
+@asynccontextmanager
+async def _startup_session(conn: Any):
+    """Yield an executor pinned to a single connection for session settings.
+
+    Only the Postgres asyncpg client pins, because the pinned executor uses
+    asyncpg's ``fetch``/``execute``. Test doubles expose only
+    ``execute_query``; those keep the per-call behavior because there is no
+    pool to pin.
+    """
+    acquire_connection = getattr(conn, "acquire_connection", None)
+    dialect = getattr(getattr(conn, "capabilities", None), "dialect", "")
+    if dialect != "postgres" or acquire_connection is None:
+        yield conn
+        return
+    async with acquire_connection() as connection:
+        yield _SessionConnection(connection)
+
+
+async def _reset_lock_timeout(
+    session: Any, timeout_seconds: float, subject: str
+) -> None:
+    """Reset the session lock limit without masking the statement's error.
+
+    A hung or broken session must not turn a DDL failure into a reset failure,
+    so cleanup logs instead of raising.
+    """
+    try:
+        await asyncio.wait_for(
+            session.execute_query("RESET lock_timeout"), timeout=timeout_seconds
+        )
+    except Exception:
+        logger.warning(
+            "Could not reset lock_timeout after %s; the connection keeps the "
+            "startup limit until it is recycled",
+            subject,
+            exc_info=True,
+        )
+
+
 async def execute_startup_migration_query(
     conn,
     query: str,
     timeout_seconds: float = STARTUP_MIGRATION_QUERY_TIMEOUT_SECONDS,
 ):
-    await conn.execute_query(f"SET lock_timeout = '{STARTUP_MIGRATION_LOCK_TIMEOUT}'")
-    try:
-        return await asyncio.wait_for(
-            conn.execute_query(query), timeout=timeout_seconds
+    async with _startup_session(conn) as session:
+        await asyncio.wait_for(
+            session.execute_query(
+                f"SET lock_timeout = '{STARTUP_MIGRATION_LOCK_TIMEOUT}'"
+            ),
+            timeout=timeout_seconds,
         )
-    finally:
-        await conn.execute_query("RESET lock_timeout")
+        try:
+            return await asyncio.wait_for(
+                session.execute_query(query), timeout=timeout_seconds
+            )
+        finally:
+            await _reset_lock_timeout(session, timeout_seconds, "a startup migration")
+
+
+async def ensure_concurrent_index(
+    conn: Any,
+    index_name: str,
+    create_statement: str,
+    *,
+    timeout_seconds: float = CONCURRENT_INDEX_TIMEOUT_SECONDS,
+) -> None:
+    """Create a performance-only index without holding up startup.
+
+    A full-table ``CREATE INDEX`` on a populated table can exceed the short
+    column-DDL deadline and blocks writes for the whole build. ``CONCURRENTLY``
+    avoids the write lock. Both the rebuild and the drop of an invalid leftover
+    are bounded by the same deadline, applied as the session ``lock_timeout``
+    as well as a client-side timeout: otherwise a conflicting transaction can
+    make either statement wait indefinitely while bootstrap keeps its advisory
+    lock. Failure only costs query performance, so callers log it instead of
+    aborting bootstrap. An interrupted concurrent build leaves an invalid
+    index behind; it is dropped before rebuilding. ``CONCURRENTLY`` cannot run
+    inside a transaction block, so no statement here opens one. All statements
+    share one acquired connection, because Tortoise checks a pooled connection
+    out per call and the session ``lock_timeout`` would otherwise not apply to
+    the build.
+    """
+    async with _startup_session(conn) as session:
+        _, rows = await session.execute_query(
+            f"""
+            SELECT i.indisvalid
+            FROM pg_class c
+            JOIN pg_index i ON i.indexrelid = c.oid
+            WHERE c.relname = '{index_name}'
+              AND c.relnamespace = 'public'::regnamespace
+            """
+        )
+        if rows and rows[0]["indisvalid"]:
+            return
+        lock_timeout_ms = max(1, int(timeout_seconds * 1000))
+        await asyncio.wait_for(
+            session.execute_query(f"SET lock_timeout = '{lock_timeout_ms}ms'"),
+            timeout=timeout_seconds,
+        )
+        try:
+            if rows:
+                logger.warning("Dropping invalid %s before rebuilding", index_name)
+                await asyncio.wait_for(
+                    session.execute_query(
+                        f"DROP INDEX CONCURRENTLY IF EXISTS {index_name}"
+                    ),
+                    timeout=timeout_seconds,
+                )
+            await asyncio.wait_for(
+                session.execute_query(create_statement), timeout=timeout_seconds
+            )
+        finally:
+            await _reset_lock_timeout(
+                session, timeout_seconds, f"the {index_name} rebuild"
+            )
+    logger.info("Created index %s", index_name)
+
+
+# Performance-only indexes whose definition lives here so bootstrap and the
+# startup repair path cannot drift apart. Repair runs on every startup instead
+# of with the schema revision, because a failed concurrent build is nonfatal
+# and would otherwise be recorded as part of a completed revision.
+AGENT_RUN_CONVERSATION_INDEX = "idx_agent_runs_conversation_submitted"
+AGENT_RUN_CONVERSATION_INDEX_DDL = """
+CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_agent_runs_conversation_submitted
+ON agent_runs (conversation_id, submitted_at)
+"""
+MESSAGE_AGENT_RUN_INDEX = "idx_messages_agent_run_id"
+MESSAGE_AGENT_RUN_INDEX_DDL = """
+CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_messages_agent_run_id
+ON messages (agent_run_id)
+"""
+
+STARTUP_PERFORMANCE_INDEXES = (
+    (AGENT_RUN_CONVERSATION_INDEX, "agent_runs", AGENT_RUN_CONVERSATION_INDEX_DDL),
+    (MESSAGE_AGENT_RUN_INDEX, "messages", MESSAGE_AGENT_RUN_INDEX_DDL),
+)
+
+
+async def missing_startup_performance_indexes() -> list[str]:
+    """Return startup performance indexes that are absent or invalid.
+
+    This is the cheap pre-check that runs on every startup, including ones
+    whose schema revision is already current: a single catalog query, no
+    advisory lock and no DDL. Indexes whose table does not exist yet are not
+    reported, because schema generation creates the table later.
+    """
+    conn = Tortoise.get_connection("default")
+    if conn.capabilities.dialect != "postgres":
+        return []
+    wanted = ", ".join(
+        f"('{index_name}', '{table_name}')"
+        for index_name, table_name, _ in STARTUP_PERFORMANCE_INDEXES
+    )
+    _, rows = await conn.execute_query(
+        f"""
+        SELECT wanted.index_name,
+               i.indisvalid,
+               t.oid IS NOT NULL AS table_exists
+        FROM (VALUES {wanted}) AS wanted(index_name, table_name)
+        LEFT JOIN pg_class t
+          ON t.relname = wanted.table_name
+         AND t.relnamespace = 'public'::regnamespace
+        LEFT JOIN pg_class c
+          ON c.relname = wanted.index_name
+         AND c.relnamespace = 'public'::regnamespace
+        LEFT JOIN pg_index i ON i.indexrelid = c.oid
+        """
+    )
+    return [
+        row["index_name"]
+        for row in rows
+        if row["table_exists"] and row["indisvalid"] is not True
+    ]
+
+
+async def build_startup_performance_indexes(index_names: list[str]) -> None:
+    """Build the named startup indexes, logging each failure instead of raising.
+
+    The caller holds the bootstrap advisory lock. A failed build stays
+    nonfatal: the index is performance only and the next startup repairs it.
+    """
+    conn = Tortoise.get_connection("default")
+    for index_name, _table_name, create_statement in STARTUP_PERFORMANCE_INDEXES:
+        if index_name not in index_names:
+            continue
+        try:
+            await ensure_concurrent_index(conn, index_name, create_statement)
+        except Exception:
+            logger.warning(
+                "Could not create %s; the next startup retries the repair",
+                index_name,
+                exc_info=True,
+            )
 
 
 async def _execute_ddl(conn: Any, query: str) -> None:
@@ -1097,6 +1308,70 @@ async def init_message_first_token_field():
     logger.info("Message first_token_ms migration complete")
 
 
+async def init_message_agent_run_field():
+    """Add agent_run_id field and index to messages table if it does not exist."""
+    logger.info("Checking message agent_run_id field...")
+
+    conn = Tortoise.get_connection("default")
+    dialect = getattr(getattr(conn, "capabilities", None), "dialect", "")
+    is_sqlite = dialect == "sqlite" or "sqlite" in conn.__class__.__name__.lower()
+
+    if is_sqlite:
+        _, tables = await conn.execute_query("""
+            SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'messages'
+        """)
+    else:
+        _, tables = await conn.execute_query("""
+            SELECT table_name FROM information_schema.tables
+            WHERE table_name = 'messages' AND table_schema = 'public'
+        """)
+
+    if not tables:
+        logger.info(
+            "Messages table does not exist yet, skipping agent_run_id migration"
+        )
+        return
+
+    if is_sqlite:
+        _, columns = await conn.execute_query("PRAGMA table_info(messages)")
+        column_exists = any(
+            (column.get("name") if isinstance(column, dict) else column[1])
+            == "agent_run_id"
+            for column in columns
+        )
+        if not column_exists:
+            await conn.execute_query("""
+                ALTER TABLE messages
+                ADD COLUMN agent_run_id CHAR(36) NULL
+            """)
+        await conn.execute_query("""
+            CREATE INDEX IF NOT EXISTS idx_messages_agent_run_id
+            ON messages (agent_run_id)
+        """)
+    else:
+        await execute_startup_migration_query(
+            conn,
+            """
+            ALTER TABLE messages
+            ADD COLUMN IF NOT EXISTS agent_run_id UUID NULL
+            """,
+        )
+        try:
+            await ensure_concurrent_index(
+                conn,
+                MESSAGE_AGENT_RUN_INDEX,
+                MESSAGE_AGENT_RUN_INDEX_DDL,
+            )
+        except Exception:
+            logger.warning(
+                "Could not create %s; run lookups keep scanning messages until "
+                "it exists",
+                MESSAGE_AGENT_RUN_INDEX,
+                exc_info=True,
+            )
+    logger.info("Message agent_run_id migration complete")
+
+
 async def init_message_round_fields():
     """
     Add round-aware metadata fields to messages table.
@@ -1354,6 +1629,37 @@ async def init_message_history_index():
         """,
     )
     logger.info("Created messages history index")
+
+
+async def init_agent_run_conversation_index() -> None:
+    """Create the per-conversation run lookup index used by Chat history.
+
+    ``external_conversation_ids`` asks for the earliest run per conversation
+    and for runs missing ``submitted_at``. Without this index PostgreSQL scans
+    the whole ``agent_runs`` heap, whose historical ``worker_payload`` churn
+    makes the scan cost seconds even for a few hundred rows.
+
+    This index is performance-only: its absence never changes authorization or
+    results, so a failed concurrent build logs and retries on a later startup
+    instead of aborting boot. An interrupted concurrent build leaves an invalid
+    index behind; it is dropped before rebuilding.
+    """
+    conn = Tortoise.get_connection("default")
+    if conn.capabilities.dialect != "postgres":
+        return
+    try:
+        await ensure_concurrent_index(
+            conn,
+            AGENT_RUN_CONVERSATION_INDEX,
+            AGENT_RUN_CONVERSATION_INDEX_DDL,
+        )
+    except Exception:
+        logger.warning(
+            "Could not create %s; Chat history filtering keeps scanning "
+            "agent_runs until it exists",
+            AGENT_RUN_CONVERSATION_INDEX,
+            exc_info=True,
+        )
 
 
 async def init_conversation_context_summary_columns() -> None:
@@ -2074,7 +2380,6 @@ async def init_agent_run_fields():
     )
     if not tables:
         return
-
     await execute_startup_migration_query(
         conn,
         """
@@ -2090,6 +2395,75 @@ async def init_agent_run_fields():
             ADD COLUMN IF NOT EXISTS message_started_at TIMESTAMPTZ,
             ADD COLUMN IF NOT EXISTS first_token_ms INTEGER
         """,
+    )
+
+
+async def init_agent_run_event_log_fields():
+    """Add the stable event epoch and worker generation to durable runs."""
+    conn = Tortoise.get_connection("default")
+    dialect = conn.capabilities.dialect
+    if dialect == "sqlite":
+        _, tables = await conn.execute_query(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='agent_runs'"
+        )
+        if not tables:
+            return
+        _, columns = await conn.execute_query("PRAGMA table_info(agent_runs)")
+        existing = {row["name"] for row in columns}
+        statements = (
+            ("stream_epoch", "TEXT"),
+            ("stream_sequence", "BIGINT NOT NULL DEFAULT 0"),
+            ("worker_generation", "BIGINT NOT NULL DEFAULT 0"),
+            ("active_projection", "JSON"),
+        )
+        for column, definition in statements:
+            if column not in existing:
+                await conn.execute_query(
+                    f"ALTER TABLE agent_runs ADD COLUMN {column} {definition}"
+                )
+        await conn.execute_query(
+            "UPDATE agent_runs SET stream_epoch = lower(hex(randomblob(16))) "
+            "WHERE stream_epoch IS NULL"
+        )
+        return
+    if dialect != "postgres":
+        return
+    await execute_startup_migration_query(
+        conn,
+        """
+        ALTER TABLE agent_runs
+            ADD COLUMN IF NOT EXISTS stream_epoch UUID,
+            ADD COLUMN IF NOT EXISTS stream_sequence BIGINT NOT NULL DEFAULT 0,
+            ADD COLUMN IF NOT EXISTS worker_generation BIGINT NOT NULL DEFAULT 0,
+            ADD COLUMN IF NOT EXISTS active_projection JSONB
+        """,
+    )
+    await conn.execute_query(
+        "UPDATE agent_runs SET stream_epoch = gen_random_uuid() WHERE stream_epoch IS NULL"
+    )
+    await conn.execute_query(
+        "ALTER TABLE agent_runs ALTER COLUMN stream_epoch SET DEFAULT gen_random_uuid()"
+    )
+    await conn.execute_query(
+        "ALTER TABLE agent_runs ALTER COLUMN stream_epoch SET NOT NULL"
+    )
+    await conn.execute_query(
+        """
+        CREATE TABLE IF NOT EXISTS agent_run_events (
+            run_id UUID NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE,
+            sequence BIGINT NOT NULL,
+            stream_epoch UUID NOT NULL,
+            event_type VARCHAR(64) NOT NULL,
+            envelope JSONB NOT NULL DEFAULT '{}'::jsonb,
+            payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (run_id, sequence)
+        )
+        """
+    )
+    await conn.execute_query(
+        "CREATE INDEX IF NOT EXISTS idx_agent_run_events_created_at "
+        "ON agent_run_events (created_at)"
     )
 
 

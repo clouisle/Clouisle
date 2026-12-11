@@ -2,9 +2,17 @@
 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations } from '@/lib/i18n';
-import { ArrowDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import {
+  MessageScroller,
+  MessageScrollerButton,
+  MessageScrollerContent,
+  MessageScrollerItem,
+  MessageScrollerProvider,
+  MessageScrollerViewport,
+  useMessageScroller,
+} from '@/components/ui/message-scroller';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Message } from './message';
 import { ArtifactFileList } from './artifact-file-list';
@@ -56,11 +64,55 @@ interface ChatContainerProps {
   showUserMessageScale?: boolean;
 }
 
-const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 const INITIAL_RENDERED_MESSAGE_COUNT = 20;
 const MESSAGE_RENDER_BATCH_SIZE = 20;
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 /** Vertical pitch (px) between scale ticks; the cluster is centered in the track. */
 const USER_MESSAGE_SCALE_PITCH = 12;
+
+function wheelDeltaY(event: WheelEvent, viewportHeight: number): number {
+  if (event.deltaMode === WheelEvent.DOM_DELTA_LINE) return event.deltaY * 16;
+  if (event.deltaMode === WheelEvent.DOM_DELTA_PAGE) return event.deltaY * viewportHeight;
+  return event.deltaY;
+}
+
+/**
+ * Browsers latch a wheel gesture to the scroll container under the pointer, so
+ * a code block or tool panel that reaches its edge keeps swallowing the wheel
+ * until the pointer moves. Take over at that edge and scroll the transcript.
+ */
+function attachWheelChaining(viewport: HTMLElement): () => void {
+  const handleWheel = (event: WheelEvent) => {
+    if (event.ctrlKey || event.deltaY === 0) return;
+    const direction = Math.sign(event.deltaY);
+    let element: Element | null = event.target instanceof Element ? event.target : null;
+    let hasNestedScroller = false;
+
+    while (element && element !== viewport) {
+      if (element instanceof HTMLElement) {
+        const { overflowY } = window.getComputedStyle(element);
+        if (/(auto|scroll|overlay)/.test(overflowY) && element.scrollHeight - element.clientHeight > 1) {
+          hasNestedScroller = true;
+          const atStart = element.scrollTop <= 0;
+          const atEnd = element.scrollTop + element.clientHeight >= element.scrollHeight - 1;
+          if ((direction < 0 && !atStart) || (direction > 0 && !atEnd)) return;
+        }
+      }
+      element = element.parentElement;
+    }
+
+    if (!hasNestedScroller) return;
+    const atStart = viewport.scrollTop <= 0;
+    const atEnd = viewport.scrollTop + viewport.clientHeight >= viewport.scrollHeight - 1;
+    if ((direction < 0 && atStart) || (direction > 0 && atEnd)) return;
+
+    event.preventDefault();
+    viewport.scrollTop += wheelDeltaY(event, viewport.clientHeight);
+  };
+
+  viewport.addEventListener('wheel', handleWheel, { capture: true, passive: false });
+  return () => viewport.removeEventListener('wheel', handleWheel, { capture: true });
+}
 
 /** One user-message mark on the right-edge scale, positioned in track coordinates. */
 export interface UserMessageTick {
@@ -109,30 +161,6 @@ export function computeUserMessageTicks(
   return ticks;
 }
 
-function hasOpenCodeFence(content: string) {
-  let openFence: '`' | '~' | null = null;
-  let openFenceLength = 0;
-
-  for (const line of content.split(/\r?\n/)) {
-    const match = line.match(/^ {0,3}(`{3,}|~{3,})/);
-    if (!match) continue;
-
-    const fence = match[1][0] as '`' | '~';
-    if (!openFence) {
-      openFence = fence;
-      openFenceLength = match[1].length;
-      continue;
-    }
-
-    if (fence === openFence && match[1].length >= openFenceLength) {
-      openFence = null;
-      openFenceLength = 0;
-    }
-  }
-
-  return openFence !== null;
-}
-
 interface ChatMessageRowProps {
   message: ChatMessage;
   isCurrentStreaming: boolean;
@@ -150,7 +178,6 @@ interface ChatMessageRowProps {
   hideCitations: boolean;
   conversationId?: string | null;
   onRequestScrollIntoView: (messageId: string) => void;
-  setMessageElement: (messageId: string, element: HTMLDivElement | null) => void;
 }
 
 const ChatMessageRow = memo(function ChatMessageRow({
@@ -170,7 +197,6 @@ const ChatMessageRow = memo(function ChatMessageRow({
   hideCitations,
   conversationId,
   onRequestScrollIntoView,
-  setMessageElement,
 }: ChatMessageRowProps) {
   const handleRegenerate = useCallback(() => {
     onRegenerate?.(message.id);
@@ -188,13 +214,8 @@ const ChatMessageRow = memo(function ChatMessageRow({
     onRequestScrollIntoView(message.id);
   }, [message.id, onRequestScrollIntoView]);
 
-  const setRef = useCallback((element: HTMLDivElement | null) => {
-    setMessageElement(message.id, element);
-  }, [message.id, setMessageElement]);
-
   return (
-    <div ref={setRef}>
-      <Message
+    <Message
         message={message}
         isStreaming={isCurrentStreaming}
         loadingLabel={loadingLabel}
@@ -211,8 +232,7 @@ const ChatMessageRow = memo(function ChatMessageRow({
         hideCitations={hideCitations}
         conversationId={conversationId}
         onRequestScrollIntoView={handleRequestScrollIntoView}
-      />
-    </div>
+    />
   );
 }, (prev, next) => (
   prev.message === next.message
@@ -231,8 +251,37 @@ const ChatMessageRow = memo(function ChatMessageRow({
   && prev.hideCitations === next.hideCitations
   && prev.conversationId === next.conversationId
   && prev.onRequestScrollIntoView === next.onRequestScrollIntoView
-  && prev.setMessageElement === next.setMessageElement
 ));
+
+/**
+ * A new user turn always resumes following the live edge: the reader just sent
+ * a message, so it must not stay parked where they were reading.
+ */
+function FollowNewTurns({
+  conversationId,
+  lastUserMessageId,
+  enabled,
+}: {
+  conversationId?: string | null;
+  lastUserMessageId: string | null;
+  enabled: boolean;
+}) {
+  const { scrollToEnd } = useMessageScroller();
+  const previousRef = useRef<{ conversationId?: string | null; messageId: string | null } | null>(null);
+
+  useIsomorphicLayoutEffect(() => {
+    if (!enabled) return;
+    const previous = previousRef.current;
+    previousRef.current = { conversationId, messageId: lastUserMessageId };
+
+    // The opening position is owned by `defaultScrollPosition`.
+    if (!previous || previous.conversationId !== conversationId) return;
+    if (!lastUserMessageId || lastUserMessageId === previous.messageId) return;
+    scrollToEnd({ behavior: 'auto' });
+  }, [conversationId, enabled, lastUserMessageId, scrollToEnd]);
+
+  return null;
+}
 
 export function ChatContainer({
   messages,
@@ -259,33 +308,28 @@ export function ChatContainer({
   showUserMessageScale = false,
 }: ChatContainerProps) {
   const scrollerRef = useRef<HTMLDivElement>(null);
-  const contentRef = useRef<HTMLDivElement>(null);
+  const detachWheelChainingRef = useRef<(() => void) | null>(null);
   const messageRefs = useRef<Record<string, HTMLDivElement | null>>({});
-  const isAtBottomRef = useRef(true);
-  const shouldAutoFollowRef = useRef(true);
-  const previousScrollHeightRef = useRef<number | null>(null);
-  const previousScrollTopRef = useRef<number | null>(null);
-  const hasUserScrolledUpRef = useRef(false);
-
-  // Set once the container has positioned itself at the newest message on mount.
-  const hasPositionedRef = useRef(false);
-  // Scroll anchor captured when "load older" is clicked, to keep the reading
-  // position stable once the older batch is inserted above the viewport.
-  const pendingLoadOlderRef = useRef<{ scrollHeight: number; scrollTop: number } | null>(null);
-  const [showScrollButton, setShowScrollButton] = useState(false);
-  const showScrollButtonRef = useRef(false);
-  const previousMessageLengthRef = useRef(messages.length);
-  const previousConversationIdRef = useRef(conversationId);
+  const loadOlderAnchorRef = useRef<{ element: HTMLDivElement; viewportTop: number } | null>(null);
+  const setViewport = useCallback((element: HTMLDivElement | null) => {
+    scrollerRef.current = element;
+    detachWheelChainingRef.current?.();
+    detachWheelChainingRef.current = element ? attachWheelChaining(element) : null;
+  }, []);
   const [renderedMessageCount, setRenderedMessageCount] = useState(INITIAL_RENDERED_MESSAGE_COUNT);
   const [userMessageTicks, setUserMessageTicks] = useState<UserMessageTick[]>([]);
   const t = useTranslations('chat');
 
-  const lastMessage = messages[messages.length - 1];
-  const lastMessageId = lastMessage?.id;
   const visibleMessages = useMemo(
     () => messages.slice(Math.max(0, messages.length - renderedMessageCount)),
     [messages, renderedMessageCount]
   );
+  const lastUserMessageId = useMemo(() => {
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      if (messages[index].role === 'user') return messages[index].id;
+    }
+    return null;
+  }, [messages]);
 
   const hiddenMessageCount = messages.length - visibleMessages.length;
 
@@ -317,197 +361,51 @@ export function ChatContainer({
     setRenderedMessageCount((count) => Math.max(Math.min(count, messages.length), INITIAL_RENDERED_MESSAGE_COUNT));
   }, [messages.length]);
 
-  // Last text content for "do not snap during open code fence" rule
-  const lastMessageText = useMemo(() => {
-    if (!lastMessage) return '';
-    let text = '';
-    for (const part of lastMessage.parts) {
-      if (part.type === 'text') {
-        text += (part as { text: string }).text;
-      }
-    }
-    return text;
-  }, [lastMessage]);
-
-  const atBottomThreshold = 24;
-
-  const isScrollerAtBottom = useCallback(() => {
-    const scroller = scrollerRef.current;
-    if (!scroller) return true;
-    return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= atBottomThreshold;
-  }, []);
-  const updateScrollDirection = useCallback((scroller: HTMLDivElement) => {
-    const previousScrollTop = previousScrollTopRef.current;
-    if (previousScrollTop !== null && scroller.scrollTop < previousScrollTop) {
-      hasUserScrolledUpRef.current = true;
-      shouldAutoFollowRef.current = false;
-    } else if (previousScrollTop !== null && scroller.scrollTop > previousScrollTop) {
-      hasUserScrolledUpRef.current = false;
-    }
-    previousScrollTopRef.current = scroller.scrollTop;
-  }, []);
-
-  const updateAtBottomState = useCallback(() => {
-    const scroller = scrollerRef.current;
-    if (!scroller) return;
-
-    updateScrollDirection(scroller);
-    const atBottom = isScrollerAtBottom();
-    isAtBottomRef.current = atBottom;
-    previousScrollHeightRef.current = scroller.scrollHeight;
-    shouldAutoFollowRef.current = atBottom && !hasUserScrolledUpRef.current;
-
-    const nextShowButton = !atBottom && messages.length > 0;
-    if (showScrollButtonRef.current !== nextShowButton) {
-      showScrollButtonRef.current = nextShowButton;
-      setShowScrollButton(nextShowButton);
-    }
-  }, [isScrollerAtBottom, messages.length, updateScrollDirection]);
-
-  const scrollToBottom = useCallback((behavior: ScrollBehavior = 'smooth') => {
-    const scroller = scrollerRef.current;
-    if (!scroller) return;
-
-    const bottom = scroller.scrollHeight + 1;
-    scroller.scrollTo({ top: bottom, behavior });
-    previousScrollHeightRef.current = scroller.scrollHeight;
-    previousScrollTopRef.current = scroller.scrollTop;
-    hasUserScrolledUpRef.current = false;
-    isAtBottomRef.current = true;
-    shouldAutoFollowRef.current = true;
-  }, []);
-  useIsomorphicLayoutEffect(() => {
-    const previousLength = previousMessageLengthRef.current;
-
-    const conversationChanged = previousConversationIdRef.current !== conversationId;
-    previousMessageLengthRef.current = messages.length;
-    previousConversationIdRef.current = conversationId;
-
-    if (conversationChanged) {
-      shouldAutoFollowRef.current = false;
-      previousScrollHeightRef.current = null;
-      previousScrollTopRef.current = null;
-      hasUserScrolledUpRef.current = false;
-      hasPositionedRef.current = false;
-      return;
-    }
-
-    if (!autoScroll || messages.length <= previousLength) {
-      return;
-    }
-
-    const appendedUserMessage = messages
-      .slice(previousLength)
-      .some((message) => message.role === 'user');
-    if ((!isLoading && !isStreaming) || !appendedUserMessage) {
-      shouldAutoFollowRef.current = false;
-      return;
-    }
-
-    scrollToBottom('auto');
-    if (showScrollButtonRef.current) {
-      showScrollButtonRef.current = false;
-      setShowScrollButton(false);
-    }
-  }, [autoScroll, conversationId, isLoading, isStreaming, messages, scrollToBottom]);
-
-  useIsomorphicLayoutEffect(() => {
-    if (!autoScroll) {
-      return;
-    }
-
-    if (isStreaming && hasOpenCodeFence(lastMessageText)) {
-      updateAtBottomState();
-      return;
-    }
-
-    if (!hasPositionedRef.current) {
-      // Initial placement: start at the newest message.
-      hasPositionedRef.current = true;
-      scrollToBottom('auto');
-      return;
-    }
-
-    // A small upward move can remain inside the bottom threshold. Compare the
-    // actual scroll position too, so a pending scroll event cannot hide it.
-    const scroller = scrollerRef.current;
-    if (!scroller) return;
-    updateScrollDirection(scroller);
-    if (!shouldAutoFollowRef.current || hasUserScrolledUpRef.current) return;
-    const previousHeight = previousScrollHeightRef.current ?? scroller.scrollHeight;
-    if (previousHeight - scroller.scrollTop - scroller.clientHeight > atBottomThreshold) return;
-    scrollToBottom('auto');
-  }, [autoScroll, isStreaming, lastMessageText, lastMessageId, scrollToBottom, updateAtBottomState, updateScrollDirection, isScrollerAtBottom]);
-
-  useIsomorphicLayoutEffect(() => {
-    const scroller = scrollerRef.current;
-    const content = contentRef.current;
-    if (!scroller || !content || !autoScroll) return;
-
-    let frameId: number | null = null;
-    const resizeObserver = new ResizeObserver(() => {
-      if (frameId !== null) {
-        cancelAnimationFrame(frameId);
-      }
-
-      frameId = requestAnimationFrame(() => {
-        const currentScroller = scrollerRef.current;
-        if (!currentScroller) return;
-        updateScrollDirection(currentScroller);
-        const previousHeight = previousScrollHeightRef.current ?? currentScroller.scrollHeight;
-        const wasAtBottom = previousHeight - currentScroller.scrollTop - currentScroller.clientHeight <= atBottomThreshold;
-        previousScrollHeightRef.current = currentScroller.scrollHeight;
-        if (!shouldAutoFollowRef.current || hasUserScrolledUpRef.current || !wasAtBottom) return;
-        scrollToBottom('auto');
-      });
-    });
-
-    resizeObserver.observe(content);
-    return () => {
-      if (frameId !== null) {
-        cancelAnimationFrame(frameId);
-      }
-      resizeObserver.disconnect();
-    };
-  }, [autoScroll, lastMessageId, scrollToBottom, updateScrollDirection]);
-
-  const setMessageElement = useCallback((messageId: string, element: HTMLDivElement | null) => {
-    messageRefs.current[messageId] = element;
-  }, []);
-
   const handleLoadOlder = useCallback(() => {
     const scroller = scrollerRef.current;
     if (scroller) {
-      pendingLoadOlderRef.current = {
-        scrollHeight: scroller.scrollHeight,
-        scrollTop: scroller.scrollTop,
-      };
+      const scrollerTop = scroller.getBoundingClientRect().top;
+      let anchor: HTMLDivElement | null = null;
+      for (const message of visibleMessages) {
+        const element = messageRefs.current[message.id];
+        if (!element) continue;
+        if (element.getBoundingClientRect().bottom > scrollerTop) {
+          anchor = element;
+          break;
+        }
+      }
+      loadOlderAnchorRef.current = anchor
+        ? { element: anchor, viewportTop: anchor.getBoundingClientRect().top - scrollerTop }
+        : null;
     }
     setRenderedMessageCount((count) => Math.min(messages.length, count + MESSAGE_RENDER_BATCH_SIZE));
-  }, [messages.length]);
+  }, [messages.length, visibleMessages]);
 
-  // After an older batch is inserted above the viewport, keep the reading
-  // position stable by shifting scrollTop by the added height (the scroller
-  // has overflow-anchor:none, so the browser will not do this for us).
+  // Keep the reader's place when a batch of older rows is prepended above the
+  // first visible message.
   useIsomorphicLayoutEffect(() => {
-    const anchor = pendingLoadOlderRef.current;
+    const anchor = loadOlderAnchorRef.current;
     if (!anchor) return;
-    pendingLoadOlderRef.current = null;
-
+    loadOlderAnchorRef.current = null;
     const scroller = scrollerRef.current;
-    if (!scroller) return;
-    const delta = scroller.scrollHeight - anchor.scrollHeight;
-    if (delta !== 0) {
-      scroller.scrollTop = anchor.scrollTop + delta;
-    }
-  });
+    if (!scroller || !anchor.element.isConnected) return;
+    const delta = anchor.element.getBoundingClientRect().top
+      - scroller.getBoundingClientRect().top
+      - anchor.viewportTop;
+    if (Math.abs(delta) > 0.5) scroller.scrollTop += delta;
+  }, [renderedMessageCount]);
 
   const requestMessageScrollIntoView = useCallback((messageId: string) => {
     const scroller = scrollerRef.current;
     const target = messageRefs.current[messageId];
     if (!scroller || !target) return;
 
-    scroller.scrollTo({ top: target.offsetTop, behavior: 'smooth' });
+    const scrollerRect = scroller.getBoundingClientRect();
+    const targetRect = target.getBoundingClientRect();
+    scroller.scrollTo({
+      top: scroller.scrollTop + targetRect.top - scrollerRect.top,
+      behavior: 'smooth',
+    });
   }, []);
 
   // Recompute the scale list: every user message gets one evenly spaced tick.
@@ -540,7 +438,8 @@ export function ChatContainer({
       if (message.role !== 'user') continue;
       const element = messageRefs.current[message.id];
       if (!element) continue;
-      if (element.offsetTop > viewportBottom) break;
+      const elementTop = element.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+      if (elementTop > viewportBottom) break;
       currentId = message.id;
     }
     setCurrentUserMessageId((previous) => (previous === currentId ? previous : currentId));
@@ -561,11 +460,10 @@ export function ChatContainer({
   }, [messages, renderedMessageCount, requestMessageScrollIntoView]);
 
   const handleScroll = useCallback(() => {
-    updateAtBottomState();
     if (showUserMessageScale) {
       updateCurrentUserMessage();
     }
-  }, [showUserMessageScale, updateAtBottomState, updateCurrentUserMessage]);
+  }, [showUserMessageScale, updateCurrentUserMessage]);
 
   // Combined refresh for the layout effect and its listeners.
   const refreshUserMessageScale = useCallback(() => {
@@ -597,34 +495,50 @@ export function ChatContainer({
   }
 
   return (
-    <div className={cn('relative h-full', className)}>
-      <div
-        data-chat-scroller
-        ref={scrollerRef}
-        className={cn('absolute inset-x-0 bottom-0 overflow-y-auto overflow-x-hidden [overflow-anchor:none] [scrollbar-gutter:stable]', headerInset ? 'top-[60px]' : 'top-0')}
-        onScroll={handleScroll}
-      >
-        <div ref={contentRef}>
-          {hiddenMessageCount > 0 && (
-            <div className="flex justify-center py-3">
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={handleLoadOlder}
-              >
-                {t('message.loadOlderMessages', { count: Math.min(hiddenMessageCount, MESSAGE_RENDER_BATCH_SIZE) })}
-              </Button>
-            </div>
-          )}
+    <MessageScrollerProvider
+      key={conversationId ?? 'new-conversation'}
+      autoScroll={autoScroll}
+      defaultScrollPosition="end"
+    >
+      <FollowNewTurns
+        conversationId={conversationId}
+        lastUserMessageId={lastUserMessageId}
+        enabled={autoScroll}
+      />
+      <div className={cn('relative h-full', className)}>
+        <MessageScroller className="absolute inset-0">
+          <MessageScrollerViewport
+            data-chat-scroller
+            ref={setViewport}
+            className={cn(
+              "scroll-fade-y [scrollbar-gutter:stable] overscroll-contain",
+              headerInset && "pt-[60px]",
+            )}
+            onScroll={handleScroll}
+          >
+            <MessageScrollerContent className="gap-0" aria-busy={isLoading || isStreaming}>
           {visibleMessages.map((message, index) => {
             const messageIndex = hiddenMessageCount + index;
             const isCurrentStreaming = isStreaming && messageIndex === messages.length - 1;
             const isGenerating = isCurrentStreaming || Boolean(message.metadata?.isLoading);
             const messageArtifacts = getMessageArtifacts(message);
             return (
-              <ChatMessageRow
+              <MessageScrollerItem
                 key={message.id}
+                messageId={message.id}
+                ref={(element) => { messageRefs.current[message.id] = element; }}
+              >
+              {/* Kept inside the first rendered message so older batches
+                  prepend above a stable first child; the pinned scroller only
+                  restores the reading position when that child moves. */}
+              {index === 0 && hiddenMessageCount > 0 && (
+                <div className="flex justify-center py-3">
+                  <Button type="button" variant="ghost" size="sm" onClick={handleLoadOlder}>
+                    {t('message.loadOlderMessages', { count: Math.min(hiddenMessageCount, MESSAGE_RENDER_BATCH_SIZE) })}
+                  </Button>
+                </div>
+              )}
+              <ChatMessageRow
                 message={message}
                 loadingLabel={loadingLabel}
                 isCurrentStreaming={isCurrentStreaming}
@@ -648,18 +562,28 @@ export function ChatContainer({
                 hideCitations={hideCitations}
                 conversationId={conversationId}
                 onRequestScrollIntoView={requestMessageScrollIntoView}
-                setMessageElement={setMessageElement}
               />
+              </MessageScrollerItem>
             );
           })}
-          <div className="h-4" />
-        </div>
-      </div>
+              <MessageScrollerItem className="h-4" />
+            </MessageScrollerContent>
+          </MessageScrollerViewport>
+          {showScrollToBottom && messages.length > 0 && (
+            <MessageScrollerButton
+              className="z-20 h-8 w-8 border-border/50 bg-background/95 shadow-md backdrop-blur-sm hover:bg-accent"
+              label={t('message.scrollToEnd')}
+            />
+          )}
+        </MessageScroller>
 
       {showUserMessageScale && (
         <div
           data-user-message-scale
-          className={cn('pointer-events-none absolute bottom-0 right-2 z-10 w-8', headerInset ? 'top-[60px]' : 'top-0')}
+          className={cn(
+            "pointer-events-none absolute bottom-0 right-2 z-10 w-8",
+            headerInset ? "top-[60px]" : "top-0",
+          )}
         >
           {userMessageTicks.map((tick) => (
             <Tooltip key={tick.id}>
@@ -690,16 +614,7 @@ export function ChatContainer({
         </div>
       )}
 
-      {showScrollToBottom && showScrollButton && (
-        <Button
-          variant="outline"
-          size="icon"
-          className="absolute z-20 bottom-4 left-1/2 -translate-x-1/2 h-8 w-8 rounded-full shadow-md bg-background/95 backdrop-blur-sm border-border/50 hover:bg-accent"
-          onClick={() => scrollToBottom()}
-        >
-          <ArrowDown className="h-4 w-4" />
-        </Button>
-      )}
-    </div>
+      </div>
+    </MessageScrollerProvider>
   );
 }

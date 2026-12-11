@@ -89,7 +89,6 @@ def run_agent_task(self, payload: dict) -> dict:
                 from app.services.agent_run_stream import AgentRunStream
 
                 stream = AgentRunStream(run_id)
-                await stream.seed_sequence()
                 await stream.publish("error", {"code": "task_crash", "msg": error_text})
                 await stream.publish("run_end", {"status": "failed"})
             except Exception:

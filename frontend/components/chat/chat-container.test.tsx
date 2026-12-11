@@ -15,6 +15,7 @@ mock.module('@/lib/i18n', () => ({
 }))
 mock.module('lucide-react', () => ({
   ArrowDown: () => <svg data-icon="arrow-down" />,
+  ArrowDownIcon: () => <svg data-icon="arrow-down" />,
   Expand: () => <svg data-icon="expand" />,
   ZoomIn: () => <svg data-icon="zoom-in" />,
   ZoomOut: () => <svg data-icon="zoom-out" />,
@@ -74,7 +75,7 @@ describe('ChatContainer', () => {
   test('headerInset offsets the message scroller and empty state', () => {
     const messages = [textMessage('u1', 'user', 'hello')]
     const scrolled = renderContainer(<ChatContainer messages={messages} headerInset />)
-    expect(scrolled).toContain('top-[60px]')
+    expect(scrolled).toContain('pt-[60px]')
 
     const empty = renderContainer(<ChatContainer messages={[]} headerInset emptyState={<span>No messages</span>} />)
     expect(empty).toContain('pt-[60px]')
@@ -84,8 +85,7 @@ describe('ChatContainer', () => {
   test('without headerInset the scroller spans the full viewport', () => {
     const messages = [textMessage('u1', 'user', 'hello')]
     const html = renderContainer(<ChatContainer messages={messages} />)
-    expect(html).toContain('absolute inset-x-0 bottom-0 overflow-y-auto')
-    expect(html).toContain('top-0')
+    expect(html).toContain('absolute inset-0')
     expect(html).not.toContain('top-[60px]')
   })
 
@@ -310,6 +310,14 @@ describe('ChatContainer', () => {
     const html = renderContainer(<ChatContainer messages={messages} showUserMessageScale headerInset />)
     const track = html.match(/<div data-user-message-scale[^>]*>/)?.[0] ?? ''
     expect(track).toContain('top-[60px]')
+  })
+
+  test('user message scale track spans the full viewport without a header inset', () => {
+    const messages = [textMessage('u1', 'user', 'hello')]
+    const html = renderContainer(<ChatContainer messages={messages} showUserMessageScale />)
+    const track = html.match(/<div data-user-message-scale[^>]*>/)?.[0] ?? ''
+    expect(track).toContain('top-0')
+    expect(track).not.toContain('top-[60px]')
   })
 
   test('renders no scale ticks under SSR because positions come from measured layout', () => {

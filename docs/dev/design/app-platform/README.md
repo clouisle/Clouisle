@@ -5,6 +5,7 @@ This group covers application-level execution and orchestration design.
 ## Documents
 
 - [Agent and workflow spec](AGENT_WORKFLOW_SPEC.md)
+- [Agent 对话后台运行与进度恢复方案](AGENT_CHAT_BACKGROUND_RUN_RECOVERY.md)
 - [Workflow engine architecture](WORKFLOW_ENGINE_ARCHITECTURE.md)
 - [Workflow node spec](WORKFLOW_NODE_SPEC.md)
 - [Tool system spec](TOOL_SYSTEM_SPEC.md)

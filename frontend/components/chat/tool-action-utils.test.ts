@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import {
+  buildAssistantTimelineBlocks,
   categorizeTool,
   cleanToolDisplayName,
-  findIntermediateTextPartIndexes,
   getActiveToolActions,
   getSemanticToolCallLabel,
   summarizeCompletedTraceActions,
@@ -21,6 +21,7 @@ const tMock = (key: string, values?: Record<string, string | number>) => {
   if (key === 'summaryCollectedArtifacts') return `collected ${values?.count} artifacts`
   if (key === 'summaryOtherActions') return `ran ${values?.count} actions`
   if (key === 'summaryMoreActions') return `and ${values?.count} more actions`
+  if (key === 'summaryFailed') return `${values?.count} failed`
   const suffix = values
     ? ` ${Object.entries(values).map(([k, v]) => `${k}=${v}`).join(' ')}`
     : ''
@@ -55,27 +56,6 @@ describe('tool-action-utils', () => {
     expect(categorizeTool('send_slack')).toBe('sending_custom')
     expect(categorizeTool('api_invoke')).toBe('requesting_custom')
     expect(categorizeTool('unknown_tool')).toBe('calling_custom')
-  })
-
-  test('findIntermediateTextPartIndexes marks text before the last trace activity', () => {
-    const parts: MessagePart[] = [
-      { type: 'reasoning', text: 'Plan', state: 'done' },
-      { type: 'text', text: 'Let me inspect the files first.', state: 'done' },
-      { type: 'tool-call', toolCallId: '1', toolName: 'read', input: { path: 'a.md' }, state: 'done' },
-      { type: 'tool-result', toolCallId: '1', toolName: 'read', output: 'ok' },
-      { type: 'text', text: 'Now checking logs.', state: 'done' },
-      { type: 'tool-call', toolCallId: '2', toolName: 'bash', input: { command: 'ls' }, state: 'done' },
-      { type: 'tool-result', toolCallId: '2', toolName: 'bash', output: 'ok' },
-      { type: 'text', text: 'Here is the final answer.', state: 'done' },
-    ]
-    const entries = parts.map((part, index) => ({ part, index }))
-    expect([...findIntermediateTextPartIndexes(entries)]).toEqual([1, 4])
-
-    const pureFinal: MessagePart[] = [
-      { type: 'reasoning', text: 'Think', state: 'done' },
-      { type: 'text', text: 'Only final.', state: 'done' },
-    ]
-    expect([...findIntermediateTextPartIndexes(pureFinal.map((part, index) => ({ part, index })))]).toEqual([])
   })
 
   test('getSemanticToolCallLabel extracts bash description, file ranges, searches, and artifacts', () => {
@@ -242,13 +222,80 @@ describe('tool-action-utils', () => {
       { type: 'tool-call', toolCallId: '9', toolName: 'read', input: { path: 'missing.md' }, state: 'error' },
     ]
     expect(summarizeCompletedTraceActions(parts, 0, tMock)).toBe(
-      'Ran 3 commands, read 2 files, edited 1 files, and 3 more actions',
+      'Ran 3 commands, read 3 files, edited 1 files, and 3 more actions, 1 failed',
+    )
+
+    // Single file edit shows semantic filename label
+    const singleFileParts: MessagePart[] = [
+      { type: 'tool-call', toolCallId: 'f1', toolName: 'edit', input: { path: 'src/Composer.test.tsx' }, state: 'done' },
+    ]
+    expect(summarizeCompletedTraceActions(singleFileParts, 0, tMock)).toBe(
+      'stepEditFile file=Composer.test.tsx',
+    )
+
+    // A KB search alongside the single file call keeps the aggregate header so
+    // the search count is not dropped from the summary.
+    const mixedKbAndFileParts: MessagePart[] = [
+      { type: 'task', taskType: 'rag', state: 'completed', info: { count: 1 } },
+      { type: 'tool-call', toolCallId: 'f3', toolName: 'read', input: { path: 'a.ts' }, state: 'done' },
+    ]
+    expect(summarizeCompletedTraceActions(mixedKbAndFileParts, 0, tMock)).toBe(
+      'Read 1 files, searched knowledge base 1 times',
+    )
+
+    // Paired tool-result error counts towards failure suffix
+    const pairedErrorParts: MessagePart[] = [
+      { type: 'tool-call', toolCallId: 'c1', toolName: 'bash', input: { command: 'test' }, state: 'done' },
+      { type: 'tool-result', toolCallId: 'c1', toolName: 'bash', output: 'boom', isError: true },
+    ]
+    expect(summarizeCompletedTraceActions(pairedErrorParts, 0, tMock)).toBe(
+      'Ran 1 commands, 1 failed',
+    )
+
+    // Single file edit with error shows semantic filename + failed count
+    const singleFailedFileParts: MessagePart[] = [
+      { type: 'tool-call', toolCallId: 'f2', toolName: 'edit', input: { path: 'src/Broken.tsx' }, state: 'error' },
+    ]
+    expect(summarizeCompletedTraceActions(singleFailedFileParts, 0, tMock)).toBe(
+      'stepEditFile file=Broken.tsx, 1 failed',
+    )
+
+    // Unpaired tool-result with error still contributes to failed count
+    const unpairedErrorParts: MessagePart[] = [
+      { type: 'tool-call', toolCallId: 'c2', toolName: 'bash', input: { command: 'ls' }, state: 'done' },
+      { type: 'tool-result', toolCallId: 'orphan', toolName: 'bash', output: 'err', isError: true },
+    ]
+    expect(summarizeCompletedTraceActions(unpairedErrorParts, 1, tMock)).toBe(
+      'Ran 1 commands, ran 1 actions, 1 failed',
     )
 
     // Pure reasoning without tool calls returns null so duration-based header is kept.
     expect(
       summarizeCompletedTraceActions([{ type: 'reasoning', text: 'Thinking', state: 'done' }], 0, tMock),
     ).toBeNull()
+  })
+
+  test('buildAssistantTimelineBlocks interleaves text and trace groups and respects visibility flags', () => {
+    const entries = [
+      { part: { type: 'reasoning', text: 'Think', state: 'done' } as MessagePart, index: 0 },
+      { part: { type: 'tool-call', toolCallId: '1', toolName: 'read', input: { path: 'a.ts' }, state: 'done' } as MessagePart, index: 1 },
+      { part: { type: 'text', text: '   ', state: 'done' } as MessagePart, index: 2 },
+      { part: { type: 'tool-call', toolCallId: '2', toolName: 'edit', input: { path: 'b.ts' }, state: 'done' } as MessagePart, index: 3 },
+      { part: { type: 'text', text: 'Updated b.ts.', state: 'done' } as MessagePart, index: 4 },
+      { part: { type: 'tool-call', toolCallId: '3', toolName: 'bash', input: { command: 'test' }, state: 'done' } as MessagePart, index: 5 },
+      { part: { type: 'text', text: 'All tests passed.', state: 'done' } as MessagePart, index: 6 },
+    ]
+
+    const defaultBlocks = buildAssistantTimelineBlocks(entries)
+    expect(defaultBlocks.map((b) => b.kind)).toEqual(['trace', 'text', 'trace', 'text'])
+    expect(defaultBlocks[0].kind === 'trace' && defaultBlocks[0].entries).toHaveLength(3)
+
+    const noTools = buildAssistantTimelineBlocks(entries, { hideToolCalls: true })
+    expect(noTools.map((b) => b.kind)).toEqual(['trace', 'text', 'text'])
+    expect(noTools[0].kind === 'trace' && noTools[0].entries).toHaveLength(1)
+
+    const noReasoning = buildAssistantTimelineBlocks(entries, { hideReasoning: true })
+    expect(noReasoning.map((b) => b.kind)).toEqual(['other', 'other', 'text', 'other', 'text'])
   })
 
   test('getActiveToolActions returns running tools and active rag tasks', () => {

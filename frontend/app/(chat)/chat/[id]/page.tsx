@@ -21,6 +21,7 @@ import {
 } from 'lucide-react'
 import {
   ApiError,
+  parseSSEStream,
   type PublicAgent,
   type ConversationListItem,
   type ChatFileUrl,
@@ -51,7 +52,7 @@ import {
   type ChatInputFile,
   type ChatPreviewPayload,
 } from '@/components/chat'
-import { getStoredRunSnapshot, removeRunSnapshot, useChat, type ChatImageContent } from '@/hooks/use-chat'
+import { useChat, type ChatImageContent } from '@/hooks/use-chat'
 import { isRunOpenForInteractions } from '@/lib/chat/pending-approval'
 import { consumeMcpDraft } from '@/lib/chat/mcp-draft'
 import { useDocumentMetadata } from '@/lib/document-title'
@@ -76,6 +77,7 @@ export interface PublicChatPageProps {
 }
 
 const CHAT_PANEL_MIN_WIDTH = 400
+const CONVERSATION_PAGE_SIZE = 15
 
 function showUploadValidationError(error: unknown, tCommon: ReturnType<typeof useTranslations>) {
   if (error instanceof ApiError && error.code === 1001) {
@@ -135,7 +137,10 @@ function AgentChat({
     return next
   }, [])
   const [runningConversationIds, setRunningConversationIds] = React.useState<Set<string>>(() => new Set())
-  const runStatusPollGenerationRef = React.useRef(0)
+  const [conversationFeedConnected, setConversationFeedConnected] = React.useState(false)
+  const conversationLoadGenerationRef = React.useRef(0)
+  const conversationFeedRunsRef = React.useRef(new Map<string, string>())
+  const activeConversationIdRef = React.useRef<string | null>(null)
   const pendingConversationTitleRefreshRef = React.useRef<string | null>(null)
   const pendingConversationTitleRefreshTimeoutRef = React.useRef<ReturnType<typeof globalThis.setTimeout> | null>(null)
 
@@ -210,7 +215,7 @@ function AgentChat({
   const refreshConversations = React.useCallback(async () => {
     if (!agentId) return
     try {
-      const convData = await adapter.getConversations(agentId, { page: 1, pageSize: 5 })
+      const convData = await adapter.getConversations(agentId, { page: 1, pageSize: CONVERSATION_PAGE_SIZE })
       const merged = updateConversations((previous) => mergeConversationItems(convData.items, previous, convData.total))
       setHasMoreConversations(merged.length < convData.total)
     } catch {
@@ -262,6 +267,8 @@ function AgentChat({
     switchVersion,
     stop,
     reconnect,
+    refreshConversationState,
+    primeConversationState,
     reset: resetChat,
     setMessages,
     setConversationId,
@@ -293,7 +300,12 @@ function AgentChat({
     },
     api: adapter,
     initialMessages: greetingMessages,
+    conversationStatePush: conversationFeedConnected,
   })
+  activeConversationIdRef.current = conversationId
+
+  const refreshConversationStateRef = React.useRef(refreshConversationState)
+  refreshConversationStateRef.current = refreshConversationState
 
   // Set greeting when agent loads (embed mode, after mount)
   React.useEffect(() => {
@@ -349,17 +361,22 @@ function AgentChat({
         setIsLoading(true)
         setError(null)
 
-        // Fetch agent info
+        // Agent info and the first history page are independent; a sequential
+        // pair costs an extra round trip before the chat becomes usable.
+        setLoadingConversations(true)
+        const conversationsPromise = adapter
+          .getConversations(agentId, { page: 1, pageSize: CONVERSATION_PAGE_SIZE })
+          .catch(() => null)
         const agentData = await adapter.getAgent(agentId)
         setAgent(agentData)
 
-        // Fetch conversations (first page)
-        setLoadingConversations(true)
         try {
-          const convData = await adapter.getConversations(agentId, { page: 1, pageSize: 5 })
-          const initialConversations = updateConversations(() => mergeConversationItems(convData.items))
-          setConversationPage(1)
-          setHasMoreConversations(initialConversations.length < convData.total)
+          const convData = await conversationsPromise
+          if (convData) {
+            const initialConversations = updateConversations(() => mergeConversationItems(convData.items))
+            setConversationPage(1)
+            setHasMoreConversations(initialConversations.length < convData.total)
+          }
         } catch {
           // Ignore conversation loading errors
         } finally {
@@ -376,79 +393,188 @@ function AgentChat({
     fetchData()
   }, [agentId, isLoggedIn, t, adapter, updateConversations])
 
-  // Refresh active durable run statuses so background conversations stay identifiable.
+  // A fresh snapshot reconciles statuses after every feed reconnect.
   React.useEffect(() => {
-    const getRunStatus = adapter.getRunStatus
-    if (embedMode || !agentId || !getRunStatus || conversations.length === 0) {
+    if (embedMode || !agentId || !isLoggedIn || !adapter.streamConversationFeed) {
       setRunningConversationIds(new Set())
       return
     }
 
     let cancelled = false
-    const refreshRunStatuses = async () => {
-      const pollGeneration = ++runStatusPollGenerationRef.current
-      const runningIds = await Promise.all(conversations.map(async (conversation) => {
-        const snapshot = getStoredRunSnapshot(agentId, conversation.id)
-        if (!snapshot) return null
-        try {
-          const status = await getRunStatus(agentId, snapshot.runId)
-          if (cancelled || pollGeneration !== runStatusPollGenerationRef.current) return null
-
-          const isActive = status.status === 'queued'
-            || status.status === 'running'
-            || status.status === 'stopping'
-            || status.status === 'completing'
-          const isWaiting = status.status === 'waiting'
-          if (!isActive && !isWaiting && conversation.id !== conversationId) {
-            const currentSnapshot = getStoredRunSnapshot(agentId, conversation.id)
-            if (currentSnapshot?.runId === snapshot.runId) {
-              removeRunSnapshot(agentId, conversation.id)
+    let abort: (() => void) | undefined
+    let retry: ReturnType<typeof globalThis.setTimeout> | undefined
+    let refresh: ReturnType<typeof globalThis.setTimeout> | undefined
+    let failures = 0
+    let receivedSnapshot = false
+    let pendingListRefresh = false
+    // Only the current conversation's own run change can require a message
+    // reconciliation; unrelated background runs must not refetch this history.
+    // The id stays pending until the scheduled refresh consumes it, so a later
+    // unrelated snapshot cannot cancel it.
+    let refreshConversationId: string | null = null
+    const connect = async () => {
+      if (cancelled) return
+      let firstSnapshot = true
+      try {
+        const source = adapter.streamConversationFeed!(agentId)
+        abort = source.abort
+        const response = await source.stream
+        if (!response.ok) throw new Error(`Conversation feed failed (${response.status})`)
+        for await (const event of parseSSEStream(response)) {
+          if (cancelled) return
+          if (event.event !== 'snapshot') continue
+          const data = event.data as { items?: unknown; changed?: unknown; conversations_changed?: unknown }
+          if (!Array.isArray(data?.items)) continue
+          setConversationFeedConnected(true)
+          const next = new Set<string>()
+          const nextRuns = new Map<string, string>()
+          for (const item of data.items) {
+            if (!item || typeof item !== 'object') continue
+            const { conversation_id, status } = item as { conversation_id?: unknown; status?: unknown }
+            if (typeof conversation_id !== 'string') continue
+            nextRuns.set(conversation_id, `${String(status)}`)
+            if (status === 'queued' || status === 'running' || status === 'stopping' || status === 'completing') {
+              next.add(conversation_id)
             }
           }
-          return isActive ? conversation.id : null
-        } catch {
-          return null
-        }
-      }))
-
-      if (cancelled || pollGeneration !== runStatusPollGenerationRef.current) return
-
-      const nextRunningIds = new Set(runningIds.filter((id): id is string => id !== null))
-      setRunningConversationIds((previous) => {
-        if (previous.size === nextRunningIds.size) {
-          let unchanged = true
-          for (const id of previous) {
-            if (!nextRunningIds.has(id)) {
-              unchanged = false
-              break
-            }
+          const currentId = activeConversationIdRef.current
+          const reconnected = firstSnapshot && receivedSnapshot
+          const runChanged = Boolean(
+            currentId && nextRuns.get(currentId) !== conversationFeedRunsRef.current.get(currentId),
+          )
+          // A reconnect can hide a run that started and finished during the
+          // outage: both snapshots omit the conversation. Reconcile once anyway;
+          // the hook skips unchanged history through its updated_at check.
+          if (currentId && (runChanged || reconnected)) refreshConversationId = currentId
+          conversationFeedRunsRef.current = nextRuns
+          failures = 0
+          setRunningConversationIds((previous) => {
+            if (previous.size === next.size && [...previous].every((id) => next.has(id))) return previous
+            return next
+          })
+          if (data.changed === true || firstSnapshot) {
+            pendingListRefresh ||= data.conversations_changed === true || reconnected
+            if (refresh) globalThis.clearTimeout(refresh)
+            refresh = globalThis.setTimeout(() => {
+              if (pendingListRefresh) void refreshConversations()
+              pendingListRefresh = false
+              const refreshId = refreshConversationId
+              refreshConversationId = null
+              if (refreshId && refreshId === activeConversationIdRef.current) refreshConversationStateRef.current?.()
+            }, 250)
           }
-          if (unchanged) return previous
+          receivedSnapshot = true
+          firstSnapshot = false
         }
-        return nextRunningIds
-      })
+      } catch {
+        // Retry with bounded backoff, preserving the last known statuses.
+      }
+      if (!cancelled) {
+        setConversationFeedConnected(false)
+        const delay = Math.min(30000, 1000 * 2 ** Math.min(failures++, 5))
+        retry = globalThis.setTimeout(() => {
+          retry = undefined
+          void connect()
+        }, delay + Math.random() * delay * 0.2)
+      }
     }
-
-    void refreshRunStatuses()
-    const interval = globalThis.setInterval(() => { void refreshRunStatuses() }, 2000)
+    void connect()
+    const resume = () => {
+      if (document.visibilityState !== 'visible' || !retry) return
+      globalThis.clearTimeout(retry)
+      retry = undefined
+      void connect()
+    }
+    document.addEventListener?.('visibilitychange', resume)
     return () => {
       cancelled = true
-      runStatusPollGenerationRef.current += 1
-      globalThis.clearInterval(interval)
+      document.removeEventListener?.('visibilitychange', resume)
+      if (retry) globalThis.clearTimeout(retry)
+      if (refresh) globalThis.clearTimeout(refresh)
+      abort?.()
     }
+  }, [adapter, agentId, embedMode, isLoggedIn, refreshConversations])
 
-  }, [adapter, conversationId, conversations, embedMode, agentId])
+  // During a feed outage, discover runs created by other tabs as well as local runs.
+  React.useEffect(() => {
+    if (embedMode || !agentId || !isLoggedIn || conversationFeedConnected || !adapter.getConversationState || !adapter.getRunStatus) return
+    let cancelled = false
+    let checking = false
+    const refresh = async () => {
+      if (checking || cancelled) return
+      checking = true
+      try {
+        const items = conversationsRef.current
+        const results: Array<{ id: string; active: boolean | null }> = []
+        for (let offset = 0; offset < items.length; offset += 5) {
+          const batch = await Promise.all(items.slice(offset, offset + 5).map(async (conversation) => {
+            try {
+              const state = await adapter.getConversationState!(conversation.id)
+              if (!state.active_run_id) return { id: conversation.id, active: false }
+              const run = await adapter.getRunStatus!(agentId, state.active_run_id)
+              return {
+                id: conversation.id,
+                active: run.status === 'queued' || run.status === 'running' || run.status === 'stopping' || run.status === 'completing',
+              }
+            } catch {
+              return { id: conversation.id, active: null }
+            }
+          }))
+          if (cancelled) return
+          results.push(...batch)
+        }
+        if (cancelled) return
+        setRunningConversationIds((previous) => {
+          const next = new Set<string>()
+          for (const result of results) {
+            if (result.active === true || (result.active === null && previous.has(result.id))) next.add(result.id)
+          }
+          return next
+        })
+      } finally {
+        checking = false
+      }
+    }
+    void refresh()
+    const timer = globalThis.setInterval(() => { void refresh() }, 30000)
+    return () => {
+      cancelled = true
+      globalThis.clearInterval(timer)
+    }
+  }, [adapter, agentId, embedMode, isLoggedIn, conversationFeedConnected, conversations])
+
+  const loadConversation = React.useCallback(async (id: string) => {
+    const generation = ++conversationLoadGenerationRef.current
+    setLoadingConversation(true)
+    try {
+      const detail = await adapter.getConversation(id)
+      if (generation !== conversationLoadGenerationRef.current) return false
+      setMessages(detail.messages)
+      // The page owns the history request; the hook must reuse this snapshot
+      // instead of fetching the conversation a second time to find a run.
+      primeConversationState(id, detail)
+      setConversationId(id)
+      return true
+    } catch (error) {
+      if (generation !== conversationLoadGenerationRef.current) return false
+      throw error
+    } finally {
+      if (generation === conversationLoadGenerationRef.current) setLoadingConversation(false)
+    }
+  }, [adapter, primeConversationState, setConversationId, setMessages])
 
   // Compare to local state only when the URL changes, not when a sidebar
   // selection updates local state ahead of React Router's navigation.
   const syncChatWithUrl = React.useEffectEvent((id: string | null) => {
     if (id === conversationId) {
+      conversationLoadGenerationRef.current += 1
       setLoadingConversation(false)
       return false
     }
     setSelectedImageRefs([])
     dismissPreview()
     if (id) return true
+    conversationLoadGenerationRef.current += 1
     resetChat()
     setLoadingConversation(false)
     return false
@@ -465,44 +591,11 @@ function AgentChat({
     if (!syncChatWithUrl(conversationParam) || !conversationParam) return
     let cancelled = false
 
-    const loadConversationFromUrl = async () => {
-      try {
-        setLoadingConversation(true)
-        const { messages: chatMessages } = await adapter.getConversation(conversationParam)
-        if (cancelled) return
-        const snapshot = getStoredRunSnapshot(agentId, conversationParam)
-        const lastMsg = chatMessages[chatMessages.length - 1]
-        const hasCompletedAssistantContent = Boolean(
-          lastMsg
-          && lastMsg.role === 'assistant'
-          && (
-            lastMsg.parts.some((p) => {
-              if (p.type === 'text') return Boolean(p.text && p.text.trim().length > 0)
-              if (p.type === 'reasoning') return Boolean(p.text && p.text.trim().length > 0)
-              if (p.type === 'tool-call' || p.type === 'mcp-tool-call') return true
-              if (p.type === 'tool-result' || p.type === 'mcp-tool-result') return true
-              return false
-            })
-            || lastMsg.metadata?.isError
-            || lastMsg.metadata?.isManuallyStopped
-          )
-        )
-        const needsPlaceholder = Boolean(snapshot && !hasCompletedAssistantContent)
-        const loadingMessages = needsPlaceholder
-          ? [...chatMessages, { id: `assistant-run-${snapshot!.runId}`, role: 'assistant' as const, parts: [], createdAt: new Date(), metadata: { isLoading: true } }]
-          : chatMessages
-        setMessages(loadingMessages)
-        setConversationId(conversationParam)
-      } catch (err) {
-        if (!cancelled) handleUrlLoadError(err)
-      } finally {
-        if (!cancelled) setLoadingConversation(false)
-      }
-    }
-
-    void loadConversationFromUrl()
+    void loadConversation(conversationParam).catch((err) => {
+      if (!cancelled) handleUrlLoadError(err)
+    })
     return () => { cancelled = true }
-  }, [agentId, agent, conversationParam, setConversationId, setMessages, adapter, embedMode])
+  }, [agentId, agent, conversationParam, loadConversation, embedMode])
 
   // Load more conversations
   const loadMoreConversations = React.useCallback(async () => {
@@ -511,7 +604,7 @@ function AgentChat({
     setLoadingMore(true)
     try {
       const nextPage = conversationPage + 1
-      const convData = await adapter.getConversations(agentId, { page: nextPage, pageSize: 5 })
+      const convData = await adapter.getConversations(agentId, { page: nextPage, pageSize: CONVERSATION_PAGE_SIZE })
       const merged = updateConversations((previous) => mergeConversationItems(previous, convData.items, convData.total))
       setConversationPage(nextPage)
       setHasMoreConversations(merged.length < convData.total)
@@ -541,6 +634,7 @@ function AgentChat({
   }, [hasMoreConversations, loadingMore, loadingConversations, loadMoreConversations])
 
   const handleNewChat = () => {
+    conversationLoadGenerationRef.current += 1
     adapter.saveConversation?.(messages, conversationId)
     resetChat()
     setInput('')
@@ -555,48 +649,16 @@ function AgentChat({
   }
 
   const handleSelectConversation = async (conv: ConversationListItem) => {
-    if (conv.id === conversationId || loadingConversation) return
+    if (conv.id === conversationId) return
     setSelectedImageRefs([])
     dismissPreview()
 
     try {
-      setLoadingConversation(true)
-      const { messages: chatMessages } = await adapter.getConversation(conv.id)
-
-      // If this conversation has a live background run, append a loading
-      // placeholder so the spinner appears immediately while reconnectToRun
-      // awaits getRunStatus — preventing a blank-message flash.
-      const snapshot = agentId ? getStoredRunSnapshot(agentId, conv.id) : null
-      const lastMsg = chatMessages[chatMessages.length - 1]
-      const hasCompletedAssistantContent = Boolean(
-        lastMsg
-        && lastMsg.role === 'assistant'
-        && (
-          lastMsg.parts.some((p) => {
-            if (p.type === 'text') return Boolean(p.text && p.text.trim().length > 0)
-            if (p.type === 'reasoning') return Boolean(p.text && p.text.trim().length > 0)
-            if (p.type === 'tool-call' || p.type === 'mcp-tool-call') return true
-            if (p.type === 'tool-result' || p.type === 'mcp-tool-result') return true
-            return false
-          })
-          || lastMsg.metadata?.isError
-          || lastMsg.metadata?.isManuallyStopped
-        )
-      )
-      const needsPlaceholder = Boolean(snapshot && !hasCompletedAssistantContent)
-      const loadingMessages = needsPlaceholder
-        ? [...chatMessages, { id: `assistant-run-${snapshot!.runId}`, role: 'assistant' as const, parts: [], createdAt: new Date(), metadata: { isLoading: true } }]
-        : chatMessages
-      setMessages(loadingMessages)
-      setConversationId(conv.id)
-
-      syncConversationUrl(conv.id)
+      if (await loadConversation(conv.id)) syncConversationUrl(conv.id)
     } catch (err) {
       console.error('Failed to load conversation:', err)
       const errorMessage = err instanceof Error && err.message ? err.message : t('loadConversationFailed')
       toast.error(errorMessage)
-    } finally {
-      setLoadingConversation(false)
     }
   }
 
@@ -843,9 +905,14 @@ function AgentChat({
       <div className="rounded-t-lg border border-b-0 bg-muted/40 backdrop-blur-xs px-3 py-1.5 flex items-center justify-between text-xs w-[75%] mx-auto">
         <div className="flex items-center gap-2 min-w-0">
           <span className="flex h-2 w-2 rounded-full bg-orange-500 animate-pulse shrink-0" />
-          <span className="font-medium text-muted-foreground shrink-0">{tChatMessage('userGuidancePending')}：</span>
+          <span className="font-medium text-muted-foreground shrink-0">{tChatMessage('queuedInputs')}：</span>
           <span className="truncate text-foreground/90">{pendingRunInputs[0].content}</span>
         </div>
+        {pendingRunInputs.length > 1 && (
+          <span className="ml-2 shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+            {`+${pendingRunInputs.length - 1}`}
+          </span>
+        )}
       </div>
     </div>
   ) : null

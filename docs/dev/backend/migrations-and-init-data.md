@@ -80,6 +80,30 @@ The `api_key_origin_unknown` column is added by the same statement because the a
 
 The backfill (now removed) used to classify rows once; the current migration only adds columns, so a record written by an old binary after the migration stays `api_key_id = NULL` and is served as the owner's own history. That is the intended outcome, not a leak: a historical API call is treated as ordinary user history. The coordinated cutover is still required because an old process also cannot write the key binding that *new* key-created records need.
 
+## Agent run multi-round message linkage
+
+`SCHEMA_REVISION = 15` adds nullable `agent_run_id` (`UUID`, indexed) on
+`messages` via `init_message_agent_run_field()` so multiple user and assistant
+rounds executed within a single `AgentRun` stay associated with their run
+during history reconstruction and `round_id` / `run_id` payload hydration without
+breaking rolling upgrades.
+
+## Durable AgentRun event log
+
+`SCHEMA_REVISION = 17` adds `stream_epoch`, `stream_sequence`,
+`worker_generation`, and `active_projection` to `agent_runs`, plus the
+`agent_run_events` table. Existing runs receive a fresh event epoch. The
+`agent_run_events` primary key is `(run_id, sequence)`, and deleting a run
+cascades to its events. The table is the replay source for run SSE, while Redis
+is only a wake-up channel. Startup also installs the partial index used by the
+Chat sidebar's active-run snapshot query.
+
+Deployment must restart API and worker processes together after this revision.
+The event log protocol requires every process that can claim, stop, resume, or
+publish for a run to use the revision-17 schema. No operator-run migration is
+required. Startup repairs the conversation-feed trigger before backfilling
+`stream_epoch`, because that UPDATE fires the trigger on existing deployments.
+
 ## Related docs
 
 - `./api-conventions.md`

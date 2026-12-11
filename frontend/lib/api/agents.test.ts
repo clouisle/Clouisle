@@ -36,6 +36,20 @@ describe('agents API requests', () => {
     expect(get).toHaveBeenCalledWith('/agents/conversations/conversation-1/state', { silent: true, skipAuthRedirect: true })
   })
 
+  it('reads durable run snapshots by their replay cursor', async () => {
+    const snapshot = {
+      run_id: 'run-1',
+      stream_epoch: 'epoch-1',
+      through_sequence: 4,
+      parts: [],
+    }
+    const get = spyOnApi('get').mockResolvedValue(snapshot)
+
+    await expect(agentsApi.getRunSnapshot('agent-1', 'run-1')).resolves.toEqual(snapshot)
+    await expect(publicAgentsApi.getRunSnapshot('agent-1', 'run-1')).resolves.toEqual(snapshot)
+    expect(get).toHaveBeenCalledWith('/agents/agent-1/chat/runs/run-1/snapshot')
+  })
+
   it('serializes API key history filters', async () => {
     const get = spyOnApi('get').mockResolvedValue({})
     await agentsApi.getAgentLogConversations('agent-1', { apiKeyId: 'key-1' })
@@ -228,6 +242,22 @@ describe('streaming agent API requests', () => {
 
     await Promise.all([regenerate.stream, edit.stream, chat.stream])
   })
+  it('subscribes to the authorized conversation status feed', async () => {
+    const fetch = spyOnFetch().mockResolvedValue(new Response())
+    const stream = agentsApi.streamConversationFeed('agent-1')
+
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/v1/agents/agent-1/conversations/feed',
+      {
+        headers: { Accept: 'text/event-stream' },
+        signal: expect.any(AbortSignal),
+      },
+    )
+    stream.abort()
+    expect(fetch.mock.calls[0][1]?.signal).toHaveProperty('aborted', true)
+    await stream.stream
+  })
+
   it('starts durable runs and opens replayable event streams', async () => {
     const post = spyOnApi('post').mockResolvedValue({
       run_id: 'run-1',
@@ -253,6 +283,8 @@ describe('streaming agent API requests', () => {
     )
     expect((fetch.mock.calls[0][1]?.signal as AbortSignal).aborted).toBe(true)
     await stream.stream
+    await agentsApi.streamRun('agent-1', 'run-1', 0, 9, 'epoch-1').stream
+    expect(fetch.mock.calls[1][0]).toBe('/api/v1/agents/agent-1/chat/runs/run-1/stream?after_sequence=0&known_sequence=9&stream_epoch=epoch-1')
   })
 
   it('posts structured answers for a waiting ask_user run', async () => {

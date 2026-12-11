@@ -86,15 +86,16 @@ import {
   isTruncatedPart,
   isStoppedPart,
   isIterationCapReachedPart,
-  isUserInstructionPart,
 } from './types'
 import { renderToolIcon, TOOL_MARKS } from '@/components/tools/tool-icons'
 import {
   categorizeTool,
-  findIntermediateTextPartIndexes,
+  buildAssistantTimelineBlocks,
   getActiveToolActions,
   getSemanticToolCallLabel,
   summarizeCompletedTraceActions,
+  type AssistantTimelineBlock,
+  type IndexedMessagePart,
 } from './tool-action-utils'
 import { SourceContent } from './message-parts'
 import {
@@ -695,6 +696,10 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
     const speechSessionRef = React.useRef(0)
     const isUser = message.role === 'user'
     const isAssistant = message.role === 'assistant'
+    // Restored legacy steering rows and earlier segments of a split assistant
+    // round are not canonical user turns: editing would keep the already
+    // persisted answer, and regenerating would fork a synthetic row.
+    const isReadOnlyMessage = message.metadata?.readOnly === true
     const runInputState = typeof message.metadata?.runInputState === 'string'
       ? message.metadata.runInputState
       : null
@@ -750,6 +755,57 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
       ))
     }, [allSources, otherParts])
     const iterationCapLabel = t('iterationCapReached').trim()
+    const isManuallyStoppedMessage = Boolean(message.metadata?.isManuallyStopped) || otherParts.some(isStoppedPart)
+    const streamErrorMessage = typeof message.metadata?.errorMessage === 'string'
+      ? message.metadata.errorMessage
+      : null
+    const normalizeFriendlyErrorMessage = React.useCallback((raw: string | null) => {
+      if (!raw) return null
+      const trimmed = raw.trim()
+      if (!trimmed) return null
+      if (/^connection error\.?$/i.test(trimmed) || /^(econnrefused|econnreset|enotfound|socket hang up)\b/i.test(trimmed)) {
+        return t('connectionErrorFallback')
+      }
+      if (/^(request timed out|timed out|etimedout)\.?$/i.test(trimmed)) {
+        return t('timeoutErrorFallback')
+      }
+      return raw
+    }, [t])
+    const displayErrorMessage = React.useMemo(
+      () => normalizeFriendlyErrorMessage(streamErrorMessage),
+      [normalizeFriendlyErrorMessage, streamErrorMessage]
+    )
+    const streamRunId = typeof message.metadata?.runId === 'string' && message.metadata.runId
+      ? message.metadata.runId
+      : null
+    const streamErrorDetail = typeof message.metadata?.errorDetail === 'string' && message.metadata.errorDetail
+      ? message.metadata.errorDetail
+      : null
+    const [copiedErrorDetail, setCopiedErrorDetail] = React.useState(false)
+    const [copiedDiagnosticIds, setCopiedDiagnosticIds] = React.useState(false)
+    const handleCopyErrorDetail = React.useCallback(() => {
+      if (!streamErrorDetail) return
+      void navigator.clipboard?.writeText(streamErrorDetail).then(() => {
+        setCopiedErrorDetail(true)
+        setTimeout(() => setCopiedErrorDetail(false), 2000)
+      }).catch(() => undefined)
+    }, [streamErrorDetail])
+    const handleCopyDiagnosticIds = React.useCallback(() => {
+      const lines = [
+        conversationId ? `${t('conversationId')}: ${conversationId}` : null,
+        streamRunId ? `${t('runId')}: ${streamRunId}` : null,
+      ].filter(Boolean)
+      if (!lines.length) return
+      void navigator.clipboard?.writeText(lines.join('\n')).then(() => {
+        setCopiedDiagnosticIds(true)
+        setTimeout(() => setCopiedDiagnosticIds(false), 2000)
+      }).catch(() => undefined)
+    }, [conversationId, streamRunId, t])
+    const isErroredMessage = Boolean(isAssistant && message.metadata?.isError)
+    const preservedErrorNote = displayErrorMessage ?? t('partialResponseError')
+    const showPreservedErrorNote = Boolean(
+      isErroredMessage && message.metadata?.preservedPartialProgress
+    )
     const taskParts = React.useMemo(
       () => otherParts.filter((part): part is TaskPart => (
         isTaskPart(part) && part.taskType !== 'thinking' && part.taskType !== 'generating'
@@ -761,44 +817,22 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
       () => otherParts.filter(part => isToolCallPart(part) || isMcpToolCallPart(part)),
       [otherParts]
     )
-    const hasReasoning = reasoningParts.length > 0
-    const hasTasks = taskParts.length > 0
-    const hasUserInstructions = otherParts.some(isUserInstructionPart)
-    const hasAnyToolPart = React.useMemo(
-      () => toolCallParts.length > 0 || otherParts.some(
-        (part) => isToolResultPart(part) || isMcpToolResultPart(part),
-      ),
-      [otherParts, toolCallParts.length],
-    )
-    const intermediateTextPartIndexes = React.useMemo(() => {
-      if (!isAssistant || hideReasoning) return new Set<number>()
-      if (!hasReasoning && !hasTasks && !hasUserInstructions && !(hasAnyToolPart && !hideToolCalls)) {
-        return new Set<number>()
-      }
-      return findIntermediateTextPartIndexes(otherPartEntries)
-    }, [hasAnyToolPart, hasReasoning, hasTasks, hasUserInstructions, hideReasoning, hideToolCalls, isAssistant, otherPartEntries])
 
-    // Get text content for copying (prefer final reply; fall back to all text if only intermediate narration exists)
+    // Get text content for copying / TTS across all visible text segments
     const textContent = React.useMemo(() => {
-      const finalParts: string[] = []
-      const allTextParts: string[] = []
+      const partsToCopy: string[] = []
       const rawParts = message.parts || []
-      for (let i = 0; i < rawParts.length; i += 1) {
-        const part = rawParts[i]
+      for (const part of rawParts) {
         if (
           isTextPart(part)
           && !(hasIterationCapMarker && part.text.trim() === iterationCapLabel)
+          && !(isErroredMessage && !showPreservedErrorNote && streamErrorMessage && part.text.trim() === streamErrorMessage.trim())
         ) {
-          const cleaned = stripCitationMarkers(part.text)
-          allTextParts.push(cleaned)
-          if (!intermediateTextPartIndexes.has(i)) {
-            finalParts.push(cleaned)
-          }
+          partsToCopy.push(stripCitationMarkers(part.text))
         }
       }
-      const chosen = finalParts.some((text) => text.trim().length > 0) ? finalParts : allTextParts
-      return chosen.join('\n').trim()
-    }, [hasIterationCapMarker, intermediateTextPartIndexes, iterationCapLabel, message.parts])
+      return partsToCopy.join('\n').trim()
+    }, [hasIterationCapMarker, isErroredMessage, iterationCapLabel, message.parts, showPreservedErrorNote, streamErrorMessage])
 
     // Handle copy
     const handleCopy = async () => {
@@ -1081,27 +1115,6 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
         pairedToolResultIndexes: pairedResultIndexes,
       }
     }, [otherPartEntries])
-    const unpairedToolResultCount = React.useMemo(() => {
-      let count = 0
-      for (const { part, index } of otherPartEntries) {
-        if (
-          (isToolResultPart(part) || isMcpToolResultPart(part))
-          && !pairedToolResultIndexes.has(index)
-        ) {
-          count += 1
-        }
-      }
-      return count
-    }, [otherPartEntries, pairedToolResultIndexes])
-    const toolActivityCount = toolCallParts.length + unpairedToolResultCount
-    const hasToolActivity = toolActivityCount > 0 && !hideToolCalls
-    const hasChainOfThought = (
-      hasReasoning
-      || hasTasks
-      || hasUserInstructions
-      || hasToolActivity
-    ) && !hideReasoning
-
     const renderDefaultPart = React.useCallback((part: MessagePart, index: number) => {
       if (isTextPart(part)) {
         if (hasIterationCapMarker && part.text.trim() === iterationCapLabel) {
@@ -1130,8 +1143,7 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
 
       if (isToolCallPart(part) || isMcpToolCallPart(part)) {
         const result = toolResultsByCallIndex.get(index)
-        if (hideToolCalls) return null
-        if (hasChainOfThought) return null
+        if (hideToolCalls || !hideReasoning) return null
         const toolName = isToolCallPart(part)
           ? getToolDisplayName(part.toolName, part.toolDisplayName)
           : `${part.serverName}/${part.toolName}`
@@ -1160,7 +1172,7 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
       }
 
       if (isToolResultPart(part) || isMcpToolResultPart(part)) {
-        if (hideToolCalls || pairedToolResultIndexes.has(index) || hasChainOfThought) return null
+        if (hideToolCalls || pairedToolResultIndexes.has(index) || !hideReasoning) return null
         const toolName = isToolResultPart(part)
           ? getToolDisplayName(part.toolName, part.toolDisplayName)
           : `${part.serverName}/${part.toolName}`
@@ -1247,7 +1259,7 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
           </div>
         )
       }
-      if (isStoppedPart(part) || isTaskPart(part) || isReasoningPart(part) || isUserInstructionPart(part)) {
+      if (isStoppedPart(part) || isTaskPart(part) || isReasoningPart(part)) {
         return null
       }
 
@@ -1257,7 +1269,7 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
       citedSources,
       hasIterationCapMarker,
       getToolDisplayName,
-      hasChainOfThought,
+      hideReasoning,
       hideToolCalls,
       isStreaming,
       isUser,
@@ -1270,80 +1282,38 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
       hideCitations,
       toolResultsByCallIndex,
     ])
-    const isManuallyStoppedMessage = Boolean(message.metadata?.isManuallyStopped) || otherParts.some(isStoppedPart)
-    const streamErrorMessage = typeof message.metadata?.errorMessage === 'string'
-      ? message.metadata.errorMessage
-      : null
-    const normalizeFriendlyErrorMessage = React.useCallback((raw: string | null) => {
-      if (!raw) return null
-      const trimmed = raw.trim()
-      if (!trimmed) return null
-      if (/^connection error\.?$/i.test(trimmed) || /^(econnrefused|econnreset|enotfound|socket hang up)\b/i.test(trimmed)) {
-        return t('connectionErrorFallback')
-      }
-      if (/^(request timed out|timed out|etimedout)\.?$/i.test(trimmed)) {
-        return t('timeoutErrorFallback')
-      }
-      return raw
-    }, [t])
-    const displayErrorMessage = React.useMemo(
-      () => normalizeFriendlyErrorMessage(streamErrorMessage),
-      [normalizeFriendlyErrorMessage, streamErrorMessage]
-    )
-    const streamRunId = typeof message.metadata?.runId === 'string' && message.metadata.runId
-      ? message.metadata.runId
-      : null
-    const streamErrorDetail = typeof message.metadata?.errorDetail === 'string' && message.metadata.errorDetail
-      ? message.metadata.errorDetail
-      : null
-    const [copiedErrorDetail, setCopiedErrorDetail] = React.useState(false)
-    const [copiedDiagnosticIds, setCopiedDiagnosticIds] = React.useState(false)
-    const handleCopyErrorDetail = React.useCallback(() => {
-      if (!streamErrorDetail) return
-      void navigator.clipboard?.writeText(streamErrorDetail).then(() => {
-        setCopiedErrorDetail(true)
-        setTimeout(() => setCopiedErrorDetail(false), 2000)
-      }).catch(() => undefined)
-    }, [streamErrorDetail])
-    const handleCopyDiagnosticIds = React.useCallback(() => {
-      const lines = [
-        conversationId ? `${t('conversationId')}: ${conversationId}` : null,
-        streamRunId ? `${t('runId')}: ${streamRunId}` : null,
-      ].filter(Boolean)
-      if (!lines.length) return
-      void navigator.clipboard?.writeText(lines.join('\n')).then(() => {
-        setCopiedDiagnosticIds(true)
-        setTimeout(() => setCopiedDiagnosticIds(false), 2000)
-      }).catch(() => undefined)
-    }, [conversationId, streamRunId, t])
-    const isErroredMessage = Boolean(isAssistant && message.metadata?.isError)
-    const preservedErrorNote = displayErrorMessage ?? t('partialResponseError')
-    const showPreservedErrorNote = Boolean(
-      isErroredMessage && message.metadata?.preservedPartialProgress
-    )
     const fileParts = React.useMemo(() => otherParts.filter(isFilePart), [otherParts])
     const visibleContentEntries = React.useMemo(() => {
-      return otherPartEntries.filter(({ part, index }) => {
+      return otherPartEntries.filter(({ part }) => {
         if (isFilePart(part)) return false
-        if (isTextPart(part) && intermediateTextPartIndexes.has(index)) return false
         if (isTruncatedPart(part) && isErroredMessage) return false
+        if (hasIterationCapMarker && isTextPart(part) && part.text.trim() === iterationCapLabel) return false
         if (isErroredMessage && !showPreservedErrorNote && streamErrorMessage && isTextPart(part)) {
           return part.text.trim() !== streamErrorMessage.trim()
         }
         return true
       })
-    }, [intermediateTextPartIndexes, isErroredMessage, otherPartEntries, showPreservedErrorNote, streamErrorMessage])
-    const hasVisibleTimelineContent = visibleContentEntries.some(({ part }) => {
-      if (isStoppedPart(part)) return false
-      if (isReasoningPart(part)) return !hideReasoning
-      if (isTaskPart(part)) return !hideReasoning
-      if (isToolCallPart(part) || isMcpToolCallPart(part)) return !hideToolCalls
-      if (isToolResultPart(part) || isMcpToolResultPart(part)) return !hideToolCalls
-      if (isTextPart(part)) return Boolean(part.text.trim())
-      return true
-    })
-    const hasTextContent = otherPartEntries.some(
-      ({ part, index }) => isTextPart(part) && !intermediateTextPartIndexes.has(index) && part.text.length > 0,
+    }, [hasIterationCapMarker, isErroredMessage, iterationCapLabel, otherPartEntries, showPreservedErrorNote, streamErrorMessage])
+    const timelineBlocks = React.useMemo<AssistantTimelineBlock[]>(() => {
+      if (!isAssistant) return []
+      return buildAssistantTimelineBlocks(visibleContentEntries, {
+        hideReasoning,
+        hideToolCalls,
+      })
+    }, [hideReasoning, hideToolCalls, isAssistant, visibleContentEntries])
+    const traceBlockCount = React.useMemo(
+      () => timelineBlocks.filter((block) => block.kind === 'trace').length,
+      [timelineBlocks],
+    )
+    const hasVisibleTimelineContent = isAssistant
+      ? timelineBlocks.length > 0
+      : visibleContentEntries.some(({ part }) => {
+          if (isStoppedPart(part)) return false
+          if (isTextPart(part)) return Boolean(part.text.trim())
+          return true
+        })
+    const hasTextContent = visibleContentEntries.some(
+      ({ part }) => isTextPart(part) && part.text.length > 0,
     )
     const hasVisibleAssistantText = visibleContentEntries.some(
       ({ part }) => isTextPart(part) && Boolean(part.text.trim())
@@ -1357,15 +1327,15 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
     const hasAssistantActions = (
       ((message.versionCount ?? 1) > 1 && Boolean(onSwitchVersion))
       || canListenOrCopy
-      || Boolean(onRegenerate)
+      || (Boolean(onRegenerate) && !isReadOnlyMessage)
       || Boolean(usage && typeof usage.prompt_tokens === 'number')
       || (showFeedback && canListenOrCopy)
     )
     const hasMessageContent = hasTextContent
       || (!isErroredMessage && hasCopyableText)
+      || timelineBlocks.some((block) => block.kind === 'trace' || block.kind === 'other')
       || otherParts.some(part => (
         isReasoningPart(part)
-        || isUserInstructionPart(part)
         || isIterationCapReachedPart(part)
         || isTruncatedPart(part)
         || (isTaskPart(part) && part.taskType !== 'thinking' && part.taskType !== 'generating')
@@ -1387,18 +1357,6 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
     const activeToolActions = React.useMemo(() => {
       return getActiveToolActions(message.parts || [])
     }, [message.parts])
-    const hasActiveMcpCall = React.useMemo(() => (
-      (message.parts || []).some(part => (
-        isMcpInvocationPart(part) && (part.state === 'pending' || part.state === 'running')
-      ))
-    ), [message.parts])
-    // MCP names stay in the expanded steps; the header only reflects non-MCP
-    // actions so streaming never swaps a raw MCP identifier into the title.
-    const activeHeaderToolActions = React.useMemo(() => (
-      hasActiveMcpCall
-        ? getActiveToolActions((message.parts || []).filter(part => !isMcpInvocationPart(part)))
-        : activeToolActions
-    ), [activeToolActions, hasActiveMcpCall, message.parts])
     const hasActiveThoughtActivity = (
       taskParts.some(part => part.state === 'running')
       || reasoningParts.some(part => part.state === 'streaming')
@@ -1439,20 +1397,6 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
       return () => window.clearInterval(timer)
     }, [isChainOfThoughtStreaming, message.createdAt])
 
-    // Compute total reasoning duration if available
-    const totalReasoningDuration = React.useMemo(() => {
-      let totalMs = 0
-      let hasDuration = false
-      for (const part of reasoningParts) {
-        if (typeof part.duration === 'number' && part.duration > 0) {
-          totalMs += part.duration
-          hasDuration = true
-        }
-      }
-      return hasDuration ? totalMs : null
-    }, [reasoningParts])
-
-
     const formatThoughtDuration = React.useCallback((durationMs: number) => {
       const totalSeconds = Math.max(1, Math.ceil(durationMs / 1000))
       const minutes = Math.floor(totalSeconds / 60)
@@ -1467,84 +1411,6 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
       if (!isChainOfThoughtStreaming || streamingElapsedMs == null) return undefined
       return formatThoughtDuration(streamingElapsedMs)
     }, [formatThoughtDuration, isChainOfThoughtStreaming, streamingElapsedMs])
-    const completedActionSummary = React.useMemo(() => {
-      if (hideToolCalls) return null
-      return summarizeCompletedTraceActions(otherParts, unpairedToolResultCount, tReasoning)
-    }, [hideToolCalls, otherParts, tReasoning, unpairedToolResultCount])
-
-    const activeSingleNonMcpToolPart = React.useMemo(() => {
-      const running = (message.parts || []).filter(
-        (part): part is ToolCallPart => (
-          isToolCallPart(part)
-          && !part.toolName.trim().toLowerCase().startsWith(MCP_TOOL_NAME_PREFIX)
-          && part.toolName.toLowerCase() !== 'ask_user'
-          && (part.state === 'running' || part.state === 'pending')
-        ),
-      )
-      return running.length === 1 ? running[0] : null
-    }, [message.parts])
-
-    const chainOfThoughtTitle = React.useMemo(() => {
-      if (hasActiveThoughtActivity) {
-        if (activeHeaderToolActions.length === 1) {
-          const action = activeHeaderToolActions[0]
-          if (activeSingleNonMcpToolPart) {
-            const semantic = getSemanticToolCallLabel(
-              activeSingleNonMcpToolPart,
-              action.displayName,
-              tReasoning,
-            )
-            if (semantic) return semantic
-          }
-          switch (action.category) {
-            case 'reading_file': return tReasoning('actionReadingFile')
-            case 'editing_file': return tReasoning('actionEditingFile')
-            case 'browsing_dir': return tReasoning('actionBrowsingDir')
-            case 'running_code': return tReasoning('actionRunningCode')
-            case 'executing_command': return tReasoning('actionExecutingCommand')
-            case 'calculating': return tReasoning('actionCalculating')
-            case 'searching_web': return tReasoning('actionSearchingWeb')
-            case 'searching_kb': return tReasoning('actionSearchingKb')
-            case 'generating_media': return tReasoning('actionGeneratingMedia')
-            case 'collecting_artifacts': return tReasoning('actionCollectingArtifacts')
-            case 'querying_custom': return tReasoning('actionQueryingTool', { tool: action.displayName })
-            case 'sending_custom': return tReasoning('actionSendingTool', { tool: action.displayName })
-            case 'creating_custom': return tReasoning('actionCreatingTool', { tool: action.displayName })
-            case 'requesting_custom': return tReasoning('actionRequestingTool', { tool: action.displayName })
-            default: return tReasoning('actionCallingTool', { tool: action.displayName })
-          }
-        }
-        if (activeHeaderToolActions.length > 1) {
-          return tReasoning('actionCallingToolsParallel', { count: activeHeaderToolActions.length })
-        }
-        if (hasActiveMcpCall) {
-          return tReasoning('thinkingDefault')
-        }
-        return hasReasoning || !hasToolActivity ? tReasoning('thinkingDefault') : tTask('executingTools')
-      }
-      if (isStreaming && !hasTextContent) {
-        return hasReasoning || !hasToolActivity ? tReasoning('thinkingDefault') : tTask('executingTools')
-      }
-      if (completedActionSummary) {
-        if (timing?.duration_ms != null) {
-          return tReasoning('summaryWithDuration', {
-            summary: completedActionSummary,
-            duration: formatThoughtDuration(timing.duration_ms),
-          })
-        }
-        return completedActionSummary
-      }
-      if (timing?.duration_ms != null) {
-        return tReasoning('workedFor', { duration: formatThoughtDuration(timing.duration_ms) })
-      }
-      if (totalReasoningDuration !== null) {
-        return tReasoning('thoughtForDuration', { duration: formatThoughtDuration(totalReasoningDuration) })
-      }
-      if (!hasReasoning && hasToolActivity) {
-        return tTask('toolsExecuted', { count: toolActivityCount })
-      }
-      return tReasoning('thought')
-    }, [activeHeaderToolActions, activeSingleNonMcpToolPart, completedActionSummary, formatThoughtDuration, hasActiveMcpCall, hasActiveThoughtActivity, hasReasoning, hasTextContent, hasToolActivity, isStreaming, tReasoning, tTask, timing, toolActivityCount, totalReasoningDuration])
     // Convert task state to step status
     const getStepStatus = React.useCallback((state: TaskPart['state']) => {
       switch (state) {
@@ -1630,34 +1496,136 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
     }, [getToolDisplayName, t, tReasoning])
 
     const renderOrdinaryPart = React.useCallback((part: MessagePart, index: number) => {
-      if (isReasoningPart(part) || isTaskPart(part) || isUserInstructionPart(part)) {
-        return null
-      }
-      if (isTextPart(part) && intermediateTextPartIndexes.has(index)) {
+      if (isReasoningPart(part) || isTaskPart(part)) {
         return null
       }
       return renderPart ? renderPart(part, index) : renderDefaultPart(part, index)
-    }, [intermediateTextPartIndexes, renderDefaultPart, renderPart])
-    const buildChainOfThoughtSteps = React.useCallback(() => {
+    }, [renderDefaultPart, renderPart])
+
+    const getTraceGroupTitle = React.useCallback((
+      groupEntries: IndexedMessagePart[],
+      groupIsStreaming: boolean,
+      isSingleTraceGroup: boolean,
+    ) => {
+      const groupParts = groupEntries.map(({ part }) => part)
+      const groupReasoningParts = groupParts.filter(isReasoningPart)
+      const groupTaskParts = groupParts.filter((part): part is TaskPart => (
+        isTaskPart(part) && part.taskType !== 'thinking' && part.taskType !== 'generating'
+      ))
+      const groupToolCallParts = groupParts.filter((part) => isToolCallPart(part) || isMcpToolCallPart(part))
+      let groupUnpairedResultCount = 0
+      for (const { part, index } of groupEntries) {
+        if ((isToolResultPart(part) || isMcpToolResultPart(part)) && !pairedToolResultIndexes.has(index)) {
+          groupUnpairedResultCount += 1
+        }
+      }
+      const groupToolCount = groupToolCallParts.length + groupUnpairedResultCount
+      const hasGroupTools = groupToolCount > 0 && !hideToolCalls
+      const hasGroupReasoning = groupReasoningParts.length > 0
+
+      if (groupIsStreaming) {
+        const groupActiveActions = getActiveToolActions(groupParts)
+        const groupHasActiveMcp = groupParts.some((part) => (
+          isMcpInvocationPart(part) && (part.state === 'pending' || part.state === 'running')
+        ))
+        const groupHeaderActions = groupHasActiveMcp
+          ? getActiveToolActions(groupParts.filter((part) => !isMcpInvocationPart(part)))
+          : groupActiveActions
+        const groupHasActiveActivity = (
+          groupTaskParts.some((part) => part.state === 'running')
+          || groupReasoningParts.some((part) => part.state === 'streaming')
+          || groupActiveActions.length > 0
+          || groupToolCallParts.some((part) => part.state === 'pending' || part.state === 'running')
+        )
+
+        if (groupHasActiveActivity) {
+          if (groupHeaderActions.length === 1) {
+            const action = groupHeaderActions[0]
+            const runningNonMcp = groupParts.filter((part): part is ToolCallPart => (
+              isToolCallPart(part)
+              && !part.toolName.trim().toLowerCase().startsWith(MCP_TOOL_NAME_PREFIX)
+              && part.toolName.toLowerCase() !== 'ask_user'
+              && (part.state === 'running' || part.state === 'pending')
+            ))
+            if (runningNonMcp.length === 1) {
+              const semantic = getSemanticToolCallLabel(runningNonMcp[0], action.displayName, tReasoning)
+              if (semantic) return semantic
+            }
+            switch (action.category) {
+              case 'reading_file': return tReasoning('actionReadingFile')
+              case 'editing_file': return tReasoning('actionEditingFile')
+              case 'browsing_dir': return tReasoning('actionBrowsingDir')
+              case 'running_code': return tReasoning('actionRunningCode')
+              case 'executing_command': return tReasoning('actionExecutingCommand')
+              case 'calculating': return tReasoning('actionCalculating')
+              case 'searching_web': return tReasoning('actionSearchingWeb')
+              case 'searching_kb': return tReasoning('actionSearchingKb')
+              case 'generating_media': return tReasoning('actionGeneratingMedia')
+              case 'collecting_artifacts': return tReasoning('actionCollectingArtifacts')
+              case 'querying_custom': return tReasoning('actionQueryingTool', { tool: action.displayName })
+              case 'sending_custom': return tReasoning('actionSendingTool', { tool: action.displayName })
+              case 'creating_custom': return tReasoning('actionCreatingTool', { tool: action.displayName })
+              case 'requesting_custom': return tReasoning('actionRequestingTool', { tool: action.displayName })
+              default: return tReasoning('actionCallingTool', { tool: action.displayName })
+            }
+          }
+          if (groupHeaderActions.length > 1) {
+            return tReasoning('actionCallingToolsParallel', { count: groupHeaderActions.length })
+          }
+          if (groupHasActiveMcp) {
+            return tReasoning('thinkingDefault')
+          }
+          return hasGroupReasoning || !hasGroupTools ? tReasoning('thinkingDefault') : tTask('executingTools')
+        }
+        return hasGroupReasoning || !hasGroupTools ? tReasoning('thinkingDefault') : tTask('executingTools')
+      }
+
+      if (!hideToolCalls) {
+        const summary = summarizeCompletedTraceActions(groupParts, groupUnpairedResultCount, tReasoning)
+        if (summary) {
+          if (isSingleTraceGroup && timing?.duration_ms != null) {
+            return tReasoning('summaryWithDuration', {
+              summary,
+              duration: formatThoughtDuration(timing.duration_ms),
+            })
+          }
+          return summary
+        }
+      }
+
+      if (isSingleTraceGroup && timing?.duration_ms != null) {
+        return tReasoning('workedFor', { duration: formatThoughtDuration(timing.duration_ms) })
+      }
+
+      let groupReasoningDuration = 0
+      let hasGroupDuration = false
+      for (const part of groupReasoningParts) {
+        if (typeof part.duration === 'number' && part.duration > 0) {
+          groupReasoningDuration += part.duration
+          hasGroupDuration = true
+        }
+      }
+      if (hasGroupDuration) {
+        return tReasoning('thoughtForDuration', { duration: formatThoughtDuration(groupReasoningDuration) })
+      }
+
+      if (!hasGroupReasoning && groupTaskParts.length > 0) {
+        const lastTask = groupTaskParts[groupTaskParts.length - 1]
+        const taskTitle = getTaskTitle(lastTask)
+        if (taskTitle) return taskTitle
+      }
+
+      if (!hasGroupReasoning && hasGroupTools) {
+        return tTask('toolsExecuted', { count: groupToolCount })
+      }
+
+      return tReasoning('thought')
+    }, [formatThoughtDuration, getTaskTitle, hideToolCalls, pairedToolResultIndexes, tReasoning, tTask, timing])
+
+    const buildChainOfThoughtSteps = React.useCallback((groupEntries: IndexedMessagePart[]) => {
       const steps: React.ReactNode[] = []
 
-
-      otherPartEntries.forEach(({ part, index }) => {
-        if (isTextPart(part) && intermediateTextPartIndexes.has(index)) {
-          const narration = stripCitationMarkers(part.text).trim()
-          if (narration) {
-            steps.push(
-              <div
-                key={`narration-${index}`}
-                data-trace-narration="true"
-                className="py-0.5 text-xs leading-relaxed text-muted-foreground/90 whitespace-pre-wrap break-words"
-              >
-                {narration}
-              </div>
-            )
-          }
-          return
-        }
+      groupEntries.forEach(({ part, index }) => {
         if (isTaskPart(part)) {
           if (part.taskType === 'rag') {
             const info = (part.info && typeof part.info === 'object') ? part.info as Record<string, unknown> : null
@@ -1720,7 +1688,7 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
             steps.push(
               <ChainOfThoughtStep
                 key={`compression-${index}`}
-                icon={Timer}
+                iconContent={<Timer />}
                 label={getTaskTitle(part)}
                 status={getStepStatus(part.state)}
               >
@@ -1739,21 +1707,6 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
           return
         }
 
-        if (isUserInstructionPart(part)) {
-          steps.push(
-            <ChainOfThoughtStep
-              key={`instruction-${index}`}
-              icon={MessageSquare}
-              label={t('userGuidance')}
-              status="complete"
-            >
-              <div className="text-xs text-foreground/85 bg-muted/50 rounded-md p-2 mt-1 border border-border/50">
-                {part.content}
-              </div>
-            </ChainOfThoughtStep>
-          )
-          return
-        }
         if (isToolCallPart(part) || isMcpToolCallPart(part)) {
           const result = toolResultsByCallIndex.get(index)
           if (hideToolCalls) return
@@ -1846,8 +1799,6 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
       getToolCallStepStatus,
       pairedToolResultIndexes,
       hideToolCalls,
-      intermediateTextPartIndexes,
-      otherPartEntries,
       renderToolResultContent,
       t,
       tReasoning,
@@ -1856,13 +1807,86 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
     ])
 
     const renderVisibleContent = React.useCallback(() => {
-      const rendered: React.ReactNode[] = []
-      for (const { part, index } of visibleContentEntries) {
-        if (isTextPart(part) && part.text.length === 0) continue
-        rendered.push(renderOrdinaryPart(part, index))
+      if (!isAssistant) {
+        const rendered: React.ReactNode[] = []
+        for (const { part, index } of visibleContentEntries) {
+          if (isTextPart(part) && part.text.length === 0) continue
+          rendered.push(renderOrdinaryPart(part, index))
+        }
+        return rendered
       }
-      return rendered
-    }, [renderOrdinaryPart, visibleContentEntries])
+
+      let seenTraceCount = 0
+      const isSingleTraceGroup = traceBlockCount === 1
+      const groupHasActiveActivity = (entries: IndexedMessagePart[]) => entries.some(({ part }) => (
+        (isTaskPart(part) && part.state === 'running')
+        || (isReasoningPart(part) && part.state === 'streaming')
+        || ((isToolCallPart(part) || isMcpToolCallPart(part)) && (part.state === 'pending' || part.state === 'running'))
+      ))
+      // At most one trace may report active work: a running call can stop being
+      // the last block when narration streams after it, but stale running parts
+      // must not stack loaders across groups. Select the latest active group.
+      let activeTraceGroupIndex = -1
+      if (!isTerminalMessage) {
+        for (let index = timelineBlocks.length - 1; index >= 0; index -= 1) {
+          const block = timelineBlocks[index]
+          if (block.kind === 'trace' && groupHasActiveActivity(block.entries)) {
+            activeTraceGroupIndex = index
+            break
+          }
+        }
+      }
+      return timelineBlocks.map((block, blockIndex) => {
+        if (block.kind === 'trace') {
+          seenTraceCount += 1
+          const isLastBlock = blockIndex === timelineBlocks.length - 1
+          const isLastTraceGroup = seenTraceCount === traceBlockCount
+          // Keep the running title/elapsed/loader on the active group until its
+          // work settles. With no active group, the last block still carries the
+          // loader while the message streams.
+          const groupIsStreaming = Boolean(
+            !isTerminalMessage
+            && (
+              blockIndex === activeTraceGroupIndex
+              || (activeTraceGroupIndex === -1 && isLastBlock && isStreaming)
+            )
+          )
+          const firstIndex = block.entries[0]?.index ?? blockIndex
+          return (
+            <ChainOfThought
+              key={`trace-${firstIndex}`}
+              isStreaming={groupIsStreaming}
+              open={isLastTraceGroup ? chainOfThoughtOpen : undefined}
+              onOpenChange={isLastTraceGroup ? onChainOfThoughtOpenChange : undefined}
+              defaultOpen={false}
+            >
+              <ChainOfThoughtHeader
+                icon={isStreaming && groupIsStreaming ? undefined : null}
+                title={getTraceGroupTitle(block.entries, groupIsStreaming, isSingleTraceGroup)}
+                description={groupIsStreaming ? activeElapsedLabel : undefined}
+              />
+              <ChainOfThoughtContent>
+                {buildChainOfThoughtSteps(block.entries)}
+              </ChainOfThoughtContent>
+            </ChainOfThought>
+          )
+        }
+        return renderOrdinaryPart(block.entry.part, block.entry.index)
+      })
+    }, [
+      activeElapsedLabel,
+      buildChainOfThoughtSteps,
+      chainOfThoughtOpen,
+      getTraceGroupTitle,
+      isAssistant,
+      isStreaming,
+      isTerminalMessage,
+      onChainOfThoughtOpenChange,
+      renderOrdinaryPart,
+      timelineBlocks,
+      traceBlockCount,
+      visibleContentEntries,
+    ])
 
 
     const messageBody = React.useMemo(() => (
@@ -1878,22 +1902,6 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
         <MessageContent>
           {isUser && runInputLabel && (
             <div className="mb-1 text-xs text-muted-foreground">{runInputLabel}</div>
-          )}
-          {isAssistant && hasChainOfThought && (
-            <ChainOfThought
-              isStreaming={isChainOfThoughtStreaming}
-              open={chainOfThoughtOpen}
-              onOpenChange={onChainOfThoughtOpenChange}
-              defaultOpen={false}
-            >
-              <ChainOfThoughtHeader
-                title={chainOfThoughtTitle}
-                description={activeElapsedLabel}
-              />
-              <ChainOfThoughtContent>
-                {buildChainOfThoughtSteps()}
-              </ChainOfThoughtContent>
-            </ChainOfThought>
           )}
           {isEditing ? (
             <div className="space-y-2">
@@ -2031,12 +2039,8 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
         )}
       </>
     ), [
-      activeElapsedLabel,
       citedSources,
-      buildChainOfThoughtSteps,
       cancelEdit,
-      chainOfThoughtTitle,
-      chainOfThoughtOpen,
       conversationId,
       copiedDiagnosticIds,
       copiedErrorDetail,
@@ -2045,9 +2049,7 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
       fileParts,
       handleCopyDiagnosticIds,
       handleCopyErrorDetail,
-      hasChainOfThought,
       isAssistant,
-      isChainOfThoughtStreaming,
       hideCitations,
       isEditing,
       isErroredMessage,
@@ -2057,7 +2059,6 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
       isManuallyStoppedMessage,
       isStandaloneErrorMessage,
       isUser,
-      onChainOfThoughtOpenChange,
       onOpenCodePreview,
       preservedErrorNote,
       renderDefaultPart,
@@ -2116,7 +2117,7 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
                     {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
                   </MessageAction>
                 )}
-                {onEditMessage && (
+                {onEditMessage && !isReadOnlyMessage && (
                   <MessageAction tooltip={t('edit')} onClick={startEdit}>
                     <Pencil className="h-4 w-4" />
                   </MessageAction>
@@ -2166,7 +2167,7 @@ const MessageComponent = React.forwardRef<HTMLDivElement, MessageProps>(
                     {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
                   </MessageAction>
                 )}
-                {onRegenerate && (
+                {onRegenerate && !isReadOnlyMessage && (
                   <MessageAction
                     tooltip={t('regenerate')}
                     onClick={onRegenerate}

@@ -167,6 +167,15 @@ class EngineHost(Protocol):
 
     async def input_consumed(self, item: object) -> None: ...
 
+    async def begin_input_round(
+        self,
+        items: Sequence[object],
+        *,
+        content: str,
+        reasoning: str,
+        iteration: int,
+    ) -> None: ...
+
     async def stop_requested(self) -> bool: ...
 
     async def is_disconnected(self) -> bool: ...
@@ -1507,8 +1516,22 @@ class _Engine:
         if not callable(consume):
             return
         items = list(await consume())
+        if not items:
+            return
+        begin_round = getattr(self.host, "begin_input_round", None)
+        if callable(begin_round):
+            await begin_round(
+                items,
+                content="",
+                reasoning="",
+                iteration=self._iteration,
+            )
+            self._turn = _ModelTurn()
+            self.terminal_content = ""
+            self.terminal_reasoning = ""
+            return
         consumed = getattr(self.host, "input_consumed", None)
-        if items and callable(consumed):
+        if callable(consumed):
             for item in items:
                 await consumed(item)
 
@@ -1522,6 +1545,17 @@ class _Engine:
         items = list(await consume())
         if not items:
             return False
+        begin_round = getattr(self.host, "begin_input_round", None)
+        if callable(begin_round):
+            await begin_round(
+                items,
+                content=self._turn.content,
+                reasoning=self._turn.reasoning,
+                iteration=self._iteration,
+            )
+            self.terminal_content = ""
+            self.terminal_reasoning = ""
+            return True
         consumed = getattr(self.host, "input_consumed", None)
         if callable(consumed):
             for item in items:
@@ -2088,7 +2122,8 @@ class _Engine:
                     self._emit(EVENT_HEARTBEAT, {}, iteration=iteration)
                     self._last_event_time = new_last
 
-            await self._consume_inputs()
+            if resume_calls is None:
+                await self._consume_inputs()
             if await self._stop_poll():
                 self.manually_stopped = True
                 self._stamp_turn()

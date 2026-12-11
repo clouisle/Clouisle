@@ -52,7 +52,10 @@ async def persist_assistant_step(
     iteration_index: int,
     branch_parent_id: UUID | None = None,
 ) -> int:
-    """Persist a non-canonical assistant step carrying tool calls.
+    """Persist a non-canonical assistant step.
+
+    Steps carry the tool calls of one model turn, and may also carry narrative
+    content that has no tool calls of its own (pause-turn continuations).
 
     Returns the next free round index.
     """

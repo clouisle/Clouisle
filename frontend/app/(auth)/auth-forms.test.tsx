@@ -6,6 +6,8 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from '@/t
 import { toast } from 'sonner'
 
 import authMessages from '@/i18n/en/auth.json'
+import commonMessages from '@/i18n/en/common.json'
+import siteMessages from '@/i18n/en/siteSettings.json'
 import { ApiError, authApi, siteSettingsApi, ssoApi } from '@/lib/api'
 import { ForgotPasswordForm } from './forgot-password/_components/forgot-password-form'
 import { LoginForm } from './login/_components/login-form'
@@ -39,7 +41,11 @@ function render(component: React.ReactNode, search = '') {
   currentSearch = search
   act(() => {
     renderer = create(
-      <NextIntlClientProvider locale="en" timeZone="UTC" messages={authMessages}>
+      <NextIntlClientProvider
+        locale="en"
+        timeZone="UTC"
+        messages={{ ...authMessages, ...commonMessages, ...siteMessages }}
+      >
         {component}
       </NextIntlClientProvider>,
     )

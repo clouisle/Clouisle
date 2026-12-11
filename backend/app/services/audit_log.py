@@ -115,6 +115,7 @@ class AuditLogService:
             "round_role",
             "is_round_canonical",
             "is_active",
+            "agent_run_id",
         ),
         "document": (
             "name",

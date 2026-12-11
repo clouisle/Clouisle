@@ -63,8 +63,9 @@ describe('WatermarkOverlay', () => {
     expect(wide.props.height - narrow.props.height).toBeCloseTo(120 - 60, 6)
   })
 
-  test('shrinks the mark so a long template still fits a narrow viewport', () => {
+  test('shrinks the mark to the viewport width even when the gap exceeds it', () => {
     const longText = 'alice@example.com 2026-11-02 09:07 '.repeat(5).trim()
+    const gap = 2000
     globalThis.window = {
       innerWidth: 390,
       addEventListener: () => {},
@@ -72,13 +73,36 @@ describe('WatermarkOverlay', () => {
     } as unknown as Window & typeof globalThis
 
     try {
-      const { root } = render({ ...BASE, text: longText, gap: 120 })
+      const { root } = render({ ...BASE, text: longText, gap })
       const pattern = root.findByType('pattern')
       const mark = pattern.findAllByType('text')[0]
-      const markWidth = pattern.props.width / 2 - 120
+      const markWidth = pattern.props.width / 2 - gap
 
       expect(mark.props.fontSize).toBeLessThan(BASE.fontSize)
-      expect(markWidth).toBeLessThanOrEqual(390 - 120)
+      expect(markWidth).toBeLessThanOrEqual(390)
+    } finally {
+      delete (globalThis as { window?: unknown }).window
+    }
+  })
+
+  test('fits the rotated bounding box inside a narrow viewport', () => {
+    globalThis.window = {
+      innerWidth: 320,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    } as unknown as Window & typeof globalThis
+
+    try {
+      const gap = 120
+      const { root } = render({ ...BASE, text: 'abc', fontSize: 200, rotation: 10, gap })
+      const pattern = root.findByType('pattern')
+      const mark = pattern.findAllByType('text')[0]
+      // Tile width is twice the column pitch, which is the rotated mark plus the gap.
+      const renderedWidth = pattern.props.width / 2 - gap
+
+      expect(mark.props.fontSize).toBeLessThan(200)
+      // Fitting on the text advance alone leaves ~351px of rotated mark at 320px wide.
+      expect(renderedWidth).toBeLessThanOrEqual(320)
     } finally {
       delete (globalThis as { window?: unknown }).window
     }

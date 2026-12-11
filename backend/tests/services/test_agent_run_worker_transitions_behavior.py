@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -149,6 +150,12 @@ async def _run_row(agent, conversation, user, *, status):
 
 def _stream():
     return SimpleNamespace(seed_sequence=AsyncMock(), publish=AsyncMock())
+
+
+@asynccontextmanager
+async def _no_transaction():
+    """Fake ORM writes do not need a real connection for the unit transition."""
+    yield SimpleNamespace()
 
 
 def _approval_payload(run, execution):
@@ -729,7 +736,9 @@ def _prepare_round(
 
     run = run or _run()
     result = result or _round_result()
-    agent = SimpleNamespace(id=run.agent_id, rag_mode=OFF)
+    agent = SimpleNamespace(
+        id=run.agent_id, rag_mode=OFF, message_count=0, total_tokens=0
+    )
     conversation = SimpleNamespace(
         id=run.conversation_id,
         user_id=run.user_id,
@@ -738,10 +747,18 @@ def _prepare_round(
         token_usage=0,
     )
     user_message = SimpleNamespace(
-        id=uuid4(), content="question", rag_context=None, round_id=uuid4()
+        id=uuid4(),
+        conversation_id=run.conversation_id,
+        content="question",
+        rag_context=None,
+        round_id=uuid4(),
     )
     canonical = canonical or SimpleNamespace(
-        id=uuid4(), branch_parent_id=None, save=AsyncMock()
+        id=uuid4(),
+        conversation_id=run.conversation_id,
+        round_id=run.active_round_id,
+        branch_parent_id=user_message.id,
+        save=AsyncMock(),
     )
     stream = _stream()
     context = AgentLoopContext(
@@ -878,19 +895,40 @@ async def test_resume_reuses_canonical_message_and_publishes_tool_result(monkeyp
 @pytest.mark.asyncio
 async def test_steer_input_is_persisted_and_visible_as_a_step_message(monkeypatch):
     item = SimpleNamespace(
-        kind=AgentRunInputKind.STEER, content="please focus", sequence=3
+        kind=AgentRunInputKind.STEER,
+        content="please focus",
+        sequence=3,
+        request_id="req-3",
     )
-    step = SimpleNamespace(id=uuid4())
+    new_user = SimpleNamespace(id=uuid4(), created_at=None)
+    new_placeholder = SimpleNamespace(
+        id=uuid4(),
+        round_id=None,
+        branch_parent_id=new_user.id,
+        save=AsyncMock(),
+    )
 
     async def _consume(context):
-        await context.input_consumed(item)
+        await context.begin_input_round(
+            [item],
+            content="",
+            reasoning="",
+            round_index=1,
+            created_message_count=2,
+        )
 
-    run, stream, _canonical, context, _user_msg, _loop = _prepare_round(
+    run, stream, canonical, context, _user_msg, _loop = _prepare_round(
         monkeypatch, loop_callback=_consume
     )
     from app.services import agent_run_worker as worker
 
-    monkeypatch.setattr(worker.Message, "create", AsyncMock(return_value=step))
+    monkeypatch.setattr(worker, "in_transaction", _no_transaction)
+    monkeypatch.setattr(worker.Message, "create", AsyncMock(return_value=new_user))
+    monkeypatch.setattr(
+        worker,
+        "_create_placeholder",
+        AsyncMock(side_effect=[canonical, new_placeholder]),
+    )
     monkeypatch.setattr(
         "app.models.user.User.get_or_none",
         AsyncMock(return_value=SimpleNamespace(id=run.user_id)),
@@ -903,25 +941,150 @@ async def test_steer_input_is_persisted_and_visible_as_a_step_message(monkeypatc
     )
     log = AsyncMock()
     monkeypatch.setattr("app.services.audit_log.AuditLogService.log", log)
+    monkeypatch.setattr(
+        "app.services.message_branching.activate_conversation_branch", AsyncMock()
+    )
+    monkeypatch.setattr(
+        "app.services.message_branching.get_prefix_path_before",
+        AsyncMock(return_value=[]),
+    )
+    monkeypatch.setattr(
+        worker.Conversation,
+        "filter",
+        lambda **_kwargs: SimpleNamespace(update=AsyncMock()),
+    )
+    monkeypatch.setattr(
+        worker.Agent, "filter", lambda **_kwargs: SimpleNamespace(update=AsyncMock())
+    )
 
     output = await run_agent_round(_round_payload(run))
 
     assert output["status"] == AgentRunStatus.COMPLETED.value
-    assert context.working_history_override[-1] == {
-        "role": "user",
-        "content": "please focus",
-        "round_id": str(run.active_round_id),
-        "round_index": 10_003,
-        "round_role": "user_input",
-        "is_round_canonical": True,
-        "round_status": "completed",
-    }
+    assert canonical.round_status == worker.MessageRoundStatus.STEERED
+    assert run.canonical_message_id == new_placeholder.id
+    assert context.working_history_override is None
+    assert context.current_user_message_id == new_user.id
     accepted = [
         call.args[1]
         for call in stream.publish.await_args_list
         if call.args and call.args[0] == "input_accepted"
     ]
-    assert accepted == [{"kind": "steer", "content": "please focus", "sequence": 3}]
+    assert len(accepted) == 1
+    assert accepted[0]["kind"] == "steer"
+    assert accepted[0]["content"] == "please focus"
+    assert accepted[0]["sequence"] == 3
+    assert accepted[0]["request_id"] == "req-3"
+    assert accepted[0]["request_ids"] == ["req-3"]
+    assert accepted[0]["user_message_id"] == str(new_user.id)
+    assert accepted[0]["message_id"] == str(new_placeholder.id)
+    event_names = [call.args[0] for call in stream.publish.await_args_list if call.args]
+    assert "message_end" in event_names
+    end_idx = event_names.index("message_end")
+    accepted_idx = event_names.index("input_accepted")
+    second_start_idx = event_names.index("message_start", accepted_idx)
+    assert end_idx < accepted_idx < second_start_idx
+
+
+@pytest.mark.asyncio
+async def test_steer_round_pause_carries_the_new_round_identity(monkeypatch):
+    """A paused steer round resumes on the steered user message, not round one."""
+    item = SimpleNamespace(
+        kind=AgentRunInputKind.STEER, content="please focus", sequence=3
+    )
+    new_user = SimpleNamespace(id=uuid4(), created_at=None)
+    new_placeholder = SimpleNamespace(
+        id=uuid4(),
+        round_id=None,
+        branch_parent_id=new_user.id,
+        save=AsyncMock(),
+    )
+
+    async def _steer_then_pause(context):
+        await context.begin_input_round(
+            [item],
+            content="",
+            reasoning="",
+            round_index=1,
+            created_message_count=2,
+        )
+        await context.pause_for_user(
+            tool_call_id="call-1",
+            tool_name="ask_user",
+            arguments={"questions": []},
+            round_id=context.round_id,
+            round_index=2,
+            iteration_index=1,
+            created_message_count=4,
+        )
+
+    run, _stream, canonical, context, _user, _loop = _prepare_round(
+        monkeypatch,
+        loop_callback=_steer_then_pause,
+        result=_round_result(waiting_for_user=True),
+    )
+    from app.services import agent_run_worker as worker
+
+    monkeypatch.setattr(worker, "in_transaction", _no_transaction)
+    monkeypatch.setattr(worker.Message, "create", AsyncMock(return_value=new_user))
+    monkeypatch.setattr(
+        worker,
+        "_create_placeholder",
+        AsyncMock(side_effect=[canonical, new_placeholder]),
+    )
+    monkeypatch.setattr(
+        "app.models.user.User.get_or_none",
+        AsyncMock(return_value=SimpleNamespace(id=run.user_id)),
+    )
+    monkeypatch.setattr(
+        "app.services.audit_log.AuditLogService.snapshot", lambda *_a, **_k: {"id": "x"}
+    )
+    monkeypatch.setattr(
+        "app.services.audit_log.AuditLogService.build_changes", lambda *_a, **_k: {}
+    )
+    monkeypatch.setattr("app.services.audit_log.AuditLogService.log", AsyncMock())
+    monkeypatch.setattr(
+        "app.services.message_branching.activate_conversation_branch", AsyncMock()
+    )
+    monkeypatch.setattr(
+        "app.services.message_branching.get_prefix_path_before",
+        AsyncMock(return_value=[]),
+    )
+    monkeypatch.setattr(
+        worker.Conversation,
+        "filter",
+        lambda **_kwargs: SimpleNamespace(update=AsyncMock()),
+    )
+    monkeypatch.setattr(
+        worker.Agent, "filter", lambda **_kwargs: SimpleNamespace(update=AsyncMock())
+    )
+
+    parked: dict[str, Any] = {}
+
+    async def _park(current, **interaction):
+        parked.update(interaction)
+        current.status = AgentRunStatus.WAITING
+        current.pending_tool_call_id = interaction["tool_call_id"]
+        current.pending_tool_name = interaction["tool_name"]
+        current.pending_tool_input = interaction["tool_input"]
+
+    monkeypatch.setattr(worker.agent_run_store, "park_run_waiting", _park)
+
+    output = await run_agent_round(_round_payload(run))
+
+    assert output == {
+        "status": AgentRunStatus.WAITING.value,
+        "tool_call_id": "call-1",
+    }
+    resume_payload = parked["worker_payload"]
+    assert resume_payload["user_message_id"] == str(new_user.id)
+    assert resume_payload["round_id"] == str(run.active_round_id)
+    assert resume_payload["round_id"] == str(context.round_id)
+    assert resume_payload["message"] == "please focus"
+    assert resume_payload["exclude_message_ids"] == [str(new_placeholder.id)]
+    assert resume_payload["include_current_user_message"] is True
+    assert resume_payload["history_before_message_created_at"] is None
+    assert resume_payload["created_message_count"] == 4
+    assert parked["round_id"] == run.active_round_id
 
 
 @pytest.mark.asyncio
@@ -931,13 +1094,20 @@ async def test_steer_input_persist_failure_fails_the_run(monkeypatch):
     )
 
     async def _consume(context):
-        await context.input_consumed(item)
+        await context.begin_input_round(
+            [item],
+            content="",
+            reasoning="",
+            round_index=1,
+            created_message_count=2,
+        )
 
     run, stream, _canonical, _context, _user, _loop = _prepare_round(
         monkeypatch, loop_callback=_consume
     )
     from app.services import agent_run_worker as worker
 
+    monkeypatch.setattr(worker, "in_transaction", _no_transaction)
     monkeypatch.setattr(
         worker.Message,
         "create",
@@ -964,6 +1134,86 @@ async def test_steer_input_persist_failure_fails_the_run(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_steer_placeholder_failure_keeps_the_finalized_round(monkeypatch):
+    """A failed steering write must not orphan the user row or rewrite round one."""
+    async with _database(monkeypatch):
+        item = SimpleNamespace(
+            kind=AgentRunInputKind.STEER, content="please focus", sequence=3
+        )
+        initial_round_id = uuid4()
+
+        async def _consume(context):
+            await context.begin_input_round(
+                [item],
+                content="",
+                reasoning="",
+                round_index=1,
+                created_message_count=2,
+            )
+
+        run, stream, canonical, _context, _user_msg, _loop = _prepare_round(
+            monkeypatch,
+            run=_run(active_round_id=initial_round_id),
+            loop_callback=_consume,
+        )
+        # The steering transaction writes through the real conversation FK so
+        # the rollback assertion covers the actual insert.
+        owner = await _user()
+        conversation = await Conversation.create(
+            id=run.conversation_id, user_id=owner.id
+        )
+        from app.services import agent_run_worker as worker
+
+        monkeypatch.setattr(
+            worker.Conversation,
+            "get_or_none",
+            AsyncMock(return_value=conversation),
+        )
+        canonical.round_status = None
+        monkeypatch.setattr(
+            worker,
+            "_create_placeholder",
+            AsyncMock(
+                side_effect=[canonical, RuntimeError("placeholder write failed")]
+            ),
+        )
+        monkeypatch.setattr(
+            "app.services.message_branching.activate_conversation_branch", AsyncMock()
+        )
+        monkeypatch.setattr(
+            "app.services.message_branching.get_prefix_path_before",
+            AsyncMock(return_value=[]),
+        )
+        monkeypatch.setattr(
+            worker.Conversation,
+            "filter",
+            lambda **_kwargs: SimpleNamespace(update=AsyncMock()),
+        )
+        monkeypatch.setattr(
+            worker.Agent,
+            "filter",
+            lambda **_kwargs: SimpleNamespace(update=AsyncMock()),
+        )
+
+        output = await run_agent_round(_round_payload(run))
+
+        assert output["status"] == AgentRunStatus.FAILED.value
+        # The run still owns the finalized previous round, and failure handling
+        # left that round's terminal content and status untouched.
+        assert run.active_round_id == initial_round_id
+        assert run.canonical_message_id == canonical.id
+        assert canonical.round_status == worker.MessageRoundStatus.STEERED
+        assert canonical.content == ""
+        assert not any(
+            call.args and call.args[0] == "input_accepted"
+            for call in stream.publish.await_args_list
+        )
+        # The user insert happened inside the failed steering transaction, so
+        # it must have rolled back with the placeholder write.
+        assert await Message.filter(role=MessageRole.USER).count() == 0
+
+
+@pytest.mark.asyncio
 async def test_stop_requested_short_circuits_once_the_run_is_stopping(monkeypatch):
     from app.services import agent_run_worker as worker
 
@@ -987,6 +1237,32 @@ async def test_stop_requested_short_circuits_once_the_run_is_stopping(monkeypatc
     output = await run_agent_round(_round_payload(run))
 
     assert output["status"] == AgentRunStatus.COMPLETED.value
+
+
+@pytest.mark.asyncio
+async def test_generation_fence_does_not_cancel_own_terminal_finalization(
+    monkeypatch,
+):
+    """The worker's own terminal transition must still publish run_end."""
+    from app.services import agent_run_worker as worker
+
+    monkeypatch.setattr(worker, "GENERATION_FENCE_POLL_SECONDS", 0.01)
+    run, stream, _canonical, _context, _user_msg, _loop = _prepare_round(monkeypatch)
+    published: list[tuple[str, object]] = []
+
+    async def _publish(event_type, payload=None, **_kwargs):
+        # Hold run_end long enough for the fence to observe the terminal row.
+        if event_type == "run_end":
+            await asyncio.sleep(0.1)
+        published.append((event_type, payload))
+        return SimpleNamespace(sequence=len(published))
+
+    stream.publish = _publish
+
+    output = await run_agent_round(_round_payload(run))
+
+    assert output["status"] == AgentRunStatus.COMPLETED.value
+    assert any(event_type == "run_end" for event_type, _payload in published)
 
 
 @pytest.mark.asyncio

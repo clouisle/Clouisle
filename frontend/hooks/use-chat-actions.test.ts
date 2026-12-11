@@ -405,8 +405,9 @@ describe('useChat failure and lifecycle actions', () => {
     await sending
     await flush()
 
-    expect(lateStreamRun).toHaveBeenCalledTimes(1)
-    expect(abortRun).toHaveBeenCalledTimes(1)
+    expect(lateStreamRun).not.toHaveBeenCalled()
+    expect(abortRun).not.toHaveBeenCalled()
+    expect(storage.get(storageKey)).toBe(JSON.stringify({ runId: 'run-1', lastSequence: 0 }))
     expect(result.status).toBe('idle')
     expect(result.messages[1].parts).not.toContainEqual({ type: 'text', text: 'late answer', state: 'streaming' })
   })
@@ -438,9 +439,47 @@ describe('useChat failure and lifecycle actions', () => {
     await sending
     await flush()
 
-    expect(abortRun).toHaveBeenCalledTimes(1)
+    expect(abortRun).not.toHaveBeenCalled()
+    expect(storage.get(storageKey)).toBe(JSON.stringify({ runId: 'run-1', lastSequence: 0 }))
     expect(result.status).toBe('idle')
     expect(result.messages).toEqual([])
+  })
+
+  it('keeps a late run start in its originating conversation after switching', async () => {
+    const startDeferred = deferred<{ run_id: string; conversation_id: string; user_message_id: string; status: 'queued'; stream_url: string }>()
+    const startRun = mock(() => startDeferred.promise)
+    const lateStreamRun = mock(() => ({ stream: Promise.resolve(new Response()), abort: mock() }))
+    const onConversationChange = mock()
+    options = {
+      agentId: 'agent-1',
+      conversationId: 'conversation-1',
+      api: customApi({ startRun, streamRun: lateStreamRun }),
+      onConversationChange,
+    }
+    renderHookHarness()
+
+    const sending = result.sendMessage('hello')
+    await flush()
+    result.setMessages([{ id: 'conversation-2-user', role: 'user', parts: [{ type: 'text', text: 'other' }] }])
+    result.setConversationId('conversation-2')
+    await flush()
+
+    startDeferred.resolve({
+      run_id: 'run-1',
+      conversation_id: 'conversation-1',
+      user_message_id: 'user-1',
+      status: 'queued',
+      stream_url: '/agents/agent-1/chat/runs/run-1/stream',
+    })
+    await sending
+    await flush()
+
+    expect(result.conversationId).toBe('conversation-2')
+    expect(result.messages).toEqual([{ id: 'conversation-2-user', role: 'user', parts: [{ type: 'text', text: 'other' }] }])
+    expect(result.runId).toBeNull()
+    expect(onConversationChange).not.toHaveBeenCalled()
+    expect(lateStreamRun).not.toHaveBeenCalled()
+    expect(storage.get(storageKey)).toBe(JSON.stringify({ runId: 'run-1', lastSequence: 0 }))
   })
 
   it('aborts in-flight work and releases listeners on unmount', async () => {
@@ -471,7 +510,8 @@ describe('useChat failure and lifecycle actions', () => {
     await sending
     await flush()
 
-    expect(abortRun).toHaveBeenCalledTimes(1)
+    expect(abortRun).not.toHaveBeenCalled()
+    expect(storage.get(storageKey)).toBe(JSON.stringify({ runId: 'run-1', lastSequence: 0 }))
     expect(onStreamStart).not.toHaveBeenCalled()
     expect(onStreamEnd).not.toHaveBeenCalled()
     expect(result.messages[1].parts).toEqual([])
@@ -481,7 +521,6 @@ describe('useChat failure and lifecycle actions', () => {
     const onError = mock()
     storage.set(storageKey, JSON.stringify({ runId: 'run-1', lastSequence: 2 }))
     getRunStatus.mockRejectedValueOnce(new Error('status unavailable'))
-    getConversation.mockRejectedValueOnce(new Error('history unavailable'))
     options = { agentId: 'agent-1', conversationId: 'conversation-1', onError }
     renderHookHarness()
 
@@ -678,13 +717,14 @@ describe('useChat failure and lifecycle actions', () => {
     const never = deferred<Response>()
     streamRun.mockReturnValue({ stream: never.promise, abort: mock() })
     const imMessage = { id: 'im-user', role: 'user', parts: [{ type: 'text', text: '来自 IM' }], createdAt: new Date() }
+    getConversationState.mockResolvedValue({ updated_at: 'im', active_run_id: 'im-run' })
     getConversation.mockResolvedValue({ messages: [imMessage], active_run_id: 'im-run' })
     getRunStatus.mockResolvedValue({
       id: 'im-run', status: 'waiting', pending_tool_call_id: 'call-1',
       pending_tool_name: 'web_search',
       pending_tool_input: { interaction_kind: 'tool_approval', execution_id: 'execution-1' },
     })
-    options = { agentId: 'agent-1', conversationId: 'conversation-1' }
+    options = { agentId: 'agent-1', conversationId: 'conversation-1', initialMessages: [imMessage] }
     renderHookHarness()
     try {
       runEffects()
@@ -707,17 +747,21 @@ describe('useChat failure and lifecycle actions', () => {
     try {
       options = { agentId: 'agent-1', conversationId: 'conversation-1' }
       getConversation.mockResolvedValue({ messages: [], updated_at: 'initial' })
+      getConversationState.mockResolvedValue({ updated_at: 'initial', active_run_id: null })
       renderHookHarness()
+      // The page owns the initial history request and primes the loaded state.
+      result.primeConversationState('conversation-1', { messages: [], updatedAt: 'initial', activeRunId: null })
       runEffects()
       await flush()
-      expect(getConversation).toHaveBeenCalledTimes(1)
+      expect(getConversation).not.toHaveBeenCalled()
       tick?.()
       await flush()
       tick?.()
       await flush()
+      // Mount is skipped because the page primed the freshly loaded history.
       expect(getConversationState).toHaveBeenCalledTimes(2)
       expect(getConversationState).toHaveBeenCalledWith('conversation-1')
-      expect(getConversation).toHaveBeenCalledTimes(1)
+      expect(getConversation).not.toHaveBeenCalled()
 
       getConversationState.mockResolvedValue({ updated_at: 'changed', active_run_id: null })
       getConversation.mockResolvedValue({ updated_at: 'changed', messages: [{ id: 'im-message', role: 'user', parts: [{ type: 'text', text: 'IM 消息' }], createdAt: new Date() }] })
@@ -726,7 +770,7 @@ describe('useChat failure and lifecycle actions', () => {
       await flush()
       tick?.()
       await flush()
-      expect(getConversation).toHaveBeenCalledTimes(2)
+      expect(getConversation).toHaveBeenCalledTimes(1)
 
       const never = deferred<Response>()
       streamRun.mockReturnValue({ stream: never.promise, abort: mock() })
@@ -736,7 +780,8 @@ describe('useChat failure and lifecycle actions', () => {
       tick?.()
       await waitFor(() => streamRun.mock.calls.some((call) => call[1] === 'im-run'))
       expect(getRunStatus).toHaveBeenCalledWith('agent-1', 'im-run')
-      expect(getConversation).toHaveBeenCalledTimes(3)
+      // The active run is hydrated from the run snapshot, not another history load.
+      expect(getConversation).toHaveBeenCalledTimes(1)
     } finally {
       result.reset()
       unmount()
@@ -786,7 +831,9 @@ describe('useChat failure and lifecycle actions', () => {
       state.resolve({ updated_at: 'changed', active_run_id: 'old-run' })
       await flush()
 
-      expect(getConversation.mock.calls).toEqual([['conversation-1'], ['conversation-2']])
+      // Only the initial-option conversation is hydrated by the hook; switching
+      // to another conversation never refetches history.
+      expect(getConversation.mock.calls).toEqual([['conversation-1']])
       expect(getRunStatus).not.toHaveBeenCalled()
     } finally {
       result.reset()
@@ -798,7 +845,6 @@ describe('useChat failure and lifecycle actions', () => {
 
   it('rebuilds an in-flight assistant message from persisted parts on reconnect', async () => {
     const parts: MessagePart[] = [
-      { type: 'user-instruction', content: 'earlier steer' },
       { type: 'text', text: 'existing answer' },
       { type: 'reasoning', text: 'existing reasoning', state: 'done', duration: 12 },
       { type: 'task', taskType: 'rag', state: 'completed', info: 2 },
@@ -842,7 +888,6 @@ describe('useChat failure and lifecycle actions', () => {
     expect(hydrated.id).toBe('msg-1')
     expect(hydrated.parts).toContainEqual({ type: 'text', text: 'existing answer', state: 'streaming' })
     expect(hydrated.parts).toContainEqual({ type: 'reasoning', text: 'existing reasoning', state: 'done', duration: 12 })
-    expect(hydrated.parts).toContainEqual({ type: 'user-instruction', content: 'earlier steer' })
     expect(hydrated.parts).toContainEqual({
       type: 'tool-call', toolCallId: 'tool-1', toolName: 'lookup', input: { q: 'x' }, state: 'done',
     })
@@ -863,5 +908,27 @@ describe('useChat failure and lifecycle actions', () => {
       input: questions,
       state: 'pending',
     })
+  })
+
+  it('reattaches a primed active run without a session storage write', async () => {
+    const never = deferred<Response>()
+    const sessionStorage = globalThis.window.sessionStorage
+    sessionStorage.setItem = () => { throw new Error('storage unavailable') }
+    streamRun.mockReturnValue({ stream: never.promise, abort: mock() })
+    getRunStatus.mockResolvedValue({ id: 'run-1', status: 'waiting' })
+    options = { agentId: 'agent-1', conversationId: 'conversation-1' }
+    renderHookHarness()
+
+    result.primeConversationState('conversation-1', {
+      messages: [],
+      updatedAt: '2026-12-10T00:00:00Z',
+      activeRunId: 'run-1',
+    })
+    runEffects()
+
+    await waitFor(() => result.runId === 'run-1')
+    expect(storage.has(storageKey)).toBe(false)
+    expect(getRunStatus).toHaveBeenCalledWith('agent-1', 'run-1')
+    expect(streamRun).toHaveBeenCalled()
   })
 })

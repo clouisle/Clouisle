@@ -292,7 +292,7 @@ POST /api/v1/agents/{id}/chat/stream # 流式对话 (SSE)
 POST /api/v1/agents/{id}/chat/runs # 开始持久化运行（202，返回 run_id + stream_url）
 GET  /api/v1/agents/{id}/chat/runs/{run_id}/stream # 运行事件 SSE（可断线重连）
 GET  /api/v1/agents/{id}/chat/runs/{run_id}/events # 运行事件历史
-POST /api/v1/agents/{id}/chat/runs/{run_id}/inputs # 运行中输入（steer / follow-up）
+POST /api/v1/agents/{id}/chat/runs/{run_id}/inputs # 运行中输入（steer / follow-up，消费时结束当前轮次并以新轮次续接）
 POST /api/v1/agents/{id}/chat/runs/{run_id}/stop   # 协作停止
 GET /api/v1/agents/{id}/conversations # 当前调用面对该 Agent 的对话列表（双认证）
 GET /api/v1/agents/conversations/{id} # 单个对话详情（双认证）

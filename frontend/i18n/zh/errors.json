@@ -12,6 +12,7 @@
     "backToWorkspace": "返回工作台首页",
     "unknown": "发生未知错误",
     "networkError": "网络连接失败",
+    "runRecoveryUnavailable": "无法恢复完整的运行进度，请稍后重新打开对话查看结果。",
     "quotaExceeded": "{type}配额已用尽",
     "quotaTypeInput": "输入",
     "quotaTypeOutput": "输出",
