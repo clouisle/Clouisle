@@ -62,7 +62,12 @@ describe('message converter', () => {
         { type: 'iteration-cap-reached' },
         { type: 'stopped' },
       ],
-      metadata: { isManuallyStopped: true, isError: false, preservedPartialProgress: false },
+      metadata: {
+        isManuallyStopped: true,
+        isError: false,
+        roundStatus: 'max_iterations_reached',
+        preservedPartialProgress: false,
+      },
       versionNumber: 2,
       versionCount: 3,
     })
@@ -103,6 +108,7 @@ describe('message converter', () => {
       isError: false,
       preservedPartialProgress: false,
     })
+    expect(converted?.metadata).not.toHaveProperty('roundStatus')
   })
 
   it('omits timing.duration_ms when usage was persisted without a duration', () => {
@@ -260,6 +266,7 @@ describe('message converter', () => {
     ])
     expect(converted[1].metadata?.isError).toBe(false)
     expect(converted[1].metadata?.isManuallyStopped).toBe(false)
+    expect(converted[1].metadata?.roundStatus).toBe('steered')
     expect(converted[1].parts.some((p) => p.type === 'tool-call')).toBe(true)
     expect(converted[2].parts).toEqual([{ type: 'text', text: 'What about Beijing?', state: 'done' }])
   })
@@ -361,6 +368,121 @@ describe('message converter', () => {
     ])
   })
 
+  it('places a legacy steer by created_at when its offset round_index sorts after later assistant steps', () => {
+    const converted = convertBackendMessages([
+      message({
+        id: 'a-1',
+        content: '',
+        steps: [
+          {
+            id: 'step-1',
+            role: 'assistant',
+            content: 'First assistant step',
+            round_index: 1,
+            created_at: '2026-07-19T00:00:01.000Z',
+          },
+          {
+            id: 'steer-1',
+            role: 'user',
+            round_role: 'user_input',
+            content: 'Steer after the first step',
+            round_index: 10001,
+            created_at: '2026-07-19T00:00:02.000Z',
+          },
+          {
+            id: 'step-2',
+            role: 'assistant',
+            content: 'Second assistant step',
+            round_index: 3,
+            created_at: '2026-07-19T00:00:03.000Z',
+          },
+        ],
+      }),
+    ])
+
+    expect(converted.map((m) => [m.id, m.role])).toEqual([
+      ['a-1:legacy-steer-segment-0', 'assistant'],
+      ['steer-1', 'user'],
+      ['a-1', 'assistant'],
+    ])
+    // The steer sits between the two assistant steps even though round_index
+    // 10001 sorts after round_index 3.
+    expect(converted.map((m) => m.parts.map((part) => (
+      part.type === 'text' ? part.text : part.type
+    )))).toEqual([
+      ['First assistant step'],
+      ['Steer after the first step'],
+      ['Second assistant step'],
+    ])
+  })
+
+  it('renders multiple legacy steers in timestamp order when round_index order is reversed', () => {
+    const converted = convertBackendMessages([
+      message({
+        id: 'a-1',
+        content: '',
+        steps: [
+          {
+            id: 'step-1',
+            role: 'assistant',
+            content: 'First assistant step',
+            round_index: 1,
+            created_at: '2026-07-19T00:00:01.000Z',
+          },
+          {
+            id: 'steer-early',
+            role: 'user',
+            round_role: 'user_input',
+            content: 'Early steer',
+            // Sorted after steer-late, although it happened first.
+            round_index: 10002,
+            created_at: '2026-07-19T00:00:02.000Z',
+          },
+          {
+            id: 'step-2',
+            role: 'assistant',
+            content: 'Second assistant step',
+            round_index: 3,
+            created_at: '2026-07-19T00:00:03.000Z',
+          },
+          {
+            id: 'steer-late',
+            role: 'user',
+            round_role: 'user_input',
+            content: 'Late steer',
+            // Sorted before steer-early, although it happened second.
+            round_index: 10001,
+            created_at: '2026-07-19T00:00:04.000Z',
+          },
+          {
+            id: 'step-3',
+            role: 'assistant',
+            content: 'Third assistant step',
+            round_index: 5,
+            created_at: '2026-07-19T00:00:05.000Z',
+          },
+        ],
+      }),
+    ])
+
+    expect(converted.map((m) => [m.id, m.role])).toEqual([
+      ['a-1:legacy-steer-segment-0', 'assistant'],
+      ['steer-early', 'user'],
+      ['a-1:legacy-steer-segment-1', 'assistant'],
+      ['steer-late', 'user'],
+      ['a-1', 'assistant'],
+    ])
+    expect(converted.map((m) => m.parts.map((part) => (
+      part.type === 'text' ? part.text : part.type
+    )))).toEqual([
+      ['First assistant step'],
+      ['Early steer'],
+      ['Second assistant step'],
+      ['Late steer'],
+      ['Third assistant step'],
+    ])
+  })
+
   it('keeps legacy steering text identical to a canonical user message from another turn', () => {
     const converted = convertBackendMessages([
       message({
@@ -442,6 +564,70 @@ describe('message converter', () => {
       ['u-2', 'user'],
       ['a-2', 'assistant'],
     ])
+  })
+
+  it('carries the original turn RAG sources onto later split segments that cite them', () => {
+    const converted = convertBackendMessages([
+      message({
+        id: 'u-1',
+        role: 'user',
+        content: 'Question about Shanghai',
+        rag_context: [{
+          citation_id: 'doc-cite-1',
+          document_id: 'doc-1',
+          document_name: 'Guide',
+          content: 'Shanghai chunk',
+          kb_id: 'kb-1',
+        }],
+      }),
+      message({
+        id: 'a-1',
+        content: 'Final answer[[cite:doc-cite-1]]',
+        steps: [
+          {
+            id: 'step-1',
+            role: 'assistant',
+            content: 'Checking sources',
+            round_index: 1,
+            created_at: '2026-07-19T00:00:01.000Z',
+          },
+          {
+            id: 'steer-1',
+            role: 'user',
+            round_role: 'user_input',
+            content: 'Also check Beijing',
+            round_index: 10001,
+            created_at: '2026-07-19T00:00:02.000Z',
+          },
+        ],
+      }),
+    ])
+
+    expect(converted.map((m) => [m.id, m.role])).toEqual([
+      ['u-1', 'user'],
+      ['a-1:legacy-steer-segment-0', 'assistant'],
+      ['steer-1', 'user'],
+      ['a-1', 'assistant'],
+    ])
+    // The retrieval task stays on the first segment only.
+    expect(converted[1].parts.some((part) => part.type === 'task' && part.taskType === 'rag')).toBe(true)
+    expect(converted[3].parts.some((part) => part.type === 'task' && part.taskType === 'rag')).toBe(false)
+    // The final answer cites a source from the original user turn, so the
+    // source part must be resolvable inside the final segment.
+    expect(converted[3].parts).toContainEqual({
+      type: 'text',
+      text: 'Final answer[[cite:doc-cite-1]]',
+      state: 'done',
+    })
+    const finalSources = converted[3].parts.filter((part) => part.type === 'source-document')
+    expect(finalSources).toHaveLength(1)
+    expect(finalSources[0]).toMatchObject({
+      type: 'source-document',
+      sourceId: 'doc-cite-1',
+      documentId: 'doc-1',
+      documentName: 'Guide',
+      content: 'Shanghai chunk',
+    })
   })
 
   it('restores citation sources from persisted Agentic tool results', () => {
@@ -750,6 +936,7 @@ describe('message converter', () => {
     expect(converted?.metadata).toEqual({
       isManuallyStopped: false,
       isError: true,
+      roundStatus: 'error',
       preservedPartialProgress: true,
       errorMessage: 'Provider unavailable',
     })
