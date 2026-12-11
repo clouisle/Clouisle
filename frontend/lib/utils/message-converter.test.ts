@@ -416,6 +416,57 @@ describe('message converter', () => {
     ])
   })
 
+  it('places a compression event before a legacy steer when it precedes the steer', () => {
+    const converted = convertBackendMessages([
+      message({
+        id: 'a-1',
+        content: 'Done',
+        steps: [
+          {
+            id: 'step-1',
+            role: 'assistant',
+            content: 'First assistant step',
+            round_index: 1,
+            created_at: '2026-07-19T00:00:01.000Z',
+          },
+          {
+            id: 'steer-1',
+            role: 'user',
+            round_role: 'user_input',
+            content: 'Steer after compression',
+            round_index: 10001,
+            created_at: '2026-07-19T00:00:03.000Z',
+          },
+          {
+            id: 'step-2',
+            role: 'assistant',
+            content: 'Second assistant step',
+            round_index: 3,
+            created_at: '2026-07-19T00:00:04.000Z',
+          },
+        ],
+        compression_events: [
+          { timestamp: '2026-07-19T00:00:02.000Z', payload: { stage: 'micro' } },
+        ],
+      }),
+    ])
+
+    expect(converted.map((m) => [m.id, m.role])).toEqual([
+      ['a-1:legacy-steer-segment-0', 'assistant'],
+      ['steer-1', 'user'],
+      ['a-1', 'assistant'],
+    ])
+    // Compression at t2 happened before the steer at t3, so it stays ahead of
+    // the steer even though it is appended while walking the later step.
+    expect(converted.map((m) => m.parts.map((part) => (
+      part.type === 'text' ? part.text : part.type
+    )))).toEqual([
+      ['First assistant step', 'task'],
+      ['Steer after compression'],
+      ['Second assistant step', 'Done'],
+    ])
+  })
+
   it('renders multiple legacy steers in timestamp order when round_index order is reversed', () => {
     const converted = convertBackendMessages([
       message({

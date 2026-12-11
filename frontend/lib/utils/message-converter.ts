@@ -413,10 +413,20 @@ export function convertBackendMessage(
     // Note: RAG context is stored with user messages and attached in convertBackendMessages()
 
     const compressionEvents = [...(message.compression_events || [])].sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp))
-    const appendCompressionBefore = (timestamp: number) => {
+    // Compression parts are timestamped, so a steer cut must be able to land
+    // after one that precedes it. Boundaries inside a tool call/result pair
+    // must not become cuts, which is why only top-level insertions record one.
+    const compressionEnds: Array<{ endIndex: number; createdAt: number }> = []
+    const appendCompressionBefore = (timestamp: number, allowCut = false) => {
       while (compressionEvents.length && Date.parse(compressionEvents[0].timestamp) <= timestamp) {
         const event = compressionEvents.shift()!
         parts.push({ type: 'task', taskType: 'compression', state: 'completed', info: event.payload })
+        if (allowCut) {
+          compressionEnds.push({
+            endIndex: parts.length,
+            createdAt: Date.parse(event.timestamp),
+          })
+        }
       }
     }
     if (message.steps && Array.isArray(message.steps) && message.steps.length > 0) {
@@ -464,7 +474,7 @@ export function convertBackendMessage(
       const assistantStepEnds: Array<{ endIndex: number; createdAt: number }> = []
 
       for (let i = 0; i < sortedSteps.length; i++) {
-        appendCompressionBefore(Date.parse(sortedSteps[i].created_at))
+        appendCompressionBefore(Date.parse(sortedSteps[i].created_at), true)
         const step = sortedSteps[i]
         if (step.role !== 'assistant') {
           if (legacySteeringCuts && isLegacySteeringStep(step)) {
@@ -510,6 +520,10 @@ export function convertBackendMessage(
         })
       }
 
+      // Trailing compression events are appended after the last step; include
+      // them before resolving cuts so a steer that follows them stays after.
+      appendCompressionBefore(Infinity, true)
+
       if (legacySteeringCuts && legacySteeringCuts.length > 0) {
         // A steer belongs after the last assistant step whose created_at
         // precedes it, regardless of the step sort order. Boundaries are
@@ -517,13 +531,14 @@ export function convertBackendMessage(
         // endIndex. Fall back to the sorted position when any timestamp is
         // invalid.
         const stepsEnd = parts.length
-        const canCompareByTime = assistantStepEnds.every((entry) => Number.isFinite(entry.createdAt))
+        const chronologyEnds = [...assistantStepEnds, ...compressionEnds]
+        const canCompareByTime = chronologyEnds.every((entry) => Number.isFinite(entry.createdAt))
         for (const cut of legacySteeringCuts) {
           const steerTime = Date.parse(cut.step.created_at)
           let cutIndex = cut.partIndex
           if (canCompareByTime && Number.isFinite(steerTime)) {
             cutIndex = 0
-            for (const entry of assistantStepEnds) {
+            for (const entry of chronologyEnds) {
               if (entry.createdAt < steerTime) cutIndex = Math.max(cutIndex, entry.endIndex)
             }
           }
