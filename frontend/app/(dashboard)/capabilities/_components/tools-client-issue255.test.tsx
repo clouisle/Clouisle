@@ -64,6 +64,7 @@ mock.module('lucide-react', () => ({
   ChevronsLeft: Icon, ChevronsRight: Icon, ChevronDown: Icon, X: Icon, Copy: Icon, ToggleLeft: Icon, ToggleRight: Icon,
   Wrench: Icon, Code: Icon, Server: Icon, Globe: Icon, Plug: Icon, Share2: Icon, Zap: Icon, Clock3: Icon,
   Calculator: Icon, FolderOpen: Icon, Link: Icon, ChartColumn: Icon, Upload: Icon, Download: Icon, Play: Icon,
+  Code2: Icon,
 }))
 
 function element(Tag = 'div') {

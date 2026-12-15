@@ -50,6 +50,7 @@ import {
 import { adminToolsApi, teamsApi as adminTeamsApi, type Team } from '@/lib/api/admin'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { renderToolIcon } from '@/components/tools/tool-icons'
 import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -743,21 +744,34 @@ export function ToolsClient() {
                                         </TableCell>
                                         <TableCell>
                                             <div className="flex items-center gap-2">
-                                                {tool.icon && (
-                                                    tool.icon.startsWith('http') ? (
-                                                        <div className="relative h-6 w-6 rounded overflow-hidden">
-                                                            <Image
-                                                                src={tool.icon}
-                                                                alt={tool.display_name}
-                                                                fill
-                                                                className="object-cover"
-                                                                loading="eager"
-                                                                unoptimized
-                                                            />
-                                                        </div>
-                                                    ) : (
-                                                        <span className="text-lg">{tool.icon}</span>
-                                                    )
+                                                {tool.icon && tool.icon.startsWith('http') ? (
+                                                    <div className="relative h-6 w-6 rounded overflow-hidden">
+                                                        <Image
+                                                            src={tool.icon}
+                                                            alt={tool.display_name}
+                                                            fill
+                                                            className="object-cover"
+                                                            loading="eager"
+                                                            unoptimized
+                                                        />
+                                                    </div>
+                                                ) : tool.type === 'builtin' ? (
+                                                    <span className="flex h-6 w-6 shrink-0 items-center justify-center">
+                                                        {renderToolIcon({
+                                                            name: tool.name,
+                                                            icon: tool.icon,
+                                                            type: tool.type,
+                                                            category: tool.category,
+                                                            size: 16,
+                                                            className: 'shrink-0',
+                                                        })}
+                                                    </span>
+                                                ) : tool.icon ? (
+                                                    <span className="flex h-6 w-6 shrink-0 items-center justify-center text-lg">
+                                                        {tool.icon}
+                                                    </span>
+                                                ) : (
+                                                    <span className="h-6 w-6 shrink-0" aria-hidden="true" />
                                                 )}
                                                 <span className="font-medium">{tool.display_name}</span>
                                             </div>
