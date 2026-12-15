@@ -25,6 +25,7 @@ export default defineConfig(({ mode }) => {
     '/api': {
       target: backendOrigin,
       changeOrigin: true,
+      ws: true,
     },
   }
 

@@ -40,6 +40,10 @@ DEV_ALLOWED_ORIGINS=
 # Optional: exposed to the browser as import.meta.env.VITE_*
 VITE_APP_VERSION=0.1.0
 VITE_BUILD_DATE=2026-02-08
+
+# Optional: override the collaboration WebSocket base URL
+# (defaults to the current origin + /api/v1/colsland/collab)
+VITE_COLLAB_URL=
 ```
 
 ### 3. Start Development Server
@@ -50,7 +54,8 @@ bun dev
 
 The application is served at [http://localhost:3000](http://localhost:3000). The
 port is strict because OAuth callbacks expect it. `/api/*` is proxied to
-`BACKEND_INTERNAL_URL`; SSE responses stream through unmodified.
+`BACKEND_INTERNAL_URL`; SSE responses stream through unmodified and WebSocket
+upgrades are forwarded for document collaboration.
 
 ---
 

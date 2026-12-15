@@ -833,6 +833,7 @@ The frontend image is built with `bun run build`. The following metadata is supp
 |---|---|---|
 | `VITE_APP_VERSION` | `0.0.0-dev` | Version string shown in the UI |
 | `VITE_BUILD_DATE` | `unknown` | Build date string shown in the UI |
+| `VITE_COLLAB_URL` | *(empty)* | Optional collaboration WebSocket base URL; defaults to `<current origin>/api/v1/colsland/collab` |
 
 Connection settings:
 
