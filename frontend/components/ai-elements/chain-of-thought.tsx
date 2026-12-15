@@ -123,7 +123,7 @@ ChainOfThought.displayName = "ChainOfThought";
 export type ChainOfThoughtHeaderProps = ComponentProps<"button"> & {
   title?: string;
   description?: ReactNode;
-  icon?: ComponentType<{ className?: string; active?: boolean }>;
+  icon?: ComponentType<{ className?: string; active?: boolean }> | null;
 };
 
 export const ChainOfThoughtHeader = memo(
@@ -131,17 +131,18 @@ export const ChainOfThoughtHeader = memo(
     className,
     title,
     description,
-    icon: Icon = ThinkingLoader,
+    icon,
     children,
     ...props
   }: ChainOfThoughtHeaderProps) => {
     const { isOpen, isStreaming, contentId } = useChainOfThought();
+    const Icon = icon === undefined ? (isStreaming ? ThinkingLoader : null) : icon;
     const t = useTranslations('chat.reasoning');
 
     return (
       <TraceCollapsibleTrigger
         className={cn(
-          "sticky top-0 z-10 group flex w-full items-center gap-2 bg-background py-1 text-muted-foreground text-sm transition-colors hover:text-foreground",
+          "group flex w-full items-center gap-2 bg-background py-1 text-muted-foreground text-sm transition-colors hover:text-foreground",
           className
         )}
         aria-expanded={isOpen}
@@ -149,9 +150,11 @@ export const ChainOfThoughtHeader = memo(
         {...props}
       >
         <TraceLine status={isStreaming ? "running" : undefined}>
-          <TraceIcon className="size-7">
-            <Icon className="size-7" active={isStreaming} />
-          </TraceIcon>
+          {Icon ? (
+            <TraceIcon className="size-7">
+              <Icon className="size-7" active={isStreaming} />
+            </TraceIcon>
+          ) : null}
           <TraceTitle>{children ?? title ?? (isStreaming ? t('thinkingDefault') : t('thoughtDefault'))}</TraceTitle>
           {description ? <TraceDescription>{description}</TraceDescription> : null}
         </TraceLine>
@@ -265,7 +268,7 @@ export const ChainOfThoughtStep = memo(
       <div className={cn("text-muted-foreground", className)} {...props}>
         <TraceLine status={status === "active" ? "running" : status === "complete" ? undefined : status}>
           <TraceIcon className={cn(status === "error" && "text-destructive", status === "active" && "text-primary")}>{stepIcon}</TraceIcon>
-          <TraceTitle className="text-xs">{label}</TraceTitle>
+          <TraceTitle>{label}</TraceTitle>
           {description != null && <TraceDescription>{description}</TraceDescription>}
         </TraceLine>
         {children && <div className="ml-5 mt-1.5">{children}</div>}

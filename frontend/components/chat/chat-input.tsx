@@ -411,7 +411,7 @@ export function ChatInput({
   return (
     <div 
       ref={dropZoneRef}
-      className={cn('relative mx-auto max-w-3xl px-4', className)}
+      className={cn('relative mx-auto max-w-[52rem] px-4', className)}
       onDragEnter={handleDragEnter}
       onDragLeave={handleDragLeave}
       onDragOver={handleDragOver}

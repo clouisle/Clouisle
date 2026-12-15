@@ -212,6 +212,7 @@ class AgentLoopContext:
     consume_inputs: Callable[[], Any] | None = None
     stop_requested: Callable[[], Any] | None = None
     input_consumed: Callable[[Any], Any] | None = None
+    begin_input_round: Callable[..., Any] | None = None
     formatter: Callable[[str, dict[str, Any]], str | None] | None = None
     persist_step_per_tool: bool = False
     collect_dependency_metrics: bool = False
@@ -685,6 +686,27 @@ class _ProductState:
         self.result_owner: Any = None
         self.round_index = context.first_round_index
         self.current_model_entry_id: Any = None
+        self.engine: Any = None
+
+    def sync_live_result(self) -> None:
+        if self.result_owner is None or self.engine is None:
+            return
+        usage = self.engine.usage
+        self.result_owner.aggregate_input_tokens = usage.prompt_tokens or 0
+        self.result_owner.aggregate_output_tokens = usage.completion_tokens or 0
+        self.result_owner.aggregate_cache_read_tokens = usage.cache_read_tokens or 0
+        self.result_owner.aggregate_cache_creation_tokens = (
+            usage.cache_creation_tokens or 0
+        )
+        self.result_owner.aggregate_total_input_tokens = usage.total_input_tokens or 0
+        self.result_owner.duration_ms = self.engine._elapsed_ms()
+        self.result_owner.first_token_ms = (
+            int((self.engine._first_token_time - self.engine._started_monotonic) * 1000)
+            if self.engine._first_token_time is not None
+            else None
+        )
+        self.result_owner.created_message_count = self.created_message_count
+        self.result_owner.final_round_index = self.round_index
 
     @property
     def created_message_count(self) -> int:
@@ -1394,6 +1416,9 @@ class _ProductHost:
         self.state = state
         self.provider = provider
         self.adapter = adapter
+        # Assistant narratives that live only in ``working_history_override``
+        # (pause-turn continuations) until the round switch persists them.
+        self._narrative_entries: list[dict[str, Any]] = []
 
     # -- directory -----------------------------------------------------
     async def tools_for_turn(self, iteration: int | None = None) -> Sequence[ToolSpec]:
@@ -1604,6 +1629,52 @@ class _ProductHost:
             round_index=self.state.next_round_index(),
             iteration=iteration,
         )
+        override = self.context.working_history_override
+        if override:
+            self._narrative_entries.append(override[-1])
+
+    async def _persist_narrative_history(self) -> None:
+        """Write assistant narratives the round still holds only in memory.
+
+        A pause-turn response without tool calls is appended to the working
+        history override, not the database. Switching rounds clears that
+        override, so the narrative and its ``provider_parts`` would disappear
+        from every later database-built request. Persist them as non-canonical
+        steps first; steps that already have a row are never tracked here.
+        """
+        ctx = self.context
+        override = ctx.working_history_override
+        if not override or not self._narrative_entries:
+            return
+        # Entries dropped from the override (an already-switched round) are
+        # stale bookkeeping; keep only what the current history still holds.
+        pending = [
+            entry
+            for entry in self._narrative_entries
+            if any(entry is candidate for candidate in override)
+        ]
+        self._narrative_entries = list(pending)
+        assert ctx.round_id is not None
+        for entry in pending:
+            round_index = int(entry.get("round_index") or self.state.next_round_index())
+            await agent_round.persist_assistant_step(
+                conversation=ctx.conversation,
+                content=str(entry.get("content") or ""),
+                reasoning_content=entry.get("reasoning_content"),
+                tool_calls=None,
+                provider_parts=entry.get("provider_parts"),
+                model_used=ctx.model_used,
+                round_id=ctx.round_id,
+                round_index=round_index,
+                iteration_index=int(entry.get("iteration_index") or 0),
+                branch_parent_id=ctx.step_branch_parent_id,
+            )
+            self.state.created_message_count += 1
+            self._narrative_entries = [
+                candidate
+                for candidate in self._narrative_entries
+                if candidate is not entry
+            ]
 
     # -- pause ---------------------------------------------------------
     async def pause(self, checkpoint: Checkpoint) -> None:
@@ -1613,6 +1684,11 @@ class _ProductHost:
         record = self.state.records.get(checkpoint.pending_tool_call.id, {})
         remaining = [_app_tool_call(call) for call in checkpoint.remaining_tool_calls]
         pause_index = self.state.next_round_index()
+        # PAUSE_TURN narratives are tracked separately from persisted steps.
+        # The resume payload carries the history override but not that
+        # bookkeeping, so write them before parking; otherwise the first later
+        # steer's round switch drops them without a database row.
+        await self._persist_narrative_history()
         await ctx.pause_for_user(
             tool_call_id=checkpoint.pending_tool_call.id,
             tool_name=checkpoint.pending_tool_call.name,
@@ -1634,6 +1710,7 @@ class _ProductHost:
             ),
             remaining_tool_calls=remaining,
             output_truncated=checkpoint.output_truncated,
+            created_message_count=self.state.created_message_count,
         )
 
     # -- inputs / stop / heartbeat ------------------------------------
@@ -1645,6 +1722,36 @@ class _ProductHost:
     async def input_consumed(self, item: object) -> None:
         if self.context.input_consumed is not None:
             await self.context.input_consumed(item)
+
+    @property
+    def begin_input_round(self) -> Callable[..., Any] | None:
+        if self.context.begin_input_round is None:
+            return None
+        return self._begin_input_round
+
+    async def _begin_input_round(
+        self,
+        items: Sequence[object],
+        *,
+        content: str,
+        reasoning: str,
+        iteration: int,
+    ) -> None:
+        if self.context.begin_input_round is None:
+            for item in items:
+                await self.input_consumed(item)
+            return
+        await self._persist_narrative_history()
+        self.state.sync_live_result()
+        await self.context.begin_input_round(
+            items,
+            content=content,
+            reasoning=reasoning,
+            round_index=self.state.round_index,
+            created_message_count=self.state.created_message_count,
+        )
+        self.state.round_index = 1
+        self.state.created_message_count = 2
 
     async def stop_requested(self) -> bool:
         if self.context.stop_requested is None:
@@ -2195,6 +2302,7 @@ class AgentLoop:
             output_truncated=ctx.initial_output_truncated,
         )
         core: RunResult | None = None
+        self._state.engine = engine
         try:
             try:
                 core = await engine.execute()
@@ -2205,6 +2313,7 @@ class AgentLoop:
                     raise exc.__cause__
                 raise
         finally:
+            self._state.engine = None
             self._apply_result(core if core is not None else engine.partial_result())
         for output in self._emitted:
             yield output

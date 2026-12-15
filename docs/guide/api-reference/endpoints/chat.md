@@ -199,13 +199,30 @@ When `success` is `false`, handle the `error` field and show a failure state ins
 Chat execution is backed by a durable `AgentRun` so a browser disconnect never
 stops the model loop. The streaming endpoints stream the same SSE events as
 before; additionally, run-scoped events carry an envelope with `run_id`,
-`sequence`, `timestamp`, `round_id`, `message_id` and `type` so reconnects
-resume without duplicates (`after_sequence`).
+`sequence`, `stream_epoch`, `timestamp`, `round_id`, `message_id` and `type`.
+Persist the last applied `sequence` together with its `stream_epoch`; the SSE
+`id` is `<stream_epoch>:<sequence>`.
+
+To resume, call the stream endpoint with `after_sequence` plus the saved
+`stream_epoch` and `known_sequence`. A cursor from the current epoch replays
+only newer events without duplicates. `after_sequence` alone cannot detect an
+epoch change, and `known_sequence` is honored only alongside `stream_epoch`.
+If the server cannot honor the cursor (epoch mismatch, cursor ahead of the
+durable log, or a sequence gap), it emits `resync_required` and closes the
+stream. Do not retry the same cursor: reload authoritative state from
+`GET /api/v1/agents/{agent_id}/chat/runs/{run_id}/snapshot` (which returns
+`stream_epoch`, `through_sequence` and `latest_sequence`) together with
+`GET /api/v1/agents/{agent_id}/chat/runs/{run_id}` for lifecycle state, rebuild
+from that projection, then reconnect from the snapshot cursor — or replay from
+`after_sequence=0`. See
+[SSE Streaming](../sse-streaming.md) for the full wire format and recovery
+sequence.
 
 Additional run events: `run_start` (run identity/status), `run_status`
-(queued/running/stopping/waiting transitions), `input_accepted` (a queued
-steering/follow-up was committed), `run_end` (exactly one terminal event with
-`completed | stopped | failed | interrupted`).
+(queued/running/stopping/waiting transitions), `input_accepted` (closes the
+previous round with `message_end`, persists a new user + assistant round under
+the same `run_id`, and emits `input_accepted` followed by `message_start`),
+`run_end` (exactly one terminal event with `completed | stopped | failed | interrupted`).
 
 **Endpoints:**
 
@@ -214,7 +231,7 @@ steering/follow-up was committed), `run_end` (exactly one terminal event with
 | POST | `/api/v1/agents/{agent_id}/chat/runs` | Queue a durable run (`202 Accepted`); returns run identity + `stream_url` |
 | GET | `/api/v1/agents/{agent_id}/chat/runs/{run_id}` | Run status (owner-scoped) |
 | GET | `/api/v1/agents/{agent_id}/chat/runs/{run_id}/events?after_sequence=N` | Replay buffered events after N |
-| GET | `/api/v1/agents/{agent_id}/chat/runs/{run_id}/stream?after_sequence=N` | SSE stream of a run's events (resumable) |
+| GET | `/api/v1/agents/{agent_id}/chat/runs/{run_id}/stream?after_sequence=N&known_sequence=N&stream_epoch=EPOCH` | SSE stream of a run's events (resumable; send the saved epoch with the cursor) |
 | POST | `/api/v1/agents/{agent_id}/chat/runs/{run_id}/inputs` | Queue steering/follow-up (`delivery: steer / follow_up / auto`) |
 | POST | `/api/v1/agents/{agent_id}/chat/runs/{run_id}/answers` | Submit structured answers for a waiting `ask_user` call |
 | POST | `/api/v1/agents/{agent_id}/chat/runs/{run_id}/stop` | Cooperatively stop a queued/running/waiting run |

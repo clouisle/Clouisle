@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from enum import Enum
 from typing import TYPE_CHECKING
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from tortoise import fields, models
 
@@ -95,6 +95,17 @@ class AgentRun(models.Model):
             "run are bound to it (never merely to the key owner)"
         ),
     )
+    # Stable per-run identity for the durable event log. It does not change
+    # when a worker is retried or Redis loses its wakeup data.
+    stream_epoch = fields.UUIDField(default=uuid4)
+    stream_sequence = fields.BigIntField(default=0)
+    active_projection: dict | None = fields.JSONField(
+        null=True,
+        description="Latest durable visible progress for reconnecting clients",
+    )
+    # Incremented whenever a worker claims or resumes this run. A former
+    # worker cannot append events after its generation has been superseded.
+    worker_generation = fields.BigIntField(default=0)
     celery_task_id = fields.CharField(
         max_length=100, null=True, description="Celery task id"
     )

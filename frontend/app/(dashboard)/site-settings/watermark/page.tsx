@@ -146,7 +146,7 @@ export default function SiteSettingsWatermarkPage() {
     for (const { key, limit } of NUMBER_FIELDS) {
       const value = form[key]
       if (value === '' || value < limit.min || value > limit.max) {
-        nextErrors[key] = t('watermarkRangeError')
+        nextErrors[key] = t('watermarkRangeError', { min: limit.min, max: limit.max })
       }
     }
 

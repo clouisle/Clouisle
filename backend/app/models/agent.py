@@ -301,6 +301,7 @@ class MessageRoundStatus(str, Enum):
     """Terminal status for a completed assistant round."""
 
     COMPLETED = "completed"
+    STEERED = "steered"
     MAX_ITERATIONS_REACHED = "max_iterations_reached"
     MANUALLY_STOPPED = "manually_stopped"
     ERROR = "error"
@@ -476,6 +477,11 @@ class Message(models.Model):
         MessageRoundStatus,
         null=True,
         description="Terminal round status recorded on canonical assistant messages",
+    )
+    agent_run_id = fields.UUIDField(
+        null=True,
+        index=True,
+        description="AgentRun ID that produced or accepted this message",
     )
 
     # Reasoning content (for assistant messages with chain-of-thought)

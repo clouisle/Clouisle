@@ -29,7 +29,11 @@ backend/packages/clouisle-harness/
   encoding.
 - The core only emits semantic events. The worker's `_RunFormatter`,
   `MicroBatchingCollector` and `AgentRunStream` keep owning SSE names,
-  sequences and replay.
+  sequences and replay. When mid-run inputs (`steer` or `follow_up`) arrive,
+  `EngineHost` exposes an optional `begin_input_round(...)` hook so the product
+  adapter can close the active round cleanly, open a new user + assistant
+  round, rebuild model context from persisted history, and resume without
+  coupling the core package to ORM models.
 - `CheckpointStore` consumers are atomic: a resumed call is imported once. The
   product keeps its existing `worker_payload` shape and performs no database
   migration.

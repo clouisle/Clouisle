@@ -47,6 +47,20 @@ RUN_INPUT_WAKEUP_PREFIX = "agent:run:{run_id}:inputs"
 RUN_LEASE_SECONDS = 60
 RUN_STATE_PREFIX = "agent:run:{run_id}:status"
 
+_REFRESH_RUN_LOCK = """
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+    return redis.call('EXPIRE', KEYS[1], ARGV[2])
+end
+return 0
+"""
+
+_RELEASE_RUN_LOCK = """
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+    return redis.call('DEL', KEYS[1])
+end
+return 0
+"""
+
 try:  # pragma: no cover - import guard for old redis clients
     from redis.asyncio import Redis as _Redis  # type: ignore
 except Exception:  # pragma: no cover
@@ -271,8 +285,9 @@ async def claim_queued_run(run_id: UUID) -> AgentRun | None:
         if run is None:
             return None
         run.status = AgentRunStatus.RUNNING
+        run.worker_generation += 1
         run.updated_at = claimed_at
-        update_fields = ["status", "updated_at"]
+        update_fields = ["status", "worker_generation", "updated_at"]
         if run.started_at is None:
             run.started_at = claimed_at
             update_fields.append("started_at")
@@ -610,6 +625,7 @@ async def submit_user_answers(
             int(worker_payload.get("created_message_count", 2)) + 1
         )
         run.status = AgentRunStatus.QUEUED
+        run.worker_generation += 1
         run.worker_payload = worker_payload
         run.pending_tool_call_id = None
         run.pending_tool_name = None
@@ -622,6 +638,7 @@ async def submit_user_answers(
             using_db=conn,
             update_fields=[
                 "status",
+                "worker_generation",
                 "worker_payload",
                 "pending_tool_call_id",
                 "pending_tool_name",
@@ -849,6 +866,7 @@ async def queue_agent_run_approval_resume(
             )
 
         run.status = AgentRunStatus.QUEUED
+        run.worker_generation += 1
         run.worker_payload = payload
         run.pending_tool_call_id = None
         run.pending_tool_name = None
@@ -861,6 +879,7 @@ async def queue_agent_run_approval_resume(
             using_db=conn,
             update_fields=[
                 "status",
+                "worker_generation",
                 "worker_payload",
                 "pending_tool_call_id",
                 "pending_tool_name",
@@ -1107,20 +1126,16 @@ async def refresh_run_lock(run_id: UUID, conversation_id: UUID) -> bool:
     """Extend the lease only if this run still owns it."""
     redis = await get_redis()
     key = RUN_LOCK_PREFIX.format(conversation_id=conversation_id)
-    current = await redis.get(key)
-    if current != str(run_id):
-        return False
-    return bool(await redis.expire(key, RUN_LEASE_SECONDS))
+    return bool(
+        await redis.eval(_REFRESH_RUN_LOCK, 1, key, str(run_id), RUN_LEASE_SECONDS)
+    )
 
 
 async def release_run_lock(run_id: UUID, conversation_id: UUID) -> None:
     """Release the lock if owned by ``run_id`` (value-compare-and-delete)."""
     redis = await get_redis()
     key = RUN_LOCK_PREFIX.format(conversation_id=conversation_id)
-    current = await redis.get(key)
-    if current != str(run_id):
-        return
-    await redis.delete(key)
+    await redis.eval(_RELEASE_RUN_LOCK, 1, key, str(run_id))
 
 
 async def is_run_lock_owner(run_id: UUID, conversation_id: UUID) -> bool:
@@ -1185,6 +1200,26 @@ async def mark_expired_runs_interrupted(*, max_age_seconds: int = 120) -> int:
         )
         if transitioned is not None:
             marked += 1
+            try:
+                from app.services.agent_run_stream import AgentRunStream
+
+                await AgentRunStream(run.id).publish(
+                    "run_end",
+                    {
+                        "status": AgentRunStatus.INTERRUPTED.value,
+                        "message_id": (
+                            str(run.canonical_message_id or run.active_round_id)
+                            if run.canonical_message_id or run.active_round_id
+                            else ""
+                        ),
+                    },
+                )
+            except Exception:
+                logger.warning(
+                    "Failed to publish interrupted state for AgentRun %s",
+                    run.id,
+                    exc_info=True,
+                )
     return marked
 
 

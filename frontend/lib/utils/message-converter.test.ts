@@ -62,7 +62,12 @@ describe('message converter', () => {
         { type: 'iteration-cap-reached' },
         { type: 'stopped' },
       ],
-      metadata: { isManuallyStopped: true, isError: false, preservedPartialProgress: false },
+      metadata: {
+        isManuallyStopped: true,
+        isError: false,
+        roundStatus: 'max_iterations_reached',
+        preservedPartialProgress: false,
+      },
       versionNumber: 2,
       versionCount: 3,
     })
@@ -103,6 +108,7 @@ describe('message converter', () => {
       isError: false,
       preservedPartialProgress: false,
     })
+    expect(converted?.metadata).not.toHaveProperty('roundStatus')
   })
 
   it('omits timing.duration_ms when usage was persisted without a duration', () => {
@@ -215,34 +221,466 @@ describe('message converter', () => {
     ])
   })
 
-  it('converts user_input step into user-instruction part in assistant message', () => {
-    const converted = convertBackendMessage(message({
-      content: 'Here is the Beijing weather report',
-      steps: [
-        {
-          id: 'step-1',
-          role: 'assistant',
-          content: 'Checking Shanghai weather',
-          tool_calls: [{ id: 'call-1', name: 'web_search', display_name: 'Search', arguments: { query: 'Shanghai' } }],
-          round_index: 1,
-          created_at: '2026-07-19T00:00:01.000Z',
-        },
-        {
-          id: 'step-2',
-          role: 'user',
-          round_role: 'user_input',
-          content: 'What about Beijing?',
-          round_index: 2,
-          created_at: '2026-07-19T00:00:02.000Z',
-        },
-      ],
-    }))
+  it('preserves steered assistant rounds as normal non-errored messages alongside canonical user messages', () => {
+    const converted = convertBackendMessages([
+      message({
+        id: 'u-1',
+        role: 'user',
+        content: 'Check Shanghai weather',
+      }),
+      message({
+        id: 'a-1',
+        role: 'assistant',
+        content: '',
+        round_status: 'steered',
+        steps: [
+          {
+            id: 'step-1',
+            role: 'assistant',
+            content: 'Checking Shanghai weather',
+            tool_calls: [{ id: 'call-1', name: 'web_search', display_name: 'Search', arguments: { query: 'Shanghai' } }],
+            round_index: 1,
+            created_at: '2026-07-19T00:00:01.000Z',
+          },
+        ],
+      }),
+      message({
+        id: 'u-2',
+        role: 'user',
+        content: 'What about Beijing?',
+        round_role: 'user_input',
+      }),
+      message({
+        id: 'a-2',
+        role: 'assistant',
+        content: 'Here is the Beijing weather report',
+        round_status: 'completed',
+      }),
+    ])
 
-    expect(converted?.parts).toContainEqual({
-      type: 'user-instruction',
-      content: 'What about Beijing?',
+    expect(converted.map((m) => [m.id, m.role])).toEqual([
+      ['u-1', 'user'],
+      ['a-1', 'assistant'],
+      ['u-2', 'user'],
+      ['a-2', 'assistant'],
+    ])
+    expect(converted[1].metadata?.isError).toBe(false)
+    expect(converted[1].metadata?.isManuallyStopped).toBe(false)
+    expect(converted[1].metadata?.roundStatus).toBe('steered')
+    expect(converted[1].parts.some((p) => p.type === 'tool-call')).toBe(true)
+    expect(converted[2].parts).toEqual([{ type: 'text', text: 'What about Beijing?', state: 'done' }])
+  })
+
+  it('restores legacy nested steering rows read-only at their original timeline position', () => {
+    const converted = convertBackendMessages([
+      message({
+        id: 'u-1',
+        role: 'user',
+        content: 'Check Shanghai weather',
+      }),
+      message({
+        id: 'a-1',
+        content: 'Shanghai is sunny.',
+        steps: [
+          {
+            id: 'step-1',
+            role: 'assistant',
+            content: 'Checking Shanghai weather',
+            round_index: 1,
+            created_at: '2026-07-19T00:00:01.000Z',
+          },
+          {
+            id: 'steer-1',
+            role: 'user',
+            round_role: 'user_input',
+            content: 'What about Beijing?',
+            round_index: 10001,
+            created_at: '2026-07-19T00:00:02.000Z',
+          },
+        ],
+      }),
+    ])
+
+    expect(converted.map((m) => [m.id, m.role])).toEqual([
+      ['u-1', 'user'],
+      ['a-1:legacy-steer-segment-0', 'assistant'],
+      ['steer-1', 'user'],
+      ['a-1', 'assistant'],
+    ])
+    // Work that preceded the steer stays before it.
+    expect(converted[1].id).toBe('a-1:legacy-steer-segment-0')
+    expect(converted[1].parts).toEqual([{ type: 'text', text: 'Checking Shanghai weather', state: 'done' }])
+    expect(converted[1].metadata).toEqual({ readOnly: true })
+    expect(converted[1].versionNumber).toBeUndefined()
+    expect(converted[1].versionCount).toBeUndefined()
+    expect(converted[2].parts).toEqual([{ type: 'text', text: 'What about Beijing?', state: 'done' }])
+    expect(converted[2].metadata).toEqual({ readOnly: true })
+    expect(converted[2].createdAt?.toISOString()).toBe('2026-07-19T00:00:02.000Z')
+    // The final answer and round metadata only live on the last segment.
+    expect(converted[3].id).toBe('a-1')
+    expect(converted[3].parts).toEqual([{ type: 'text', text: 'Shanghai is sunny.', state: 'done' }])
+    expect(converted[3].metadata).toMatchObject({ isError: false, isManuallyStopped: false })
+  })
+
+  it('keeps assistant work that followed a legacy steer after the steering row', () => {
+    const converted = convertBackendMessages([
+      message({
+        id: 'a-1',
+        content: 'Final answer',
+        steps: [
+          {
+            id: 'step-1',
+            role: 'assistant',
+            content: 'Searching Shanghai',
+            round_index: 1,
+            created_at: '2026-07-19T00:00:01.000Z',
+          },
+          {
+            id: 'steer-1',
+            role: 'user',
+            round_role: 'user_input',
+            content: 'Also check Beijing',
+            round_index: 2,
+            created_at: '2026-07-19T00:00:02.000Z',
+          },
+          {
+            id: 'step-2',
+            role: 'assistant',
+            content: 'Beijing is windy',
+            round_index: 3,
+            created_at: '2026-07-19T00:00:03.000Z',
+          },
+        ],
+      }),
+    ])
+
+    expect(converted.map((m) => [m.id, m.role])).toEqual([
+      ['a-1:legacy-steer-segment-0', 'assistant'],
+      ['steer-1', 'user'],
+      ['a-1', 'assistant'],
+    ])
+    expect(converted.map((m) => m.parts.map((part) => (
+      part.type === 'text' ? part.text : part.type
+    )))).toEqual([
+      ['Searching Shanghai'],
+      ['Also check Beijing'],
+      ['Beijing is windy', 'Final answer'],
+    ])
+  })
+
+  it('places a legacy steer by created_at when its offset round_index sorts after later assistant steps', () => {
+    const converted = convertBackendMessages([
+      message({
+        id: 'a-1',
+        content: '',
+        steps: [
+          {
+            id: 'step-1',
+            role: 'assistant',
+            content: 'First assistant step',
+            round_index: 1,
+            created_at: '2026-07-19T00:00:01.000Z',
+          },
+          {
+            id: 'steer-1',
+            role: 'user',
+            round_role: 'user_input',
+            content: 'Steer after the first step',
+            round_index: 10001,
+            created_at: '2026-07-19T00:00:02.000Z',
+          },
+          {
+            id: 'step-2',
+            role: 'assistant',
+            content: 'Second assistant step',
+            round_index: 3,
+            created_at: '2026-07-19T00:00:03.000Z',
+          },
+        ],
+      }),
+    ])
+
+    expect(converted.map((m) => [m.id, m.role])).toEqual([
+      ['a-1:legacy-steer-segment-0', 'assistant'],
+      ['steer-1', 'user'],
+      ['a-1', 'assistant'],
+    ])
+    // The steer sits between the two assistant steps even though round_index
+    // 10001 sorts after round_index 3.
+    expect(converted.map((m) => m.parts.map((part) => (
+      part.type === 'text' ? part.text : part.type
+    )))).toEqual([
+      ['First assistant step'],
+      ['Steer after the first step'],
+      ['Second assistant step'],
+    ])
+  })
+
+  it('places a compression event before a legacy steer when it precedes the steer', () => {
+    const converted = convertBackendMessages([
+      message({
+        id: 'a-1',
+        content: 'Done',
+        steps: [
+          {
+            id: 'step-1',
+            role: 'assistant',
+            content: 'First assistant step',
+            round_index: 1,
+            created_at: '2026-07-19T00:00:01.000Z',
+          },
+          {
+            id: 'steer-1',
+            role: 'user',
+            round_role: 'user_input',
+            content: 'Steer after compression',
+            round_index: 10001,
+            created_at: '2026-07-19T00:00:03.000Z',
+          },
+          {
+            id: 'step-2',
+            role: 'assistant',
+            content: 'Second assistant step',
+            round_index: 3,
+            created_at: '2026-07-19T00:00:04.000Z',
+          },
+        ],
+        compression_events: [
+          { timestamp: '2026-07-19T00:00:02.000Z', payload: { stage: 'micro' } },
+        ],
+      }),
+    ])
+
+    expect(converted.map((m) => [m.id, m.role])).toEqual([
+      ['a-1:legacy-steer-segment-0', 'assistant'],
+      ['steer-1', 'user'],
+      ['a-1', 'assistant'],
+    ])
+    // Compression at t2 happened before the steer at t3, so it stays ahead of
+    // the steer even though it is appended while walking the later step.
+    expect(converted.map((m) => m.parts.map((part) => (
+      part.type === 'text' ? part.text : part.type
+    )))).toEqual([
+      ['First assistant step', 'task'],
+      ['Steer after compression'],
+      ['Second assistant step', 'Done'],
+    ])
+  })
+
+  it('renders multiple legacy steers in timestamp order when round_index order is reversed', () => {
+    const converted = convertBackendMessages([
+      message({
+        id: 'a-1',
+        content: '',
+        steps: [
+          {
+            id: 'step-1',
+            role: 'assistant',
+            content: 'First assistant step',
+            round_index: 1,
+            created_at: '2026-07-19T00:00:01.000Z',
+          },
+          {
+            id: 'steer-early',
+            role: 'user',
+            round_role: 'user_input',
+            content: 'Early steer',
+            // Sorted after steer-late, although it happened first.
+            round_index: 10002,
+            created_at: '2026-07-19T00:00:02.000Z',
+          },
+          {
+            id: 'step-2',
+            role: 'assistant',
+            content: 'Second assistant step',
+            round_index: 3,
+            created_at: '2026-07-19T00:00:03.000Z',
+          },
+          {
+            id: 'steer-late',
+            role: 'user',
+            round_role: 'user_input',
+            content: 'Late steer',
+            // Sorted before steer-early, although it happened second.
+            round_index: 10001,
+            created_at: '2026-07-19T00:00:04.000Z',
+          },
+          {
+            id: 'step-3',
+            role: 'assistant',
+            content: 'Third assistant step',
+            round_index: 5,
+            created_at: '2026-07-19T00:00:05.000Z',
+          },
+        ],
+      }),
+    ])
+
+    expect(converted.map((m) => [m.id, m.role])).toEqual([
+      ['a-1:legacy-steer-segment-0', 'assistant'],
+      ['steer-early', 'user'],
+      ['a-1:legacy-steer-segment-1', 'assistant'],
+      ['steer-late', 'user'],
+      ['a-1', 'assistant'],
+    ])
+    expect(converted.map((m) => m.parts.map((part) => (
+      part.type === 'text' ? part.text : part.type
+    )))).toEqual([
+      ['First assistant step'],
+      ['Early steer'],
+      ['Second assistant step'],
+      ['Late steer'],
+      ['Third assistant step'],
+    ])
+  })
+
+  it('keeps legacy steering text identical to a canonical user message from another turn', () => {
+    const converted = convertBackendMessages([
+      message({
+        id: 'u-1',
+        role: 'user',
+        content: 'Check Shanghai weather',
+      }),
+      message({
+        id: 'a-1',
+        content: 'Shanghai is sunny.',
+        steps: [
+          {
+            id: 'steer-1',
+            role: 'user',
+            round_role: 'user_input',
+            content: 'Continue',
+            round_index: 10001,
+            created_at: '2026-07-19T00:00:02.000Z',
+          },
+        ],
+      }),
+      message({
+        id: 'u-2',
+        role: 'user',
+        content: 'Continue',
+        round_role: 'user_input',
+      }),
+      message({
+        id: 'a-2',
+        content: 'Beijing is windy.',
+      }),
+    ])
+
+    expect(converted.map((m) => [m.id, m.role])).toEqual([
+      ['u-1', 'user'],
+      ['steer-1', 'user'],
+      ['a-1', 'assistant'],
+      ['u-2', 'user'],
+      ['a-2', 'assistant'],
+    ])
+  })
+
+  it('skips a nested steering row that is already present as a canonical message', () => {
+    const converted = convertBackendMessages([
+      message({
+        id: 'u-1',
+        role: 'user',
+        content: 'Check Shanghai weather',
+      }),
+      message({
+        id: 'a-1',
+        content: 'Shanghai is sunny.',
+        steps: [
+          {
+            id: 'u-2',
+            role: 'user',
+            round_role: 'user_input',
+            content: 'What about Beijing?',
+            round_index: 10001,
+            created_at: '2026-07-19T00:00:02.000Z',
+          },
+        ],
+      }),
+      message({
+        id: 'u-2',
+        role: 'user',
+        content: 'What about Beijing?',
+        round_role: 'user_input',
+      }),
+      message({
+        id: 'a-2',
+        content: 'Beijing is windy.',
+      }),
+    ])
+
+    expect(converted.map((m) => [m.id, m.role])).toEqual([
+      ['u-1', 'user'],
+      ['a-1', 'assistant'],
+      ['u-2', 'user'],
+      ['a-2', 'assistant'],
+    ])
+  })
+
+  it('carries the original turn RAG sources onto later split segments that cite them', () => {
+    const converted = convertBackendMessages([
+      message({
+        id: 'u-1',
+        role: 'user',
+        content: 'Question about Shanghai',
+        rag_context: [{
+          citation_id: 'doc-cite-1',
+          document_id: 'doc-1',
+          document_name: 'Guide',
+          content: 'Shanghai chunk',
+          kb_id: 'kb-1',
+        }],
+      }),
+      message({
+        id: 'a-1',
+        content: 'Final answer[[cite:doc-cite-1]]',
+        steps: [
+          {
+            id: 'step-1',
+            role: 'assistant',
+            content: 'Checking sources',
+            round_index: 1,
+            created_at: '2026-07-19T00:00:01.000Z',
+          },
+          {
+            id: 'steer-1',
+            role: 'user',
+            round_role: 'user_input',
+            content: 'Also check Beijing',
+            round_index: 10001,
+            created_at: '2026-07-19T00:00:02.000Z',
+          },
+        ],
+      }),
+    ])
+
+    expect(converted.map((m) => [m.id, m.role])).toEqual([
+      ['u-1', 'user'],
+      ['a-1:legacy-steer-segment-0', 'assistant'],
+      ['steer-1', 'user'],
+      ['a-1', 'assistant'],
+    ])
+    // The retrieval task stays on the first segment only.
+    expect(converted[1].parts.some((part) => part.type === 'task' && part.taskType === 'rag')).toBe(true)
+    expect(converted[3].parts.some((part) => part.type === 'task' && part.taskType === 'rag')).toBe(false)
+    // The final answer cites a source from the original user turn, so the
+    // source part must be resolvable inside the final segment.
+    expect(converted[3].parts).toContainEqual({
+      type: 'text',
+      text: 'Final answer[[cite:doc-cite-1]]',
+      state: 'done',
+    })
+    const finalSources = converted[3].parts.filter((part) => part.type === 'source-document')
+    expect(finalSources).toHaveLength(1)
+    expect(finalSources[0]).toMatchObject({
+      type: 'source-document',
+      sourceId: 'doc-cite-1',
+      documentId: 'doc-1',
+      documentName: 'Guide',
+      content: 'Shanghai chunk',
     })
   })
+
   it('restores citation sources from persisted Agentic tool results', () => {
     const converted = convertBackendMessage(message({
       content: 'Cited answer[[cite:web_result_1]]',
@@ -549,6 +987,7 @@ describe('message converter', () => {
     expect(converted?.metadata).toEqual({
       isManuallyStopped: false,
       isError: true,
+      roundStatus: 'error',
       preservedPartialProgress: true,
       errorMessage: 'Provider unavailable',
     })

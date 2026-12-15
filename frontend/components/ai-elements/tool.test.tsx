@@ -49,6 +49,7 @@ mock.module("lucide-react", () => ({
   CheckCircleIcon: () => <svg />,
   CircleIcon: () => <svg />,
   ClockIcon: () => <svg />,
+  ArrowDownIcon: () => <svg data-icon="arrow-down" />,
   WrenchIcon: () => <svg />,
   XCircleIcon: () => <svg />,
 }));

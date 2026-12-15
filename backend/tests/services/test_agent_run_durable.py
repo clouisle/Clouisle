@@ -57,6 +57,15 @@ class FakeRedis:
         self.data.pop(key, None)
         return True
 
+    async def eval(self, script, numkeys, key, owner, *args):
+        assert numkeys == 1
+        if self.data.get(key) != owner:
+            return 0
+        if "EXPIRE" in script:
+            return int(await self.expire(key, int(args[0])))
+        assert "DEL" in script
+        return int(await self.delete(key))
+
     async def rpush(self, key, value):
         if key not in self.data or not isinstance(self.data[key], list):
             self.data[key] = []
@@ -146,6 +155,7 @@ def _fake_run(status=AgentRunStatus.QUEUED, **values):
         error_code=None,
         error_message=None,
         celery_task_id=None,
+        worker_generation=0,
     )
     run.updated_at = None
     run.save = AsyncMock(return_value=None)
@@ -189,75 +199,6 @@ async def test_run_transition_sets_terminal_and_caches(monkeypatch, fake_redis):
 
 
 @pytest.mark.asyncio
-async def test_stream_replay_before_live_and_resume_after_sequence(
-    monkeypatch, fake_redis
-):
-    stream = agent_run_stream.AgentRunStream(uuid4())
-    await stream.publish("run_start", {"status": "running"})
-    await stream.publish("tool_call", {"name": "x"})
-    await stream.publish("run_end", {"status": "completed"})
-
-    replayed = [e async for e in stream.subscribe(from_sequence=0)]
-    types = [e.get("type") for e in replayed]
-    assert types == ["run_start", "tool_call", "run_end"]
-    sequences = [e.get("sequence") for e in replayed]
-    assert sequences == [1, 2, 3]
-
-    # A resumed subscriber uses a fresh instance seeded from the buffer,
-    # mirroring how the workflow StreamManager continues sequences across
-    # reconnect passes: after sequence 1 -> exactly 2 onward.
-    resume_stream = agent_run_stream.AgentRunStream(stream.run_id)
-    await resume_stream.seed_sequence()
-    resumed = [e async for e in resume_stream.subscribe(from_sequence=1)]
-    assert [e.get("sequence") for e in resumed] == [2, 3]
-    assert [e.get("type") for e in resumed] == ["tool_call", "run_end"]
-
-
-@pytest.mark.asyncio
-async def test_stream_events_all_and_clear(monkeypatch, fake_redis):
-    stream = agent_run_stream.AgentRunStream(uuid4())
-    await stream.publish("message_start", {"message_id": str(uuid4())})
-    events = await stream.get_all_events()
-    assert len(events) == 1
-    assert events[0]["type"] == "message_start"
-    await stream.clear()
-    assert await stream.get_all_events() == []
-
-
-@pytest.mark.asyncio
-async def test_stream_ttl_convergence_on_run_end(monkeypatch, fake_redis):
-    stream = agent_run_stream.AgentRunStream(uuid4())
-    await stream.publish("message_start", {"message_id": str(uuid4())})
-    assert fake_redis.expires[stream._buffer_key] == agent_run_stream.BUFFER_TTL_SECONDS
-    assert fake_redis.expires[stream._buffer_key] == 86400
-
-    await stream.publish("run_end", {"status": "completed"})
-    assert (
-        fake_redis.expires[stream._buffer_key]
-        == agent_run_stream.BUFFER_COMPLETED_TTL_SECONDS
-    )
-    assert fake_redis.expires[stream._buffer_key] == 600
-
-
-@pytest.mark.asyncio
-async def test_sse_events_emits_heartbeat_ping_and_completes(monkeypatch, fake_redis):
-    run_id = uuid4()
-    stream = agent_run_stream.AgentRunStream(run_id)
-    await stream.publish("run_start", {"status": "running"})
-
-    lines: list[str] = []
-    async for line in agent_run_stream.sse_events(run_id, heartbeat_interval=0.03):
-        lines.append(line)
-        if line == ": ping\n\n":
-            # Publish run_end to terminate the stream and cover the normal break
-            await stream.publish("run_end", {"status": "completed"})
-
-    assert any(line.startswith("event: run_start") for line in lines)
-    assert ": ping\n\n" in lines
-    assert any(line.startswith("event: run_end") for line in lines)
-
-
-@pytest.mark.asyncio
 async def test_worker_micro_batching_collector():
     from app.services.agent_run_worker import MicroBatchingCollector
 
@@ -271,7 +212,7 @@ async def test_worker_micro_batching_collector():
             self, event_type: str, payload: dict[str, Any] | None = None, **kwargs: Any
         ) -> Any:
             published_events.append((event_type, payload or {}))
-            return None
+            return SimpleNamespace(sequence=len(published_events))
 
     event_queue: asyncio.Queue[tuple[str, dict[str, Any]] | None] = asyncio.Queue()
     stream = RecordingStream(uuid4())
@@ -322,7 +263,7 @@ async def test_sse_events_propagates_consumer_error(monkeypatch, fake_redis):
         def __init__(self, _run_id):
             pass
 
-        async def subscribe(self, _from_sequence=0):
+        async def subscribe(self, _from_sequence=0, **_kwargs):
             raise ConnectionError("Simulated stream connection lost")
             yield {}  # noqa
 

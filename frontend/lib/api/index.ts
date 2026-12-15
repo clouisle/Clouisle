@@ -135,6 +135,7 @@ export {
   type AgentRunStatus,
   type AgentRunMode,
   type AgentRunStatusOut,
+  type AgentRunSnapshot,
   type AgentRunStartOut,
   type AgentRunEventOut,
   type AskUserQuestion,

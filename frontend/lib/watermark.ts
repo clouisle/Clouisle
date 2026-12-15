@@ -11,10 +11,10 @@ export const WATERMARK_DEFAULTS = {
 } as const
 
 export const WATERMARK_LIMITS = {
-  opacity: { min: 1, max: 50 },
-  fontSize: { min: 10, max: 48 },
-  rotation: { min: -90, max: 90 },
-  gap: { min: 60, max: 600 },
+  opacity: { min: 1, max: 100 },
+  fontSize: { min: 4, max: 200 },
+  rotation: { min: -180, max: 180 },
+  gap: { min: 0, max: 2000 },
 } as const
 
 export interface WatermarkTextContext {

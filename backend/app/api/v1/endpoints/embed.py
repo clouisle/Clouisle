@@ -6,7 +6,7 @@ Provides agent/workflow chat via API Key authentication for iframe embedding.
 from __future__ import annotations
 
 import logging
-from typing import Optional
+from typing import Any, Optional
 from urllib.parse import urlparse
 from uuid import UUID
 
@@ -308,6 +308,8 @@ async def embed_stream_chat_run(
     run_id: UUID,
     request: Request,
     after_sequence: int = 0,
+    known_sequence: int = 0,
+    stream_epoch: str | None = None,
     auth_result: tuple[User, APIKey] = Depends(get_embed_auth),
 ) -> StreamingResponse:
     """Replay and follow a durable agent run for an embed client."""
@@ -316,12 +318,35 @@ async def embed_stream_chat_run(
 
     from app.api.v1.endpoints.chat import stream_chat_run
 
+    stream_options: dict[str, Any] = {}
+    if known_sequence > 0:
+        stream_options["known_sequence"] = known_sequence
+    if stream_epoch:
+        stream_options["stream_epoch"] = stream_epoch
     return await stream_chat_run(
         agent_id=agent_id,
         run_id=run_id,
         after_sequence=max(after_sequence, 0),
         auth_result=(user, api_key),
+        **stream_options,
     )
+
+
+@router.get(
+    "/agents/{agent_id}/chat/runs/{run_id}/snapshot",
+    response_model=Response[dict[str, Any]],
+)
+async def embed_get_run_snapshot(
+    agent_id: UUID,
+    run_id: UUID,
+    request: Request,
+    auth_result: tuple[User, APIKey] = Depends(get_embed_auth),
+) -> Any:
+    user, api_key = auth_result
+    await _get_embed_agent(agent_id, api_key, request)
+    from app.api.v1.endpoints.chat import get_run_snapshot
+
+    return await get_run_snapshot(agent_id, run_id, (user, api_key))
 
 
 @router.get(

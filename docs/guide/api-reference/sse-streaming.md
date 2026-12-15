@@ -178,8 +178,33 @@ data: {"usage": {"prompt_tokens": 150, "completion_tokens": 25, "total_tokens": 
 ```
 
 Agent chat runs are durable (`AgentRun`): events carry an envelope with
-`run_id`, `sequence`, `timestamp`, `round_id`, `message_id` and `type` so
-reconnects resume via `after_sequence` without duplicates. Run-scoped events:
+`run_id`, `sequence`, `stream_epoch`, `timestamp`, `round_id`, `message_id`
+and `type`, and each SSE frame's `id` is `<stream_epoch>:<sequence>`. Persist
+both halves of the last applied event; a cursor from an earlier stream epoch
+is not a valid cursor for the current run.
+
+Reconnect to `GET /api/v1/agents/{agent_id}/chat/runs/{run_id}/stream` with
+`after_sequence` set to the last applied `sequence`, together with the saved
+`stream_epoch` and `known_sequence` (the last sequence the client has
+applied). The server replays only events after the cursor, so a cursor from
+the current epoch resumes incrementally without duplicates. `known_sequence`
+is only meaningful alongside `stream_epoch`: send both or neither. Replaying
+`after_sequence` alone cannot detect an epoch change, so send the epoch.
+
+If the epoch no longer matches, `known_sequence` is ahead of the durable log,
+or replay finds an epoch change or sequence gap, the stream emits
+`event: resync_required` with
+`data: {"reason": "event_log_unavailable", "stream_epoch": ...}` and closes.
+Do not retry the same cursor. Reload authoritative state through
+`GET /api/v1/agents/{agent_id}/chat/runs/{run_id}/snapshot` (which returns
+`stream_epoch`, `through_sequence` and `latest_sequence`); the run status
+endpoint `GET /api/v1/agents/{agent_id}/chat/runs/{run_id}` confirms the run's
+lifecycle state. Rebuild from that projection, then reconnect with the
+snapshot's `stream_epoch` and `through_sequence` — or replay from
+`after_sequence=0` when no trustworthy cursor exists.
+
+The run-scoped `data` below shows each event's payload; the shared envelope is
+omitted for brevity (one complete wire event follows):
 
 ```
 event: run_start
@@ -188,12 +213,40 @@ data: {"status": "running", "run_id": "run-123"}
 event: run_status
 data: {"status": "waiting", "pending_tool_call_id": "call-123", "pending_tool_name": "ask_user", "pending_tool_input": {"questions": [...]}}
 
+event: message_end
+data: {"usage": {"prompt_tokens": 150, "completion_tokens": 25, "total_tokens": 175}, "timing": {"first_token_ms": 320, "duration_ms": 2300, "tokens_per_second": 10.9}}
+
 event: input_accepted
-data: {"kind": "steer", "content": "..."}
+data: {"kind": "steer", "content": "...", "sequence": 1, "user_message_id": "msg-user-2", "message_id": "msg-assistant-2", "created_at": "2026-08-31T00:00:01Z", "request_id": "req-123", "request_ids": ["req-123"]}
+
+event: message_start
+data: {"conversation_id": "conv-123", "message_id": "msg-assistant-2", "user_message_id": "msg-user-2"}
 
 event: run_end
-data: {"status": "completed", "message_id": "msg-456"}
+data: {"status": "completed", "message_id": "msg-assistant-2"}
 ```
+
+On the wire every durable event, including `input_accepted`, is one SSE frame
+whose `data` is the full event: the durable cursor is the top-level `sequence`,
+and the event-specific fields live under `payload`. The `payload.sequence` of
+`input_accepted` is the queue sequence of the accepted input (the last one when
+several inputs are combined into one round), not a stream cursor:
+
+```
+id: 4f2c1e8a-9b7d-4c1e-8f2a-6d5b3c9e1a70:42
+event: input_accepted
+data: {"run_id": "run-123", "sequence": 42, "timestamp": "2026-08-31T00:00:01.204Z", "round_id": "round-2", "message_id": "msg-assistant-2", "stream_epoch": "4f2c1e8a-9b7d-4c1e-8f2a-6d5b3c9e1a70", "type": "input_accepted", "payload": {"kind": "steer", "content": "...", "sequence": 1, "user_message_id": "msg-user-2", "message_id": "msg-assistant-2", "created_at": "2026-08-31T00:00:01Z", "request_id": "req-123", "request_ids": ["req-123"]}}
+```
+
+When queued `steer` or `follow_up` input is accepted inside an active run, the
+previous round closes with `message_end`, `input_accepted` announces the new
+canonical `user_message_id` and assistant placeholder `message_id`, and
+`message_start` opens the next round under the same `run_id`. When several
+inputs are consumed into one combined round, the single `input_accepted` event
+lists every consumed client `request_id` in `request_ids` (the array is absent
+when no consumed input supplied one). `request_id` is present only when the
+last combined input supplied it, so it can be missing even while `request_ids`
+is present — match acknowledgements against `request_ids`, not `request_id`.
 
 `run_status` reports run lifecycle transitions. A run enters `waiting` when the
 model calls `ask_user` or a tool call requires approval.
@@ -253,10 +306,10 @@ projection from `GET /api/v1/tool-executions/{execution_id}`, whose
 
 An API-key Agent run parks in `waiting` exactly like an interactive run; the
 stream then closes. After the same key approves, reconnect to
-`/agents/{agent_id}/chat/runs/{run_id}/stream?after_sequence=N` and the resumed
-worker emits the `tool_result` and continues. The non-streaming `/chat`
-endpoint cannot complete an approval-required call; start it through
-`/chat/runs` (202) instead.
+`/agents/{agent_id}/chat/runs/{run_id}/stream?after_sequence=N&stream_epoch=EPOCH`
+and the resumed worker emits the `tool_result` and continues. The
+non-streaming `/chat` endpoint cannot complete an approval-required call;
+start it through `/chat/runs` (202) instead.
 
 Embed, legacy-channel and scheduled entrypoints remain non-interactive: they
 never wait for approval. A tool whose policy requires confirmation fails closed

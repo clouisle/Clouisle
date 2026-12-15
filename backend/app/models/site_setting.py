@@ -178,10 +178,10 @@ KB_DOCUMENT_MAX_MAX_UPLOAD_SIZE_MB = 1024
 WATERMARK_DEFAULT_CONTENT = "{username} {date} {time}"
 WATERMARK_CONTENT_MAX_LENGTH = 200
 WATERMARK_INTEGER_BOUNDS = {
-    "watermark_opacity": (1, 50),
-    "watermark_font_size": (10, 48),
-    "watermark_rotation": (-90, 90),
-    "watermark_gap": (60, 600),
+    "watermark_opacity": (1, 100),
+    "watermark_font_size": (4, 200),
+    "watermark_rotation": (-180, 180),
+    "watermark_gap": (0, 2000),
 }
 
 
@@ -1033,28 +1033,28 @@ DEFAULT_SETTINGS: dict[str, SettingConfig] = {
         "type": "int",
         "category": "watermark",
         "public": True,
-        "desc": "Watermark opacity percentage (1-50)",
+        "desc": "Watermark opacity percentage (1-100)",
     },
     "watermark_font_size": {
         "value": 16,
         "type": "int",
         "category": "watermark",
         "public": True,
-        "desc": "Watermark font size in pixels (10-48)",
+        "desc": "Watermark font size in pixels (4-200)",
     },
     "watermark_rotation": {
         "value": -22,
         "type": "int",
         "category": "watermark",
         "public": True,
-        "desc": "Watermark rotation in degrees (-90-90)",
+        "desc": "Watermark rotation in degrees (-180-180)",
     },
     "watermark_gap": {
         "value": 120,
         "type": "int",
         "category": "watermark",
         "public": True,
-        "desc": "Watermark tile spacing in pixels (60-600)",
+        "desc": "Watermark tile spacing in pixels (0-2000)",
     },
     "watermark_color": {
         "value": "",

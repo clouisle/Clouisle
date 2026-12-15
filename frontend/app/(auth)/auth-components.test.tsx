@@ -7,6 +7,7 @@ import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
 
 import authMessages from '@/i18n/en/auth.json'
 import commonMessages from '@/i18n/en/common.json'
+import siteMessages from '@/i18n/en/siteSettings.json'
 import { authApi } from '@/lib/api'
 import { AuthLayoutShell } from './_components/auth-layout-shell'
 import { LegalMarkdown } from './_components/legal-markdown'
@@ -32,7 +33,11 @@ function render(component: React.ReactNode, search = '') {
   currentSearch = search
   act(() => {
     renderer = create(
-      <NextIntlClientProvider locale="en" timeZone="UTC" messages={{ ...authMessages, ...commonMessages }}>
+      <NextIntlClientProvider
+        locale="en"
+        timeZone="UTC"
+        messages={{ ...authMessages, ...commonMessages, ...siteMessages }}
+      >
         {component}
       </NextIntlClientProvider>,
     )

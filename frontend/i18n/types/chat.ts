@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-09T06:04:00.649Z
+// GENERATED — 2026-12-09T09:12:59.948Z
 // Source: i18n/en/chat.json
 export type ChatMessages = {
   chat: {
@@ -66,6 +66,7 @@ export type ChatMessages = {
       summaryMoreActions: string
       summaryListSeparator: string
       summaryWithDuration: string
+      summaryFailed: string
       stepReadFile: string
       stepViewFile: string
       stepReadFileRange: string
@@ -280,8 +281,7 @@ export type ChatMessages = {
       runStatusStopping: string
       queuedSteering: string
       queuedFollowUp: string
-      userGuidance: string
-      userGuidancePending: string
+      queuedInputs: string
       attachmentsDisabledDuringRun: string
       askUser: {
         title: string

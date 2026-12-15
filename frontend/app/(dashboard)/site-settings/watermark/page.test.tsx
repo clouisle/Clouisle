@@ -18,7 +18,10 @@ const loadedSettings = {
   watermark_color: '#ff0000',
 }
 
-mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
+mock.module('@/lib/i18n', () => ({
+  useTranslations: () => (key: string, values?: Record<string, unknown>) =>
+    values?.min !== undefined ? `${key}:${values.min}-${values.max}` : key,
+}))
 mock.module('sonner', () => ({ toast: { success, error: errorToast } }))
 mock.module('lucide-react', () => ({ Droplets: () => null, Loader2: () => null }))
 mock.module('@/components/ui/card', () => ({
@@ -177,13 +180,33 @@ describe('SiteSettingsWatermarkPage', () => {
 
   test('blocks saving when a number leaves its allowed range', async () => {
     const renderer = await render()
-    await act(async () => input(renderer, 'watermark_gap').props.onChange({ target: { value: '10' } }))
+    await act(async () => input(renderer, 'watermark_gap').props.onChange({ target: { value: '2001' } }))
     await act(async () => saveButton(renderer).props.onClick())
 
     expect(updateWatermark).not.toHaveBeenCalled()
     expect(renderer.root.findAllByProps({ role: 'alert' })[0].children).toEqual([
-      'watermarkRangeError',
+      'watermarkRangeError:0-2000',
     ])
+  })
+
+  test('accepts values at the widened range boundaries', async () => {
+    const renderer = await render()
+    await act(async () => input(renderer, 'watermark_opacity').props.onChange({ target: { value: '100' } }))
+    await act(async () => input(renderer, 'watermark_font_size').props.onChange({ target: { value: '200' } }))
+    await act(async () => input(renderer, 'watermark_rotation').props.onChange({ target: { value: '-180' } }))
+    await act(async () => input(renderer, 'watermark_gap').props.onChange({ target: { value: '2000' } }))
+    await act(async () => saveButton(renderer).props.onClick())
+
+    expect(updateWatermark).toHaveBeenCalledWith({
+      watermark_enabled: true,
+      watermark_content: '{username} {date}',
+      watermark_opacity: 100,
+      watermark_font_size: 200,
+      watermark_rotation: -180,
+      watermark_gap: 2000,
+      watermark_color: '#ff0000',
+    })
+    expect(renderer.root.findAllByProps({ role: 'alert' })).toHaveLength(0)
   })
 
   test('keeps the form unsavable when the initial load fails, then retries', async () => {

@@ -1889,6 +1889,166 @@ class StreamStopDetailTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(resumed.content, "final answer")
         self.assertTrue(resumed.output_truncated)
 
+    async def test_begin_input_round_hook_between_tools_and_after_final_turn(
+        self,
+    ) -> None:
+        from clouisle_harness.context import BudgetedContextStrategy, estimate_tokens
+        from clouisle_harness.engine import _Engine, _ObserverSink
+        from clouisle_harness.types import ToolSpec
+
+        hook_calls: list[tuple[list[object], str, str, int]] = []
+        fallback_consumed: list[object] = []
+
+        class _InputRoundHost:
+            def __init__(self, *, use_round_hook: bool) -> None:
+                self.use_round_hook = use_round_hook
+                self.turn_num = 0
+                if use_round_hook:
+                    self.begin_input_round = self._begin_input_round
+
+            async def _begin_input_round(
+                self,
+                items,
+                *,
+                content: str,
+                reasoning: str,
+                iteration: int,
+            ) -> None:
+                hook_calls.append((list(items), content, reasoning, iteration))
+
+            async def consume_inputs(self):
+                self.turn_num += 1
+                if self.turn_num == 2:
+                    return ["mid-steer"]
+                if self.turn_num == 3:
+                    return ["follow-up"]
+                return []
+
+            async def input_consumed(self, item) -> None:
+                fallback_consumed.append(item)
+
+            async def stop_requested(self) -> bool:
+                return False
+
+            async def is_disconnected(self) -> bool:
+                return False
+
+            async def tools_for_turn(self, _iteration=None):
+                return [ToolSpec(name="ping", description=None, parameters={})]
+
+            def tool_concurrency(self, _name):
+                return "shared"
+
+            def persist_step_per_tool(self):
+                return False
+
+            async def persist_assistant_step(self, *_a, **_kw):
+                pass
+
+            async def persist_tool_result(self, *_a, **_kw):
+                pass
+
+            async def pause(self, _cp):
+                pass
+
+            def calculate_usage(self, **_kw):
+                return (1, 1, 0, 0, 1)
+
+        class _PingProvider:
+            async def tools(self):
+                return []
+
+            def declared_names(self):
+                return ("ping",)
+
+            async def execute(self, _tc, _ctx):
+                return ToolResult("pong")
+
+        # 1. Host with begin_input_round gets called both between tools and after final turn
+        eng = _Engine(
+            run_id="input-round-hook",
+            limits=RunLimits(max_iterations=5),
+            streaming=False,
+            plugin_ids=(),
+            history=[user("hi")],
+            resume_calls=None,
+            resume_visible_names=None,
+            iteration=0,
+            model=ScriptedModel(
+                [
+                    ModelReply(
+                        tool_calls=[call("c1", "ping")],
+                        finish_reason=FinishReason.TOOL_CALLS,
+                    ),
+                    ModelReply(
+                        content="first final",
+                        reasoning_content="first think",
+                        finish_reason=FinishReason.STOP,
+                    ),
+                    ModelReply(
+                        content="second final",
+                        finish_reason=FinishReason.STOP,
+                    ),
+                ]
+            ),
+            tool_providers=[_PingProvider()],
+            context_strategy=BudgetedContextStrategy(),
+            host=_InputRoundHost(use_round_hook=True),
+            sink=_ObserverSink(()),
+            checkpoint_store=None,
+            estimate_tokens=estimate_tokens,
+            save_checkpoint=False,
+        )
+        res = await eng.execute()
+        self.assertEqual(res.status, RunStatus.COMPLETED)
+        self.assertEqual(res.content, "second final")
+        self.assertEqual(len(hook_calls), 2)
+        self.assertEqual(hook_calls[0][0], ["mid-steer"])
+        self.assertEqual(hook_calls[0][1], "")
+        self.assertEqual(hook_calls[1][0], ["follow-up"])
+        self.assertEqual(hook_calls[1][1], "first final")
+        self.assertEqual(hook_calls[1][2], "first think")
+        self.assertEqual(fallback_consumed, [])
+
+        # 2. Host without begin_input_round preserves input_consumed fallback
+        hook_calls.clear()
+        eng_fallback = _Engine(
+            run_id="input-round-fallback",
+            limits=RunLimits(max_iterations=5),
+            streaming=False,
+            plugin_ids=(),
+            history=[user("hi")],
+            resume_calls=None,
+            resume_visible_names=None,
+            iteration=0,
+            model=ScriptedModel(
+                [
+                    ModelReply(
+                        tool_calls=[call("c1", "ping")],
+                        finish_reason=FinishReason.TOOL_CALLS,
+                    ),
+                    ModelReply(
+                        content="first final",
+                        finish_reason=FinishReason.STOP,
+                    ),
+                    ModelReply(
+                        content="second final",
+                        finish_reason=FinishReason.STOP,
+                    ),
+                ]
+            ),
+            tool_providers=[_PingProvider()],
+            context_strategy=BudgetedContextStrategy(),
+            host=_InputRoundHost(use_round_hook=False),
+            sink=_ObserverSink(()),
+            checkpoint_store=None,
+            estimate_tokens=estimate_tokens,
+            save_checkpoint=False,
+        )
+        res_fb = await eng_fallback.execute()
+        self.assertEqual(res_fb.status, RunStatus.COMPLETED)
+        self.assertEqual(fallback_consumed, ["mid-steer", "follow-up"])
+
 
 def _pause_tool_fn(name: str):
     def handler(tc, _ctx):

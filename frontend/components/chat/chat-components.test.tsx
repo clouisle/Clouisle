@@ -17,6 +17,7 @@ const Icon = (props: React.ComponentProps<'svg'>) => <svg {...props} />
 mock.module('lucide-react', () => ({
   AlertTriangle: Icon,
   ArrowDown: Icon,
+  ArrowDownIcon: Icon,
   ArrowUp: Icon,
   Brain: Icon,
   Check: Icon,

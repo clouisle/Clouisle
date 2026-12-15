@@ -43,6 +43,7 @@ def _run(status=AgentRunStatus.QUEUED, **values):
         error_code=None,
         error_message=None,
         celery_task_id=None,
+        worker_generation=0,
     )
     run.updated_at = None
     run.save = AsyncMock(return_value=None)
@@ -70,6 +71,15 @@ class FakeRedis:
     async def delete(self, key):
         self.data.pop(key, None)
         return True
+
+    async def eval(self, script, numkeys, key, owner, *args):
+        assert numkeys == 1
+        if self.data.get(key) != owner:
+            return 0
+        if "EXPIRE" in script:
+            return int(await self.expire(key, int(args[0])))
+        assert "DEL" in script
+        return int(await self.delete(key))
 
     async def rpush(self, key, value):
         if key not in self.data or not isinstance(self.data[key], list):
@@ -129,6 +139,24 @@ def patched_store(monkeypatch, fake_redis):
     from app.services import agent_run_worker as worker
 
     worker.agent_run_store = agent_run_store
+
+    class StubStream:
+        def __init__(self, _run_id, worker_generation=None):
+            self.worker_generation = worker_generation
+            self.sequence = 0
+
+        async def seed_sequence(self):
+            return None
+
+        async def publish(self, event_type, payload=None, **_kwargs):
+            self.sequence += 1
+            return SimpleNamespace(
+                type=event_type,
+                payload=payload or {},
+                sequence=self.sequence,
+            )
+
+    monkeypatch.setattr(worker, "AgentRunStream", StubStream)
 
     run = _run(status=AgentRunStatus.QUEUED)
     agent = SimpleNamespace(
@@ -407,7 +435,7 @@ async def test_run_agent_round_lock_busy_publishes_error_and_fails(
     monkeypatch.setattr(
         worker,
         "AgentRunStream",
-        lambda _id: SimpleNamespace(
+        lambda _id, _generation=None: SimpleNamespace(
             seed_sequence=AsyncMock(),
             publish=_publish,
         ),
@@ -791,6 +819,7 @@ async def test_claim_queued_run_handles_missing_and_started_runs(
     assert already_started.status == AgentRunStatus.RUNNING
     assert already_started.save.await_args.kwargs["update_fields"] == [
         "status",
+        "worker_generation",
         "updated_at",
     ]
 
@@ -950,7 +979,9 @@ async def test_run_agent_round_stop_request_stops_and_publishes(monkeypatch):
         monkeypatch.setattr(
             worker,
             "AgentRunStream",
-            lambda _id: SimpleNamespace(seed_sequence=AsyncMock(), publish=_publish),
+            lambda _id, _generation=None: SimpleNamespace(
+                seed_sequence=AsyncMock(), publish=_publish
+            ),
         )
 
         result = await run_agent_round({"run_id": str(run.id)})
@@ -1115,7 +1146,9 @@ async def test_run_agent_round_lock_busy_returns_unchanged_status(monkeypatch):
     monkeypatch.setattr(
         worker,
         "AgentRunStream",
-        lambda _id: SimpleNamespace(seed_sequence=AsyncMock(), publish=AsyncMock()),
+        lambda _id, _generation=None: SimpleNamespace(
+            seed_sequence=AsyncMock(), publish=AsyncMock()
+        ),
     )
 
     result = await run_agent_round(
@@ -1243,7 +1276,9 @@ def _prepare_full_round(
         worker, "_create_placeholder", AsyncMock(return_value=canonical)
     )
     monkeypatch.setattr(worker, "_rebuild_context", _rebuild)
-    monkeypatch.setattr(worker, "AgentRunStream", lambda _run_id: stream)
+    monkeypatch.setattr(
+        worker, "AgentRunStream", lambda _run_id, _generation=None: stream
+    )
     monkeypatch.setattr(
         worker.agent_run_store, "acquire_run_lock", AsyncMock(return_value=True)
     )
@@ -2248,7 +2283,7 @@ def _prepare_lock_busy_round(
         AsyncMock(side_effect=pending_inputs),
     )
     monkeypatch.setattr(worker.agent_run_store, "transition_run_if_status", transition)
-    monkeypatch.setattr(worker, "AgentRunStream", lambda _id: stream)
+    monkeypatch.setattr(worker, "AgentRunStream", lambda _id, _generation=None: stream)
     return stream
 
 

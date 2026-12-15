@@ -99,8 +99,14 @@ export function createEmbedChatAdapter(agentId: string, apiKey: string): ChatPag
 
     chatStream: (id, request) => embedApi.chatStream(id, request, apiKey),
     startRun: (id, request) => embedApi.startRun(id, request, apiKey),
-    streamRun: (id, runId, afterSequence) => embedApi.streamRun(id, runId, apiKey, afterSequence),
+    streamRun: (id, runId, afterSequence, knownSequence, streamEpoch) =>
+      streamEpoch
+        ? embedApi.streamRun(id, runId, apiKey, afterSequence, knownSequence, streamEpoch)
+        : knownSequence
+          ? embedApi.streamRun(id, runId, apiKey, afterSequence, knownSequence)
+          : embedApi.streamRun(id, runId, apiKey, afterSequence),
     getRunStatus: (id, runId) => embedApi.getRunStatus(id, runId, apiKey),
+    getRunSnapshot: (id, runId) => embedApi.getRunSnapshot(id, runId, apiKey),
     getRunEvents: (id, runId, afterSequence) => embedApi.getRunEvents(id, runId, apiKey, afterSequence),
     postRunInput: (id, runId, body) => embedApi.postRunInput(id, runId, body, apiKey),
     postRunAnswer: (id, runId, body: AgentRunAnswerInput) => embedApi.postRunAnswer(id, runId, body, apiKey),

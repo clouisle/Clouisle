@@ -4,6 +4,7 @@ import { NextIntlClientProvider } from '@/lib/i18n'
 import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
 import { authApi, colslandApi, teamsApi, type User } from '@/lib/api'
 import platformMessages from '@/i18n/en/platform.json'
+import commonMessages from '@/i18n/en/common.json'
 import ColslandPage from './page'
 
 mock.module('@/lib/navigation', () => ({
@@ -31,7 +32,11 @@ function storage(): Storage {
 
 function renderPage() {
   return create(
-    <NextIntlClientProvider locale="en" timeZone="UTC" messages={platformMessages}>
+    <NextIntlClientProvider
+      locale="en"
+      timeZone="UTC"
+      messages={{ ...platformMessages, common: commonMessages.common }}
+    >
       <ColslandPage />
     </NextIntlClientProvider>,
   )

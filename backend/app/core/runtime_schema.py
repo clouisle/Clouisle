@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 # Increment whenever adding a schema or data migration to run_bootstrap_steps.
 # Revisions are monotonic across releases; never reuse or decrease a revision.
-SCHEMA_REVISION = 14
+SCHEMA_REVISION = 18
 
 # Representative tables from each schema era. Absence means the database was
 # never bootstrapped or a release added a table that has not been created yet.
@@ -94,14 +94,58 @@ async def validate_runtime_schema() -> None:
         )
 
 
+async def _repair_performance_indexes() -> None:
+    """Rebuild performance-only indexes missing from a completed revision.
+
+    A concurrent index build is deliberately nonfatal, so bootstrap can record
+    the schema revision while the index is absent; without this check that
+    revision would skip the index forever. The catalog check stays cheap and
+    runs on every startup. The bootstrap advisory lock is only taken when an
+    index is actually missing, and the missing set is rechecked under it
+    because another worker may have built the index meanwhile. Repair failure
+    stays nonfatal: the index only affects performance and the next startup
+    retries.
+    """
+    from app.core.db_bootstrap import bootstrap_lock
+    from app.core.init_data import (
+        build_startup_performance_indexes,
+        missing_startup_performance_indexes,
+    )
+
+    try:
+        missing = await missing_startup_performance_indexes()
+        if not missing:
+            return
+        async with bootstrap_lock():
+            missing = await missing_startup_performance_indexes()
+            if not missing:
+                return
+            logger.info("Repairing missing performance indexes: %s", ", ".join(missing))
+            await build_startup_performance_indexes(missing)
+    except Exception:
+        logger.warning(
+            "Could not repair startup performance indexes; the next startup retries",
+            exc_info=True,
+        )
+
+
 async def ensure_runtime_schema() -> None:
-    """Run each schema revision once, with a locked recheck for other workers."""
+    """Run each schema revision once, with a locked recheck for other workers.
+
+    Performance-only indexes are also repaired when the revision is already
+    current, because a failed concurrent build is recorded with the revision.
+    A worker that discovers the current revision after waiting for the lock
+    skips the repair: the worker that finished the bootstrap just attempted
+    those indexes.
+    """
     revision = await current_schema_revision()
     if revision is not None and revision > SCHEMA_REVISION:
         await validate_runtime_schema()
+        await _repair_performance_indexes()
         return
     if revision == SCHEMA_REVISION:
         if not await missing_required_tables():
+            await _repair_performance_indexes()
             return
 
     from app.core.db_bootstrap import bootstrap_lock, run_bootstrap_steps

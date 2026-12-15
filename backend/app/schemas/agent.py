@@ -1117,6 +1117,7 @@ class RunEventOut(BaseModel):
 
     run_id: str
     sequence: int
+    stream_epoch: str | None = None
     timestamp: str
     round_id: str | None = None
     message_id: str | None = None

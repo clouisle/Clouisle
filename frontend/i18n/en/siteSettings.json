@@ -548,7 +548,7 @@
     "watermarkPreviewDescription": "Preview uses a sample user name and the current time.",
     "watermarkContentRequired": "Watermark text is required",
     "watermarkContentTooLong": "Watermark text must be 200 characters or fewer",
-    "watermarkRangeError": "Value is out of the allowed range",
+    "watermarkRangeError": "Value must be between {min} and {max}",
     "memorySettings": {
       "title": "Background Memory Extraction",
       "description": "Automatically extract and store user knowledge in the vector knowledge base after conversations.",

@@ -33,7 +33,7 @@ export function ConversationMessageList({
   ...props
 }: ConversationMessageListProps) {
   return (
-    <div className={cn('flex-1 overflow-y-auto', className)} {...props}>
+    <div className={cn('scroll-fade-y flex-1 overflow-y-auto', className)} {...props}>
       <div className="p-6 space-y-6">
         {messages.map((message) => (
           <Message

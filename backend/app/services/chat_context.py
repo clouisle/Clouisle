@@ -34,6 +34,8 @@ from app.models.agent import (
     Conversation,
     Message as ConversationMessage,
     MessageRole as ConversationMessageRole,
+    MessageRoundRole,
+    MessageRoundStatus,
 )
 from app.services.message_branching import (
     get_visible_conversation_messages,
@@ -157,6 +159,53 @@ def _history_override_is_active_delta(
             for item in history_override
         )
     )
+
+
+def _normalize_round_history_order(
+    history: Sequence[ConversationMessage],
+) -> list[ConversationMessage]:
+    """Ensure each round's canonical assistant_final follows its step/tool rows."""
+    round_buckets: dict[str, list[ConversationMessage]] = {}
+    for msg in history:
+        rid = getattr(msg, "round_id", None)
+        if rid is not None:
+            round_buckets.setdefault(str(rid), []).append(msg)
+
+    if not round_buckets:
+        return list(history)
+
+    def _round_sort_key(msg: ConversationMessage) -> tuple[int, int]:
+        r_role = getattr(msg, "round_role", None)
+        r_role_val = getattr(r_role, "value", r_role)
+        is_canonical = bool(getattr(msg, "is_round_canonical", False))
+        if (
+            msg.role == ConversationMessageRole.USER
+            or r_role_val == MessageRoundRole.USER_INPUT.value
+        ):
+            bucket = 0
+        elif is_canonical and r_role_val == MessageRoundRole.ASSISTANT_FINAL.value:
+            bucket = 2
+        else:
+            bucket = 1
+        r_idx = getattr(msg, "round_index", 0) or 0
+        return (bucket, int(r_idx))
+
+    ordered: list[ConversationMessage] = []
+    emitted_rounds: set[str] = set()
+    for msg in history:
+        rid = getattr(msg, "round_id", None)
+        if rid is None:
+            ordered.append(msg)
+            continue
+        key = str(rid)
+        if key in emitted_rounds:
+            continue
+        emitted_rounds.add(key)
+        bucket_msgs = round_buckets[key]
+        if len(bucket_msgs) > 1:
+            bucket_msgs.sort(key=_round_sort_key)
+        ordered.extend(bucket_msgs)
+    return ordered
 
 
 def _matches_protected_round(
@@ -1197,6 +1246,7 @@ async def _build_messages_with_file_content(
             for message in history
             if not _matches_protected_round(message.round_id, protected_round_id)
         ]
+    history = _normalize_round_history_order(history)
     compression_cfg = get_context_compression_config(agent)
     max_rehydrated_views = int(
         compression_cfg.get(
@@ -1330,6 +1380,20 @@ async def _build_messages_with_file_content(
             continue
 
         if msg.role == ConversationMessageRole.ASSISTANT:
+            round_status = getattr(msg, "round_status", None)
+            round_status_val = getattr(round_status, "value", round_status)
+            round_role = getattr(msg, "round_role", None)
+            round_role_val = getattr(round_role, "value", round_role)
+            if (
+                getattr(msg, "is_round_canonical", False)
+                and round_role_val == MessageRoundRole.ASSISTANT_FINAL.value
+                and round_status_val in (MessageRoundStatus.STEERED.value, None)
+                and not (msg.content or "").strip()
+                and not (msg.reasoning_content or "").strip()
+                and not getattr(msg, "provider_parts", None)
+                and not msg.tool_calls
+            ):
+                continue
             tool_calls, new_tool_call_ids = _build_assistant_tool_calls(msg.tool_calls)
             valid_tool_call_ids.update(new_tool_call_ids)
             _append_message(

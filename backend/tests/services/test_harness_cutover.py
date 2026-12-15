@@ -72,6 +72,15 @@ class _Redis:
         self.data.pop(key, None)
         return True
 
+    async def eval(self, script, numkeys, key, owner, *args):
+        assert numkeys == 1
+        if self.data.get(key) != owner:
+            return 0
+        if "EXPIRE" in script:
+            return int(await self.expire(key, int(args[0])))
+        assert "DEL" in script
+        return int(await self.delete(key))
+
     async def rpush(self, key, value):
         values = self.data.setdefault(key, [])
         assert isinstance(values, list)
