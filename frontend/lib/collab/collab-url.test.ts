@@ -2,14 +2,14 @@ import { afterEach, describe, expect, test } from 'bun:test'
 
 import { resolveCollabUrl } from './collab-url'
 
-const original = process.env.NEXT_PUBLIC_COLLAB_URL
+const original = import.meta.env.VITE_COLLAB_URL
 const originalWindow = globalThis.window
 
 afterEach(() => {
   if (original === undefined) {
-    delete process.env.NEXT_PUBLIC_COLLAB_URL
+    delete import.meta.env.VITE_COLLAB_URL
   } else {
-    process.env.NEXT_PUBLIC_COLLAB_URL = original
+    import.meta.env.VITE_COLLAB_URL = original
   }
   if (originalWindow === undefined) {
     Reflect.deleteProperty(globalThis, 'window')
@@ -20,12 +20,12 @@ afterEach(() => {
 
 describe('collaboration endpoint resolution', () => {
   test('uses the configured URL and strips trailing slashes', () => {
-    process.env.NEXT_PUBLIC_COLLAB_URL = 'wss://collab.example.com/collab//'
+    import.meta.env.VITE_COLLAB_URL = 'wss://collab.example.com/collab//'
     expect(resolveCollabUrl()).toBe('wss://collab.example.com/collab')
   })
 
   test('defaults to the current origin with a websocket scheme', () => {
-    delete process.env.NEXT_PUBLIC_COLLAB_URL
+    delete import.meta.env.VITE_COLLAB_URL
     Reflect.deleteProperty(globalThis, 'window')
     expect(resolveCollabUrl()).toBe('')
 

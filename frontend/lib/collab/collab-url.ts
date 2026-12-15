@@ -3,12 +3,12 @@ import { API_BASE_URL } from '@/lib/constants'
 /**
  * Collaboration WebSocket endpoint.
  *
- * It lives under the normal API prefix, so the existing `/api` proxy (Next
- * rewrites in development, the ingress in production) also forwards the
+ * It lives under the normal API prefix, so the existing `/api` proxy (the Vite
+ * dev server in development, the gateway in production) also forwards the
  * WebSocket upgrade. No separate service or port is involved.
  */
 export function resolveCollabUrl(): string {
-  const configured = process.env.NEXT_PUBLIC_COLLAB_URL?.trim()
+  const configured = import.meta.env.VITE_COLLAB_URL?.trim()
   if (configured) {
     return configured.replace(/\/+$/, '')
   }
