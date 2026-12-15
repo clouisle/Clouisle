@@ -358,11 +358,16 @@
     animation-fill-mode: both;
   }
 
+  /*
+   * Without scroll timelines the fades cannot reveal on scroll, so keep them
+   * at 0px (their @property initial value) instead of permanently dimming the
+   * first line and both horizontal edges.
+   */
   @supports not (animation-timeline: scroll()) {
-    --scroll-fade-t: var(--_scroll-fade-size-t);
-    --scroll-fade-b: var(--_scroll-fade-size-b);
-    --scroll-fade-s: var(--_scroll-fade-size-s);
-    --scroll-fade-e: var(--_scroll-fade-size-e);
+    --scroll-fade-t: 0px;
+    --scroll-fade-b: 0px;
+    --scroll-fade-s: 0px;
+    --scroll-fade-e: 0px;
   }
 }
 
