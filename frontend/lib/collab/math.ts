@@ -8,7 +8,7 @@ import {
 } from '@blocknote/core'
 import katex from 'katex'
 import { Plugin, TextSelection } from '@tiptap/pm/state'
-import type { EditorView } from '@tiptap/pm/view'
+import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import './math.css'
 
 /**
@@ -646,6 +646,37 @@ export const mathMarkdownExtension = createExtension(() => ({
   key: 'colsland-math-markdown',
   runsBefore: ['default'],
   prosemirrorPlugins: [
+    new Plugin({
+      props: {
+        decorations(state) {
+          const decorations: Decoration[] = []
+          state.doc.descendants((node, pos) => {
+            if (!node.isText || !node.text || node.marks.some(mark => mark.type.spec.code)) return
+            const parent = state.doc.resolve(pos).parent
+            if (parent.type.spec.code) return
+            const pattern = /(?<![\\$])\$([^$\n]+?)(?<!\\)\$(?![\d$])/g
+            for (const match of node.text.matchAll(pattern)) {
+              const latex = match[1]
+              if (!latex.trim() || /^\s|\s$/.test(latex)) continue
+              const start = pos + match.index!
+              const end = start + match[0].length
+              if (state.selection.from <= end && state.selection.to >= start) continue
+              const result = renderMath(latex, false)
+              if (result.error) continue
+              decorations.push(Decoration.inline(start, end, { class: 'colsland-math-source-hidden' }))
+              decorations.push(Decoration.widget(end, () => {
+                const element = document.createElement('span')
+                element.className = 'colsland-math-text-preview'
+                element.contentEditable = 'false'
+                element.innerHTML = result.html
+                return element
+              }, { side: -1 }))
+            }
+          })
+          return DecorationSet.create(state.doc, decorations)
+        },
+      },
+    }),
     new Plugin({
       props: {
         handleTextInput(view, from, to, text) {

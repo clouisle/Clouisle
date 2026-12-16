@@ -307,6 +307,31 @@ describe('KaTeX rendering', () => {
 })
 
 describe('Markdown formula input and paste', () => {
+  test('renders existing formula text without changing its source or code', () => {
+    const editor = BlockNoteEditor.create({
+      schema: documentSchema,
+      extensions: [mathMarkdownExtension()],
+    })
+    const host = document.createElement('div')
+    document.body.append(host)
+    editor.mount(host)
+    try {
+      editor.replaceBlocks(editor.document, [
+        { type: 'paragraph', content: 'Value $\\mathrm{TCP}(D)$ end' },
+        { type: 'codeBlock', content: '$x$' },
+      ])
+      editor.setTextCursorPosition(editor.document[1], 'end')
+      expect(host.querySelector('.colsland-math-text-preview .katex')).not.toBeNull()
+      expect(host.querySelectorAll('.colsland-math-text-preview')).toHaveLength(1)
+      expect(JSON.stringify(editor.document)).toContain('$\\\\mathrm{TCP}(D)$')
+      editor.setTextCursorPosition(editor.document[0], 'start')
+      expect(host.querySelector('.colsland-math-text-preview .katex')).not.toBeNull()
+    } finally {
+      editor.unmount()
+      host.remove()
+    }
+  })
+
   test('formats node source with standard delimiters', () => {
     expect(formatMathMarkdown(MATH_INLINE_TYPE, 'x')).toBe('$x$')
     expect(formatMathMarkdown(MATH_BLOCK_TYPE, 'x')).toBe('$$x$$')

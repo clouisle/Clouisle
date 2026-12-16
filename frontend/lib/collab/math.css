@@ -181,3 +181,7 @@
 .bn-root[data-color-scheme='dark'] .colsland-math:focus-within {
   background: color-mix(in srgb, white 7%, transparent);
 }
+.colsland-math-source-hidden {
+  font-size: 0;
+}
+
