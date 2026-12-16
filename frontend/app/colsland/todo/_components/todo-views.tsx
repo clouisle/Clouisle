@@ -547,15 +547,23 @@ function TodoListRow({
         )}
       </div>
       <div className="flex min-w-0 max-w-[55%] shrink-0 flex-wrap items-center justify-end gap-x-3 gap-y-1 text-xs text-muted-foreground sm:gap-x-5">
-        {preferences.listGroup !== 'status' && <StatusBadge status={todo.status} />}
+        {preferences.listGroup !== 'status' && (
+          <span className="inline-flex items-center rounded bg-muted px-2 py-0.5 font-medium">
+            <StatusBadge status={todo.status} />
+          </span>
+        )}
         {preferences.cardFields.includes('subtasks') && <SubtaskProgress todo={todo} />}
         {preferences.cardFields.includes('project') && todo.project_name && (
-          <span className="hidden min-w-0 items-center gap-1.5 text-xs text-muted-foreground sm:inline-flex">
+          <span className="hidden min-w-0 items-center gap-1.5 rounded bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground sm:inline-flex">
             <TodoProjectLogo icon={todo.project_icon} />
             <span className="max-w-32 truncate">{todo.project_name}</span>
           </span>
         )}
-        {preferences.cardFields.includes('due_date') && <DueBadge todo={todo} showIcon />}
+        {preferences.cardFields.includes('due_date') && todo.due_date && (
+          <span className="inline-flex items-center rounded bg-muted/60 px-2 py-0.5 font-medium">
+            <DueBadge todo={todo} showIcon />
+          </span>
+        )}
         {(showAssignee || preferences.cardFields.includes('assignee')) && (
           <TodoAssignee name={todo.assignee_name || t('unassigned')} avatarUrl={todo.assignee_avatar_url} assigned={Boolean(todo.assignee_id)} className="max-w-24" />
         )}
