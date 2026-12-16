@@ -165,7 +165,7 @@ mock.module('streamdown', () => ({
 mock.module('shiki', () => ({ bundledLanguages: { javascript: {} }, codeToTokens }))
 mock.module('@streamdown/math', () => ({ createMathPlugin: () => ({}) }))
 // Dynamic import is required so Bun module mocks are registered before Message evaluates.
-const { Message } = await import('./message')
+const { Message, TextWithCitations } = await import('./message')
 
 const roots: Root[] = []
 afterEach(() => {
@@ -1995,6 +1995,57 @@ describe('message behavior', () => {
     }] }} />)
 
     expect(lastStreamdownProps.children).toBe('中文公式 $x^2$\n\n~~~tex\n\\(tilde\\)\n~~~\n\n```tex\n\\(backtick\\)\n```\n\n    \\(indented\\)\n\n结束 $y$')
+  })
+
+  test('matches inline code within each paragraph and keeps list continuation citations', () => {
+    renderToStaticMarkup(<Message
+      message={{
+        id: 'paragraph-and-list-boundaries',
+        role: 'assistant',
+        parts: [
+          {
+            type: 'text',
+            state: 'done',
+            text: 'First `\n\nSee \\(x\\) [[cite:src]] `\n\n1. First\n\n    More [[cite:list_src]]',
+          },
+          { type: 'source-url', sourceId: 'src', url: 'https://example.test/src' },
+          { type: 'source-url', sourceId: 'list_src', url: 'https://example.test/list' },
+        ],
+      }}
+    />)
+
+    expect(lastStreamdownProps.children).toBe(
+      'First `\n\nSee $x$ [1](#clouisle-citation=src) `\n\n1. First\n\n    More [2](#clouisle-citation=list_src)',
+    )
+  })
+
+  test('keeps inline code across soft line breaks and protects quoted code fences', () => {
+    renderToStaticMarkup(<Message message={{
+      id: 'soft-break-and-quote',
+      role: 'assistant',
+      parts: [{ type: 'text', state: 'done', text: '> ~~~tex\n> \\(x\\)\n> ~~~\n\n> \\(y\\)' }],
+    }} />)
+
+    expect(lastStreamdownProps.children).toBe('> ~~~tex\n> \\(x\\)\n> ~~~\n\n> $y$')
+
+    renderToStaticMarkup(<Message message={{
+      id: 'soft-break',
+      role: 'assistant',
+      parts: [{ type: 'text', state: 'done', text: 'Before `\\(code\nspan\\)` and \\(prose\\)' }],
+    }} />)
+    expect(lastStreamdownProps.children).toBe('Before `\\(code\nspan\\)` and $prose$')
+  })
+
+  test('renders literal citation markers and normalizes math when citation processing is off', () => {
+    renderToStaticMarkup(<TextWithCitations
+      text={'Literal `[[cite:example]]` and [[cite:prose]] with \\(x\\)'}
+      sources={[]}
+      processCitations={false}
+    />)
+
+    expect(lastStreamdownProps.children).toBe(
+      'Literal `[[cite:example]]` and [[cite:prose]] with $x$',
+    )
   })
 
   test('highlights the actively spoken plain-text sentence and clears it on completion', async () => {

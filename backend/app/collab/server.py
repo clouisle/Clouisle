@@ -73,7 +73,6 @@ from app.collab.schema import (
     CAP_MENTION,
     doc_required_schema_capabilities,
     required_capabilities_after_update,
-    state_required_schema_capabilities,
     update_has_unresolved_structs,
 )
 from app.core.config import settings
@@ -240,10 +239,12 @@ class CollabWebsocketServer(WebsocketServer):
     def _refresh_pending_updates(
         self, name: str, room: YRoom, updates: list[bytes]
     ) -> None:
-        """Keep only updates whose structs the live document has not absorbed."""
+        """Keep one copy of each update whose structs the live document has not absorbed."""
         state = room.ydoc.get_state()
         pending = [
-            update for update in updates if update_has_unresolved_structs(update, state)
+            update
+            for update in dict.fromkeys(updates)
+            if update_has_unresolved_structs(update, state)
         ]
         if pending:
             self._pending_updates[name] = pending
@@ -741,22 +742,54 @@ class CollabWebsocketServer(WebsocketServer):
                 # here would make its final ``remove`` raise KeyError.
                 await client.close(1001)
 
+    def _resync_schema_capabilities(
+        self,
+        room: YRoom,
+        pending_updates: list[bytes],
+        checkpoint_state: bytes | None,
+        updates: list[bytes],
+    ) -> frozenset[str]:
+        """Capabilities needed once resync state reaches the live room.
+
+        The durable checkpoint may omit structs Yjs buffered while waiting for
+        a dependency, and the live room may still retain them as pending
+        updates. Replay live state, pending updates, and loaded rows together so
+        a dependency arriving in the log cannot integrate a formula into a room
+        whose legacy clients were never closed.
+        """
+        candidate = Doc()
+        try:
+            candidate.apply_update(room.ydoc.get_update())
+            for pending_update in pending_updates:
+                candidate.apply_update(pending_update)
+            if checkpoint_state is not None:
+                candidate.apply_update(checkpoint_state)
+            for update in updates:
+                candidate.apply_update(update)
+            return doc_required_schema_capabilities(candidate)
+        except Exception:
+            self.log.exception("Unable to inspect collaboration resync state")
+            return ALL_SCHEMA_CAPABILITIES
+
     async def resync_rooms(self) -> None:
         """Replay the persisted log into every local room (idempotent)."""
         for name, room in list(self.rooms.items()):
             try:
                 checkpoint_state, updates = await load_state(UUID(name))
                 async with self._lock_for(name):
+                    pending_updates = self._pending_updates.get(name, ())
                     await self._close_incompatible_clients(
                         room,
-                        state_required_schema_capabilities(checkpoint_state, updates),
+                        self._resync_schema_capabilities(
+                            room, pending_updates, checkpoint_state, updates
+                        ),
                     )
                     if checkpoint_state is not None:
                         room.ydoc.apply_update(checkpoint_state)
                     for update in updates:
                         room.ydoc.apply_update(update)
                     self._refresh_pending_updates(
-                        name, room, [*self._pending_updates.get(name, ()), *updates]
+                        name, room, [*pending_updates, *updates]
                     )
             except Exception:  # pragma: no cover - database outage path
                 self.log.exception("Failed to resync collaboration room %s", name)

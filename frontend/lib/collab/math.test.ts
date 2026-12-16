@@ -319,6 +319,37 @@ describe('KaTeX rendering', () => {
     formula.destroy()
   })
 
+  test('applying an edit after the ancestor turns read-only rejects it synchronously', () => {
+    const changes: string[] = []
+    const formula = createMathDom({
+      type: MATH_INLINE_TYPE,
+      latex: 'x^2',
+      canEdit: () => true,
+      onChange: latex => changes.push(latex),
+    })
+    const host = document.createElement('div')
+    host.setAttribute('data-colsland-readonly', 'false')
+    host.append(formula.dom)
+    document.body.append(host)
+    formula.dom.dispatchEvent(new CustomEvent(MATH_EDIT_EVENT))
+    expect(formula.dom.dataset.editing).toBe('true')
+    formula.dom.querySelector<HTMLInputElement>('.colsland-math-input')!.value =
+      'changed'
+
+    host.setAttribute('data-colsland-readonly', 'true')
+    formula.dom
+      .querySelector<HTMLButtonElement>('[data-math-apply]')!
+      .click()
+
+    expect(changes).toEqual([])
+    expect(formula.getLatex()).toBe('x^2')
+    expect(formula.dom.dataset.editing).toBeUndefined()
+    expect(
+      formula.dom.querySelector<HTMLElement>('.colsland-math-editor')!.hidden,
+    ).toBe(true)
+    formula.destroy()
+  })
+
   test('cancelling an edit returns focus to the document for inline and block formulas', () => {
     for (const type of [MATH_INLINE_TYPE, MATH_BLOCK_TYPE] as const) {
       const surface = document.createElement('div')
@@ -460,6 +491,38 @@ describe('Markdown formula input and paste', () => {
     expect(serialized).toContain('"latex":"z"')
   })
 
+  test('matches inline code only against runs of the exact length', () => {
+    expect(parseMathMarkdown('`` `$a$` `` $x$')).toEqual([
+      {
+        type: 'paragraph',
+        content: [
+          { type: 'text', text: '`` `$a$` `` ', styles: {} },
+          { type: 'mathInline', props: { latex: 'x' } },
+        ],
+      },
+    ])
+  })
+
+  test(
+    'parses many unmatched backtick runs without rescanning the suffix',
+    () => {
+      const runs = Array.from({ length: 1500 }, (_, index) =>
+        '`'.repeat(index + 1),
+      ).join(' ')
+      const parsed = parseMathMarkdown(`${runs} $x$`)
+      expect(parsed).not.toBeNull()
+      const last = parsed!.at(-1)
+      expect(last?.type).toBe('paragraph')
+      if (last?.type === 'paragraph') {
+        expect(last.content.at(-1)).toEqual({
+          type: 'mathInline',
+          props: { latex: 'x' },
+        })
+      }
+    },
+    2000,
+  )
+
   test('pasted formulas become nodes in a real editor', () => {
     const editor = BlockNoteEditor.create({ schema: documentSchema })
     const host = document.createElement('div')
@@ -595,6 +658,84 @@ describe('Markdown formula input and paste', () => {
       expect(blocks[1].props).toMatchObject({ latex: 'y' })
       expect(JSON.stringify(blocks[2].content)).toContain('"right"')
       expect(JSON.stringify(blocks)).not.toContain('OLD')
+    } finally {
+      editor.unmount()
+      host.remove()
+    }
+  })
+
+  test('pasting a formula block inside a table cell keeps the table intact', async () => {
+    const editor = BlockNoteEditor.create({ schema: documentSchema })
+    const host = document.createElement('div')
+    document.body.append(host)
+    editor.mount(host)
+    try {
+      const table = await editor.tryParseHTMLToBlocks(
+        '<table><tr><td>first</td><td>second</td></tr></table>',
+      )
+      editor.replaceBlocks(editor.document, table)
+      const view = editor.prosemirrorView
+      let cellStart = -1
+      view.state.doc.descendants((node, pos) => {
+        if (cellStart === -1 && node.type.name === 'tableParagraph') {
+          cellStart = pos + 1
+          return false
+        }
+        return true
+      })
+      view.dispatch(
+        view.state.tr.setSelection(
+          TextSelection.create(view.state.doc, cellStart, cellStart + 5),
+        ),
+      )
+
+      expect(
+        insertPastedMath(editor, {
+          types: ['text/plain'],
+          getData: type => (type === 'text/plain' ? '$$x$$' : ''),
+        }),
+      ).toBe(true)
+
+      const blocks = editor.document
+      const tableBlock = blocks.find(block => block.type === 'table')
+      expect(tableBlock).toBeDefined()
+      const tableContent = JSON.stringify(tableBlock)
+      expect(tableContent).toContain('first')
+      expect(tableContent).toContain('second')
+      expect(
+        blocks.some(
+          block =>
+            block.type === MATH_BLOCK_TYPE &&
+            'latex' in block.props &&
+            block.props.latex === 'x',
+        ),
+      ).toBe(true)
+    } finally {
+      editor.unmount()
+      host.remove()
+    }
+  })
+
+  test('pasting a formula block replaces an empty paragraph without dropping its child blocks', () => {
+    const editor = BlockNoteEditor.create({ schema: documentSchema })
+    const host = document.createElement('div')
+    document.body.append(host)
+    editor.mount(host)
+    try {
+      editor.replaceBlocks(editor.document, [
+        {
+          type: 'paragraph',
+          content: '',
+          children: [{ type: 'paragraph', content: 'child' }],
+        },
+      ])
+      editor.setTextCursorPosition(editor.document[0], 'start')
+
+      expect(insertMathMarkdown(editor, '$$x$$')).toBe(true)
+
+      const blocks = editor.document
+      expect(blocks.some(block => block.type === MATH_BLOCK_TYPE)).toBe(true)
+      expect(JSON.stringify(blocks)).toContain('"text":"child"')
     } finally {
       editor.unmount()
       host.remove()

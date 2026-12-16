@@ -207,6 +207,27 @@ describe('model reply Markdown math rendering', () => {
     expect(html).not.toContain('$indented$')
   })
 
+  test('leaves quoted code fences literal while rendering quoted prose and list continuation math', () => {
+    const html = renderToStaticMarkup(
+      <ConversationMessageList
+        messages={[{
+          id: 'quoted-and-list-math',
+          role: 'assistant',
+          parts: [{
+            type: 'text',
+            text: '> ~~~tex\n> \\(x\\)\n> ~~~\n\n> \\(y\\)\n\n1. First\n\n    More \\(z\\)',
+          }],
+        }]}
+      />,
+    )
+
+    expect(countKatex(html)).toBe(2)
+    expect(html).toContain('\\(x\\)')
+    expect(html).not.toContain('$x$')
+    expect(html).not.toContain('$y$')
+    expect(html).not.toContain('$z$')
+  })
+
   test('renders Markdown math while the reply is streaming, including escaped delimiters', () => {
     const html = renderToStaticMarkup(
       <Message

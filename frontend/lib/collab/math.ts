@@ -320,8 +320,12 @@ export function createMathDom(options: MathDomOptions): MathDomHandle {
   }
 
   function beginEdit(): void {
-    if (editing || !canEdit()) return
-    if (dom.closest('[data-colsland-readonly="true"]')) return
+    if (
+      editing ||
+      !canEdit() ||
+      dom.closest('[data-colsland-readonly="true"]') !== null
+    )
+      return
     editing = true
     input.value = currentLatex
     editError.textContent = ''
@@ -384,7 +388,10 @@ export function createMathDom(options: MathDomOptions): MathDomHandle {
 
   function commitEdit(): void {
     if (!editing) return
-    if (!canEdit()) {
+    if (
+      !canEdit() ||
+      dom.closest('[data-colsland-readonly="true"]') !== null
+    ) {
       cancelEdit()
       return
     }
@@ -775,6 +782,22 @@ function tokenizeMathMarkdown(input: string): Token[] | null {
   const tokens: Token[] = []
   let text = ''
   let hasMath = false
+  const backtickRuns = new Map<number, number[]>()
+  const backtickCursors = new Map<number, number>()
+  if (input.includes('`')) {
+    for (let cursor = 0; cursor < input.length; ) {
+      if (input[cursor] !== '`') {
+        cursor += 1
+        continue
+      }
+      const start = cursor
+      while (input[cursor] === '`') cursor += 1
+      const runLength = cursor - start
+      const runs = backtickRuns.get(runLength)
+      if (runs) runs.push(start)
+      else backtickRuns.set(runLength, [start])
+    }
+  }
   const flushText = () => {
     if (text) {
       tokens.push({ type: 'text', value: text })
@@ -811,20 +834,15 @@ function tokenizeMathMarkdown(input: string): Token[] | null {
       let runEnd = index
       while (input[runEnd] === '`') runEnd += 1
       const runLength = runEnd - index
-      let search = runEnd
       let close = -1
-      while (search < input.length) {
-        if (input[search] === '`') {
-          let candidateEnd = search
-          while (input[candidateEnd] === '`') candidateEnd += 1
-          if (candidateEnd - search === runLength) {
-            close = candidateEnd
-            break
-          }
-          search = candidateEnd
-          continue
+      const runs = backtickRuns.get(runLength)
+      if (runs) {
+        let cursor = backtickCursors.get(runLength) ?? 0
+        while (cursor < runs.length && runs[cursor] < runEnd) cursor += 1
+        backtickCursors.set(runLength, cursor)
+        if (cursor < runs.length) {
+          close = runs[cursor] + runLength
         }
-        search += 1
       }
       if (close !== -1) {
         flushText()
@@ -998,8 +1016,13 @@ function canInsertMath(editor: unknown): editor is MathInsertEditor {
   )
 }
 
-function isEmptyParagraph(block: { type?: string; content?: unknown }): boolean {
+function isEmptyParagraph(block: {
+  type?: string
+  content?: unknown
+  children?: unknown
+}): boolean {
   if (block.type !== 'paragraph') return false
+  if (Array.isArray(block.children) && block.children.length > 0) return false
   const content = block.content
   if (content === undefined) return true
   if (typeof content === 'string') return content.length === 0
@@ -1067,6 +1090,10 @@ function insertMathBlocksAtSelection(
   }
 
   const contentNode = $from.parent
+  // Only split the blockContainer's own content node. Inline content nested
+  // deeper (for example a table cell's tableParagraph) must not rewrite the
+  // outer container, which would replace the whole table.
+  if ($from.depth !== containerDepth + 1) return false
   const contentStart = $from.before($from.depth) + 1
   const contentEnd = contentStart + contentNode.content.size
   if (selection.from < contentStart || selection.to > contentEnd) return false

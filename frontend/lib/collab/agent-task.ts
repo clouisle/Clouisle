@@ -616,7 +616,11 @@ export function AgentTaskView({
                     createElement(NextIntlClientProvider, {
                       locale: resultLocale,
                       messages: getResultMessages(resultLocale),
-                      children: createElement(TextWithCitations, { text: resultText, sources: EMPTY_SOURCES }),
+                      children: createElement(TextWithCitations, {
+                        text: resultText,
+                        sources: EMPTY_SOURCES,
+                        processCitations: false,
+                      }),
                     }),
                   )
                 : createElement(

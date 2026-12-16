@@ -28,6 +28,7 @@ from app.collab.schema import (
     state_required_schema_capabilities,
     update_has_unresolved_structs,
 )
+import app.collab.server as server_module
 from app.collab.server import CollabWebsocketServer
 
 from tests.collab.fakes import InMemoryBusHub, InMemoryCollabBus
@@ -351,6 +352,83 @@ async def test_socket_tag_free_update_closes_legacy_before_pending_formula_integ
         current_channel.reset(token)
 
     assert handled is True
+    assert legacy_close == [(4406, False)]
+    assert capable_close == []
+    assert _has_math(room.ydoc) is True
+    assert name not in server._pending_updates
+
+
+@pytest.mark.anyio
+async def test_repeated_unresolved_update_is_retained_once():
+    document_id = uuid4()
+    name = str(document_id)
+    server = CollabWebsocketServer(bus=_RecordingBus())
+    room = SimpleNamespace(ydoc=Doc(), clients=set())
+    server.rooms[name] = room
+    formula_update, paragraph_update = _pending_formula_updates()
+
+    for _ in range(5):
+        await server.handle_bus_message(document_id, UPDATE_PREFIX + formula_update)
+
+    assert server._pending_updates[name] == [formula_update]
+    assert _has_math(room.ydoc) is False
+
+    await server.handle_bus_message(document_id, UPDATE_PREFIX + paragraph_update)
+
+    assert name not in server._pending_updates
+    assert _has_math(room.ydoc) is True
+
+
+@pytest.mark.anyio
+async def test_resync_deduplicates_retained_pending_updates(monkeypatch):
+    document_id = uuid4()
+    name = str(document_id)
+    server = CollabWebsocketServer(bus=_RecordingBus())
+    room = SimpleNamespace(ydoc=Doc(), clients=set())
+    server.rooms[name] = room
+    formula_update, _paragraph_update = _pending_formula_updates()
+    server._apply_room_update(name, room, formula_update)
+
+    async def load_repeated_formula(_document_id):
+        return None, [formula_update, formula_update]
+
+    monkeypatch.setattr(server_module, "load_state", load_repeated_formula)
+    await server.resync_rooms()
+
+    assert server._pending_updates[name] == [formula_update]
+    assert _has_math(room.ydoc) is False
+
+
+@pytest.mark.anyio
+async def test_resync_closes_legacy_before_pending_formula_integrates(monkeypatch):
+    document_id = uuid4()
+    name = str(document_id)
+    server = CollabWebsocketServer(bus=_RecordingBus())
+    room = SimpleNamespace(ydoc=Doc(), clients=set())
+    legacy_close: list[tuple[int, bool]] = []
+    capable_close: list[int] = []
+
+    async def close_legacy(code: int) -> None:
+        legacy_close.append((code, _has_math(room.ydoc)))
+
+    legacy = _channel(document_id, close_legacy)
+    capable = _channel(
+        document_id, lambda code: _record(capable_close, code), math_schema=True
+    )
+    room.clients = {legacy, capable}
+    server.rooms[name] = room
+    formula_update, paragraph_update = _pending_formula_updates()
+    server._apply_room_update(name, room, formula_update)
+    assert _has_math(room.ydoc) is False
+
+    async def load_checkpoint_plus_dependency(_document_id):
+        checkpoint = Doc()
+        checkpoint.apply_update(formula_update)
+        return checkpoint.get_update(), [paragraph_update]
+
+    monkeypatch.setattr(server_module, "load_state", load_checkpoint_plus_dependency)
+    await server.resync_rooms()
+
     assert legacy_close == [(4406, False)]
     assert capable_close == []
     assert _has_math(room.ydoc) is True
