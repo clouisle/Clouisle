@@ -491,7 +491,7 @@ export function TodoSwimlanes({
             key={lane.key}
             aria-label={label}
             data-todo-lane={lane.key}
-            className="flex min-h-[min(15rem,100%)] flex-1 flex-col"
+            className="flex min-h-60 shrink-0 flex-col"
           >
             <header className="mb-2 flex items-center gap-2">
               <h2 className="text-sm font-semibold">{label}</h2>
@@ -499,7 +499,7 @@ export function TodoSwimlanes({
             </header>
             <ScrollFade
               axis="x"
-              className="flex min-h-0 flex-1 gap-3 overflow-x-auto pb-3"
+              className="flex flex-1 gap-3 overflow-x-auto pb-3"
             >
               {preferences.visibleStatuses.map(status => (
                 <TodoColumn
