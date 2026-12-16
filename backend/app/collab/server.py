@@ -755,18 +755,26 @@ class CollabWebsocketServer(WebsocketServer):
         a dependency, and the live room may still retain them as pending
         updates. Replay live state, pending updates, and loaded rows together so
         a dependency arriving in the log cannot integrate a formula into a room
-        whose legacy clients were never closed.
+        whose legacy clients were never closed. Accumulate requirements after
+        every replay step because a formula introduced by one update and
+        deleted by a later one still briefly reaches the room's broadcast
+        queue.
         """
+        required: set[str] = set()
         candidate = Doc()
         try:
             candidate.apply_update(room.ydoc.get_update())
+            required.update(doc_required_schema_capabilities(candidate))
             for pending_update in pending_updates:
                 candidate.apply_update(pending_update)
+                required.update(doc_required_schema_capabilities(candidate))
             if checkpoint_state is not None:
                 candidate.apply_update(checkpoint_state)
+                required.update(doc_required_schema_capabilities(candidate))
             for update in updates:
                 candidate.apply_update(update)
-            return doc_required_schema_capabilities(candidate)
+                required.update(doc_required_schema_capabilities(candidate))
+            return frozenset(required)
         except Exception:
             self.log.exception("Unable to inspect collaboration resync state")
             return ALL_SCHEMA_CAPABILITIES

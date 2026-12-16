@@ -228,6 +228,48 @@ describe('model reply Markdown math rendering', () => {
     expect(html).not.toContain('$z$')
   })
 
+  test('keeps quoted display math inside its blockquote while rendering root display math', () => {
+    const html = renderToStaticMarkup(
+      <ConversationMessageList
+        messages={[{
+          id: 'quoted-display-math',
+          role: 'assistant',
+          parts: [{
+            type: 'text',
+            text: '> \\[x^2\\]\n\n\\[y^2\\]',
+          }],
+        }]}
+      />,
+    )
+
+    expect(countKatex(html)).toBe(2)
+    const blockquotes = html.match(/<blockquote[^>]*>[\s\S]*?<\/blockquote>/g) ?? []
+    expect(blockquotes).toHaveLength(1)
+    expect(blockquotes[0]).toContain('class="katex"')
+    expect(html.slice(html.lastIndexOf('</blockquote>'))).toContain('class="katex"')
+    expect(html).not.toContain('\\[x^2\\]')
+    expect(html).not.toContain('\\[y^2\\]')
+  })
+
+  test('renders prose after a fence that starts on a list marker line', () => {
+    const html = renderToStaticMarkup(
+      <ConversationMessageList
+        messages={[{
+          id: 'list-marker-fence',
+          role: 'assistant',
+          parts: [{
+            type: 'text',
+            text: '- ~~~tex\n  \\(x\\)\n  ~~~\n\n  \\(y\\)',
+          }],
+        }]}
+      />,
+    )
+
+    expect(countKatex(html)).toBe(1)
+    expect(html).toContain('\\(x\\)')
+    expect(html).not.toContain('$x$')
+  })
+
   test('renders Markdown math while the reply is streaming, including escaped delimiters', () => {
     const html = renderToStaticMarkup(
       <Message

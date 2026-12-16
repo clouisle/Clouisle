@@ -2594,7 +2594,7 @@ function stripIndentColumns(text: string, columns: number): string {
 function parseListMarkerContentIndent(
   content: string,
   indent: { columns: number; chars: number },
-): number | null {
+): { contentIndent: number; contentStart: number } | null {
   const rest = content.slice(indent.chars)
   const match = /^([-+*]|\d{1,9}[.)])(?:([ \t]+)|$)/.exec(rest)
   if (!match) return null
@@ -2609,7 +2609,12 @@ function parseListMarkerContentIndent(
   const whitespace = match[2] ?? ''
   const whitespaceColumns = whitespace ? measureLeadingIndent(whitespace).columns : 0
   const padding = whitespaceColumns === 0 || whitespaceColumns > 4 ? 1 : whitespaceColumns
-  return indent.columns + marker.length + padding
+  const afterMarker = rest.slice(marker.length)
+  const contentRemainder = stripIndentColumns(afterMarker, padding)
+  return {
+    contentIndent: indent.columns + marker.length + padding,
+    contentStart: indent.chars + marker.length + afterMarker.length - contentRemainder.length,
+  }
 }
 
 function splitInlineCodeSegmentsInContainer(text: string): MarkdownCodeSegment[] {
@@ -2748,7 +2753,7 @@ function splitMarkdownCodeSegments(input: string): MarkdownCodeSegment[] {
     const rawLine = input.slice(position, lineEnd)
     const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine
     const { depth: quoteDepth, contentStart: quoteContentStart } = parseBlockquotePrefix(line)
-    if (quoteDepth < activeQuoteDepth) {
+    if (quoteDepth !== activeQuoteDepth) {
       listContentIndents = []
     }
     activeQuoteDepth = quoteDepth
@@ -2766,20 +2771,24 @@ function splitMarkdownCodeSegments(input: string): MarkdownCodeSegment[] {
     }
 
     let listContentIndent = listContentIndents[listContentIndents.length - 1] ?? 0
-    const listMarkerContentIndent = isBlank
+    const listMarkerContentInfo = isBlank
       ? null
       : parseListMarkerContentIndent(content, indent)
     const isListMarker = !isBlank
-      && listMarkerContentIndent !== null
+      && listMarkerContentInfo !== null
       && indent.columns - listContentIndent <= 3
-    if (isListMarker && listMarkerContentIndent !== null) {
-      listContentIndents.push(listMarkerContentIndent)
-      listContentIndent = listMarkerContentIndent
+    let listMarkerRemainder: string | null = null
+    if (isListMarker && listMarkerContentInfo !== null) {
+      listContentIndents.push(listMarkerContentInfo.contentIndent)
+      listContentIndent = listMarkerContentInfo.contentIndent
+      listMarkerRemainder = content.slice(listMarkerContentInfo.contentStart)
     }
 
-    const relativeContent = stripIndentColumns(content, listContentIndent)
-    const openingFence = !isBlank && !isListMarker
-      ? parseOpeningCodeFence(relativeContent)
+    const openingFenceCandidate = isListMarker
+      ? listMarkerRemainder
+      : stripIndentColumns(content, listContentIndent)
+    const openingFence = !isBlank && openingFenceCandidate !== null
+      ? parseOpeningCodeFence(openingFenceCandidate)
       : null
     if (openingFence) {
       pushProse(position)
@@ -2957,6 +2966,82 @@ function normalizeBareLatexFormulaLines(input: string) {
     .join('\n')
 }
 
+function stripBlockquotePrefixesFromFormula(formula: string, depth: number): string {
+  if (!formula.includes('\n')) return formula
+  return formula
+    .split('\n')
+    .map((line, index) => {
+      if (index === 0) return line
+      const stripped = stripBlockquoteDepth(line, depth)
+      return stripped.matched ? line.slice(stripped.contentStart) : line
+    })
+    .join('\n')
+}
+
+function replaceEscapedDisplayMathInContainer(
+  match: string,
+  formula: string,
+  offset: number,
+  whole: string,
+): string {
+  const lineStart = whole.lastIndexOf('\n', offset - 1) + 1
+  const prefixPart = whole.slice(lineStart, offset)
+  const quote = parseBlockquotePrefix(prefixPart)
+  if (quote.depth === 0) {
+    return `\n\n$$\n${formula}\n$$`
+  }
+
+  const quotePrefix = prefixPart.slice(0, quote.contentStart)
+  const blankQuotePrefix = quotePrefix.replace(/[ \t]+$/, '')
+  const before = prefixPart.slice(quote.contentStart)
+  const matchEnd = offset + match.length
+  const lineEnd = whole.indexOf('\n', matchEnd)
+  const after = whole.slice(matchEnd, lineEnd === -1 ? whole.length : lineEnd)
+  const hasBefore = before.trim() !== ''
+  const hasAfter = after.trim() !== ''
+  const normalizedFormula = stripBlockquotePrefixesFromFormula(formula, quote.depth).trim()
+  const prefixedFormulaLines = normalizedFormula
+    .split('\n')
+    .map((line) => `${quotePrefix}${line}`)
+    .join('\n')
+  const leading = hasBefore ? `\n${blankQuotePrefix}\n${quotePrefix}` : ''
+  const trailing = hasAfter ? `\n${quotePrefix}` : ''
+
+  return `${leading}$$\n${prefixedFormulaLines}\n${quotePrefix}$$${trailing}`
+}
+
+function normalizeQuotedBareDisplayMath(input: string): string {
+  if (!input.includes('[')) return input
+
+  let changed = false
+  const result: string[] = []
+  for (const rawLine of input.split('\n')) {
+    const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine
+    const quote = parseBlockquotePrefix(line)
+    if (quote.depth === 0) {
+      result.push(rawLine)
+      continue
+    }
+
+    const content = line.slice(quote.contentStart)
+    const match = /^\s*\[((?:\[[^[\]]*\]|[^[\]])*)\]\s*$/.exec(content)
+    if (!match || !MATH_COMMAND_REGEX.test(match[1])) {
+      result.push(rawLine)
+      continue
+    }
+
+    const prefix = line.slice(0, quote.contentStart)
+    const normalizedFormula = match[1].trim()
+    result.push(
+      `${prefix}$$`,
+      ...normalizedFormula.split('\n').map((formulaLine) => `${prefix}${formulaLine}`),
+      `${prefix}$$`,
+    )
+    changed = true
+  }
+  return changed ? result.join('\n') : input
+}
+
 function normalizeBareMathDelimiters(input: string) {
   if (!input) {
     return ''
@@ -2967,8 +3052,8 @@ function normalizeBareMathDelimiters(input: string) {
       if (segment.isCode) {
         return segment.text
       }
-      return normalizeBareLatexFormulaLines(segment.text)
-        .replace(ESCAPED_MATH_BLOCK_REGEX, (_, formula: string) => `\n\n$$\n${formula}\n$$`)
+      return normalizeQuotedBareDisplayMath(normalizeBareLatexFormulaLines(segment.text))
+        .replace(ESCAPED_MATH_BLOCK_REGEX, replaceEscapedDisplayMathInContainer)
         .replace(ESCAPED_MATH_INLINE_REGEX, (_, formula: string) => `$${formula}$`)
         .replace(BARE_MATH_BLOCK_REGEX, (match, prefix: string, formula: string) => {
           if (!MATH_COMMAND_REGEX.test(formula)) {

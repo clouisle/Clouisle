@@ -798,6 +798,16 @@ function tokenizeMathMarkdown(input: string): Token[] | null {
       else backtickRuns.set(runLength, [start])
     }
   }
+  const eligibleClosers: number[] = []
+  for (let cursor = 0; cursor < input.length; cursor += 1) {
+    if (input[cursor] !== '$' || isEscaped(input, cursor)) continue
+    if (input[cursor + 1] === '$' || input[cursor - 1] === '$') continue
+    if (/\s/.test(input[cursor - 1] ?? '')) continue
+    if (/\d/.test(input[cursor + 1] ?? '')) continue
+    eligibleClosers.push(cursor)
+  }
+  let closerCursor = 0
+  let currentLineEnd = -1
   const flushText = () => {
     if (text) {
       tokens.push({ type: 'text', value: text })
@@ -886,16 +896,21 @@ function tokenizeMathMarkdown(input: string): Token[] | null {
       index += 1
       continue
     }
-    let close = -1
-    for (let cursor = index + 1; cursor < input.length; cursor += 1) {
-      if (input[cursor] === '\n') break
-      if (input[cursor] !== '$' || isEscaped(input, cursor)) continue
-      if (input[cursor + 1] === '$' || input[cursor - 1] === '$') continue
-      if (/\s/.test(input[cursor - 1] ?? '')) continue
-      if (/\d/.test(input[cursor + 1] ?? '')) continue
-      close = cursor
-      break
+    if (index > currentLineEnd) {
+      const newline = input.indexOf('\n', index)
+      currentLineEnd = newline === -1 ? input.length : newline
     }
+    while (
+      closerCursor < eligibleClosers.length &&
+      eligibleClosers[closerCursor] <= index
+    ) {
+      closerCursor += 1
+    }
+    const close =
+      closerCursor < eligibleClosers.length &&
+      eligibleClosers[closerCursor] < currentLineEnd
+        ? eligibleClosers[closerCursor]
+        : -1
     if (close > index + 1) {
       const latex = input.slice(index + 1, close)
       if (latex.trim()) {

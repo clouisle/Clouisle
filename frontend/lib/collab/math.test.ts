@@ -470,6 +470,31 @@ describe('Markdown formula input and paste', () => {
     ])
   })
 
+  test(
+    'keeps repeated currency text literal without rescanning the line for $1',
+    () => {
+      const prices = Array.from({ length: 4000 }, () => '$1').join(' ')
+      expect(parseMathMarkdown(prices)).toBeNull()
+      expect(parseMathMarkdown('$1 $1\n$x$')).toEqual([
+        {
+          type: 'paragraph',
+          content: [{ type: 'text', text: '$1 $1', styles: {} }],
+        },
+        {
+          type: 'paragraph',
+          content: [{ type: 'mathInline', props: { latex: 'x' } }],
+        },
+      ])
+      expect(parseMathMarkdown('$a\\$b$')).toEqual([
+        {
+          type: 'paragraph',
+          content: [{ type: 'mathInline', props: { latex: 'a\\$b' } }],
+        },
+      ])
+    },
+    2000,
+  )
+
   test('keeps Markdown code spans and fences literal while converting formulas outside', () => {
     expect(parseMathMarkdown('`$x$`')).toBeNull()
     expect(parseMathMarkdown('```\n$x$\n```')).toBeNull()

@@ -1997,6 +1997,76 @@ describe('message behavior', () => {
     expect(lastStreamdownProps.children).toBe('中文公式 $x^2$\n\n~~~tex\n\\(tilde\\)\n~~~\n\n```tex\n\\(backtick\\)\n```\n\n    \\(indented\\)\n\n结束 $y$')
   })
 
+  test('scopes list indentation to its blockquote container', () => {
+    renderToStaticMarkup(<Message message={{ id: 'quote-after-list', role: 'assistant', parts: [{
+      type: 'text',
+      state: 'done',
+      text: '- item\n\n>     \\(x\\)',
+    }] }} />)
+
+    expect(lastStreamdownProps.children).toBe('- item\n\n>     \\(x\\)')
+
+    renderToStaticMarkup(<Message message={{ id: 'quote-list-continuation', role: 'assistant', parts: [{
+      type: 'text',
+      state: 'done',
+      text: '> - item\n>\n>     \\(x\\)',
+    }] }} />)
+
+    expect(lastStreamdownProps.children).toBe('> - item\n>\n>     $x$')
+  })
+
+  test('recognizes code fences on list marker and continuation lines', () => {
+    renderToStaticMarkup(<Message message={{ id: 'list-marker-fence', role: 'assistant', parts: [{
+      type: 'text',
+      state: 'done',
+      text: '- ~~~tex\n  \\(x\\)\n  ~~~\n\n  \\(y\\)',
+    }] }} />)
+
+    expect(lastStreamdownProps.children).toBe('- ~~~tex\n  \\(x\\)\n  ~~~\n\n  $y$')
+
+    renderToStaticMarkup(<Message message={{ id: 'list-continuation-fence', role: 'assistant', parts: [{
+      type: 'text',
+      state: 'done',
+      text: '- item\n\n  ~~~tex\n  \\(x\\)\n  ~~~\n\n  \\(y\\)',
+    }] }} />)
+
+    expect(lastStreamdownProps.children).toBe('- item\n\n  ~~~tex\n  \\(x\\)\n  ~~~\n\n  $y$')
+  })
+
+  test('keeps display math inside its blockquote container', () => {
+    renderToStaticMarkup(<Message message={{ id: 'quoted-display-math', role: 'assistant', parts: [{
+      type: 'text',
+      state: 'done',
+      text: '> \\[x\\]',
+    }] }} />)
+
+    expect(lastStreamdownProps.children).toBe('> $$\n> x\n> $$')
+
+    renderToStaticMarkup(<Message message={{ id: 'multiline-quoted-display-math', role: 'assistant', parts: [{
+      type: 'text',
+      state: 'done',
+      text: '> \\[\n> x + y\n> \\]',
+    }] }} />)
+
+    expect(lastStreamdownProps.children).toBe('> $$\n> x + y\n> $$')
+
+    renderToStaticMarkup(<Message message={{ id: 'quoted-bare-display-math', role: 'assistant', parts: [{
+      type: 'text',
+      state: 'done',
+      text: '> [\\frac{1}{2}]',
+    }] }} />)
+
+    expect(lastStreamdownProps.children).toBe('> $$\n> \\frac{1}{2}\n> $$')
+
+    renderToStaticMarkup(<Message message={{ id: 'root-display-math', role: 'assistant', parts: [{
+      type: 'text',
+      state: 'done',
+      text: '\\[x\\]',
+    }] }} />)
+
+    expect(lastStreamdownProps.children).toBe('\n\n$$\nx\n$$')
+  })
+
   test('matches inline code within each paragraph and keeps list continuation citations', () => {
     renderToStaticMarkup(<Message
       message={{

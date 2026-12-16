@@ -81,10 +81,28 @@ def _pending_formula_updates() -> tuple[bytes, bytes]:
     return formula_update, paragraph_update
 
 
+def _pending_formula_deletion_updates() -> tuple[bytes, bytes, bytes]:
+    """Return a buffered formula, its parent paragraph, and a later deletion."""
+    source = Doc()
+    paragraph = XmlElement("paragraph")
+    source.get("document-store", type=XmlFragment).children.append(paragraph)
+    paragraph.children.append(XmlText("mathInline"))
+    paragraph_update = source.get_update()
+    state_before_formula = source.get_state()
+    paragraph.children.append(XmlElement("mathInline", attributes={"latex": "x^2"}))
+    formula_update = source.get_update(state_before_formula)
+    state_after_formula = source.get_state()
+    del paragraph.children[1]
+    deletion_update = source.get_update(state_after_formula)
+    return formula_update, paragraph_update, deletion_update
+
+
 def _has_math(doc: Doc) -> bool:
     stack = [doc.get("document-store", type=XmlFragment)]
     while stack:
         node = stack.pop()
+        if isinstance(node, XmlText):
+            continue
         if isinstance(node, XmlElement) and node.tag in {"mathInline", "mathBlock"}:
             return True
         stack.extend(node.children)
@@ -433,6 +451,59 @@ async def test_resync_closes_legacy_before_pending_formula_integrates(monkeypatc
     assert capable_close == []
     assert _has_math(room.ydoc) is True
     assert name not in server._pending_updates
+
+
+@pytest.mark.anyio
+async def test_resync_closes_legacy_before_transient_formula_is_deleted(monkeypatch):
+    document_id = uuid4()
+    name = str(document_id)
+    server = CollabWebsocketServer(bus=_RecordingBus())
+    room = SimpleNamespace(ydoc=Doc(), clients=set())
+    order: list[str] = []
+    queued_updates: list[bytes] = []
+    legacy_close: list[tuple[int, bool]] = []
+    capable_close: list[int] = []
+
+    async def close_legacy(code: int) -> None:
+        order.append("close")
+        legacy_close.append((code, _has_math(room.ydoc)))
+
+    legacy = _channel(document_id, close_legacy)
+    capable = _channel(
+        document_id, lambda code: _record(capable_close, code), math_schema=True
+    )
+    room.clients = {legacy, capable}
+    server.rooms[name] = room
+    formula_update, paragraph_update, deletion_update = (
+        _pending_formula_deletion_updates()
+    )
+    server._apply_room_update(name, room, formula_update)
+    assert _has_math(room.ydoc) is False
+
+    def observe(event) -> None:
+        order.append("update")
+        queued_updates.append(event.update)
+
+    room.ydoc.observe(observe)
+
+    async def load_dependency_then_deletion(_document_id):
+        return None, [paragraph_update, deletion_update]
+
+    monkeypatch.setattr(server_module, "load_state", load_dependency_then_deletion)
+    await server.resync_rooms()
+
+    assert legacy_close == [(4406, False)]
+    assert capable_close == []
+    assert order == ["close", "update", "update"]
+    assert _has_math(room.ydoc) is False
+    assert name not in server._pending_updates
+
+    legacy_view = Doc()
+    states: list[bool] = []
+    for update in queued_updates:
+        legacy_view.apply_update(update)
+        states.append(_has_math(legacy_view))
+    assert states == [True, False]
 
 
 @pytest.mark.anyio
