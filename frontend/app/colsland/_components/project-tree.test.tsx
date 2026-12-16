@@ -531,6 +531,18 @@ describe('ProjectTree folder navigation', () => {
     expect(sidebar.setOpenMobile).not.toHaveBeenCalled()
   })
 
+  test('syncs the route folder after the workspace finishes loading', async () => {
+    spyApi()
+    params = { projectId: 'project-1', folderId: 'folder-2' }
+    workspace.loading = true
+    await mount()
+
+    expect(setSelectedFolderId).not.toHaveBeenCalled()
+    workspace.loading = false
+    act(() => renderer!.update(<ProjectTree />))
+    expect(setSelectedFolderId).toHaveBeenCalledWith('folder-2')
+  })
+
   test('closes the mobile sidebar when navigating and syncs the route folder', async () => {
     spyApi()
     sidebar.isMobile = true

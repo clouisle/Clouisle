@@ -98,8 +98,8 @@ export function ProjectTree() {
   const [uploadOpen, setUploadOpen] = React.useState(false)
 
   React.useEffect(() => {
-    if (routeFolderId) setSelectedFolderId(routeFolderId)
-  }, [routeFolderId, setSelectedFolderId])
+    if (!loading && routeFolderId) setSelectedFolderId(routeFolderId)
+  }, [routeFolderId, loading, setSelectedFolderId])
 
   React.useEffect(() => {
     if (!fileTree) return
