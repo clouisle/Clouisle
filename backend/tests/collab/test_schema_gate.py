@@ -16,7 +16,18 @@ from app.collab.bus import UPDATE_PREFIX
 from app.collab.channel import AuthorizedChannel
 from app.collab.context import current_channel
 from app.collab.protocol import YUpdateSource
-from app.collab.schema import update_has_unresolved_structs
+from app.collab.schema import (
+    ALL_SCHEMA_CAPABILITIES,
+    CAP_AGENT_TASK,
+    CAP_MATH,
+    CAP_MENTION,
+    normalize_schema_capabilities,
+    required_capabilities_after_update,
+    schema_capabilities_from_mapping,
+    schema_capabilities_of,
+    state_required_schema_capabilities,
+    update_has_unresolved_structs,
+)
 from app.collab.server import CollabWebsocketServer
 
 from tests.collab.fakes import InMemoryBusHub, InMemoryCollabBus
@@ -87,6 +98,35 @@ def _channel(document_id, close, *, math_schema=False):
         read_only=False,
         math_schema=math_schema,
         on_close=close,
+    )
+
+
+def test_capability_claims_accept_aliases_without_granting_disabled_or_unknown():
+    assert normalize_schema_capabilities(
+        {"math": True, "mentions": True, "agent_task": False, "invalid": True, 3: True}
+    ) == {CAP_MATH, CAP_MENTION}
+    assert normalize_schema_capabilities("agentMention") == {CAP_AGENT_TASK}
+    assert normalize_schema_capabilities("unknown") == set()
+    assert normalize_schema_capabilities(["math", None, "invalid"]) == {CAP_MATH}
+    assert (
+        schema_capabilities_from_mapping(
+            {"schema": ["math", "agentTask"], "mention": True}
+        )
+        == ALL_SCHEMA_CAPABILITIES
+    )
+    assert schema_capabilities_of(
+        SimpleNamespace(schema_capabilities={"math": True})
+    ) == {CAP_MATH}
+
+
+def test_invalid_yjs_state_requires_all_capabilities():
+    assert (
+        state_required_schema_capabilities(None, [b"invalid"])
+        == ALL_SCHEMA_CAPABILITIES
+    )
+    assert (
+        required_capabilities_after_update(Doc(), b"mathInline invalid")
+        == ALL_SCHEMA_CAPABILITIES
     )
 
 
