@@ -122,6 +122,71 @@ function TodoAssignee({ name, avatarUrl, assigned = true, className }: { name: s
   )
 }
 
+function TodoItemMenu({ todo, moving, onOpen, onMove, onDeleted, currentUserId, children }: {
+  todo: Todo
+  moving: boolean
+  onOpen: (todo: Todo) => void
+  onMove: (todoId: string, status: TodoStatus) => void
+  onDeleted: (todoId: string) => void
+  currentUserId: string | null
+  children: React.ReactNode
+}) {
+  const { t } = useTodoLabels()
+  const [deleteOpen, setDeleteOpen] = React.useState(false)
+  const [deleting, setDeleting] = React.useState(false)
+  const canDelete = todo.can_delete && (currentUserId === null || isTodoOwner(todo, currentUserId) || !todo.can_edit)
+
+  return (
+    <>
+      <ContextMenu>
+        <ContextMenuTrigger render={<div />}>{children}</ContextMenuTrigger>
+        <ContextMenuContent>
+          <ContextMenuItem onClick={() => onOpen(todo)}>{t('editTitle')}</ContextMenuItem>
+          {todo.can_edit && (
+            <ContextMenuSub>
+              <ContextMenuSubTrigger disabled={moving}>{t('fieldStatus')}</ContextMenuSubTrigger>
+              <ContextMenuSubContent>
+                {TODO_STATUSES.map(status => (
+                  <ContextMenuItem key={status} disabled={moving || status === todo.status} onClick={() => onMove(todo.id, status)}>
+                    <TodoOptionLabel value={status}>{t(`status.${status}`)}</TodoOptionLabel>
+                  </ContextMenuItem>
+                ))}
+              </ContextMenuSubContent>
+            </ContextMenuSub>
+          )}
+          {canDelete && (
+            <>
+              <ContextMenuSeparator />
+              <ContextMenuItem variant="destructive" onClick={() => setDeleteOpen(true)}>{t('delete')}</ContextMenuItem>
+            </>
+          )}
+        </ContextMenuContent>
+      </ContextMenu>
+      <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('deleteTitle')}</AlertDialogTitle>
+            <AlertDialogDescription>{todo.parent_id ? t('deleteSubtaskDescription') : t('deleteDescription')}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleting}>{t('cancel')}</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" disabled={deleting} onClick={event => {
+              event.preventDefault()
+              setDeleting(true)
+              void colslandTodoApi.remove(todo.id).then(() => {
+                setDeleteOpen(false)
+                onDeleted(todo.id)
+              }).catch(() => {
+                // The API client surfaces the error; keep the confirmation open.
+              }).finally(() => setDeleting(false))
+            }}>{deleting ? t('deleting') : t('delete')}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  )
+}
+
 function TodoCard({
   todo,
   preferences,
@@ -143,9 +208,6 @@ function TodoCard({
 }) {
   const { t } = useTodoLabels()
   const [dragging, setDragging] = React.useState(false)
-  const [deleteOpen, setDeleteOpen] = React.useState(false)
-  const [deleting, setDeleting] = React.useState(false)
-  const canDelete = todo.can_delete && (currentUserId === null || isTodoOwner(todo, currentUserId) || !todo.can_edit)
   const draggable = todo.can_edit
   const fields = preferences.cardFields
   const showOwner = showAssignee || fields.includes('assignee')
@@ -155,9 +217,7 @@ function TodoCard({
   const showProgress = fields.includes('subtasks') && todo.subtask_total > 0
 
   return (
-    <>
-    <ContextMenu>
-    <ContextMenuTrigger render={<div />}>
+    <TodoItemMenu todo={todo} moving={moving} onOpen={onOpen} onMove={onMove} onDeleted={onDeleted} currentUserId={currentUserId}>
     <article
       role="button"
       tabIndex={0}
@@ -237,51 +297,7 @@ function TodoCard({
         </footer>
       )}
     </article>
-    </ContextMenuTrigger>
-    <ContextMenuContent>
-      <ContextMenuItem onClick={() => onOpen(todo)}>{t('editTitle')}</ContextMenuItem>
-      {todo.can_edit && (
-        <ContextMenuSub>
-          <ContextMenuSubTrigger disabled={moving}>{t('fieldStatus')}</ContextMenuSubTrigger>
-          <ContextMenuSubContent>
-            {TODO_STATUSES.map(status => (
-              <ContextMenuItem key={status} disabled={moving || status === todo.status} onClick={() => onMove(todo.id, status)}>
-                <TodoOptionLabel value={status}>{t(`status.${status}`)}</TodoOptionLabel>
-              </ContextMenuItem>
-            ))}
-          </ContextMenuSubContent>
-        </ContextMenuSub>
-      )}
-      {canDelete && (
-        <>
-          <ContextMenuSeparator />
-          <ContextMenuItem variant="destructive" onClick={() => setDeleteOpen(true)}>{t('delete')}</ContextMenuItem>
-        </>
-      )}
-    </ContextMenuContent>
-    </ContextMenu>
-    <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{t('deleteTitle')}</AlertDialogTitle>
-          <AlertDialogDescription>{todo.parent_id ? t('deleteSubtaskDescription') : t('deleteDescription')}</AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={deleting}>{t('cancel')}</AlertDialogCancel>
-          <AlertDialogAction variant="destructive" disabled={deleting} onClick={event => {
-            event.preventDefault()
-            setDeleting(true)
-            void colslandTodoApi.remove(todo.id).then(() => {
-              setDeleteOpen(false)
-              onDeleted(todo.id)
-            }).catch(() => {
-              // The API client surfaces the error; keep the confirmation open.
-            }).finally(() => setDeleting(false))
-          }}>{deleting ? t('deleting') : t('delete')}</AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-    </>
+    </TodoItemMenu>
   )
 }
 
@@ -579,7 +595,10 @@ export function TodoList({
   members,
   projects,
   currentUserId,
+  movingId,
   onOpen,
+  onMove,
+  onDeleted,
 }: TodoViewProps) {
   const { t } = useTodoLabels()
   const display = buildTodoDisplaySet(todos, preferences.showSubtasks)
@@ -590,12 +609,14 @@ export function TodoList({
   const renderRow = (todo: Todo, depth: number) => (
     <React.Fragment key={todo.id}>
       <div className={cn(depth > 0 && 'pl-8')}>
+        <TodoItemMenu todo={todo} moving={movingId === todo.id} onOpen={onOpen} onMove={onMove} onDeleted={onDeleted} currentUserId={currentUserId}>
         <TodoListRow
           todo={todo}
           preferences={preferences}
           showAssignee={showAssignee}
           onOpen={onOpen}
         />
+        </TodoItemMenu>
       </div>
       {preferences.showSubtasks &&
         (display.childrenByParent.get(todo.id) ?? []).map(child => renderRow(child, depth + 1))}
