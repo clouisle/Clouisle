@@ -191,6 +191,9 @@ const chatStreamdownPlugins: PluginConfig = {
   code: chatCodeHighlighter,
   math: chatMathPlugin,
 }
+const streamingChatStreamdownPlugins: PluginConfig = {
+  math: chatMathPlugin,
+}
 const SPEECH_STARTED_EVENT = 'clouisle:chat-speech-started'
 const SPEECH_HIGHLIGHT_CLASS = 'rounded-sm bg-yellow-200/80 px-0.5 text-foreground shadow-[inset_0_-0.45em_0_rgba(250,204,21,0.45)] dark:bg-yellow-300/35 dark:shadow-[inset_0_-0.45em_0_rgba(250,204,21,0.28)]'
 type ChatSpeechStartedEvent = CustomEvent<{ messageId: string }>
@@ -2677,17 +2680,16 @@ function normalizeBareMathDelimiters(input: string) {
     .join('')
 }
 
-function normalizeMessageText(input: string, normalizeMath: boolean) {
-  const normalized = normalizeMath ? normalizeBareMathDelimiters(input) : input
+function normalizeMessageText(input: string) {
+  const normalized = normalizeBareMathDelimiters(input)
   return normalizeTightStrongMarkers(normalized)
 }
 function prepareCitationMarkdown(
   text: string,
   sources: CitationSourcePart[],
-  isStreaming: boolean,
   hideCitations: boolean
 ) {
-  const normalizedText = normalizeMessageText(text, !isStreaming)
+  const normalizedText = normalizeMessageText(text)
   if (hideCitations) return stripCitationMarkers(normalizedText)
   const hasCitationPrefix = normalizedText.includes('[[') || normalizedText.includes('\ue200')
 
@@ -2763,8 +2765,8 @@ export const TextWithCitations = React.memo(function TextWithCitations({
   const containerRef = React.useRef<HTMLDivElement>(null)
 
   const processedText = React.useMemo(() => (
-    prepareCitationMarkdown(text, sources, isStreaming, hideCitations)
-  ), [text, sources, isStreaming, hideCitations])
+    prepareCitationMarkdown(text, sources, hideCitations)
+  ), [text, sources, hideCitations])
   const clearSpeechHighlight = React.useCallback(() => {
     const highlightedElements = containerRef.current?.querySelectorAll('mark[data-speech-highlight="true"]')
     if (!highlightedElements) {
@@ -2977,7 +2979,7 @@ export const TextWithCitations = React.memo(function TextWithCitations({
         isAnimating={isStreaming}
         components={components}
         rehypePlugins={rehypePlugins}
-        plugins={isStreaming ? undefined : chatStreamdownPlugins}
+        plugins={isStreaming ? streamingChatStreamdownPlugins : chatStreamdownPlugins}
         linkSafety={{
           enabled: true,
           onLinkCheck: (url) => (
