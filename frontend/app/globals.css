@@ -372,6 +372,24 @@
   }
 }
 
+/*
+ * shadcn's single-axis scroll-fade utilities keep the fades visible under
+ * `@supports not (animation-timeline: scroll())`. Match the combined rule
+ * above so browsers without scroll timelines do not permanently dim the
+ * scroll container's leading and trailing edges.
+ */
+@supports not (animation-timeline: scroll()) {
+  .scroll-fade-y {
+    --scroll-fade-t: 0px;
+    --scroll-fade-b: 0px;
+  }
+
+  .scroll-fade-x {
+    --scroll-fade-s: 0px;
+    --scroll-fade-e: 0px;
+  }
+}
+
 [data-streamdown="code-block-body"]::-webkit-scrollbar {
   width: 0.5rem;
   height: 0.5rem;
