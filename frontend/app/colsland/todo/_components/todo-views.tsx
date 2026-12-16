@@ -621,7 +621,7 @@ export function TodoList({
                 <button
                   type="button"
                   aria-expanded={!collapsed}
-                  className="flex w-full items-center gap-2 rounded-lg bg-muted/70 px-4 py-3 text-left text-sm font-semibold hover:bg-muted"
+                  className="flex w-full cursor-pointer items-center gap-2 rounded-lg bg-muted/70 px-4 py-3 text-left text-sm font-semibold hover:bg-muted"
                   onClick={() => setCollapsedGroups(previous => {
                     const next = new Set(previous)
                     if (!next.delete(group.key)) next.add(group.key)
