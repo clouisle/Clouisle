@@ -8,9 +8,10 @@ one, otherwise its editor could silently drop or corrupt the content.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from typing import Any
 
+from anyio.lowlevel import checkpoint
 from pycrdt import Doc, XmlElement, XmlFragment, XmlText, get_update
 
 DOCUMENT_FRAGMENT = "document-store"
@@ -34,6 +35,7 @@ SCHEMA_TAGS = {
     MATH_INLINE_TAG: CAP_MATH,
     MATH_BLOCK_TAG: CAP_MATH,
 }
+SCHEMA_SCAN_BATCH_SIZE = 512
 # Yjs v1 updates store XML tag names verbatim. Used only as a cheap prefilter
 # before decoding a candidate state; the decoded document is authoritative.
 SCHEMA_TAG_BYTES = tuple(tag.encode("utf-8") for tag in SCHEMA_TAGS)
@@ -120,20 +122,41 @@ def schema_capabilities_of(value: object) -> frozenset[str]:
     )
 
 
-def doc_required_schema_capabilities(doc: Doc) -> frozenset[str]:
-    """Capabilities required to represent every node in a Yjs document."""
+def _iter_schema_capabilities(doc: Doc) -> Iterator[str | None]:
+    """Yield each visited node's capability, or ``None`` for other nodes."""
     root = doc.get(DOCUMENT_FRAGMENT, type=XmlFragment)
-    required: set[str] = set()
     stack: list[XmlFragment | XmlElement | XmlText] = [root]
     while stack:
         node = stack.pop()
         if isinstance(node, XmlText):
+            yield None
             continue
-        if isinstance(node, XmlElement):
-            capability = SCHEMA_TAGS.get(node.tag)
-            if capability is not None:
-                required.add(capability)
+        yield SCHEMA_TAGS.get(node.tag) if isinstance(node, XmlElement) else None
         stack.extend(node.children)
+
+
+def doc_required_schema_capabilities(doc: Doc) -> frozenset[str]:
+    """Capabilities required to represent every node in a Yjs document."""
+    return frozenset(
+        capability
+        for capability in _iter_schema_capabilities(doc)
+        if capability is not None
+    )
+
+
+async def doc_required_schema_capabilities_cooperative(
+    doc: Doc, *, batch_size: int = SCHEMA_SCAN_BATCH_SIZE
+) -> frozenset[str]:
+    """Scan a document for schema capabilities, yielding every ``batch_size`` nodes."""
+    required: set[str] = set()
+    scanned = 0
+    for capability in _iter_schema_capabilities(doc):
+        if capability is not None:
+            required.add(capability)
+        scanned += 1
+        if scanned >= batch_size:
+            scanned = 0
+            await checkpoint()
     return frozenset(required)
 
 

@@ -2067,6 +2067,26 @@ describe('message behavior', () => {
     expect(lastStreamdownProps.children).toBe('\n\n$$\nx\n$$')
   })
 
+  test('keeps bracket formula lines inside quoted display math untouched', () => {
+    renderToStaticMarkup(<Message message={{ id: 'quoted-dollar-display-bracket', role: 'assistant', parts: [{
+      type: 'text',
+      state: 'done',
+      text: '> $$\n> [\\frac{1}{2}]\n> $$\n>\n> [\\frac{3}{4}]',
+    }] }} />)
+
+    expect(lastStreamdownProps.children).toBe(
+      '> $$\n> [\\frac{1}{2}]\n> $$\n>\n> $$\n> \\frac{3}{4}\n> $$',
+    )
+
+    renderToStaticMarkup(<Message message={{ id: 'quoted-escaped-display-bracket', role: 'assistant', parts: [{
+      type: 'text',
+      state: 'done',
+      text: '> \\[\n> [\\frac{1}{2}]\n> \\]',
+    }] }} />)
+
+    expect(lastStreamdownProps.children).toBe('> $$\n> [\\frac{1}{2}]\n> $$')
+  })
+
   test('matches inline code within each paragraph and keeps list continuation citations', () => {
     renderToStaticMarkup(<Message
       message={{

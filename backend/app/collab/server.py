@@ -8,6 +8,7 @@ from logging import Logger, getLogger
 from uuid import UUID
 
 from anyio import Lock, create_task_group, sleep
+from anyio.lowlevel import checkpoint
 from pycrdt import Doc, Map, YMessageType, YSyncMessageType, read_message
 from pycrdt.websocket.yroom import YRoom
 from pycrdt.websocket.websocket_server import WebsocketServer
@@ -72,6 +73,7 @@ from app.collab.schema import (
     CAP_AGENT_TASK,
     CAP_MENTION,
     doc_required_schema_capabilities,
+    doc_required_schema_capabilities_cooperative,
     required_capabilities_after_update,
     update_has_unresolved_structs,
 )
@@ -742,7 +744,7 @@ class CollabWebsocketServer(WebsocketServer):
                 # here would make its final ``remove`` raise KeyError.
                 await client.close(1001)
 
-    def _resync_schema_capabilities(
+    async def _resync_schema_capabilities(
         self,
         room: YRoom,
         pending_updates: list[bytes],
@@ -758,22 +760,27 @@ class CollabWebsocketServer(WebsocketServer):
         whose legacy clients were never closed. Accumulate requirements after
         every replay step because a formula introduced by one update and
         deleted by a later one still briefly reaches the room's broadcast
-        queue.
+        queue. The caller holds the room lock across these awaits so admission
+        stays excluded while analysis yields to the event loop.
         """
         required: set[str] = set()
         candidate = Doc()
+
+        async def replay(state: bytes) -> None:
+            candidate.apply_update(state)
+            required.update(
+                await doc_required_schema_capabilities_cooperative(candidate)
+            )
+            await checkpoint()
+
         try:
-            candidate.apply_update(room.ydoc.get_update())
-            required.update(doc_required_schema_capabilities(candidate))
+            await replay(room.ydoc.get_update())
             for pending_update in pending_updates:
-                candidate.apply_update(pending_update)
-                required.update(doc_required_schema_capabilities(candidate))
+                await replay(pending_update)
             if checkpoint_state is not None:
-                candidate.apply_update(checkpoint_state)
-                required.update(doc_required_schema_capabilities(candidate))
+                await replay(checkpoint_state)
             for update in updates:
-                candidate.apply_update(update)
-                required.update(doc_required_schema_capabilities(candidate))
+                await replay(update)
             return frozenset(required)
         except Exception:
             self.log.exception("Unable to inspect collaboration resync state")
@@ -788,7 +795,7 @@ class CollabWebsocketServer(WebsocketServer):
                     pending_updates = self._pending_updates.get(name, ())
                     await self._close_incompatible_clients(
                         room,
-                        self._resync_schema_capabilities(
+                        await self._resync_schema_capabilities(
                             room, pending_updates, checkpoint_state, updates
                         ),
                     )

@@ -1,3 +1,4 @@
+import asyncio
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -21,6 +22,7 @@ from app.collab.schema import (
     CAP_AGENT_TASK,
     CAP_MATH,
     CAP_MENTION,
+    doc_required_schema_capabilities_cooperative,
     normalize_schema_capabilities,
     required_capabilities_after_update,
     schema_capabilities_from_mapping,
@@ -29,6 +31,7 @@ from app.collab.schema import (
     update_has_unresolved_structs,
 )
 import app.collab.server as server_module
+import app.collab.schema as schema_module
 from app.collab.server import CollabWebsocketServer
 
 from tests.collab.fakes import InMemoryBusHub, InMemoryCollabBus
@@ -504,6 +507,78 @@ async def test_resync_closes_legacy_before_transient_formula_is_deleted(monkeypa
         legacy_view.apply_update(update)
         states.append(_has_math(legacy_view))
     assert states == [True, False]
+
+
+@pytest.mark.anyio
+async def test_cooperative_schema_scan_yields_in_bounded_batches(monkeypatch):
+    doc = Doc()
+    fragment = doc.get("document-store", type=XmlFragment)
+    first = XmlElement("paragraph")
+    fragment.children.append(first)
+    first.children.append(XmlText("plain"))
+    second = XmlElement("paragraph")
+    fragment.children.append(second)
+    math = XmlElement("mathInline")
+    second.children.append(math)
+    math.children.append(XmlText("x^2"))
+
+    yields = 0
+
+    async def counting_checkpoint() -> None:
+        nonlocal yields
+        yields += 1
+
+    monkeypatch.setattr(schema_module, "checkpoint", counting_checkpoint)
+    required = await doc_required_schema_capabilities_cooperative(doc, batch_size=2)
+
+    assert required == {CAP_MATH}
+    assert required == schema_module.doc_required_schema_capabilities(doc)
+    assert yields >= 3
+
+
+@pytest.mark.anyio
+async def test_resync_yields_under_room_lock_to_block_admission(monkeypatch):
+    document_id = uuid4()
+    name = str(document_id)
+    server = CollabWebsocketServer(bus=_RecordingBus())
+    room = SimpleNamespace(ydoc=Doc(), clients=set())
+    server.rooms[name] = room
+    closed: list[int] = []
+    legacy = _channel(document_id, lambda code: _record(closed, code))
+
+    async def load_formula(_document_id):
+        return None, [_math_update()]
+
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def gated_checkpoint() -> None:
+        entered.set()
+        await release.wait()
+
+    monkeypatch.setattr(server_module, "load_state", load_formula)
+    monkeypatch.setattr(server_module, "checkpoint", gated_checkpoint)
+
+    resync = asyncio.create_task(server.resync_rooms())
+    try:
+        await entered.wait()
+        admission = asyncio.create_task(server._admit(legacy, room))
+        for _ in range(5):
+            await asyncio.sleep(0)
+        assert not admission.done()
+        assert legacy not in room.clients
+        assert closed == []
+        release.set()
+        await resync
+        assert await admission is False
+    finally:
+        release.set()
+        if not resync.done():
+            resync.cancel()
+
+    assert closed == [4406]
+    assert legacy not in room.clients
+    assert _has_math(room.ydoc) is True
 
 
 @pytest.mark.anyio

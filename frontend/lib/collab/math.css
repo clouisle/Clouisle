@@ -177,9 +177,25 @@
     min-height: 44px;
   }
 
-  .colsland-math-inline > .colsland-math-actions {
+  /*
+   * Show only the active inline formula's toolbar. Every visible toolbar is
+   * hit-testable with 44px buttons, so adjacent formulas would otherwise stack
+   * overlapping controls and route taps to the wrong formula.
+   */
+  .colsland-math-inline:hover > .colsland-math-actions {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .colsland-math-inline[data-math-active='true'] > .colsland-math-actions,
+  .colsland-math-inline:focus-within > .colsland-math-actions {
     opacity: 1;
     pointer-events: auto;
+  }
+
+  .colsland-math-inline[data-math-active='true'] {
+    background: color-mix(in srgb, var(--foreground) 5%, transparent);
+    border-color: color-mix(in srgb, var(--border) 80%, transparent);
   }
 
   .colsland-math-block .colsland-math-copy-button,

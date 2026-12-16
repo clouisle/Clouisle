@@ -128,6 +128,50 @@ export function requestMathEdit(element: HTMLElement | null): void {
   element?.dispatchEvent(new CustomEvent(MATH_EDIT_EVENT))
 }
 
+let activeInlineMath: HTMLElement | null = null
+let inlineMathDocumentListeners = false
+
+function handleInlineMathOutsidePress(event: Event): void {
+  const target = event.target
+  if (
+    activeInlineMath &&
+    target instanceof Node &&
+    activeInlineMath.contains(target)
+  )
+    return
+  setActiveInlineMath(null)
+}
+
+function handleInlineMathKeydown(event: KeyboardEvent): void {
+  if (event.key === 'Escape') setActiveInlineMath(null)
+}
+
+/**
+ * Only one inline formula keeps its touch toolbar active at a time, so
+ * toolbars for adjacent formulas cannot overlap and steal each other's taps.
+ */
+function setActiveInlineMath(next: HTMLElement | null): void {
+  if (activeInlineMath === next) return
+  if (activeInlineMath) delete activeInlineMath.dataset.mathActive
+  activeInlineMath = next
+  if (next) {
+    next.dataset.mathActive = 'true'
+    if (!inlineMathDocumentListeners && typeof document !== 'undefined') {
+      document.addEventListener('pointerdown', handleInlineMathOutsidePress, true)
+      document.addEventListener('click', handleInlineMathOutsidePress, true)
+      document.addEventListener('keydown', handleInlineMathKeydown, true)
+      inlineMathDocumentListeners = true
+    }
+    return
+  }
+  if (inlineMathDocumentListeners && typeof document !== 'undefined') {
+    document.removeEventListener('pointerdown', handleInlineMathOutsidePress, true)
+    document.removeEventListener('click', handleInlineMathOutsidePress, true)
+    document.removeEventListener('keydown', handleInlineMathKeydown, true)
+    inlineMathDocumentListeners = false
+  }
+}
+
 function applyMathLabels(root: HTMLElement): void {
   const current = getMathLabels()
   const markdown = root.dataset.mathMarkdown ?? root.dataset.latex ?? ''
@@ -293,6 +337,14 @@ export function createMathDom(options: MathDomOptions): MathDomHandle {
 
   const onRequestEdit = () => beginEdit()
   dom.addEventListener(MATH_EDIT_EVENT, onRequestEdit)
+  const activate = () => {
+    if (inline) setActiveInlineMath(dom)
+  }
+  if (inline) {
+    dom.addEventListener('pointerdown', activate)
+    dom.addEventListener('click', activate)
+    dom.addEventListener('focusin', activate)
+  }
 
   function updateDisplay(): void {
     dom.dataset.latex = currentLatex
@@ -433,6 +485,12 @@ export function createMathDom(options: MathDomOptions): MathDomHandle {
     dom,
     destroy: () => {
       dom.removeEventListener(MATH_EDIT_EVENT, onRequestEdit)
+      if (inline) {
+        dom.removeEventListener('pointerdown', activate)
+        dom.removeEventListener('click', activate)
+        dom.removeEventListener('focusin', activate)
+        if (activeInlineMath === dom) setActiveInlineMath(null)
+      }
       stopReadOnlyWatch()
       if (copiedTimer !== undefined) window.clearTimeout(copiedTimer)
     },

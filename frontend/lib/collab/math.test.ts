@@ -937,3 +937,52 @@ test('mathTargetFromElement reads the formula marker', () => {
   expect(mathTargetFromElement(document.createElement('div'))).toBeNull()
   handle.destroy()
 })
+
+test('tapping adjacent inline formulas activates only one toolbar at a time', () => {
+  const first = createMathDom({
+    type: MATH_INLINE_TYPE,
+    latex: 'x',
+    canEdit: () => false,
+  })
+  const second = createMathDom({
+    type: MATH_INLINE_TYPE,
+    latex: 'y',
+    canEdit: () => false,
+  })
+  const block = createMathDom({
+    type: MATH_BLOCK_TYPE,
+    latex: 'z',
+    canEdit: () => false,
+  })
+  document.body.append(first.dom, second.dom, block.dom)
+
+  first.dom.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+  expect(first.dom.dataset.mathActive).toBe('true')
+  expect(second.dom.dataset.mathActive).toBeUndefined()
+
+  second.dom.click()
+  expect(first.dom.dataset.mathActive).toBeUndefined()
+  expect(second.dom.dataset.mathActive).toBe('true')
+
+  block.dom.click()
+  expect(second.dom.dataset.mathActive).toBeUndefined()
+  expect(block.dom.dataset.mathActive).toBeUndefined()
+
+  document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+  expect(second.dom.dataset.mathActive).toBeUndefined()
+
+  first.dom.click()
+  expect(first.dom.dataset.mathActive).toBe('true')
+  first.destroy()
+  expect(first.dom.dataset.mathActive).toBeUndefined()
+
+  second.dom.click()
+  expect(second.dom.dataset.mathActive).toBe('true')
+  second.dom.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+  )
+  expect(second.dom.dataset.mathActive).toBeUndefined()
+
+  second.destroy()
+  block.destroy()
+})

@@ -3010,23 +3010,59 @@ function replaceEscapedDisplayMathInContainer(
   return `${leading}$$\n${prefixedFormulaLines}\n${quotePrefix}$$${trailing}`
 }
 
+function advanceDisplayMathRegion(lineContent: string, region: 'none' | 'dollars' | 'escaped') {
+  let index = 0
+  while (index < lineContent.length) {
+    if (region === 'dollars') {
+      const close = lineContent.indexOf('$$', index)
+      if (close === -1) return region
+      region = 'none'
+      index = close + 2
+      continue
+    }
+    if (region === 'escaped') {
+      const close = lineContent.indexOf('\\]', index)
+      if (close === -1) return region
+      region = 'none'
+      index = close + 2
+      continue
+    }
+    const dollars = lineContent.indexOf('$$', index)
+    const escaped = lineContent.indexOf('\\[', index)
+    if (dollars === -1 && escaped === -1) return region
+    if (escaped !== -1 && (dollars === -1 || escaped < dollars)) {
+      region = 'escaped'
+      index = escaped + 2
+    } else {
+      region = 'dollars'
+      index = dollars + 2
+    }
+  }
+  return region
+}
+
 function normalizeQuotedBareDisplayMath(input: string): string {
   if (!input.includes('[')) return input
 
   let changed = false
+  let displayRegion: 'none' | 'dollars' | 'escaped' = 'none'
   const result: string[] = []
   for (const rawLine of input.split('\n')) {
     const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine
     const quote = parseBlockquotePrefix(line)
-    if (quote.depth === 0) {
+    const content = line.slice(quote.contentStart)
+    const insideDisplay = displayRegion !== 'none'
+
+    if (quote.depth === 0 || insideDisplay) {
       result.push(rawLine)
+      displayRegion = advanceDisplayMathRegion(content, displayRegion)
       continue
     }
 
-    const content = line.slice(quote.contentStart)
     const match = /^\s*\[((?:\[[^[\]]*\]|[^[\]])*)\]\s*$/.exec(content)
     if (!match || !MATH_COMMAND_REGEX.test(match[1])) {
       result.push(rawLine)
+      displayRegion = advanceDisplayMathRegion(content, displayRegion)
       continue
     }
 

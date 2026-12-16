@@ -251,6 +251,26 @@ describe('model reply Markdown math rendering', () => {
     expect(html).not.toContain('\\[y^2\\]')
   })
 
+  test('renders quoted display math without rewriting bracket formulas inside it', () => {
+    const html = renderToStaticMarkup(
+      <ConversationMessageList
+        messages={[{
+          id: 'quoted-bracket-display-math',
+          role: 'assistant',
+          parts: [{
+            type: 'text',
+            text: '> $$\n> [\\frac{1}{2}]\n> $$\n\n> \\[\n> [\\frac{3}{4}]\n> \\]',
+          }],
+        }]}
+      />,
+    )
+
+    expect(countKatex(html)).toBe(2)
+    expect(html).not.toContain('$$')
+    expect(html).toContain('[\\frac{1}{2}]')
+    expect(html).toContain('[\\frac{3}{4}]')
+  })
+
   test('renders prose after a fence that starts on a list marker line', () => {
     const html = renderToStaticMarkup(
       <ConversationMessageList
