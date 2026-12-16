@@ -168,6 +168,10 @@ export function DocumentEditor({ documentId }: { documentId: string }) {
   const [editorReady, setEditorReady] = React.useState(false)
   const handledMentionRef = React.useRef<string | null>(null)
   const handledBlockRef = React.useRef<string | null>(null)
+  const loadedLocationRef = React.useRef<{
+    projectId: string
+    documentId: string
+  } | null>(null)
   const panelHighlightRef = React.useRef<(() => void) | null>(null)
 
   React.useEffect(() => () => panelHighlightRef.current?.(), [])
@@ -186,9 +190,11 @@ export function DocumentEditor({ documentId }: { documentId: string }) {
     setLoading(true)
     try {
       const data = await colslandApi.getDocument(projectId, documentId)
+      loadedLocationRef.current = { projectId, documentId }
       setDoc(data)
       setTitle(data.title)
     } catch {
+      loadedLocationRef.current = null
       setDoc(null)
     } finally {
       setLoading(false)
@@ -201,6 +207,14 @@ export function DocumentEditor({ documentId }: { documentId: string }) {
 
   React.useEffect(() => {
     if (!doc || !project?.name) return
+    const loaded = loadedLocationRef.current
+    if (
+      !loaded ||
+      loaded.projectId !== projectId ||
+      loaded.documentId !== documentId
+    ) {
+      return
+    }
     rememberColslandDocument({
       projectId,
       projectName: project.name,
