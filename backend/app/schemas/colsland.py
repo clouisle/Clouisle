@@ -91,12 +91,14 @@ class ProjectDocumentCollabTicketRequest(BaseModel):
     """Collaboration schema capabilities the requesting client understands.
 
     Requests that omit this body (or the field) are legacy clients. They may
-    still open documents whose persisted Yjs state has no inline ``mention``
-    nodes, but must never receive a ticket for a document that has one.
+    still open documents whose persisted Yjs state (or pre-bootstrap snapshot)
+    only uses the original schema, but must never receive a ticket for a
+    document that already contains mentions, Agent nodes or formulas.
     """
 
     mention_schema: bool = False
     agent_task_schema: bool = False
+    math_schema: bool = False
 
 
 class ProjectDocumentCollabTicket(BaseModel):

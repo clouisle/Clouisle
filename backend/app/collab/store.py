@@ -60,6 +60,10 @@ from app.collab.mentions import (
     mention_excerpt,
     validate_mention_update_for_context,
 )
+from app.collab.schema import (
+    MATH_NODE_TAGS,
+    state_required_schema_capabilities,
+)
 
 logger = getLogger(__name__)
 
@@ -435,6 +439,20 @@ def doc_contains_agent_node(doc: Doc) -> bool:
     return False
 
 
+def doc_contains_math(doc: Doc) -> bool:
+    """Walk the document fragment for inline or block formula nodes."""
+    root = doc.get(DOCUMENT_FRAGMENT, type=XmlFragment)
+    stack: list[XmlFragment | XmlElement | XmlText] = [root]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, XmlText):
+            continue
+        if isinstance(node, XmlElement) and node.tag in MATH_NODE_TAGS:
+            return True
+        stack.extend(node.children)
+    return False
+
+
 def state_contains_agent_node(checkpoint: bytes | None, updates: list[bytes]) -> bool:
     """Whether a checkpoint plus its following updates contain agent nodes.
 
@@ -499,6 +517,46 @@ async def document_requires_mention_schema(document_id: UUID) -> bool:
     """
     checkpoint, updates = await load_state(document_id)
     return state_contains_mention(checkpoint, updates)
+
+
+def state_contains_math(checkpoint: bytes | None, updates: list[bytes]) -> bool:
+    """Whether a checkpoint plus its following updates contain a formula node.
+
+    A state that cannot be decoded is treated as formula-bearing (fail closed)
+    so old clients never open content the server cannot inspect.
+    """
+    if checkpoint is None and not updates:
+        return False
+
+    doc = Doc()
+    try:
+        if checkpoint is not None:
+            doc.apply_update(checkpoint)
+        for update in updates:
+            doc.apply_update(update)
+        return doc_contains_math(doc)
+    except Exception:
+        logger.warning("Unable to inspect Yjs state for math nodes", exc_info=True)
+        return True
+
+
+async def document_requires_math_schema(document_id: UUID) -> bool:
+    """Whether the authoritative Yjs state contains formula nodes."""
+    checkpoint, updates = await load_state(document_id)
+    return state_contains_math(checkpoint, updates)
+
+
+async def document_required_schema_capabilities(
+    document_id: UUID,
+) -> frozenset[str]:
+    """All schema capabilities needed to represent the authoritative state.
+
+    Reads the checkpoint plus the update log (including archived segments) so
+    a stale JSON snapshot cannot release an old client into incompatible Yjs
+    content. An undecodable state fails closed for every known capability.
+    """
+    checkpoint, updates = await load_state(document_id)
+    return state_required_schema_capabilities(checkpoint, updates)
 
 
 async def build_state(

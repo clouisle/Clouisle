@@ -68,6 +68,28 @@ describe('colslandApi requests', () => {
     )
   })
 
+  it('requests a collaboration ticket with the math schema capability', async () => {
+    const post = spyOn(api, 'post').mockResolvedValue({
+      ticket: 'ticket-1',
+      room: 'document-1',
+      can_edit: true,
+      bootstrap_required: false,
+      expires_in: 120,
+    })
+
+    await colslandApi.createDocumentTicket('project-1', 'document-1', {
+      mention_schema: true,
+      agent_task_schema: true,
+      math_schema: true,
+    })
+
+    expect(post).toHaveBeenCalledWith(
+      '/colsland/projects/project-1/documents/document-1/collab-ticket',
+      { mention_schema: true, agent_task_schema: true, math_schema: true },
+      { silent: true },
+    )
+  })
+
   it('loads the unified file tree and moves documents between folders', async () => {
     const get = spyOn(api, 'get').mockResolvedValue({
       folders: [],

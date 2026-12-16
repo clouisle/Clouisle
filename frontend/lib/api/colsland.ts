@@ -216,6 +216,12 @@ export interface ProjectDocumentCollabTicketInput {
    * contains them.
    */
   agent_task_schema?: boolean
+  /**
+   * This client can render `mathInline` inline nodes and `mathBlock` blocks.
+   * A legacy client that omits the flag must never open a document that
+   * contains formulas.
+   */
+  math_schema?: boolean
 }
 
 /** Authoritative lifecycle of one document agent task. */

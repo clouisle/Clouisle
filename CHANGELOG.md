@@ -64,6 +64,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Colsland documents support collaborative inline and display math rendered with KaTeX while preserving the LaTeX source. Deploy compatible frontend and backend versions together; older clients cannot safely edit formula-bearing documents.
 - Agent prompt generation now offers a task type and detail level, and follows a canonical prompt standard (role, scope, workflow, tools, clarification, output and boundaries).
 
 - Colsland Todo details show a chronological timeline of the initial status and each subsequent status with its entry time.

@@ -247,6 +247,10 @@ def _node_text(node: Any) -> str:
         if node.tag == MENTION_TAG:
             label = node.attributes.get("label") or ""
             return f"@{label}" if label else "@"
+        if node.tag in {"mathInline", "mathBlock"}:
+            latex = node.attributes.get("latex") or ""
+            delimiter = "$$" if node.tag == "mathBlock" else "$"
+            return f"{delimiter}{latex}{delimiter}"
         if node.tag == DOCUMENT_AGENT_BLOCK_TYPE:
             return ""
         return "".join(_node_text(child) for child in node.children)
@@ -436,6 +440,9 @@ def _json_block_text(content: Any) -> str:
                 props = item.get("props") if isinstance(item.get("props"), dict) else {}
                 label = props.get("label") or props.get("userId") or ""
                 parts.append(f"@{label}" if label else "@")
+            elif item.get("type") == "mathInline":
+                props = item.get("props") if isinstance(item.get("props"), dict) else {}
+                parts.append(f"${props.get('latex') or ''}$")
     return "".join(parts)
 
 
@@ -461,7 +468,11 @@ def blocks_from_json(
                 blocks,
                 block_id=block_id,
                 block_type=block_type,
-                text=_json_block_text(item.get("content")).strip(),
+                text=(
+                    f"$${props.get('latex') or ''}$$"
+                    if block_type == "mathBlock"
+                    else _json_block_text(item.get("content")).strip()
+                ),
                 depth=depth,
                 parent_id=parent_id,
                 level=level if isinstance(level, int) else None,

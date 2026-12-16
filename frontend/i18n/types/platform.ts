@@ -141,6 +141,16 @@ export type PlatformMessages = {
       history: string
       embedBlock: string
       embedBlockDescription: string
+      mathFormula: string
+      mathEdit: string
+      mathCopy: string
+      mathCopied: string
+      mathApply: string
+      mathCancel: string
+      mathInvalid: string
+      mathEmpty: string
+      mathInputLabel: string
+      mathPlaceholder: string
       mediaCenter: string
       mediaUncenter: string
       colorText: string

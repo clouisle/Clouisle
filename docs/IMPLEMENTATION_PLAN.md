@@ -1,6 +1,11 @@
 # Implementation Plan
 
 ## Active
+- **YUN-175 — Colsland formula rendering** — Implemented; browser verification pending. [Plan](plan/colsland-formula-rendering.md).
+  - [x] 1. Add collaborative inline and display formulas with editing and paste support
+  - [x] 2. Protect formula documents from incompatible clients
+  - [x] 3. Verify collaboration, history and document behavior with focused tests
+
 - **YUN-176 — Colsland paper typesetting** — Evaluation complete: only formula rendering is in scope for now; paper typesetting is deferred. [Decision and deferred options](plan/colsland-latex-paper-typesetting.md).
   - [x] 1. Evaluate use cases, existing boundaries and phased options
 

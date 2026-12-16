@@ -205,6 +205,18 @@ test('reports an explicit editor upgrade state for legacy-schema tickets', async
   mounted.unmount()
 })
 
+test('declares every supported document schema when requesting a ticket', async () => {
+  createDocumentTicket.mockClear()
+  const mounted = mount()
+  await waitFor(() => expect(mounted.result.current.ydoc).not.toBeNull())
+  expect(createDocumentTicket).toHaveBeenCalledWith('project-1', 'doc-1', {
+    mention_schema: true,
+    agent_task_schema: true,
+    math_schema: true,
+  })
+  mounted.unmount()
+})
+
 test('a reconnect keeps the edit session and leaving the page starts a new one', async () => {
   createDocumentTicket.mockClear()
   endDocumentEditSession.mockClear()

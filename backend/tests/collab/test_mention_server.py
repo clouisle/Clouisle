@@ -348,6 +348,7 @@ async def test_mention_commit_applies_the_update_to_the_room(monkeypatch):
             room=str(document.id),
             user_id=uuid4(),
             read_only=False,
+            mention_schema=True,
             on_close=lambda code: _record(capable_closed, code),
         )
         room.clients = {legacy, capable}
@@ -370,11 +371,11 @@ async def test_mention_commit_applies_the_update_to_the_room(monkeypatch):
             current_connection_user_id.reset(actor_token)
             current_channel.reset(channel_token)
 
-        # Every attached socket stays open and the room applies the committed
-        # mention exactly once.
-        assert mention_seen_at_close == []
+        # The legacy socket closes before the mention is applied; the capable
+        # socket stays open and the room applies the committed mention once.
+        assert mention_seen_at_close == [False]
         assert capable_closed == []
-        assert legacy_closed == []
+        assert legacy_closed == [4406]
         assert _has_mention(room.ydoc) is True
         assert bus.delivered == [(document.id, MENTION_UPDATE_PREFIX + intent.update)]
         assert sender.sent
@@ -405,6 +406,7 @@ async def test_mention_bus_message_applies_to_every_local_client():
         room=str(document_id),
         user_id=uuid4(),
         read_only=False,
+        mention_schema=True,
         on_close=lambda code: _record(capable_closed, code),
     )
     room.clients = {legacy, capable}
@@ -413,7 +415,7 @@ async def test_mention_bus_message_applies_to_every_local_client():
     intent = _mention_intent(uuid4())
     await server.handle_bus_message(document_id, MENTION_UPDATE_PREFIX + intent.update)
 
-    assert mention_seen_at_close == []
+    assert mention_seen_at_close == [False]
     assert capable_closed == []
     assert _has_mention(room.ydoc) is True
 
@@ -446,7 +448,7 @@ async def test_plain_local_update_applies_a_mention(monkeypatch):
         str(document_id), b"\x00\x02" + write_message(update)
     )
     assert handled is True
-    assert seen == []
+    assert seen == [(4406, False)]
     assert _has_mention(room.ydoc)
 
 

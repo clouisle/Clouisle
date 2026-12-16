@@ -6,7 +6,7 @@ import json
 from uuid import uuid4
 
 import pytest
-from pycrdt import Doc, XmlElement, XmlFragment
+from pycrdt import Doc, XmlElement, XmlFragment, XmlText
 
 from app.collab.mentions import DOCUMENT_FRAGMENT
 from app.services.document_agent import (
@@ -63,6 +63,37 @@ def test_snapshot_excludes_agent_result_blocks():
     blocks = blocks_from_json(content)
 
     assert [block["id"] for block in blocks] == ["p"]
+
+
+def test_formula_source_is_preserved_in_json_and_yjs_snapshots():
+    content = [
+        {
+            "id": "p",
+            "type": "paragraph",
+            "content": [
+                {"type": "text", "text": "Value "},
+                {"type": "mathInline", "props": {"latex": "x^2"}},
+            ],
+        },
+        {"id": "m", "type": "mathBlock", "props": {"latex": "y=2"}},
+    ]
+    doc = Doc()
+    root = doc.get(DOCUMENT_FRAGMENT, type=XmlFragment)
+    paragraph = XmlElement("blockContainer", attributes={"id": "p"})
+    root.children.append(paragraph)
+    body = XmlElement("paragraph")
+    paragraph.children.append(body)
+    body.children.append(XmlText("Value "))
+    body.children.append(XmlElement("mathInline", attributes={"latex": "x^2"}))
+    block = XmlElement("blockContainer", attributes={"id": "m"})
+    root.children.append(block)
+    block.children.append(XmlElement("mathBlock", attributes={"latex": "y=2"}))
+
+    assert [b["text"] for b in blocks_from_json(content)] == ["Value $x^2$", "$$y=2$$"]
+    assert [b["text"] for b in blocks_from_yjs(doc.get_update())] == [
+        "Value $x^2$",
+        "$$y=2$$",
+    ]
 
 
 def test_snapshot_hash_is_stable_for_same_content():

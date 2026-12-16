@@ -20,6 +20,12 @@ from app.collab.protocol import (
     OPERATION_GROUP_SUBTYPE,
     split_mention_intent_payload,
 )
+from app.collab.schema import (
+    CAP_AGENT_TASK,
+    CAP_MATH,
+    CAP_MENTION,
+    normalize_schema_capabilities,
+)
 from app.core.config import settings
 
 # Messages that carry document content. A viewer may still request the
@@ -54,6 +60,10 @@ class AuthorizedChannel:
         on_close: Callable[[int], Awaitable[None]] | None = None,
         max_update_bytes: int | None = None,
         max_awareness_bytes: int | None = None,
+        schema_capabilities: object = None,
+        mention_schema: bool | None = None,
+        agent_task_schema: bool | None = None,
+        math_schema: bool | None = None,
     ) -> None:
         self._channel = channel
         self.room = room
@@ -62,6 +72,12 @@ class AuthorizedChannel:
         self.read_only = read_only
         self._closed = False
         self._on_close = on_close
+        self.schema_capabilities = normalize_schema_capabilities(
+            schema_capabilities,
+            mention_schema=mention_schema,
+            agent_task_schema=agent_task_schema,
+            math_schema=math_schema,
+        )
         self._max_update_bytes = (
             max_update_bytes
             if max_update_bytes is not None
@@ -78,6 +94,24 @@ class AuthorizedChannel:
         # The room server keys rooms by ``channel.path``; expose the document
         # id instead of the WebSocket URL path.
         return self.room
+
+    @property
+    def mention_schema(self) -> bool:
+        return CAP_MENTION in self.schema_capabilities
+
+    @property
+    def agent_task_schema(self) -> bool:
+        return CAP_AGENT_TASK in self.schema_capabilities
+
+    @property
+    def math_schema(self) -> bool:
+        return CAP_MATH in self.schema_capabilities
+
+    def supports_schema(self, required: object) -> bool:
+        """Whether this client can represent every required schema capability."""
+        return normalize_schema_capabilities(required).issubset(
+            self.schema_capabilities
+        )
 
     async def send(self, message: bytes) -> None:
         # Once closed, a room broadcast may still iterate this channel until

@@ -8,6 +8,10 @@ from uuid import UUID
 import jwt
 
 from app.api.v1.colsland.access import check_project_access
+from app.collab.schema import (
+    normalize_schema_capabilities,
+    schema_capabilities_from_mapping,
+)
 from app.core.config import settings
 from app.models.colsland import ProjectDocument
 from app.models.user import User
@@ -31,21 +35,53 @@ class CollabRejected(Exception):
         self.reason = reason
 
 
-@dataclass(slots=True)
 class CollabIdentity:
     """Authenticated collaborator resolved from a ticket and the database."""
 
-    user: User
+    __slots__ = ("user", "can_edit", "schema_capabilities")
+
+    def __init__(
+        self,
+        user: User,
+        can_edit: bool,
+        schema_capabilities: object = None,
+        *,
+        mention_schema: bool | None = None,
+        agent_task_schema: bool | None = None,
+        math_schema: bool | None = None,
+    ) -> None:
+        self.user = user
+        self.can_edit = can_edit
+        self.schema_capabilities = normalize_schema_capabilities(
+            schema_capabilities,
+            mention_schema=mention_schema,
+            agent_task_schema=agent_task_schema,
+            math_schema=math_schema,
+        )
+
+    @property
+    def mention_schema(self) -> bool:
+        return "mention_schema" in self.schema_capabilities
+
+    @property
+    def agent_task_schema(self) -> bool:
+        return "agent_task_schema" in self.schema_capabilities
+
+    @property
+    def math_schema(self) -> bool:
+        return "math_schema" in self.schema_capabilities
+
+
+@dataclass(frozen=True, slots=True)
+class TicketClaims:
+    user_id: UUID
+    project_id: UUID
     can_edit: bool
+    schema_capabilities: frozenset[str]
 
 
-def decode_ticket(token: str, document_id: UUID) -> tuple[UUID, UUID, bool]:
-    """Verify signature, expiry, audience and document scope of a ticket.
-
-    Returns ``(user_id, project_id, can_edit)``. Schema capability claims from
-    older tickets are ignored: every client is expected to render the current
-    document schema.
-    """
+def _decode_ticket_claims(token: str, document_id: UUID) -> TicketClaims:
+    """Verify signature, expiry, audience, scope and schema capability claims."""
     try:
         payload = jwt.decode(
             token,
@@ -67,7 +103,28 @@ def decode_ticket(token: str, document_id: UUID) -> tuple[UUID, UUID, bool]:
     except (KeyError, ValueError) as exc:
         raise CollabRejected(CLOSE_INVALID_TICKET, "invalid_ticket_claims") from exc
 
-    return user_id, project_id, bool(payload.get("edit"))
+    return TicketClaims(
+        user_id=user_id,
+        project_id=project_id,
+        can_edit=bool(payload.get("edit")),
+        schema_capabilities=schema_capabilities_from_mapping(payload),
+    )
+
+
+def decode_ticket(token: str, document_id: UUID) -> tuple[UUID, UUID, bool]:
+    """Verify signature, expiry, audience and document scope of a ticket.
+
+    Returns ``(user_id, project_id, can_edit)``. Use
+    :func:`decode_ticket_capabilities` when the client's schema capabilities are
+    needed; tickets without them are legacy clients.
+    """
+    claims = _decode_ticket_claims(token, document_id)
+    return claims.user_id, claims.project_id, claims.can_edit
+
+
+def decode_ticket_capabilities(token: str, document_id: UUID) -> frozenset[str]:
+    """Return the schema capabilities declared by a verified ticket."""
+    return _decode_ticket_claims(token, document_id).schema_capabilities
 
 
 async def _document_visible(document_id: UUID, project_id: UUID) -> bool:
@@ -111,7 +168,10 @@ async def revalidate_edit(user_id: UUID, project_id: UUID, document_id: UUID) ->
 
 async def authorize(token: str, document_id: UUID) -> CollabIdentity:
     """Resolve the ticket owner and re-check live project access."""
-    user_id, project_id, ticket_can_edit = decode_ticket(token, document_id)
+    claims = _decode_ticket_claims(token, document_id)
+    user_id = claims.user_id
+    project_id = claims.project_id
+    ticket_can_edit = claims.can_edit
 
     user = await User.filter(id=user_id).prefetch_related("roles__permissions").first()
     if user is None:
@@ -128,4 +188,8 @@ async def authorize(token: str, document_id: UUID) -> CollabIdentity:
         raise CollabRejected(CLOSE_DOCUMENT_NOT_FOUND, "document_not_found")
 
     can_edit = ticket_can_edit and access.can_write
-    return CollabIdentity(user=user, can_edit=can_edit)
+    return CollabIdentity(
+        user=user,
+        can_edit=can_edit,
+        schema_capabilities=claims.schema_capabilities,
+    )

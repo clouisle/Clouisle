@@ -27,6 +27,7 @@ from app.collab.bus import (
 )
 from app.collab.channel import (
     AuthorizedChannel,
+    CLOSE_SCHEMA_UPGRADE_REQUIRED,
     WRITE_SUBTYPES,
 )
 from app.collab.context import (
@@ -65,6 +66,14 @@ from app.collab.store import (
     latest_update_id,
     load_state,
     start_checkpoint_clock,
+)
+from app.collab.schema import (
+    ALL_SCHEMA_CAPABILITIES,
+    CAP_AGENT_TASK,
+    CAP_MENTION,
+    doc_required_schema_capabilities,
+    required_capabilities_after_update,
+    state_required_schema_capabilities,
 )
 from app.core.config import settings
 from app.core.timezone import now_utc
@@ -182,8 +191,61 @@ class CollabWebsocketServer(WebsocketServer):
     async def _admit(self, channel: AuthorizedChannel, room: YRoom) -> bool:
         """Register a channel only if it can safely receive the current state."""
         async with self._lock_for(channel.path):
+            if not self._channel_supports(
+                channel, self._room_schema_capabilities(room)
+            ):
+                await channel.close(CLOSE_SCHEMA_UPGRADE_REQUIRED)
+                return False
             room.clients.add(channel)
             return True
+
+    def _room_schema_capabilities(self, room: YRoom) -> frozenset[str]:
+        try:
+            return doc_required_schema_capabilities(room.ydoc)
+        except Exception:
+            self.log.exception("Unable to inspect collaboration schema state")
+            return ALL_SCHEMA_CAPABILITIES
+
+    def _schema_required_after_update(
+        self,
+        room: YRoom,
+        update: bytes,
+        *,
+        required_hint: tuple[str, ...] = (),
+    ) -> frozenset[str]:
+        try:
+            return required_capabilities_after_update(
+                room.ydoc, update, required_hint=required_hint
+            )
+        except Exception:
+            self.log.exception("Unable to inspect incoming collaboration update")
+            return ALL_SCHEMA_CAPABILITIES
+
+    @staticmethod
+    def _channel_supports(channel: object, required: frozenset[str]) -> bool:
+        if not required:
+            return True
+        checker = getattr(channel, "supports_schema", None)
+        if checker is None:
+            return True
+        return bool(checker(required))
+
+    async def _close_incompatible_clients(
+        self, room: YRoom, required: frozenset[str]
+    ) -> None:
+        """Close legacy-schema sockets before an incompatible update is applied."""
+        if not required:
+            return
+        for client in list(getattr(room, "clients", ())):
+            if self._channel_supports(client, required):
+                continue
+            close = getattr(client, "close", None)
+            if close is None:
+                continue
+            try:
+                await close(CLOSE_SCHEMA_UPGRADE_REQUIRED)
+            except Exception:  # pragma: no cover - socket already gone
+                self.log.exception("Failed to close legacy-schema collaboration socket")
 
     async def get_room(self, name: str) -> YRoom:
         room = self.rooms.get(name)
@@ -388,6 +450,7 @@ class CollabWebsocketServer(WebsocketServer):
                 body = message[2:]
                 group_id: UUID | None = None
                 update: bytes | None = None
+                room = self.rooms.get(name)
                 if message[1] == OPERATION_GROUP_SUBTYPE:
                     parsed = split_operation_group_payload(body)
                     if parsed is None:
@@ -399,6 +462,17 @@ class CollabWebsocketServer(WebsocketServer):
                     update = read_message(body)
                 if update:
                     document_id = UUID(name)
+                    required_schema = (
+                        self._schema_required_after_update(room, update)
+                        if room is not None
+                        else frozenset()
+                    )
+                    sender_channel = current_channel.get()
+                    if not self._channel_supports(sender_channel, required_schema):
+                        close = getattr(sender_channel, "close", None)
+                        if close is not None:
+                            await close(CLOSE_SCHEMA_UPGRADE_REQUIRED)
+                        return True
                     sender_id = current_connection_user_id.get()
                     try:
                         source, author_id, client_ids = await self._classify_update(
@@ -406,7 +480,7 @@ class CollabWebsocketServer(WebsocketServer):
                             message[1],
                             update,
                             sender_id,
-                            self.rooms.get(name),
+                            room,
                         )
                         try:
                             operation_group_id = await self._resolve_operation_group(
@@ -439,9 +513,12 @@ class CollabWebsocketServer(WebsocketServer):
                         self.note_author(name, author_id)
                     await self._bus.publish(document_id, UPDATE_PREFIX + update)
                     self._dirty.add(name)
-                room = self.rooms.get(name)
                 if room is not None and update:
                     async with self._lock_for(name):
+                        required_schema = self._schema_required_after_update(
+                            room, update
+                        )
+                        await self._close_incompatible_clients(room, required_schema)
                         room.ydoc.apply_update(update)
                 # Apply all write subtypes here, under the admission lock;
                 # YRoom must not apply the same sync frame after the lock exits.
@@ -510,6 +587,11 @@ class CollabWebsocketServer(WebsocketServer):
         if intent is None or channel is None or sender_id is None:
             await self._close_failed_sender(CLOSE_INVALID_FRAME)
             return
+        if not self._channel_supports(channel, frozenset({CAP_MENTION})):
+            close = getattr(channel, "close", None)
+            if close is not None:
+                await close(CLOSE_SCHEMA_UPGRADE_REQUIRED)
+            return
 
         document_id = UUID(name)
         room = self.rooms.get(name)
@@ -546,6 +628,14 @@ class CollabWebsocketServer(WebsocketServer):
             # Re-applying a committed Yjs delta is idempotent. Retries therefore
             # repair both a missed ACK and a partial cross-worker fan-out.
             async with self._lock_for(name):
+                await self._close_incompatible_clients(
+                    room,
+                    self._schema_required_after_update(
+                        room,
+                        intent.update,
+                        required_hint=(CAP_MENTION,),
+                    ),
+                )
                 room.ydoc.apply_update(intent.update)
             await self._bus.publish(document_id, MENTION_UPDATE_PREFIX + intent.update)
             await channel.send(
@@ -569,11 +659,22 @@ class CollabWebsocketServer(WebsocketServer):
         if room is None:
             return
         kind, body = payload[:1], payload[1:]
-        if kind == AGENT_TASK_UPDATE_PREFIX:
+        if kind in (
+            UPDATE_PREFIX,
+            MENTION_UPDATE_PREFIX,
+            AGENT_TASK_UPDATE_PREFIX,
+        ):
             async with self._lock_for(name):
-                room.ydoc.apply_update(body)
-        elif kind in (UPDATE_PREFIX, MENTION_UPDATE_PREFIX):
-            async with self._lock_for(name):
+                if kind == AGENT_TASK_UPDATE_PREFIX:
+                    hint = (CAP_AGENT_TASK,)
+                elif kind == MENTION_UPDATE_PREFIX:
+                    hint = (CAP_MENTION,)
+                else:
+                    hint = ()
+                await self._close_incompatible_clients(
+                    room,
+                    self._schema_required_after_update(room, body, required_hint=hint),
+                )
                 room.ydoc.apply_update(body)
         elif kind == AWARENESS_PREFIX:
             await self._relay_awareness(room, body)
@@ -604,6 +705,10 @@ class CollabWebsocketServer(WebsocketServer):
             try:
                 checkpoint_state, updates = await load_state(UUID(name))
                 async with self._lock_for(name):
+                    await self._close_incompatible_clients(
+                        room,
+                        state_required_schema_capabilities(checkpoint_state, updates),
+                    )
                     if checkpoint_state is not None:
                         room.ydoc.apply_update(checkpoint_state)
                     for update in updates:
@@ -619,8 +724,19 @@ class CollabWebsocketServer(WebsocketServer):
             project_id = self._projects.get(name)
             if project_id is None or not room.clients:
                 continue
+            required_schema = (
+                self._room_schema_capabilities(room)
+                if getattr(room, "ydoc", None) is not None
+                else frozenset()
+            )
             for client in list(room.clients):
                 if not isinstance(client, AuthorizedChannel):
+                    continue
+                if not self._channel_supports(client, required_schema):
+                    self.log.info(
+                        "Closing legacy-schema collaboration socket: %s", name
+                    )
+                    await client.close(CLOSE_SCHEMA_UPGRADE_REQUIRED)
                     continue
                 allowed = await revalidate(client.user_id, project_id, UUID(name))
                 if not allowed:
