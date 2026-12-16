@@ -25,6 +25,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { RichEditor } from './rich-editor'
 import { PresenceBar } from './presence-bar'
+import { ColslandDocumentLoading } from './route-loading'
 import { useWorkspace } from './workspace-context'
 import {
   DocumentAgentChatPanel,
@@ -167,6 +168,10 @@ export function DocumentEditor({ documentId }: { documentId: string }) {
   const [editorReady, setEditorReady] = React.useState(false)
   const handledMentionRef = React.useRef<string | null>(null)
   const handledBlockRef = React.useRef<string | null>(null)
+  const loadedLocationRef = React.useRef<{
+    projectId: string
+    documentId: string
+  } | null>(null)
   const panelHighlightRef = React.useRef<(() => void) | null>(null)
 
   React.useEffect(() => () => panelHighlightRef.current?.(), [])
@@ -185,29 +190,46 @@ export function DocumentEditor({ documentId }: { documentId: string }) {
     setLoading(true)
     try {
       const data = await colslandApi.getDocument(projectId, documentId)
+      loadedLocationRef.current = { projectId, documentId }
       setDoc(data)
       setTitle(data.title)
-      rememberColslandDocument({
-        projectId,
-        projectName: project?.name ?? '',
-        documentId,
-        title: data.title,
-      })
-      if (project?.name) {
-        document.title = data.title
-          ? `${data.title} · ${project.name}`
-          : project.name
-      }
     } catch {
+      loadedLocationRef.current = null
       setDoc(null)
     } finally {
       setLoading(false)
     }
-  }, [projectId, documentId, project?.name])
+  }, [projectId, documentId])
 
   React.useEffect(() => {
     void loadDocument()
   }, [loadDocument])
+
+  React.useEffect(() => {
+    if (!doc || !project?.name) return
+    const loaded = loadedLocationRef.current
+    if (
+      !loaded ||
+      loaded.projectId !== projectId ||
+      loaded.documentId !== documentId
+    ) {
+      return
+    }
+    rememberColslandDocument({
+      projectId,
+      projectName: project.name,
+      documentId,
+      title: doc.title,
+    })
+  }, [doc, project?.name, projectId, documentId])
+
+  React.useEffect(() => {
+    if (!doc || !project?.name) return
+    const currentTitle = collab.title || doc.title
+    document.title = currentTitle
+      ? `${currentTitle} · ${project.name}`
+      : project.name
+  }, [doc, project?.name, collab.title])
 
   React.useEffect(() => {
     if (!doc) return
@@ -217,12 +239,7 @@ export function DocumentEditor({ documentId }: { documentId: string }) {
   React.useEffect(() => {
     if (!collab.title) return
     setTitle(collab.title)
-    if (project?.name) {
-      document.title = collab.title
-        ? `${collab.title} · ${project.name}`
-        : project.name
-    }
-  }, [collab.title, project?.name])
+  }, [collab.title])
 
   const snapshotTimer = React.useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
@@ -471,14 +488,7 @@ export function DocumentEditor({ documentId }: { documentId: string }) {
 
 
   if (loading) {
-    return (
-      <div className="flex min-h-[60vh] items-center justify-center">
-        <Loader2
-          className="size-5 animate-spin text-muted-foreground"
-          aria-hidden="true"
-        />
-      </div>
-    )
+    return <ColslandDocumentLoading />
   }
 
   if (!doc || collab.error === 'unavailable') {
@@ -530,12 +540,7 @@ export function DocumentEditor({ documentId }: { documentId: string }) {
   }
 
   if (!collab.ydoc || !collab.provider || !user) {
-    return (
-      <div className="flex min-h-[60vh] items-center justify-center gap-2 text-sm text-muted-foreground">
-        <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-        {t('openingDocument')}
-      </div>
-    )
+    return <ColslandDocumentLoading />
   }
 
   const editable = collab.canEdit

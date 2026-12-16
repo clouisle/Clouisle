@@ -14,6 +14,7 @@ import {
   useMessageScroller,
 } from '@/components/ui/message-scroller';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { scrollFadeClassName } from '@/components/ui/scroll-fade';
 import { Message } from './message';
 import { ArtifactFileList } from './artifact-file-list';
 import { getMessageArtifacts } from './artifact-utils';
@@ -511,7 +512,8 @@ export function ChatContainer({
             data-chat-scroller
             ref={setViewport}
             className={cn(
-              "scroll-fade-y [scrollbar-gutter:stable] overscroll-contain",
+              scrollFadeClassName('y'),
+              "[scrollbar-gutter:stable] overscroll-contain",
               headerInset && "pt-[60px]",
             )}
             onScroll={handleScroll}

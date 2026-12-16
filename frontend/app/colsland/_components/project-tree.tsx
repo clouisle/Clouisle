@@ -30,6 +30,7 @@ import { downloadAuthenticatedAsset } from '@/components/chat/authenticated-asse
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { Skeleton } from '@/components/ui/skeleton'
 import {
   SidebarContent,
   SidebarHeader,
@@ -52,6 +53,8 @@ declare global {
   }
 }
 
+const TREE_LOADING_ROW_WIDTHS = ['w-36', 'w-24', 'w-40', 'w-20', 'w-28']
+
 function collectFolderIds(folders: FileTreeNode[]): string[] {
   return folders.flatMap(folder => [
     folder.id,
@@ -70,6 +73,7 @@ export function ProjectTree() {
   const {
     projectId,
     fileTree,
+    loading,
     selectedFolderId,
     setSelectedFolderId,
     canEdit,
@@ -94,8 +98,8 @@ export function ProjectTree() {
   const [uploadOpen, setUploadOpen] = React.useState(false)
 
   React.useEffect(() => {
-    if (routeFolderId) setSelectedFolderId(routeFolderId)
-  }, [routeFolderId, setSelectedFolderId])
+    if (!loading && routeFolderId) setSelectedFolderId(routeFolderId)
+  }, [routeFolderId, loading, setSelectedFolderId])
 
   React.useEffect(() => {
     if (!fileTree) return
@@ -527,71 +531,81 @@ export function ProjectTree() {
     <>
       <SidebarHeader className="h-12 shrink-0 gap-0 px-2 py-0">
         <div className="flex h-full items-center gap-1">
-          {canEdit && (
+          {loading ? (
+            <div className="flex items-center gap-1" aria-hidden="true">
+              {[0, 1, 2].map(index => (
+                <Skeleton key={index} className="size-7 rounded-md" />
+              ))}
+            </div>
+          ) : (
             <>
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label={t('newDocument')}
-                      onClick={() => setDocumentDialogOpen(true)}
-                    >
-                      <FilePlus2 className="size-4" aria-hidden="true" />
-                    </Button>
-                  }
-                />
-                <TooltipContent>{t('newDocument')}</TooltipContent>
-              </Tooltip>
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label={t('newFolder')}
-                      onClick={() => setFolderDialogOpen(true)}
-                    >
-                      <FolderPlus className="size-4" aria-hidden="true" />
-                    </Button>
-                  }
-                />
-                <TooltipContent>{t('newFolder')}</TooltipContent>
-              </Tooltip>
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label={t('uploadAsset')}
-                      onClick={() => setUploadOpen(true)}
-                    >
-                      <Upload className="size-4" aria-hidden="true" />
-                    </Button>
-                  }
-                />
-                <TooltipContent>{t('uploadAsset')}</TooltipContent>
-              </Tooltip>
+              {canEdit && (
+                <>
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={t('newDocument')}
+                          onClick={() => setDocumentDialogOpen(true)}
+                        >
+                          <FilePlus2 className="size-4" aria-hidden="true" />
+                        </Button>
+                      }
+                    />
+                    <TooltipContent>{t('newDocument')}</TooltipContent>
+                  </Tooltip>
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={t('newFolder')}
+                          onClick={() => setFolderDialogOpen(true)}
+                        >
+                          <FolderPlus className="size-4" aria-hidden="true" />
+                        </Button>
+                      }
+                    />
+                    <TooltipContent>{t('newFolder')}</TooltipContent>
+                  </Tooltip>
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={t('uploadAsset')}
+                          onClick={() => setUploadOpen(true)}
+                        >
+                          <Upload className="size-4" aria-hidden="true" />
+                        </Button>
+                      }
+                    />
+                    <TooltipContent>{t('uploadAsset')}</TooltipContent>
+                  </Tooltip>
+                </>
+              )}
+              {canManageTrash && (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label={t('trashTitle')}
+                        onClick={() => void openTrash()}
+                      >
+                        <Trash2 className="size-4" aria-hidden="true" />
+                      </Button>
+                    }
+                  />
+                  <TooltipContent>{t('trashTitle')}</TooltipContent>
+                </Tooltip>
+              )}
             </>
-          )}
-          {canManageTrash && (
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={t('trashTitle')}
-                    onClick={() => void openTrash()}
-                  >
-                    <Trash2 className="size-4" aria-hidden="true" />
-                  </Button>
-                }
-              />
-              <TooltipContent>{t('trashTitle')}</TooltipContent>
-            </Tooltip>
           )}
         </div>
       </SidebarHeader>
@@ -604,7 +618,16 @@ export function ProjectTree() {
           void moveDragged(null)
         }}
       >
-        {!hasFiles ? (
+        {loading ? (
+          <div className="space-y-1 pt-1" aria-hidden="true">
+            {TREE_LOADING_ROW_WIDTHS.map((width, index) => (
+              <div key={index} className="flex items-center gap-2 px-1 py-1.5">
+                <Skeleton className="size-4 shrink-0 rounded" />
+                <Skeleton className={`h-3.5 ${width}`} />
+              </div>
+            ))}
+          </div>
+        ) : !hasFiles ? (
           <p className="px-2 py-6 text-center text-[11px] text-muted-foreground">
             {t('filesEmpty')}
           </p>

@@ -17,6 +17,7 @@ import {
   type TodoStatus,
 } from '@/lib/api'
 import { Button } from '@/components/ui/button'
+import { ScrollFade } from '@/components/ui/scroll-fade'
 import { TodoCreateDialog } from './todo-create-dialog'
 import { TodoDetailSheet } from './todo-detail-sheet'
 import { TodoToolbar } from './todo-toolbar'
@@ -331,6 +332,8 @@ export function TodoWorkspace() {
       null,
     [activeData.items, detailTodos, selectedId],
   )
+  const selectionRef = React.useRef({ selectedId, selectedTodo })
+  selectionRef.current = { selectedId, selectedTodo }
 
   const handleUpdated = React.useCallback(
     (updated: Todo) => {
@@ -369,8 +372,22 @@ export function TodoWorkspace() {
 
   const removeTodo = React.useCallback(
     (todoId: string) => {
-      setSelectedId(null)
-      setDetailTodos(null)
+      const latest = selectionRef.current
+      if (
+        latest.selectedId === todoId ||
+        latest.selectedTodo?.parent_id === todoId
+      ) {
+        setSelectedId(null)
+        setDetailTodos(null)
+      } else {
+        setDetailTodos(previous =>
+          previous
+            ? previous.filter(
+                todo => todo.id !== todoId && todo.parent_id !== todoId,
+              )
+            : previous,
+        )
+      }
       setData(previous => ({
         ...previous,
         items: previous.items.filter(
@@ -433,7 +450,7 @@ export function TodoWorkspace() {
 
   return (
     <main className="h-screen overflow-hidden bg-background" aria-busy={refreshing}>
-      <div className="mx-auto flex h-full w-full max-w-[1600px] flex-col px-4 pb-4 pt-6 sm:px-6 lg:px-8">
+      <div className="flex h-full w-full flex-col px-8 pb-4 pt-6">
         <header className="mb-5 flex shrink-0 flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
             <Link
@@ -528,7 +545,10 @@ export function TodoWorkspace() {
                 </div>
               </div>
             ) : (
-              <div className="flex min-h-0 flex-1 flex-col overflow-auto">
+              <ScrollFade
+                axis="x"
+                className="flex min-h-0 flex-1 flex-col overflow-auto"
+              >
               <TodoViewRenderer
                 todos={activeData.items}
                 filters={filters}
@@ -539,10 +559,11 @@ export function TodoWorkspace() {
                 movingId={movingId}
                 onOpen={todo => setSelectedId(todo.id)}
                 onMove={(todoId, status) => void moveTodo(todoId, status)}
+                onDeleted={removeTodo}
                 onCreateInColumn={createInColumn}
                 onSetSort={setSort}
               />
-              </div>
+              </ScrollFade>
             )}
           </div>
         )}

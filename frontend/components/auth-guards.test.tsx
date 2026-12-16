@@ -102,6 +102,22 @@ describe('AuthGuard', () => {
     act(() => renderer.unmount())
   })
 
+  test('renders the provided fallback while verification is pending', async () => {
+    globalThis.localStorage = { getItem: () => 'token' } as Storage
+    spyOn(authApi, 'getCurrentUser').mockReturnValue(
+      new Promise(() => {}),
+    )
+
+    const renderer = await render(
+      <AuthGuard fallback={<span>Checking session</span>}>
+        <span>Allowed</span>
+      </AuthGuard>,
+    )
+    expect(json(renderer)).toContain('Checking session')
+    expect(json(renderer)).not.toContain('Allowed')
+    act(() => renderer.unmount())
+  })
+
   test('redirects when token verification fails', async () => {
     globalThis.localStorage = { getItem: () => 'expired' } as Storage
     spyOn(authApi, 'getCurrentUser').mockRejectedValue(new Error('unauthorized'))

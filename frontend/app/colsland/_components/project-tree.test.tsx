@@ -201,6 +201,7 @@ mock.module('./confirm-dialog', () => ({
 interface WorkspaceState {
   projectId: string
   fileTree: FileTree | null
+  loading?: boolean
   selectedFolderId: string | null
   setSelectedFolderId: (folderId: string | null) => void
   canEdit: boolean
@@ -437,6 +438,7 @@ beforeEach(() => {
   workspace = {
     projectId: 'project-1',
     fileTree: fileTree(),
+    loading: false,
     selectedFolderId: null,
     setSelectedFolderId,
     canEdit: true,
@@ -455,6 +457,17 @@ afterEach(() => {
 })
 
 describe('ProjectTree header and empty state', () => {
+  test('shows a skeleton instead of the empty state while the workspace loads', async () => {
+    spyApi()
+    workspace.loading = true
+    workspace.fileTree = null
+    await mount()
+
+    expect(document.querySelectorAll('.animate-pulse').length).toBeGreaterThan(0)
+    expect(document.body.textContent).not.toContain('filesEmpty')
+    expect(byLabel('newDocument')).toHaveLength(0)
+  })
+
   test('renders edit and trash controls when permitted and an empty message without files', async () => {
     spyApi()
     workspace.fileTree = {
@@ -516,6 +529,18 @@ describe('ProjectTree folder navigation', () => {
     expect(setSelectedFolderId).toHaveBeenCalledWith('folder-1')
     expect(router.push).toHaveBeenCalledWith('/colsland/projects/project-1/folders/folder-1')
     expect(sidebar.setOpenMobile).not.toHaveBeenCalled()
+  })
+
+  test('syncs the route folder after the workspace finishes loading', async () => {
+    spyApi()
+    params = { projectId: 'project-1', folderId: 'folder-2' }
+    workspace.loading = true
+    await mount()
+
+    expect(setSelectedFolderId).not.toHaveBeenCalled()
+    workspace.loading = false
+    act(() => renderer!.update(<ProjectTree />))
+    expect(setSelectedFolderId).toHaveBeenCalledWith('folder-2')
   })
 
   test('closes the mobile sidebar when navigating and syncs the route folder', async () => {

@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 import { getToolProgressPercent } from "@/lib/utils/tool-progress";
 import { Badge } from "@/components/ui/badge";
 import { CodeBlock, CodeBlockContent } from "@/components/ui/code-block";
+import { scrollFadeClassName } from "@/components/ui/scroll-fade";
 import {
   MessageScroller,
   MessageScrollerContent,
@@ -175,7 +176,7 @@ function ToolDetailScroller({
       <MessageScrollerViewport
         tabIndex={0}
         aria-label={label}
-        className="scroll-fade-y"
+        className={scrollFadeClassName('y')}
       >
         <MessageScrollerContent className="min-h-0 gap-0">
           {children}

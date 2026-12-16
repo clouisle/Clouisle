@@ -3,6 +3,7 @@
 import * as React from 'react'
 
 import { cn } from '@/lib/utils'
+import { ScrollFade } from '@/components/ui/scroll-fade'
 
 import { Message } from './message'
 import type { ChatMessage } from './types'
@@ -33,7 +34,11 @@ export function ConversationMessageList({
   ...props
 }: ConversationMessageListProps) {
   return (
-    <div className={cn('scroll-fade-y flex-1 overflow-y-auto', className)} {...props}>
+    <ScrollFade
+      axis="y"
+      className={cn('flex-1 overflow-y-auto', className)}
+      {...props}
+    >
       <div className="p-6 space-y-6">
         {messages.map((message) => (
           <Message
@@ -48,6 +53,6 @@ export function ConversationMessageList({
           />
         ))}
       </div>
-    </div>
+    </ScrollFade>
   )
 }

@@ -22,8 +22,13 @@ import type {
   TodoSort,
   TodoStatus,
 } from '@/lib/api'
-import { TodoOptionLabel } from './todo-option-label'
+import { TODO_STATUSES, colslandTodoApi } from '@/lib/api'
+import { TodoOptionLabel, TodoStatusIcon } from './todo-option-label'
 import { Button } from '@/components/ui/button'
+import { ScrollFade } from '@/components/ui/scroll-fade'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { ContextMenu, ContextMenuTrigger, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuSub, ContextMenuSubTrigger, ContextMenuSubContent } from '@/components/ui/context-menu'
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
 import {
   Table,
   TableBody,
@@ -39,6 +44,7 @@ import {
   dueState,
   formatDueDate,
   groupTodos,
+  isTodoOwner,
   laneGroupForKey,
   type TodoFilters,
   type TodoPreferences,
@@ -55,6 +61,7 @@ export interface TodoViewProps {
   movingId: string | null
   onOpen: (todo: Todo) => void
   onMove: (todoId: string, status: TodoStatus) => void
+  onDeleted: (todoId: string) => void
   onCreateInColumn: ((status: TodoStatus) => void) | null
   onSetSort: (sort: TodoSort) => void
 }
@@ -115,18 +122,90 @@ function TodoAssignee({ name, avatarUrl, assigned = true, className }: { name: s
   )
 }
 
+function TodoItemMenu({ todo, moving, onOpen, onMove, onDeleted, currentUserId, children, tableRow = false }: {
+  todo: Todo
+  moving: boolean
+  onOpen: (todo: Todo) => void
+  onMove: (todoId: string, status: TodoStatus) => void
+  onDeleted: (todoId: string) => void
+  currentUserId: string | null
+  children: React.ReactNode
+  tableRow?: boolean
+}) {
+  const { t } = useTodoLabels()
+  const [deleteOpen, setDeleteOpen] = React.useState(false)
+  const [deleting, setDeleting] = React.useState(false)
+  const canDelete = todo.can_delete && (currentUserId === null || isTodoOwner(todo, currentUserId) || !todo.can_edit)
+
+  return (
+    <>
+      <ContextMenu>
+        {tableRow ? <ContextMenuTrigger render={children as React.ReactElement} /> : <ContextMenuTrigger render={<div />}>{children}</ContextMenuTrigger>}
+        <ContextMenuContent>
+          <ContextMenuItem onClick={() => onOpen(todo)}>{t('editTitle')}</ContextMenuItem>
+          {todo.can_edit && (
+            <ContextMenuSub>
+              <ContextMenuSubTrigger disabled={moving}>{t('fieldStatus')}</ContextMenuSubTrigger>
+              <ContextMenuSubContent>
+                {TODO_STATUSES.map(status => (
+                  <ContextMenuItem key={status} disabled={moving || status === todo.status} onClick={() => onMove(todo.id, status)}>
+                    <TodoOptionLabel value={status}>{t(`status.${status}`)}</TodoOptionLabel>
+                  </ContextMenuItem>
+                ))}
+              </ContextMenuSubContent>
+            </ContextMenuSub>
+          )}
+          {canDelete && (
+            <>
+              <ContextMenuSeparator />
+              <ContextMenuItem variant="destructive" onClick={() => setDeleteOpen(true)}>{t('delete')}</ContextMenuItem>
+            </>
+          )}
+        </ContextMenuContent>
+      </ContextMenu>
+      <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('deleteTitle')}</AlertDialogTitle>
+            <AlertDialogDescription>{todo.parent_id ? t('deleteSubtaskDescription') : t('deleteDescription')}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleting}>{t('cancel')}</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" disabled={deleting} onClick={event => {
+              event.preventDefault()
+              setDeleting(true)
+              void colslandTodoApi.remove(todo.id).then(() => {
+                setDeleteOpen(false)
+                onDeleted(todo.id)
+              }).catch(() => {
+                // The API client surfaces the error; keep the confirmation open.
+              }).finally(() => setDeleting(false))
+            }}>{deleting ? t('deleting') : t('delete')}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  )
+}
+
 function TodoCard({
   todo,
   preferences,
   showAssignee,
   moving,
   onOpen,
+  onMove,
+  onDeleted,
+  currentUserId,
 }: {
   todo: Todo
   preferences: TodoPreferences
   showAssignee: boolean
   moving: boolean
   onOpen: (todo: Todo) => void
+  onMove: (todoId: string, status: TodoStatus) => void
+  onDeleted: (todoId: string) => void
+  currentUserId: string | null
 }) {
   const { t } = useTodoLabels()
   const [dragging, setDragging] = React.useState(false)
@@ -139,6 +218,7 @@ function TodoCard({
   const showProgress = fields.includes('subtasks') && todo.subtask_total > 0
 
   return (
+    <TodoItemMenu todo={todo} moving={moving} onOpen={onOpen} onMove={onMove} onDeleted={onDeleted} currentUserId={currentUserId}>
     <article
       role="button"
       tabIndex={0}
@@ -169,46 +249,56 @@ function TodoCard({
         moving && 'animate-pulse',
         !todo.can_edit && 'cursor-default',
       )}
-      title={todo.can_edit ? t('dragHint') : t('dragDisabled')}
     >
-      {fields.includes('priority') && (
-        <div><PriorityBadge priority={todo.priority} /></div>
-      )}
-      <h3 className="flex min-w-0 items-start gap-1.5 text-base font-semibold leading-snug">
-        {todo.parent_id && (
-          <CornerDownRight
-            className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
-            aria-hidden="true"
-          />
+      <div className="flex items-start gap-2">
+        <h3 className="flex min-w-0 flex-1 items-start gap-1.5 text-base font-semibold leading-snug">
+          <TodoStatusIcon status={todo.status} className="mt-0.5" />
+          {todo.parent_id && (
+            <CornerDownRight
+              className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
+              aria-hidden="true"
+            />
+          )}
+          <span className="min-w-0 flex-1 wrap-break-word">{todo.title}</span>
+        </h3>
+        {showOwner && (
+          <Tooltip>
+          <TooltipTrigger render={<span className="shrink-0" role="img" aria-label={assignee}>
+            {todo.assignee_id ? (
+              <TodoPersonAvatar name={assignee} avatarUrl={todo.assignee_avatar_url} />
+            ) : (
+              <UserRound className="size-4 text-muted-foreground" aria-hidden="true" />
+            )}
+          </span>} />
+          <TooltipContent>{assignee}</TooltipContent>
+          </Tooltip>
         )}
-        <span className="min-w-0 flex-1 wrap-break-word">{todo.title}</span>
-      </h3>
+      </div>
 
       {fields.includes('description') && todo.description && (
         <p className="line-clamp-2 text-xs text-muted-foreground">{todo.description}</p>
       )}
-      {(showProject || showProgress) && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          {showProject && (
-            <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-              <TodoProjectLogo icon={todo.project_icon} />
-              <span className="truncate">{todo.project_name}</span>
-            </span>
-          )}
-          {showProgress && <div className="ml-auto"><SubtaskProgress todo={todo} /></div>}
-        </div>
-      )}
-      {(showOwner || showDueDate) && (
-        <footer className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs">
-          {showOwner && (
-            <TodoAssignee name={assignee} avatarUrl={todo.assignee_avatar_url} assigned={Boolean(todo.assignee_id)} />
-          )}
-          {showDueDate && (
-            <span className="ml-auto"><DueBadge todo={todo} showIcon /></span>
-          )}
+      {(showDueDate || showProject || showProgress || fields.includes('priority')) && (
+        <footer className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+            {fields.includes('priority') && <PriorityBadge priority={todo.priority} />}
+            {showDueDate && (
+              <span className="inline-flex items-center rounded bg-muted/60 px-2 py-0.5 font-medium">
+                <DueBadge todo={todo} showIcon />
+              </span>
+            )}
+            {showProject && (
+              <span className="inline-flex max-w-full items-center gap-1.5 rounded bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                <TodoProjectLogo icon={todo.project_icon} />
+                <span className="truncate">{todo.project_name}</span>
+              </span>
+            )}
+            {showProgress && <SubtaskProgress todo={todo} />}
+          </div>
         </footer>
       )}
     </article>
+    </TodoItemMenu>
   )
 }
 
@@ -220,6 +310,8 @@ function TodoColumn({
   movingId,
   onOpen,
   onMove,
+  onDeleted,
+  currentUserId,
   onCreate,
   canCreate,
   className,
@@ -231,6 +323,8 @@ function TodoColumn({
   movingId: string | null
   onOpen: (todo: Todo) => void
   onMove: (todoId: string, status: TodoStatus) => void
+  onDeleted: (todoId: string) => void
+  currentUserId: string | null
   onCreate: ((status: TodoStatus) => void) | null
   canCreate: boolean
   className?: string
@@ -269,21 +363,26 @@ function TodoColumn({
         <h2 className="text-sm font-medium"><StatusBadge status={status} /></h2>
         <span className="text-xs text-muted-foreground">{columnTodos.length}</span>
         {canCreate && onCreate && (
-          <Button
+          <Tooltip>
+          <TooltipTrigger render={<Button
             type="button"
             variant="ghost"
             size="icon-sm"
             className="ml-auto size-6"
             aria-label={t('addInColumn', { status: statusLabel(status) })}
-            title={t('addInColumn', { status: statusLabel(status) })}
             onClick={() => onCreate(status)}
           >
             <Plus className="size-3.5" />
-          </Button>
+          </Button>} />
+          <TooltipContent>{t('addInColumn', { status: statusLabel(status) })}</TooltipContent>
+          </Tooltip>
         )}
       </header>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-y-contain">
+      <ScrollFade
+        axis="y"
+        className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-y-contain"
+      >
         {columnTodos.length === 0 ? (
           <p className="grid flex-1 place-items-center rounded-md border border-dashed px-2 py-4 text-center text-xs text-muted-foreground">
             {t('emptyColumn')}
@@ -297,10 +396,13 @@ function TodoColumn({
               showAssignee={showAssignee}
               moving={movingId === todo.id}
               onOpen={onOpen}
+              onMove={onMove}
+              onDeleted={onDeleted}
+              currentUserId={currentUserId}
             />
           ))
         )}
-      </div>
+      </ScrollFade>
     </section>
   )
 }
@@ -317,13 +419,17 @@ export function TodoBoard({
   movingId,
   onOpen,
   onMove,
+  onDeleted,
   onCreateInColumn,
 }: TodoViewProps) {
   const display = buildTodoDisplaySet(todos, preferences.showSubtasks)
   const showAssignee = useShowAssignee(filters, currentUserId)
 
   return (
-      <div className="flex min-h-0 flex-1 snap-x gap-3 overflow-x-auto pb-3">
+      <ScrollFade
+        axis="x"
+        className="flex min-h-0 flex-1 gap-3 overflow-x-auto pb-3"
+      >
         {preferences.visibleStatuses.map(status => (
           <TodoColumn
             key={status}
@@ -334,12 +440,14 @@ export function TodoBoard({
             movingId={movingId}
             onOpen={onOpen}
             onMove={onMove}
+            onDeleted={onDeleted}
+            currentUserId={currentUserId}
             onCreate={onCreateInColumn}
             canCreate={onCreateInColumn !== null}
-            className="w-[280px] shrink-0 snap-start"
+            className="min-w-[240px] flex-1"
           />
         ))}
-      </div>
+      </ScrollFade>
   )
 }
 
@@ -349,9 +457,11 @@ export function TodoSwimlanes({
   preferences,
   members,
   projects,
+  currentUserId,
   movingId,
   onOpen,
   onMove,
+  onDeleted,
 }: TodoViewProps) {
   const { t } = useTodoLabels()
   const laneBy = laneGroupForKey(preferences, filters.scope)
@@ -368,7 +478,7 @@ export function TodoSwimlanes({
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
+    <ScrollFade axis="y" className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
       {lanes.map(lane => {
         const label =
           lane.kind === 'status'
@@ -381,13 +491,16 @@ export function TodoSwimlanes({
             key={lane.key}
             aria-label={label}
             data-todo-lane={lane.key}
-            className="flex min-h-[min(15rem,100%)] flex-1 flex-col"
+            className="flex min-h-60 shrink-0 flex-col"
           >
             <header className="mb-2 flex items-center gap-2">
               <h2 className="text-sm font-semibold">{label}</h2>
               <span className="text-xs text-muted-foreground">{lane.todos.length}</span>
             </header>
-            <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto pb-3">
+            <ScrollFade
+              axis="x"
+              className="flex flex-1 gap-3 overflow-x-auto pb-3"
+            >
               {preferences.visibleStatuses.map(status => (
                 <TodoColumn
                   key={status}
@@ -398,16 +511,18 @@ export function TodoSwimlanes({
                   movingId={movingId}
                   onOpen={onOpen}
                   onMove={onMove}
+                  onDeleted={onDeleted}
+                  currentUserId={currentUserId}
                   onCreate={null}
                   canCreate={false}
-                  className="w-[260px] shrink-0"
+                  className="min-w-[240px] flex-1"
                 />
               ))}
-            </div>
+            </ScrollFade>
           </section>
         )
       })}
-    </div>
+    </ScrollFade>
   )
 }
 
@@ -449,15 +564,23 @@ function TodoListRow({
         )}
       </div>
       <div className="flex min-w-0 max-w-[55%] shrink-0 flex-wrap items-center justify-end gap-x-3 gap-y-1 text-xs text-muted-foreground sm:gap-x-5">
-        {preferences.listGroup !== 'status' && <StatusBadge status={todo.status} />}
+        {preferences.listGroup !== 'status' && (
+          <span className="inline-flex items-center rounded bg-muted px-2 py-0.5 font-medium">
+            <StatusBadge status={todo.status} />
+          </span>
+        )}
         {preferences.cardFields.includes('subtasks') && <SubtaskProgress todo={todo} />}
         {preferences.cardFields.includes('project') && todo.project_name && (
-          <span className="hidden min-w-0 items-center gap-1.5 text-xs text-muted-foreground sm:inline-flex">
+          <span className="hidden min-w-0 items-center gap-1.5 rounded bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground sm:inline-flex">
             <TodoProjectLogo icon={todo.project_icon} />
             <span className="max-w-32 truncate">{todo.project_name}</span>
           </span>
         )}
-        {preferences.cardFields.includes('due_date') && <DueBadge todo={todo} showIcon />}
+        {preferences.cardFields.includes('due_date') && todo.due_date && (
+          <span className="inline-flex items-center rounded bg-muted/60 px-2 py-0.5 font-medium">
+            <DueBadge todo={todo} showIcon />
+          </span>
+        )}
         {(showAssignee || preferences.cardFields.includes('assignee')) && (
           <TodoAssignee name={todo.assignee_name || t('unassigned')} avatarUrl={todo.assignee_avatar_url} assigned={Boolean(todo.assignee_id)} className="max-w-24" />
         )}
@@ -473,7 +596,10 @@ export function TodoList({
   members,
   projects,
   currentUserId,
+  movingId,
   onOpen,
+  onMove,
+  onDeleted,
 }: TodoViewProps) {
   const { t } = useTodoLabels()
   const display = buildTodoDisplaySet(todos, preferences.showSubtasks)
@@ -484,12 +610,14 @@ export function TodoList({
   const renderRow = (todo: Todo, depth: number) => (
     <React.Fragment key={todo.id}>
       <div className={cn(depth > 0 && 'pl-8')}>
+        <TodoItemMenu todo={todo} moving={movingId === todo.id} onOpen={onOpen} onMove={onMove} onDeleted={onDeleted} currentUserId={currentUserId}>
         <TodoListRow
           todo={todo}
           preferences={preferences}
           showAssignee={showAssignee}
           onOpen={onOpen}
         />
+        </TodoItemMenu>
       </div>
       {preferences.showSubtasks &&
         (display.childrenByParent.get(todo.id) ?? []).map(child => renderRow(child, depth + 1))}
@@ -515,7 +643,7 @@ export function TodoList({
                 <button
                   type="button"
                   aria-expanded={!collapsed}
-                  className="flex w-full items-center gap-2 rounded-lg bg-muted/70 px-4 py-3 text-left text-sm font-semibold hover:bg-muted"
+                  className="flex w-full cursor-pointer items-center gap-2 rounded-lg bg-muted/70 px-4 py-3 text-left text-sm font-semibold hover:bg-muted"
                   onClick={() => setCollapsedGroups(previous => {
                     const next = new Set(previous)
                     if (!next.delete(group.key)) next.add(group.key)
@@ -567,7 +695,7 @@ function SortHeader({
   return (
     <button
       type="button"
-      className="inline-flex items-center gap-1 text-left hover:text-foreground"
+      className="inline-flex cursor-pointer items-center gap-1 text-left hover:text-foreground"
       onClick={() => onSetSort(sort)}
     >
       {label}
@@ -581,10 +709,13 @@ export function TodoTable({
   preferences,
   filters,
   currentUserId,
+  movingId,
   onOpen,
+  onMove,
+  onDeleted,
   onSetSort,
 }: TodoViewProps) {
-  const { t, locale, statusLabel } = useTodoLabels()
+  const { t, locale } = useTodoLabels()
   const display = buildTodoDisplaySet(todos, preferences.showSubtasks)
   const items = display.roots
   const showAssignee = useShowAssignee(filters, currentUserId)
@@ -646,6 +777,7 @@ export function TodoTable({
             const children = display.childrenByParent.get(todo.id) ?? []
             return (
               <React.Fragment key={todo.id}>
+                <TodoItemMenu todo={todo} moving={movingId === todo.id} onOpen={onOpen} onMove={onMove} onDeleted={onDeleted} currentUserId={currentUserId} tableRow>
                 <TableRow
                   className="cursor-pointer"
                   tabIndex={0}
@@ -676,13 +808,12 @@ export function TodoTable({
                         field === 'assignee' && !showAssignee && 'hidden md:table-cell',
                       )}
                     >
-                      {field === 'status' && <StatusBadge status={todo.status} />}
+                      {field === 'status' && <span className="inline-flex rounded bg-muted px-2 py-0.5 font-medium"><StatusBadge status={todo.status} /></span>}
                       {field === 'priority' && <PriorityBadge priority={todo.priority} />}
                       {field === 'assignee' &&
                         (todo.assignee_name || t('unassigned'))}
-                      {field === 'project' &&
-                        (todo.project_name || t('noProject'))}
-                      {field === 'due_date' && <DueBadge todo={todo} />}
+                      {field === 'project' && <span className="inline-flex items-center gap-1.5 rounded bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground"><TodoProjectLogo icon={todo.project_icon} />{todo.project_name || t('noProject')}</span>}
+                      {field === 'due_date' && todo.due_date && <span className="inline-flex rounded bg-muted/60 px-2 py-0.5 font-medium"><DueBadge todo={todo} showIcon /></span>}
                       {field === 'updated_at' && (
                         <span className="text-xs text-muted-foreground">
                           {formatDateTime(todo.updated_at, locale)}
@@ -692,10 +823,11 @@ export function TodoTable({
                     </TableCell>
                   ))}
                 </TableRow>
+                </TodoItemMenu>
                 {preferences.showSubtasks &&
                   children.map(child => (
+                    <TodoItemMenu key={child.id} todo={child} moving={movingId === child.id} onOpen={onOpen} onMove={onMove} onDeleted={onDeleted} currentUserId={currentUserId} tableRow>
                     <TableRow
-                      key={child.id}
                       className="cursor-pointer bg-muted/20"
                       tabIndex={0}
                       onClick={() => onOpen(child)}
@@ -715,16 +847,17 @@ export function TodoTable({
                       </TableCell>
                       {fields.map(field => (
                         <TableCell key={field} className="whitespace-nowrap text-xs text-muted-foreground">
-                          {field === 'status' && statusLabel(child.status)}
+                          {field === 'status' && <span className="inline-flex rounded bg-muted px-2 py-0.5 font-medium"><StatusBadge status={child.status} /></span>}
                           {field === 'priority' && <PriorityBadge priority={child.priority} />}
                           {field === 'assignee' && (child.assignee_name || t('unassigned'))}
-                          {field === 'project' && (child.project_name || t('noProject'))}
-                          {field === 'due_date' && <DueBadge todo={child} />}
+                          {field === 'project' && <span className="inline-flex items-center gap-1.5 rounded bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground"><TodoProjectLogo icon={child.project_icon} />{child.project_name || t('noProject')}</span>}
+                          {field === 'due_date' && child.due_date && <span className="inline-flex rounded bg-muted/60 px-2 py-0.5 font-medium"><DueBadge todo={child} showIcon /></span>}
                           {field === 'updated_at' && formatDateTime(child.updated_at, locale)}
                           {field === 'subtasks' && null}
                         </TableCell>
                       ))}
                     </TableRow>
+                    </TodoItemMenu>
                   ))}
               </React.Fragment>
             )

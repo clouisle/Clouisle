@@ -93,6 +93,7 @@ function renderView(
     movingId: null,
     onOpen: onOpen ?? (() => {}),
     onMove: onMove ?? (() => {}),
+    onDeleted: () => {},
     onCreateInColumn: null,
     onSetSort: onSetSort ?? (() => {}),
   }
@@ -187,8 +188,8 @@ describe('todo list view', () => {
     })
     const child = document.querySelector('[data-todo-id="child"]') as HTMLElement
     expect(child).not.toBeNull()
-    expect(child.parentElement?.className).toContain('pl-8')
-    expect((document.querySelector('[data-todo-id="orphan"]') as HTMLElement).parentElement?.className).not.toContain('pl-8')
+    expect(child.closest('.pl-8')).not.toBeNull()
+    expect(document.querySelector('[data-todo-id="orphan"]')?.closest('.pl-8')).toBeNull()
   })
 
   test('shows card fields and opens a task on click and keyboard', () => {

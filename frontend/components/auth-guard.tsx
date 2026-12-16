@@ -11,7 +11,13 @@ function getLoginUrl(pathname: string | null, searchParams: URLSearchParams): st
   return `/login?redirect=${encodeURIComponent(current)}`
 }
 
-export function AuthGuard({ children }: { children: React.ReactNode }) {
+export function AuthGuard({
+  children,
+  fallback = null,
+}: {
+  children: React.ReactNode
+  fallback?: React.ReactNode
+}) {
   const router = useRouter()
   const pathname = usePathname()
   const searchParams = useSearchParams()
@@ -44,7 +50,7 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
     }
   }, [isVerified, pathname, router, searchParams])
 
-  if (!isVerified) return null
+  if (!isVerified) return fallback
 
   return <>{children}</>
 }

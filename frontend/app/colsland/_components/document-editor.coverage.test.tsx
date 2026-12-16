@@ -252,8 +252,8 @@ function mount() {
   act(() => root!.render(<DocumentEditor documentId="d1" />))
 }
 
-function rerender() {
-  act(() => root!.render(<DocumentEditor documentId="d1" />))
+function rerender(documentId = 'd1') {
+  act(() => root!.render(<DocumentEditor documentId={documentId} />))
 }
 
 async function unmount() {
@@ -392,6 +392,40 @@ test('renders collaboration error states and the opening state', async () => {
   rerender()
   expect(document.body.textContent).toContain('openingDocument')
   currentUser = { id: 'u1', username: 'Ada' }
+})
+
+test('does not remember a route document with the previously loaded title', async () => {
+  const getDocument = spyOn(colslandApi, 'getDocument')
+  const pending = Promise.withResolvers<never>()
+  getDocument
+    .mockResolvedValueOnce(documentRecord() as never)
+    .mockReturnValueOnce(pending.promise)
+  mount()
+  await settle()
+  expect(rememberDocument).toHaveBeenCalledWith({
+    projectId: 'p1',
+    projectName: 'Launch',
+    documentId: 'd1',
+    title: 'Spec',
+  })
+
+  rememberDocument.mockClear()
+  rerender('d2')
+  await settle(1)
+  expect(rememberDocument).not.toHaveBeenCalled()
+
+  await act(async () => {
+    pending.resolve(documentRecord({ id: 'd2', title: 'Second' }) as never)
+    await pending.promise
+  })
+  await settle()
+  expect(rememberDocument).toHaveBeenCalledTimes(1)
+  expect(rememberDocument).toHaveBeenCalledWith({
+    projectId: 'p1',
+    projectName: 'Launch',
+    documentId: 'd2',
+    title: 'Second',
+  })
 })
 
 test('renders document chrome, remembers it and edits the title', async () => {

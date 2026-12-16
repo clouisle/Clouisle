@@ -287,6 +287,7 @@
  * Compose shadcn's y and x scroll fades here: no single utility covers both,
  * and stacking the two classes would leave only one axis's mask and animation.
  */
+.scroll-fade-xy,
 [data-streamdown="code-block-body"] {
   --_scroll-fade-size-t: var(
     --scroll-fade-t-size,
@@ -366,6 +367,24 @@
   @supports not (animation-timeline: scroll()) {
     --scroll-fade-t: 0px;
     --scroll-fade-b: 0px;
+    --scroll-fade-s: 0px;
+    --scroll-fade-e: 0px;
+  }
+}
+
+/*
+ * shadcn's single-axis scroll-fade utilities keep the fades visible under
+ * `@supports not (animation-timeline: scroll())`. Match the combined rule
+ * above so browsers without scroll timelines do not permanently dim the
+ * scroll container's leading and trailing edges.
+ */
+@supports not (animation-timeline: scroll()) {
+  .scroll-fade-y {
+    --scroll-fade-t: 0px;
+    --scroll-fade-b: 0px;
+  }
+
+  .scroll-fade-x {
     --scroll-fade-s: 0px;
     --scroll-fade-e: 0px;
   }
@@ -548,7 +567,7 @@ html[lang^="zh"] [data-streamdown="table-wrapper"]::before {
 
 .colsland-positioner {
   position: fixed;
-  z-index: 51;
+  z-index: 45;
   width: 52px;
   height: 52px;
   left: var(--colsland-x);

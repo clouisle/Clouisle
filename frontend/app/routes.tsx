@@ -10,6 +10,12 @@ import ChatLayout from '@/app/(chat)/layout'
 import EmbedLayout from '@/app/(embed)/layout'
 import NotFound from '@/app/not-found'
 import { RouteErrorFallback } from '@/components/route-error-fallback'
+import ColslandLayout from '@/app/colsland/layout'
+import {
+  ColslandHomeLoading,
+  ColslandTodoLoading,
+  ColslandWorkspaceLoading,
+} from '@/app/colsland/_components/route-loading'
 
 const LoginPage = React.lazy(() => import('@/app/(auth)/login/page'))
 const RegisterPage = React.lazy(() => import('@/app/(auth)/register/page'))
@@ -91,7 +97,6 @@ const UnifiedRunPage = React.lazy(() => import('@/app/(chat)/run/[id]/page'))
 const EmbedAgentPage = React.lazy(() => import('@/app/(embed)/embed/agent/[id]/page'))
 const EmbedWorkflowPage = React.lazy(() => import('@/app/(embed)/embed/workflow/[id]/page'))
 
-const ColslandLayout = React.lazy(() => import('@/app/colsland/layout'))
 const ColslandPage = React.lazy(() => import('@/app/colsland/page'))
 const ColslandTodoPage = React.lazy(() => import('@/app/colsland/todo/page'))
 const ColslandProjectLayout = React.lazy(
@@ -242,10 +247,28 @@ const routeConfig = [
       {
         element: <ColslandLayout />,
         children: [
-          { path: 'colsland', element: <ColslandPage /> },
-          { path: 'colsland/todo', element: <ColslandTodoPage /> },
           {
-            element: <ColslandProjectLayout />,
+            path: 'colsland',
+            element: (
+              <React.Suspense fallback={<ColslandHomeLoading />}>
+                <ColslandPage />
+              </React.Suspense>
+            ),
+          },
+          {
+            path: 'colsland/todo',
+            element: (
+              <React.Suspense fallback={<ColslandTodoLoading />}>
+                <ColslandTodoPage />
+              </React.Suspense>
+            ),
+          },
+          {
+            element: (
+              <React.Suspense fallback={<ColslandWorkspaceLoading />}>
+                <ColslandProjectLayout />
+              </React.Suspense>
+            ),
             children: [
               { path: 'colsland/projects/:projectId', element: <ColslandProjectPage /> },
               {

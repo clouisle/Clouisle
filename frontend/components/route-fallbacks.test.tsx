@@ -6,9 +6,6 @@ mock.module('react-router-dom', () => ({ useRouteError: () => new Error('boom') 
 mock.module('@/components/ui/button', () => ({
   Button: (props: React.ComponentProps<'button'>) => <button {...props} />,
 }))
-mock.module('lucide-react', () => ({
-  Loader2: (props: React.ComponentProps<'svg'>) => <svg data-loader="" {...props} />,
-}))
 
 // Dynamic import: mock.module() registrations above must take effect first.
 const { RouteErrorFallback } = await import('./route-error-fallback')
@@ -39,10 +36,11 @@ test('route error fallback renders the load failure and retry control', () => {
   }
 })
 
-test('route loading fallback renders a spinner', () => {
+test('route loading fallback renders the circuit thinking loader', () => {
   let renderer!: ReactTestRenderer
   act(() => { renderer = create(<RouteLoadingFallback />) })
   renderers.push(renderer)
 
-  expect(renderer.root.findByProps({ 'data-loader': '' }).props.className).toContain('animate-spin')
+  expect(renderer.root.findByType('div').props.className).toContain('bg-background')
+  expect(renderer.root.findByType('svg').props.className).toContain('thinking-loader')
 })

@@ -57,7 +57,8 @@ describe('Colsland project home', () => {
       renderer = renderPage()
     })
     expect(router.replace).toHaveBeenCalledWith('/login?redirect=%2Fcolsland')
-    expect(document.querySelector('main')).toBeNull()
+    expect(document.querySelector('main[aria-busy="true"]')).not.toBeNull()
+    expect(document.querySelector('a[href="/colsland/todo"]')).toBeNull()
   })
 
   test('lists projects for the current team after authentication', async () => {

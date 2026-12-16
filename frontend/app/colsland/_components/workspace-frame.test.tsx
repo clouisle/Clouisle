@@ -137,12 +137,22 @@ test('renders the error state with a link back to all projects', () => {
   expect(registerPage).toHaveBeenLastCalledWith(false)
 })
 
-test('renders the loading skeleton while no project is available', () => {
+test('keeps the workspace shell and route child mounted while metadata loads', () => {
   workspace = { project: null, loading: true, error: false }
   mount()
 
-  expect(document.querySelectorAll('.animate-pulse')).toHaveLength(2)
-  expect(document.querySelector('[data-testid="frame-child"]')).toBeNull()
+  expect(
+    document.querySelector('[data-testid="sidebar-provider"]')?.getAttribute(
+      'data-sidebar-width',
+    ),
+  ).toBe('300px')
+  expect(
+    document.querySelector('[data-testid="sidebar"] [data-testid="info"]'),
+  ).not.toBeNull()
+  expect(
+    document.querySelector('[data-testid="sidebar"] [data-testid="tree"]'),
+  ).not.toBeNull()
+  expect(document.querySelector('[data-testid="frame-child"]')).not.toBeNull()
 })
 
 test('renders the sidebar frame and registers the page with transitions', () => {

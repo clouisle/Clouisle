@@ -18,6 +18,7 @@ import {
 } from '@/components/ui/sidebar'
 import { ProjectTree } from './project-tree'
 import { ProjectInfoPanel } from './project-info-panel'
+import { ColslandContentLoading } from './route-loading'
 import { useWorkspace } from './workspace-context'
 
 function FloatingSidebarTrigger() {
@@ -46,7 +47,7 @@ function FloatingSidebarTrigger() {
 
 export function WorkspaceFrame({ children }: { children: React.ReactNode }) {
   const t = useTranslations('platform.colslandWorkspace')
-  const { project, loading, error } = useWorkspace()
+  const { error } = useWorkspace()
   const transition = useOptionalColslandTransition()
   const pathname = usePathname()
   const isFileRoute = pathname.includes('/files/')
@@ -69,17 +70,6 @@ export function WorkspaceFrame({ children }: { children: React.ReactNode }) {
     )
   }
 
-  if (loading || !project) {
-    return (
-      <main className="min-h-screen bg-background">
-        <div className="mx-auto grid w-full max-w-[1700px] gap-4 px-4 pt-4 sm:px-6 lg:grid-cols-[300px_minmax(0,1fr)] lg:pt-6">
-          <div className="h-[55vh] animate-pulse rounded-2xl border bg-card lg:h-[calc(100dvh-3rem)]" />
-          <div className="h-[60vh] animate-pulse rounded-2xl border bg-card" />
-        </div>
-      </main>
-    )
-  }
-
   return (
     <SidebarProvider
       style={{ '--sidebar-width': '300px' } as React.CSSProperties}
@@ -93,7 +83,11 @@ export function WorkspaceFrame({ children }: { children: React.ReactNode }) {
         <FloatingSidebarTrigger />
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className={isFileRoute ? 'h-full min-h-0' : isDocumentRoute ? 'w-full' : 'mx-auto w-full max-w-4xl px-4 py-4 sm:px-6'}>
-            {children}
+            <React.Suspense
+              fallback={<ColslandContentLoading pathname={pathname} />}
+            >
+              {children}
+            </React.Suspense>
           </div>
         </div>
         {/* 独立工作区自带消息中心入口：贴右下角，避开左上侧栏开关与侧栏内容 */}
