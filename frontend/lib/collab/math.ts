@@ -1201,6 +1201,9 @@ export function insertMathMarkdown(editor: unknown, text: string): boolean {
     return true
   }
 
+  const selection = editor.prosemirrorView?.state.selection
+  if (selection && !selection.$from.sameParent(selection.$to)) return false
+
   const target = editor.getTextCursorPosition().block
   if (isEmptyParagraph(target)) {
     editor.replaceBlocks([target], parsed as never)

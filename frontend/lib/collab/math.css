@@ -171,6 +171,23 @@
   right: 3.25rem;
 }
 
+@media (pointer: coarse) {
+  .colsland-math-action {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .colsland-math-inline > .colsland-math-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .colsland-math-block .colsland-math-copy-button,
+  .colsland-math-block .colsland-math-edit-button {
+    pointer-events: auto;
+  }
+}
+
 /* History and reader views keep formula copy but never expose editing. */
 [data-colsland-readonly='true'] .colsland-math-edit-button,
 [data-colsland-readonly='true'] .colsland-math-editor {

@@ -689,6 +689,33 @@ describe('Markdown formula input and paste', () => {
     }
   })
 
+  test('cross-block formula paste falls through without changing the selected content', () => {
+    const editor = BlockNoteEditor.create({ schema: documentSchema })
+    const host = document.createElement('div')
+    document.body.append(host)
+    editor.mount(host)
+    try {
+      editor.replaceBlocks(editor.document, [
+        { type: 'paragraph', content: 'first' },
+        { type: 'paragraph', content: 'second' },
+      ])
+      const view = editor.prosemirrorView
+      const starts: number[] = []
+      view.state.doc.descendants((node, pos) => {
+        if (node.type.name === 'paragraph') starts.push(pos + 1)
+      })
+      view.dispatch(view.state.tr.setSelection(
+        TextSelection.create(view.state.doc, starts[0] + 2, starts[1] + 3),
+      ))
+      const before = JSON.stringify(editor.document)
+      expect(insertMathMarkdown(editor, '$$x$$')).toBe(false)
+      expect(JSON.stringify(editor.document)).toBe(before)
+    } finally {
+      editor.unmount()
+      host.remove()
+    }
+  })
+
   test('pasting a formula block inside a table cell keeps the table intact', async () => {
     const editor = BlockNoteEditor.create({ schema: documentSchema })
     const host = document.createElement('div')
