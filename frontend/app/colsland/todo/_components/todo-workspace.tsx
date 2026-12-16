@@ -332,6 +332,8 @@ export function TodoWorkspace() {
       null,
     [activeData.items, detailTodos, selectedId],
   )
+  const selectionRef = React.useRef({ selectedId, selectedTodo })
+  selectionRef.current = { selectedId, selectedTodo }
 
   const handleUpdated = React.useCallback(
     (updated: Todo) => {
@@ -370,8 +372,22 @@ export function TodoWorkspace() {
 
   const removeTodo = React.useCallback(
     (todoId: string) => {
-      setSelectedId(null)
-      setDetailTodos(null)
+      const latest = selectionRef.current
+      if (
+        latest.selectedId === todoId ||
+        latest.selectedTodo?.parent_id === todoId
+      ) {
+        setSelectedId(null)
+        setDetailTodos(null)
+      } else {
+        setDetailTodos(previous =>
+          previous
+            ? previous.filter(
+                todo => todo.id !== todoId && todo.parent_id !== todoId,
+              )
+            : previous,
+        )
+      }
       setData(previous => ({
         ...previous,
         items: previous.items.filter(

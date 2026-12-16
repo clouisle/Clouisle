@@ -3,6 +3,7 @@ import React from 'react'
 import { NextIntlClientProvider } from '@/lib/i18n'
 
 import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
+import { fireEvent, within } from '@testing-library/react'
 import {
   ApiError,
   authApi,
@@ -12,9 +13,15 @@ import {
   type User,
 } from '@/lib/api'
 import platformMessages from '@/i18n/en/platform.json'
-import { TodoWorkspace } from './todo-workspace'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
+
+act(() => {
+  const bootstrap = create(<div />)
+  bootstrap.unmount()
+})
+// Base UI captures DOM availability at import time; initialize happy-dom first.
+const { TodoWorkspace } = await import('./todo-workspace')
 
 const testGlobals = globalThis as typeof globalThis & { localStorage: Storage }
 
@@ -137,7 +144,11 @@ async function mount(
   initialQuery = 'scope=mine',
   seededPreferences?: Record<string, string>,
 ) {
-  testGlobals.localStorage = storage()
+  Object.defineProperty(globalThis, 'localStorage', {
+    value: storage(),
+    configurable: true,
+    writable: true,
+  })
   for (const [key, value] of Object.entries(seededPreferences ?? {})) {
     testGlobals.localStorage.setItem(key, value)
   }
@@ -202,6 +213,99 @@ describe('TodoWorkspace personal scope', () => {
 
     expect(document.body.textContent).not.toContain('Existing task')
     expect(document.body.textContent).toContain('Tasks could not be loaded.')
+  })
+})
+
+describe('TodoWorkspace task deletion', () => {
+  test('keeps the open task when a different task is deleted', async () => {
+    let deletedId: string | null = null
+    const tasks = [
+      todo({ id: 'task-a', title: 'Selected task' }),
+      todo({ id: 'task-b', title: 'Other task' }),
+    ]
+    spyOn(colslandTodoApi, 'list').mockImplementation(async () =>
+      response({
+        items: tasks.filter(task => task.id !== deletedId),
+        has_tasks: true,
+      }),
+    )
+    const remove = spyOn(colslandTodoApi, 'remove').mockImplementation(
+      async todoId => {
+        deletedId = todoId
+        return { id: todoId }
+      },
+    )
+    await mount('scope=mine')
+
+    await act(async () => {
+      ;(document.querySelector('[data-todo-id="task-a"]') as HTMLElement).click()
+    })
+    await settle()
+    const titleInput = () =>
+      document.querySelector(
+        '[data-testid="todo-detail-title"]',
+      ) as HTMLInputElement | null
+    expect(titleInput()?.value).toBe('Selected task')
+
+    const card = document.querySelector('[data-todo-id="task-b"]') as HTMLElement
+    const trigger =
+      card.closest('[data-slot="context-menu-trigger"]') ?? card
+    await act(async () => {
+      fireEvent.contextMenu(trigger, { button: 2, clientX: 20, clientY: 20 })
+    })
+    const page = within(document.body)
+    await act(async () => {
+      fireEvent.click(page.getByRole('menuitem', { name: 'Delete' }))
+    })
+    const dialog = page.getByRole('alertdialog')
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
+    })
+    await settle()
+
+    expect(remove).toHaveBeenCalledWith('task-b')
+    expect(document.querySelector('[data-todo-id="task-b"]')).toBeNull()
+    expect(titleInput()?.value).toBe('Selected task')
+  })
+
+  test('closes the detail sheet when the selected task is deleted', async () => {
+    let deletedId: string | null = null
+    const tasks = [todo({ id: 'task-a', title: 'Selected task' })]
+    spyOn(colslandTodoApi, 'list').mockImplementation(async () =>
+      response({
+        items: tasks.filter(task => task.id !== deletedId),
+        has_tasks: true,
+      }),
+    )
+    spyOn(colslandTodoApi, 'remove').mockImplementation(async todoId => {
+      deletedId = todoId
+      return { id: todoId }
+    })
+    await mount('scope=mine')
+
+    const card = document.querySelector('[data-todo-id="task-a"]') as HTMLElement
+    await act(async () => {
+      card.click()
+    })
+    await settle()
+    expect(document.querySelector('[data-testid="todo-detail-title"]')).not.toBeNull()
+
+    const trigger = card.closest('[data-slot="context-menu-trigger"]') ?? card
+    await act(async () => {
+      fireEvent.contextMenu(trigger, { button: 2, clientX: 20, clientY: 20 })
+    })
+    const page = within(document.body)
+    await act(async () => {
+      fireEvent.click(page.getByRole('menuitem', { name: 'Delete' }))
+    })
+    const dialog = page.getByRole('alertdialog')
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
+    })
+    await settle()
+
+    expect(document.querySelector('[data-todo-id="task-a"]')).toBeNull()
+    expect(document.querySelector('[data-testid="todo-detail-title"]')).toBeNull()
   })
 })
 
