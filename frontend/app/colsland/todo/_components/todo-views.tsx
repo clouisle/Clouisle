@@ -158,8 +158,7 @@ function TodoCard({
     <>
     <ContextMenu>
     <ContextMenuTrigger render={<div />}>
-    <Tooltip>
-    <TooltipTrigger render={<article
+    <article
       role="button"
       tabIndex={0}
       draggable={draggable}
@@ -237,9 +236,7 @@ function TodoCard({
           </div>
         </footer>
       )}
-    </article>} />
-    <TooltipContent>{todo.can_edit ? t('dragHint') : t('dragDisabled')}</TooltipContent>
-    </Tooltip>
+    </article>
     </ContextMenuTrigger>
     <ContextMenuContent>
       <ContextMenuItem onClick={() => onOpen(todo)}>{t('editTitle')}</ContextMenuItem>
