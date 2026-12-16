@@ -6,6 +6,7 @@ import { useTranslations } from '@/lib/i18n'
 import { ArrowLeft, FolderKanban, PanelLeftClose, Settings2 } from 'lucide-react'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
 import { useSidebar } from '@/components/ui/sidebar'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { ProjectSettingsSheet } from './project-settings-sheet'
@@ -18,7 +19,26 @@ export function ProjectInfoPanel() {
   const [settingsOpen, setSettingsOpen] = React.useState(false)
 
   if (loading || !project) {
-    return <div className="h-24 shrink-0 animate-pulse border-b bg-muted/30" />
+    return (
+      <div className="shrink-0 space-y-3 border-b p-3" aria-hidden="true">
+        <div className="flex items-start gap-2">
+          <Skeleton className="size-8 shrink-0 rounded-lg" />
+          <div className="min-w-0 flex-1 space-y-1.5 pt-0.5">
+            <Skeleton className="h-4 w-32 max-w-full" />
+            <Skeleton className="h-3 w-20" />
+          </div>
+          <div className="ml-auto flex shrink-0 items-center gap-0.5">
+            <Skeleton className="size-8 rounded-md" />
+            <Skeleton className="size-8 rounded-md" />
+          </div>
+        </div>
+        <div className="grid grid-cols-4 gap-1">
+          {[0, 1, 2, 3].map(index => (
+            <Skeleton key={index} className="h-[42px] rounded-md border" />
+          ))}
+        </div>
+      </div>
+    )
   }
 
   const counts = [

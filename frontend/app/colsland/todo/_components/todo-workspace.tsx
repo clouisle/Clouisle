@@ -17,6 +17,7 @@ import {
   type TodoStatus,
 } from '@/lib/api'
 import { Button } from '@/components/ui/button'
+import { ScrollFade } from '@/components/ui/scroll-fade'
 import { TodoCreateDialog } from './todo-create-dialog'
 import { TodoDetailSheet } from './todo-detail-sheet'
 import { TodoToolbar } from './todo-toolbar'
@@ -433,7 +434,7 @@ export function TodoWorkspace() {
 
   return (
     <main className="h-screen overflow-hidden bg-background" aria-busy={refreshing}>
-      <div className="mx-auto flex h-full w-full max-w-[1600px] flex-col px-4 pb-4 pt-6 sm:px-6 lg:px-8">
+      <div className="flex h-full w-full flex-col px-8 pb-4 pt-6">
         <header className="mb-5 flex shrink-0 flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
             <Link
@@ -528,7 +529,10 @@ export function TodoWorkspace() {
                 </div>
               </div>
             ) : (
-              <div className="flex min-h-0 flex-1 flex-col overflow-auto">
+              <ScrollFade
+                axis="x"
+                className="flex min-h-0 flex-1 flex-col overflow-auto"
+              >
               <TodoViewRenderer
                 todos={activeData.items}
                 filters={filters}
@@ -542,7 +546,7 @@ export function TodoWorkspace() {
                 onCreateInColumn={createInColumn}
                 onSetSort={setSort}
               />
-              </div>
+              </ScrollFade>
             )}
           </div>
         )}

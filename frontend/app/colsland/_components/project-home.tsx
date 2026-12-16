@@ -31,6 +31,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { ColslandProjectCardSkeleton } from './route-loading'
 
 export function ProjectHome() {
   const t = useTranslations('platform.colslandWorkspace')
@@ -103,7 +104,7 @@ export function ProjectHome() {
 
   return (
     <main className="min-h-screen bg-background">
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-5 pb-36 pt-14 sm:px-8">
+      <div className="flex w-full flex-col gap-8 px-8 pb-36 pt-14">
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="text-xs font-medium uppercase tracking-[0.2em] text-muted-foreground">
@@ -179,7 +180,7 @@ export function ProjectHome() {
           {teamsLoading || loading ? (
             <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {[0, 1, 2].map(index => (
-                <div key={index} className="h-32 animate-pulse rounded-2xl border bg-card" />
+                <ColslandProjectCardSkeleton key={index} />
               ))}
             </div>
           ) : error ? (

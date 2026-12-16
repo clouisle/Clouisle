@@ -201,6 +201,7 @@ mock.module('./confirm-dialog', () => ({
 interface WorkspaceState {
   projectId: string
   fileTree: FileTree | null
+  loading?: boolean
   selectedFolderId: string | null
   setSelectedFolderId: (folderId: string | null) => void
   canEdit: boolean
@@ -437,6 +438,7 @@ beforeEach(() => {
   workspace = {
     projectId: 'project-1',
     fileTree: fileTree(),
+    loading: false,
     selectedFolderId: null,
     setSelectedFolderId,
     canEdit: true,
@@ -455,6 +457,17 @@ afterEach(() => {
 })
 
 describe('ProjectTree header and empty state', () => {
+  test('shows a skeleton instead of the empty state while the workspace loads', async () => {
+    spyApi()
+    workspace.loading = true
+    workspace.fileTree = null
+    await mount()
+
+    expect(document.querySelectorAll('.animate-pulse').length).toBeGreaterThan(0)
+    expect(document.body.textContent).not.toContain('filesEmpty')
+    expect(byLabel('newDocument')).toHaveLength(0)
+  })
+
   test('renders edit and trash controls when permitted and an empty message without files', async () => {
     spyApi()
     workspace.fileTree = {

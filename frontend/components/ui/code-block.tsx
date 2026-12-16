@@ -4,6 +4,7 @@ import * as React from "react"
 import { CheckIcon, CopyIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { scrollFadeClassName } from "@/components/ui/scroll-fade"
 import { cn } from "@/lib/utils"
 import { useTranslations } from "@/lib/i18n"
 
@@ -118,7 +119,9 @@ function CodeBlockContent({
       tabIndex={0}
       className={cn(
         "max-w-full overflow-auto p-4 font-mono text-sm leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
-        wrap ? "whitespace-pre-wrap break-words scroll-fade-y" : "whitespace-pre",
+        wrap
+          ? cn("whitespace-pre-wrap break-words", scrollFadeClassName("y"))
+          : "whitespace-pre",
         className
       )}
       {...props}

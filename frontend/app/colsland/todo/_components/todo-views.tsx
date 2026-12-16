@@ -24,6 +24,7 @@ import type {
 } from '@/lib/api'
 import { TodoOptionLabel } from './todo-option-label'
 import { Button } from '@/components/ui/button'
+import { ScrollFade } from '@/components/ui/scroll-fade'
 import {
   Table,
   TableBody,
@@ -283,7 +284,10 @@ function TodoColumn({
         )}
       </header>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-y-contain">
+      <ScrollFade
+        axis="y"
+        className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-y-contain"
+      >
         {columnTodos.length === 0 ? (
           <p className="grid flex-1 place-items-center rounded-md border border-dashed px-2 py-4 text-center text-xs text-muted-foreground">
             {t('emptyColumn')}
@@ -300,7 +304,7 @@ function TodoColumn({
             />
           ))
         )}
-      </div>
+      </ScrollFade>
     </section>
   )
 }
@@ -323,7 +327,10 @@ export function TodoBoard({
   const showAssignee = useShowAssignee(filters, currentUserId)
 
   return (
-      <div className="flex min-h-0 flex-1 snap-x gap-3 overflow-x-auto pb-3">
+      <ScrollFade
+        axis="x"
+        className="flex min-h-0 flex-1 gap-3 overflow-x-auto pb-3"
+      >
         {preferences.visibleStatuses.map(status => (
           <TodoColumn
             key={status}
@@ -336,10 +343,10 @@ export function TodoBoard({
             onMove={onMove}
             onCreate={onCreateInColumn}
             canCreate={onCreateInColumn !== null}
-            className="w-[280px] shrink-0 snap-start"
+            className="min-w-[240px] flex-1"
           />
         ))}
-      </div>
+      </ScrollFade>
   )
 }
 
@@ -387,7 +394,10 @@ export function TodoSwimlanes({
               <h2 className="text-sm font-semibold">{label}</h2>
               <span className="text-xs text-muted-foreground">{lane.todos.length}</span>
             </header>
-            <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto pb-3">
+            <ScrollFade
+              axis="x"
+              className="flex min-h-0 flex-1 gap-3 overflow-x-auto pb-3"
+            >
               {preferences.visibleStatuses.map(status => (
                 <TodoColumn
                   key={status}
@@ -400,10 +410,10 @@ export function TodoSwimlanes({
                   onMove={onMove}
                   onCreate={null}
                   canCreate={false}
-                  className="w-[260px] shrink-0"
+                  className="min-w-[240px] flex-1"
                 />
               ))}
-            </div>
+            </ScrollFade>
           </section>
         )
       })}
