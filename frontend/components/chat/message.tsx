@@ -2519,7 +2519,141 @@ function LinkSafetyModal({
   )
 }
 
-const CODE_BLOCK_REGEX = /(```[\s\S]*?(?:```|$)|`[^`]*?(?:`|$))/g
+type MarkdownCodeSegment = { text: string; isCode: boolean }
+
+const OPENING_CODE_FENCE_REGEX = /^ {0,3}(`{3,}|~{3,})(.*)$/
+const CLOSING_CODE_FENCE_REGEX = /^ {0,3}(`+|~+)[ \t]*$/
+
+function splitInlineCodeSegments(text: string): MarkdownCodeSegment[] {
+  const segments: MarkdownCodeSegment[] = []
+  let proseStart = 0
+  let index = 0
+
+  while (index < text.length) {
+    if (text[index] !== '`') {
+      index += 1
+      continue
+    }
+
+    let runEnd = index + 1
+    while (runEnd < text.length && text[runEnd] === '`') runEnd += 1
+    const runLength = runEnd - index
+
+    let closeStart = -1
+    let search = runEnd
+    while (search < text.length) {
+      if (text[search] !== '`') {
+        search += 1
+        continue
+      }
+      let candidateEnd = search + 1
+      while (candidateEnd < text.length && text[candidateEnd] === '`') candidateEnd += 1
+      if (candidateEnd - search === runLength) {
+        closeStart = search
+        break
+      }
+      search = candidateEnd
+    }
+
+    if (proseStart < index) {
+      segments.push({ text: text.slice(proseStart, index), isCode: false })
+    }
+    if (closeStart < 0) {
+      segments.push({ text: text.slice(index), isCode: true })
+      return segments
+    }
+    segments.push({ text: text.slice(index, closeStart + runLength), isCode: true })
+    index = closeStart + runLength
+    proseStart = index
+  }
+
+  if (proseStart < text.length) {
+    segments.push({ text: text.slice(proseStart), isCode: false })
+  }
+  return segments
+}
+
+function parseOpeningCodeFence(line: string): { char: '`' | '~'; length: number } | null {
+  const match = OPENING_CODE_FENCE_REGEX.exec(line)
+  if (!match) return null
+  const marker = match[1]
+  const char = marker[0] as '`' | '~'
+  // Backtick fences cannot carry backticks in their info string.
+  if (char === '`' && match[2].includes('`')) return null
+  return { char, length: marker.length }
+}
+
+function isClosingCodeFence(line: string, char: '`' | '~', length: number): boolean {
+  const match = CLOSING_CODE_FENCE_REGEX.exec(line)
+  return Boolean(match && match[1][0] === char && match[1].length >= length)
+}
+
+function splitMarkdownCodeSegments(input: string): MarkdownCodeSegment[] {
+  if (!input) return []
+
+  const segments: MarkdownCodeSegment[] = []
+  let proseStart = 0
+  let position = 0
+  let previousLineBlank = true
+  let previousLineIndentedCode = false
+
+  const pushProse = (end: number) => {
+    if (end <= proseStart) return
+    segments.push(...splitInlineCodeSegments(input.slice(proseStart, end)))
+    proseStart = end
+  }
+
+  while (position < input.length) {
+    const newlineIndex = input.indexOf('\n', position)
+    const lineEnd = newlineIndex === -1 ? input.length : newlineIndex
+    const nextLineStart = newlineIndex === -1 ? input.length : newlineIndex + 1
+    const rawLine = input.slice(position, lineEnd)
+    const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine
+
+    const openingFence = parseOpeningCodeFence(line)
+    if (openingFence) {
+      pushProse(position)
+      let blockEnd = input.length
+      let scan = nextLineStart
+      while (scan < input.length) {
+        const scanNewline = input.indexOf('\n', scan)
+        const scanLineEnd = scanNewline === -1 ? input.length : scanNewline
+        const scanRawLine = input.slice(scan, scanLineEnd)
+        const scanLine = scanRawLine.endsWith('\r') ? scanRawLine.slice(0, -1) : scanRawLine
+        if (isClosingCodeFence(scanLine, openingFence.char, openingFence.length)) {
+          blockEnd = scanNewline === -1 ? input.length : scanNewline + 1
+          break
+        }
+        scan = scanNewline === -1 ? input.length : scanNewline + 1
+      }
+      segments.push({ text: input.slice(position, blockEnd), isCode: true })
+      position = blockEnd
+      proseStart = position
+      previousLineBlank = false
+      previousLineIndentedCode = false
+      continue
+    }
+
+    const isBlank = line.trim() === ''
+    if (/^(?: {4}|\t)/.test(line) && (previousLineBlank || previousLineIndentedCode)) {
+      pushProse(position)
+      segments.push({ text: input.slice(position, nextLineStart), isCode: true })
+      position = nextLineStart
+      proseStart = position
+      previousLineBlank = false
+      previousLineIndentedCode = true
+      continue
+    }
+
+    previousLineBlank = isBlank
+    previousLineIndentedCode = false
+    position = nextLineStart
+  }
+
+  pushProse(input.length)
+  return segments
+}
+
 const ESCAPED_MATH_BLOCK_REGEX = /\\\[([\s\S]*?)\\\]/g
 const ESCAPED_MATH_INLINE_REGEX = /\\\(([\s\S]*?)\\\)/g
 const BARE_MATH_BLOCK_REGEX = /(^|\n)\s*\[((?:\[[^[\]]*\]|[^[\]])*)\]\s*(?=\n|$)/g
@@ -2574,23 +2708,13 @@ function collectCitedSourceIds(parts: MessagePart[]) {
     const text = part.text
     if (!text || (!text.includes('[[') && !text.includes('\ue200cite'))) continue
 
-    if (!text.includes('`')) {
-      for (const match of text.matchAll(CITATION_MARKER_REGEX)) {
+    for (const segment of splitMarkdownCodeSegments(text)) {
+      if (segment.isCode) continue
+      if (!segment.text.includes('[[') && !segment.text.includes('\ue200cite')) continue
+      for (const match of segment.text.matchAll(CITATION_MARKER_REGEX)) {
         sourceIds.add(match[1])
       }
-      for (const match of segmentMatchAll(text, LEGACY_CITATION_MARKER_REGEX)) {
-        sourceIds.add(match[1])
-      }
-      continue
-    }
-
-    for (const segment of text.split(CODE_BLOCK_REGEX)) {
-      if (!segment || segment.startsWith('`')) continue
-      if (!segment.includes('[[') && !segment.includes('\ue200cite')) continue
-      for (const match of segment.matchAll(CITATION_MARKER_REGEX)) {
-        sourceIds.add(match[1])
-      }
-      for (const match of segmentMatchAll(segment, LEGACY_CITATION_MARKER_REGEX)) {
+      for (const match of segmentMatchAll(segment.text, LEGACY_CITATION_MARKER_REGEX)) {
         sourceIds.add(match[1])
       }
     }
@@ -2606,17 +2730,12 @@ function normalizeTightStrongMarkers(input: string) {
     return input || ''
   }
 
-  if (!input.includes('`')) {
-    return normalizeStrongMarkersOutsideTables(input)
-  }
-
-  return input
-    .split(CODE_BLOCK_REGEX)
+  return splitMarkdownCodeSegments(input)
     .map((segment) => {
-      if (!segment || segment.startsWith('`') || !segment.includes('**')) {
-        return segment
+      if (segment.isCode || !segment.text.includes('**')) {
+        return segment.text
       }
-      return normalizeStrongMarkersOutsideTables(segment)
+      return normalizeStrongMarkersOutsideTables(segment.text)
     })
     .join('')
 }
@@ -2652,16 +2771,12 @@ function normalizeBareMathDelimiters(input: string) {
     return ''
   }
 
-  return input
-    .split(CODE_BLOCK_REGEX)
+  return splitMarkdownCodeSegments(input)
     .map((segment) => {
-      if (!segment) {
-        return ''
+      if (segment.isCode) {
+        return segment.text
       }
-      if (segment.startsWith('`')) {
-        return segment
-      }
-      return normalizeBareLatexFormulaLines(segment)
+      return normalizeBareLatexFormulaLines(segment.text)
         .replace(ESCAPED_MATH_BLOCK_REGEX, (_, formula: string) => `\n\n$$\n${formula}\n$$`)
         .replace(ESCAPED_MATH_INLINE_REGEX, (_, formula: string) => `$${formula}$`)
         .replace(BARE_MATH_BLOCK_REGEX, (match, prefix: string, formula: string) => {
@@ -2713,27 +2828,16 @@ function prepareCitationMarkdown(
     return index ? `[${index}](${CITATION_HREF_PREFIX}${encodeURIComponent(sourceId)})` : ''
   }
 
-  if (!normalizedText.includes('`')) {
-    return normalizedText
-      .replace(CITATION_MARKER_REGEX, renderCitation)
-      .replace(LEGACY_CITATION_MARKER_REGEX, renderCitation)
-      .replace(CITATION_PROTOCOL_MARKER_REGEX, '')
-      .replace(LEGACY_CITATION_PROTOCOL_MARKER_REGEX, '')
-      .replace(INCOMPLETE_CITATION_SUFFIX_REGEX, '')
-      .replace(LEGACY_INCOMPLETE_CITATION_SUFFIX_REGEX, '')
-  }
-
-  return normalizedText
-    .split(CODE_BLOCK_REGEX)
+  return splitMarkdownCodeSegments(normalizedText)
     .map((segment) => {
-      if (!segment) return ''
-      if (segment.startsWith('`')) {
-        return stripCitationMarkers(segment)
+      if (!segment.text) return ''
+      if (segment.isCode) {
+        return stripCitationMarkers(segment.text)
       }
-      if (!segment.includes('[[') && !segment.includes('\ue200')) {
-        return segment
+      if (!segment.text.includes('[[') && !segment.text.includes('\ue200')) {
+        return segment.text
       }
-      return segment
+      return segment.text
         .replace(CITATION_MARKER_REGEX, renderCitation)
         .replace(LEGACY_CITATION_MARKER_REGEX, renderCitation)
         .replace(CITATION_PROTOCOL_MARKER_REGEX, '')

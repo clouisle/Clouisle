@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from pycrdt import Doc, XmlElement, XmlFragment, XmlText
+from pycrdt import Doc, XmlElement, XmlFragment, XmlText, get_update
 
 DOCUMENT_FRAGMENT = "document-store"
 MENTION_TAG = "mention"
@@ -162,24 +162,46 @@ def update_mentions_schema_tag(update: bytes) -> bool:
     return any(tag in update for tag in SCHEMA_TAG_BYTES)
 
 
+def update_has_unresolved_structs(update: bytes, state: bytes) -> bool:
+    """Whether ``update`` still carries structs the document did not absorb.
+
+    Yjs buffers a struct whose dependency is missing and hides it from
+    ``Doc.get_update()`` until that dependency arrives. Comparing the update
+    with the resulting state vector detects that unresolved payload so later
+    updates can replay it when validating schema requirements.
+    """
+    try:
+        remaining = get_update(update, state)
+    except Exception:
+        return True
+    return remaining[:1] not in (b"", b"\x00")
+
+
 def required_capabilities_after_update(
     current_doc: Doc,
     update: bytes,
     *,
     required_hint: Iterable[str] = (),
+    pending_updates: Iterable[bytes] = (),
 ) -> frozenset[str]:
     """Capabilities needed after applying an update to ``current_doc``.
 
     Most edits carry no schema tag at all, so the byte prefilter keeps the
-    common keystroke path free of document copies. When a tag name appears the
-    merged document decides: ordinary prose containing the text is not a node.
+    common keystroke path free of document copies. When a tag name appears, or
+    the document still holds unresolved updates that this update may integrate,
+    the merged document decides: ordinary prose containing the text is not a
+    node. The candidate must replay pending updates because ``get_update()``
+    omits structs Yjs buffered while waiting for their dependencies.
     """
     required = set(normalize_schema_capabilities(required_hint))
-    if not update_mentions_schema_tag(update):
+    pending = tuple(pending_updates)
+    if not pending and not update_mentions_schema_tag(update):
         return frozenset(required)
     candidate = Doc()
     try:
         candidate.apply_update(current_doc.get_update())
+        for pending_update in pending:
+            candidate.apply_update(pending_update)
         candidate.apply_update(update)
         required.update(doc_required_schema_capabilities(candidate))
         return frozenset(required)

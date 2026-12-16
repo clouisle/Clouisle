@@ -185,6 +185,28 @@ describe('model reply Markdown math rendering', () => {
     expect(html).toContain('<pre')
   })
 
+  test('keeps Chinese prose math rendering while leaving tilde-fenced and indented code untouched', () => {
+    const html = renderToStaticMarkup(
+      <ConversationMessageList
+        messages={[{
+          id: 'chinese-code-fences',
+          role: 'assistant',
+          parts: [{
+            type: 'text',
+            text: '中文公式 \\(x^2\\)，结果正确。\n\n~~~tex\n\\(tilde\\)\n~~~\n\n    \\(indented\\)\n',
+          }],
+        }]}
+      />,
+    )
+
+    expect(countKatex(html)).toBe(1)
+    expect(html).toContain('中文公式')
+    expect(html).toContain('\\(tilde\\)')
+    expect(html).toContain('\\(indented\\)')
+    expect(html).not.toContain('$tilde$')
+    expect(html).not.toContain('$indented$')
+  })
+
   test('renders Markdown math while the reply is streaming, including escaped delimiters', () => {
     const html = renderToStaticMarkup(
       <Message

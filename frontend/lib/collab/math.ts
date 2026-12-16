@@ -1,6 +1,7 @@
 'use client'
 
 import {
+  blockToNode,
   createBlockSpec,
   createExtension,
   createInlineContentSpec,
@@ -8,6 +9,7 @@ import {
 } from '@blocknote/core'
 import katex from 'katex'
 import { Plugin, TextSelection } from '@tiptap/pm/state'
+import { Fragment, type Node as PMNode } from '@tiptap/pm/model'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import './math.css'
 
@@ -191,6 +193,7 @@ export function createMathDom(options: MathDomOptions): MathDomHandle {
   let currentLatex = options.latex ?? ''
   let editing = false
   let copiedTimer: number | undefined
+  let readOnlyObserver: MutationObserver | null = null
 
   const dom = document.createElement(inline ? 'span' : 'div')
   dom.className = `colsland-math ${inline ? 'colsland-math-inline' : 'colsland-math-block'}`
@@ -317,7 +320,8 @@ export function createMathDom(options: MathDomOptions): MathDomHandle {
   }
 
   function beginEdit(): void {
-    if (!canEdit() || editing) return
+    if (editing || !canEdit()) return
+    if (dom.closest('[data-colsland-readonly="true"]')) return
     editing = true
     input.value = currentLatex
     editError.textContent = ''
@@ -328,9 +332,41 @@ export function createMathDom(options: MathDomOptions): MathDomHandle {
     applyMathLabels(dom)
     input.focus()
     input.select()
+    startReadOnlyWatch()
+  }
+
+  function stopReadOnlyWatch(): void {
+    readOnlyObserver?.disconnect()
+    readOnlyObserver = null
+  }
+
+  function startReadOnlyWatch(): void {
+    if (readOnlyObserver || typeof MutationObserver === 'undefined') return
+    const target =
+      typeof document === 'undefined' ? null : document.documentElement
+    if (!target) return
+    readOnlyObserver = new MutationObserver(() => {
+      if (dom.closest('[data-colsland-readonly="true"]')) {
+        editError.textContent = ''
+        closeEditor()
+      }
+    })
+    readOnlyObserver.observe(target, {
+      attributes: true,
+      subtree: true,
+      attributeFilter: ['data-colsland-readonly'],
+    })
+  }
+
+  function focusDocumentSurface(): void {
+    const surface =
+      dom.closest<HTMLElement>('.bn-editor, .ProseMirror') ??
+      dom.closest<HTMLElement>('[contenteditable="true"]')
+    if (surface) surface.focus()
   }
 
   function closeEditor(): void {
+    stopReadOnlyWatch()
     editing = false
     delete dom.dataset.editing
     editorEl.hidden = true
@@ -343,6 +379,7 @@ export function createMathDom(options: MathDomOptions): MathDomHandle {
     if (!editing) return
     editError.textContent = ''
     closeEditor()
+    focusDocumentSurface()
   }
 
   function commitEdit(): void {
@@ -389,6 +426,7 @@ export function createMathDom(options: MathDomOptions): MathDomHandle {
     dom,
     destroy: () => {
       dom.removeEventListener(MATH_EDIT_EVENT, onRequestEdit)
+      stopReadOnlyWatch()
       if (copiedTimer !== undefined) window.clearTimeout(copiedTimer)
     },
     getLatex: () => currentLatex,
@@ -582,11 +620,25 @@ function handleMathTextInput(
     '\uFFFC',
   )
   const schema = view.state.schema
+  const codeMark = schema.marks.code
+  const hasCodeMark = (start: number, end: number): boolean =>
+    Boolean(
+      codeMark &&
+        (start < end
+          ? view.state.doc.rangeHasMark(start, end, codeMark)
+          : $from.marks().some(mark => mark.type === codeMark)),
+    )
 
   if ($from.parent.type.name === 'paragraph') {
     const full = before + text + after
     const blockMatch = /^\$\$([\s\S]+?)\$\$$/.exec(full.trim())
-    if (blockMatch && blockMatch[1].trim()) {
+    const paragraphStart = $from.before($from.depth) + 1
+    const paragraphEnd = paragraphStart + $from.parent.content.size
+    if (
+      blockMatch &&
+      blockMatch[1].trim() &&
+      !hasCodeMark(paragraphStart, paragraphEnd)
+    ) {
       const mathBlockNode = schema.nodes[MATH_BLOCK_TYPE]
       if (mathBlockNode) {
         const start = $from.before($from.depth)
@@ -631,6 +683,7 @@ function handleMathTextInput(
   if (!mathInlineNode) return false
   const parentStart = from - $from.parentOffset
   const start = parentStart + inline.start
+  if (hasCodeMark(start, to)) return false
   const tr = view.state.tr.replaceWith(
     start,
     to,
@@ -731,6 +784,58 @@ function tokenizeMathMarkdown(input: string): Token[] | null {
   let index = 0
   while (index < input.length) {
     const char = input[index]
+    if (index === 0 || input[index - 1] === '\n') {
+      let fenceStart = index
+      while (fenceStart - index < 3 && input[fenceStart] === ' ') {
+        fenceStart += 1
+      }
+      const fenceChar = input[fenceStart]
+      let runEnd = fenceStart
+      while (fenceChar && input[runEnd] === fenceChar) runEnd += 1
+      const runLength = runEnd - fenceStart
+      if ((fenceChar === '`' || fenceChar === '~') && runLength >= 3) {
+        const lineEnd = input.indexOf('\n', runEnd)
+        const info = input.slice(runEnd, lineEnd === -1 ? undefined : lineEnd)
+        if (fenceChar === '~' || !info.includes('`')) {
+          const end =
+            findClosingCodeFence(input, lineEnd, fenceChar, runLength) ??
+            input.length
+          flushText()
+          tokens.push({ type: 'text', value: input.slice(index, end) })
+          index = end
+          continue
+        }
+      }
+    }
+    if (char === '`' && !isEscaped(input, index)) {
+      let runEnd = index
+      while (input[runEnd] === '`') runEnd += 1
+      const runLength = runEnd - index
+      let search = runEnd
+      let close = -1
+      while (search < input.length) {
+        if (input[search] === '`') {
+          let candidateEnd = search
+          while (input[candidateEnd] === '`') candidateEnd += 1
+          if (candidateEnd - search === runLength) {
+            close = candidateEnd
+            break
+          }
+          search = candidateEnd
+          continue
+        }
+        search += 1
+      }
+      if (close !== -1) {
+        flushText()
+        tokens.push({ type: 'text', value: input.slice(index, close) })
+        index = close
+        continue
+      }
+      text += input.slice(index, runEnd)
+      index = runEnd
+      continue
+    }
     if (char === '\\' && input[index + 1] === '$') {
       text += '$'
       index += 2
@@ -791,6 +896,34 @@ function tokenizeMathMarkdown(input: string): Token[] | null {
   return tokens
 }
 
+function findClosingCodeFence(
+  input: string,
+  openingLineEnd: number,
+  char: string,
+  minLength: number,
+): number | null {
+  if (openingLineEnd === -1) return null
+  let cursor = openingLineEnd + 1
+  while (cursor <= input.length) {
+    const newline = input.indexOf('\n', cursor)
+    const lineEnd = newline === -1 ? input.length : newline
+    const line = input.slice(cursor, lineEnd)
+    let spaces = 0
+    while (spaces < 3 && line[spaces] === ' ') spaces += 1
+    let runLength = 0
+    while (line[spaces + runLength] === char) runLength += 1
+    if (
+      runLength >= minLength &&
+      line.slice(spaces + runLength).trim().length === 0
+    ) {
+      return lineEnd
+    }
+    if (newline === -1) break
+    cursor = newline + 1
+  }
+  return null
+}
+
 /**
  * Parse pasted Markdown into paragraphs and formula blocks. Returns null when
  * the text contains no recognizable formula so normal paste handling runs.
@@ -846,6 +979,8 @@ interface MathInsertEditor {
   ): unknown
   replaceBlocks(removed: unknown[], inserted: unknown[]): unknown
   insertInlineContent(content: unknown): unknown
+  prosemirrorView?: EditorView
+  schema?: { styleSchema?: unknown }
 }
 
 function canInsertMath(editor: unknown): editor is MathInsertEditor {
@@ -880,12 +1015,142 @@ function isEmptyParagraph(block: { type?: string; content?: unknown }): boolean 
   return false
 }
 
+function isMathInsertCodeContext(editor: MathInsertEditor): boolean {
+  const view = editor.prosemirrorView
+  if (view) {
+    const { selection, doc, schema } = view.state
+    const { $from, $to, from, to } = selection
+    if ($from.parent.type.spec.code) return true
+    const codeMark = schema.marks.code
+    if (codeMark) {
+      if (from < to && doc.rangeHasMark(from, to, codeMark)) return true
+      if ($from.marks().some(mark => mark.type === codeMark)) return true
+      if ($to.marks().some(mark => mark.type === codeMark)) return true
+    }
+  }
+  const block = editor.getTextCursorPosition().block
+  return block.type === 'codeBlock' || block.type === 'code'
+}
+
+function newBlockId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID()
+  }
+  return `math-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+}
+
+function insertMathBlocksAtSelection(
+  editor: MathInsertEditor,
+  blocks: MathMarkdownResult[],
+): boolean {
+  const view = editor.prosemirrorView
+  const styleSchema = editor.schema?.styleSchema
+  if (!view || !styleSchema) return false
+  const { state } = view
+  const { selection } = state
+  const { $from, $to } = selection
+  if (!$from.parent.inlineContent || !$from.sameParent($to)) return false
+  if ($from.parent.type.spec.code) return false
+
+  let containerDepth = $from.depth
+  while (
+    containerDepth > 0 &&
+    $from.node(containerDepth).type.name !== 'blockContainer'
+  ) {
+    containerDepth -= 1
+  }
+  if (
+    containerDepth <= 0 ||
+    $from.node(containerDepth).type.name !== 'blockContainer'
+  ) {
+    return false
+  }
+
+  const contentNode = $from.parent
+  const contentStart = $from.before($from.depth) + 1
+  const contentEnd = contentStart + contentNode.content.size
+  if (selection.from < contentStart || selection.to > contentEnd) return false
+  const fromOffset = selection.from - contentStart
+  const toOffset = selection.to - contentStart
+  const prefix = contentNode.content.cut(0, fromOffset)
+  const suffix = contentNode.content.cut(toOffset, contentNode.content.size)
+
+  let inserted: PMNode[]
+  try {
+    inserted = blocks.map(block =>
+      blockToNode(block as never, state.schema, styleSchema as never),
+    )
+  } catch {
+    return false
+  }
+  if (inserted.length === 0) return false
+
+  const container = $from.node(containerDepth)
+  const containerStart = $from.before(containerDepth)
+  const containerEnd = $from.after(containerDepth)
+  const originalId =
+    typeof container.attrs.id === 'string' ? container.attrs.id : newBlockId()
+  const extraChildren: PMNode[] = []
+  for (let index = 1; index < container.childCount; index += 1) {
+    extraChildren.push(container.child(index))
+  }
+  const makeContainer = (
+    content: PMNode,
+    id: string,
+    withChildren: boolean,
+  ): PMNode => {
+    const children = [content]
+    if (withChildren) children.push(...extraChildren)
+    return container.type.create(
+      { ...container.attrs, id },
+      Fragment.fromArray(children),
+    )
+  }
+
+  const hasPrefix = prefix.size > 0
+  const hasSuffix = suffix.size > 0
+  const next: PMNode[] = []
+  if (hasPrefix) {
+    next.push(
+      makeContainer(contentNode.copy(prefix), originalId, !hasSuffix),
+    )
+  }
+  next.push(...inserted)
+  if (hasSuffix) {
+    next.push(
+      makeContainer(
+        contentNode.copy(suffix),
+        hasPrefix ? newBlockId() : originalId,
+        true,
+      ),
+    )
+  }
+  if (!hasPrefix && !hasSuffix && extraChildren.length > 0) {
+    const last = next.at(-1)
+    if (last && last.childCount === 1) {
+      try {
+        next[next.length - 1] = last.type.create(
+          last.attrs,
+          Fragment.fromArray([last.child(0), ...extraChildren]),
+        )
+      } catch {
+        // Leaves nested children untouched when the inserted block cannot nest.
+      }
+    }
+  }
+  view.dispatch(
+    state.tr.replaceWith(containerStart, containerEnd, Fragment.fromArray(next)),
+  )
+  return true
+}
+
 /**
  * Insert Markdown formulas at the cursor. Pure inline text is inserted into
  * the current block; block formulas and multi-line pastes become blocks.
  */
 export function insertMathMarkdown(editor: unknown, text: string): boolean {
   if (!text || !text.includes('$') || !canInsertMath(editor)) return false
+  if (isMathInsertCodeContext(editor)) return false
   const parsed = parseMathMarkdown(text)
   if (!parsed || parsed.length === 0) return false
 
@@ -897,9 +1162,10 @@ export function insertMathMarkdown(editor: unknown, text: string): boolean {
   const target = editor.getTextCursorPosition().block
   if (isEmptyParagraph(target)) {
     editor.replaceBlocks([target], parsed as never)
-  } else {
-    editor.insertBlocks(parsed as never, target, 'after')
+    return true
   }
+  if (insertMathBlocksAtSelection(editor, parsed)) return true
+  editor.insertBlocks(parsed as never, target, 'after')
   return true
 }
 
@@ -921,6 +1187,13 @@ export function insertPastedMath(
     internal = ''
   }
   if (internal || clipboard.types?.includes('blocknote/html')) return false
+  let html: string
+  try {
+    html = clipboard.getData('text/html')
+  } catch {
+    html = ''
+  }
+  if (html.trim()) return false
   let text: string
   try {
     text = clipboard.getData('text/plain')

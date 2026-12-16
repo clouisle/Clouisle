@@ -74,6 +74,7 @@ from app.collab.schema import (
     doc_required_schema_capabilities,
     required_capabilities_after_update,
     state_required_schema_capabilities,
+    update_has_unresolved_structs,
 )
 from app.core.config import settings
 from app.core.timezone import now_utc
@@ -124,6 +125,7 @@ class CollabWebsocketServer(WebsocketServer):
         self._projects: dict[str, UUID] = {}
         self._state_checks: dict[str, int] = {}
         self._dirty: set[str] = set()
+        self._pending_updates: dict[str, list[bytes]] = {}
         self.authors: dict[str, UUID] = {}
         # Room-scoped cache of the durable group binding. ``_groups`` maps a
         # declared group to its owner; ``_group_connections`` records which
@@ -147,6 +149,7 @@ class CollabWebsocketServer(WebsocketServer):
         if name is not None:
             self.authors.pop(name, None)
             self._dirty.discard(name)
+            self._pending_updates.pop(name, None)
             self._groups.pop(name, None)
             self._group_connections.pop(name, None)
             self._projects.pop(name, None)
@@ -181,6 +184,8 @@ class CollabWebsocketServer(WebsocketServer):
                 room = await self.get_room(channel.path)
                 await self.start_room(room)
                 if not await self._admit(channel, room):
+                    if self.auto_clean_rooms:
+                        await self._release_unused_room(channel.path, room)
                     return
                 await room.serve(channel)
                 if self.auto_clean_rooms and not room.clients:
@@ -199,6 +204,13 @@ class CollabWebsocketServer(WebsocketServer):
             room.clients.add(channel)
             return True
 
+    async def _release_unused_room(self, name: str, room: YRoom) -> None:
+        """Drop a room loaded for a rejected admission when nobody joined it."""
+        async with self._lock_for(name):
+            if self.rooms.get(name) is not room or room.clients:
+                return
+            await self.delete_room(room=room)
+
     def _room_schema_capabilities(self, room: YRoom) -> frozenset[str]:
         try:
             return doc_required_schema_capabilities(room.ydoc)
@@ -208,6 +220,7 @@ class CollabWebsocketServer(WebsocketServer):
 
     def _schema_required_after_update(
         self,
+        name: str,
         room: YRoom,
         update: bytes,
         *,
@@ -215,11 +228,33 @@ class CollabWebsocketServer(WebsocketServer):
     ) -> frozenset[str]:
         try:
             return required_capabilities_after_update(
-                room.ydoc, update, required_hint=required_hint
+                room.ydoc,
+                update,
+                required_hint=required_hint,
+                pending_updates=self._pending_updates.get(name, ()),
             )
         except Exception:
             self.log.exception("Unable to inspect incoming collaboration update")
             return ALL_SCHEMA_CAPABILITIES
+
+    def _refresh_pending_updates(
+        self, name: str, room: YRoom, updates: list[bytes]
+    ) -> None:
+        """Keep only updates whose structs the live document has not absorbed."""
+        state = room.ydoc.get_state()
+        pending = [
+            update for update in updates if update_has_unresolved_structs(update, state)
+        ]
+        if pending:
+            self._pending_updates[name] = pending
+        else:
+            self._pending_updates.pop(name, None)
+
+    def _apply_room_update(self, name: str, room: YRoom, update: bytes) -> None:
+        room.ydoc.apply_update(update)
+        self._refresh_pending_updates(
+            name, room, [*self._pending_updates.get(name, ()), update]
+        )
 
     @staticmethod
     def _channel_supports(channel: object, required: frozenset[str]) -> bool:
@@ -297,6 +332,7 @@ class CollabWebsocketServer(WebsocketServer):
         start_checkpoint_clock(document_id)
         if len(room.ydoc.get_update()) > settings.COLLAB_MAX_STATE_BYTES:
             raise CollabStateTooLarge(name)
+        self._refresh_pending_updates(name, room, updates)
         room.on_message = partial(self._handle_client_message, name)
         self.rooms[name] = room
         self._projects[name] = project_id
@@ -461,11 +497,15 @@ class CollabWebsocketServer(WebsocketServer):
                 else:
                     update = read_message(body)
                 if update:
+                    if room is None:
+                        self.log.info(
+                            "Rejecting collaboration update for unloaded room %s", name
+                        )
+                        await self._close_failed_sender(CLOSE_INVALID_FRAME)
+                        return True
                     document_id = UUID(name)
-                    required_schema = (
-                        self._schema_required_after_update(room, update)
-                        if room is not None
-                        else frozenset()
+                    required_schema = self._schema_required_after_update(
+                        name, room, update
                     )
                     sender_channel = current_channel.get()
                     if not self._channel_supports(sender_channel, required_schema):
@@ -513,13 +553,12 @@ class CollabWebsocketServer(WebsocketServer):
                         self.note_author(name, author_id)
                     await self._bus.publish(document_id, UPDATE_PREFIX + update)
                     self._dirty.add(name)
-                if room is not None and update:
                     async with self._lock_for(name):
                         required_schema = self._schema_required_after_update(
-                            room, update
+                            name, room, update
                         )
                         await self._close_incompatible_clients(room, required_schema)
-                        room.ydoc.apply_update(update)
+                        self._apply_room_update(name, room, update)
                 # Apply all write subtypes here, under the admission lock;
                 # YRoom must not apply the same sync frame after the lock exits.
                 return True
@@ -631,12 +670,13 @@ class CollabWebsocketServer(WebsocketServer):
                 await self._close_incompatible_clients(
                     room,
                     self._schema_required_after_update(
+                        name,
                         room,
                         intent.update,
                         required_hint=(CAP_MENTION,),
                     ),
                 )
-                room.ydoc.apply_update(intent.update)
+                self._apply_room_update(name, room, intent.update)
             await self._bus.publish(document_id, MENTION_UPDATE_PREFIX + intent.update)
             await channel.send(
                 create_mention_ack_message(intent.operation_id, update=intent.update)
@@ -673,9 +713,11 @@ class CollabWebsocketServer(WebsocketServer):
                     hint = ()
                 await self._close_incompatible_clients(
                     room,
-                    self._schema_required_after_update(room, body, required_hint=hint),
+                    self._schema_required_after_update(
+                        name, room, body, required_hint=hint
+                    ),
                 )
-                room.ydoc.apply_update(body)
+                self._apply_room_update(name, room, body)
         elif kind == AWARENESS_PREFIX:
             await self._relay_awareness(room, body)
 
@@ -713,6 +755,9 @@ class CollabWebsocketServer(WebsocketServer):
                         room.ydoc.apply_update(checkpoint_state)
                     for update in updates:
                         room.ydoc.apply_update(update)
+                    self._refresh_pending_updates(
+                        name, room, [*self._pending_updates.get(name, ()), *updates]
+                    )
             except Exception:  # pragma: no cover - database outage path
                 self.log.exception("Failed to resync collaboration room %s", name)
 

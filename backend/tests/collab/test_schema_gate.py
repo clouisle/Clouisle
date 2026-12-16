@@ -16,6 +16,7 @@ from app.collab.bus import UPDATE_PREFIX
 from app.collab.channel import AuthorizedChannel
 from app.collab.context import current_channel
 from app.collab.protocol import YUpdateSource
+from app.collab.schema import update_has_unresolved_structs
 from app.collab.server import CollabWebsocketServer
 
 from tests.collab.fakes import InMemoryBusHub, InMemoryCollabBus
@@ -55,12 +56,27 @@ def _text_update(value: str) -> bytes:
     return doc.get_update()
 
 
+def _pending_formula_updates() -> tuple[bytes, bytes]:
+    """Return a formula delta whose parent arrives in a later paragraph update."""
+    source = Doc()
+    paragraph = XmlElement("paragraph")
+    source.get("document-store", type=XmlFragment).children.append(paragraph)
+    paragraph.children.append(XmlText("mathInline"))
+    paragraph_update = source.get_update()
+    state_before_formula = source.get_state()
+    paragraph.children.append(XmlElement("mathInline", attributes={"latex": "x^2"}))
+    formula_update = source.get_update(state_before_formula)
+    return formula_update, paragraph_update
+
+
 def _has_math(doc: Doc) -> bool:
-    root = doc.get("document-store", type=XmlFragment)
-    return any(
-        isinstance(node, XmlElement) and node.tag in {"mathInline", "mathBlock"}
-        for node in root.children
-    )
+    stack = [doc.get("document-store", type=XmlFragment)]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, XmlElement) and node.tag in {"mathInline", "mathBlock"}:
+            return True
+        stack.extend(node.children)
+    return False
 
 
 def _channel(document_id, close, *, math_schema=False):
@@ -204,6 +220,217 @@ async def test_plain_text_mentioning_schema_tag_does_not_close_legacy_client():
     assert closed == []
     root = room.ydoc.get("document-store", type=XmlFragment)
     assert str(root.children[0].children[0]) == "mathInline"
+
+
+def test_pending_update_tracking_detects_buffered_structs():
+    formula_update, paragraph_update = _pending_formula_updates()
+    live = Doc()
+    live.apply_update(formula_update)
+
+    assert live.get_update() == b"\x00\x00"
+    assert update_has_unresolved_structs(formula_update, live.get_state()) is True
+
+    live.apply_update(paragraph_update)
+    assert update_has_unresolved_structs(formula_update, live.get_state()) is False
+    assert update_has_unresolved_structs(b"\xff", live.get_state()) is True
+
+
+@pytest.mark.anyio
+async def test_bus_tag_free_update_closes_legacy_before_pending_formula_integrates():
+    document_id = uuid4()
+    name = str(document_id)
+    server = CollabWebsocketServer(bus=_RecordingBus())
+    room = SimpleNamespace(ydoc=Doc(), clients=set())
+    legacy_close: list[tuple[int, bool]] = []
+    capable_close: list[int] = []
+
+    async def close_legacy(code: int) -> None:
+        legacy_close.append((code, _has_math(room.ydoc)))
+
+    legacy = _channel(document_id, close_legacy)
+    capable = _channel(
+        document_id, lambda code: _record(capable_close, code), math_schema=True
+    )
+    room.clients = {legacy, capable}
+    server.rooms[name] = room
+    formula_update, paragraph_update = _pending_formula_updates()
+
+    await server.handle_bus_message(document_id, UPDATE_PREFIX + formula_update)
+    assert legacy_close == []
+    assert server._pending_updates[name] == [formula_update]
+    assert _has_math(room.ydoc) is False
+
+    await server.handle_bus_message(document_id, UPDATE_PREFIX + paragraph_update)
+
+    assert legacy_close == [(4406, False)]
+    assert capable_close == []
+    assert _has_math(room.ydoc) is True
+    assert name not in server._pending_updates
+
+
+@pytest.mark.anyio
+async def test_socket_tag_free_update_closes_legacy_before_pending_formula_integrates(
+    monkeypatch,
+):
+    document_id = uuid4()
+    name = str(document_id)
+    server = CollabWebsocketServer(bus=_RecordingBus())
+    room = SimpleNamespace(ydoc=Doc(), clients=set())
+    legacy_close: list[tuple[int, bool]] = []
+    capable_close: list[int] = []
+
+    async def close_legacy(code: int) -> None:
+        legacy_close.append((code, _has_math(room.ydoc)))
+
+    legacy = _channel(document_id, close_legacy)
+    capable = _channel(
+        document_id, lambda code: _record(capable_close, code), math_schema=True
+    )
+    room.clients = {legacy, capable}
+    server.rooms[name] = room
+    formula_update, paragraph_update = _pending_formula_updates()
+    server._apply_room_update(name, room, formula_update)
+    assert _has_math(room.ydoc) is False
+
+    async def classify(*_args, **_kwargs):
+        return YUpdateSource.SYNC_UPDATE, None, None
+
+    async def persist(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(server, "_classify_update", classify)
+    monkeypatch.setattr(server, "_persist_update", persist)
+    token = current_channel.set(capable)
+    try:
+        handled = await server._handle_client_message(
+            name,
+            bytes([YMessageType.SYNC, YSyncMessageType.SYNC_UPDATE])
+            + write_message(paragraph_update),
+        )
+    finally:
+        current_channel.reset(token)
+
+    assert handled is True
+    assert legacy_close == [(4406, False)]
+    assert capable_close == []
+    assert _has_math(room.ydoc) is True
+    assert name not in server._pending_updates
+
+
+@pytest.mark.anyio
+async def test_update_for_unloaded_room_closes_sender_before_persisting(monkeypatch):
+    document_id = uuid4()
+    bus = _RecordingBus()
+    server = CollabWebsocketServer(bus=bus)
+    closed: list[int] = []
+    writer = _channel(document_id, lambda code: _record(closed, code))
+    persisted: list[tuple[object, object]] = []
+
+    async def persist(*args, **kwargs) -> None:
+        persisted.append((args, kwargs))
+
+    monkeypatch.setattr(server, "_persist_update", persist)
+    token = current_channel.set(writer)
+    try:
+        handled = await server._handle_client_message(
+            str(document_id),
+            bytes([YMessageType.SYNC, YSyncMessageType.SYNC_UPDATE])
+            + write_message(_math_update()),
+        )
+    finally:
+        current_channel.reset(token)
+
+    assert handled is True
+    assert closed == [4400]
+    assert persisted == []
+    assert bus.delivered == []
+
+
+async def _serve_rejected_room(
+    monkeypatch,
+    *,
+    room_clients: set | None = None,
+    auto_clean_rooms: bool = True,
+) -> tuple[list[int], list[str], SimpleNamespace]:
+    document_id = uuid4()
+    name = str(document_id)
+    closed: list[int] = []
+    deleted: list[str] = []
+    server = CollabWebsocketServer(bus=_RecordingBus())
+    server._task_group = object()
+    server.auto_clean_rooms = auto_clean_rooms
+    ydoc = Doc()
+    ydoc.apply_update(_math_update("mathBlock"))
+    room = SimpleNamespace(ydoc=ydoc, clients=set(room_clients or ()))
+    server.rooms[name] = room
+    legacy = _channel(document_id, lambda code: _record(closed, code))
+
+    async def get_room(_name: str):
+        return room
+
+    async def start_room(_room) -> None:
+        return None
+
+    async def delete_room(*, name=None, room=None) -> None:
+        deleted.append(name or str(id(room)))
+
+    monkeypatch.setattr(server, "get_room", get_room)
+    monkeypatch.setattr(server, "start_room", start_room)
+    monkeypatch.setattr(server, "delete_room", delete_room)
+
+    await server.serve(legacy)
+    return closed, deleted, room
+
+
+@pytest.mark.anyio
+async def test_serve_releases_unused_room_after_rejected_admission(monkeypatch):
+    closed, deleted, _room = await _serve_rejected_room(monkeypatch)
+
+    assert closed == [4406]
+    assert len(deleted) == 1
+
+
+@pytest.mark.anyio
+async def test_serve_keeps_room_when_another_connection_joined(monkeypatch):
+    document_id = uuid4()
+    capable = _channel(document_id, lambda _code: None, math_schema=True)
+
+    closed, deleted, room = await _serve_rejected_room(
+        monkeypatch, room_clients={capable}
+    )
+
+    assert closed == [4406]
+    assert deleted == []
+    assert room.clients == {capable}
+
+
+@pytest.mark.anyio
+async def test_serve_keeps_rejected_room_when_auto_clean_disabled(monkeypatch):
+    closed, deleted, _room = await _serve_rejected_room(
+        monkeypatch, auto_clean_rooms=False
+    )
+
+    assert closed == [4406]
+    assert deleted == []
+
+
+@pytest.mark.anyio
+async def test_release_unused_room_ignores_unregistered_room(monkeypatch):
+    name = str(uuid4())
+    server = CollabWebsocketServer(bus=_RecordingBus())
+    stale = SimpleNamespace(ydoc=Doc(), clients=set())
+    replacement = SimpleNamespace(ydoc=Doc(), clients=set())
+    server.rooms[name] = replacement
+    deleted: list[str] = []
+
+    async def delete_room(*, name=None, room=None) -> None:
+        deleted.append(name or str(id(room)))
+
+    monkeypatch.setattr(server, "delete_room", delete_room)
+    await server._release_unused_room(name, stale)
+
+    assert deleted == []
+    assert server.rooms[name] is replacement
 
 
 async def _record(target: list[int], code: int) -> None:

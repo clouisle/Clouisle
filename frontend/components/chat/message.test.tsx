@@ -1987,6 +1987,16 @@ describe('message behavior', () => {
     expect(html).toContain('$\\cos{x}$')
   })
 
+  test('keeps math out of fenced and indented code', () => {
+    renderToStaticMarkup(<Message message={{ id: 'math-code-fences', role: 'assistant', parts: [{
+      type: 'text',
+      state: 'done',
+      text: '中文公式 \\(x^2\\)\n\n~~~tex\n\\(tilde\\)\n~~~\n\n```tex\n\\(backtick\\)\n```\n\n    \\(indented\\)\n\n结束 \\(y\\)',
+    }] }} />)
+
+    expect(lastStreamdownProps.children).toBe('中文公式 $x^2$\n\n~~~tex\n\\(tilde\\)\n~~~\n\n```tex\n\\(backtick\\)\n```\n\n    \\(indented\\)\n\n结束 $y$')
+  })
+
   test('highlights the actively spoken plain-text sentence and clears it on completion', async () => {
     type TestUtterance = { onboundary?: (event: { charIndex: number }) => void; onend?: () => void }
     class Utterance {}

@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from 'bu
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
 import { BlockNoteEditor } from '@blocknote/core'
 import { blocksToYDoc, yDocToBlocks } from '@blocknote/core/yjs'
+import { TextSelection } from '@tiptap/pm/state'
 import * as Y from 'yjs'
 
 import {
@@ -285,6 +286,68 @@ describe('KaTeX rendering', () => {
     formula.destroy()
   })
 
+  test('entering read-only closes an open editor and shows the rendered formula', async () => {
+    const changes: string[] = []
+    const formula = createMathDom({
+      type: MATH_INLINE_TYPE,
+      latex: 'x^2',
+      canEdit: () => true,
+      onChange: latex => changes.push(latex),
+    })
+    const host = document.createElement('div')
+    host.setAttribute('data-colsland-readonly', 'false')
+    host.append(formula.dom)
+    document.body.append(host)
+    formula.dom.dispatchEvent(new CustomEvent(MATH_EDIT_EVENT))
+    expect(formula.dom.dataset.editing).toBe('true')
+    formula.dom.querySelector<HTMLInputElement>('.colsland-math-input')!.value =
+      'changed'
+
+    host.setAttribute('data-colsland-readonly', 'true')
+    await new Promise(resolve => setTimeout(resolve, 0))
+
+    expect(formula.dom.dataset.editing).toBeUndefined()
+    expect(
+      formula.dom.querySelector<HTMLElement>('.colsland-math-editor')!.hidden,
+    ).toBe(true)
+    expect(
+      formula.dom.querySelector<HTMLElement>('.colsland-math-render')!.hidden,
+    ).toBe(false)
+    expect(formula.dom.querySelector('.katex')).not.toBeNull()
+    expect(formula.getLatex()).toBe('x^2')
+    expect(changes).toEqual([])
+    formula.destroy()
+  })
+
+  test('cancelling an edit returns focus to the document for inline and block formulas', () => {
+    for (const type of [MATH_INLINE_TYPE, MATH_BLOCK_TYPE] as const) {
+      const surface = document.createElement('div')
+      surface.className = 'ProseMirror'
+      surface.contentEditable = 'true'
+      surface.tabIndex = 0
+      document.body.append(surface)
+      const formula = createMathDom({
+        type,
+        latex: 'a',
+        canEdit: () => true,
+        onChange: () => undefined,
+      })
+      surface.append(formula.dom)
+      formula.dom.dispatchEvent(new CustomEvent(MATH_EDIT_EVENT))
+      const input = formula.dom.querySelector<
+        HTMLInputElement | HTMLTextAreaElement
+      >('.colsland-math-input')!
+      expect(document.activeElement).toBe(input)
+      input.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      )
+      expect(formula.dom.dataset.editing).toBeUndefined()
+      expect(document.activeElement).toBe(surface)
+      formula.destroy()
+      document.body.innerHTML = ''
+    }
+  })
+
   test('block copy uses block delimiters and labels localize', async () => {
     const writeText = setClipboard()
     setMathLabels({ formula: '公式', edit: '编辑公式', copy: '复制公式' })
@@ -376,6 +439,27 @@ describe('Markdown formula input and paste', () => {
     ])
   })
 
+  test('keeps Markdown code spans and fences literal while converting formulas outside', () => {
+    expect(parseMathMarkdown('`$x$`')).toBeNull()
+    expect(parseMathMarkdown('```\n$x$\n```')).toBeNull()
+    expect(parseMathMarkdown('  ```\n$x$\n  ```')).toBeNull()
+    expect(parseMathMarkdown('~~~\n$$y$$\n~~~')).toBeNull()
+    expect(parseMathMarkdown('use `$x$` for $y$')).toEqual([
+      {
+        type: 'paragraph',
+        content: [
+          { type: 'text', text: 'use `$x$` for ', styles: {} },
+          { type: 'mathInline', props: { latex: 'y' } },
+        ],
+      },
+    ])
+    const fenced = parseMathMarkdown('```\n$x$\n```\n$$z$$')
+    const serialized = JSON.stringify(fenced)
+    expect(serialized).toContain('$x$')
+    expect(serialized).not.toContain('"latex":"x"')
+    expect(serialized).toContain('"latex":"z"')
+  })
+
   test('pasted formulas become nodes in a real editor', () => {
     const editor = BlockNoteEditor.create({ schema: documentSchema })
     const host = document.createElement('div')
@@ -411,6 +495,132 @@ describe('Markdown formula input and paste', () => {
             type === 'blocknote/html' ? '<div></div>' : '$z$',
         }),
       ).toBe(false)
+    } finally {
+      editor.unmount()
+      host.remove()
+    }
+  })
+
+  test('pasting inside a code block or code-styled text stays literal', () => {
+    const editor = BlockNoteEditor.create({ schema: documentSchema })
+    const host = document.createElement('div')
+    document.body.append(host)
+    editor.mount(host)
+    try {
+      editor.replaceBlocks(editor.document, [
+        { type: 'codeBlock', content: '$x' },
+      ])
+      editor.setTextCursorPosition(editor.document[0], 'end')
+      expect(
+        insertPastedMath(editor, {
+          types: ['text/plain'],
+          getData: type => (type === 'text/plain' ? '$$y=2$$' : ''),
+        }),
+      ).toBe(false)
+      expect(editor.document).toHaveLength(1)
+      expect(editor.document[0].type).toBe('codeBlock')
+      expect(JSON.stringify(editor.document)).not.toContain('"latex":"y=2"')
+
+      editor.replaceBlocks(editor.document, [
+        {
+          type: 'paragraph',
+          content: [{ type: 'text', text: '$x', styles: { code: true } }],
+        },
+      ])
+      editor.setTextCursorPosition(editor.document[0], 'end')
+      expect(insertMathMarkdown(editor, '$y$')).toBe(false)
+      expect(JSON.stringify(editor.document)).not.toContain('"mathInline"')
+    } finally {
+      editor.unmount()
+      host.remove()
+    }
+  })
+
+  test('pasting a formula block replaces the selected range and keeps prefix and suffix', () => {
+    const editor = BlockNoteEditor.create({ schema: documentSchema })
+    const host = document.createElement('div')
+    document.body.append(host)
+    editor.mount(host)
+    try {
+      const paragraphContentStart = () => {
+        let start = -1
+        editor.prosemirrorView.state.doc.descendants((node, pos) => {
+          if (start === -1 && node.type.name === 'paragraph') {
+            start = pos + 1
+            return false
+          }
+          return true
+        })
+        return start
+      }
+
+      editor.replaceBlocks(editor.document, [
+        { type: 'paragraph', content: 'leftright' },
+      ])
+      let view = editor.prosemirrorView
+      view.dispatch(
+        view.state.tr.setSelection(
+          TextSelection.create(view.state.doc, paragraphContentStart() + 4),
+        ),
+      )
+      expect(insertMathMarkdown(editor, '$$x$$')).toBe(true)
+      let blocks = editor.document
+      expect(blocks.map(block => block.type)).toEqual([
+        'paragraph',
+        'mathBlock',
+        'paragraph',
+      ])
+      expect(JSON.stringify(blocks[0].content)).toContain('"left"')
+      expect(blocks[1].props).toMatchObject({ latex: 'x' })
+      expect(JSON.stringify(blocks[2].content)).toContain('"right"')
+
+      editor.replaceBlocks(editor.document, [
+        { type: 'paragraph', content: 'leftOLDright' },
+      ])
+      view = editor.prosemirrorView
+      const start = paragraphContentStart()
+      view.dispatch(
+        view.state.tr.setSelection(
+          TextSelection.create(view.state.doc, start + 4, start + 7),
+        ),
+      )
+      expect(insertMathMarkdown(editor, '$$y$$')).toBe(true)
+      blocks = editor.document
+      expect(blocks.map(block => block.type)).toEqual([
+        'paragraph',
+        'mathBlock',
+        'paragraph',
+      ])
+      expect(JSON.stringify(blocks[0].content)).toContain('"left"')
+      expect(blocks[1].props).toMatchObject({ latex: 'y' })
+      expect(JSON.stringify(blocks[2].content)).toContain('"right"')
+      expect(JSON.stringify(blocks)).not.toContain('OLD')
+    } finally {
+      editor.unmount()
+      host.remove()
+    }
+  })
+
+  test('external HTML clipboard content falls through to rich paste', () => {
+    const editor = BlockNoteEditor.create({ schema: documentSchema })
+    const host = document.createElement('div')
+    document.body.append(host)
+    editor.mount(host)
+    try {
+      editor.replaceBlocks(editor.document, [
+        { type: 'paragraph', content: 'Value ' },
+      ])
+      editor.setTextCursorPosition(editor.document[0], 'end')
+      expect(
+        insertPastedMath(editor, {
+          types: ['text/html', 'text/plain'],
+          getData: type =>
+            type === 'text/html'
+              ? '<strong>Value</strong> $x$'
+              : 'Value $x$',
+        }),
+      ).toBe(false)
+      expect(JSON.stringify(editor.document)).not.toContain('mathInline')
     } finally {
       editor.unmount()
       host.remove()
@@ -478,6 +688,44 @@ describe('Markdown formula input and paste', () => {
       expect(blockHandled).toBe(true)
       expect(editor.document[0].type).toBe('mathBlock')
       expect(editor.document[0].props).toMatchObject({ latex: 'y' })
+    } finally {
+      editor.unmount()
+      host.remove()
+    }
+  })
+
+  test('typing a closing dollar inside code-styled text does not convert it', () => {
+    const editor = BlockNoteEditor.create({
+      schema: documentSchema,
+      extensions: [mathMarkdownExtension()],
+    })
+    const host = document.createElement('div')
+    document.body.append(host)
+    editor.mount(host)
+    try {
+      editor.replaceBlocks(editor.document, [
+        {
+          type: 'paragraph',
+          content: [{ type: 'text', text: '$x', styles: { code: true } }],
+        },
+      ])
+      editor.setTextCursorPosition(editor.document[0], 'end')
+      const view = editor.prosemirrorView
+      const plugin = view.state.plugins.find(
+        item => typeof item.props.handleTextInput === 'function',
+      )!
+      const handleTextInput = plugin.props.handleTextInput as (
+        target: typeof view,
+        from: number,
+        to: number,
+        text: string,
+      ) => boolean
+      const selection = view.state.selection
+      expect(
+        handleTextInput(view, selection.from, selection.to, '$'),
+      ).toBe(false)
+      expect(JSON.stringify(editor.document)).not.toContain('mathInline')
+      expect(JSON.stringify(editor.document)).toContain('"code":true')
     } finally {
       editor.unmount()
       host.remove()

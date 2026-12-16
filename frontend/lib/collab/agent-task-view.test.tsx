@@ -6,6 +6,7 @@ import { createRoot, type Root } from 'react-dom/client'
 
 import { ApiError } from '@/lib/api/client'
 import { colslandApi, type DocumentAgentTask } from '@/lib/api/colsland'
+import { NextIntlClientProvider } from '@/lib/i18n'
 import { revokeAllMediaUrls, setMediaContext } from './media'
 import { setMediaOpenListener, type MediaOpenRequest } from './media-preview'
 import { setMediaUploadListener } from './media-upload'
@@ -935,5 +936,58 @@ describe('agent task actions and block spec', () => {
     getTask.mockRejectedValue(new Error('offline'))
     const second = await ensureAgentTaskLoaded('project-1', 'document-1', 'task-uncached')
     expect(second).toBeNull()
+  })
+
+  test('passes Chinese intl messages to markdown results and falls back for unsupported locales', async () => {
+    type ProviderProps = {
+      locale?: string
+      messages?: { chat?: { message?: { linkSafetyTitle?: string } } }
+    }
+    interface FiberNode {
+      type: unknown
+      memoizedProps?: ProviderProps
+      return: FiberNode | null
+    }
+    const providerProps = () => {
+      const result = container.querySelector('.colsland-agent-task-result')
+      if (!result?.firstElementChild) return null
+      const fiberKey = Object.getOwnPropertyNames(result.firstElementChild)
+        .find(key => key.startsWith('__reactFiber$'))
+      let fiber = fiberKey
+        ? (result.firstElementChild as unknown as Record<string, FiberNode>)[fiberKey]
+        : null
+      while (fiber) {
+        if (fiber.type === NextIntlClientProvider) return fiber.memoizedProps ?? null
+        fiber = fiber.return
+      }
+      return null
+    }
+
+    getTask.mockResolvedValue({
+      ...completedTask,
+      id: 'task-zh-messages',
+      result: { text: '请查看 [外部链接](https://example.com/doc)。', format: 'markdown' },
+    })
+    setAgentTaskContext({
+      projectId: 'project-1',
+      documentId: 'document-1',
+      locale: 'zh',
+      canEdit: true,
+    })
+    renderView('task-zh-messages')
+    await waitForText('外部链接')
+
+    const chinese = providerProps()
+    expect(chinese?.locale).toBe('zh')
+    expect(chinese?.messages?.chat?.message?.linkSafetyTitle).toBe('要打开链接吗？')
+
+    act(() => setAgentTaskContext({
+      projectId: 'project-1',
+      documentId: 'document-1',
+      locale: 'fr',
+      canEdit: true,
+    }))
+    await waitFor(() => providerProps()?.locale === 'en')
+    expect(providerProps()?.messages?.chat?.message?.linkSafetyTitle).toBe('Open link?')
   })
 })
