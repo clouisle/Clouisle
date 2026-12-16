@@ -1439,10 +1439,11 @@ export function RichEditor({
     setAgentTaskContext({
       projectId,
       documentId,
+      locale,
       canEdit: editable && !historyOpen,
     })
     return () => setAgentTaskContext(null)
-  }, [projectId, documentId, editable, historyOpen])
+  }, [projectId, documentId, editable, historyOpen, locale])
 
   React.useEffect(() => {
     const root = editor.domElement

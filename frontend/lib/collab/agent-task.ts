@@ -4,8 +4,10 @@ import { createBlockSpec, defaultBlockSpecs } from '@blocknote/core'
 import * as React from 'react'
 import { createElement } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Streamdown } from 'streamdown'
-import { createMathPlugin } from '@streamdown/math'
+import { TextWithCitations } from '@/components/chat/message'
+import { NextIntlClientProvider } from '@/lib/i18n'
+import { defaultLocale } from '@/i18n/config'
+import { isLocale } from '@/i18n/messages'
 import { Check, Copy, FileInput, MessageCircle, MessageSquarePlus, Trash2 } from 'lucide-react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
@@ -18,7 +20,7 @@ import { notifyMediaUploaded } from './media-upload'
 import './agent-task.css'
 
 type AnyBlockSpec = (typeof defaultBlockSpecs)[keyof typeof defaultBlockSpecs]
-const resultMarkdownPlugins = { math: createMathPlugin({ singleDollarTextMath: true }) }
+const EMPTY_SOURCES: React.ComponentProps<typeof TextWithCitations>['sources'] = []
 
 /**
  * Result block for one document agent task.
@@ -122,6 +124,7 @@ export function setAgentTaskLabels(next: AgentTaskBlockLabels): void {
 export interface AgentTaskContext {
   projectId: string
   documentId: string
+  locale?: string
   /** Only an editable, live document may insert the result into its body. */
   canEdit: boolean
 }
@@ -598,7 +601,10 @@ export function AgentTaskView({
                 ? createElement(
                     'div',
                     { className: 'colsland-agent-task-result is-markdown' },
-                    createElement(Streamdown, { plugins: resultMarkdownPlugins }, resultText),
+                    createElement(NextIntlClientProvider, {
+                      locale: isLocale(activeContext?.locale) ? activeContext.locale : defaultLocale,
+                      children: createElement(TextWithCitations, { text: resultText, sources: EMPTY_SOURCES }),
+                    }),
                   )
                 : createElement(
                     'div',

@@ -349,6 +349,22 @@ describe('AgentTaskView', () => {
     expect(container.querySelector('.colsland-agent-task-result')?.textContent).toContain('精度约为')
   })
 
+  test('renders completed result tables with the same Markdown controls as chat', async () => {
+    getTask.mockResolvedValue({
+      ...completedTask,
+      id: 'task-table-result',
+      result: {
+        text: '| 对象 | 特征尺度 |\n| --- | --- |\n| 癌细胞 | $10^9$ |',
+        format: 'markdown',
+      },
+    })
+    renderView('task-table-result')
+    const table = await waitForElement<HTMLTableElement>('.colsland-agent-task-result table')
+    expect(table.querySelector('th')?.textContent).toBe('对象')
+    expect(table.querySelector('.katex')).not.toBeNull()
+    expect(container.querySelector('[data-streamdown="table-wrapper"]')).not.toBeNull()
+  })
+
   test('renders an artifact-only result with inline image, video and file link', async () => {
     getTask.mockResolvedValue({
       ...completedTask,
