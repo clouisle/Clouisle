@@ -122,7 +122,7 @@ function TodoAssignee({ name, avatarUrl, assigned = true, className }: { name: s
   )
 }
 
-function TodoItemMenu({ todo, moving, onOpen, onMove, onDeleted, currentUserId, children }: {
+function TodoItemMenu({ todo, moving, onOpen, onMove, onDeleted, currentUserId, children, tableRow = false }: {
   todo: Todo
   moving: boolean
   onOpen: (todo: Todo) => void
@@ -130,6 +130,7 @@ function TodoItemMenu({ todo, moving, onOpen, onMove, onDeleted, currentUserId, 
   onDeleted: (todoId: string) => void
   currentUserId: string | null
   children: React.ReactNode
+  tableRow?: boolean
 }) {
   const { t } = useTodoLabels()
   const [deleteOpen, setDeleteOpen] = React.useState(false)
@@ -139,7 +140,7 @@ function TodoItemMenu({ todo, moving, onOpen, onMove, onDeleted, currentUserId, 
   return (
     <>
       <ContextMenu>
-        <ContextMenuTrigger render={<div />}>{children}</ContextMenuTrigger>
+        {tableRow ? <ContextMenuTrigger render={children as React.ReactElement} /> : <ContextMenuTrigger render={<div />}>{children}</ContextMenuTrigger>}
         <ContextMenuContent>
           <ContextMenuItem onClick={() => onOpen(todo)}>{t('editTitle')}</ContextMenuItem>
           {todo.can_edit && (
@@ -694,7 +695,7 @@ function SortHeader({
   return (
     <button
       type="button"
-      className="inline-flex items-center gap-1 text-left hover:text-foreground"
+      className="inline-flex cursor-pointer items-center gap-1 text-left hover:text-foreground"
       onClick={() => onSetSort(sort)}
     >
       {label}
@@ -708,10 +709,13 @@ export function TodoTable({
   preferences,
   filters,
   currentUserId,
+  movingId,
   onOpen,
+  onMove,
+  onDeleted,
   onSetSort,
 }: TodoViewProps) {
-  const { t, locale, statusLabel } = useTodoLabels()
+  const { t, locale } = useTodoLabels()
   const display = buildTodoDisplaySet(todos, preferences.showSubtasks)
   const items = display.roots
   const showAssignee = useShowAssignee(filters, currentUserId)
@@ -773,6 +777,7 @@ export function TodoTable({
             const children = display.childrenByParent.get(todo.id) ?? []
             return (
               <React.Fragment key={todo.id}>
+                <TodoItemMenu todo={todo} moving={movingId === todo.id} onOpen={onOpen} onMove={onMove} onDeleted={onDeleted} currentUserId={currentUserId} tableRow>
                 <TableRow
                   className="cursor-pointer"
                   tabIndex={0}
@@ -803,13 +808,12 @@ export function TodoTable({
                         field === 'assignee' && !showAssignee && 'hidden md:table-cell',
                       )}
                     >
-                      {field === 'status' && <StatusBadge status={todo.status} />}
+                      {field === 'status' && <span className="inline-flex rounded bg-muted px-2 py-0.5 font-medium"><StatusBadge status={todo.status} /></span>}
                       {field === 'priority' && <PriorityBadge priority={todo.priority} />}
                       {field === 'assignee' &&
                         (todo.assignee_name || t('unassigned'))}
-                      {field === 'project' &&
-                        (todo.project_name || t('noProject'))}
-                      {field === 'due_date' && <DueBadge todo={todo} />}
+                      {field === 'project' && <span className="inline-flex items-center gap-1.5 rounded bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground"><TodoProjectLogo icon={todo.project_icon} />{todo.project_name || t('noProject')}</span>}
+                      {field === 'due_date' && todo.due_date && <span className="inline-flex rounded bg-muted/60 px-2 py-0.5 font-medium"><DueBadge todo={todo} showIcon /></span>}
                       {field === 'updated_at' && (
                         <span className="text-xs text-muted-foreground">
                           {formatDateTime(todo.updated_at, locale)}
@@ -819,10 +823,11 @@ export function TodoTable({
                     </TableCell>
                   ))}
                 </TableRow>
+                </TodoItemMenu>
                 {preferences.showSubtasks &&
                   children.map(child => (
+                    <TodoItemMenu key={child.id} todo={child} moving={movingId === child.id} onOpen={onOpen} onMove={onMove} onDeleted={onDeleted} currentUserId={currentUserId} tableRow>
                     <TableRow
-                      key={child.id}
                       className="cursor-pointer bg-muted/20"
                       tabIndex={0}
                       onClick={() => onOpen(child)}
@@ -842,16 +847,17 @@ export function TodoTable({
                       </TableCell>
                       {fields.map(field => (
                         <TableCell key={field} className="whitespace-nowrap text-xs text-muted-foreground">
-                          {field === 'status' && statusLabel(child.status)}
+                          {field === 'status' && <span className="inline-flex rounded bg-muted px-2 py-0.5 font-medium"><StatusBadge status={child.status} /></span>}
                           {field === 'priority' && <PriorityBadge priority={child.priority} />}
                           {field === 'assignee' && (child.assignee_name || t('unassigned'))}
-                          {field === 'project' && (child.project_name || t('noProject'))}
-                          {field === 'due_date' && <DueBadge todo={child} />}
+                          {field === 'project' && <span className="inline-flex items-center gap-1.5 rounded bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground"><TodoProjectLogo icon={child.project_icon} />{child.project_name || t('noProject')}</span>}
+                          {field === 'due_date' && child.due_date && <span className="inline-flex rounded bg-muted/60 px-2 py-0.5 font-medium"><DueBadge todo={child} showIcon /></span>}
                           {field === 'updated_at' && formatDateTime(child.updated_at, locale)}
                           {field === 'subtasks' && null}
                         </TableCell>
                       ))}
                     </TableRow>
+                    </TodoItemMenu>
                   ))}
               </React.Fragment>
             )

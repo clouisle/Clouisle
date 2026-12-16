@@ -26,7 +26,7 @@ act(() => {
   bootstrap.unmount()
 })
 // Base UI captures DOM availability at import time; initialize happy-dom first.
-const { TodoBoard, TodoList } = await import('./todo-views')
+const { TodoBoard, TodoList, TodoTable } = await import('./todo-views')
 
 let renderer: ReactTestRenderer | undefined
 
@@ -99,6 +99,25 @@ function renderBoard({
 }
 
 describe('todo board permissions and subtask visibility', () => {
+  test('table subtask rows expose the shared context menu', async () => {
+    act(() => {
+      renderer = create(
+        <NextIntlClientProvider locale="en" timeZone="UTC" messages={platformMessages}>
+          <TodoTable todos={[todo(), todo({ id: 'child', parent_id: 'todo-1' })]} filters={DEFAULT_TODO_FILTERS}
+            preferences={{ ...defaultTodoPreferences(), showSubtasks: true }} members={[]} projects={[]}
+            currentUserId="user-1" movingId={null} onOpen={() => {}} onMove={() => {}}
+            onDeleted={() => {}} onCreateInColumn={null} onSetSort={() => {}} />
+        </NextIntlClientProvider>,
+      )
+    })
+    const row = document.querySelector('[data-todo-id="child"]')!
+    expect(row.tagName).toBe('TR')
+    await act(async () => { fireEvent.contextMenu(row, { button: 2, clientX: 20, clientY: 20 }) })
+    const page = within(document.body)
+    expect(page.getByRole('menuitem', { name: 'Status' })).toBeTruthy()
+    expect(page.getByRole('menuitem', { name: 'Delete' })).toBeTruthy()
+  })
+
   test('list items expose the same permission-aware context menu', async () => {
     act(() => {
       renderer = create(
