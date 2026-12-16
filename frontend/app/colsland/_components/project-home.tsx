@@ -2,10 +2,10 @@
 
 import * as React from 'react'
 import Link from '@/lib/link'
+import Image from '@/lib/image'
 import { useRouter } from '@/lib/navigation'
 import { useTranslations } from '@/lib/i18n'
 import { ClipboardList, FileText, FolderKanban, Plus } from 'lucide-react'
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { useTeam } from '@/contexts/team-context'
 import { useOptionalColslandTransition } from '@/components/layout/colsland-transition'
 import { colslandApi, type Project } from '@/lib/api'
@@ -14,6 +14,7 @@ import {
   type RecentColslandDocument,
 } from '@/lib/colsland-recent'
 import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
 import {
   Dialog,
   DialogContent,
@@ -178,8 +179,8 @@ export function ProjectHome() {
           </div>
 
           {teamsLoading || loading ? (
-            <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {[0, 1, 2].map(index => (
+            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {[0, 1, 2, 3].map(index => (
                 <ColslandProjectCardSkeleton key={index} />
               ))}
             </div>
@@ -201,42 +202,52 @@ export function ProjectHome() {
               </Button>
             </div>
           ) : (
-            <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {projects.map(project => (
-                <Link
+                <Card
                   key={project.id}
-                  href={`/colsland/projects/${project.id}`}
-                  className="group flex min-h-32 flex-col rounded-2xl border bg-card p-5 transition hover:border-foreground/25 hover:shadow-sm"
+                  size="sm"
+                  className="group relative h-36 py-0! transition-shadow hover:shadow-md"
                 >
-                  <div className="flex items-start gap-3">
-                    <div className="min-w-0 flex-1 text-left">
-                      <p className="truncate text-base font-medium">{project.name}</p>
-                      <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
-                        {project.description || t('noDescription')}
-                      </p>
+                  <Link
+                    href={`/colsland/projects/${project.id}`}
+                    className="flex h-full flex-col justify-between px-2.5 py-3"
+                  >
+                    <div className="flex items-start gap-2">
+                      <div className="relative flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-primary/10 text-primary">
+                        {project.icon && /^(https?:\/\/|\/)/i.test(project.icon) ? (
+                          <Image
+                            src={project.icon}
+                            alt=""
+                            fill
+                            unoptimized
+                            className="object-cover"
+                          />
+                        ) : (
+                          <FolderKanban className="size-4" aria-hidden="true" />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <h3 className="truncate text-sm font-medium">{project.name}</h3>
+                        <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+                          {project.description || t('noDescription')}
+                        </p>
+                      </div>
                     </div>
-                    <Avatar className="size-9 shrink-0 rounded-lg">
-                      {project.icon && /^(https?:\/\/|\/)/i.test(project.icon) && (
-                        <AvatarImage src={project.icon} alt="" className="rounded-lg object-cover" />
-                      )}
-                      <AvatarFallback className="rounded-lg">
-                        <FolderKanban className="size-4 text-muted-foreground" aria-hidden="true" />
-                      </AvatarFallback>
-                    </Avatar>
-                  </div>
-                  <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-2 pt-4 text-[11px] text-muted-foreground">
-                    <span>{t('documentCount', { count: project.document_count })}</span>
-                    <span>{t('assetCount', { count: project.asset_count })}</span>
-                    <span>{t('memberCount', { count: project.member_count })}</span>
-                    <span className="ml-auto rounded-full border px-2 py-0.5">
-                      {project.my_role === 'owner'
-                        ? t('roleOwner')
-                        : project.my_role === 'editor'
-                          ? t('roleEditor')
-                          : t('roleViewer')}
-                    </span>
-                  </div>
-                </Link>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t pt-1.5 text-[11px] text-muted-foreground">
+                      <span>{t('documentCount', { count: project.document_count })}</span>
+                      <span>{t('assetCount', { count: project.asset_count })}</span>
+                      <span>{t('memberCount', { count: project.member_count })}</span>
+                      <span className="ml-auto rounded-full border px-2 py-0.5">
+                        {project.my_role === 'owner'
+                          ? t('roleOwner')
+                          : project.my_role === 'editor'
+                            ? t('roleEditor')
+                            : t('roleViewer')}
+                      </span>
+                    </div>
+                  </Link>
+                </Card>
               ))}
             </div>
           )}

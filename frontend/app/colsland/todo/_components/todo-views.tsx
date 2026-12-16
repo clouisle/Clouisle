@@ -22,7 +22,7 @@ import type {
   TodoSort,
   TodoStatus,
 } from '@/lib/api'
-import { TodoOptionLabel } from './todo-option-label'
+import { TodoOptionLabel, TodoStatusIcon } from './todo-option-label'
 import { Button } from '@/components/ui/button'
 import { ScrollFade } from '@/components/ui/scroll-fade'
 import {
@@ -172,10 +172,8 @@ function TodoCard({
       )}
       title={todo.can_edit ? t('dragHint') : t('dragDisabled')}
     >
-      {fields.includes('priority') && (
-        <div><PriorityBadge priority={todo.priority} /></div>
-      )}
       <h3 className="flex min-w-0 items-start gap-1.5 text-base font-semibold leading-snug">
+        <TodoStatusIcon status={todo.status} className="mt-0.5" />
         {todo.parent_id && (
           <CornerDownRight
             className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
@@ -188,24 +186,30 @@ function TodoCard({
       {fields.includes('description') && todo.description && (
         <p className="line-clamp-2 text-xs text-muted-foreground">{todo.description}</p>
       )}
-      {(showProject || showProgress) && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          {showProject && (
-            <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-              <TodoProjectLogo icon={todo.project_icon} />
-              <span className="truncate">{todo.project_name}</span>
-            </span>
-          )}
-          {showProgress && <div className="ml-auto"><SubtaskProgress todo={todo} /></div>}
-        </div>
-      )}
-      {(showOwner || showDueDate) && (
-        <footer className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs">
+      {(showOwner || showDueDate || showProject || fields.includes('priority')) && (
+        <footer className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+            {fields.includes('priority') && <PriorityBadge priority={todo.priority} />}
+            {showDueDate && (
+              <span className="inline-flex items-center rounded bg-muted/60 px-2 py-0.5 font-medium">
+                <DueBadge todo={todo} showIcon />
+              </span>
+            )}
+            {showProject && (
+              <span className="inline-flex max-w-full items-center gap-1.5 rounded bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                <TodoProjectLogo icon={todo.project_icon} />
+                <span className="truncate">{todo.project_name}</span>
+              </span>
+            )}
+            {showProgress && <SubtaskProgress todo={todo} />}
+          </div>
           {showOwner && (
-            <TodoAssignee name={assignee} avatarUrl={todo.assignee_avatar_url} assigned={Boolean(todo.assignee_id)} />
-          )}
-          {showDueDate && (
-            <span className="ml-auto"><DueBadge todo={todo} showIcon /></span>
+            <TodoAssignee
+              name={assignee}
+              avatarUrl={todo.assignee_avatar_url}
+              assigned={Boolean(todo.assignee_id)}
+              className="max-w-24"
+            />
           )}
         </footer>
       )}
@@ -343,7 +347,7 @@ export function TodoBoard({
             onMove={onMove}
             onCreate={onCreateInColumn}
             canCreate={onCreateInColumn !== null}
-            className="min-w-[240px] flex-1"
+            className="min-w-[340px] flex-1"
           />
         ))}
       </ScrollFade>
@@ -410,7 +414,7 @@ export function TodoSwimlanes({
                   onMove={onMove}
                   onCreate={null}
                   canCreate={false}
-                  className="min-w-[240px] flex-1"
+                  className="min-w-[340px] flex-1"
                 />
               ))}
             </ScrollFade>

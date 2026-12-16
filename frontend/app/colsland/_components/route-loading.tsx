@@ -14,19 +14,19 @@ function resolvePathname(pathname?: string): string {
 
 export function ColslandProjectCardSkeleton() {
   return (
-    <div className="flex min-h-32 flex-col rounded-2xl border bg-card p-5">
-      <div className="flex items-start gap-3">
+    <div className="flex h-36 flex-col justify-between rounded-xl bg-card p-3 ring-1 ring-foreground/10 shadow-xs">
+      <div className="flex items-start gap-2">
+        <Skeleton className="size-8 shrink-0 rounded-lg" />
         <div className="min-w-0 flex-1 space-y-2">
-          <Skeleton className="h-5 w-2/3" />
+          <Skeleton className="h-4 w-2/3" />
           <Skeleton className="h-3 w-full" />
           <Skeleton className="h-3 w-4/5" />
         </div>
-        <Skeleton className="size-9 shrink-0 rounded-lg" />
       </div>
-      <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-2 pt-4">
-        <Skeleton className="h-3 w-16" />
-        <Skeleton className="h-3 w-14" />
-        <Skeleton className="h-3 w-14" />
+      <div className="flex items-center gap-x-3 border-t pt-1.5">
+        <Skeleton className="h-3 w-12" />
+        <Skeleton className="h-3 w-12" />
+        <Skeleton className="h-3 w-12" />
         <Skeleton className="ml-auto h-4 w-12 rounded-full" />
       </div>
     </div>
@@ -56,8 +56,8 @@ export function ColslandHomeLoading() {
         </header>
         <section>
           <Skeleton className="h-4 w-20" />
-          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {[0, 1, 2].map(index => (
+          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {[0, 1, 2, 3].map(index => (
               <ColslandProjectCardSkeleton key={index} />
             ))}
           </div>

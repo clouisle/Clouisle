@@ -333,7 +333,7 @@
         "normal": "普通",
         "high": "高",
         "urgent": "紧急",
-        "none": "无优先级"
+        "none": "无"
       },
       "due": {
         "overdue": "已逾期",
