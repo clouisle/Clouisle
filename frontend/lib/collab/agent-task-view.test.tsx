@@ -333,6 +333,22 @@ describe('AgentTaskView', () => {
     expect(container.querySelector('[aria-label="Copy result"]')).not.toBeNull()
   })
 
+  test('renders math in a completed document agent result without changing code', async () => {
+    getTask.mockResolvedValue({
+      ...completedTask,
+      id: 'task-math-result',
+      result: {
+        text: '精度约为 $1\\times10^{-6}$ rad，能量 $1.5\\times10^{4}$ 倍。 `代码 $x$`',
+        format: 'markdown',
+      },
+    })
+    renderView('task-math-result')
+
+    await waitFor(() => container.querySelectorAll('.katex').length === 2)
+    expect(container.querySelector('code')?.textContent).toBe('代码 $x$')
+    expect(container.querySelector('.colsland-agent-task-result')?.textContent).toContain('精度约为')
+  })
+
   test('renders an artifact-only result with inline image, video and file link', async () => {
     getTask.mockResolvedValue({
       ...completedTask,

@@ -5,6 +5,7 @@ import * as React from 'react'
 import { createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Streamdown } from 'streamdown'
+import { createMathPlugin } from '@streamdown/math'
 import { Check, Copy, FileInput, MessageCircle, MessageSquarePlus, Trash2 } from 'lucide-react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
@@ -17,6 +18,7 @@ import { notifyMediaUploaded } from './media-upload'
 import './agent-task.css'
 
 type AnyBlockSpec = (typeof defaultBlockSpecs)[keyof typeof defaultBlockSpecs]
+const resultMarkdownPlugins = { math: createMathPlugin({ singleDollarTextMath: true }) }
 
 /**
  * Result block for one document agent task.
@@ -596,7 +598,7 @@ export function AgentTaskView({
                 ? createElement(
                     'div',
                     { className: 'colsland-agent-task-result is-markdown' },
-                    createElement(Streamdown, null, resultText),
+                    createElement(Streamdown, { plugins: resultMarkdownPlugins }, resultText),
                   )
                 : createElement(
                     'div',
