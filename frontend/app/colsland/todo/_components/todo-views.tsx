@@ -478,7 +478,7 @@ export function TodoSwimlanes({
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
+    <ScrollFade axis="y" className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
       {lanes.map(lane => {
         const label =
           lane.kind === 'status'
@@ -522,7 +522,7 @@ export function TodoSwimlanes({
           </section>
         )
       })}
-    </div>
+    </ScrollFade>
   )
 }
 
