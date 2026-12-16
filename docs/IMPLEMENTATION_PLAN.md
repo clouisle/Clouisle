@@ -1,6 +1,10 @@
 # Implementation Plan
 
 ## Active
+- **YUN-176 — Colsland paper typesetting** — Evaluation complete; implementation is not approved or scheduled. [Decision and proposed plan](plan/colsland-latex-paper-typesetting.md).
+  - [x] 1. Evaluate use cases, existing boundaries and phased options
+  - [ ] 2. Validate demand and prerequisites before proposing implementation
+
 - **kb-api-access** — Implemented: knowledge-base bindings on existing API keys and a read-only retrieval endpoint. See [plan](plan/kb-api-access.md).
   - [x] 1. Add explicit knowledge-base bindings to existing API keys
   - [x] 2. Expose and verify the read-only retrieval endpoint
