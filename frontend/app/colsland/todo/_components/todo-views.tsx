@@ -22,9 +22,13 @@ import type {
   TodoSort,
   TodoStatus,
 } from '@/lib/api'
+import { TODO_STATUSES, colslandTodoApi } from '@/lib/api'
 import { TodoOptionLabel, TodoStatusIcon } from './todo-option-label'
 import { Button } from '@/components/ui/button'
 import { ScrollFade } from '@/components/ui/scroll-fade'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { ContextMenu, ContextMenuTrigger, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuSub, ContextMenuSubTrigger, ContextMenuSubContent } from '@/components/ui/context-menu'
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
 import {
   Table,
   TableBody,
@@ -40,6 +44,7 @@ import {
   dueState,
   formatDueDate,
   groupTodos,
+  isTodoOwner,
   laneGroupForKey,
   type TodoFilters,
   type TodoPreferences,
@@ -56,6 +61,7 @@ export interface TodoViewProps {
   movingId: string | null
   onOpen: (todo: Todo) => void
   onMove: (todoId: string, status: TodoStatus) => void
+  onDeleted: (todoId: string) => void
   onCreateInColumn: ((status: TodoStatus) => void) | null
   onSetSort: (sort: TodoSort) => void
 }
@@ -122,15 +128,24 @@ function TodoCard({
   showAssignee,
   moving,
   onOpen,
+  onMove,
+  onDeleted,
+  currentUserId,
 }: {
   todo: Todo
   preferences: TodoPreferences
   showAssignee: boolean
   moving: boolean
   onOpen: (todo: Todo) => void
+  onMove: (todoId: string, status: TodoStatus) => void
+  onDeleted: (todoId: string) => void
+  currentUserId: string | null
 }) {
   const { t } = useTodoLabels()
   const [dragging, setDragging] = React.useState(false)
+  const [deleteOpen, setDeleteOpen] = React.useState(false)
+  const [deleting, setDeleting] = React.useState(false)
+  const canDelete = todo.can_delete && (currentUserId === null || isTodoOwner(todo, currentUserId) || !todo.can_edit)
   const draggable = todo.can_edit
   const fields = preferences.cardFields
   const showOwner = showAssignee || fields.includes('assignee')
@@ -140,7 +155,11 @@ function TodoCard({
   const showProgress = fields.includes('subtasks') && todo.subtask_total > 0
 
   return (
-    <article
+    <>
+    <ContextMenu>
+    <ContextMenuTrigger render={<div />}>
+    <Tooltip>
+    <TooltipTrigger render={<article
       role="button"
       tabIndex={0}
       draggable={draggable}
@@ -170,23 +189,36 @@ function TodoCard({
         moving && 'animate-pulse',
         !todo.can_edit && 'cursor-default',
       )}
-      title={todo.can_edit ? t('dragHint') : t('dragDisabled')}
     >
-      <h3 className="flex min-w-0 items-start gap-1.5 text-base font-semibold leading-snug">
-        <TodoStatusIcon status={todo.status} className="mt-0.5" />
-        {todo.parent_id && (
-          <CornerDownRight
-            className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
-            aria-hidden="true"
-          />
+      <div className="flex items-start gap-2">
+        <h3 className="flex min-w-0 flex-1 items-start gap-1.5 text-base font-semibold leading-snug">
+          <TodoStatusIcon status={todo.status} className="mt-0.5" />
+          {todo.parent_id && (
+            <CornerDownRight
+              className="mt-0.5 size-3.5 shrink-0 text-muted-foreground"
+              aria-hidden="true"
+            />
+          )}
+          <span className="min-w-0 flex-1 wrap-break-word">{todo.title}</span>
+        </h3>
+        {showOwner && (
+          <Tooltip>
+          <TooltipTrigger render={<span className="shrink-0" role="img" aria-label={assignee}>
+            {todo.assignee_id ? (
+              <TodoPersonAvatar name={assignee} avatarUrl={todo.assignee_avatar_url} />
+            ) : (
+              <UserRound className="size-4 text-muted-foreground" aria-hidden="true" />
+            )}
+          </span>} />
+          <TooltipContent>{assignee}</TooltipContent>
+          </Tooltip>
         )}
-        <span className="min-w-0 flex-1 wrap-break-word">{todo.title}</span>
-      </h3>
+      </div>
 
       {fields.includes('description') && todo.description && (
         <p className="line-clamp-2 text-xs text-muted-foreground">{todo.description}</p>
       )}
-      {(showOwner || showDueDate || showProject || fields.includes('priority')) && (
+      {(showDueDate || showProject || showProgress || fields.includes('priority')) && (
         <footer className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs">
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
             {fields.includes('priority') && <PriorityBadge priority={todo.priority} />}
@@ -203,17 +235,56 @@ function TodoCard({
             )}
             {showProgress && <SubtaskProgress todo={todo} />}
           </div>
-          {showOwner && (
-            <TodoAssignee
-              name={assignee}
-              avatarUrl={todo.assignee_avatar_url}
-              assigned={Boolean(todo.assignee_id)}
-              className="max-w-24"
-            />
-          )}
         </footer>
       )}
-    </article>
+    </article>} />
+    <TooltipContent>{todo.can_edit ? t('dragHint') : t('dragDisabled')}</TooltipContent>
+    </Tooltip>
+    </ContextMenuTrigger>
+    <ContextMenuContent>
+      <ContextMenuItem onClick={() => onOpen(todo)}>{t('editTitle')}</ContextMenuItem>
+      {todo.can_edit && (
+        <ContextMenuSub>
+          <ContextMenuSubTrigger disabled={moving}>{t('fieldStatus')}</ContextMenuSubTrigger>
+          <ContextMenuSubContent>
+            {TODO_STATUSES.map(status => (
+              <ContextMenuItem key={status} disabled={moving || status === todo.status} onClick={() => onMove(todo.id, status)}>
+                <TodoOptionLabel value={status}>{t(`status.${status}`)}</TodoOptionLabel>
+              </ContextMenuItem>
+            ))}
+          </ContextMenuSubContent>
+        </ContextMenuSub>
+      )}
+      {canDelete && (
+        <>
+          <ContextMenuSeparator />
+          <ContextMenuItem variant="destructive" onClick={() => setDeleteOpen(true)}>{t('delete')}</ContextMenuItem>
+        </>
+      )}
+    </ContextMenuContent>
+    </ContextMenu>
+    <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{t('deleteTitle')}</AlertDialogTitle>
+          <AlertDialogDescription>{todo.parent_id ? t('deleteSubtaskDescription') : t('deleteDescription')}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={deleting}>{t('cancel')}</AlertDialogCancel>
+          <AlertDialogAction variant="destructive" disabled={deleting} onClick={event => {
+            event.preventDefault()
+            setDeleting(true)
+            void colslandTodoApi.remove(todo.id).then(() => {
+              setDeleteOpen(false)
+              onDeleted(todo.id)
+            }).catch(() => {
+              // The API client surfaces the error; keep the confirmation open.
+            }).finally(() => setDeleting(false))
+          }}>{deleting ? t('deleting') : t('delete')}</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+    </>
   )
 }
 
@@ -225,6 +296,8 @@ function TodoColumn({
   movingId,
   onOpen,
   onMove,
+  onDeleted,
+  currentUserId,
   onCreate,
   canCreate,
   className,
@@ -236,6 +309,8 @@ function TodoColumn({
   movingId: string | null
   onOpen: (todo: Todo) => void
   onMove: (todoId: string, status: TodoStatus) => void
+  onDeleted: (todoId: string) => void
+  currentUserId: string | null
   onCreate: ((status: TodoStatus) => void) | null
   canCreate: boolean
   className?: string
@@ -274,17 +349,19 @@ function TodoColumn({
         <h2 className="text-sm font-medium"><StatusBadge status={status} /></h2>
         <span className="text-xs text-muted-foreground">{columnTodos.length}</span>
         {canCreate && onCreate && (
-          <Button
+          <Tooltip>
+          <TooltipTrigger render={<Button
             type="button"
             variant="ghost"
             size="icon-sm"
             className="ml-auto size-6"
             aria-label={t('addInColumn', { status: statusLabel(status) })}
-            title={t('addInColumn', { status: statusLabel(status) })}
             onClick={() => onCreate(status)}
           >
             <Plus className="size-3.5" />
-          </Button>
+          </Button>} />
+          <TooltipContent>{t('addInColumn', { status: statusLabel(status) })}</TooltipContent>
+          </Tooltip>
         )}
       </header>
 
@@ -305,6 +382,9 @@ function TodoColumn({
               showAssignee={showAssignee}
               moving={movingId === todo.id}
               onOpen={onOpen}
+              onMove={onMove}
+              onDeleted={onDeleted}
+              currentUserId={currentUserId}
             />
           ))
         )}
@@ -325,6 +405,7 @@ export function TodoBoard({
   movingId,
   onOpen,
   onMove,
+  onDeleted,
   onCreateInColumn,
 }: TodoViewProps) {
   const display = buildTodoDisplaySet(todos, preferences.showSubtasks)
@@ -345,9 +426,11 @@ export function TodoBoard({
             movingId={movingId}
             onOpen={onOpen}
             onMove={onMove}
+            onDeleted={onDeleted}
+            currentUserId={currentUserId}
             onCreate={onCreateInColumn}
             canCreate={onCreateInColumn !== null}
-            className="min-w-[340px] flex-1"
+            className="min-w-[240px] flex-1"
           />
         ))}
       </ScrollFade>
@@ -360,9 +443,11 @@ export function TodoSwimlanes({
   preferences,
   members,
   projects,
+  currentUserId,
   movingId,
   onOpen,
   onMove,
+  onDeleted,
 }: TodoViewProps) {
   const { t } = useTodoLabels()
   const laneBy = laneGroupForKey(preferences, filters.scope)
@@ -412,9 +497,11 @@ export function TodoSwimlanes({
                   movingId={movingId}
                   onOpen={onOpen}
                   onMove={onMove}
+                  onDeleted={onDeleted}
+                  currentUserId={currentUserId}
                   onCreate={null}
                   canCreate={false}
-                  className="min-w-[340px] flex-1"
+                  className="min-w-[240px] flex-1"
                 />
               ))}
             </ScrollFade>

@@ -93,6 +93,7 @@ function renderView(
     movingId: null,
     onOpen: onOpen ?? (() => {}),
     onMove: onMove ?? (() => {}),
+    onDeleted: () => {},
     onCreateInColumn: null,
     onSetSort: onSetSort ?? (() => {}),
   }

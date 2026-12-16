@@ -3,6 +3,7 @@ import React from 'react'
 import { NextIntlClientProvider } from '@/lib/i18n'
 
 import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
+import { fireEvent, within } from '@testing-library/react'
 import platformMessages from '@/i18n/en/platform.json'
 import type { Todo } from '@/lib/api/colsland-todos'
 import {
@@ -11,7 +12,6 @@ import {
   type TodoCardField,
   type TodoFilters,
 } from '../_lib/todo-utils'
-import { TodoBoard } from './todo-views'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
@@ -20,6 +20,13 @@ mock.module('@/components/ui/avatar', () => ({
   AvatarImage: ({ src }: { src?: string }) => React.createElement('img', { src }),
   AvatarFallback: ({ children }: { children?: React.ReactNode }) => React.createElement('span', null, children),
 }))
+
+act(() => {
+  const bootstrap = create(<div />)
+  bootstrap.unmount()
+})
+// Base UI captures DOM availability at import time; initialize happy-dom first.
+const { TodoBoard } = await import('./todo-views')
 
 let renderer: ReactTestRenderer | undefined
 
@@ -82,6 +89,7 @@ function renderBoard({
         movingId={null}
         onOpen={() => {}}
         onMove={() => {}}
+        onDeleted={() => {}}
         onCreateInColumn={null}
         onSetSort={() => {}}
       />
@@ -105,6 +113,39 @@ describe('todo board permissions and subtask visibility', () => {
     expect(readonly?.getAttribute('draggable')).toBe('false')
   })
 
+  test('opens the task context menu and offers permitted actions', async () => {
+    renderBoard({ todos: [todo()] })
+    const card = document.querySelector('[data-todo-id="todo-1"]')!
+    const trigger = card.closest('[data-slot="context-menu-trigger"]')!
+    await act(async () => {
+      fireEvent.contextMenu(trigger, { button: 2, clientX: 20, clientY: 20 })
+    })
+    const page = within(document.body)
+    expect(page.getByRole('menuitem', { name: 'Task details' })).toBeTruthy()
+    expect(page.getByRole('menuitem', { name: 'Status' })).toBeTruthy()
+    expect(page.getByRole('menuitem', { name: 'Delete' })).toBeTruthy()
+    await act(async () => {
+      fireEvent.click(page.getByRole('menuitem', { name: 'Delete' }))
+    })
+    expect(page.getByRole('alertdialog').textContent).toContain('Delete this task?')
+    await act(async () => {
+      fireEvent.click(page.getByRole('button', { name: 'Cancel' }))
+    })
+    expect(document.querySelector('[data-todo-id="todo-1"]')).not.toBeNull()
+  })
+
+  test('does not offer mutations for a read-only task', async () => {
+    renderBoard({ todos: [todo({ can_edit: false, can_delete: false })] })
+    const card = document.querySelector('[data-todo-id="todo-1"]')!
+    await act(async () => {
+      fireEvent.contextMenu(card, { button: 2, clientX: 20, clientY: 20 })
+    })
+    const page = within(document.body)
+    expect(page.getByRole('menuitem', { name: 'Task details' })).toBeTruthy()
+    expect(page.queryByRole('menuitem', { name: 'Status' })).toBeNull()
+    expect(page.queryByRole('menuitem', { name: 'Delete' })).toBeNull()
+  })
+
   test('keeps assignee visible for team scopes even when the field is disabled', () => {
     renderBoard({
       filters: { ...DEFAULT_TODO_FILTERS, scope: 'team', teamId: 'team-1' },
@@ -112,7 +153,7 @@ describe('todo board permissions and subtask visibility', () => {
       todos: [todo({ id: 'assigned', assignee_name: 'Grace Hopper' })],
     })
 
-    expect(document.body.textContent).toContain('Grace Hopper')
+    expect(document.querySelector('[data-todo-id="assigned"] [aria-label="Grace Hopper"]')).not.toBeNull()
   })
 
   test('renders unassigned cards without an assignee name', () => {
@@ -124,7 +165,7 @@ describe('todo board permissions and subtask visibility', () => {
       ],
     })
 
-    expect(document.body.textContent).toContain('Unassigned')
+    expect(document.querySelector('[data-todo-id="unassigned"] [aria-label="Unassigned"]')).not.toBeNull()
   })
 
   test('shows assignee avatars when configured', () => {

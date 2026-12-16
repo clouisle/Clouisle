@@ -543,6 +543,7 @@ export function TodoWorkspace() {
                 movingId={movingId}
                 onOpen={todo => setSelectedId(todo.id)}
                 onMove={(todoId, status) => void moveTodo(todoId, status)}
+                onDeleted={removeTodo}
                 onCreateInColumn={createInColumn}
                 onSetSort={setSort}
               />
