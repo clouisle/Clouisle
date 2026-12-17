@@ -851,8 +851,9 @@ interface Token {
   latex?: string
 }
 
-function tokenizeMathMarkdown(input: string): Token[] | null {
+function tokenizeMathMarkdown(input: string, protectDestinations = false): Token[] | null {
   const tokens: Token[] = []
+  const destination = /\]\([ \t]*(?:<[^<>\n]*>|(?:\\.|[^()\s\\]|\((?:\\.|[^()\n\\])*\))*)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?[ \t]*\)/y
   let text = ''
   let hasMath = false
   const backtickRuns = new Map<number, number[]>()
@@ -890,6 +891,15 @@ function tokenizeMathMarkdown(input: string): Token[] | null {
   let index = 0
   while (index < input.length) {
     const char = input[index]
+    if (protectDestinations && char === ']' && input[index + 1] === '(' && !isEscaped(input, index)) {
+      destination.lastIndex = index
+      const match = destination.exec(input)
+      if (match) {
+        text += match[0]
+        index = destination.lastIndex
+        continue
+      }
+    }
     if (index === 0 || input[index - 1] === '\n') {
       let fenceStart = index
       while (fenceStart - index < 3 && input[fenceStart] === ' ') {
@@ -1260,7 +1270,7 @@ export function parseMarkdownBlocksWithMath(
   input: string,
 ): unknown[] {
   if (!input.includes('$')) return parseMarkdown(input)
-  const tokens = tokenizeMathMarkdown(input)
+  const tokens = tokenizeMathMarkdown(input, true)
   if (!tokens) return parseMarkdown(input)
   const placeholders = new Map<string, MathPlaceholder>()
   let protectedMarkdown = ''
@@ -1278,9 +1288,7 @@ export function parseMarkdownBlocksWithMath(
       counter += 1
     } while (input.includes(marker) || placeholders.has(marker))
     placeholders.set(marker, { kind: token.type, latex })
-    protectedMarkdown += token.type === 'block'
-      ? `\n\n${marker}\n\n`
-      : marker
+    protectedMarkdown += marker
   }
   if (placeholders.size === 0) return parseMarkdown(input)
   const blocks = parseMarkdown(protectedMarkdown) as ParsedMarkdownBlock[]

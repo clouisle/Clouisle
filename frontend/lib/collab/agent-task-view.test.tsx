@@ -786,14 +786,19 @@ describe('agent task actions and block spec', () => {
 
   test('right-click offers selected text before the full reply', async () => {
     getTask.mockResolvedValue(completedTask)
-    const writeText = mock(async () => undefined)
+    const writeText = mock(async (_text: string) => undefined)
     Object.defineProperty(window.navigator, 'clipboard', { value: { writeText }, configurable: true })
     renderView(completedTask.id)
     await waitForText('The final answer.')
     const result = container.querySelector('.colsland-agent-task-result')!
+    const first = document.createElement('p')
+    const second = document.createElement('p')
+    first.textContent = 'The first'
+    second.textContent = 'second answer.'
+    result.replaceChildren(first, second)
     const range = document.createRange()
-    range.setStart(result.firstChild!, 4)
-    range.setEnd(result.firstChild!, 9)
+    range.setStart(first.firstChild!, 4)
+    range.setEnd(second.firstChild!, 6)
     const selection = document.getSelection()!
     selection.removeAllRanges()
     selection.addRange(range)
@@ -805,7 +810,7 @@ describe('agent task actions and block spec', () => {
       expect(items[0]?.textContent).toBe('Copy selected text')
       expect(items[1]?.textContent).toBe('Copy result')
       await act(async () => items[0]!.click())
-      expect(writeText).toHaveBeenCalledWith('final')
+      expect(writeText.mock.calls[0]?.[0]).toMatch(/^first\n+second$/)
     } finally {
       selection.removeAllRanges()
     }

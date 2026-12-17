@@ -806,9 +806,7 @@ export function AgentTaskView({
         onClick: () => {
           const ancestor = selectedRange.commonAncestorContainer
           const root = (ancestor instanceof Element ? ancestor : ancestor.parentElement)?.closest('.colsland-agent-task-result')
-          const text = root && rangeContainsMath(selectedRange, root)
-            ? markdownTextFromRange(selectedRange, root)
-            : selectedRange.cloneContents().textContent ?? ''
+          const text = root ? markdownTextFromRange(selectedRange, root) : ''
           void navigator.clipboard.writeText(text).catch(() => undefined)
         },
       }, createElement(TextSelect, { 'aria-hidden': true }), labels.copySelection) : null,

@@ -15,6 +15,35 @@ afterAll(async () => {
 })
 
 describe('agent result markdown conversion', () => {
+  test('keeps link and image destinations while converting visible math', () => {
+    const editor = BlockNoteEditor.create({ schema: documentSchema })
+    const blocks = parseMarkdownBlocksWithMath(
+      markdown => editor.tryParseMarkdownToBlocks(markdown),
+      '[$x$](https://example.com/$y$)\n\n![image](https://example.com/$z$.png)',
+    )
+    const output = JSON.stringify(blocks)
+    expect(output).toContain('https://example.com/$y$')
+    expect(output).toContain('https://example.com/$z$.png')
+    expect(output).toContain('"latex":"x"')
+    expect(output).not.toContain('COLSMATHPLACEHOLDER')
+    editor.unmount()
+  })
+
+  test('keeps an in-item display formula in the same list item', () => {
+    const editor = BlockNoteEditor.create({ schema: documentSchema })
+    const blocks = parseMarkdownBlocksWithMath(
+      markdown => editor.tryParseMarkdownToBlocks(markdown),
+      '- item $$x$$ after\n- next',
+    )
+    expect(blocks).toMatchObject([
+      { type: 'bulletListItem', content: [
+        { text: 'item ' }, { type: 'mathInline', props: { latex: 'x' } }, { text: ' after' },
+      ] },
+      { type: 'bulletListItem', content: [{ text: 'next' }] },
+    ])
+    editor.unmount()
+  })
+
   test('keeps headings, code blocks and tables instead of flattening', () => {
     const editor = BlockNoteEditor.create({ schema: documentSchema })
     const blocks = editor.tryParseMarkdownToBlocks(
