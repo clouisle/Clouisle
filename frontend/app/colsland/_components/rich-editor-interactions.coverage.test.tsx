@@ -20,6 +20,7 @@ mock.module('@/components/ui/context-menu', () => {
     },
     ContextMenuTrigger: passthrough('div'),
     ContextMenuContent: passthrough('div'),
+    ContextMenuGroup: passthrough('div'),
     ContextMenuItem: ({ children, onClick }: React.PropsWithChildren<{ onClick?: () => void }>) => (
       <button type="button" onClick={onClick}>{children}</button>
     ),

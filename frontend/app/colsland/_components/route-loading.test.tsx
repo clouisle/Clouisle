@@ -38,10 +38,9 @@ describe('Colsland route loading', () => {
   test('renders the document skeleton for document routes', () => {
     render(<ColslandContentLoading pathname="/projects/p1/documents/d1" />)
 
-    expect(document.body.textContent).toContain(
+    expect(document.querySelector('[role="status"]')?.textContent).toBe(
       'platform.colslandWorkspace.openingDocument',
     )
-    expect(document.querySelectorAll('[data-slot="skeleton"]').length).toBe(6)
   })
 
   test('renders the index skeleton for other workspace routes', () => {

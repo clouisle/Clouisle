@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom'
 import { useLocale, useTranslations } from '@/lib/i18n'
 import { useTheme } from '@/lib/theme'
 import type { Block, BlockNoteEditor, PartialBlock } from '@blocknote/core'
+import { createExtension } from '@blocknote/core'
 import type { VersionStorage, VersioningController } from '@blocknote/core/extensions'
 import { en, zh } from '@blocknote/core/locales'
 import { withCollaboration, YjsVersioningExtension } from '@blocknote/core/yjs'
@@ -89,6 +90,7 @@ import {
   MATH_INLINE_TYPE,
   type MathTarget,
 } from '@/lib/collab/math'
+import { markdownTextFromRange, rangeContainsMath } from '@/lib/collab/math-copy'
 import { revokeAllMediaUrls, setMediaContext } from '@/lib/collab/media'
 import {
   setMediaUploadListener,
@@ -116,6 +118,8 @@ import {
   Underline,
 } from 'lucide-react'
 import { selectAll } from '@tiptap/pm/commands'
+import { Plugin, PluginKey } from '@tiptap/pm/state'
+import { Decoration, DecorationSet } from '@tiptap/pm/view'
 
 import { downloadAuthenticatedAsset } from '@/components/chat/authenticated-asset'
 import {
@@ -924,12 +928,43 @@ export function RichEditor({
     ],
   )
 
+  const focusHighlight = React.useMemo(() => {
+    const key = new PluginKey<boolean>('colsland-focused-block')
+    return {
+      key,
+      extension: createExtension(() => ({
+        key: 'colsland-focused-block',
+        prosemirrorPlugins: [new Plugin<boolean>({
+          key,
+          state: {
+            init: () => false,
+            apply: (tr, focused) => tr.getMeta(key) ?? focused,
+          },
+          props: {
+            decorations(state) {
+              if (!key.getState(state)) return null
+              const { $head } = state.selection
+              for (let depth = $head.depth; depth > 0; depth--) {
+                if ($head.node(depth).type.name !== 'blockContainer') continue
+                return DecorationSet.create(state.doc, [Decoration.node(
+                  $head.before(depth), $head.after(depth), { 'data-colsland-focused-block': '' },
+                )])
+              }
+              return null
+            },
+          },
+        })],
+      })),
+    }
+  }, [])
+
   const extensions = React.useMemo(
     () =>
       collabYdoc && historyStorage
         ? [
             colslandShortcuts(),
             mathMarkdownExtension(),
+            focusHighlight.extension(),
             YjsVersioningExtension({
               // The v13 adapter's public type fixes Attributions to `never`
               // even though the version controller forwards getAttributions at
@@ -940,8 +975,8 @@ export function RichEditor({
             YAttributionMarksExtension(),
             HistoryDiffExtension({ bridge: historyDiffBridge }),
           ]
-        : [colslandShortcuts(), mathMarkdownExtension()],
-    [collabYdoc, historyStorage, resolveUsers, historyDiffBridge],
+        : [colslandShortcuts(), mathMarkdownExtension(), focusHighlight.extension()],
+    [collabYdoc, historyStorage, resolveUsers, historyDiffBridge, focusHighlight],
   )
 
   // Custom blocks appear in the slash menu; give the embed block a label.
@@ -1228,7 +1263,10 @@ export function RichEditor({
           const current = blocks[i]
           if (current.id === blockId) {
             for (let j = i - 1; j >= 0; j -= 1) {
-              if (!isEmptyParagraph(blocks[j])) return blocks[j]
+              const previous = blocks[j]
+              if (!isEmptyParagraph(previous)) {
+                return previous.children?.findLast(child => child.type === 'agentTask') ?? previous
+              }
             }
             return null
           }
@@ -1383,6 +1421,8 @@ export function RichEditor({
       loading: t('agentTaskLoading'),
       unavailable: t('agentTaskUnavailable'),
       copy: t('agentTaskCopy'),
+      actions: t('agentTaskActions'),
+      copySelection: t('agentTaskCopySelection'),
       copied: t('agentTaskCopied'),
       insertAsText: t('agentTaskInsertAsText'),
       insertFailed: t('agentTaskInsertFailed'),
@@ -1936,11 +1976,11 @@ export function RichEditor({
       const anchor = anchorBlockId ? editor.getBlock(anchorBlockId) : undefined
       try {
         if (anchor) {
-          editor.insertBlocks(
-            [{ id: resultBlockId, type: 'agentTask', props: { taskId } }] as never,
-            anchor,
-            'after',
-          )
+          editor.updateBlock(anchor, {
+            ...(anchor.type === 'paragraph' ? { type: 'toggleListItem' }
+              : anchor.type === 'heading' ? { props: { isToggleable: true } } : {}),
+            children: [...anchor.children, { id: resultBlockId, type: 'agentTask', props: { taskId } }],
+          } as never)
         } else if (editor.document.length) {
           editor.insertBlocks(
             [{ id: resultBlockId, type: 'agentTask', props: { taskId } }] as never,
@@ -2302,7 +2342,7 @@ export function RichEditor({
   const handleContextMenu = React.useCallback(
     (event: React.MouseEvent<HTMLDivElement>) => {
       const target = event.target as HTMLElement | null
-      if (target?.closest('.colsland-math-editor')) return
+      if (target?.closest('.colsland-math-editor, [data-agent-task-menu="true"]')) return
       event.preventDefault()
       const rowItem =
         target?.closest<HTMLElement>('[data-media-row-item="true"]') ?? null
@@ -2381,20 +2421,10 @@ export function RichEditor({
   const copyText = React.useCallback(() => {
     const range = selectionRangeRef.current
     if (!range) return
-    const fragment = range.cloneContents()
-    for (const math of fragment.querySelectorAll<HTMLElement>(
-      '[data-colsland-math]',
-    )) {
-      const target = mathTargetFromElement(math)
-      if (target) {
-        math.replaceWith(
-          document.createTextNode(
-            formatMathMarkdown(target.type, target.latex),
-          ),
-        )
-      }
-    }
-    const text = fragment.textContent ?? ''
+    const root = dropRef.current ?? document.body
+    const text = rangeContainsMath(range, root)
+      ? markdownTextFromRange(range, root)
+      : range.cloneContents().textContent ?? ''
     if (text) void navigator.clipboard.writeText(text).catch(() => undefined)
   }, [])
 
@@ -2645,31 +2675,16 @@ export function RichEditor({
 
   React.useEffect(() => {
     const updateFocusedBlock = () => {
-      const root = editor.domElement
-      if (!root) return
-      root
-        .querySelector('[data-colsland-focused-block]')
-        ?.removeAttribute('data-colsland-focused-block')
-      if (!editor.isFocused()) return
-      const id = editor.getTextCursorPosition().block.id
-      const block = root.querySelector(
-        `[data-node-type="blockContainer"][data-id="${CSS.escape(id)}"]`,
-      )
-      block?.setAttribute('data-colsland-focused-block', '')
+      const view = editor.prosemirrorView
+      const focused = editor.isFocused()
+      if (focusHighlight.key.getState(view.state) !== focused) {
+        view.dispatch(view.state.tr.setMeta(focusHighlight.key, focused))
+      }
     }
     const unsubscribeFocus = editor.onFocusChange(updateFocusedBlock)
-    const unsubscribeSelection = editor.onSelectionChange(updateFocusedBlock)
-    const unsubscribeChange = editor.onChange(updateFocusedBlock)
     updateFocusedBlock()
-    return () => {
-      unsubscribeFocus()
-      unsubscribeSelection()
-      unsubscribeChange()
-      editor.domElement
-        ?.querySelector('[data-colsland-focused-block]')
-        ?.removeAttribute('data-colsland-focused-block')
-    }
-  }, [editor])
+    return unsubscribeFocus
+  }, [editor, focusHighlight])
 
   // Undo/redo must not depend on which element currently holds focus: menus
   // and the embed URL field are portaled/focusable siblings of the editable

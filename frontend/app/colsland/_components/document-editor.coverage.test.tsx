@@ -338,13 +338,13 @@ afterEach(async () => {
   mock.restore()
 })
 
-test('shows a spinner while loading and a failure state when the document is missing', async () => {
+test('shows a skeleton while loading and a failure state when the document is missing', async () => {
   const getDocument = spyOn(colslandApi, 'getDocument')
   const pending = Promise.withResolvers<never>()
   getDocument.mockReturnValue(pending.promise)
   mount()
 
-  expect(document.querySelector('.animate-spin')).not.toBeNull()
+  expect(document.querySelector('[data-slot="skeleton"]')).not.toBeNull()
 
   pending.reject(new Error('missing'))
   await settle()

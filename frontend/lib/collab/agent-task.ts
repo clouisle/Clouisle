@@ -9,14 +9,18 @@ import { TextWithCitations } from '@/components/chat/message'
 import { NextIntlClientProvider } from '@/lib/i18n'
 import { defaultLocale, type Locale } from '@/i18n/config'
 import { isLocale, loadMessages } from '@/i18n/messages'
-import { Check, Copy, FileInput, MessageCircle, MessageSquarePlus, Trash2 } from 'lucide-react'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { Check, Copy, Ellipsis, FileInput, MessageCircle, MessageSquarePlus, TextSelect, Trash2, type LucideIcon } from 'lucide-react'
+import { ContextMenu, ContextMenuContent, ContextMenuGroup, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 
 import { colslandApi, type DocumentAgentTask } from '@/lib/api/colsland'
 import { ApiError } from '@/lib/api/client'
 import { AgentTaskArtifacts } from './agent-task-artifacts'
 import { AgentTaskPendingVideos } from './agent-task-pending-videos'
 import { agentTaskDeleteDecision } from './agent-task-actions'
+import { parseMarkdownBlocksWithMath } from './math'
+import { markdownTextFromRange, rangeContainsMath } from './math-copy'
+import { selectEditorBlockNode } from './media-click'
 import { notifyMediaUploaded } from './media-upload'
 import './agent-task.css'
 
@@ -65,6 +69,8 @@ export interface AgentTaskBlockLabels {
   unavailable: string
   copy: string
   copied: string
+  actions: string
+  copySelection: string
   insertAsText: string
   insertFailed: string
   followUp?: string
@@ -105,6 +111,8 @@ let labels: AgentTaskBlockLabels = {
   unavailable: 'This agent result is unavailable.',
   copy: 'Copy result',
   copied: 'Copied',
+  actions: 'Result actions',
+  copySelection: 'Copy selected text',
   insertAsText: 'Insert into document',
   insertFailed: 'Could not insert the result.',
   followUp: 'Follow up',
@@ -411,23 +419,42 @@ function statusTone(status: string | undefined): string {
   return ''
 }
 
+const RESULT_INTERACTION_SELECTOR =
+  'a, button, input, select, textarea, summary, [role="button"], [role="link"], [contenteditable="true"]'
+
+function copyAgentTaskSelection(event: React.ClipboardEvent<HTMLDivElement>): void {
+  const result = event.currentTarget
+  const selection = result.ownerDocument.getSelection()
+  if (!selection || selection.isCollapsed || selection.rangeCount === 0) return
+  const range = selection.getRangeAt(0)
+  if (!result.contains(range.commonAncestorContainer)) return
+  if (!rangeContainsMath(range, result) || !event.clipboardData) return
+  const text = markdownTextFromRange(range, result)
+  event.preventDefault()
+  event.clipboardData.setData('text/plain', text)
+}
+
 /** Exported for unit tests; production mounts it through the block spec. */
 export function AgentTaskView({
   taskId,
   editor,
   blockId,
+  onSelectBlock,
 }: {
   taskId: string
   editor: TaskEditor | null
   blockId: string
+  onSelectBlock?: () => void
 }): React.ReactElement {
   const [activeContext, setActiveContext] = React.useState<AgentTaskContext | null>(context)
   const [task, setTask] = React.useState<DocumentAgentTask | null>(null)
   const [state, setState] = React.useState<'loading' | 'ready' | 'unavailable'>('loading')
   const [copied, setCopied] = React.useState(false)
+  const [selectedRange, setSelectedRange] = React.useState<Range | null>(null)
   const [busy, setBusy] = React.useState(false)
   const [confirmCancel, setConfirmCancel] = React.useState(false)
   const [confirmDelete, setConfirmDelete] = React.useState(false)
+  const resultGestureRef = React.useRef<{ x: number; y: number } | null>(null)
 
   React.useEffect(() => {
     setActiveContext(context)
@@ -481,8 +508,12 @@ export function AgentTaskView({
     if (!resultText || !editor || !editable) return
     try {
       // Use BlockNote's Markdown parser so headings, lists, tables and code
-      // blocks keep their structure instead of degrading to plain paragraphs.
-      const blocks = editor.tryParseMarkdownToBlocks(resultText)
+      // blocks keep their structure instead of degrading to plain paragraphs,
+      // while converting Markdown formulas into real math nodes.
+      const blocks = parseMarkdownBlocksWithMath(
+        markdown => editor.tryParseMarkdownToBlocks(markdown),
+        resultText,
+      )
       if (blocks.length === 0) throw new Error('empty markdown')
       editor.insertBlocks(blocks, blockId, 'after')
     } catch {
@@ -551,7 +582,53 @@ export function AgentTaskView({
     editor.removeBlocks([{ id: blockId }])
   }
 
+  /**
+   * ProseMirror turns a mousedown inside the read-only result node view into a
+   * NodeSelection over the whole block, which replaces native text selection.
+   * Keep result interactions local and focus the result frame so ProseMirror no
+   * longer owns the DOM selection; controls inside it keep their native focus.
+   * A plain click still selects the block for its outer highlight, while a
+   * drag keeps the browser's range selection.
+   */
+  const handleResultMouseDown = (event: React.MouseEvent<HTMLDivElement>): void => {
+    const result = event.currentTarget
+    if (!event.target || !result.contains(event.target as Node)) return
+    event.stopPropagation()
+    if (event.button !== 0) {
+      resultGestureRef.current = null
+      return
+    }
+    const target = event.target as Element | null
+    const interactive = target?.closest?.(RESULT_INTERACTION_SELECTOR)
+    if (interactive && result.contains(interactive)) {
+      resultGestureRef.current = null
+      return
+    }
+    resultGestureRef.current = { x: event.clientX, y: event.clientY }
+    result.focus({ preventScroll: true })
+  }
+
+  const handleResultMouseUp = (event: React.MouseEvent<HTMLDivElement>): void => {
+    const start = resultGestureRef.current
+    resultGestureRef.current = null
+    if (!start || event.button !== 0) return
+    event.stopPropagation()
+    const dragged = Math.hypot(event.clientX - start.x, event.clientY - start.y) > 4
+    const selection = typeof window === 'undefined' ? null : window.getSelection()
+    if (dragged || (selection && !selection.isCollapsed)) return
+    selection?.removeAllRanges()
+    onSelectBlock?.()
+  }
+
   const children: React.ReactElement[] = []
+  const actions: { label: string; icon: LucideIcon; run: () => void; keepOpen?: boolean }[] = []
+  let deleteLabel: string | undefined
+  const resultProps = {
+    tabIndex: -1,
+    onMouseDown: handleResultMouseDown,
+    onMouseUp: handleResultMouseUp,
+    onCopy: copyAgentTaskSelection,
+  }
 
   if (!projectId || !documentId || state === 'loading') {
     children.push(createElement('div', { key: 'loading', className: 'colsland-agent-task-muted' }, labels.loading))
@@ -612,7 +689,10 @@ export function AgentTaskView({
             ? (task.result?.format === 'markdown'
                 ? createElement(
                     'div',
-                    { className: 'colsland-agent-task-result is-markdown' },
+                    {
+                      className: 'colsland-agent-task-result is-markdown',
+                      ...resultProps,
+                    },
                     createElement(NextIntlClientProvider, {
                       locale: resultLocale,
                       messages: getResultMessages(resultLocale),
@@ -625,7 +705,10 @@ export function AgentTaskView({
                   )
                 : createElement(
                     'div',
-                    { className: 'colsland-agent-task-result' },
+                    {
+                      className: 'colsland-agent-task-result',
+                      ...resultProps,
+                    },
                     resultText,
                   ))
             : null,
@@ -665,34 +748,15 @@ export function AgentTaskView({
       )
     }
 
-    const actions: React.ReactElement[] = []
     if (task.status === 'completed' && resultText) {
-      actions.push(
-        createElement(Tooltip, { key: 'copy' },
-          createElement(TooltipTrigger, { render: createElement('button', {
-            type: 'button', className: 'colsland-agent-task-link',
-            'aria-label': copied ? labels.copied : labels.copy, onClick: copy,
-          }, createElement(copied ? Check : Copy, { size: 16, 'aria-hidden': true })) }),
-          createElement(TooltipContent, null, copied ? labels.copied : labels.copy)),
-      )
-      if (editable) {
-        actions.push(
-          createElement(Tooltip, { key: 'insert' },
-            createElement(TooltipTrigger, { render: createElement('button', {
-              type: 'button', className: 'colsland-agent-task-link is-edit',
-              'aria-label': labels.insertAsText, onClick: insertAsText,
-            }, createElement(FileInput, { size: 16, 'aria-hidden': true })) }),
-            createElement(TooltipContent, null, labels.insertAsText)),
-        )
-      }
+      actions.push({ label: copied ? labels.copied : labels.copy, icon: copied ? Check : Copy, run: copy, keepOpen: true })
+      if (editable) actions.push({ label: labels.insertAsText, icon: FileInput, run: insertAsText })
     }
     if ((task.can_view_chat && task.conversation_id) || task.status === 'completed') {
-      actions.push(
-        createElement(Tooltip, { key: 'view-chat' },
-          createElement(TooltipTrigger, { render: createElement('button', {
-          type: 'button', className: 'colsland-agent-task-link',
-          'aria-label': labels.viewChat ?? 'Open chat',
-          onClick: () => {
+      actions.push({
+          label: labels.viewChat ?? 'Open chat',
+          icon: MessageCircle,
+          run: () => {
             window.dispatchEvent(
               new CustomEvent('colsland-agent-task-open-chat', {
                 detail: {
@@ -707,17 +771,13 @@ export function AgentTaskView({
               }),
             )
           },
-        }, createElement(MessageCircle, { size: 16, 'aria-hidden': true })) }),
-          createElement(TooltipContent, null, labels.viewChat ?? 'Open chat')),
-      )
+      })
     }
     if (editable && !isActiveAgentTask(task.status)) {
-      actions.push(
-        createElement(Tooltip, { key: 'followup' },
-          createElement(TooltipTrigger, { render: createElement('button', {
-          type: 'button', className: 'colsland-agent-task-link is-edit',
-          'aria-label': labels.followUp ?? 'Follow up',
-          onClick: () => {
+      actions.push({
+          label: labels.followUp ?? 'Follow up',
+          icon: MessageSquarePlus,
+          run: () => {
             window.dispatchEvent(
               new CustomEvent('colsland-agent-task-followup', {
                 detail: {
@@ -729,41 +789,65 @@ export function AgentTaskView({
               }),
             )
           },
-        }, createElement(MessageSquarePlus, { size: 16, 'aria-hidden': true })) }),
-          createElement(TooltipContent, null, labels.followUp ?? 'Follow up')),
-      )
+      })
     }
-    if (editor) {
-      actions.push(
-        createElement(Tooltip, { key: 'delete' },
-          createElement(TooltipTrigger, { render: createElement('button', {
-            type: 'button', className: 'colsland-agent-task-link is-danger is-manage',
-            'aria-label': confirmDelete
-              ? (isActiveAgentTask(task.status) ? labels.deleteRunningConfirm : labels.deleteConfirm)
-              : labels.deleteBlock,
-            onClick: () => void remove(),
-          }, createElement(Trash2, { size: 16, 'aria-hidden': true }), confirmDelete
-            ? (isActiveAgentTask(task.status) ? labels.deleteRunningConfirm : labels.deleteConfirm)
-            : null) }),
-          createElement(TooltipContent, null, confirmDelete
-            ? (isActiveAgentTask(task.status) ? labels.deleteRunningConfirm : labels.deleteConfirm)
-            : labels.deleteBlock)),
-      )
-    }
-    if (actions.length > 0) {
-      children.push(createElement('div', { key: 'actions', className: 'colsland-agent-task-actions' }, ...actions))
-    }
+    if (editable) deleteLabel = confirmDelete
+      ? (isActiveAgentTask(task.status) ? labels.deleteRunningConfirm : labels.deleteConfirm)
+      : labels.deleteBlock
   }
 
-  return createElement(
+  const hasMenu = actions.length > 0 || Boolean(deleteLabel)
+  const menuItems = (contextMenu: boolean) => {
+    const Item = contextMenu ? ContextMenuItem : DropdownMenuItem
+    const Separator = contextMenu ? ContextMenuSeparator : DropdownMenuSeparator
+    const Group = contextMenu ? ContextMenuGroup : DropdownMenuGroup
+    return createElement(Group, null,
+      contextMenu && selectedRange ? createElement(Item, {
+        onClick: () => {
+          const ancestor = selectedRange.commonAncestorContainer
+          const root = (ancestor instanceof Element ? ancestor : ancestor.parentElement)?.closest('.colsland-agent-task-result')
+          const text = root && rangeContainsMath(selectedRange, root)
+            ? markdownTextFromRange(selectedRange, root)
+            : selectedRange.cloneContents().textContent ?? ''
+          void navigator.clipboard.writeText(text).catch(() => undefined)
+        },
+      }, createElement(TextSelect, { 'aria-hidden': true }), labels.copySelection) : null,
+      ...actions.map((action, index) => createElement(Item, {
+        key: index, onClick: action.run, closeOnClick: !action.keepOpen,
+      }, createElement(action.icon, { 'aria-hidden': true }), action.label)),
+      deleteLabel && (actions.length > 0 || (contextMenu && selectedRange)) ? createElement(Separator) : null,
+      deleteLabel ? createElement(Item, {
+        variant: 'destructive', disabled: busy, closeOnClick: confirmDelete,
+        onClick: () => void remove(),
+      }, createElement(Trash2, { 'aria-hidden': true }), deleteLabel) : null,
+    )
+  }
+  const block = createElement(
     'div',
     {
       className: `colsland-agent-task ${statusTone(task?.status)}`,
       'data-agent-task-id': taskId,
       'data-agent-task-status': task?.status ?? state,
+      'data-agent-task-menu': hasMenu || undefined,
+      onContextMenuCapture: hasMenu ? (event: React.MouseEvent<HTMLDivElement>) => {
+        const result = (event.target as Element).closest('.colsland-agent-task-result')
+        const selection = event.currentTarget.ownerDocument.getSelection()
+        const range = selection?.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0) : null
+        setSelectedRange(range && result?.contains(range.commonAncestorContainer) ? range.cloneRange() : null)
+      } : undefined,
     },
     ...children,
+    hasMenu ? createElement(DropdownMenu, {
+      onOpenChange: open => { if (!open) setConfirmDelete(false) },
+    }, createElement(DropdownMenuTrigger, {
+      className: 'colsland-agent-task-menu-button', 'aria-label': labels.actions,
+    }, createElement(Ellipsis, { size: 16, 'aria-hidden': true })),
+    createElement(DropdownMenuContent, { align: 'end' }, menuItems(false))) : null,
   )
+  return hasMenu ? createElement(ContextMenu, {
+    onOpenChange: open => { if (!open) setConfirmDelete(false) },
+  }, createElement(ContextMenuTrigger, { render: block }),
+  createElement(ContextMenuContent, null, menuItems(true))) : block
 }
 
 const implementation = {
@@ -793,11 +877,33 @@ const implementation = {
           taskId,
           editor: canEdit(editor) ? editor : null,
           blockId: block.id,
+          onSelectBlock: () => {
+            selectEditorBlockNode(editor, block.id)
+          },
         }),
       )
     }
     return {
       dom,
+      // Keep the block selectable for its outer border highlight without
+      // ProseMirror making the whole node draggable, which would turn drag
+      // selection inside the result into a block drag.
+      selectNode: () => {
+        const content = dom.parentElement
+        if (!content) return
+        content.classList.add('ProseMirror-selectednode')
+        content.removeAttribute('draggable')
+      },
+      deselectNode: () => {
+        const content = dom.parentElement
+        if (!content) return
+        content.classList.remove('ProseMirror-selectednode')
+        content.removeAttribute('draggable')
+      },
+      stopEvent: (event: Event) => {
+        const target = event.target as Element | null
+        return Boolean(target?.closest?.('.colsland-agent-task-result, .colsland-agent-task-menu-button'))
+      },
       destroy: () => {
         // ProseMirror may destroy node views while React is rendering.
         setTimeout(() => root.unmount(), 0)

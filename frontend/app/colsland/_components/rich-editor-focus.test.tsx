@@ -21,7 +21,7 @@ test('marks only the active block and clears the mark on blur', async () => {
     const editable = host.querySelector<HTMLElement>('.bn-editor')!
     await act(async () => editable.focus())
     const first = host.querySelector('[data-colsland-focused-block]')
-    expect(first?.querySelector(':scope > .bn-block-content')).not.toBeNull()
+    expect(first?.querySelector(':scope > .bn-block > .bn-block-content')).not.toBeNull()
     const id = first?.getAttribute('data-id')
     await act(async () => editable.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true, cancelable: true })))
     expect(host.querySelectorAll('[data-colsland-focused-block]')).toHaveLength(1)
@@ -236,7 +236,13 @@ test('existing agent mentions display project icons and handle image failure', a
     ))
     const first = host.querySelector<HTMLElement>('[data-agent-id="agent-1"] .colsland-agent-mention-avatar')!
     const second = host.querySelector<HTMLElement>('[data-agent-id="agent-2"] .colsland-agent-mention-avatar')!
-    expect(first.querySelector('img')?.getAttribute('src')).toBe('/logo.png')
+    const logo = first.querySelector('img')!
+    expect(logo.getAttribute('src')).toBe('/logo.png')
+    const surface = host.querySelector<HTMLElement>('.bn-editor')!
+    await act(async () => surface.focus())
+    expect(host.querySelector('[data-agent-id="agent-1"] img')).toBe(logo)
+    await act(async () => surface.blur())
+    expect(host.querySelector('[data-agent-id="agent-1"] img')).toBe(logo)
     expect(second.textContent).toBe('🤖')
     await act(async () => first.querySelector('img')!.dispatchEvent(new Event('error')))
     expect(first.textContent).toBe('A')
@@ -305,15 +311,26 @@ test('running an agent immediately after a completed task of the same agent reus
       block_id: 'followup-block',
       parent_task_id: 'task-prev',
     })
+    const input = host.querySelector('[data-node-type="blockContainer"][data-id="followup-block"]')!
+    expect(input.querySelector('[data-content-type="toggleListItem"]')).not.toBeNull()
+    expect(input.querySelector('[data-node-type="blockContainer"][data-id="res-next"]')).not.toBeNull()
+    const fold = input.querySelector<HTMLButtonElement>('.bn-toggle-button')!
+    const open = fold.getAttribute('aria-expanded')
+    await act(async () => fold.click())
+    expect(fold.getAttribute('aria-expanded')).toBe(open === 'true' ? 'false' : 'true')
 
     // Toggle to New chat and verify parent_task_id is omitted
-    await act(async () => { toggleBtn!.click() })
+    const run = () => host.querySelector<HTMLElement>('[data-id="followup-block"] [data-agent-mention-run]')!
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 220))
+    })
+    await act(async () => { host.querySelector<HTMLElement>('[data-id="followup-block"] [data-agent-mention-toggle]')!.click() })
     await act(async () => {
       await new Promise(resolve => setTimeout(resolve, 20))
     })
-    expect(buttons[0]!.textContent).toBe('Run')
-    expect(buttons[0]!.classList.contains('is-continue')).toBe(false)
-    await act(async () => { buttons[0]!.click() })
+    expect(run().textContent).toBe('Run')
+    expect(run().classList.contains('is-continue')).toBe(false)
+    await act(async () => { run().click() })
     expect(request).toHaveBeenCalledTimes(2)
     expect(request.mock.calls[1]?.[2]?.parent_task_id).toBeUndefined()
 

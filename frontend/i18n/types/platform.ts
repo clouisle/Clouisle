@@ -239,6 +239,8 @@ export type PlatformMessages = {
       agentTaskLoading: string
       agentTaskUnavailable: string
       agentTaskCopy: string
+      agentTaskActions: string
+      agentTaskCopySelection: string
       agentTaskCopied: string
       agentTaskInsertAsText: string
       agentTaskInsertFailed: string

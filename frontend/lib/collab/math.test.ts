@@ -412,14 +412,23 @@ describe('Markdown formula input and paste', () => {
     try {
       editor.replaceBlocks(editor.document, [
         { type: 'paragraph', content: 'Value $\\mathrm{TCP}(D)$ end' },
-        { type: 'codeBlock', content: '$x$' },
+        { type: 'paragraph', content: [
+          { type: 'text', text: '$$\\frac', styles: {} },
+          { type: 'text', text: '{a}{b}', styles: { italic: true } },
+          { type: 'text', text: '$$', styles: {} },
+        ] },
+        { type: 'codeBlock', content: '$x$ and $$y$$' },
       ])
-      editor.setTextCursorPosition(editor.document[1], 'end')
+      editor.setTextCursorPosition(editor.document[2], 'end')
       expect(host.querySelector('.colsland-math-text-preview .katex')).not.toBeNull()
-      expect(host.querySelectorAll('.colsland-math-text-preview')).toHaveLength(1)
+      expect(host.querySelector('.colsland-math-text-preview .katex-display .mfrac')).not.toBeNull()
+      expect(host.querySelectorAll('.colsland-math-text-preview')).toHaveLength(2)
       expect(JSON.stringify(editor.document)).toContain('$\\\\mathrm{TCP}(D)$')
-      editor.setTextCursorPosition(editor.document[0], 'start')
-      expect(host.querySelector('.colsland-math-text-preview .katex')).not.toBeNull()
+      expect(editor.document[1].content).toMatchObject([
+        { text: '$$\\frac' }, { text: '{a}{b}', styles: { italic: true } }, { text: '$$' },
+      ])
+      editor.setTextCursorPosition(editor.document[1], 'start')
+      expect(host.querySelector('.colsland-math-text-preview .katex-display')).toBeNull()
     } finally {
       editor.unmount()
       host.remove()

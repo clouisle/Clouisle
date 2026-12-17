@@ -768,18 +768,16 @@ export const mathMarkdownExtension = createExtension(() => ({
       props: {
         decorations(state) {
           const decorations: Decoration[] = []
-          state.doc.descendants((node, pos) => {
-            if (!node.isText || !node.text || node.marks.some(mark => mark.type.spec.code)) return
-            const parent = state.doc.resolve(pos).parent
-            if (parent.type.spec.code) return
-            const pattern = /(?<![\\$])\$([^$\n]+?)(?<!\\)\$(?![\d$])/g
-            for (const match of node.text.matchAll(pattern)) {
-              const latex = match[1]
-              if (!latex.trim() || /^\s|\s$/.test(latex)) continue
+          const decorateRun = (text: string, pos: number) => {
+            const pattern = /(?<![\\$])\$\$([^$]+?)(?<!\\)\$\$(?!\$)|(?<![\\$])\$([^$\n]+?)(?<!\\)\$(?![\d$])/g
+            for (const match of text.matchAll(pattern)) {
+              const display = match[1] !== undefined
+              const latex = display ? match[1].trim() : match[2]
+              if (!latex || /^\s|\s$/.test(latex)) continue
               const start = pos + match.index!
               const end = start + match[0].length
               if (state.selection.from <= end && state.selection.to >= start) continue
-              const result = renderMath(latex, false)
+              const result = renderMath(latex, display)
               if (result.error) continue
               decorations.push(Decoration.inline(start, end, { class: 'colsland-math-source-hidden' }))
               decorations.push(Decoration.widget(end, () => {
@@ -790,6 +788,23 @@ export const mathMarkdownExtension = createExtension(() => ({
                 return element
               }, { side: -1 }))
             }
+          }
+          state.doc.descendants((node, pos) => {
+            if (!node.isTextblock) return
+            if (node.type.spec.code) return false
+            let text = ''
+            let start = pos + 1
+            node.forEach((child, offset) => {
+              if (!child.isText || child.marks.some(mark => mark.type.spec.code)) {
+                if (text) decorateRun(text, start)
+                text = ''
+                return
+              }
+              if (!text) start = pos + 1 + offset
+              text += child.text
+            })
+            if (text) decorateRun(text, start)
+            return false
           })
           return DecorationSet.create(state.doc, decorations)
         },
@@ -1057,6 +1072,227 @@ export function parseMathMarkdown(input: string): MathMarkdownResult[] | null {
   }
   flushParagraph()
   return blocks.length > 0 ? blocks : null
+}
+
+interface MathPlaceholder {
+  kind: 'inline' | 'block'
+  latex: string
+}
+
+interface ParsedMarkdownInline {
+  type?: string
+  text?: string
+  styles?: Record<string, unknown>
+  content?: ParsedMarkdownInline[]
+  [key: string]: unknown
+}
+
+interface ParsedMarkdownTable {
+  rows?: Array<{
+    cells?: Array<{ content?: ParsedMarkdownInline[] } & Record<string, unknown>>
+  } & Record<string, unknown>>
+  [key: string]: unknown
+}
+
+interface ParsedMarkdownBlock {
+  type?: string
+  content?: unknown
+  children?: ParsedMarkdownBlock[]
+  [key: string]: unknown
+}
+
+function replaceMathPlaceholdersInInline(
+  content: ParsedMarkdownInline[],
+  placeholders: Map<string, MathPlaceholder>,
+  pattern: RegExp,
+): ParsedMarkdownInline[] {
+  return content.flatMap((item) => {
+    if (Array.isArray(item.content)) {
+      return [{
+        ...item,
+        content: replaceMathPlaceholdersInInline(
+          item.content,
+          placeholders,
+          pattern,
+        ),
+      }]
+    }
+    if (
+      item.type !== 'text'
+      || typeof item.text !== 'string'
+      || item.styles?.code
+    ) {
+      return [item]
+    }
+    const parts: ParsedMarkdownInline[] = []
+    let cursor = 0
+    pattern.lastIndex = 0
+    let match: RegExpExecArray | null
+    while ((match = pattern.exec(item.text)) !== null) {
+      const placeholder = placeholders.get(match[0])
+      if (!placeholder) continue
+      if (match.index > cursor) {
+        parts.push({ ...item, text: item.text.slice(cursor, match.index) })
+      }
+      parts.push({
+        type: MATH_INLINE_TYPE,
+        props: { latex: placeholder.latex },
+      })
+      cursor = match.index + match[0].length
+    }
+    if (parts.length === 0) return [item]
+    if (cursor < item.text.length) {
+      parts.push({ ...item, text: item.text.slice(cursor) })
+    }
+    return parts
+  })
+}
+
+function replaceMathPlaceholdersInTable(
+  content: unknown,
+  placeholders: Map<string, MathPlaceholder>,
+  pattern: RegExp,
+): unknown {
+  if (!content || typeof content !== 'object') return content
+  const table = content as ParsedMarkdownTable
+  if (!Array.isArray(table.rows)) return content
+  return {
+    ...table,
+    rows: table.rows.map(row => ({
+      ...row,
+      cells: Array.isArray(row.cells)
+        ? row.cells.map(cell => (
+            Array.isArray(cell.content)
+              ? {
+                  ...cell,
+                  content: replaceMathPlaceholdersInInline(
+                    cell.content,
+                    placeholders,
+                    pattern,
+                  ),
+                }
+              : cell
+          ))
+        : row.cells,
+    })),
+  }
+}
+
+function replaceMathPlaceholdersInBlocks(
+  blocks: ParsedMarkdownBlock[],
+  placeholders: Map<string, MathPlaceholder>,
+  pattern: RegExp,
+): ParsedMarkdownBlock[] {
+  const result: ParsedMarkdownBlock[] = []
+  for (const block of blocks) {
+    if (block.type === 'codeBlock') {
+      result.push(block)
+      continue
+    }
+    if (Array.isArray(block.content)) {
+      if (block.type === 'paragraph' && block.content.length === 1) {
+        const only = block.content[0] as ParsedMarkdownInline
+        const placeholder = only?.type === 'text'
+          && typeof only.text === 'string'
+          && !only.styles?.code
+          ? placeholders.get(only.text.trim())
+          : undefined
+        if (placeholder?.kind === 'block') {
+          const mathBlock: ParsedMarkdownBlock = {
+            type: MATH_BLOCK_TYPE,
+            props: { latex: placeholder.latex },
+          }
+          if (Array.isArray(block.children) && block.children.length > 0) {
+            mathBlock.children = replaceMathPlaceholdersInBlocks(
+              block.children,
+              placeholders,
+              pattern,
+            )
+          }
+          result.push(mathBlock)
+          continue
+        }
+      }
+      const converted: ParsedMarkdownBlock = {
+        ...block,
+        content: replaceMathPlaceholdersInInline(
+          block.content as ParsedMarkdownInline[],
+          placeholders,
+          pattern,
+        ),
+      }
+      if (Array.isArray(block.children)) {
+        converted.children = replaceMathPlaceholdersInBlocks(
+          block.children,
+          placeholders,
+          pattern,
+        )
+      }
+      result.push(converted)
+      continue
+    }
+    const converted: ParsedMarkdownBlock = { ...block }
+    if (converted.content && typeof converted.content === 'object') {
+      converted.content = replaceMathPlaceholdersInTable(
+        converted.content,
+        placeholders,
+        pattern,
+      )
+    }
+    if (Array.isArray(block.children)) {
+      converted.children = replaceMathPlaceholdersInBlocks(
+        block.children,
+        placeholders,
+        pattern,
+      )
+    }
+    result.push(converted)
+  }
+  return result
+}
+
+/**
+ * Parse Markdown with a BlockNote-style parser while turning fenced math
+ * (`$...$`, `$$...$$`) into math nodes outside code blocks and code marks.
+ */
+export function parseMarkdownBlocksWithMath(
+  parseMarkdown: (markdown: string) => unknown[],
+  input: string,
+): unknown[] {
+  if (!input.includes('$')) return parseMarkdown(input)
+  const tokens = tokenizeMathMarkdown(input)
+  if (!tokens) return parseMarkdown(input)
+  const placeholders = new Map<string, MathPlaceholder>()
+  let protectedMarkdown = ''
+  let counter = 0
+  for (const token of tokens) {
+    if (token.type === 'text') {
+      protectedMarkdown += token.value ?? ''
+      continue
+    }
+    const latex = token.latex ?? ''
+    if (!latex) continue
+    let marker: string
+    do {
+      marker = `COLSMATHPLACEHOLDER${counter}END`
+      counter += 1
+    } while (input.includes(marker) || placeholders.has(marker))
+    placeholders.set(marker, { kind: token.type, latex })
+    protectedMarkdown += token.type === 'block'
+      ? `\n\n${marker}\n\n`
+      : marker
+  }
+  if (placeholders.size === 0) return parseMarkdown(input)
+  const blocks = parseMarkdown(protectedMarkdown) as ParsedMarkdownBlock[]
+  const pattern = new RegExp(
+    Array.from(placeholders.keys()).join('|'),
+    'g',
+  )
+  return replaceMathPlaceholdersInBlocks(
+    blocks,
+    placeholders,
+    pattern,
+  ) as unknown[]
 }
 
 interface MathInsertEditor {

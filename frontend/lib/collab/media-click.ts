@@ -87,3 +87,27 @@ export function selectEditorBlock(editor: unknown, blockId: string): boolean {
     return false
   }
 }
+
+/** Select a block's content node (e.g. an atomic result block) for highlighting. */
+export function selectEditorBlockNode(editor: unknown, blockId: string): boolean {
+  const view = editorView(editor)
+  if (!view) return false
+  let position: number | null = null
+  view.state.doc.descendants((node, offset) => {
+    if (position !== null) return false
+    if (node.type.name === 'blockContainer' && node.attrs.id === blockId) {
+      position = offset + 1
+      return false
+    }
+    return true
+  })
+  if (position === null) return false
+  try {
+    view.dispatch(
+      view.state.tr.setSelection(NodeSelection.create(view.state.doc, position)),
+    )
+    return true
+  } catch {
+    return false
+  }
+}
