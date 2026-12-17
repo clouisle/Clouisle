@@ -15,6 +15,32 @@ afterAll(async () => {
 })
 
 describe('agent result markdown conversion', () => {
+  test('does not pair an unmatched dollar in a link label with its destination', () => {
+    const editor = BlockNoteEditor.create({ schema: documentSchema })
+    const blocks = parseMarkdownBlocksWithMath(
+      markdown => editor.tryParseMarkdownToBlocks(markdown),
+      '[$x](https://example.com/$y$) and $z$',
+    )
+    expect(blocks).toMatchObject([{ content: [
+      { type: 'link', href: 'https://example.com/$y$', content: [{ text: '$x' }] },
+      { text: ' and ' }, { type: 'mathInline', props: { latex: 'z' } },
+    ] }])
+    editor.unmount()
+  })
+
+  test('preserves indented code source alongside ordinary formulas', () => {
+    const editor = BlockNoteEditor.create({ schema: documentSchema })
+    const blocks = parseMarkdownBlocksWithMath(
+      markdown => editor.tryParseMarkdownToBlocks(markdown),
+      '    $x$\n\nThen $z$',
+    )
+    expect(blocks).toMatchObject([
+      { content: [{ text: ' $x$' }] },
+      { content: [{ text: 'Then ' }, { type: 'mathInline', props: { latex: 'z' } }] },
+    ])
+    editor.unmount()
+  })
+
   test('keeps link and image destinations while converting visible math', () => {
     const editor = BlockNoteEditor.create({ schema: documentSchema })
     const blocks = parseMarkdownBlocksWithMath(

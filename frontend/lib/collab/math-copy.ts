@@ -62,10 +62,12 @@ export function rangeContainsMath(range: Range, root: ParentNode): boolean {
 }
 
 function fragmentToPlainText(fragment: DocumentFragment): string {
+  if (!fragment.firstElementChild) return fragment.textContent ?? ''
   const container = document.createElement('div')
   container.style.position = 'fixed'
   container.style.left = '-99999px'
   container.style.top = '0'
+  container.style.whiteSpace = 'pre-wrap'
   container.appendChild(fragment)
   document.body.appendChild(container)
   try {

@@ -165,6 +165,18 @@
   background: var(--accent);
 }
 
+@media (any-pointer: coarse) {
+  [data-agent-task-menu='true'] .colsland-agent-task-head {
+    min-block-size: 44px;
+    padding-inline-end: 48px;
+  }
+
+  .colsland-agent-task-menu-button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
 .colsland-agent-task-action:hover {
   text-decoration: underline;
 }

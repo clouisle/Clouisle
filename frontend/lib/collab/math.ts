@@ -853,7 +853,11 @@ interface Token {
 
 function tokenizeMathMarkdown(input: string, protectDestinations = false): Token[] | null {
   const tokens: Token[] = []
-  const destination = /\]\([ \t]*(?:<[^<>\n]*>|(?:\\.|[^()\s\\]|\((?:\\.|[^()\n\\])*\))*)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?[ \t]*\)/y
+  const protectedSpans = protectDestinations
+    ? Array.from(input.matchAll(/\]\([ \t]*(?:<[^<>\n]*>|(?:\\.|[^()\s\\]|\((?:\\.|[^()\n\\])*\))*)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?[ \t]*\)/g), match => ({ start: match.index, end: match.index + match[0].length }))
+      .filter(span => !isEscaped(input, span.start))
+    : []
+  let spanIndex = 0
   let text = ''
   let hasMath = false
   const backtickRuns = new Map<number, number[]>()
@@ -891,16 +895,21 @@ function tokenizeMathMarkdown(input: string, protectDestinations = false): Token
   let index = 0
   while (index < input.length) {
     const char = input[index]
-    if (protectDestinations && char === ']' && input[index + 1] === '(' && !isEscaped(input, index)) {
-      destination.lastIndex = index
-      const match = destination.exec(input)
-      if (match) {
-        text += match[0]
-        index = destination.lastIndex
-        continue
-      }
+    while (protectedSpans[spanIndex]?.end <= index) spanIndex += 1
+    const span = protectedSpans[spanIndex]
+    if (span && index >= span.start) {
+      text += input.slice(index, span.end)
+      index = span.end
+      continue
     }
     if (index === 0 || input[index - 1] === '\n') {
+      if (protectDestinations && /^(?: {4}| {0,3}\t)/.test(input.slice(index, index + 4))) {
+        const newline = input.indexOf('\n', index)
+        const end = newline === -1 ? input.length : newline + 1
+        text += input.slice(index, end)
+        index = end
+        continue
+      }
       let fenceStart = index
       while (fenceStart - index < 3 && input[fenceStart] === ' ') {
         fenceStart += 1
@@ -960,7 +969,7 @@ function tokenizeMathMarkdown(input: string, protectDestinations = false): Token
     // Block formula `$$...$$` may span lines.
     if (input[index + 1] === '$') {
       const close = input.indexOf('$$', index + 2)
-      if (close > index + 2) {
+      if (close > index + 2 && (!span || close < span.start)) {
         const latex = input.slice(index + 2, close).trim()
         if (latex) {
           flushText()
@@ -994,7 +1003,7 @@ function tokenizeMathMarkdown(input: string, protectDestinations = false): Token
       eligibleClosers[closerCursor] < currentLineEnd
         ? eligibleClosers[closerCursor]
         : -1
-    if (close > index + 1) {
+    if (close > index + 1 && (!span || close < span.start)) {
       const latex = input.slice(index + 1, close)
       if (latex.trim()) {
         flushText()
