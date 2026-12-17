@@ -118,6 +118,10 @@
 .colsland-agent-task-result {
   white-space: pre-wrap;
   line-height: 1.6;
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-user-drag: none;
+  outline: none;
   color: var(--foreground);
 }
 
@@ -125,25 +129,15 @@
   color: var(--destructive);
 }
 
-.colsland-agent-task-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding-top: 2px;
+[data-agent-task-menu='true'] {
+  position: relative;
 }
 
-.colsland-agent-task-actions {
-  opacity: 0;
-  pointer-events: none;
+[data-agent-task-menu='true'] .colsland-agent-task-head {
+  padding-inline-end: 32px;
 }
 
-.colsland-agent-task:hover .colsland-agent-task-actions,
-.colsland-agent-task:focus-within .colsland-agent-task-actions {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-.colsland-agent-task-link,
+.colsland-agent-task-menu-button,
 .colsland-agent-task-action {
   border: 0;
   background: transparent;
@@ -154,7 +148,10 @@
   cursor: pointer;
 }
 
-.colsland-agent-task-link {
+.colsland-agent-task-menu-button {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
   display: inline-flex;
   min-width: 28px;
   min-height: 28px;
@@ -164,15 +161,22 @@
   border-radius: 4px;
 }
 
-.colsland-agent-task-link:hover {
+.colsland-agent-task-menu-button:hover {
   background: var(--accent);
 }
 
-.colsland-agent-task-link.is-danger {
-  color: var(--destructive);
+@media (any-pointer: coarse) {
+  [data-agent-task-menu='true'] .colsland-agent-task-head {
+    min-block-size: 44px;
+    padding-inline-end: 48px;
+  }
+
+  .colsland-agent-task-menu-button {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
 
-.colsland-agent-task-link:hover,
 .colsland-agent-task-action:hover {
   text-decoration: underline;
 }
@@ -274,9 +278,7 @@
   display: none;
 }
 
-[data-colsland-readonly='true'] .colsland-agent-task-action,
-[data-colsland-readonly='true'] .colsland-agent-task-link.is-manage,
-[data-colsland-readonly='true'] .colsland-agent-task-link.is-edit {
+[data-colsland-readonly='true'] .colsland-agent-task-action {
   display: none;
 }
 

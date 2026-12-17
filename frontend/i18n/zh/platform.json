@@ -237,6 +237,8 @@
       "agentTaskLoading": "正在加载智能体结果…",
       "agentTaskUnavailable": "该智能体结果不可用、已被删除，或你已失去访问权限。",
       "agentTaskCopy": "复制结果",
+      "agentTaskActions": "结果操作",
+      "agentTaskCopySelection": "复制选中文字",
       "agentTaskCopied": "已复制",
       "agentTaskInsertAsText": "插入正文",
       "agentTaskInsertFailed": "无法插入结果。",

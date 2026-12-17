@@ -237,6 +237,8 @@
       "agentTaskLoading": "Loading agent result…",
       "agentTaskUnavailable": "This agent result is unavailable, was removed, or you no longer have access.",
       "agentTaskCopy": "Copy result",
+      "agentTaskActions": "Result actions",
+      "agentTaskCopySelection": "Copy selected text",
       "agentTaskCopied": "Copied",
       "agentTaskInsertAsText": "Insert into document",
       "agentTaskInsertFailed": "Could not insert the result.",

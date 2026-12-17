@@ -1,7 +1,6 @@
 'use client'
 
 import * as React from 'react'
-import { Loader2 } from 'lucide-react'
 import { useTranslations } from '@/lib/i18n'
 import { Skeleton } from '@/components/ui/skeleton'
 
@@ -90,11 +89,9 @@ export function ColslandDocumentLoading() {
   return (
     <div className="flex min-h-0 w-full items-start">
       <section className="mx-auto w-full max-w-4xl px-5 pb-36 pt-14 sm:px-12 sm:pt-16">
-        <div className="mb-6 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <span className="inline-flex items-center gap-1.5">
-            <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-            {t('openingDocument')}
-          </span>
+        <span role="status" className="sr-only">{t('openingDocument')}</span>
+        <div className="mb-6 flex items-center justify-between gap-3" aria-hidden="true">
+          <Skeleton className="h-7 w-56 max-w-full" />
           <Skeleton className="ml-auto h-7 w-44 max-w-full" />
         </div>
         <div className="space-y-3" aria-hidden="true">

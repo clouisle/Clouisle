@@ -8,14 +8,60 @@
   min-height: 12rem;
 }
 
+.colsland-rich-editor .bn-toggle-frame {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.colsland-rich-editor .bn-toggle-frame > .bn-toggle-slot > .bn-block-content {
+  grid-area: 1 / 1;
+}
+
+.colsland-rich-editor .bn-toggle-frame > .bn-toggle-button {
+  grid-area: 1 / 2;
+  align-self: start;
+}
+
+/* Use the Lucide ChevronRight glyph and keep BlockNote's expanded rotation. */
+.colsland-rich-editor .bn-toggle-button > svg {
+  display: none;
+}
+
+.colsland-rich-editor .bn-toggle-button::before {
+  content: '';
+  display: block;
+  inline-size: 18px;
+  block-size: 18px;
+  background-color: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m9 18 6-6-6-6' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
 .colsland-rich-editor .bn-block-content {
   border: 1px solid transparent;
   border-radius: 0.5rem;
   padding-inline: 0.5rem;
 }
 
-.colsland-rich-editor .bn-block[data-colsland-focused-block] > .bn-block-content {
+.colsland-rich-editor .bn-block-outer[data-colsland-focused-block] > .bn-block > .bn-block-content {
   border-color: var(--border);
+}
+
+/* The toggle frame wraps both the editable content and the trailing arrow. */
+.colsland-rich-editor .bn-block-outer[data-colsland-focused-block] > .bn-block > .bn-toggle-frame {
+  border-radius: 0.5rem;
+  outline: 1px solid var(--border);
+  outline-offset: -1px;
+}
+
+/* Node-selected blocks highlight the outer frame instead of letting BlockNote
+   paint a translucent mask over the block content. */
+.colsland-rich-editor .bn-block > .bn-block-content.ProseMirror-selectednode,
+.colsland-rich-editor .bn-block.ProseMirror-selectednode > .bn-block-content {
+  border-color: var(--primary);
+}
+
+.colsland-rich-editor .bn-block-content.ProseMirror-selectednode > *::after,
+.colsland-rich-editor .ProseMirror-selectednode > .bn-block-content > *::after {
+  content: none;
 }
 
 /* Markers inherit the 16px body size, so bullets and to-do boxes read as tiny

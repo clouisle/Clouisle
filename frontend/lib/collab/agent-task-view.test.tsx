@@ -20,6 +20,12 @@ globalThis.Element = window.Element as unknown as typeof Element
 globalThis.HTMLElement = window.HTMLElement as unknown as typeof HTMLElement
 globalThis.Node = window.Node as unknown as typeof Node
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
+globalThis.requestAnimationFrame = window.requestAnimationFrame.bind(window)
+globalThis.cancelAnimationFrame = window.cancelAnimationFrame.bind(window)
+globalThis.getComputedStyle = window.getComputedStyle.bind(window) as typeof getComputedStyle
+globalThis.ResizeObserver = window.ResizeObserver as unknown as typeof ResizeObserver
+globalThis.MutationObserver = window.MutationObserver as unknown as typeof MutationObserver
+globalThis.DOMRect = window.DOMRect as unknown as typeof DOMRect
 
 interface FakeEditor {
   isEditable: boolean
@@ -197,7 +203,7 @@ describe('AgentTaskView', () => {
 
     expect(container.textContent).toContain('Writer')
     expect(container.textContent).toContain('Started by alice')
-    expect(container.querySelector('[aria-label="Copy result"]')).not.toBeNull()
+    expect(await actionByLabel('Copy result')).not.toBeNull()
     expect(container.querySelector('[data-user-id="user-alice"]')?.textContent).toContain('alice')
     expect(container.textContent).not.toContain('Summarize the whole document.')
     expect(container.textContent).not.toContain('Read 3 blocks')
@@ -229,7 +235,7 @@ describe('AgentTaskView', () => {
     await waitForText('Cancel task')
 
     expect(container.textContent).toContain('Running')
-    expect(container.querySelector('[aria-label="Delete block"]')).not.toBeNull()
+    expect(await actionByLabel('Delete block')).not.toBeNull()
     expect(container.textContent).not.toContain('The final answer.')
     expect(container.textContent).not.toContain('Follow up')
   })
@@ -250,7 +256,7 @@ describe('AgentTaskView', () => {
       await waitForText('Continued')
 
       expect(container.textContent).toContain('Continued')
-      const followUpBtn = container.querySelector<HTMLButtonElement>('[aria-label="Follow up"]')
+      const followUpBtn = await actionByLabel('Follow up')
       expect(followUpBtn).toBeDefined()
       act(() => {
         followUpBtn!.click()
@@ -283,7 +289,7 @@ describe('AgentTaskView', () => {
       renderView('task-view-chat')
       await waitForText('The final answer.')
 
-      const openChatBtn = container.querySelector<HTMLButtonElement>('[aria-label="Open chat"]')
+      const openChatBtn = await actionByLabel('Open chat')
       expect(openChatBtn).toBeDefined()
       act(() => {
         openChatBtn!.click()
@@ -317,7 +323,7 @@ describe('AgentTaskView', () => {
       renderView('task-public-thread')
       await waitForText('The final answer.')
 
-      const openChatBtn = container.querySelector<HTMLButtonElement>('[aria-label="Open chat"]')
+      const openChatBtn = await actionByLabel('Open chat')
       expect(openChatBtn).toBeDefined()
       act(() => {
         openChatBtn!.click()
@@ -352,7 +358,7 @@ describe('AgentTaskView', () => {
     await waitForText('See the attached report.')
     expect(container.querySelector('[data-agent-task-artifacts]')).not.toBeNull()
     expect(container.querySelector('[aria-label="Preview report.csv"]')).not.toBeNull()
-    expect(container.querySelector('[aria-label="Copy result"]')).not.toBeNull()
+    expect(await actionByLabel('Copy result')).not.toBeNull()
   })
 
   test('renders math in a completed document agent result without changing code', async () => {
@@ -369,6 +375,39 @@ describe('AgentTaskView', () => {
     await waitFor(() => container.querySelectorAll('.katex').length === 2)
     expect(container.querySelector('code')?.textContent).toBe('代码 $x$')
     expect(container.querySelector('.colsland-agent-task-result')?.textContent).toContain('精度约为')
+  })
+
+  test('copies selected result formulas as LaTeX Markdown', async () => {
+    getTask.mockResolvedValue({
+      ...completedTask,
+      id: 'task-math-copy',
+      result: {
+        text: '精度约为 $1\\times10^{-6}$ rad。\n\n$$\nE=mc^2\n$$',
+        format: 'markdown',
+      },
+    })
+    renderView('task-math-copy')
+
+    await waitFor(() => container.querySelectorAll('.katex').length === 2)
+    const result = container.querySelector<HTMLElement>('.colsland-agent-task-result')!
+    const range = document.createRange()
+    range.selectNodeContents(result)
+    const selection = window.getSelection()!
+    selection.removeAllRanges()
+    selection.addRange(range)
+    const copied: Record<string, string> = {}
+    const copyEvent = new window.Event('copy', { bubbles: true, cancelable: true })
+    Object.defineProperty(copyEvent, 'clipboardData', {
+      value: {
+        setData: (type: string, value: string) => { copied[type] = value },
+      },
+    })
+    await act(async () => { result.dispatchEvent(copyEvent) })
+    selection.removeAllRanges()
+
+    expect(copyEvent.defaultPrevented).toBe(true)
+    expect(copied['text/plain']).toContain('$1\\times10^{-6}$')
+    expect(copied['text/plain']).toContain('$$E=mc^2$$')
   })
 
   test('keeps literal citation examples in completed markdown results', async () => {
@@ -679,10 +718,19 @@ describe('AgentTaskView', () => {
 })
 
 
+async function actionByLabel(label: string) {
+  const trigger = container.querySelector<HTMLButtonElement>('[aria-label="Result actions"]')!
+  if (trigger.getAttribute('aria-expanded') !== 'true') await act(async () => trigger.click())
+  return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+    .find(item => item.textContent === label) ?? null
+}
+
+async function clickAction(label: string) {
+  const item = await actionByLabel(label)
+  act(() => item!.click())
+}
+
 describe('agent task actions and block spec', () => {
-  function buttonByLabel(label: string) {
-    return container.querySelector(`[aria-label="${label}"]`) as HTMLButtonElement | null
-  }
 
   async function settle() {
     await act(async () => {
@@ -712,13 +760,60 @@ describe('agent task actions and block spec', () => {
     renderView(completedTask.id)
     await waitForText('The final answer.')
 
-    act(() => buttonByLabel('Copy result')?.click())
+    await clickAction('Copy result')
     expect(writeText).toHaveBeenCalledWith('The final answer.')
     await act(async () => {
       await Promise.resolve()
       await Promise.resolve()
     })
-    expect(buttonByLabel('Copied')).not.toBeNull()
+    expect(await actionByLabel('Copied')).not.toBeNull()
+  })
+
+  test('shows the full long reply inline and copies it', async () => {
+    const text = 'Reply paragraph.\n'.repeat(20)
+    getTask.mockResolvedValue({ ...completedTask, result: { text, format: 'text' } })
+    const writeText = mock(async () => undefined)
+    Object.defineProperty(window.navigator, 'clipboard', {
+      value: { writeText }, configurable: true,
+    })
+    renderView(completedTask.id)
+    const result = await waitForElement('.colsland-agent-task-result')
+    expect(result.textContent).toBe(text)
+    expect(result.closest('[inert]')).toBeNull()
+    await clickAction('Copy result')
+    expect(writeText).toHaveBeenCalledWith(text)
+  })
+
+  test('right-click offers selected text before the full reply', async () => {
+    getTask.mockResolvedValue(completedTask)
+    const writeText = mock(async (_text: string) => undefined)
+    Object.defineProperty(window.navigator, 'clipboard', { value: { writeText }, configurable: true })
+    renderView(completedTask.id)
+    await waitForText('The final answer.')
+    const result = container.querySelector('.colsland-agent-task-result')!
+    const first = document.createElement('p')
+    const second = document.createElement('p')
+    first.textContent = 'The first'
+    second.textContent = 'second answer.'
+    result.replaceChildren(first, second)
+    const range = document.createRange()
+    range.setStart(first.firstChild!, 4)
+    range.setEnd(second.firstChild!, 6)
+    const selection = document.getSelection()!
+    selection.removeAllRanges()
+    selection.addRange(range)
+    try {
+      await act(async () => {
+        result.dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }))
+      })
+      const items = document.querySelectorAll<HTMLElement>('[role="menuitem"]')
+      expect(items[0]?.textContent).toBe('Copy selected text')
+      expect(items[1]?.textContent).toBe('Copy result')
+      await act(async () => items[0]!.click())
+      expect(writeText.mock.calls[0]?.[0]).toMatch(/^first\n+second$/)
+    } finally {
+      selection.removeAllRanges()
+    }
   })
 
   test('survives a rejected clipboard write', async () => {
@@ -732,7 +827,7 @@ describe('agent task actions and block spec', () => {
     })
     renderView(completedTask.id)
     await waitForText('The final answer.')
-    act(() => buttonByLabel('Copy result')?.click())
+    await clickAction('Copy result')
     expect(writeText).toHaveBeenCalledTimes(1)
   })
 
@@ -746,7 +841,7 @@ describe('agent task actions and block spec', () => {
     try {
       renderView(completedTask.id)
       await waitForText('The final answer.')
-      act(() => buttonByLabel('Insert into document')?.click())
+      await clickAction('Insert into document')
       expect(tryParse).toHaveBeenCalledWith('The final answer.')
       expect(insertBlocks).toHaveBeenCalledWith(blocks, 'result-block', 'after')
     } finally {
@@ -764,7 +859,7 @@ describe('agent task actions and block spec', () => {
     try {
       renderView(completedTask.id)
       await waitForText('The final answer.')
-      act(() => buttonByLabel('Insert into document')?.click())
+      await clickAction('Insert into document')
       expect(toasts).toHaveLength(1)
       expect(toasts[0]?.detail).toEqual({ message: 'Could not insert the result.' })
     } finally {
@@ -825,9 +920,9 @@ describe('agent task actions and block spec', () => {
     try {
       renderView(completedTask.id)
       await waitForText('The final answer.')
-      act(() => buttonByLabel('Delete block')?.click())
-      expect(container.textContent).toContain('Delete this agent result block?')
-      act(() => buttonByLabel('Delete this agent result block?')?.click())
+      await clickAction('Delete block')
+      expect(removeBlocks).not.toHaveBeenCalled()
+      await clickAction('Delete this agent result block?')
       expect(removeBlocks).toHaveBeenCalledWith([{ id: 'result-block' }])
     } finally {
       fakeEditor.removeBlocks = () => undefined
@@ -850,10 +945,8 @@ describe('agent task actions and block spec', () => {
     try {
       renderView('task-delete-blocked')
       await waitForText('Running')
-      act(() => buttonByLabel('Delete block')?.click())
-      act(() =>
-        buttonByLabel('This task is still running. Cancel it and delete the block?')?.click(),
-      )
+      await clickAction('Delete block')
+      await clickAction('This task is still running. Cancel it and delete the block?')
       expect(removeBlocks).not.toHaveBeenCalled()
       expect(toasts).toHaveLength(1)
     } finally {
@@ -872,10 +965,8 @@ describe('agent task actions and block spec', () => {
     try {
       renderView('task-delete-running')
       await waitForText('Cancel task')
-      act(() => buttonByLabel('Delete block')?.click())
-      act(() =>
-        buttonByLabel('This task is still running. Cancel it and delete the block?')?.click(),
-      )
+      await clickAction('Delete block')
+      await clickAction('This task is still running. Cancel it and delete the block?')
       await settle()
       expect(removeBlocks).toHaveBeenCalledWith([{ id: 'result-block' }])
       expect(cancel).toHaveBeenCalledWith('project-1', 'document-1', 'task-delete-running')
@@ -899,10 +990,8 @@ describe('agent task actions and block spec', () => {
     try {
       renderView('task-delete-cancel-fail')
       await waitForText('Cancel task')
-      act(() => buttonByLabel('Delete block')?.click())
-      act(() =>
-        buttonByLabel('This task is still running. Cancel it and delete the block?')?.click(),
-      )
+      await clickAction('Delete block')
+      await clickAction('This task is still running. Cancel it and delete the block?')
       await settle()
       expect(removeBlocks).not.toHaveBeenCalled()
       expect(toasts).toHaveLength(1)

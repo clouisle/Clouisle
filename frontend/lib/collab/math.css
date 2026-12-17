@@ -19,8 +19,8 @@
 
 .colsland-math-block {
   display: block;
-  margin: 0.375rem 0;
-  padding: 0.5rem 0.625rem;
+  margin: 0;
+  padding: 0.25rem 0.625rem;
   overflow-x: auto;
   border: 1px solid transparent;
 }
@@ -216,5 +216,16 @@
 }
 .colsland-math-source-hidden {
   font-size: 0;
+}
+
+.colsland-math-text-preview:has(> .katex-display) {
+  display: inline-block;
+  max-width: 100%;
+  overflow-x: auto;
+  vertical-align: middle;
+}
+
+.colsland-math-text-preview > .katex-display {
+  margin: 0.25rem 0;
 }
 
