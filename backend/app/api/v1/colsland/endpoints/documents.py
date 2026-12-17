@@ -29,8 +29,17 @@ from app.collab.mention_events import (
     EVENT_STATUS_PENDING,
 )
 from app.collab.mentions import mention_exists_in_state
+from app.collab.schema import (
+    ALL_SCHEMA_CAPABILITIES,
+    CAP_AGENT_TASK,
+    CAP_MATH,
+    CAP_MENTION,
+    SCHEMA_TAGS,
+    normalize_schema_capabilities,
+)
 from app.collab.store import (
     build_state,
+    document_required_schema_capabilities,
     has_updates,
 )
 from app.core.config import settings
@@ -190,13 +199,7 @@ def _content_has_inline_mention(content: Any) -> bool:
     the exact content a bootstrap client would seed. Afterwards the Yjs state
     is authoritative, so a stale snapshot must not decide access.
     """
-    if isinstance(content, list):
-        return any(_content_has_inline_mention(item) for item in content)
-    if isinstance(content, dict):
-        if content.get("type") == "mention":
-            return True
-        return any(_content_has_inline_mention(value) for value in content.values())
-    return False
+    return CAP_MENTION in _content_required_schema_capabilities(content)
 
 
 def _content_has_agent_nodes(content: Any) -> bool:
@@ -205,13 +208,7 @@ def _content_has_agent_nodes(content: Any) -> bool:
     Only used when no Yjs state exists yet; afterwards the update log is
     authoritative and a stale JSON cache must not decide this.
     """
-    if isinstance(content, list):
-        return any(_content_has_agent_nodes(item) for item in content)
-    if isinstance(content, dict):
-        if content.get("type") in {"agentMention", "agentTask"}:
-            return True
-        return any(_content_has_agent_nodes(value) for value in content.values())
-    return False
+    return CAP_AGENT_TASK in _content_required_schema_capabilities(content)
 
 
 def _content_has_agent_task_blocks(content: Any) -> bool:
@@ -223,6 +220,51 @@ def _content_has_agent_task_blocks(content: Any) -> bool:
             return True
         return any(_content_has_agent_task_blocks(value) for value in content.values())
     return False
+
+
+def _content_required_schema_capabilities(content: Any) -> frozenset[str]:
+    """Schema capabilities needed to render a BlockNote JSON snapshot."""
+    required: set[str] = set()
+    stack: list[Any] = [content]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, list):
+            stack.extend(item)
+        elif isinstance(item, dict):
+            node_type = item.get("type")
+            capability = (
+                SCHEMA_TAGS.get(node_type) if isinstance(node_type, str) else None
+            )
+            if capability is not None:
+                required.add(capability)
+            stack.extend(item.values())
+    return frozenset(required)
+
+
+def _content_has_math_nodes(content: Any) -> bool:
+    """Whether a BlockNote JSON snapshot contains inline or block formulas."""
+    return CAP_MATH in _content_required_schema_capabilities(content)
+
+
+async def _required_schema_for_document(
+    project_id: UUID, document_id: UUID
+) -> frozenset[str]:
+    """Capabilities required by authoritative Yjs state or a bootstrap snapshot.
+
+    Checked before issuing a ticket so a legacy client cannot consume the
+    bootstrap claim or receive state containing nodes it would corrupt.
+    """
+    if await _document_has_authoritative_state(document_id):
+        return await document_required_schema_capabilities(document_id)
+    document = await ProjectDocument.filter(
+        id=document_id,
+        project_id=project_id,
+        deleted_at__isnull=True,
+        folder__deleted_at__isnull=True,
+    ).first()
+    return _content_required_schema_capabilities(
+        getattr(document, "content", None) or []
+    )
 
 
 async def _document_has_authoritative_state(document_id: UUID) -> bool:
@@ -814,6 +856,22 @@ async def create_collab_ticket(
 
     can_edit = access.can_write
 
+    requested_schema = normalize_schema_capabilities(
+        mention_schema=bool(ticket_in and ticket_in.mention_schema),
+        agent_task_schema=bool(ticket_in and ticket_in.agent_task_schema),
+        math_schema=bool(ticket_in and ticket_in.math_schema),
+    )
+    missing_schema = ALL_SCHEMA_CAPABILITIES - requested_schema
+    if missing_schema:
+        required_schema = await _required_schema_for_document(project_id, document_id)
+        if required_schema & missing_schema:
+            raise BusinessError(
+                code=ResponseCode.PROJECT_DOCUMENT_CONFLICT,
+                msg_key="project_document_conflict",
+                status_code=426,
+                data={"reason": "client_schema_upgrade_required"},
+            )
+
     if can_edit:
         bootstrap_required = await _claim_bootstrap(document_id)
     else:
@@ -837,6 +895,9 @@ async def create_collab_ticket(
             "doc": str(document_id),
             "proj": str(project_id),
             "edit": can_edit,
+            "mention_schema": bool(ticket_in and ticket_in.mention_schema),
+            "agent_task_schema": bool(ticket_in and ticket_in.agent_task_schema),
+            "math_schema": bool(ticket_in and ticket_in.math_schema),
             "iat": issued_at,
             "exp": issued_at + timedelta(seconds=expires_in),
         },

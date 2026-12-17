@@ -20,6 +20,7 @@ from app.schemas.colsland import (
     ProjectCreate,
     ProjectDeleteRequest,
     ProjectDocumentAgentTaskCreate,
+    ProjectDocumentCollabTicketRequest,
     ProjectDocumentMentionNotificationSignal,
     ProjectDocumentUpdate,
     ProjectMemberAdd,
@@ -2843,6 +2844,9 @@ async def test_collab_ticket_editor_viewer_and_visibility_branches():
     project = _project()
     document = SimpleNamespace(id=uuid4())
     editor = _user()
+    capable = ProjectDocumentCollabTicketRequest(
+        mention_schema=True, agent_task_schema=True, math_schema=True
+    )
 
     with (
         patch.object(
@@ -2881,7 +2885,7 @@ async def test_collab_ticket_editor_viewer_and_visibility_branches():
         result = await documents.create_collab_ticket(
             project_id=project.id,
             document_id=document.id,
-            ticket_in=None,
+            ticket_in=capable,
             current_user=editor,
         )
     assert result["data"].can_edit is True
@@ -2906,7 +2910,7 @@ async def test_collab_ticket_editor_viewer_and_visibility_branches():
         result = await documents.create_collab_ticket(
             project_id=project.id,
             document_id=document.id,
-            ticket_in=None,
+            ticket_in=capable,
             current_user=viewer,
         )
     assert result["data"].can_edit is False
@@ -2933,7 +2937,7 @@ async def test_collab_ticket_editor_viewer_and_visibility_branches():
             await documents.create_collab_ticket(
                 project_id=project.id,
                 document_id=document.id,
-                ticket_in=None,
+                ticket_in=capable,
                 current_user=viewer,
             )
     assert error.value.code == ResponseCode.PROJECT_DOCUMENT_NOT_READY

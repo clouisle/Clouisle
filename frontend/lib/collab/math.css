@@ -1,0 +1,220 @@
+.colsland-math {
+  position: relative;
+  max-width: 100%;
+  border-radius: 0.375rem;
+  color: inherit;
+}
+
+.colsland-math [hidden] {
+  display: none !important;
+}
+
+.colsland-math-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.125rem;
+  padding: 0 0.125rem;
+  vertical-align: middle;
+}
+
+.colsland-math-block {
+  display: block;
+  margin: 0.375rem 0;
+  padding: 0.5rem 0.625rem;
+  overflow-x: auto;
+  border: 1px solid transparent;
+}
+
+.colsland-math:hover,
+.colsland-math:focus-within {
+  background: color-mix(in srgb, var(--foreground) 5%, transparent);
+  border-color: color-mix(in srgb, var(--border) 80%, transparent);
+}
+
+.colsland-math-render {
+  display: inline-block;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.colsland-math-block .colsland-math-render {
+  display: block;
+  min-width: 0;
+}
+
+.colsland-math-render .katex {
+  font-size: 1.05em;
+}
+
+.colsland-math-block .colsland-math-render .katex-display {
+  margin: 0;
+  text-align: center;
+}
+
+.colsland-math-source {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.875em;
+  word-break: break-word;
+}
+
+.colsland-math-error-label {
+  margin-left: 0.375rem;
+  color: var(--destructive, #dc2626);
+  font-size: 0.75em;
+  vertical-align: middle;
+}
+
+.colsland-math-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.125rem;
+  opacity: 0.45;
+  vertical-align: middle;
+  transition: opacity 120ms ease;
+}
+
+.colsland-math:hover > .colsland-math-actions,
+.colsland-math:focus-within > .colsland-math-actions {
+  opacity: 1;
+}
+
+.colsland-math-inline > .colsland-math-actions {
+  position: absolute;
+  bottom: calc(100% + 0.125rem);
+  left: 0;
+  z-index: 5;
+  padding: 0.125rem;
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 0.25rem;
+  background: var(--popover, var(--background, #fff));
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.12);
+  opacity: 0;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.colsland-math-inline:hover > .colsland-math-actions,
+.colsland-math-inline:focus-within > .colsland-math-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.colsland-math-action {
+  padding: 0.0625rem 0.25rem;
+  border: 0;
+  border-radius: 0.25rem;
+  background: transparent;
+  color: var(--muted-foreground, inherit);
+  font-size: 0.6875rem;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.colsland-math-action:hover,
+.colsland-math-action:focus-visible {
+  background: color-mix(in srgb, var(--foreground) 10%, transparent);
+  color: var(--foreground, inherit);
+}
+
+.colsland-math-editor {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+  max-width: 100%;
+}
+
+.colsland-math-block .colsland-math-editor {
+  display: flex;
+}
+
+.colsland-math-input {
+  min-width: 8rem;
+  max-width: min(28rem, 70vw);
+  padding: 0.1875rem 0.375rem;
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 0.25rem;
+  background: var(--background, transparent);
+  color: var(--foreground, inherit);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.colsland-math-edit-error {
+  flex-basis: 100%;
+  color: var(--destructive, #dc2626);
+  font-size: 0.75rem;
+}
+
+.colsland-math-block .colsland-math-copy-button,
+.colsland-math-block .colsland-math-edit-button {
+  position: absolute;
+  top: 0.125rem;
+  right: 0.25rem;
+  pointer-events: none;
+}
+
+.colsland-math-block:hover .colsland-math-copy-button,
+.colsland-math-block:hover .colsland-math-edit-button,
+.colsland-math-block:focus-within .colsland-math-copy-button,
+.colsland-math-block:focus-within .colsland-math-edit-button {
+  pointer-events: auto;
+}
+
+.colsland-math-block .colsland-math-copy-button {
+  right: 0.25rem;
+}
+
+.colsland-math-block .colsland-math-edit-button {
+  right: 3.25rem;
+}
+
+@media (pointer: coarse) {
+  .colsland-math-action {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /*
+   * Show only the active inline formula's toolbar. Every visible toolbar is
+   * hit-testable with 44px buttons, so adjacent formulas would otherwise stack
+   * overlapping controls and route taps to the wrong formula.
+   */
+  .colsland-math-inline:hover > .colsland-math-actions {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .colsland-math-inline[data-math-active='true'] > .colsland-math-actions,
+  .colsland-math-inline:focus-within > .colsland-math-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .colsland-math-inline[data-math-active='true'] {
+    background: color-mix(in srgb, var(--foreground) 5%, transparent);
+    border-color: color-mix(in srgb, var(--border) 80%, transparent);
+  }
+
+  .colsland-math-block .colsland-math-copy-button,
+  .colsland-math-block .colsland-math-edit-button {
+    pointer-events: auto;
+  }
+}
+
+/* History and reader views keep formula copy but never expose editing. */
+[data-colsland-readonly='true'] .colsland-math-edit-button,
+[data-colsland-readonly='true'] .colsland-math-editor {
+  display: none;
+}
+
+.bn-root[data-color-scheme='dark'] .colsland-math:hover,
+.bn-root[data-color-scheme='dark'] .colsland-math:focus-within {
+  background: color-mix(in srgb, white 7%, transparent);
+}
+.colsland-math-source-hidden {
+  font-size: 0;
+}
+

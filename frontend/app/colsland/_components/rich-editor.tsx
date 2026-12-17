@@ -77,6 +77,18 @@ import {
   setAgentTaskContext,
   setAgentTaskLabels,
 } from '@/lib/collab/agent-task'
+import {
+  formatMathMarkdown,
+  insertMathMarkdown,
+  insertPastedMath,
+  mathMarkdownExtension,
+  mathTargetFromElement,
+  requestMathEdit,
+  setMathLabels,
+  MATH_BLOCK_TYPE,
+  MATH_INLINE_TYPE,
+  type MathTarget,
+} from '@/lib/collab/math'
 import { revokeAllMediaUrls, setMediaContext } from '@/lib/collab/media'
 import {
   setMediaUploadListener,
@@ -663,7 +675,7 @@ export interface RichEditorCollaboration {
   synced?: boolean
 }
 
-type EditorContextMenuKind = 'media' | 'embed' | 'text' | 'general'
+type EditorContextMenuKind = 'media' | 'embed' | 'math' | 'text' | 'general'
 
 interface EditorContextMenuState {
   kind: EditorContextMenuKind
@@ -673,6 +685,8 @@ interface EditorContextMenuState {
     mime: string
     assetId: string
   } | null
+  /** Formula node under the pointer, if any. */
+  math: MathTarget | null
   /** Embed block source under the pointer; empty for other blocks. */
   embedUrl: string
   rowItem: HTMLElement | null
@@ -685,6 +699,7 @@ interface EditorContextMenuState {
 const EMPTY_CONTEXT_MENU: EditorContextMenuState = {
   kind: 'general',
   media: null,
+  math: null,
   embedUrl: '',
   rowItem: null,
   blockId: null,
@@ -914,6 +929,7 @@ export function RichEditor({
       collabYdoc && historyStorage
         ? [
             colslandShortcuts(),
+            mathMarkdownExtension(),
             YjsVersioningExtension({
               // The v13 adapter's public type fixes Attributions to `never`
               // even though the version controller forwards getAttributions at
@@ -924,7 +940,7 @@ export function RichEditor({
             YAttributionMarksExtension(),
             HistoryDiffExtension({ bridge: historyDiffBridge }),
           ]
-        : [colslandShortcuts()],
+        : [colslandShortcuts(), mathMarkdownExtension()],
     [collabYdoc, historyStorage, resolveUsers, historyDiffBridge],
   )
 
@@ -1132,6 +1148,21 @@ export function RichEditor({
 
   React.useEffect(() => {
     setMentionLabels({ pending: t('mentionPending') })
+  }, [t])
+
+  React.useEffect(() => {
+    setMathLabels({
+      formula: t('mathFormula'),
+      edit: t('mathEdit'),
+      copy: t('mathCopy'),
+      copied: t('mathCopied'),
+      apply: t('mathApply'),
+      cancel: t('mathCancel'),
+      invalid: t('mathInvalid'),
+      empty: t('mathEmpty'),
+      input: t('mathInputLabel'),
+      placeholder: t('mathPlaceholder'),
+    })
   }, [t])
 
   // Project agents are candidates for an explicit document run. The list only
@@ -1408,10 +1439,11 @@ export function RichEditor({
     setAgentTaskContext({
       projectId,
       documentId,
+      locale,
       canEdit: editable && !historyOpen,
     })
     return () => setAgentTaskContext(null)
-  }, [projectId, documentId, editable, historyOpen])
+  }, [projectId, documentId, editable, historyOpen, locale])
 
   React.useEffect(() => {
     const root = editor.domElement
@@ -2269,8 +2301,9 @@ export function RichEditor({
 
   const handleContextMenu = React.useCallback(
     (event: React.MouseEvent<HTMLDivElement>) => {
-      event.preventDefault()
       const target = event.target as HTMLElement | null
+      if (target?.closest('.colsland-math-editor')) return
+      event.preventDefault()
       const rowItem =
         target?.closest<HTMLElement>('[data-media-row-item="true"]') ?? null
       let media: EditorContextMenuState['media']
@@ -2292,6 +2325,7 @@ export function RichEditor({
             target?.closest<HTMLElement>('[data-content-type="embed"]') ?? null,
           ) ?? ''
       }
+      const math = mathTargetFromElement(target)
 
       const selection = window.getSelection()
       const anchorNode = selection?.anchorNode ?? null
@@ -2315,8 +2349,17 @@ export function RichEditor({
 
       const blockId = contextBlockId(target)
       setContextMenu({
-        kind: media ? 'media' : embedUrl ? 'embed' : hasSelection ? 'text' : 'general',
+        kind: math
+          ? 'math'
+          : media
+            ? 'media'
+            : embedUrl
+              ? 'embed'
+              : hasSelection
+                ? 'text'
+                : 'general',
         media,
+        math,
         embedUrl,
         rowItem,
         blockId,
@@ -2336,7 +2379,22 @@ export function RichEditor({
   }, [editor])
 
   const copyText = React.useCallback(() => {
-    const text = selectionRangeRef.current?.toString() ?? ''
+    const range = selectionRangeRef.current
+    if (!range) return
+    const fragment = range.cloneContents()
+    for (const math of fragment.querySelectorAll<HTMLElement>(
+      '[data-colsland-math]',
+    )) {
+      const target = mathTargetFromElement(math)
+      if (target) {
+        math.replaceWith(
+          document.createTextNode(
+            formatMathMarkdown(target.type, target.latex),
+          ),
+        )
+      }
+    }
+    const text = fragment.textContent ?? ''
     if (text) void navigator.clipboard.writeText(text).catch(() => undefined)
   }, [])
 
@@ -2345,7 +2403,9 @@ export function RichEditor({
       const text = await navigator.clipboard.readText()
       if (!text) return
       restoreSelection()
-      editor.insertInlineContent(text)
+      if (!insertMathMarkdown(editor, text)) {
+        editor.insertInlineContent(text)
+      }
     } catch {
       // Clipboard access can be denied; the native menu is still available
       // through keyboard shortcuts.
@@ -2391,6 +2451,45 @@ export function RichEditor({
     },
     [editor],
   )
+
+  const editMath = React.useCallback(() => {
+    if (!contextMenu.math) return
+    requestMathEdit(contextMenu.math.element)
+  }, [contextMenu.math])
+
+  const copyMath = React.useCallback(() => {
+    if (!contextMenu.math) return
+    const markdown = formatMathMarkdown(
+      contextMenu.math.type,
+      contextMenu.math.latex,
+    )
+    void navigator.clipboard.writeText(markdown).catch(() => undefined)
+  }, [contextMenu.math])
+
+  const deleteMath = React.useCallback(() => {
+    const math = contextMenu.math
+    if (!math) return
+    if (math.type === MATH_BLOCK_TYPE) {
+      deleteContextBlock(contextMenu.blockId)
+      return
+    }
+    const view = editor.prosemirrorView
+    if (!view) return
+    try {
+      const pos = view.posAtDOM(math.element, 0)
+      let targetPos = pos
+      let node = view.state.doc.nodeAt(targetPos)
+      if (node?.type.name !== MATH_INLINE_TYPE) {
+        targetPos = pos - 1
+        node = targetPos >= 0 ? view.state.doc.nodeAt(targetPos) : null
+      }
+      if (!node || node.type.name !== MATH_INLINE_TYPE) return
+      view.dispatch(view.state.tr.delete(targetPos, targetPos + node.nodeSize))
+      editor.focus()
+    } catch {
+      // The DOM node may already be detached after a remote deletion.
+    }
+  }, [contextMenu.blockId, contextMenu.math, deleteContextBlock, editor])
 
   const applyStyle = React.useCallback(
     (style: { bold?: true; italic?: true; underline?: true; strike?: true }) => {
@@ -2458,6 +2557,36 @@ export function RichEditor({
       element.removeEventListener('paste', onPaste, true)
     }
   }, [editor, editable, projectId])
+
+  React.useEffect(() => {
+    const element = dropRef.current
+    if (!element || !editable) return
+
+    const onMathPaste = (event: ClipboardEvent) => {
+      if (event.defaultPrevented) return
+      const target = event.target as HTMLElement | null
+      if (target?.closest('input, textarea')) return
+      if (!insertPastedMath(editor, event.clipboardData)) return
+      event.preventDefault()
+      event.stopPropagation()
+    }
+    const onMathDoubleClick = (event: MouseEvent) => {
+      const target = event.target as Element | null
+      if (target?.closest('input, textarea')) return
+      const math = mathTargetFromElement(target)
+      if (!math) return
+      event.preventDefault()
+      event.stopPropagation()
+      requestMathEdit(math.element)
+    }
+
+    element.addEventListener('paste', onMathPaste, true)
+    element.addEventListener('dblclick', onMathDoubleClick, true)
+    return () => {
+      element.removeEventListener('paste', onMathPaste, true)
+      element.removeEventListener('dblclick', onMathDoubleClick, true)
+    }
+  }, [editor, editable])
 
   React.useEffect(() => {
     const doc = collaboration?.ydoc
@@ -2708,6 +2837,34 @@ export function RichEditor({
         />
       )}
       <ContextMenuContent className="min-w-44">
+          {contextMenu.kind === 'math' && contextMenu.math && (
+            <>
+              {canEditDocument && (
+                <ContextMenuItem onClick={editMath}>
+                  <Pencil aria-hidden="true" />
+                  {t('mathEdit')}
+                </ContextMenuItem>
+              )}
+              <ContextMenuItem onClick={copyMath}>
+                <Copy aria-hidden="true" />
+                {t('mathCopy')}
+              </ContextMenuItem>
+              {canEditDocument && (
+                <>
+                  <ContextMenuSeparator />
+                  <ContextMenuItem
+                    variant="destructive"
+                    onClick={deleteMath}
+                  >
+                    <Trash2 aria-hidden="true" />
+                    {contextMenu.math.type === MATH_BLOCK_TYPE
+                      ? t('deleteBlock')
+                      : t('deleteText')}
+                  </ContextMenuItem>
+                </>
+              )}
+            </>
+          )}
           {contextMenu.kind === 'embed' && (
             <>
               <ContextMenuItem

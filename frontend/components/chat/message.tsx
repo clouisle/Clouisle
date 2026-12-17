@@ -191,6 +191,9 @@ const chatStreamdownPlugins: PluginConfig = {
   code: chatCodeHighlighter,
   math: chatMathPlugin,
 }
+const streamingChatStreamdownPlugins: PluginConfig = {
+  math: chatMathPlugin,
+}
 const SPEECH_STARTED_EVENT = 'clouisle:chat-speech-started'
 const SPEECH_HIGHLIGHT_CLASS = 'rounded-sm bg-yellow-200/80 px-0.5 text-foreground shadow-[inset_0_-0.45em_0_rgba(250,204,21,0.45)] dark:bg-yellow-300/35 dark:shadow-[inset_0_-0.45em_0_rgba(250,204,21,0.28)]'
 type ChatSpeechStartedEvent = CustomEvent<{ messageId: string }>
@@ -2516,7 +2519,341 @@ function LinkSafetyModal({
   )
 }
 
-const CODE_BLOCK_REGEX = /(```[\s\S]*?(?:```|$)|`[^`]*?(?:`|$))/g
+type MarkdownCodeSegment = { text: string; isCode: boolean }
+
+const OPENING_CODE_FENCE_REGEX = /^ {0,3}(`{3,}|~{3,})(.*)$/
+const CLOSING_CODE_FENCE_REGEX = /^ {0,3}(`+|~+)[ \t]*$/
+
+function consumeBlockquoteMarker(line: string, start: number): number | null {
+  let index = start
+  let spaces = 0
+  while (spaces < 3 && line[index] === ' ') {
+    index += 1
+    spaces += 1
+  }
+  if (line[index] !== '>') return null
+  index += 1
+  if (line[index] === ' ') index += 1
+  return index
+}
+
+function parseBlockquotePrefix(line: string): { depth: number; contentStart: number } {
+  let contentStart = 0
+  let depth = 0
+  while (true) {
+    const next = consumeBlockquoteMarker(line, contentStart)
+    if (next === null) break
+    contentStart = next
+    depth += 1
+  }
+  return { depth, contentStart }
+}
+
+function stripBlockquoteDepth(line: string, depth: number): { matched: boolean; contentStart: number } {
+  let contentStart = 0
+  for (let index = 0; index < depth; index += 1) {
+    const next = consumeBlockquoteMarker(line, contentStart)
+    if (next === null) return { matched: false, contentStart }
+    contentStart = next
+  }
+  return { matched: true, contentStart }
+}
+
+function measureLeadingIndent(text: string): { columns: number; chars: number } {
+  let columns = 0
+  let chars = 0
+  while (chars < text.length) {
+    if (text[chars] === ' ') {
+      columns += 1
+    } else if (text[chars] === '\t') {
+      columns += 4
+    } else {
+      break
+    }
+    chars += 1
+  }
+  return { columns, chars }
+}
+
+function stripIndentColumns(text: string, columns: number): string {
+  let consumed = 0
+  let index = 0
+  while (index < text.length && consumed < columns) {
+    if (text[index] === ' ') {
+      consumed += 1
+    } else if (text[index] === '\t') {
+      consumed += 4
+    } else {
+      break
+    }
+    index += 1
+  }
+  return text.slice(index)
+}
+
+function parseListMarkerContentIndent(
+  content: string,
+  indent: { columns: number; chars: number },
+): { contentIndent: number; contentStart: number } | null {
+  const rest = content.slice(indent.chars)
+  const match = /^([-+*]|\d{1,9}[.)])(?:([ \t]+)|$)/.exec(rest)
+  if (!match) return null
+  const marker = match[1]
+  if (/^[-*_]$/.test(marker)) {
+    const body = rest.trimEnd()
+    const markerChars = body.replace(/[ \t]/g, '')
+    if (markerChars.length >= 3 && [...markerChars].every((char) => char === marker)) {
+      return null
+    }
+  }
+  const whitespace = match[2] ?? ''
+  const whitespaceColumns = whitespace ? measureLeadingIndent(whitespace).columns : 0
+  const padding = whitespaceColumns === 0 || whitespaceColumns > 4 ? 1 : whitespaceColumns
+  const afterMarker = rest.slice(marker.length)
+  const contentRemainder = stripIndentColumns(afterMarker, padding)
+  return {
+    contentIndent: indent.columns + marker.length + padding,
+    contentStart: indent.chars + marker.length + afterMarker.length - contentRemainder.length,
+  }
+}
+
+function splitInlineCodeSegmentsInContainer(text: string): MarkdownCodeSegment[] {
+  const segments: MarkdownCodeSegment[] = []
+  let proseStart = 0
+  let index = 0
+
+  while (index < text.length) {
+    if (text[index] !== '`') {
+      index += 1
+      continue
+    }
+
+    let runEnd = index + 1
+    while (runEnd < text.length && text[runEnd] === '`') runEnd += 1
+    const runLength = runEnd - index
+
+    let closeStart = -1
+    let search = runEnd
+    while (search < text.length) {
+      if (text[search] !== '`') {
+        search += 1
+        continue
+      }
+      let candidateEnd = search + 1
+      while (candidateEnd < text.length && text[candidateEnd] === '`') candidateEnd += 1
+      if (candidateEnd - search === runLength) {
+        closeStart = search
+        break
+      }
+      search = candidateEnd
+    }
+
+    if (proseStart < index) {
+      segments.push({ text: text.slice(proseStart, index), isCode: false })
+    }
+    if (closeStart < 0) {
+      segments.push({ text: text.slice(index), isCode: true })
+      return segments
+    }
+    segments.push({ text: text.slice(index, closeStart + runLength), isCode: true })
+    index = closeStart + runLength
+    proseStart = index
+  }
+
+  if (proseStart < text.length) {
+    segments.push({ text: text.slice(proseStart), isCode: false })
+  }
+  return segments
+}
+
+function splitInlineCodeSegments(text: string): MarkdownCodeSegment[] {
+  if (!text) return []
+
+  const segments: MarkdownCodeSegment[] = []
+  const pushContainer = (start: number, end: number) => {
+    if (end > start) {
+      segments.push(...splitInlineCodeSegmentsInContainer(text.slice(start, end)))
+    }
+  }
+
+  let containerStart = 0
+  let position = 0
+  let previousQuoteDepth: number | null = null
+
+  while (position < text.length) {
+    const newlineIndex = text.indexOf('\n', position)
+    const lineEnd = newlineIndex === -1 ? text.length : newlineIndex
+    const nextLineStart = newlineIndex === -1 ? text.length : newlineIndex + 1
+    const rawLine = text.slice(position, lineEnd)
+    const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine
+    const { depth, contentStart } = parseBlockquotePrefix(line)
+    const content = line.slice(contentStart)
+    const isBlank = content.trim() === ''
+    const isHeading = /^ {0,3}#{1,6}(?:[ \t]|$)/.test(content)
+    const isListItem = /^[ \t]*(?:[-+*]|\d{1,9}[.)])(?:[ \t]+|$)/.test(content)
+    const breaksBefore = previousQuoteDepth !== null && (
+      isBlank || isHeading || isListItem || depth !== previousQuoteDepth
+    )
+
+    if (breaksBefore && position > containerStart) {
+      pushContainer(containerStart, position)
+      containerStart = position
+    }
+    if ((isBlank || isHeading) && nextLineStart > containerStart) {
+      pushContainer(containerStart, nextLineStart)
+      containerStart = nextLineStart
+    }
+
+    previousQuoteDepth = depth
+    position = nextLineStart
+  }
+
+  if (containerStart < text.length) {
+    pushContainer(containerStart, text.length)
+  }
+  return segments
+}
+
+function parseOpeningCodeFence(line: string): { char: '`' | '~'; length: number } | null {
+  const match = OPENING_CODE_FENCE_REGEX.exec(line)
+  if (!match) return null
+  const marker = match[1]
+  const char = marker[0] as '`' | '~'
+  // Backtick fences cannot carry backticks in their info string.
+  if (char === '`' && match[2].includes('`')) return null
+  return { char, length: marker.length }
+}
+
+function isClosingCodeFence(line: string, char: '`' | '~', length: number): boolean {
+  const match = CLOSING_CODE_FENCE_REGEX.exec(line)
+  return Boolean(match && match[1][0] === char && match[1].length >= length)
+}
+
+function splitMarkdownCodeSegments(input: string): MarkdownCodeSegment[] {
+  if (!input) return []
+
+  const segments: MarkdownCodeSegment[] = []
+  let proseStart = 0
+  let position = 0
+  let previousLineBlank = true
+  let previousLineIndentedCode = false
+  let activeQuoteDepth = 0
+  let listContentIndents: number[] = []
+
+  const pushProse = (end: number) => {
+    if (end <= proseStart) return
+    segments.push(...splitInlineCodeSegments(input.slice(proseStart, end)))
+    proseStart = end
+  }
+
+  while (position < input.length) {
+    const newlineIndex = input.indexOf('\n', position)
+    const lineEnd = newlineIndex === -1 ? input.length : newlineIndex
+    const nextLineStart = newlineIndex === -1 ? input.length : newlineIndex + 1
+    const rawLine = input.slice(position, lineEnd)
+    const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine
+    const { depth: quoteDepth, contentStart: quoteContentStart } = parseBlockquotePrefix(line)
+    if (quoteDepth !== activeQuoteDepth) {
+      listContentIndents = []
+    }
+    activeQuoteDepth = quoteDepth
+    const content = line.slice(quoteContentStart)
+    const isBlank = content.trim() === ''
+    const indent = measureLeadingIndent(content)
+
+    if (!isBlank) {
+      while (
+        listContentIndents.length > 0
+        && listContentIndents[listContentIndents.length - 1] > indent.columns
+      ) {
+        listContentIndents.pop()
+      }
+    }
+
+    let listContentIndent = listContentIndents[listContentIndents.length - 1] ?? 0
+    const listMarkerContentInfo = isBlank
+      ? null
+      : parseListMarkerContentIndent(content, indent)
+    const isListMarker = !isBlank
+      && listMarkerContentInfo !== null
+      && indent.columns - listContentIndent <= 3
+    let listMarkerRemainder: string | null = null
+    if (isListMarker && listMarkerContentInfo !== null) {
+      listContentIndents.push(listMarkerContentInfo.contentIndent)
+      listContentIndent = listMarkerContentInfo.contentIndent
+      listMarkerRemainder = content.slice(listMarkerContentInfo.contentStart)
+    }
+
+    const openingFenceCandidate = isListMarker
+      ? listMarkerRemainder
+      : stripIndentColumns(content, listContentIndent)
+    const openingFence = !isBlank && openingFenceCandidate !== null
+      ? parseOpeningCodeFence(openingFenceCandidate)
+      : null
+    if (openingFence) {
+      pushProse(position)
+      const openingQuoteDepth = quoteDepth
+      const openingListIndent = listContentIndent
+      let blockEnd = nextLineStart
+      let scan = nextLineStart
+      while (scan < input.length) {
+        const scanNewline = input.indexOf('\n', scan)
+        const scanLineEnd = scanNewline === -1 ? input.length : scanNewline
+        const scanNextLineStart = scanNewline === -1 ? input.length : scanNewline + 1
+        const scanRawLine = input.slice(scan, scanLineEnd)
+        const scanLine = scanRawLine.endsWith('\r') ? scanRawLine.slice(0, -1) : scanRawLine
+        const quoteStrip = stripBlockquoteDepth(scanLine, openingQuoteDepth)
+        if (!quoteStrip.matched) {
+          break
+        }
+        const scanContent = scanLine.slice(quoteStrip.contentStart)
+        if (openingListIndent > 0 && scanContent.trim() !== '') {
+          const scanIndent = measureLeadingIndent(scanContent)
+          if (scanIndent.columns < openingListIndent) {
+            break
+          }
+        }
+        const scanRelativeContent = stripIndentColumns(scanContent, openingListIndent)
+        if (isClosingCodeFence(scanRelativeContent, openingFence.char, openingFence.length)) {
+          blockEnd = scanNextLineStart
+          break
+        }
+        blockEnd = scanNextLineStart
+        scan = scanNextLineStart
+      }
+      segments.push({ text: input.slice(position, blockEnd), isCode: true })
+      position = blockEnd
+      proseStart = position
+      previousLineBlank = false
+      previousLineIndentedCode = false
+      continue
+    }
+
+    const relativeIndent = indent.columns - listContentIndent
+    if (
+      !isBlank
+      && !isListMarker
+      && relativeIndent >= 4
+      && (previousLineBlank || previousLineIndentedCode)
+    ) {
+      pushProse(position)
+      segments.push({ text: input.slice(position, nextLineStart), isCode: true })
+      position = nextLineStart
+      proseStart = position
+      previousLineBlank = false
+      previousLineIndentedCode = true
+      continue
+    }
+
+    previousLineBlank = isBlank
+    previousLineIndentedCode = false
+    position = nextLineStart
+  }
+
+  pushProse(input.length)
+  return segments
+}
+
 const ESCAPED_MATH_BLOCK_REGEX = /\\\[([\s\S]*?)\\\]/g
 const ESCAPED_MATH_INLINE_REGEX = /\\\(([\s\S]*?)\\\)/g
 const BARE_MATH_BLOCK_REGEX = /(^|\n)\s*\[((?:\[[^[\]]*\]|[^[\]])*)\]\s*(?=\n|$)/g
@@ -2571,23 +2908,13 @@ function collectCitedSourceIds(parts: MessagePart[]) {
     const text = part.text
     if (!text || (!text.includes('[[') && !text.includes('\ue200cite'))) continue
 
-    if (!text.includes('`')) {
-      for (const match of text.matchAll(CITATION_MARKER_REGEX)) {
+    for (const segment of splitMarkdownCodeSegments(text)) {
+      if (segment.isCode) continue
+      if (!segment.text.includes('[[') && !segment.text.includes('\ue200cite')) continue
+      for (const match of segment.text.matchAll(CITATION_MARKER_REGEX)) {
         sourceIds.add(match[1])
       }
-      for (const match of segmentMatchAll(text, LEGACY_CITATION_MARKER_REGEX)) {
-        sourceIds.add(match[1])
-      }
-      continue
-    }
-
-    for (const segment of text.split(CODE_BLOCK_REGEX)) {
-      if (!segment || segment.startsWith('`')) continue
-      if (!segment.includes('[[') && !segment.includes('\ue200cite')) continue
-      for (const match of segment.matchAll(CITATION_MARKER_REGEX)) {
-        sourceIds.add(match[1])
-      }
-      for (const match of segmentMatchAll(segment, LEGACY_CITATION_MARKER_REGEX)) {
+      for (const match of segmentMatchAll(segment.text, LEGACY_CITATION_MARKER_REGEX)) {
         sourceIds.add(match[1])
       }
     }
@@ -2603,17 +2930,12 @@ function normalizeTightStrongMarkers(input: string) {
     return input || ''
   }
 
-  if (!input.includes('`')) {
-    return normalizeStrongMarkersOutsideTables(input)
-  }
-
-  return input
-    .split(CODE_BLOCK_REGEX)
+  return splitMarkdownCodeSegments(input)
     .map((segment) => {
-      if (!segment || segment.startsWith('`') || !segment.includes('**')) {
-        return segment
+      if (segment.isCode || !segment.text.includes('**')) {
+        return segment.text
       }
-      return normalizeStrongMarkersOutsideTables(segment)
+      return normalizeStrongMarkersOutsideTables(segment.text)
     })
     .join('')
 }
@@ -2644,22 +2966,130 @@ function normalizeBareLatexFormulaLines(input: string) {
     .join('\n')
 }
 
+function stripBlockquotePrefixesFromFormula(formula: string, depth: number): string {
+  if (!formula.includes('\n')) return formula
+  return formula
+    .split('\n')
+    .map((line, index) => {
+      if (index === 0) return line
+      const stripped = stripBlockquoteDepth(line, depth)
+      return stripped.matched ? line.slice(stripped.contentStart) : line
+    })
+    .join('\n')
+}
+
+function replaceEscapedDisplayMathInContainer(
+  match: string,
+  formula: string,
+  offset: number,
+  whole: string,
+): string {
+  const lineStart = whole.lastIndexOf('\n', offset - 1) + 1
+  const prefixPart = whole.slice(lineStart, offset)
+  const quote = parseBlockquotePrefix(prefixPart)
+  if (quote.depth === 0) {
+    return `\n\n$$\n${formula}\n$$`
+  }
+
+  const quotePrefix = prefixPart.slice(0, quote.contentStart)
+  const blankQuotePrefix = quotePrefix.replace(/[ \t]+$/, '')
+  const before = prefixPart.slice(quote.contentStart)
+  const matchEnd = offset + match.length
+  const lineEnd = whole.indexOf('\n', matchEnd)
+  const after = whole.slice(matchEnd, lineEnd === -1 ? whole.length : lineEnd)
+  const hasBefore = before.trim() !== ''
+  const hasAfter = after.trim() !== ''
+  const normalizedFormula = stripBlockquotePrefixesFromFormula(formula, quote.depth).trim()
+  const prefixedFormulaLines = normalizedFormula
+    .split('\n')
+    .map((line) => `${quotePrefix}${line}`)
+    .join('\n')
+  const leading = hasBefore ? `\n${blankQuotePrefix}\n${quotePrefix}` : ''
+  const trailing = hasAfter ? `\n${quotePrefix}` : ''
+
+  return `${leading}$$\n${prefixedFormulaLines}\n${quotePrefix}$$${trailing}`
+}
+
+function advanceDisplayMathRegion(lineContent: string, region: 'none' | 'dollars' | 'escaped') {
+  let index = 0
+  while (index < lineContent.length) {
+    if (region === 'dollars') {
+      const close = lineContent.indexOf('$$', index)
+      if (close === -1) return region
+      region = 'none'
+      index = close + 2
+      continue
+    }
+    if (region === 'escaped') {
+      const close = lineContent.indexOf('\\]', index)
+      if (close === -1) return region
+      region = 'none'
+      index = close + 2
+      continue
+    }
+    const dollars = lineContent.indexOf('$$', index)
+    const escaped = lineContent.indexOf('\\[', index)
+    if (dollars === -1 && escaped === -1) return region
+    if (escaped !== -1 && (dollars === -1 || escaped < dollars)) {
+      region = 'escaped'
+      index = escaped + 2
+    } else {
+      region = 'dollars'
+      index = dollars + 2
+    }
+  }
+  return region
+}
+
+function normalizeQuotedBareDisplayMath(input: string): string {
+  if (!input.includes('[')) return input
+
+  let changed = false
+  let displayRegion: 'none' | 'dollars' | 'escaped' = 'none'
+  const result: string[] = []
+  for (const rawLine of input.split('\n')) {
+    const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine
+    const quote = parseBlockquotePrefix(line)
+    const content = line.slice(quote.contentStart)
+    const insideDisplay = displayRegion !== 'none'
+
+    if (quote.depth === 0 || insideDisplay) {
+      result.push(rawLine)
+      displayRegion = advanceDisplayMathRegion(content, displayRegion)
+      continue
+    }
+
+    const match = /^\s*\[((?:\[[^[\]]*\]|[^[\]])*)\]\s*$/.exec(content)
+    if (!match || !MATH_COMMAND_REGEX.test(match[1])) {
+      result.push(rawLine)
+      displayRegion = advanceDisplayMathRegion(content, displayRegion)
+      continue
+    }
+
+    const prefix = line.slice(0, quote.contentStart)
+    const normalizedFormula = match[1].trim()
+    result.push(
+      `${prefix}$$`,
+      ...normalizedFormula.split('\n').map((formulaLine) => `${prefix}${formulaLine}`),
+      `${prefix}$$`,
+    )
+    changed = true
+  }
+  return changed ? result.join('\n') : input
+}
+
 function normalizeBareMathDelimiters(input: string) {
   if (!input) {
     return ''
   }
 
-  return input
-    .split(CODE_BLOCK_REGEX)
+  return splitMarkdownCodeSegments(input)
     .map((segment) => {
-      if (!segment) {
-        return ''
+      if (segment.isCode) {
+        return segment.text
       }
-      if (segment.startsWith('`')) {
-        return segment
-      }
-      return normalizeBareLatexFormulaLines(segment)
-        .replace(ESCAPED_MATH_BLOCK_REGEX, (_, formula: string) => `\n\n$$\n${formula}\n$$`)
+      return normalizeQuotedBareDisplayMath(normalizeBareLatexFormulaLines(segment.text))
+        .replace(ESCAPED_MATH_BLOCK_REGEX, replaceEscapedDisplayMathInContainer)
         .replace(ESCAPED_MATH_INLINE_REGEX, (_, formula: string) => `$${formula}$`)
         .replace(BARE_MATH_BLOCK_REGEX, (match, prefix: string, formula: string) => {
           if (!MATH_COMMAND_REGEX.test(formula)) {
@@ -2677,17 +3107,18 @@ function normalizeBareMathDelimiters(input: string) {
     .join('')
 }
 
-function normalizeMessageText(input: string, normalizeMath: boolean) {
-  const normalized = normalizeMath ? normalizeBareMathDelimiters(input) : input
+function normalizeMessageText(input: string) {
+  const normalized = normalizeBareMathDelimiters(input)
   return normalizeTightStrongMarkers(normalized)
 }
 function prepareCitationMarkdown(
   text: string,
   sources: CitationSourcePart[],
-  isStreaming: boolean,
-  hideCitations: boolean
+  hideCitations: boolean,
+  processCitations = true
 ) {
-  const normalizedText = normalizeMessageText(text, !isStreaming)
+  const normalizedText = normalizeMessageText(text)
+  if (!processCitations) return normalizedText
   if (hideCitations) return stripCitationMarkers(normalizedText)
   const hasCitationPrefix = normalizedText.includes('[[') || normalizedText.includes('\ue200')
 
@@ -2711,27 +3142,16 @@ function prepareCitationMarkdown(
     return index ? `[${index}](${CITATION_HREF_PREFIX}${encodeURIComponent(sourceId)})` : ''
   }
 
-  if (!normalizedText.includes('`')) {
-    return normalizedText
-      .replace(CITATION_MARKER_REGEX, renderCitation)
-      .replace(LEGACY_CITATION_MARKER_REGEX, renderCitation)
-      .replace(CITATION_PROTOCOL_MARKER_REGEX, '')
-      .replace(LEGACY_CITATION_PROTOCOL_MARKER_REGEX, '')
-      .replace(INCOMPLETE_CITATION_SUFFIX_REGEX, '')
-      .replace(LEGACY_INCOMPLETE_CITATION_SUFFIX_REGEX, '')
-  }
-
-  return normalizedText
-    .split(CODE_BLOCK_REGEX)
+  return splitMarkdownCodeSegments(normalizedText)
     .map((segment) => {
-      if (!segment) return ''
-      if (segment.startsWith('`')) {
-        return stripCitationMarkers(segment)
+      if (!segment.text) return ''
+      if (segment.isCode) {
+        return stripCitationMarkers(segment.text)
       }
-      if (!segment.includes('[[') && !segment.includes('\ue200')) {
-        return segment
+      if (!segment.text.includes('[[') && !segment.text.includes('\ue200')) {
+        return segment.text
       }
-      return segment
+      return segment.text
         .replace(CITATION_MARKER_REGEX, renderCitation)
         .replace(LEGACY_CITATION_MARKER_REGEX, renderCitation)
         .replace(CITATION_PROTOCOL_MARKER_REGEX, '')
@@ -2746,6 +3166,7 @@ export const TextWithCitations = React.memo(function TextWithCitations({
   text,
   sources,
   hideCitations = false,
+  processCitations = true,
   isStreaming = false,
   activeSpeechSentence,
   onOpenCodePreview,
@@ -2754,6 +3175,8 @@ export const TextWithCitations = React.memo(function TextWithCitations({
   text: string
   sources: CitationSourcePart[]
   hideCitations?: boolean
+  /** Set to false to render literal citation markers for non-chat Markdown. */
+  processCitations?: boolean
   isStreaming?: boolean
   activeSpeechSentence?: string | null
   onOpenCodePreview?: (payload: ChatPreviewPayload) => void
@@ -2763,8 +3186,8 @@ export const TextWithCitations = React.memo(function TextWithCitations({
   const containerRef = React.useRef<HTMLDivElement>(null)
 
   const processedText = React.useMemo(() => (
-    prepareCitationMarkdown(text, sources, isStreaming, hideCitations)
-  ), [text, sources, isStreaming, hideCitations])
+    prepareCitationMarkdown(text, sources, hideCitations, processCitations)
+  ), [text, sources, hideCitations, processCitations])
   const clearSpeechHighlight = React.useCallback(() => {
     const highlightedElements = containerRef.current?.querySelectorAll('mark[data-speech-highlight="true"]')
     if (!highlightedElements) {
@@ -2977,7 +3400,7 @@ export const TextWithCitations = React.memo(function TextWithCitations({
         isAnimating={isStreaming}
         components={components}
         rehypePlugins={rehypePlugins}
-        plugins={isStreaming ? undefined : chatStreamdownPlugins}
+        plugins={isStreaming ? streamingChatStreamdownPlugins : chatStreamdownPlugins}
         linkSafety={{
           enabled: true,
           onLinkCheck: (url) => (
@@ -2994,6 +3417,7 @@ export const TextWithCitations = React.memo(function TextWithCitations({
   )
 }, (prevProps, nextProps) => (
   prevProps.hideCitations === nextProps.hideCitations
+  && prevProps.processCitations === nextProps.processCitations
   && prevProps.text === nextProps.text
   && prevProps.sources === nextProps.sources
   && prevProps.isStreaming === nextProps.isStreaming

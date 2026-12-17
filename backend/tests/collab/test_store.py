@@ -15,6 +15,8 @@ from app.collab.store import (
     build_state,
     create_checkpoint,
     document_requires_mention_schema,
+    document_requires_math_schema,
+    document_required_schema_capabilities,
     has_updates,
     load_history_page,
     load_state,
@@ -628,5 +630,40 @@ async def test_document_requires_mention_schema_reads_checkpoint_and_update_log(
         await append_update(mentioned.id, _mention_update())
         await create_checkpoint(mentioned.id, force=True, reason="marker")
         assert await document_requires_mention_schema(mentioned.id) is True
+    finally:
+        await Tortoise.close_connections()
+
+
+def _math_update(tag: str = "mathInline") -> bytes:
+    doc = Doc()
+    doc.get("document-store", type=XmlFragment).children.append(
+        XmlElement(tag, attributes={"latex": "x^2"})
+    )
+    return doc.get_update()
+
+
+@pytest.mark.anyio
+async def test_document_requires_math_schema_reads_checkpoint_and_update_log():
+    await _init_db()
+    try:
+        document = await _create_document()
+        assert await document_requires_math_schema(document.id) is False
+        assert await document_required_schema_capabilities(document.id) == frozenset()
+
+        await append_update(document.id, _plain_update())
+        assert await document_requires_math_schema(document.id) is False
+        await create_checkpoint(document.id, force=True, reason="marker")
+        assert await document_requires_math_schema(document.id) is False
+
+        await append_update(document.id, _math_update())
+        assert await document_requires_math_schema(document.id) is True
+        assert await document_required_schema_capabilities(document.id) == {
+            "math_schema"
+        }
+
+        blocked = await _create_document()
+        await append_update(blocked.id, _math_update("mathBlock"))
+        await create_checkpoint(blocked.id, force=True, reason="marker")
+        assert await document_requires_math_schema(blocked.id) is True
     finally:
         await Tortoise.close_connections()

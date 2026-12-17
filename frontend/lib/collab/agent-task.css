@@ -292,24 +292,6 @@
   margin-bottom: 0;
 }
 
-.colsland-agent-task-result.is-markdown table {
-  border-collapse: collapse;
-  margin: 6px 0;
-}
-
-.colsland-agent-task-result.is-markdown th,
-.colsland-agent-task-result.is-markdown td {
-  border: 1px solid var(--border);
-  padding: 4px 8px;
-}
-
-.colsland-agent-task-result.is-markdown pre {
-  overflow-x: auto;
-  border-radius: 8px;
-  background: var(--muted);
-  padding: 8px 10px;
-}
-
 /* Generated project assets attached to a completed run. */
 .colsland-agent-task-artifacts {
   display: flex;

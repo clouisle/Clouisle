@@ -21,6 +21,7 @@ def _ticket(
     edit=True,
     expires_in=120,
     doc=None,
+    **claims,
 ):
     issued_at = now_utc()
     return jwt.encode(
@@ -33,6 +34,7 @@ def _ticket(
             "edit": edit,
             "iat": issued_at,
             "exp": issued_at + timedelta(seconds=expires_in),
+            **claims,
         },
         settings.SECRET_KEY,
         algorithm=settings.ALGORITHM,
@@ -85,6 +87,28 @@ async def test_decode_ticket_rejects_expired_and_mismatched_tokens():
     )
     with pytest.raises(auth.CollabRejected):
         auth.decode_ticket(other_document, uuid4())
+
+
+@pytest.mark.anyio
+async def test_decode_ticket_capabilities_reads_declared_schema_flags():
+    user_id, project_id, document_id = uuid4(), uuid4(), uuid4()
+    legacy = _ticket(user_id=user_id, project_id=project_id, document_id=document_id)
+    assert auth.decode_ticket_capabilities(legacy, document_id) == frozenset()
+
+    capable = _ticket(
+        user_id=user_id,
+        project_id=project_id,
+        document_id=document_id,
+        mention_schema=True,
+        agent_task_schema=True,
+        math_schema=True,
+    )
+    assert auth.decode_ticket_capabilities(capable, document_id) == {
+        "mention_schema",
+        "agent_task_schema",
+        "math_schema",
+    }
+    assert auth.decode_ticket(capable, document_id) == (user_id, project_id, True)
 
 
 @pytest.mark.anyio

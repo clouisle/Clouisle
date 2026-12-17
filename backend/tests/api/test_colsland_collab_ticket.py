@@ -15,6 +15,7 @@ from app.models.colsland import (
     ProjectDocumentYUpdate,
 )
 from app.models.user import Team
+from app.schemas.colsland import ProjectDocumentCollabTicketRequest
 from app.schemas.response import BusinessError, ResponseCode
 
 
@@ -307,6 +308,9 @@ async def test_capable_ticket_allows_document_with_mention(monkeypatch):
         editor = await documents.create_collab_ticket(
             project_id=project.id,
             document_id=document.id,
+            ticket_in=ProjectDocumentCollabTicketRequest(
+                mention_schema=True, agent_task_schema=True, math_schema=True
+            ),
             current_user=SimpleNamespace(id=uuid4()),
         )
         assert editor["data"].bootstrap_required is False
@@ -315,6 +319,9 @@ async def test_capable_ticket_allows_document_with_mention(monkeypatch):
         viewer = await documents.create_collab_ticket(
             project_id=project.id,
             document_id=document.id,
+            ticket_in=ProjectDocumentCollabTicketRequest(
+                mention_schema=True, agent_task_schema=True, math_schema=True
+            ),
             current_user=SimpleNamespace(id=uuid4()),
         )
         assert viewer["data"].can_edit is False
@@ -337,3 +344,88 @@ def _agent_state(tag: str) -> bytes:
         XmlElement(tag, attributes={"blockId": str(uuid4())})
     )
     return doc.get_update()
+
+
+def _math_state(tag: str = "mathInline") -> bytes:
+    doc = Doc()
+    doc.get("document-store", type=XmlFragment).children.append(
+        XmlElement(
+            tag,
+            attributes={"latex": "x^2"},
+        )
+    )
+    return doc.get_update()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("tag", ["mathInline", "mathBlock"])
+async def test_legacy_ticket_is_rejected_for_formula_state_and_capable_is_allowed(
+    monkeypatch, tag
+):
+    project, document = await _setup()
+    try:
+        await ProjectDocumentYUpdate.create(
+            document_id=document.id, update=_math_state(tag)
+        )
+        monkeypatch.setattr(documents, "check_project_access", _access("editor"))
+
+        with pytest.raises(BusinessError) as error:
+            await documents.create_collab_ticket(
+                project_id=project.id,
+                document_id=document.id,
+                current_user=SimpleNamespace(id=uuid4()),
+            )
+        assert error.value.status_code == 426
+        assert error.value.code == ResponseCode.PROJECT_DOCUMENT_CONFLICT
+        assert error.value.data == {"reason": "client_schema_upgrade_required"}
+
+        result = await documents.create_collab_ticket(
+            project_id=project.id,
+            document_id=document.id,
+            ticket_in=ProjectDocumentCollabTicketRequest(math_schema=True),
+            current_user=SimpleNamespace(id=uuid4()),
+        )
+        assert result["data"].bootstrap_required is False
+        claims = jwt.decode(
+            result["data"].ticket,
+            settings.SECRET_KEY,
+            algorithms=[settings.ALGORITHM],
+            audience="colsland-collab",
+        )
+        assert claims["math_schema"] is True
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_formula_snapshot_is_gated_before_bootstrap_claim(monkeypatch):
+    project, document = await _setup()
+    try:
+        document.content = [
+            {
+                "type": "paragraph",
+                "content": [{"type": "mathInline", "props": {"latex": "x^2"}}],
+            }
+        ]
+        await document.save()
+        monkeypatch.setattr(documents, "check_project_access", _access("editor"))
+
+        with pytest.raises(BusinessError) as error:
+            await documents.create_collab_ticket(
+                project_id=project.id,
+                document_id=document.id,
+                current_user=SimpleNamespace(id=uuid4()),
+            )
+        assert error.value.status_code == 426
+        assert error.value.data == {"reason": "client_schema_upgrade_required"}
+        assert not await ProjectDocumentCollab.filter(document_id=document.id).exists()
+
+        result = await documents.create_collab_ticket(
+            project_id=project.id,
+            document_id=document.id,
+            ticket_in=ProjectDocumentCollabTicketRequest(math_schema=True),
+            current_user=SimpleNamespace(id=uuid4()),
+        )
+        assert result["data"].bootstrap_required is True
+    finally:
+        await Tortoise.close_connections()

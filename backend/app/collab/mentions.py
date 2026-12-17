@@ -10,17 +10,22 @@ from pycrdt import Doc, XmlElement, XmlFragment, XmlText
 
 from app.api.v1.colsland.access import check_project_access
 from app.collab.protocol import MentionIntent, update_client_ids
+from app.collab.schema import (
+    AGENT_MENTION_TAG as AGENT_MENTION_TAG,
+    AGENT_NODE_TAGS as AGENT_NODE_TAGS,
+    AGENT_TASK_TAG as AGENT_TASK_TAG,
+    DOCUMENT_FRAGMENT,
+    MATH_BLOCK_TAG as MATH_BLOCK_TAG,
+    MATH_INLINE_TAG as MATH_INLINE_TAG,
+    MATH_NODE_TAGS as MATH_NODE_TAGS,
+    MENTION_TAG,
+)
 from app.models.colsland import ProjectDocument, ProjectMember
 from app.models.user import TeamMember, User
 from app.schemas.response import BusinessError
 
-DOCUMENT_FRAGMENT = "document-store"
-MENTION_TAG = "mention"
 # Agent task nodes belonging to the newer client schema. A legacy client that
 # cannot represent these would drop or corrupt them, so tickets are gated.
-AGENT_MENTION_TAG = "agentMention"
-AGENT_TASK_TAG = "agentTask"
-AGENT_NODE_TAGS = frozenset({AGENT_MENTION_TAG, AGENT_TASK_TAG})
 MENTION_LABEL_MAX_LENGTH = 50
 
 

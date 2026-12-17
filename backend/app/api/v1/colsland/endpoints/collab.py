@@ -11,6 +11,7 @@ from pycrdt.websocket.asgi_server import ASGIWebsocket
 from app.collab.auth import CollabRejected, authorize
 from app.collab.channel import AuthorizedChannel
 from app.collab.runtime import collab_runtime
+from app.collab.schema import schema_capabilities_of
 from app.collab.server import CollabDocumentGone, CollabStateTooLarge
 
 logger = logging.getLogger(__name__)
@@ -59,6 +60,7 @@ async def document_collab_socket(websocket: WebSocket, document_id: UUID) -> Non
         room=str(document_id),
         user_id=identity.user.id,
         read_only=not identity.can_edit,
+        schema_capabilities=schema_capabilities_of(identity),
         on_close=lambda code: websocket.close(code=code),
     )
     try:

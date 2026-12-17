@@ -40,6 +40,8 @@ Colsland documents are BlockNote rich-text documents inside a project workspace.
 
 Permissions follow the project role model: `owner` and `editor` can write, `viewer` is read-only. Team owners/admins act as project owners.
 
+Documents support inline and display math using LaTeX source, rendered with KaTeX. Formula source is retained in the collaborative document; rendering does not provide LaTeX compilation, equation numbering or paper typesetting. Upgrade frontend and backend together: clients without formula-schema support cannot safely edit formula-bearing documents. Import and export of formulas is a separate capability.
+
 ## Project logo
 
 In **Project settings → Project logo**, project managers can upload, replace, or remove the image shown on the project card and in the workspace sidebar.

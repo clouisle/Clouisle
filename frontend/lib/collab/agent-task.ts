@@ -4,7 +4,11 @@ import { createBlockSpec, defaultBlockSpecs } from '@blocknote/core'
 import * as React from 'react'
 import { createElement } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Streamdown } from 'streamdown'
+import type { AbstractIntlMessages } from 'use-intl'
+import { TextWithCitations } from '@/components/chat/message'
+import { NextIntlClientProvider } from '@/lib/i18n'
+import { defaultLocale, type Locale } from '@/i18n/config'
+import { isLocale, loadMessages } from '@/i18n/messages'
 import { Check, Copy, FileInput, MessageCircle, MessageSquarePlus, Trash2 } from 'lucide-react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
@@ -17,6 +21,17 @@ import { notifyMediaUploaded } from './media-upload'
 import './agent-task.css'
 
 type AnyBlockSpec = (typeof defaultBlockSpecs)[keyof typeof defaultBlockSpecs]
+const EMPTY_SOURCES: React.ComponentProps<typeof TextWithCitations>['sources'] = []
+
+const resultMessagesByLocale = new Map<Locale, AbstractIntlMessages>()
+
+function getResultMessages(locale: Locale): AbstractIntlMessages {
+  const cached = resultMessagesByLocale.get(locale)
+  if (cached) return cached
+  const messages = loadMessages(locale) as AbstractIntlMessages
+  resultMessagesByLocale.set(locale, messages)
+  return messages
+}
 
 /**
  * Result block for one document agent task.
@@ -120,6 +135,7 @@ export function setAgentTaskLabels(next: AgentTaskBlockLabels): void {
 export interface AgentTaskContext {
   projectId: string
   documentId: string
+  locale?: string
   /** Only an editable, live document may insert the result into its body. */
   canEdit: boolean
 }
@@ -445,6 +461,7 @@ export function AgentTaskView({
   const artifacts = task?.status === 'completed' ? (task.result?.artifacts ?? []) : []
   const pendingVideos = task?.status === 'completed' ? (task.result?.pending_videos ?? []) : []
   const resultText = task?.result?.text ?? ''
+  const resultLocale = isLocale(activeContext?.locale) ? activeContext.locale : defaultLocale
   const errorLabel = task?.error_code
     ? labels.errorCodes[task.error_code] ?? labels.failed
     : labels.failed
@@ -596,7 +613,15 @@ export function AgentTaskView({
                 ? createElement(
                     'div',
                     { className: 'colsland-agent-task-result is-markdown' },
-                    createElement(Streamdown, null, resultText),
+                    createElement(NextIntlClientProvider, {
+                      locale: resultLocale,
+                      messages: getResultMessages(resultLocale),
+                      children: createElement(TextWithCitations, {
+                        text: resultText,
+                        sources: EMPTY_SOURCES,
+                        processCitations: false,
+                      }),
+                    }),
                   )
                 : createElement(
                     'div',

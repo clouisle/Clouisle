@@ -110,6 +110,7 @@ async function requestTicket(
       return await colslandApi.createDocumentTicket(projectId, documentId, {
         mention_schema: true,
         agent_task_schema: true,
+        math_schema: true,
       })
     } catch (error) {
       if (error instanceof ApiError && error.code === NOT_READY_CODE) {

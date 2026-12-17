@@ -6,6 +6,7 @@ import { createRoot, type Root } from 'react-dom/client'
 
 import { ApiError } from '@/lib/api/client'
 import { colslandApi, type DocumentAgentTask } from '@/lib/api/colsland'
+import { useLocale, useTranslations } from '@/lib/i18n'
 import { revokeAllMediaUrls, setMediaContext } from './media'
 import { setMediaOpenListener, type MediaOpenRequest } from './media-preview'
 import { setMediaUploadListener } from './media-upload'
@@ -67,6 +68,7 @@ let refreshAgentTask: (projectId: string, documentId: string, taskId: string) =>
 const getTask = mock<(projectId: string, documentId: string, taskId: string) => Promise<DocumentAgentTask>>()
 const originalGetAssetMediaUrl = colslandApi.getAssetMediaUrl
 let getAssetMediaUrl: (projectId: string, assetId: string) => Promise<{ url: string; expires_at: number }>
+const LOCALE_PROBE_TEXT = '请查看 [外部链接](https://example.com/doc)。'
 
 let container: HTMLDivElement
 let root: Root
@@ -74,6 +76,26 @@ let root: Root
 beforeAll(async () => {
   // The block module evaluates BlockNote specs and CSS imports, so it must be
   // loaded after the happy-dom globals above exist; a static import would hoist.
+  // Capture the real renderer before the test-only locale probe replaces it.
+  const messageModule = await import('@/components/chat/message')
+  const RealTextWithCitations = messageModule.TextWithCitations
+  function LocaleProbe() {
+    const locale = useLocale()
+    const t = useTranslations('chat.message')
+    return React.createElement(
+      'span',
+      { 'data-agent-task-locale-probe': true },
+      `${locale}:${t('linkSafetyTitle')}`,
+    )
+  }
+  function TextWithCitationsHarness(props: React.ComponentProps<typeof RealTextWithCitations>) {
+    if (props.text === LOCALE_PROBE_TEXT) return React.createElement(LocaleProbe)
+    return React.createElement(RealTextWithCitations, props)
+  }
+  mock.module('@/components/chat/message', () => ({
+    ...messageModule,
+    TextWithCitations: TextWithCitationsHarness,
+  }))
   const taskModule = await import('./agent-task')
   AgentTaskView = taskModule.AgentTaskView as unknown as AgentTaskViewComponent
   agentTaskStatusLabel = taskModule.agentTaskStatusLabel
@@ -331,6 +353,54 @@ describe('AgentTaskView', () => {
     expect(container.querySelector('[data-agent-task-artifacts]')).not.toBeNull()
     expect(container.querySelector('[aria-label="Preview report.csv"]')).not.toBeNull()
     expect(container.querySelector('[aria-label="Copy result"]')).not.toBeNull()
+  })
+
+  test('renders math in a completed document agent result without changing code', async () => {
+    getTask.mockResolvedValue({
+      ...completedTask,
+      id: 'task-math-result',
+      result: {
+        text: '精度约为 $1\\times10^{-6}$ rad，能量 $1.5\\times10^{4}$ 倍。 `代码 $x$`',
+        format: 'markdown',
+      },
+    })
+    renderView('task-math-result')
+
+    await waitFor(() => container.querySelectorAll('.katex').length === 2)
+    expect(container.querySelector('code')?.textContent).toBe('代码 $x$')
+    expect(container.querySelector('.colsland-agent-task-result')?.textContent).toContain('精度约为')
+  })
+
+  test('keeps literal citation examples in completed markdown results', async () => {
+    getTask.mockResolvedValue({
+      ...completedTask,
+      id: 'task-citation-example',
+      result: {
+        text: 'Use `[[cite:example]]` literally.',
+        format: 'markdown',
+      },
+    })
+    renderView('task-citation-example')
+
+    const code = await waitForElement<HTMLElement>('.colsland-agent-task-result code')
+    expect(code.textContent).toBe('[[cite:example]]')
+    expect(container.textContent).toContain('[[cite:example]]')
+  })
+
+  test('renders completed result tables with the same Markdown controls as chat', async () => {
+    getTask.mockResolvedValue({
+      ...completedTask,
+      id: 'task-table-result',
+      result: {
+        text: '| 对象 | 特征尺度 |\n| --- | --- |\n| 癌细胞 | $10^9$ |',
+        format: 'markdown',
+      },
+    })
+    renderView('task-table-result')
+    const table = await waitForElement<HTMLTableElement>('.colsland-agent-task-result table')
+    expect(table.querySelector('th')?.textContent).toBe('对象')
+    expect(table.querySelector('.katex')).not.toBeNull()
+    expect(container.querySelector('[data-streamdown="table-wrapper"]')).not.toBeNull()
   })
 
   test('renders an artifact-only result with inline image, video and file link', async () => {
@@ -903,5 +973,33 @@ describe('agent task actions and block spec', () => {
     getTask.mockRejectedValue(new Error('offline'))
     const second = await ensureAgentTaskLoaded('project-1', 'document-1', 'task-uncached')
     expect(second).toBeNull()
+  })
+
+  test('passes Chinese intl messages to markdown results and falls back for unsupported locales', async () => {
+    getTask.mockResolvedValue({
+      ...completedTask,
+      id: 'task-zh-messages',
+      result: { text: LOCALE_PROBE_TEXT, format: 'markdown' },
+    })
+    setAgentTaskContext({
+      projectId: 'project-1',
+      documentId: 'document-1',
+      locale: 'zh',
+      canEdit: true,
+    })
+    renderView('task-zh-messages')
+    const zhProbe = await waitForElement<HTMLElement>('[data-agent-task-locale-probe]')
+    expect(zhProbe.textContent).toBe('zh:要打开链接吗？')
+
+    act(() => setAgentTaskContext({
+      projectId: 'project-1',
+      documentId: 'document-1',
+      locale: 'fr',
+      canEdit: true,
+    }))
+    await waitFor(
+      () => container.querySelector('[data-agent-task-locale-probe]')?.textContent === 'en:Open link?',
+    )
+    expect(container.querySelector('[data-agent-task-locale-probe]')?.textContent).toBe('en:Open link?')
   })
 })

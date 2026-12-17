@@ -165,7 +165,7 @@ mock.module('streamdown', () => ({
 mock.module('shiki', () => ({ bundledLanguages: { javascript: {} }, codeToTokens }))
 mock.module('@streamdown/math', () => ({ createMathPlugin: () => ({}) }))
 // Dynamic import is required so Bun module mocks are registered before Message evaluates.
-const { Message } = await import('./message')
+const { Message, TextWithCitations } = await import('./message')
 
 const roots: Root[] = []
 afterEach(() => {
@@ -1985,6 +1985,157 @@ describe('message behavior', () => {
     expect(html).toContain('[plain words]')
     expect(html).toContain('(plain words)')
     expect(html).toContain('$\\cos{x}$')
+  })
+
+  test('keeps math out of fenced and indented code', () => {
+    renderToStaticMarkup(<Message message={{ id: 'math-code-fences', role: 'assistant', parts: [{
+      type: 'text',
+      state: 'done',
+      text: '中文公式 \\(x^2\\)\n\n~~~tex\n\\(tilde\\)\n~~~\n\n```tex\n\\(backtick\\)\n```\n\n    \\(indented\\)\n\n结束 \\(y\\)',
+    }] }} />)
+
+    expect(lastStreamdownProps.children).toBe('中文公式 $x^2$\n\n~~~tex\n\\(tilde\\)\n~~~\n\n```tex\n\\(backtick\\)\n```\n\n    \\(indented\\)\n\n结束 $y$')
+  })
+
+  test('scopes list indentation to its blockquote container', () => {
+    renderToStaticMarkup(<Message message={{ id: 'quote-after-list', role: 'assistant', parts: [{
+      type: 'text',
+      state: 'done',
+      text: '- item\n\n>     \\(x\\)',
+    }] }} />)
+
+    expect(lastStreamdownProps.children).toBe('- item\n\n>     \\(x\\)')
+
+    renderToStaticMarkup(<Message message={{ id: 'quote-list-continuation', role: 'assistant', parts: [{
+      type: 'text',
+      state: 'done',
+      text: '> - item\n>\n>     \\(x\\)',
+    }] }} />)
+
+    expect(lastStreamdownProps.children).toBe('> - item\n>\n>     $x$')
+  })
+
+  test('recognizes code fences on list marker and continuation lines', () => {
+    renderToStaticMarkup(<Message message={{ id: 'list-marker-fence', role: 'assistant', parts: [{
+      type: 'text',
+      state: 'done',
+      text: '- ~~~tex\n  \\(x\\)\n  ~~~\n\n  \\(y\\)',
+    }] }} />)
+
+    expect(lastStreamdownProps.children).toBe('- ~~~tex\n  \\(x\\)\n  ~~~\n\n  $y$')
+
+    renderToStaticMarkup(<Message message={{ id: 'list-continuation-fence', role: 'assistant', parts: [{
+      type: 'text',
+      state: 'done',
+      text: '- item\n\n  ~~~tex\n  \\(x\\)\n  ~~~\n\n  \\(y\\)',
+    }] }} />)
+
+    expect(lastStreamdownProps.children).toBe('- item\n\n  ~~~tex\n  \\(x\\)\n  ~~~\n\n  $y$')
+  })
+
+  test('keeps display math inside its blockquote container', () => {
+    renderToStaticMarkup(<Message message={{ id: 'quoted-display-math', role: 'assistant', parts: [{
+      type: 'text',
+      state: 'done',
+      text: '> \\[x\\]',
+    }] }} />)
+
+    expect(lastStreamdownProps.children).toBe('> $$\n> x\n> $$')
+
+    renderToStaticMarkup(<Message message={{ id: 'multiline-quoted-display-math', role: 'assistant', parts: [{
+      type: 'text',
+      state: 'done',
+      text: '> \\[\n> x + y\n> \\]',
+    }] }} />)
+
+    expect(lastStreamdownProps.children).toBe('> $$\n> x + y\n> $$')
+
+    renderToStaticMarkup(<Message message={{ id: 'quoted-bare-display-math', role: 'assistant', parts: [{
+      type: 'text',
+      state: 'done',
+      text: '> [\\frac{1}{2}]',
+    }] }} />)
+
+    expect(lastStreamdownProps.children).toBe('> $$\n> \\frac{1}{2}\n> $$')
+
+    renderToStaticMarkup(<Message message={{ id: 'root-display-math', role: 'assistant', parts: [{
+      type: 'text',
+      state: 'done',
+      text: '\\[x\\]',
+    }] }} />)
+
+    expect(lastStreamdownProps.children).toBe('\n\n$$\nx\n$$')
+  })
+
+  test('keeps bracket formula lines inside quoted display math untouched', () => {
+    renderToStaticMarkup(<Message message={{ id: 'quoted-dollar-display-bracket', role: 'assistant', parts: [{
+      type: 'text',
+      state: 'done',
+      text: '> $$\n> [\\frac{1}{2}]\n> $$\n>\n> [\\frac{3}{4}]',
+    }] }} />)
+
+    expect(lastStreamdownProps.children).toBe(
+      '> $$\n> [\\frac{1}{2}]\n> $$\n>\n> $$\n> \\frac{3}{4}\n> $$',
+    )
+
+    renderToStaticMarkup(<Message message={{ id: 'quoted-escaped-display-bracket', role: 'assistant', parts: [{
+      type: 'text',
+      state: 'done',
+      text: '> \\[\n> [\\frac{1}{2}]\n> \\]',
+    }] }} />)
+
+    expect(lastStreamdownProps.children).toBe('> $$\n> [\\frac{1}{2}]\n> $$')
+  })
+
+  test('matches inline code within each paragraph and keeps list continuation citations', () => {
+    renderToStaticMarkup(<Message
+      message={{
+        id: 'paragraph-and-list-boundaries',
+        role: 'assistant',
+        parts: [
+          {
+            type: 'text',
+            state: 'done',
+            text: 'First `\n\nSee \\(x\\) [[cite:src]] `\n\n1. First\n\n    More [[cite:list_src]]',
+          },
+          { type: 'source-url', sourceId: 'src', url: 'https://example.test/src' },
+          { type: 'source-url', sourceId: 'list_src', url: 'https://example.test/list' },
+        ],
+      }}
+    />)
+
+    expect(lastStreamdownProps.children).toBe(
+      'First `\n\nSee $x$ [1](#clouisle-citation=src) `\n\n1. First\n\n    More [2](#clouisle-citation=list_src)',
+    )
+  })
+
+  test('keeps inline code across soft line breaks and protects quoted code fences', () => {
+    renderToStaticMarkup(<Message message={{
+      id: 'soft-break-and-quote',
+      role: 'assistant',
+      parts: [{ type: 'text', state: 'done', text: '> ~~~tex\n> \\(x\\)\n> ~~~\n\n> \\(y\\)' }],
+    }} />)
+
+    expect(lastStreamdownProps.children).toBe('> ~~~tex\n> \\(x\\)\n> ~~~\n\n> $y$')
+
+    renderToStaticMarkup(<Message message={{
+      id: 'soft-break',
+      role: 'assistant',
+      parts: [{ type: 'text', state: 'done', text: 'Before `\\(code\nspan\\)` and \\(prose\\)' }],
+    }} />)
+    expect(lastStreamdownProps.children).toBe('Before `\\(code\nspan\\)` and $prose$')
+  })
+
+  test('renders literal citation markers and normalizes math when citation processing is off', () => {
+    renderToStaticMarkup(<TextWithCitations
+      text={'Literal `[[cite:example]]` and [[cite:prose]] with \\(x\\)'}
+      sources={[]}
+      processCitations={false}
+    />)
+
+    expect(lastStreamdownProps.children).toBe(
+      'Literal `[[cite:example]]` and [[cite:prose]] with $x$',
+    )
   })
 
   test('highlights the actively spoken plain-text sentence and clears it on completion', async () => {
