@@ -400,13 +400,21 @@ test('paginates member candidates on load more, scroll, retry, and menu close', 
     expect(titles()).toEqual(['Ada', 'Bob', 'Cara', 'Dan'])
     expect(menu.querySelector('.colsland-mention-menu-footer')).toBeNull()
 
-    // Reload, trigger load-more in flight, and cancel it by closing the @ menu.
+    // Closing the menu clears accumulated pages so reopening fetches page 1 fresh.
+    const suggestion = editor!.getExtension('suggestionMenu') as { store: { setState: (state: unknown) => void }, closeMenu: () => void }
+    await act(async () => {
+      suggestion.store.setState({ show: true, triggerCharacter: '@', query: '', referencePos: new DOMRect() })
+      await new Promise(resolve => setTimeout(resolve, 50))
+    })
+    await act(async () => {
+      suggestion.store.setState({ show: false, triggerCharacter: '@', query: '', referencePos: new DOMRect() })
+      await new Promise(resolve => setTimeout(resolve, 50))
+    })
     await waitForItems(host)
     let resolveInFlight: ((value: unknown) => void) | undefined
     search.mockImplementationOnce(
       () => new Promise(resolve => { resolveInFlight = resolve }),
     )
-    const suggestion = editor!.getExtension('suggestionMenu') as { store: { setState: (state: unknown) => void }, closeMenu: () => void }
     await act(async () => {
       suggestion.store.setState({ show: true, triggerCharacter: '@', query: '', referencePos: new DOMRect() })
       await new Promise(resolve => setTimeout(resolve, 50))
@@ -425,6 +433,112 @@ test('paginates member candidates on load more, scroll, retry, and menu close', 
     resolveInFlight?.({ items: [{ id: 'u-99', username: 'Late', avatar_url: '' }], next_cursor: null })
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
     expect(titles()).toEqual(['Ada', 'Bob'])
+  } finally {
+    listAgents.mockRestore(); listMembers.mockRestore(); search.mockRestore()
+    awareness.destroy(); ydoc.destroy()
+  }
+})
+
+test('preserves loaded member pages when agent suggestions resolve late', async () => {
+  let resolveAgents: ((value: typeof agents) => void) | undefined
+  const listAgents = spyOn(colslandApi, 'listAgents').mockImplementation(
+    () => new Promise(resolve => { resolveAgents = resolve }) as never,
+  )
+  const listMembers = spyOn(colslandApi, 'listMembers').mockResolvedValue([])
+  const search = spyOn(colslandApi, 'searchDocumentMentionCandidates').mockImplementation(async (_project, _document, _query, cursor) => {
+    if (!cursor) {
+      return {
+        items: [{ id: 'u-1', username: 'Ada', avatar_url: '' }],
+        next_cursor: 'cursor-2',
+      } as never
+    }
+    return {
+      items: [{ id: 'u-2', username: 'Bob', avatar_url: '' }],
+      next_cursor: null,
+    } as never
+  })
+  const { host, ydoc, awareness } = await mount(async () => ({ status: 'unavailable' }))
+  try {
+    await waitForItems(host)
+    const menu = host.querySelector<HTMLElement>('.bn-suggestion-menu.colsland-mention-menu')!
+    const titles = () =>
+      [...menu.querySelectorAll('.bn-suggestion-menu-item .bn-mt-suggestion-menu-item-title')].map(item => item.textContent)
+    expect(titles()).toEqual(['Ada'])
+
+    await act(async () => {
+      menu.querySelector<HTMLButtonElement>('.colsland-mention-menu-more')!.click()
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    expect(titles()).toEqual(['Ada', 'Bob'])
+
+    // Resolving listAgents after page 2 loads must preserve Ada + Bob instead of resetting to page 1.
+    await act(async () => {
+      resolveAgents?.([agents[0]!])
+      await new Promise(resolve => setTimeout(resolve, 50))
+    })
+    expect(titles()).toEqual(['Writer', 'Ada', 'Bob'])
+  } finally {
+    listAgents.mockRestore(); listMembers.mockRestore(); search.mockRestore()
+    awareness.destroy(); ydoc.destroy()
+  }
+})
+
+test('invalidates in-flight pagination when mentionEnabled becomes false', async () => {
+  const listAgents = spyOn(colslandApi, 'listAgents').mockResolvedValue([])
+  const listMembers = spyOn(colslandApi, 'listMembers').mockResolvedValue([])
+  let resolvePage2: ((value: unknown) => void) | undefined
+  const search = spyOn(colslandApi, 'searchDocumentMentionCandidates').mockImplementation(async (_project, _document, _query, cursor) => {
+    if (!cursor) {
+      return {
+        items: [{ id: 'u-1', username: 'Ada', avatar_url: '' }],
+        next_cursor: 'cursor-2',
+      } as never
+    }
+    return await new Promise(resolve => { resolvePage2 = resolve }) as never
+  })
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  const ydoc = new Y.Doc()
+  const awareness = new Awareness(ydoc)
+  const provider = { awareness, destroy: () => undefined, on: () => undefined, off: () => undefined } as never
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+  roots.push(root)
+  const deliverMention = async () => ({ status: 'unavailable' })
+  const renderWithSynced = async (synced: boolean) => {
+    await act(async () => root.render(
+      <NextIntlClientProvider locale="en" timeZone="UTC" messages={platformMessages}>
+        <RichEditor
+          documentId="document-1"
+          projectId="project-1"
+          collaboration={{ ydoc, provider, synced, user: { name: 'Ada', color: '#3366ff' }, deliverMention: deliverMention as never }}
+        />
+      </NextIntlClientProvider>,
+    ))
+  }
+  try {
+    await renderWithSynced(true)
+    await waitForItems(host)
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('.colsland-mention-menu-more')!.click()
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+
+    // Sync loss disables mentionEnabled and unmounts MentionMenuEscape.
+    await renderWithSynced(false)
+
+    // Late page 2 response must be discarded and must not poison future queries.
+    resolvePage2?.({
+      items: [{ id: 'u-99', username: 'Stale', avatar_url: '' }],
+      next_cursor: null,
+    })
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+
+    await renderWithSynced(true)
+    await waitForItems(host)
+    const titles = [...host.querySelectorAll('.bn-suggestion-menu-item .bn-mt-suggestion-menu-item-title')].map(item => item.textContent)
+    expect(titles).toEqual(['Ada'])
+    expect(host.querySelector('.colsland-mention-menu-footer')).not.toBeNull()
   } finally {
     listAgents.mockRestore(); listMembers.mockRestore(); search.mockRestore()
     awareness.destroy(); ydoc.destroy()

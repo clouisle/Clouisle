@@ -1190,14 +1190,10 @@ export function RichEditor({
   const mentionMenuMetaRef = React.useRef<MentionMenuMeta>(INITIAL_MENTION_MENU_META)
   const mentionMenuMetaListenersRef = React.useRef(new Set<() => void>())
   const mentionPaginationRef = React.useRef<{
-    query: string
-    members: ProjectDocumentMentionCandidate[]
-    nextCursor: string | null
-  } | null>(null)
-  const readyMergedMembersRef = React.useRef<{
     token: number
     query: string
     members: ProjectDocumentMentionCandidate[]
+    nextCursor: string | null
   } | null>(null)
   const loadingMoreRequestIdRef = React.useRef<number | null>(null)
   const mentionPageTokenRef = React.useRef(0)
@@ -1238,7 +1234,6 @@ export function RichEditor({
   )
   const resetMentionPagination = React.useCallback(() => {
     mentionPaginationRef.current = null
-    readyMergedMembersRef.current = null
     loadingMoreRequestIdRef.current = null
     setMentionMenuMeta({
       hasMore: false,
@@ -1809,6 +1804,21 @@ export function RichEditor({
     Boolean(collaboration?.deliverMention) &&
     (collaboration?.synced ?? true)
 
+  const prevMentionSessionRef = React.useRef({
+    mentionEnabled,
+    projectId,
+    documentId,
+  })
+  React.useEffect(() => {
+    const prev = prevMentionSessionRef.current
+    prevMentionSessionRef.current = { mentionEnabled, projectId, documentId }
+    const projectChanged =
+      prev.projectId !== projectId || prev.documentId !== documentId
+    if ((prev.mentionEnabled && !mentionEnabled) || projectChanged) {
+      handleMentionMenuClose()
+    }
+  }, [mentionEnabled, projectId, documentId, handleMentionMenuClose])
+
   const buildMentionAgentItems = React.useCallback(
     (query: string): MentionSuggestionItem[] => {
       const normalized = query.trim().toLocaleLowerCase()
@@ -1853,12 +1863,15 @@ export function RichEditor({
   const getMentionItems = React.useCallback(
     async (query: string): Promise<MentionSuggestionItem[]> => {
       if (!projectId || !mentionEnabled) return []
-      const ready = readyMergedMembersRef.current
-      if (ready && ready.token === mentionPageToken && ready.query === query) {
-        readyMergedMembersRef.current = null
+      const cached = mentionPaginationRef.current
+      if (
+        cached &&
+        cached.query === query &&
+        cached.token === mentionPageToken
+      ) {
         return [
           ...buildMentionAgentItems(query),
-          ...buildMentionMemberItems(ready.members),
+          ...buildMentionMemberItems(cached.members),
         ]
       }
       const requestId = ++mentionRequestIdRef.current
@@ -1887,6 +1900,7 @@ export function RichEditor({
         }
         const nextCursor = page.next_cursor ?? null
         mentionPaginationRef.current = {
+          token: mentionPageTokenRef.current,
           query,
           members: page.items,
           nextCursor,
@@ -1952,17 +1966,13 @@ export function RichEditor({
         ...page.items.filter(member => !seen.has(member.id)),
       ]
       const nextCursor = page.next_cursor ?? null
-      mentionPaginationRef.current = {
-        query: current.query,
-        members: merged,
-        nextCursor,
-      }
       const nextToken = mentionPageTokenRef.current + 1
       mentionPageTokenRef.current = nextToken
-      readyMergedMembersRef.current = {
+      mentionPaginationRef.current = {
         token: nextToken,
         query: current.query,
         members: merged,
+        nextCursor,
       }
       setMentionMenuMeta({
         hasMore: Boolean(nextCursor),
