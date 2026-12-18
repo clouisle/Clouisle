@@ -239,14 +239,36 @@ function agentCandidateIcon(
   )
 }
 
+interface MentionMenuMeta {
+  searchError: boolean
+  hasMore: boolean
+  loadingMore: boolean
+  loadMoreError: boolean
+}
+
+const INITIAL_MENTION_MENU_META: MentionMenuMeta = {
+  searchError: false,
+  hasMore: false,
+  loadingMore: false,
+  loadMoreError: false,
+}
+
 /**
  * BlockNote's suggestion plugin has no Escape handling. Close only the `@`
  * menu so Escape never swallows the key while the slash menu is open.
  */
-function MentionMenuEscape() {
+function MentionMenuEscape({ onClose }: { onClose?: () => void }) {
   const suggestionMenu = useExtension(SuggestionMenu)
   const state = useExtensionState(SuggestionMenu)
   const open = Boolean(state?.show && state.triggerCharacter === '@')
+  const wasOpenRef = React.useRef(false)
+
+  React.useEffect(() => {
+    if (wasOpenRef.current && !open) {
+      onClose?.()
+    }
+    wasOpenRef.current = open
+  }, [open, onClose])
 
   React.useEffect(() => {
     if (!open) return
@@ -1164,9 +1186,66 @@ export function RichEditor({
   const checkMentionBlocksRef = React.useRef<() => void>(() => undefined)
   const pendingMentionBlocksRef = React.useRef(new Map<string, string>())
   const [mentionPending, setMentionPending] = React.useState(false)
-  const [mentionSearchError, setMentionSearchError] = React.useState(false)
   const mentionRequestIdRef = React.useRef(0)
+  const mentionMenuMetaRef = React.useRef<MentionMenuMeta>(INITIAL_MENTION_MENU_META)
+  const mentionMenuMetaListenersRef = React.useRef(new Set<() => void>())
+  const mentionPaginationRef = React.useRef<{
+    token: number
+    query: string
+    members: ProjectDocumentMentionCandidate[]
+    nextCursor: string | null
+  } | null>(null)
+  const loadingMoreRequestIdRef = React.useRef<number | null>(null)
+  const mentionPageTokenRef = React.useRef(0)
+  const [mentionPageToken, setMentionPageToken] = React.useState(0)
   const mountedRef = React.useRef(true)
+
+  const setMentionMenuMeta = React.useCallback(
+    (patch: Partial<MentionMenuMeta>) => {
+      const prev = mentionMenuMetaRef.current
+      const next = { ...prev, ...patch }
+      if (
+        next.searchError === prev.searchError &&
+        next.hasMore === prev.hasMore &&
+        next.loadingMore === prev.loadingMore &&
+        next.loadMoreError === prev.loadMoreError
+      ) {
+        return
+      }
+      mentionMenuMetaRef.current = next
+      for (const listener of mentionMenuMetaListenersRef.current) {
+        listener()
+      }
+    },
+    [],
+  )
+  const subscribeMentionMenuMeta = React.useCallback(
+    (listener: () => void) => {
+      mentionMenuMetaListenersRef.current.add(listener)
+      return () => {
+        mentionMenuMetaListenersRef.current.delete(listener)
+      }
+    },
+    [],
+  )
+  const getMentionMenuMeta = React.useCallback(
+    () => mentionMenuMetaRef.current,
+    [],
+  )
+  const resetMentionPagination = React.useCallback(() => {
+    mentionPaginationRef.current = null
+    loadingMoreRequestIdRef.current = null
+    setMentionMenuMeta({
+      hasMore: false,
+      loadingMore: false,
+      loadMoreError: false,
+    })
+  }, [setMentionMenuMeta])
+  const handleMentionMenuClose = React.useCallback(() => {
+    mentionRequestIdRef.current += 1
+    resetMentionPagination()
+    setMentionMenuMeta({ searchError: false })
+  }, [resetMentionPagination, setMentionMenuMeta])
 
   React.useEffect(() => {
     mountedRef.current = true
@@ -1725,22 +1804,25 @@ export function RichEditor({
     Boolean(collaboration?.deliverMention) &&
     (collaboration?.synced ?? true)
 
-  // Debounce one query and drop any response that a newer query superseded.
-  const getMentionItems = React.useCallback(
-    async (query: string): Promise<MentionSuggestionItem[]> => {
-      if (!projectId || !mentionEnabled) return []
-      const requestId = ++mentionRequestIdRef.current
-      const { promise, resolve } = Promise.withResolvers<void>()
-      setTimeout(resolve, MENTION_SEARCH_DEBOUNCE_MS)
-      await promise
-      if (
-        requestId !== mentionRequestIdRef.current ||
-        !mountedRef.current
-      ) {
-        return []
-      }
+  const prevMentionSessionRef = React.useRef({
+    mentionEnabled,
+    projectId,
+    documentId,
+  })
+  React.useEffect(() => {
+    const prev = prevMentionSessionRef.current
+    prevMentionSessionRef.current = { mentionEnabled, projectId, documentId }
+    const projectChanged =
+      prev.projectId !== projectId || prev.documentId !== documentId
+    if ((prev.mentionEnabled && !mentionEnabled) || projectChanged) {
+      handleMentionMenuClose()
+    }
+  }, [mentionEnabled, projectId, documentId, handleMentionMenuClose])
+
+  const buildMentionAgentItems = React.useCallback(
+    (query: string): MentionSuggestionItem[] => {
       const normalized = query.trim().toLocaleLowerCase()
-      const agentItems: MentionSuggestionItem[] = projectAgents
+      return projectAgents
         .filter(agent => {
           if (!normalized) return true
           return (
@@ -1756,8 +1838,54 @@ export function RichEditor({
           avatar_url: agent.avatar_url,
           title: agent.name || agent.agent_id,
           group: t('agentMentionCandidatesGroup'),
+          badge: t('agentMentionBadge'),
           icon: agentCandidateIcon(agent),
         }))
+    },
+    [projectAgents, t],
+  )
+
+  const buildMentionMemberItems = React.useCallback(
+    (candidates: ProjectDocumentMentionCandidate[]): MentionSuggestionItem[] =>
+      candidates.map(candidate => ({
+        kind: 'member',
+        id: candidate.id,
+        username: candidate.username || candidate.id,
+        avatar_url: candidate.avatar_url,
+        title: candidate.username || candidate.id,
+        group: t('mentionCandidatesGroup'),
+        icon: mentionCandidateIcon(candidate),
+      })),
+    [t],
+  )
+
+  // Debounce one query and drop any response that a newer query superseded.
+  const getMentionItems = React.useCallback(
+    async (query: string): Promise<MentionSuggestionItem[]> => {
+      if (!projectId || !mentionEnabled) return []
+      const cached = mentionPaginationRef.current
+      if (
+        cached &&
+        cached.query === query &&
+        cached.token === mentionPageToken
+      ) {
+        return [
+          ...buildMentionAgentItems(query),
+          ...buildMentionMemberItems(cached.members),
+        ]
+      }
+      const requestId = ++mentionRequestIdRef.current
+      resetMentionPagination()
+      const { promise, resolve } = Promise.withResolvers<void>()
+      setTimeout(resolve, MENTION_SEARCH_DEBOUNCE_MS)
+      await promise
+      if (
+        requestId !== mentionRequestIdRef.current ||
+        !mountedRef.current
+      ) {
+        return []
+      }
+      const agentItems = buildMentionAgentItems(query)
       try {
         const page = await colslandApi.searchDocumentMentionCandidates(
           projectId,
@@ -1770,29 +1898,98 @@ export function RichEditor({
         ) {
           return []
         }
-        setMentionSearchError(false)
-        const memberItems: MentionSuggestionItem[] = page.items.map(candidate => ({
-          kind: 'member',
-          id: candidate.id,
-          username: candidate.username || candidate.id,
-          avatar_url: candidate.avatar_url,
-          title: candidate.username || candidate.id,
-          group: t('mentionCandidatesGroup'),
-          icon: mentionCandidateIcon(candidate),
-        }))
-        return [...agentItems, ...memberItems]
+        const nextCursor = page.next_cursor ?? null
+        mentionPaginationRef.current = {
+          token: mentionPageTokenRef.current,
+          query,
+          members: page.items,
+          nextCursor,
+        }
+        setMentionMenuMeta({
+          searchError: false,
+          hasMore: Boolean(nextCursor),
+          loadingMore: false,
+          loadMoreError: false,
+        })
+        return [...agentItems, ...buildMentionMemberItems(page.items)]
       } catch {
         if (
           requestId === mentionRequestIdRef.current &&
           mountedRef.current
         ) {
-          setMentionSearchError(true)
+          setMentionMenuMeta({ searchError: true })
         }
         return agentItems
       }
     },
-    [projectId, documentId, mentionEnabled, projectAgents, t],
+    [
+      projectId,
+      documentId,
+      mentionEnabled,
+      mentionPageToken,
+      buildMentionAgentItems,
+      buildMentionMemberItems,
+      resetMentionPagination,
+      setMentionMenuMeta,
+    ],
   )
+
+  const loadMoreMentionCandidates = React.useCallback(async () => {
+    const current = mentionPaginationRef.current
+    if (
+      !projectId ||
+      !mentionEnabled ||
+      !current?.nextCursor ||
+      loadingMoreRequestIdRef.current !== null
+    ) {
+      return
+    }
+    const requestId = mentionRequestIdRef.current
+    loadingMoreRequestIdRef.current = requestId
+    setMentionMenuMeta({ loadingMore: true, loadMoreError: false })
+    try {
+      const page = await colslandApi.searchDocumentMentionCandidates(
+        projectId,
+        documentId,
+        current.query.slice(0, 100),
+        current.nextCursor,
+      )
+      if (
+        requestId !== mentionRequestIdRef.current ||
+        !mountedRef.current
+      ) {
+        return
+      }
+      const seen = new Set(current.members.map(member => member.id))
+      const merged = [
+        ...current.members,
+        ...page.items.filter(member => !seen.has(member.id)),
+      ]
+      const nextCursor = page.next_cursor ?? null
+      const nextToken = mentionPageTokenRef.current + 1
+      mentionPageTokenRef.current = nextToken
+      mentionPaginationRef.current = {
+        token: nextToken,
+        query: current.query,
+        members: merged,
+        nextCursor,
+      }
+      setMentionMenuMeta({
+        hasMore: Boolean(nextCursor),
+        loadingMore: false,
+        loadMoreError: false,
+      })
+      setMentionPageToken(nextToken)
+    } catch {
+      if (requestId === mentionRequestIdRef.current && mountedRef.current) {
+        setMentionMenuMeta({ loadingMore: false, loadMoreError: true })
+      }
+    } finally {
+      if (loadingMoreRequestIdRef.current === requestId) {
+        loadingMoreRequestIdRef.current = null
+      }
+    }
+  }, [projectId, documentId, mentionEnabled, setMentionMenuMeta])
 
   // `@` is only a command at a word boundary and never in code blocks. A
   // pending mention also blocks a second fork: the editor is still isolated
@@ -1829,8 +2026,7 @@ export function RichEditor({
       if (item.kind === 'agent') {
         // Selecting an agent only inserts a reference. No task is created
         // here; the Run button next to the chip is the explicit action.
-        mentionRequestIdRef.current += 1
-        setMentionSearchError(false)
+        handleMentionMenuClose()
         const agentId = item.agentId ?? item.id
         try {
           editor.insertInlineContent([
@@ -1861,8 +2057,7 @@ export function RichEditor({
       const mentionBlockId = editor.getTextCursorPosition().block.id
       const mentionId = randomUuid()
       mentionPendingRef.current = mentionId
-      mentionRequestIdRef.current += 1
-      setMentionSearchError(false)
+      handleMentionMenuClose()
       // Mark the node before it renders so the preview explains that no
       // recipient has been notified yet.
       setMentionState(mentionId, 'pending')
@@ -1921,7 +2116,14 @@ export function RichEditor({
         update: preview.update,
       }).then(finish, () => finish(null))
     },
-    [collaboration, mentionEnabled, editor, onChange, t],
+    [
+      collaboration,
+      mentionEnabled,
+      editor,
+      onChange,
+      handleMentionMenuClose,
+      t,
+    ],
   )
 
   /* ---------------------------------------------------------------------- */
@@ -2164,25 +2366,62 @@ export function RichEditor({
     const Menu = (props: SuggestionMenuProps<MentionSuggestionItem>) => {
       const Components = useComponentsContext()!
       const { items, loadingState, selectedIndex, onItemClick } = props
+      const meta = React.useSyncExternalStore(
+        subscribeMentionMenuMeta,
+        getMentionMenuMeta,
+        getMentionMenuMeta,
+      )
+      const footerRef = React.useRef<HTMLDivElement | null>(null)
+      React.useEffect(() => {
+        if (!meta.hasMore || meta.loadingMore || meta.loadMoreError) return
+        const menu = footerRef.current?.closest<HTMLElement>('.bn-suggestion-menu')
+        if (!menu) return
+        const onScroll = () => {
+          if (menu.scrollHeight <= menu.clientHeight) return
+          if (menu.scrollTop + menu.clientHeight >= menu.scrollHeight - 24) {
+            void loadMoreMentionCandidates()
+          }
+        }
+        menu.addEventListener('scroll', onScroll, { passive: true })
+        return () => menu.removeEventListener('scroll', onScroll)
+      }, [meta.hasMore, meta.loadingMore, meta.loadMoreError])
       const loading =
-        loadingState === 'loading-initial' || loadingState === 'loading'
+        loadingState === 'loading-initial' ||
+        (loadingState === 'loading' && items.length === 0)
+      const renderedItems: React.ReactNode[] = []
+      let currentGroup: string | undefined
+      items.forEach((item, index) => {
+        if (item.group !== currentGroup) {
+          currentGroup = item.group
+          renderedItems.push(
+            <Components.SuggestionMenu.Label
+              key={`group:${currentGroup}`}
+              className="bn-suggestion-menu-label"
+            >
+              {currentGroup}
+            </Components.SuggestionMenu.Label>,
+          )
+        }
+        renderedItems.push(
+          <Components.SuggestionMenu.Item
+            key={`${item.kind}:${item.id}`}
+            id={`bn-suggestion-menu-item-${index}`}
+            className="bn-suggestion-menu-item"
+            isSelected={index === selectedIndex}
+            onClick={() => onItemClick?.(item)}
+            item={item}
+          />,
+        )
+      })
       return (
         <Components.SuggestionMenu.Root
           id="bn-suggestion-menu"
-          className="bn-suggestion-menu"
+          className="bn-suggestion-menu colsland-mention-menu"
         >
-          {items.map((item, index) => (
-            <Components.SuggestionMenu.Item
-              key={`${item.kind}:${item.id}`}
-              id={`bn-suggestion-menu-item-${index}`}
-              isSelected={index === selectedIndex}
-              onClick={() => onItemClick?.(item)}
-              item={item}
-            />
-          ))}
+          {renderedItems}
           {!loading && items.length === 0 && (
             <Components.SuggestionMenu.EmptyItem className="bn-suggestion-menu-item">
-              {mentionSearchError
+              {meta.searchError
                 ? t('mentionSearchFailed')
                 : t('mentionNoResults')}
             </Components.SuggestionMenu.EmptyItem>
@@ -2190,11 +2429,36 @@ export function RichEditor({
           {loading && (
             <Components.SuggestionMenu.Loader className="bn-suggestion-menu-loader" />
           )}
+          {meta.hasMore && (
+            <div ref={footerRef} className="colsland-mention-menu-footer">
+              <span className="colsland-mention-menu-hint">
+                {t('mentionFilterHint')}
+              </span>
+              <button
+                type="button"
+                className="colsland-mention-menu-more"
+                disabled={meta.loadingMore}
+                onMouseDown={event => event.preventDefault()}
+                onClick={() => void loadMoreMentionCandidates()}
+              >
+                {meta.loadingMore
+                  ? t('mentionLoadingMore')
+                  : meta.loadMoreError
+                    ? t('mentionLoadMoreFailed')
+                    : t('mentionLoadMore')}
+              </button>
+            </div>
+          )}
         </Components.SuggestionMenu.Root>
       )
     }
     return Menu
-  }, [mentionSearchError, t])
+  }, [
+    subscribeMentionMenuMeta,
+    getMentionMenuMeta,
+    loadMoreMentionCandidates,
+    t,
+  ])
 
   React.useEffect(() => {
     // Read-only previews must not fetch media metadata or bytes.
@@ -2816,7 +3080,9 @@ export function RichEditor({
                   onItemClick={handleMentionSelect}
                 />
               )}
-              {mentionEnabled && <MentionMenuEscape />}
+              {mentionEnabled && (
+                <MentionMenuEscape onClose={handleMentionMenuClose} />
+              )}
               <SideMenuController sideMenu={SideMenuWithActions} />
             </BlockNoteView>
           </div>

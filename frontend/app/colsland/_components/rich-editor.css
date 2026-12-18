@@ -501,15 +501,16 @@
 
 .colsland-mention-avatar {
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 18px;
+  height: 18px;
   overflow: hidden;
   border-radius: 999px;
-  background: var(--bn-colors-hovered-background, var(--accent));
+  background: color-mix(in srgb, var(--bn-colors-menu-text, var(--foreground)) 10%, transparent);
   color: var(--bn-colors-menu-text, var(--foreground));
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 600;
 }
 
@@ -522,8 +523,8 @@
 /* Agent candidates in the @ menu */
 .colsland-agent-suggestion-avatar {
   display: inline-flex;
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
@@ -539,5 +540,128 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+/* Compact layout for single-line @ mention candidates (no subtitles). */
+.bn-mantine .bn-suggestion-menu.colsland-mention-menu {
+  gap: 1px;
+  min-width: 176px;
+  max-width: min(280px, calc(100vw - 1.5rem));
+  max-height: min(264px, calc(100dvh - 20px));
+  padding: 4px;
+  border-radius: 10px;
+}
+
+.bn-mantine .colsland-mention-menu .bn-suggestion-menu-label {
+  padding: 4px 8px 2px;
+  color: var(--muted-foreground, var(--mantine-color-dimmed));
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
+}
+
+.bn-mantine .colsland-mention-menu .bn-suggestion-menu-label:not(:first-child) {
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border, rgb(0 0 0 / 0.08));
+}
+
+.bn-mantine .colsland-mention-menu .bn-suggestion-menu-item {
+  flex-wrap: nowrap;
+  min-height: 30px;
+  padding: 5px 8px;
+  border-radius: 6px;
+}
+
+.bn-mantine .colsland-mention-menu .bn-mt-suggestion-menu-item-section[data-position="left"] {
+  flex-shrink: 0;
+  background-color: transparent;
+  padding: 0;
+  margin-inline-end: 8px;
+}
+
+.bn-mantine .colsland-mention-menu .bn-mt-suggestion-menu-item-body {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding-right: 0;
+}
+
+.bn-mantine .colsland-mention-menu .bn-mt-suggestion-menu-item-title {
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.bn-mantine .colsland-mention-menu .bn-mt-suggestion-menu-item-body .bn-mt-suggestion-menu-item-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bn-mantine .colsland-mention-menu .bn-mt-suggestion-menu-item-section[data-position="right"] {
+  flex-shrink: 0;
+  margin-inline-start: 6px;
+}
+
+.bn-mantine .colsland-mention-menu .mantine-Badge-root {
+  height: 18px;
+  padding: 0 6px;
+  border: 1px solid var(--border, rgb(0 0 0 / 0.12));
+  border-radius: 999px;
+  background-color: transparent;
+  color: var(--muted-foreground, var(--bn-colors-menu-text));
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.bn-mantine .colsland-mention-menu .colsland-mention-menu-footer {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 5px 8px 3px;
+  border-top: 1px solid var(--border, rgb(0 0 0 / 0.08));
+  color: var(--muted-foreground, var(--mantine-color-dimmed));
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.bn-mantine .colsland-mention-menu .colsland-mention-menu-hint {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.bn-mantine .colsland-mention-menu .colsland-mention-menu-more {
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--primary);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
+  cursor: pointer;
+}
+
+.bn-mantine .colsland-mention-menu .colsland-mention-menu-more:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.bn-mantine .colsland-mention-menu .colsland-mention-menu-more:disabled {
+  color: var(--muted-foreground, var(--mantine-color-dimmed));
+  cursor: default;
+}
+
+/* BlockNote's default dark hover token (#161616) is nearly indistinguishable from
+   its dark menu surface (#1f1f1f); raise contrast for selected/hovered items. */
+.colsland-rich-editor[data-color-scheme="dark"] .bn-suggestion-menu-item[aria-selected="true"],
+.colsland-rich-editor[data-color-scheme="dark"] .bn-suggestion-menu-item:hover {
+  background-color: var(--accent, #2e2e2e);
 }
 
