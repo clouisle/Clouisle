@@ -4,10 +4,10 @@
 
 # <p align="center">Clouisle</p>
 
-<p align="center"><b>Next-Generation Multi-Agent Collaboration Platform and Workflow Engine</b></p>
+<p align="center"><b>Open-Source Team Agent Platform for Collaborative Work</b></p>
 
 <p align="center">
-Build and orchestrate production-ready AI agent teams with sandboxed execution, hybrid RAG, and enterprise-grade security.
+Visual Workflow orchestration & production Agent Harness, collaborative team Knowledge & Memory, and Personal Agent — all self-hosted in infrastructure you control.
 </p>
 
 <p align="center">
@@ -54,17 +54,15 @@ Build and orchestrate production-ready AI agent teams with sandboxed execution, 
 
 ## Why Clouisle?
 
-Modern enterprises face a common challenge: **data fragmentation, low reusability, and zero intelligence execution**. Knowledge is scattered across documents, databases, wikis, and internal tools — but when decisions need to be made, that knowledge remains static and non-actionable.
+Individual AI tools are already fast, yet team collaboration remains broken: knowledge stays trapped in personal chats, unmanaged shadow AI creates compliance blind spots, and basic workflow builders stop at chat-only demos instead of delivering finished work.
 
-**Clouisle transforms this reality** by providing:
+**Clouisle brings Team Agents to collaborative work** across three core pillars:
 
-- **Multi-Agent & Collaborative Runtime**: Build and orchestrate production-ready AI agent teams — workflows compose published agents through `agent` and `sub_workflow` nodes — with reasoning, sandboxed tool execution, human-in-the-loop interaction, and durable execution
-- **Visual Workflow Orchestration**: Graph-based workflow builder with 19 node types, nested sub-workflows, human approval steps, and execution profiling
-- **Intelligent Knowledge & Evaluation**: Hybrid search (vector + lexical) with reranking, multi-format parsing, and a retrieval lab for A/B comparison with per-stage diagnostics
-- **Enterprise-Grade Security & Governance**: Multi-tenancy, granular RBAC, SSO (OIDC/OAuth2/SAML2/CAS, plus optional Feishu sign-in), TOTP 2FA, field-level audit diffs, and centralized observability
-- **Production Portability**: Standardized `.clouisle` packages for safe multi-environment migration, 23 LLM providers, and sandboxed execution isolated in Bubblewrap user and mount namespaces
+- **Visual Workflow Orchestration + Production Agent Harness**: Move beyond chat-only demos by pairing an intuitive visual Workflow canvas (19 node types, nested `sub_workflow` and `agent` nodes) with a production Agent Harness — Bubblewrap sandboxed execution, `SKILL.md` packages, MCP & read-only DB tools, artifact delivery, durable run state, and Human-in-the-Loop (`ask_user` / approvals).
+- **Collaborative Team Knowledge Base & Memory**: Turn scattered documents, spreadsheets, and Feishu/WeChat threads into a shared team knowledge base and entity-relation Memory Graph — powered by `auto` & `agentic` hybrid RAG, reranking, retrieval evaluation lab, and team-scoped permissions.
+- **Personal Agent — A Dedicated Agent Collaborating on Your Behalf**: Bridge solo productivity and team governance. Every member gets a dedicated Personal Agent grounded in their own context and Memory — handling daily tasks and representing them in team handoffs and multi-agent collaboration.
 
-> Think of Clouisle as a **living intelligence layer** that evolves with your business.
+Backed by an **enterprise-ready, self-hosted foundation**: multi-tenancy, granular RBAC, SSO (OIDC/OAuth2/SAML2/CAS + Feishu sign-in), TOTP 2FA, field-level audit diffs, 23 LLM providers, and portable `.clouisle` packages.
 
 ---
 
