@@ -27,12 +27,15 @@ mock.module('@blocknote/react', () => ({
     }>
   }) => {
     const [items, setItems] = useState<unknown[]>([])
+    const [selectedIndex, setSelectedIndex] = useState(0)
     const [shouldOpen, setShouldOpen] = useState<boolean | null>(null)
+    const queryRef = useRef('')
     const propsRef = useRef(props)
+    propsRef.current = props
     useEffect(() => {
-      const props = propsRef.current
+      const current = propsRef.current
       let cancelled = false
-      void Promise.resolve(props.getItems?.('')).then(value => {
+      void Promise.resolve(current.getItems?.(queryRef.current)).then(value => {
         if (!cancelled) setItems(value ?? [])
       })
       const transaction = {
@@ -43,23 +46,33 @@ mock.module('@blocknote/react', () => ({
           },
         },
       }
-      setShouldOpen(props.shouldOpen ? props.shouldOpen(transaction) : null)
+      setShouldOpen(current.shouldOpen ? current.shouldOpen(transaction) : null)
       return () => { cancelled = true }
-    }, []
-    )
+    }, [props.getItems])
     const Menu = props.suggestionMenuComponent
     return (
       <div data-testid={`suggestion-${props.triggerCharacter}`} data-should-open={String(shouldOpen)}>
-        {Menu ? <Menu items={items} loadingState="loaded" selectedIndex={0} onItemClick={item => props.onItemClick?.(item)} /> : null}
+        {Menu ? <Menu items={items} loadingState="loaded" selectedIndex={selectedIndex} onItemClick={item => props.onItemClick?.(item)} /> : null}
+        <button
+          type="button"
+          data-testid={`suggestion-next-${props.triggerCharacter}`}
+          onClick={() => setSelectedIndex(index => (items.length ? (index + 1) % items.length : 0))}
+        >next</button>
         <button
           type="button"
           data-testid={`suggestion-reload-${props.triggerCharacter}`}
-          onClick={() => { void Promise.resolve(props.getItems?.('')).then(value => setItems(value ?? [])) }}
+          onClick={() => {
+            queryRef.current = ''
+            void Promise.resolve(props.getItems?.('')).then(value => { setItems(value ?? []); setSelectedIndex(0) })
+          }}
         >reload</button>
         <button
           type="button"
           data-testid={`suggestion-filter-${props.triggerCharacter}`}
-          onClick={() => { void Promise.resolve(props.getItems?.('Wri')).then(value => setItems(value ?? [])) }}
+          onClick={() => {
+            queryRef.current = 'Wri'
+            void Promise.resolve(props.getItems?.('Wri')).then(value => { setItems(value ?? []); setSelectedIndex(0) })
+          }}
         >filter</button>
         {items.map((item, index) => (
           <button
@@ -144,10 +157,31 @@ test('loads agent and member candidates and opens only at a word boundary', asyn
     expect([...iconFallbacks].map(icon => icon.textContent)).toContain('🤖')
     expect([...iconFallbacks].map(icon => icon.textContent)).toContain('H')
     expect(search).toHaveBeenCalledWith('project-1', 'document-1', '')
-    // The real menu component also renders the candidate rows.
-    expect(host.querySelector('.bn-suggestion-menu')).not.toBeNull()
+    // The real menu component also renders the candidate rows with BlockNote's
+    // item class and marks the active row via aria-selected.
+    const menuRoot = host.querySelector('.bn-suggestion-menu')
+    expect(menuRoot).not.toBeNull()
+    expect(menuRoot?.classList.contains('colsland-mention-menu')).toBe(true)
+    const groupLabels = [...host.querySelectorAll<HTMLElement>('.bn-suggestion-menu .bn-suggestion-menu-label')]
+    expect(groupLabels.map(label => label.textContent)).toEqual(['Project agents', 'Project members'])
+    const menuItems = [...host.querySelectorAll<HTMLElement>('.bn-suggestion-menu .bn-suggestion-menu-item')]
+    expect(menuItems.map(item => item.id)).toEqual([
+      'bn-suggestion-menu-item-0',
+      'bn-suggestion-menu-item-1',
+      'bn-suggestion-menu-item-2',
+      'bn-suggestion-menu-item-3',
+      'bn-suggestion-menu-item-4',
+    ])
+    expect(menuItems[0]?.textContent).toContain('Agent')
+    expect(menuItems[3]?.textContent).not.toContain('Agent')
+    expect(menuItems[0]?.getAttribute('aria-selected')).toBe('true')
+    expect(menuItems[1]?.getAttribute('aria-selected')).toBeNull()
+    await act(async () => { host.querySelector<HTMLButtonElement>('[data-testid="suggestion-next-@"]')!.click() })
+    expect(menuItems[0]?.getAttribute('aria-selected')).toBeNull()
+    expect(menuItems[1]?.getAttribute('aria-selected')).toBe('true')
     await act(async () => { host.querySelector<HTMLButtonElement>('[data-testid="suggestion-filter-@"]')!.click(); await new Promise(resolve => setTimeout(resolve, 250)) })
     expect([...host.querySelectorAll('[data-testid="suggestion-@"] [data-testid^="suggestion-item-"]')].map(item => item.textContent)).toEqual(['Writer'])
+    expect(host.querySelector('.bn-suggestion-menu .bn-suggestion-menu-item')?.getAttribute('aria-selected')).toBe('true')
   } finally {
     listAgents.mockRestore(); search.mockRestore(); listMembers.mockRestore()
     awareness.destroy(); ydoc.destroy()
@@ -178,8 +212,10 @@ test('inserts an agent reference without creating a task', async () => {
   const create = spyOn(colslandApi, 'createDocumentAgentTask')
   const { host, editor, ydoc, awareness } = await mount(async () => ({ status: 'unavailable' }))
   try {
-    const items = await waitForItems(host)
-    await act(async () => { items[0]!.click() })
+    await waitForItems(host)
+    const firstMenuItem = host.querySelector<HTMLElement>('.bn-suggestion-menu #bn-suggestion-menu-item-0')!
+    expect(firstMenuItem.classList.contains('bn-suggestion-menu-item')).toBe(true)
+    await act(async () => { firstMenuItem.click() })
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
     const serialized = JSON.stringify(editor!.document)
     expect(serialized).toContain('agentMention')
@@ -286,6 +322,111 @@ test('shows the localized search failure when candidate lookup rejects', async (
     expect(host.querySelector('.bn-suggestion-menu')?.textContent).toContain('Member search failed')
   } finally {
     listMembers.mockRestore()
+    awareness.destroy(); ydoc.destroy()
+  }
+})
+
+test('paginates member candidates on load more, scroll, retry, and menu close', async () => {
+  const listAgents = spyOn(colslandApi, 'listAgents').mockResolvedValue([])
+  const listMembers = spyOn(colslandApi, 'listMembers').mockResolvedValue([])
+  const search = spyOn(colslandApi, 'searchDocumentMentionCandidates').mockImplementation(async (_project, _document, _query, cursor) => {
+    if (!cursor) {
+      return {
+        items: [
+          { id: 'u-1', username: 'Ada', avatar_url: '' },
+          { id: 'u-2', username: 'Bob', avatar_url: '' },
+        ],
+        next_cursor: 'cursor-2',
+      } as never
+    }
+    if (cursor === 'cursor-2') {
+      return {
+        items: [
+          { id: 'u-2', username: 'Bob', avatar_url: '' },
+          { id: 'u-3', username: 'Cara', avatar_url: '' },
+        ],
+        next_cursor: 'cursor-3',
+      } as never
+    }
+    if (cursor === 'cursor-3') {
+      return {
+        items: [{ id: 'u-4', username: 'Dan', avatar_url: '' }],
+        next_cursor: null,
+      } as never
+    }
+    return { items: [], next_cursor: null } as never
+  })
+  const { host, editor, ydoc, awareness } = await mount(async () => ({ status: 'unavailable' }))
+  try {
+    await waitForItems(host)
+    const menu = host.querySelector<HTMLElement>('.bn-suggestion-menu.colsland-mention-menu')!
+    const footer = menu.querySelector('.colsland-mention-menu-footer')!
+    expect(footer.textContent).toContain('Type to filter')
+    const moreButton = footer.querySelector<HTMLButtonElement>('.colsland-mention-menu-more')!
+    expect(moreButton.textContent).toBe('Load more')
+    const titles = () =>
+      [...menu.querySelectorAll('.bn-suggestion-menu-item .bn-mt-suggestion-menu-item-title')].map(item => item.textContent)
+    // Ignore scroll events when the list does not overflow.
+    const callsBeforeScroll = search.mock.calls.length
+    await act(async () => {
+      menu.dispatchEvent(new Event('scroll'))
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    expect(search).toHaveBeenCalledTimes(callsBeforeScroll)
+
+    await act(async () => {
+      moreButton.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+      moreButton.click()
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    expect(search).toHaveBeenCalledWith('project-1', 'document-1', '', 'cursor-2')
+    expect(titles()).toEqual(['Ada', 'Bob', 'Cara'])
+
+    // Simulate a failing page 3 followed by retry via button.
+    search.mockRejectedValueOnce(new Error('network'))
+    Object.defineProperty(menu, 'scrollHeight', { configurable: true, value: 400 })
+    Object.defineProperty(menu, 'clientHeight', { configurable: true, value: 200 })
+    Object.defineProperty(menu, 'scrollTop', { configurable: true, value: 190 })
+    await act(async () => {
+      menu.dispatchEvent(new Event('scroll'))
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    expect(menu.querySelector('.colsland-mention-menu-more')?.textContent).toBe('Retry')
+
+    await act(async () => {
+      menu.querySelector<HTMLButtonElement>('.colsland-mention-menu-more')!.click()
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    expect(titles()).toEqual(['Ada', 'Bob', 'Cara', 'Dan'])
+    expect(menu.querySelector('.colsland-mention-menu-footer')).toBeNull()
+
+    // Reload, trigger load-more in flight, and cancel it by closing the @ menu.
+    await waitForItems(host)
+    let resolveInFlight: ((value: unknown) => void) | undefined
+    search.mockImplementationOnce(
+      () => new Promise(resolve => { resolveInFlight = resolve }),
+    )
+    const suggestion = editor!.getExtension('suggestionMenu') as { store: { setState: (state: unknown) => void }, closeMenu: () => void }
+    await act(async () => {
+      suggestion.store.setState({ show: true, triggerCharacter: '@', query: '', referencePos: new DOMRect() })
+      await new Promise(resolve => setTimeout(resolve, 50))
+    })
+    await act(async () => {
+      const btn = menu.querySelector<HTMLButtonElement>('.colsland-mention-menu-more')!
+      btn.click()
+      // Second click while already loading is ignored cleanly.
+      btn.click()
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    await act(async () => {
+      suggestion.store.setState({ show: false, triggerCharacter: '@', query: '', referencePos: new DOMRect() })
+      await new Promise(resolve => setTimeout(resolve, 50))
+    })
+    resolveInFlight?.({ items: [{ id: 'u-99', username: 'Late', avatar_url: '' }], next_cursor: null })
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+    expect(titles()).toEqual(['Ada', 'Bob'])
+  } finally {
+    listAgents.mockRestore(); listMembers.mockRestore(); search.mockRestore()
     awareness.destroy(); ydoc.destroy()
   }
 })

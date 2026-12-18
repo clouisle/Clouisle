@@ -1,4 +1,4 @@
-// GENERATED — 2026-12-09T06:04:00.664Z
+// GENERATED — 2026-12-18T03:21:36.713Z
 // Source: i18n/en/platform.json
 export type PlatformMessages = {
   platform: {
@@ -169,6 +169,10 @@ export type PlatformMessages = {
       mentionSubmitting: string
       mentionNoResults: string
       mentionSearchFailed: string
+      mentionFilterHint: string
+      mentionLoadMore: string
+      mentionLoadingMore: string
+      mentionLoadMoreFailed: string
       mentionInsertFailed: string
       mentionRejected: string
       mentionUnavailable: string
