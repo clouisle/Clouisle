@@ -160,8 +160,12 @@ describe('TeamDetailDialog', () => {
   test('adds a searched user, resets selection, and reloads details', async () => {
     platformTeamsApi.addMember.mockResolvedValue({})
     const renderer = await render()
+    const callsBeforeSelect = usersApi.getUsers.mock.calls.length
 
     await act(() => button(renderer, 'Ada').props.onClick())
+    expect(usersApi.getUsers).toHaveBeenCalledTimes(callsBeforeSelect)
+    expect(button(renderer, 'Ada').findAllByProps({ 'data-icon': 'Check' })).toHaveLength(1)
+
     await act(() => renderer.root.findByType('select').props.onChange({ target: { value: 'admin' } }))
     await act(async () => buttons(renderer, 'addMember').find((node) => typeof node.props.onClick === 'function')!.props.onClick())
 
@@ -169,6 +173,35 @@ describe('TeamDetailDialog', () => {
     expect(toast.success).toHaveBeenCalledWith('memberAdded')
     expect(text(renderer)).not.toContain('roles.admin')
     expect(usersApi.getUsers).toHaveBeenLastCalledWith({ page: 1, pageSize: 100, search: undefined, excludeUserIds: ['owner-1', 'member-1'] })
+  })
+
+  test('ignores stale user search responses and clears selection when omitted', async () => {
+    let resolveStale!: (value: unknown) => void
+    let resolveFresh!: (value: unknown) => void
+    const otherUser = { id: 'user-3', username: 'Grace', email: 'grace@test.dev', avatar_url: null }
+
+    usersApi.getUsers
+      .mockResolvedValueOnce({ items: users })
+      .mockResolvedValueOnce({ items: users })
+      .mockReturnValueOnce(new Promise((resolve) => { resolveStale = resolve }))
+      .mockReturnValueOnce(new Promise((resolve) => { resolveFresh = resolve }))
+
+    const renderer = await render()
+    await act(() => button(renderer, 'Ada').props.onClick())
+    expect(button(renderer, 'Ada').findAllByProps({ 'data-icon': 'Check' })).toHaveLength(1)
+
+    const searchInput = renderer.root.findByType('input')
+    await act(() => { searchInput.props.onChange({ target: { value: 'a' } }) })
+    await act(() => { searchInput.props.onChange({ target: { value: 'grace' } }) })
+
+    await act(async () => { resolveFresh({ items: [otherUser] }); await Promise.resolve() })
+    expect(text(renderer)).toContain('Grace')
+    expect(text(renderer)).not.toContain('Ada')
+    expect(renderer.root.findAllByType('select')).toHaveLength(0)
+
+    await act(async () => { resolveStale({ items: users }); await Promise.resolve() })
+    expect(text(renderer)).toContain('Grace')
+    expect(text(renderer)).not.toContain('Ada')
   })
 
   test('changes role, transfers ownership, removes members, leaves, deletes, and edits through exposed actions', async () => {

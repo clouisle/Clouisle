@@ -155,24 +155,28 @@ export function TeamDetailDialog({
     }
   }, [teamId])
   
+  const loadUsersRequestIdRef = React.useRef(0)
+
   // 加载用户列表（用于添加成员，搜索词交给后端处理，避免只匹配首页数据）
   const loadUsers = React.useCallback(async (search?: string) => {
+    const requestId = ++loadUsersRequestIdRef.current
     try {
-      const excludeUserIds = [
-        ...(team?.members.map(m => m.user_id) ?? []),
-        ...(selectedUserId ? [selectedUserId] : []),
-      ]
+      const excludeUserIds = team?.members.map(m => m.user_id) ?? []
       const data = await usersApi.getUsers({
         page: 1,
         pageSize: 100,
         search: search || undefined,
         excludeUserIds,
       })
+      if (requestId !== loadUsersRequestIdRef.current) return
       setUsers(data.items)
+      setSelectedUserId((current) =>
+        current && data.items.some((u) => u.id === current) ? current : null
+      )
     } catch {
       // 错误已由 API 客户端处理
     }
-  }, [team, selectedUserId])
+  }, [team])
 
   React.useEffect(() => {
     if (open && teamId) {
@@ -183,6 +187,9 @@ export function TeamDetailDialog({
   React.useEffect(() => {
     if (!open || !teamId) return
     loadUsers(debouncedUserSearch)
+    return () => {
+      loadUsersRequestIdRef.current += 1
+    }
   }, [debouncedUserSearch, open, teamId, loadUsers])
   
   // 获取用户首字母
@@ -195,7 +202,7 @@ export function TeamDetailDialog({
     return name.slice(0, 2).toUpperCase()
   }
   
-  // 可添加的用户（已有成员和当前已选用户由后端查询排除）
+  // 可添加的用户（已有成员由后端查询排除）
   const filteredUsers = users
   
   // 添加成员
