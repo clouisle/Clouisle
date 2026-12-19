@@ -256,3 +256,159 @@ async def test_get_messages_endpoint(fake_user: User) -> None:
         assert resp["code"] == 0
         assert len(resp["data"].messages) == 1
         assert resp["data"].has_more is False
+
+
+@pytest.mark.asyncio
+async def test_list_chat_contacts_without_teams_returns_empty(fake_user: User) -> None:
+    team_query = MagicMock(values_list=AsyncMock(return_value=[]))
+    with patch("app.models.user.TeamMember.filter", return_value=team_query):
+        resp = await im_endpoints.list_chat_contacts(current_user=fake_user)
+
+    assert resp["code"] == 0
+    assert resp["data"] == []
+
+
+@pytest.mark.asyncio
+async def test_create_or_get_direct_conversation_without_peer(fake_user: User) -> None:
+    mock_conv = MagicMock(
+        id=uuid4(),
+        type=MagicMock(value="direct"),
+        user1_id=fake_user.id,
+        user2_id=None,
+        latest_seq=0,
+        last_message_content=None,
+        last_message_at=None,
+        created_at=MagicMock(isoformat=lambda: "2026-11-04T00:00:00Z"),
+        updated_at=MagicMock(isoformat=lambda: "2026-11-04T00:00:00Z"),
+    )
+    with patch(
+        "app.services.im_service.get_or_create_direct_conversation",
+        return_value=mock_conv,
+    ):
+        from app.schemas.im import DirectConversationCreate
+
+        resp = await im_endpoints.create_or_get_direct_conversation(
+            DirectConversationCreate(target_user_id=uuid4()), current_user=fake_user
+        )
+
+    assert resp["code"] == 0
+    assert resp["data"].peer is None
+
+
+def _card_message(conv_id, payload):
+    return MagicMock(
+        id=uuid4(),
+        conversation_id=conv_id,
+        sender_id=None,
+        client_msg_id="uuid",
+        seq=1,
+        msg_type=ImMessageType.CARD,
+        content="approval",
+        payload=payload,
+        status=MagicMock(value="normal"),
+        created_at=MagicMock(isoformat=lambda: "2026-11-04T00:00:00Z"),
+        asset_id=None,
+    )
+
+
+@pytest.mark.asyncio
+async def test_get_messages_projects_explicit_tool_approval_presentation(
+    fake_user: User,
+) -> None:
+    conv_id = uuid4()
+    non_dict = _card_message(conv_id, None)
+    markdown = _card_message(
+        conv_id,
+        {"presentation": {"kind": "markdown", "version": 1}, "data": {}},
+    )
+    explicit = _card_message(
+        conv_id,
+        {
+            "presentation": {
+                "kind": "action",
+                "card_type": "tool_approval",
+                "version": 1,
+            },
+            "data": {"tool_execution_id": "exec-1"},
+        },
+    )
+    conv_filter = MagicMock(exists=AsyncMock(return_value=True))
+    with (
+        patch(
+            "app.services.im_service.get_messages",
+            return_value=([non_dict, markdown, explicit], False),
+        ),
+        patch(
+            "app.api.v1.endpoints.im.ImConversation.filter",
+            return_value=conv_filter,
+        ),
+        patch(
+            "app.api.v1.endpoints.im._build_attachment_map",
+            new_callable=AsyncMock,
+            return_value={},
+        ),
+        patch(
+            "app.api.v1.endpoints.im.approval_data_for_page",
+            new_callable=AsyncMock,
+            return_value=[{"status": "pending"}],
+        ),
+    ):
+        resp = await im_endpoints.get_messages(
+            conversation_id=conv_id,
+            around_seq=1,
+            current_user=fake_user,
+        )
+
+    assert resp["code"] == 0
+    messages = resp["data"].messages
+    assert messages[2].payload["presentation"]["card_type"] == "tool_approval"
+    assert messages[2].payload["data"] == {"status": "pending"}
+
+
+@pytest.mark.asyncio
+async def test_get_messages_skips_approval_projection_for_non_system_conversation(
+    fake_user: User,
+) -> None:
+    conv_id = uuid4()
+    original_data = {"tool_execution_id": "exec-1"}
+    explicit = _card_message(
+        conv_id,
+        {
+            "presentation": {
+                "kind": "action",
+                "card_type": "tool_approval",
+                "version": 1,
+            },
+            "data": original_data,
+        },
+    )
+    conv_filter = MagicMock(exists=AsyncMock(return_value=False))
+    with (
+        patch(
+            "app.services.im_service.get_messages",
+            return_value=([explicit], False),
+        ),
+        patch(
+            "app.api.v1.endpoints.im.ImConversation.filter",
+            return_value=conv_filter,
+        ),
+        patch(
+            "app.api.v1.endpoints.im._build_attachment_map",
+            new_callable=AsyncMock,
+            return_value={},
+        ),
+        patch(
+            "app.api.v1.endpoints.im.approval_data_for_page",
+            new_callable=AsyncMock,
+            return_value=[],
+        ) as approval_data,
+    ):
+        resp = await im_endpoints.get_messages(
+            conversation_id=conv_id,
+            around_seq=1,
+            current_user=fake_user,
+        )
+
+    assert resp["code"] == 0
+    assert resp["data"].messages[0].payload["data"] == original_data
+    approval_data.assert_awaited_once_with([], fake_user)

@@ -15,7 +15,7 @@ from app.models.notification import (
     NotificationSource,
 )
 from app.models.site_setting import SiteSetting
-from app.services.auto_notification import AutoNotificationService
+from app.services.auto_notification import AutoNotificationService, enrich_team_context
 
 
 @pytest.mark.asyncio
@@ -225,6 +225,44 @@ async def test_send_enriches_team_name_for_team_notifications():
         "team_id": str(team_id),
         "team_name": "Research Team",
     }
+
+
+@pytest.mark.asyncio
+async def test_enrich_team_context_keeps_existing_team_name() -> None:
+    team_id = uuid4()
+    with patch("app.models.user.Team.filter") as team_filter:
+        enriched = await enrich_team_context({"team_name": "Existing"}, team_id)
+
+    assert enriched == {"team_id": str(team_id), "team_name": "Existing"}
+    team_filter.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_enrich_team_context_with_missing_team_keeps_team_id() -> None:
+    team_id = uuid4()
+    team_query = MagicMock(first=AsyncMock(return_value=None))
+    with patch("app.models.user.Team.filter", return_value=team_query):
+        enriched = await enrich_team_context(None, team_id)
+
+    assert enriched == {"team_id": str(team_id)}
+
+
+@pytest.mark.asyncio
+async def test_trigger_external_channels_skips_disabled_channel() -> None:
+    notification = SimpleNamespace(id=uuid4())
+    with (
+        patch.object(
+            AutoNotificationService,
+            "_is_channel_enabled",
+            new=AsyncMock(return_value=False),
+        ),
+        patch.object(NotificationDelivery, "create", new=AsyncMock()) as create,
+    ):
+        await AutoNotificationService._trigger_external_channels(
+            notification, [NotificationChannel.EMAIL]
+        )
+
+    create.assert_not_awaited()
 
 
 @pytest.mark.asyncio

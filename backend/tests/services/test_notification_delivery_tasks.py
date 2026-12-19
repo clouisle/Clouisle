@@ -399,6 +399,31 @@ async def test_feishu_recipients_reject_user_scope_without_user_id():
 
 
 @pytest.mark.anyio
+async def test_feishu_recipients_user_scope_without_active_user_returns_empty():
+    user_id = uuid4()
+    user_query = MagicMock(first=AsyncMock(return_value=None))
+    with patch.object(tasks.User, "filter", return_value=user_query) as user_filter:
+        recipients = await tasks._get_feishu_recipients(
+            notification(scope=NotificationScope.USER, user_id=user_id)
+        )
+
+    user_filter.assert_called_once_with(id=user_id, is_active=True)
+    assert recipients == []
+
+
+@pytest.mark.anyio
+async def test_feishu_delivery_missing_notification_raises():
+    with (
+        patch.object(tasks, "_update_delivery_status", new=AsyncMock()),
+        patch.object(
+            tasks, "_load_notification_context", new=AsyncMock(return_value=None)
+        ),
+    ):
+        with pytest.raises(ValueError, match="notification_not_found"):
+            await tasks._send_notification_feishu(uuid4())
+
+
+@pytest.mark.anyio
 async def test_feishu_delivery_sends_to_linked_users_and_records_partial_success():
     item = notification()
     context = tasks.NotificationContext(notification=item, site_name="Clouisle")
