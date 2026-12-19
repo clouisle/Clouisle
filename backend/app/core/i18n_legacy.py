@@ -2935,6 +2935,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     },
     "project_not_found": {"en": "Project not found", "zh": "项目未找到"},
     "project_updated": {"en": "Project updated successfully", "zh": "项目更新成功"},
+    "project_conflict": {
+        "en": "Project was updated by another user. Please refresh and try again.",
+        "zh": "项目已被其他成员更新，请刷新后重试。",
+    },
     "project_version_not_found": {
         "en": "Document version not found",
         "zh": "文档版本未找到",

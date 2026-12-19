@@ -452,6 +452,7 @@ def get_code_message(code: int, lang: Optional[str] = None) -> str:
         ),
         ResponseCode.TODO_NOT_FOUND: "todo_not_found",
         ResponseCode.TODO_ACCESS_DENIED: "todo_access_denied",
+        ResponseCode.PROJECT_CONFLICT: "project_conflict",
         ResponseCode.PROJECT_HISTORY_SESSION_NOT_FOUND: (
             "project_history_session_not_found"
         ),

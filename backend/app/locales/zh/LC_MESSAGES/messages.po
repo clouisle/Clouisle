@@ -2287,6 +2287,9 @@ msgstr "项目未找到"
 msgid "project_updated"
 msgstr "项目更新成功"
 
+msgid "project_conflict"
+msgstr "项目已被其他成员更新，请刷新后重试。"
+
 msgid "project_folder_restored"
 msgstr "文件夹已恢复"
 

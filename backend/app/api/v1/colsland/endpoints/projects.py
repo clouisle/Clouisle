@@ -340,7 +340,7 @@ async def update_project(
             if updated_rows == 0:
                 raise BusinessError(
                     code=ResponseCode.PROJECT_CONFLICT,
-                    msg="Project was updated by another user. Please refresh and try again.",
+                    msg_key="project_conflict",
                     status_code=409,
                 )
         else:
