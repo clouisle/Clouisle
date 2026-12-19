@@ -2340,6 +2340,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "You are not a member of this team",
         "zh": "您不是该团队成员",
     },
+    "notification_action_open": {"en": "Open in Clouisle", "zh": "前往处理"},
+    "notification_action_open_document": {"en": "Open document", "zh": "打开文档"},
     "notification_created": {
         "en": "Notification created successfully",
         "zh": "通知创建成功",

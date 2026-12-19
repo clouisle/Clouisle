@@ -245,6 +245,7 @@ async def add_team_member(
     await AutoNotificationService.send_to_user(
         notification_type=AutoNotificationType.TEAM_MEMBER_ADDED,
         user_id=user_to_add.id,
+        team_id=team.id,
         title=t("notify_team_member_added_title", lang=user_locale),
         content=t(
             "notify_team_member_added_content",
@@ -355,6 +356,7 @@ async def update_team_member(
     await AutoNotificationService.send_to_user(
         notification_type=AutoNotificationType.TEAM_ROLE_CHANGED,
         user_id=target_user.id,
+        team_id=team.id,
         title=t("notify_team_role_changed_title", lang=user_locale),
         content=t(
             "notify_team_role_changed_content",
@@ -439,6 +441,7 @@ async def remove_team_member(
     await AutoNotificationService.send_to_user(
         notification_type=AutoNotificationType.TEAM_MEMBER_REMOVED,
         user_id=target_user.id,
+        team_id=team.id,
         title=t("notify_team_member_removed_title", lang=user_locale),
         content=t(
             "notify_team_member_removed_content",
@@ -602,6 +605,7 @@ async def transfer_ownership(
     await AutoNotificationService.send_to_user(
         notification_type=AutoNotificationType.TEAM_OWNERSHIP_TRANSFERRED,
         user_id=new_owner.id,
+        team_id=team.id,
         title=t("notify_team_ownership_received_title", lang=new_owner_locale),
         content=t(
             "notify_team_ownership_received_content",
@@ -618,6 +622,7 @@ async def transfer_ownership(
         await AutoNotificationService.send_to_user(
             notification_type=AutoNotificationType.TEAM_OWNERSHIP_TRANSFERRED,
             user_id=old_owner.id,
+            team_id=team.id,
             title=t("notify_team_ownership_transferred_title", lang=old_owner_locale),
             content=t(
                 "notify_team_ownership_transferred_content",

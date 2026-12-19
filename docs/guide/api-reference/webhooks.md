@@ -26,7 +26,7 @@ Clouisle has **two** webhook mechanisms:
 | `webhook_url` | string | `""` | Target URL |
 | `webhook_method` | string | `"POST"` | HTTP method (`POST` or `GET`) |
 | `webhook_headers` | credential | `{}` | Encrypted JSON-serialized custom headers |
-| `webhook_body_template` | string | `{"title": "{{title}}", "content": "{{content}}", "link_url": "{{link_url}}"}` | Body template with `{{title}}`, `{{content}}`, `{{link_url}}` placeholders |
+| `webhook_body_template` | string | `{"title": "{{title}}", "content": "{{content}}", "link_url": "{{link_url}}"}` | Body template with `{{title}}`, `{{content}}`, `{{link_url}}` placeholders; approval/action notifications also provide optional `{{link_label}}`, `{{action_label}}`, `{{action_url}}`, and `{{actions}}` (JSON array) |
 | `webhook_secret` | credential | `""` | Encrypted HMAC signing secret |
 
 If the body template renders to valid JSON it is sent as JSON; otherwise it is sent as plain text. For `GET`, the variables are sent as query parameters.

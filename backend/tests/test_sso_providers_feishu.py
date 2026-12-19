@@ -465,3 +465,56 @@ async def test_send_user_message_posts_interactive_card_button_for_link(
             ]
         },
     }
+
+
+@pytest.mark.asyncio
+async def test_send_user_message_renders_multiple_action_buttons(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import json
+
+    from app.integrations.factory import NotificationAction
+
+    token_response = response(json_body={"code": 0, "tenant_access_token": "t-token"})
+    message_response = response(json_body={"code": 0, "data": {"message_id": "om_1"}})
+    client = AsyncClient(message_response)
+    client.request = AsyncMock(side_effect=[token_response, message_response])
+    monkeypatch.setattr(feishu_module.httpx, "AsyncClient", lambda **_kwargs: client)
+    instance = feishu_module.FeishuClient("cli_test", encrypt_secret("secret"))
+
+    await instance.send_user_message(
+        "ou_1",
+        "Approval",
+        "**alpha** is waiting for approval",
+        "https://example.test/run/1",
+        "Open in Clouisle",
+        actions=(
+            NotificationAction(
+                label="Open in Clouisle",
+                url="https://example.test/run/1",
+            ),
+            NotificationAction(
+                label="Secondary",
+                url="https://example.test/run/2",
+                style="default",
+            ),
+        ),
+    )
+
+    message_request = client.request.await_args_list[1]
+    card = json.loads(message_request.kwargs["json"]["content"])
+    assert card["body"]["elements"] == [
+        {"tag": "markdown", "content": "**alpha** is waiting for approval"},
+        {
+            "tag": "button",
+            "text": {"tag": "plain_text", "content": "Open in Clouisle"},
+            "type": "primary",
+            "url": "https://example.test/run/1",
+        },
+        {
+            "tag": "button",
+            "text": {"tag": "plain_text", "content": "Secondary"},
+            "type": "default",
+            "url": "https://example.test/run/2",
+        },
+    ]

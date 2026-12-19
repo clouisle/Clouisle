@@ -82,7 +82,7 @@ class AutoNotificationType(str, Enum):
     AGENT_UNPUBLISHED = "agent.unpublished"
 
     # 工具审批：后台运行停在审批点时没有打开的会话，需要按消息面投递给审批人。
-    # 类型名含 "approval"，IM 系统会话因此自动渲染为可操作卡片。
+    # `im_message_presentation` 将其映射为 action/tool_approval 操作卡片。
     TOOL_APPROVAL_PENDING = "tool.approval_pending"
 
     # API Key 相关

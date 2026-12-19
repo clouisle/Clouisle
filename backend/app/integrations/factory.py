@@ -10,6 +10,15 @@ from app.integrations.registry import IntegrationCapability, integration_registr
 
 
 @dataclass(frozen=True)
+class NotificationAction:
+    """Provider-neutral actionable button on a notification."""
+
+    label: str
+    url: str
+    style: str = "primary"
+
+
+@dataclass(frozen=True)
 class NotificationMessage:
     """Provider-neutral message with optional email-specific fields."""
 
@@ -19,6 +28,7 @@ class NotificationMessage:
     recipient: str | None = None
     html_content: str | None = None
     link_label: str | None = None
+    actions: tuple[NotificationAction, ...] = ()
 
 
 class NotificationIntegration(Protocol):
@@ -98,6 +108,21 @@ class WebhookNotificationIntegration:
     async def send(self, message: NotificationMessage) -> bool:
         from app.core.webhook import send_webhook_notification
 
+        if message.actions:
+            return await send_webhook_notification(
+                message.title,
+                message.content,
+                message.link_url,
+                link_label=message.link_label,
+                actions=[
+                    {
+                        "label": action.label,
+                        "url": action.url,
+                        "style": action.style,
+                    }
+                    for action in message.actions
+                ],
+            )
         return await send_webhook_notification(
             message.title, message.content, message.link_url
         )
@@ -144,6 +169,15 @@ class FeishuNotificationIntegration:
     async def send(self, message: NotificationMessage) -> bool:
         if message.recipient is None:
             raise ValueError("Feishu integration requires a recipient")
+        if message.actions:
+            return await _send_feishu_message(
+                message.recipient,
+                message.title,
+                message.content,
+                message.link_url,
+                message.link_label,
+                actions=message.actions,
+            )
         return await _send_feishu_message(
             message.recipient,
             message.title,
@@ -164,6 +198,7 @@ async def _send_feishu_message(
     content: str,
     link_url: str | None = None,
     link_label: str | None = None,
+    actions: tuple[NotificationAction, ...] = (),
 ) -> bool:
     from app.integrations.feishu import FeishuClient
     from app.services.integration_config import get_builtin_integration
@@ -172,7 +207,17 @@ async def _send_feishu_message(
     client = FeishuClient(
         integration.config["app_id"], integration.credentials["app_secret"]
     )
-    await client.send_user_message(recipient, title, content, link_url, link_label)
+    if actions:
+        await client.send_user_message(
+            recipient,
+            title,
+            content,
+            link_url,
+            link_label,
+            actions=actions,
+        )
+    else:
+        await client.send_user_message(recipient, title, content, link_url, link_label)
     return True
 
 

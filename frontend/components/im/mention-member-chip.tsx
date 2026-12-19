@@ -44,16 +44,15 @@ export function MentionMemberChip({
   ]
     .filter(Boolean)
     .join(' · ')
-  const canMessage = Boolean(teamId && userId && userId !== currentUserId)
+  const canMessage = Boolean(userId && userId !== currentUserId)
 
   const startConversation = async () => {
-    if (!teamId || !userId || sending) return
+    if (!userId || sending) return
     setSending(true)
     try {
-      const conversation = await imApi.createDirectConversation(teamId, userId, { silent: true })
+      const conversation = await imApi.createDirectConversation(userId, { silent: true })
       requestOpenConversation({
         conversationId: conversation.id,
-        teamId,
       })
     } catch {
       toast.error(t('mentionCardSendFailed'))

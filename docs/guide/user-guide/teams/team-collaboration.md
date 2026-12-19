@@ -173,7 +173,7 @@ These are global auto-notifications; delivery channels are configured by adminis
 
 **Solutions:**
 1. Verify you're a member of the team
-2. Check the notification center at `/app/notifications`
+2. Check your personal message center's System Notifications conversation
 3. Ask the administrator whether the auto-notification type is enabled
 4. Refresh the page
 

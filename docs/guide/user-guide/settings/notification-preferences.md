@@ -12,7 +12,7 @@ Notification delivery in Clouisle is configured **globally by administrators** �
 
 ### In-App Notifications
 
-Every user sees their notifications in the notification center and at `/app/notifications`. Notifications are scoped as:
+Every user sees their notifications in the personal message center. Notifications are scoped as:
 
 - **global**: visible to all users
 - **team**: visible to members of the target team
@@ -24,8 +24,11 @@ Administrators configure external delivery channels globally for automatic notif
 
 - **Email** (requires SMTP configuration)
 - **Webhook** (generic HTTP callback)
+- **Feishu** (interactive card with action buttons when bound)
 
 A channel only sends notifications when it is both selected in the global config and enabled/configured by the administrator. If no channels are configured, notifications stay in-app only.
+
+Approval-related notifications (workflow pause/input, tool approval, document mention) are converted by the notification channel adapter into Markdown content plus a channel-supported action button/link that opens the in-app approval page. External channels cannot submit approval decisions directly.
 
 ## What Administrators Can Configure
 
@@ -59,10 +62,9 @@ Admins configure notification types and delivery channels under **Admin Dashboar
 
 As a user you can:
 
-- View notifications in the notification center and at `/app/notifications`
-- Mark individual notifications as read
-- Mark all notifications as read
-- Filter the notification list (by type, level, scope, unread, and search)
+- View notifications in the personal message center
+- Read and search your System Notifications conversation
+- Open action links or approval buttons from external channels
 
 See [Notifications](../profile/notifications.md) for details.
 
@@ -72,6 +74,8 @@ See [Notifications](../profile/notifications.md) for details.
 - `GET /api/v1/notifications/unread-count` — unread count
 - `POST /api/v1/notifications/read` — mark notifications read (`notification_ids` or `mark_all`)
 - Admin endpoints (`/api/v1/admin/notifications`) — create/delete notifications, manage auto-notification config
+
+> Legacy `/app/notifications` page has been removed. Use the message center page `/app/messages` for personal notifications and the admin dashboard `/notifications` for notification management.
 
 > **Note:** There is no `PATCH /api/v1/notifications/{id}` or user-level `DELETE /api/v1/notifications/{id}` — reading is a bulk action and deletion is admin-only.
 

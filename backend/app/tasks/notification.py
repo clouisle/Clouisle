@@ -3,6 +3,7 @@
 """
 
 import logging
+from html import escape as html_escape
 from urllib.parse import urljoin, urlsplit
 from dataclasses import dataclass
 from uuid import UUID
@@ -14,6 +15,7 @@ from app.core.i18n import t
 from app.core.timezone import now_utc
 from app.models.feishu_user import FeishuUser
 from app.integrations.factory import (
+    NotificationAction,
     NotificationMessage,
     get_notification_integration,
 )
@@ -28,6 +30,7 @@ from app.models.site_setting import SiteSetting
 from app.models.integration import Integration
 from app.models.user import User, TeamMember, Team
 from app.services.integration_features import active_features
+from app.services.notification_channel_adapter import adapt_notification_for_channel
 from app.integrations.registry import IntegrationCapability
 
 logger = logging.getLogger(__name__)
@@ -61,6 +64,20 @@ async def _get_absolute_notification_url(link_url: str | None) -> str | None:
     if not site_url:
         raise ValueError("site_url is not configured")
     return urljoin(f"{site_url.rstrip('/')}/", link_url.lstrip("/"))
+
+
+async def _resolve_notification_link_url(link_url: str | None) -> str | None:
+    """Absolute URL for external buttons; keep the original link if site URL is unset."""
+    if not link_url:
+        return None
+    try:
+        return await _get_absolute_notification_url(link_url)
+    except ValueError:
+        logger.warning(
+            "site_url is not configured; keeping relative notification link %s",
+            link_url,
+        )
+        return link_url
 
 
 def _get_event_loop():
@@ -187,6 +204,13 @@ def _build_notification_message(
     title = f"【{site_name}】{notification.title}"
     content = notification.content
 
+    data = getattr(notification, "data", None)
+    data_team_name = ""
+    if isinstance(data, dict):
+        raw_team_name = data.get("team_name")
+        if isinstance(raw_team_name, str):
+            data_team_name = raw_team_name.strip()
+
     # 根据 scope 添加上下文信息
     if notification.scope == NotificationScope.TEAM and ctx.team:
         team_label = t("email_team_prefix", lang=locale)
@@ -195,10 +219,41 @@ def _build_notification_message(
 
     elif notification.scope == NotificationScope.USER and ctx.user:
         user_label = t("email_user_prefix", lang=locale)
-        title = f"【{site_name}】[@{ctx.user.username}] {notification.title}"
-        content = f"**{user_label}**: {ctx.user.username}\n\n{notification.content}"
+        if (
+            data_team_name
+            and data_team_name not in title
+            and data_team_name not in content
+        ):
+            team_label = t("email_team_prefix", lang=locale)
+            title = (
+                f"【{site_name}】[{data_team_name}] "
+                f"[@{ctx.user.username}] {notification.title}"
+            )
+            content = (
+                f"**{team_label}**: {data_team_name}\n\n"
+                f"**{user_label}**: {ctx.user.username}\n\n{notification.content}"
+            )
+        else:
+            title = f"【{site_name}】[@{ctx.user.username}] {notification.title}"
+            content = f"**{user_label}**: {ctx.user.username}\n\n{notification.content}"
 
     return title, content
+
+
+def _adapt_notification_message(
+    ctx: NotificationContext,
+    locale: str = "en",
+    *,
+    resolved_link_url: str | None = None,
+):
+    title, content = _build_notification_message(ctx, locale)
+    return adapt_notification_for_channel(
+        ctx.notification,
+        title=title,
+        content=content,
+        locale=locale,
+        resolved_link_url=resolved_link_url,
+    )
 
 
 async def _get_notification_recipients(
@@ -250,6 +305,7 @@ def _build_email_html(
     link_url: str | None,
     site_name: str,
     locale: str = "en",
+    actions: tuple[NotificationAction, ...] = (),
 ) -> str:
     """构建邮件 HTML 内容"""
     view_details = t("email_view_details", lang=locale)
@@ -283,7 +339,23 @@ def _build_email_html(
     </div>
 """
 
-    if link_url:
+    if actions:
+        buttons = "".join(
+            (
+                f'<a href="{html_escape(action.url, quote=True)}" '
+                'style="display: inline-block; background: #0066ff; color: white; '
+                "padding: 12px 32px; text-decoration: none; border-radius: 6px; "
+                'margin: 0 6px;">'
+                f"{html_escape(action.label)}</a>"
+            )
+            for action in actions
+        )
+        body_html += f"""
+    <div style="text-align: center; margin: 30px 0;">
+        {buttons}
+    </div>
+"""
+    elif link_url:
         body_html += f"""
     <div style="text-align: center; margin: 30px 0;">
         <a href="{link_url}" style="display: inline-block; background: #0066ff; color: white; padding: 12px 32px; text-decoration: none; border-radius: 6px;">{view_details}</a>
@@ -307,6 +379,7 @@ def _build_email_text(
     link_url: str | None,
     site_name: str,
     locale: str = "en",
+    actions: tuple[NotificationAction, ...] = (),
 ) -> str:
     """构建邮件纯文本内容"""
     view_details = t("email_view_details", lang=locale)
@@ -316,7 +389,10 @@ def _build_email_text(
 
 {content}
 """
-    if link_url:
+    if actions:
+        for action in actions:
+            body_text += f"\n{action.label}: {action.url}"
+    elif link_url:
         body_text += f"\n{view_details}: {link_url}"
 
     body_text += f"\n\n---\n{footer}"
@@ -385,10 +461,14 @@ async def _send_notification_email(notification_id: UUID):
     # 发送邮件
     success_count = 0
     failed_emails = []
+    resolved_link_url = await _resolve_notification_link_url(ctx.notification.link_url)
 
     for locale, emails in locale_groups.items():
         # 为每种语言构建一次邮件内容
-        title, content = _build_notification_message(ctx, locale)
+        adapted = _adapt_notification_message(
+            ctx, locale, resolved_link_url=resolved_link_url
+        )
+        title, content = adapted.title, adapted.content
         subject = f"【{ctx.site_name}】{ctx.notification.title}"
 
         # 将 Markdown 转换为 HTML
@@ -396,14 +476,20 @@ async def _send_notification_email(notification_id: UUID):
         content_html = md.convert(content)
 
         body_text = _build_email_text(
-            title, content, ctx.notification.link_url, ctx.site_name, locale
+            title,
+            content,
+            adapted.link_url,
+            ctx.site_name,
+            locale,
+            actions=adapted.actions,
         )
         body_html = _build_email_html(
             ctx.notification.title,
             content_html,
-            ctx.notification.link_url,
+            adapted.link_url,
             ctx.site_name,
             locale,
+            actions=adapted.actions,
         )
 
         # 发送给该语言组的所有收件人
@@ -417,6 +503,7 @@ async def _send_notification_email(notification_id: UUID):
                         content=body_text,
                         recipient=email,
                         html_content=body_html,
+                        actions=adapted.actions,
                     )
                 )
                 if result:
@@ -492,13 +579,18 @@ async def _send_notification_webhook(notification_id: UUID) -> bool:
         raise ValueError("notification_not_found")
 
     # Webhook 使用英文（通用）
-    title, content = _build_notification_message(ctx, "en")
+    resolved_link_url = await _resolve_notification_link_url(ctx.notification.link_url)
+    adapted = _adapt_notification_message(
+        ctx, "en", resolved_link_url=resolved_link_url
+    )
 
     result = await get_notification_integration(NotificationChannel.WEBHOOK).send(
         NotificationMessage(
-            title=title,
-            content=content,
-            link_url=ctx.notification.link_url,
+            title=adapted.title,
+            content=adapted.content,
+            link_url=adapted.link_url,
+            link_label=adapted.link_label,
+            actions=adapted.actions,
         )
     )
 
@@ -559,17 +651,22 @@ async def _send_notification_feishu(notification_id: UUID) -> bool:
     successes = 0
     failures = 0
     for feishu_user_id, locale in recipients:
-        title, content = _build_notification_message(ctx, locale)
         try:
+            resolved_link_url = await _resolve_notification_link_url(
+                ctx.notification.link_url
+            )
+            adapted = _adapt_notification_message(
+                ctx, locale, resolved_link_url=resolved_link_url
+            )
             await handler.send(
                 NotificationMessage(
-                    title=title,
-                    content=content,
-                    link_url=await _get_absolute_notification_url(
-                        ctx.notification.link_url
-                    ),
-                    link_label=t("email_view_details", lang=locale),
+                    title=adapted.title,
+                    content=adapted.content,
+                    link_url=adapted.link_url,
+                    link_label=adapted.link_label
+                    or t("email_view_details", lang=locale),
                     recipient=feishu_user_id,
+                    actions=adapted.actions,
                 )
             )
             successes += 1

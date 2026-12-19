@@ -7,12 +7,15 @@ import time
 from dataclasses import dataclass, field
 import json
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
 import httpx
 
 from app.integrations.credentials import decrypt_secret
+
+if TYPE_CHECKING:
+    from app.integrations.factory import NotificationAction
 
 API_BASE = "https://open.feishu.cn/open-apis"
 TIMEOUT = httpx.Timeout(20.0, connect=5.0)
@@ -232,6 +235,7 @@ class FeishuClient:
         content: str,
         link_url: str | None = None,
         link_label: str | None = None,
+        actions: tuple["NotificationAction", ...] = (),
     ) -> None:
         """Send a direct message, using a native card button for optional links."""
         card: dict[str, Any] = {
@@ -243,7 +247,25 @@ class FeishuClient:
                 ]
             },
         }
-        if link_url:
+        if actions:
+            for action in actions:
+                button_type = (
+                    action.style
+                    if action.style in {"primary", "default", "danger"}
+                    else "primary"
+                )
+                card["body"]["elements"].append(
+                    {
+                        "tag": "button",
+                        "text": {
+                            "tag": "plain_text",
+                            "content": action.label,
+                        },
+                        "type": button_type,
+                        "url": action.url,
+                    }
+                )
+        elif link_url:
             card["body"]["elements"].append(
                 {
                     "tag": "button",

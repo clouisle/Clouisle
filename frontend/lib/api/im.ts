@@ -13,7 +13,7 @@ export interface ImPeer {
 export interface ImConversation {
   id: string
   type: ImConversationType
-  team_id: string
+  can_send?: boolean
   is_pinned: boolean
   is_muted: boolean
   last_read_seq: number
@@ -53,12 +53,11 @@ export interface ImMessageListResponse {
   has_more: boolean
 }
 
-export interface ImTeamChatCandidate {
+export interface ImChatCandidate {
   id: string
   username: string
   full_name: string
   avatar_url?: string | null
-  role: string
 }
 export interface ImSearchResult {
   message_id: string
@@ -80,12 +79,12 @@ export interface ImEventCallbacks {
 
 
 export const imApi = {
-  listConversations: async (teamId: string): Promise<ImConversation[]> => {
-    return api.get('/im/conversations', { params: { team_id: teamId } })
+  listConversations: async (): Promise<ImConversation[]> => {
+    return api.get('/im/conversations')
   },
 
-  createDirectConversation: async (teamId: string, targetUserId: string, options?: { silent?: boolean }): Promise<ImConversation> => {
-    return api.post('/im/conversations/direct', { team_id: teamId, target_user_id: targetUserId }, options)
+  createDirectConversation: async (targetUserId: string, options?: { silent?: boolean }): Promise<ImConversation> => {
+    return api.post('/im/conversations/direct', { target_user_id: targetUserId }, options)
   },
 
   getMessages: async (
@@ -127,12 +126,12 @@ export const imApi = {
     })
   },
 
-  listTeamCandidates: async (teamId: string): Promise<ImTeamChatCandidate[]> => {
-    return api.get('/im/team-members', { params: { team_id: teamId } })
+  listContacts: async (): Promise<ImChatCandidate[]> => {
+    return api.get('/im/contacts')
   },
 
-  searchMessages: async (teamId: string, query: string, limit?: number): Promise<ImSearchResult[]> => {
-    return api.get('/im/search', { params: { team_id: teamId, q: query, limit } })
+  searchMessages: async (query: string, limit?: number): Promise<ImSearchResult[]> => {
+    return api.get('/im/search', { params: { q: query, limit } })
   },
 
   subscribeEvents: (callbacks: ImEventCallbacks): (() => void) => {

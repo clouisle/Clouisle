@@ -1254,6 +1254,12 @@ msgstr "邮箱验证成功"
 msgid "email_view_details"
 msgstr "查看详情"
 
+msgid "notification_action_open"
+msgstr "前往处理"
+
+msgid "notification_action_open_document"
+msgstr "打开文档"
+
 msgid "email_code_body_text"
 msgstr ""
 "您的验证码是：{code}\n"

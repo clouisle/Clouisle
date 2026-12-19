@@ -1338,6 +1338,12 @@ msgstr "Email verified successfully"
 msgid "email_view_details"
 msgstr "View Details"
 
+msgid "notification_action_open"
+msgstr "Open in Clouisle"
+
+msgid "notification_action_open_document"
+msgstr "Open document"
+
 msgid "email_code_body_text"
 msgstr ""
 "Your verification code is: {code}\n"

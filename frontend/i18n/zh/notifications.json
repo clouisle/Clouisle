@@ -1,7 +1,7 @@
 {
   "notifications": {
     "title": "消息中心",
-    "description": "管理系统通知并与团队成员发送即时消息",
+    "description": "管理个人消息与系统通知，可在任意共享团队中联系对方",
     "searchPlaceholder": "搜索通知...",
     "unreadOnly": "仅未读",
     "markAllRead": "全部已读",
@@ -126,17 +126,17 @@
       "channelEmail": "邮件",
       "channelWebhook": "Webhook",
       "channelFeishu": "飞书"
-    }
-    ,
+    },
     "im": {
       "systemNotifications": "系统通知",
       "systemNoticeBadge": "官方通知",
       "systemNoticeReadOnly": "系统通知由平台触发，不支持直接回复",
-      "searchConversationsPlaceholder": "搜索会话...",
+      "directChatReadOnly": "你们已不再共享任何团队，仅可查看历史消息",
+      "searchConversationsPlaceholder": "搜索",
       "newChat": "发起私信",
       "newChatTitle": "发起私信",
-      "searchCandidatesPlaceholder": "搜索团队成员...",
-      "noCandidatesFound": "未找到匹配的团队成员",
+      "searchCandidatesPlaceholder": "搜索联系人...",
+      "noCandidatesFound": "未找到匹配的联系人",
       "noConversations": "暂无会话",
       "noMessagesYet": "暂无消息",
       "unknownUser": "未知用户",
@@ -154,14 +154,16 @@
       "documentMentionDocument": "文档",
       "documentMentionContent": "提及内容",
       "openMentionedDocument": "打开文档",
-      "inputPlaceholder": "输入消息... (Enter 发送，Shift+Enter 换行)"
-      ,
+      "teamNoticeLabel": "团队动态",
+      "teamNoticeSwitchTeam": "切换到团队 {team}",
+      "teamNoticeCurrentTeam": "当前团队",
+      "teamNoticeTeamUnavailable": "你已不在该团队中",
+      "teamNoticeSwitched": "已切换到 {team}",
+      "inputPlaceholder": "发送消息",
       "messagesMatched": "条相关聊天记录",
       "sectionConversations": "联系人与会话",
-      "sectionMessages": "聊天记录"
-      ,
-      "earliestMessageNotice": "以上为最早的消息"
-      ,
+      "sectionMessages": "聊天记录",
+      "earliestMessageNotice": "以上为最早的消息",
       "unreadMessagesDivider": "以下为未读消息",
       "attachFile": "添加附件",
       "send": "发送",

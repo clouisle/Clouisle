@@ -29,6 +29,7 @@ from app.schemas.notification import (
 from app.schemas.response import Response, BusinessError, ResponseCode, success
 from app.schemas.team import TeamMemberRole
 from app.services.notification import create_notification_audit, create_notification
+from app.services.auto_notification import enrich_team_context
 from app.services.tool_approval_notifications import approval_data_for_page
 
 logger = logging.getLogger(__name__)
@@ -553,7 +554,7 @@ async def admin_create_notification(
         title=payload.title,
         content=payload.content,
         level=payload.level,
-        data=payload.data,
+        data=await enrich_team_context(payload.data, payload.team_id),
         link_url=payload.link_url,
         expires_at=payload.expires_at,
     )

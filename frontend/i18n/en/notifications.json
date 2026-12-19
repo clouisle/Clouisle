@@ -1,7 +1,7 @@
 {
   "notifications": {
     "title": "Message Center",
-    "description": "Manage system notifications and direct peer messages within teams",
+    "description": "Manage personal messages and system notifications; contact people sharing any team",
     "searchPlaceholder": "Search notifications...",
     "unreadOnly": "Unread only",
     "markAllRead": "Mark all read",
@@ -126,17 +126,17 @@
       "channelEmail": "Email",
       "channelWebhook": "Webhook",
       "channelFeishu": "Feishu"
-    }
-    ,
+    },
     "im": {
       "systemNotifications": "System Notifications",
       "systemNoticeBadge": "Official",
       "systemNoticeReadOnly": "System notices are platform-triggered and cannot be replied to directly",
-      "searchConversationsPlaceholder": "Search conversations...",
+      "directChatReadOnly": "You no longer share a team with this person; history is read-only",
+      "searchConversationsPlaceholder": "Search",
       "newChat": "New Direct Message",
       "newChatTitle": "New Direct Message",
-      "searchCandidatesPlaceholder": "Search team members...",
-      "noCandidatesFound": "No matching team members found",
+      "searchCandidatesPlaceholder": "Search contacts...",
+      "noCandidatesFound": "No matching contacts found",
       "noConversations": "No conversations yet",
       "noMessagesYet": "No messages yet",
       "unknownUser": "Unknown User",
@@ -154,14 +154,16 @@
       "documentMentionDocument": "Document",
       "documentMentionContent": "Mentioned content",
       "openMentionedDocument": "Open document",
-      "inputPlaceholder": "Type a message... (Enter to send, Shift+Enter for new line)"
-      ,
+      "teamNoticeLabel": "Team update",
+      "teamNoticeSwitchTeam": "Switch to team {team}",
+      "teamNoticeCurrentTeam": "Current team",
+      "teamNoticeTeamUnavailable": "You are no longer a member of this team",
+      "teamNoticeSwitched": "Switched to {team}",
+      "inputPlaceholder": "Send a message",
       "messagesMatched": "matched message(s)",
       "sectionConversations": "Conversations",
-      "sectionMessages": "Messages"
-      ,
-      "earliestMessageNotice": "This is the beginning of the message history"
-      ,
+      "sectionMessages": "Messages",
+      "earliestMessageNotice": "This is the beginning of the message history",
       "unreadMessagesDivider": "New messages below",
       "attachFile": "Attach file",
       "send": "Send",

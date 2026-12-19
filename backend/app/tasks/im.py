@@ -155,15 +155,12 @@ async def _fanout_global_notification(notification_id: UUID) -> dict:
     走 Celery 而不是在创建通知的请求里同步执行，避免请求被 N 次写库拖住；
     逐用户幂等键与实时桥接一致，任务重试不会产生重复消息。
     """
-    from types import SimpleNamespace
-
     from app.models.notification import Notification, NotificationScope
     from app.models.user import User
     from app.services import im_service
     from app.services.im_system_bridge import (
         _bridge_client_msg_id,
         _build_notification_message,
-        _resolve_notification_team_id,
     )
 
     notification = await Notification.filter(
@@ -188,15 +185,8 @@ async def _fanout_global_notification(notification_id: UUID) -> dict:
         cursor = users[-1].id
 
         for user in users:
-            team_id = await _resolve_notification_team_id(
-                SimpleNamespace(user_id=user.id, team_id=None)
-            )
-            if team_id is None:
-                skipped += 1
-                continue
             try:
                 await im_service.send_system_message(
-                    team_id=team_id,
                     recipient_user_id=user.id,
                     content=content,
                     msg_type=msg_type,

@@ -17,7 +17,7 @@ def _user_query(users: list[list[SimpleNamespace]]) -> MagicMock:
 
 
 @pytest.mark.asyncio
-async def test_fanout_sends_once_per_user_with_team_and_skips_unresolved() -> None:
+async def test_fanout_sends_once_per_user_without_team_resolution() -> None:
     notification = MagicMock(
         id=uuid4(),
         scope="global",
@@ -38,20 +38,14 @@ async def test_fanout_sends_once_per_user_with_team_and_skips_unresolved() -> No
         ),
         patch("app.models.user.User.filter", return_value=query),
         patch(
-            "app.services.im_system_bridge._resolve_notification_team_id",
-            new_callable=AsyncMock,
-            side_effect=["team-1", None],
-        ),
-        patch(
             "app.services.im_service.send_system_message", new_callable=AsyncMock
         ) as send,
     ):
         result = await im_tasks._fanout_global_notification(notification.id)
 
-    assert result == {"sent": 1, "skipped": 1}
-    send.assert_awaited_once()
-    kwargs = send.await_args.kwargs
-    assert kwargs["team_id"] == "team-1"
+    assert result == {"sent": 2, "skipped": 0}
+    assert send.await_count == 2
+    kwargs = send.await_args_list[0].kwargs
     assert kwargs["recipient_user_id"] == first.id
     from app.services.im_system_bridge import _bridge_client_msg_id
 

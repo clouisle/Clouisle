@@ -17,7 +17,6 @@ _CLIENT_MSG_TYPES = {
 
 
 class DirectConversationCreate(BaseModel):
-    team_id: UUID = Field(..., description="团队 ID")
     target_user_id: UUID = Field(..., description="聊天对象用户 ID")
 
 
@@ -70,7 +69,7 @@ class ImPeerOut(BaseModel):
 class ImConversationOut(BaseModel):
     id: str
     type: str
-    team_id: str
+    can_send: bool = False
     is_pinned: bool = False
     is_muted: bool = False
     last_read_seq: int = 0

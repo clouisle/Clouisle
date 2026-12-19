@@ -1224,7 +1224,7 @@ async def test_deliver_event_committed_rows_can_retry_or_fall_through(db, monkey
 
     world = await _mention_world()
     conversation = await im_service.get_or_create_system_conversation(
-        world.team.id, world.recipient.id
+        world.recipient.id
     )
     client_msg_id = mentions_task.mention_message_client_msg_id(world.event)
     message = await ImMessage.create(

@@ -737,11 +737,9 @@ async def test_im_unread_cache_require_cache_and_cached_total():
 async def test_im_ensure_participants_in_transaction_skips_existing_rows():
     await _init_db()
     try:
-        team = await Team.create(name="IM team")
         alice = await _make_user("im-alice")
         bob = await _make_user("im-bob")
         conv = await ImConversation.create(
-            team_id=team.id,
             type=ImConversationType.SYSTEM,
             user1_id=alice.id,
         )
@@ -768,10 +766,8 @@ async def test_im_ensure_participants_in_transaction_skips_existing_rows():
 async def test_im_create_system_message_in_transaction_missing_and_existing():
     await _init_db()
     try:
-        team = await Team.create(name="IM system")
         alice = await _make_user("system-alice")
         conv = await ImConversation.create(
-            team_id=team.id,
             type=ImConversationType.SYSTEM,
             user1_id=alice.id,
         )
@@ -861,11 +857,11 @@ async def test_im_refresh_system_message_side_effects_reports_redis_failures():
 
 @pytest.mark.anyio
 async def test_im_direct_and_system_conversation_recheck_branches():
-    team_id, alice_id, bob_id = uuid4(), uuid4(), uuid4()
+    alice_id, bob_id = uuid4(), uuid4()
     concurrent = SimpleNamespace(id=uuid4())
 
     with (
-        patch.object(im_service, "check_users_in_same_team", AsyncMock()),
+        patch.object(im_service, "check_users_share_active_team", AsyncMock()),
         patch.object(im_service, "_ensure_participants", AsyncMock()) as participants,
         patch.object(
             im_service.im_redis,
@@ -890,9 +886,7 @@ async def test_im_direct_and_system_conversation_recheck_branches():
             ),
         ),
     ):
-        recovered = await im_service.get_or_create_direct_conversation(
-            team_id, alice_id, bob_id
-        )
+        recovered = await im_service.get_or_create_direct_conversation(alice_id, bob_id)
     assert recovered is concurrent
     participants.assert_awaited_once()
     called_args = participants.await_args.args
@@ -915,7 +909,7 @@ async def test_im_direct_and_system_conversation_recheck_branches():
             MagicMock(side_effect=[_FirstQuery(None), inner_query]),
         ),
     ):
-        created = await im_service.get_or_create_system_conversation(team_id, alice_id)
+        created = await im_service.get_or_create_system_conversation(alice_id)
     assert created is system_conv
     system_members.assert_awaited_once_with(system_conv.id, [alice_id], is_pinned=True)
 
@@ -930,13 +924,11 @@ async def test_im_send_direct_message_cached_miss_unread_rebuild_and_receiver_ab
         for member in (alice, bob):
             await TeamMember.create(team_id=team.id, user_id=member.id, role="member")
         conv = await ImConversation.create(
-            team_id=team.id,
             type=ImConversationType.DIRECT,
             user1_id=alice.id,
             user2_id=bob.id,
         )
         receiverless = await ImConversation.create(
-            team_id=team.id,
             type=ImConversationType.DIRECT,
             user1_id=alice.id,
             user2_id=None,
@@ -978,16 +970,18 @@ async def test_im_send_direct_message_cached_miss_unread_rebuild_and_receiver_ab
             sent = await im_service.send_direct_message(
                 conv.id, alice.id, "hello bob", client_msg_id="cached"
             )
-            # No second participant means no unread increment or broadcast.
-            silent = await im_service.send_direct_message(
-                receiverless.id, alice.id, "note to self"
-            )
+            # A direct conversation without a peer cannot be sent to.
+            with pytest.raises(BusinessError) as exc_info:
+                await im_service.send_direct_message(
+                    receiverless.id, alice.id, "note to self"
+                )
+            assert exc_info.value.status_code == 403
 
         assert sent.seq == 1
+        assert sent.payload == {"presentation": {"kind": "markdown", "version": 1}}
         rebuild.assert_awaited_once_with(bob.id)
         publish.assert_awaited_once()
         cache.assert_awaited_once()
-        assert silent.seq == 1
         assert publish.await_count == 1
     finally:
         await Tortoise.close_connections()
@@ -997,17 +991,14 @@ async def test_im_send_direct_message_cached_miss_unread_rebuild_and_receiver_ab
 async def test_im_list_conversations_peerless_and_peer_entries():
     await _init_db()
     try:
-        team = await Team.create(name="IM list")
         alice = await _make_user("list-alice")
         bob = await _make_user("list-bob")
         peerless = await ImConversation.create(
-            team_id=team.id,
             type=ImConversationType.DIRECT,
             user1_id=alice.id,
             user2_id=None,
         )
         paired = await ImConversation.create(
-            team_id=team.id,
             type=ImConversationType.DIRECT,
             user1_id=alice.id,
             user2_id=bob.id,
@@ -1036,7 +1027,7 @@ async def test_im_list_conversations_peerless_and_peer_entries():
                 AsyncMock(return_value=True),
             ),
         ):
-            listed = await im_service.list_conversations(team.id, alice.id)
+            listed = await im_service.list_conversations(alice.id)
 
         by_id = {item["id"]: item for item in listed}
         assert by_id[str(peerless.id)]["peer"] is None
@@ -1050,17 +1041,14 @@ async def test_im_list_conversations_peerless_and_peer_entries():
 async def test_im_search_messages_peer_and_peerless_conversations():
     await _init_db()
     try:
-        team = await Team.create(name="IM search")
         alice = await _make_user("search-alice")
         bob = await _make_user("search-bob")
         peerless = await ImConversation.create(
-            team_id=team.id,
             type=ImConversationType.DIRECT,
             user1_id=alice.id,
             user2_id=None,
         )
         paired = await ImConversation.create(
-            team_id=team.id,
             type=ImConversationType.DIRECT,
             user1_id=alice.id,
             user2_id=bob.id,
@@ -1088,7 +1076,7 @@ async def test_im_search_messages_peer_and_peerless_conversations():
             status=ImMessageStatus.NORMAL,
         )
 
-        found = await im_service.search_messages(team.id, alice.id, "hello")
+        found = await im_service.search_messages(alice.id, "hello")
         by_conv = {item["conversation_id"]: item for item in found}
         assert by_conv[str(peerless.id)]["peer"] is None
         assert by_conv[str(paired.id)]["peer"]["id"] == str(bob.id)
@@ -1100,11 +1088,9 @@ async def test_im_search_messages_peer_and_peerless_conversations():
 async def test_im_system_conversation_access_and_partial_read_remaining():
     await _init_db()
     try:
-        team = await Team.create(name="IM access")
         alice = await _make_user("access-alice")
         bob = await _make_user("access-bob")
         system = await ImConversation.create(
-            team_id=team.id,
             type=ImConversationType.SYSTEM,
             user1_id=bob.id,
         )
@@ -1114,7 +1100,6 @@ async def test_im_system_conversation_access_and_partial_read_remaining():
         assert denied.status_code == 403
 
         direct = await ImConversation.create(
-            team_id=team.id,
             type=ImConversationType.DIRECT,
             user1_id=alice.id,
             user2_id=bob.id,
@@ -1134,7 +1119,6 @@ async def test_im_system_conversation_access_and_partial_read_remaining():
             )
 
         with (
-            patch.object(im_service, "_ensure_active_team_member", AsyncMock()),
             patch.object(
                 im_service.im_redis,
                 "mark_conversation_read_in_cache",
@@ -1213,7 +1197,7 @@ async def test_im_system_message_second_idempotency_check_and_peerless_listing()
         ),
     ):
         returned = await im_service.send_system_message(
-            uuid4(), uuid4(), "notice", client_msg_id="retry"
+            uuid4(), "notice", client_msg_id="retry"
         )
     assert returned is existing
 
@@ -1256,14 +1240,13 @@ async def test_im_system_message_second_idempotency_check_and_peerless_listing()
         ) as system_publish,
     ):
         written = await im_service.send_system_message(
-            uuid4(), uuid4(), "fresh notice", client_msg_id="fresh"
+            uuid4(), "fresh notice", client_msg_id="fresh"
         )
     assert written is fresh_message
     system_publish.assert_awaited_once()
 
     await _init_db()
     try:
-        team = await Team.create(name="IM peerless")
         carol = await _make_user("peerless-carol")
         with (
             patch(
@@ -1284,7 +1267,7 @@ async def test_im_system_message_second_idempotency_check_and_peerless_listing()
                 AsyncMock(return_value=True),
             ),
         ):
-            listed = await im_service.list_conversations(team.id, carol.id)
+            listed = await im_service.list_conversations(carol.id)
         assert [item["type"] for item in listed] == ["system"]
         assert listed[0]["peer"] is None
     finally:
@@ -1294,7 +1277,7 @@ async def test_im_system_message_second_idempotency_check_and_peerless_listing()
 @pytest.mark.anyio
 async def test_im_untyped_conversation_and_foreign_message_defensive_guards():
     conversation_id = uuid4()
-    conversation = SimpleNamespace(id=conversation_id, type="group", team_id=uuid4())
+    conversation = SimpleNamespace(id=conversation_id, type="group")
     conv_query = MagicMock()
     conv_query.first = AsyncMock(return_value=conversation)
     message_query = MagicMock()
@@ -1305,15 +1288,14 @@ async def test_im_untyped_conversation_and_foreign_message_defensive_guards():
         patch.object(
             im_service.ImConversation, "filter", MagicMock(return_value=conv_query)
         ),
-        patch.object(im_service, "_ensure_active_team_member", AsyncMock()),
         patch.object(
             im_service.ImMessage, "filter", MagicMock(return_value=message_query)
         ),
     ):
-        # A conversation type outside DIRECT/SYSTEM falls through the access
-        # checks instead of being treated as an implicit participant.
-        messages, has_more = await im_service.get_messages(conversation_id, uuid4())
-    assert (messages, has_more) == ([], False)
+        # A conversation type outside DIRECT/SYSTEM is rejected.
+        with pytest.raises(BusinessError) as exc_info:
+            await im_service.get_messages(conversation_id, uuid4())
+    assert exc_info.value.status_code == 403
 
     participant = SimpleNamespace(
         conversation=SimpleNamespace(id=conversation_id, team_id=uuid4())
@@ -1343,9 +1325,7 @@ async def test_im_untyped_conversation_and_foreign_message_defensive_guards():
             im_service.ImMessage, "filter", MagicMock(return_value=search_query)
         ),
     ):
-        found = await im_service.search_messages(
-            participant.conversation.team_id, uuid4(), "hello"
-        )
+        found = await im_service.search_messages(uuid4(), "hello")
     assert found == []
 
 

@@ -28,7 +28,6 @@ import {
 } from 'lucide-react'
 import { authApi, type User as UserType } from '@/lib/api'
 import { imApi } from '@/lib/api'
-import { MessageCenterDialog } from '@/components/im/message-center-dialog'
 import { useSiteSettings } from '@/contexts/site-settings-context'
 import { usePermissions } from '@/hooks/use-permissions'
 import { useTeam } from '@/contexts/team-context'
@@ -120,7 +119,6 @@ export function PlatformHeader() {
   const { platformHeaderVariant, mounted } = useSettings()
   const { canAccessDashboard, hasAnyPermission, hasPermission } = usePermissions()
   const { currentTeam, isLoading: isTeamLoading } = useTeam()
-  const currentTeamId = currentTeam?.id
   const onboarding = useOptionalOnboarding()
   const { registerAnchor, enter: enterColsland } = useColslandTransition()
 
@@ -137,13 +135,16 @@ export function PlatformHeader() {
   const { showIcon: showBrandIcon, showName: showBrandName } = getBrandingVisibility(
     siteSettings.theme_branding_display
   )
-  const [messageCenterOpen, setMessageCenterOpen] = React.useState(false)
   const openMessageCenter = React.useCallback(
-    () => setMessageCenterOpen(true),
-    [setMessageCenterOpen],
+    (conversationId?: string) => {
+      const target = conversationId
+        ? `/app/messages?conversation=${encodeURIComponent(conversationId)}`
+        : '/app/messages'
+      router.push(target)
+    },
+    [router],
   )
-  const { pendingConversationId, clearPendingConversation } =
-    useOpenConversationRequest(openMessageCenter)
+  useOpenConversationRequest(openMessageCenter)
 
 
   React.useEffect(() => {
@@ -167,12 +168,11 @@ export function PlatformHeader() {
     const now = Date.now()
     if (
       user?.id &&
-      currentTeamId &&
       now - lastLegacySyncRef.current > 60_000
     ) {
       lastLegacySyncRef.current = now
       try {
-        await imApi.listConversations(currentTeamId)
+        await imApi.listConversations()
       } catch {
         lastLegacySyncRef.current = 0
       }
@@ -183,7 +183,7 @@ export function PlatformHeader() {
     } catch {
       // 忽略读取失败
     }
-  }, [user?.id, currentTeamId])
+  }, [user?.id])
 
   // 请求浏览器通知权限（在用户交互时调用）
   const requestNotificationPermission = React.useCallback(async () => {
@@ -208,7 +208,7 @@ export function PlatformHeader() {
         })
         notification.onclick = () => {
           window.focus()
-          setMessageCenterOpen(true)
+          router.push('/app/messages')
           notification.close()
         }
       }
@@ -489,7 +489,7 @@ export function PlatformHeader() {
                 onClick={() => {
                   if (!user?.id) return
                   requestNotificationPermission()
-                  setMessageCenterOpen(true)
+                  router.push('/app/messages')
                 }}
                 data-testid="platform-message-center-button"
               >
@@ -730,19 +730,6 @@ export function PlatformHeader() {
           </div>
         </DialogContent>
       </Dialog>
-      {/* 全局消息中心模态框：用户信息就绪后再挂载，避免 ChatWindow 拿到空 currentUserId */}
-      {user?.id && (
-        <MessageCenterDialog
-          open={messageCenterOpen}
-          onOpenChange={setMessageCenterOpen}
-          currentUserId={user.id}
-          currentUserName={user.username}
-          currentUserAvatar={user.avatar_url}
-          onUnreadUpdated={fetchUnread}
-          initialConversationId={pendingConversationId}
-          onInitialConversationHandled={clearPendingConversation}
-        />
-      )}
     </header>
   )
 }

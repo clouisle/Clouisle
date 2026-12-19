@@ -336,7 +336,7 @@ export {
   type ImMessageType,
   type ImMessageListResponse,
   type ImPeer,
-  type ImTeamChatCandidate,
+  type ImChatCandidate,
   type ImEventCallbacks,
   type ImSearchResult,
 } from './im'

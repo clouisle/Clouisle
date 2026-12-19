@@ -141,6 +141,7 @@ async def notify_pause_pending(
             await AutoNotificationService.send_to_user(
                 notification_type=AutoNotificationType.WORKFLOW_PAUSE_PENDING,
                 user_id=user.id,
+                team_id=workflow.team_id,
                 title=t(title_key, lang=lang),
                 content=user_content,
                 # The run page requires type=workflow; /run defaults to agent mode.

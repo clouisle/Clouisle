@@ -6,12 +6,13 @@ from pydantic import ValidationError
 
 from app.api.v1.endpoints import im as im_endpoints
 from app.core import init_data
-from app.models.asset import AssetScopeType
+from app.models.asset import AssetScopeType, AssetSource, AssetStatus
 from app.models.im import ImConversationType, ImMessageType
 from app.models.user import User
 from app.schemas.im import ImAttachmentOut, SendMessageRequest
 from app.schemas.response import BusinessError, ResponseCode
 from app.services import asset_access, im_service
+from app.services.asset import asset_service
 
 
 @pytest.fixture
@@ -195,7 +196,8 @@ async def test_upload_im_attachment_binds_team_and_scope(fake_user: User) -> Non
     with (
         patch("app.api.v1.endpoints.im.ImConversation.filter", return_value=qs),
         patch(
-            "app.services.im_service.check_users_in_same_team", new_callable=AsyncMock
+            "app.services.im_service.check_users_share_active_team",
+            new_callable=AsyncMock,
         ) as check_team,
         patch("app.api.v1.endpoints.im._validate_upload_size") as validate_size,
         patch(
@@ -215,8 +217,8 @@ async def test_upload_im_attachment_binds_team_and_scope(fake_user: User) -> Non
         resp = await im_endpoints.upload_im_attachment(conv_id, file, fake_user)
 
     assert validate_size.call_count == 1
-    assert check_team.call_args.args == (conv.team_id, conv.user1_id, conv.user2_id)
-    assert register.call_args.kwargs["team_id"] == conv.team_id
+    assert check_team.call_args.args == (conv.user1_id, conv.user2_id)
+    assert register.call_args.kwargs["team_id"] is None
     assert create_ref.call_args.kwargs["scope_type"] == AssetScopeType.IM_CONVERSATION
     assert create_ref.call_args.kwargs["scope_id"] == conv_id
     assert resp["data"].asset_id == str(asset.id)
@@ -258,6 +260,22 @@ async def test_upload_im_attachment_rejects_system_conversation(
         with pytest.raises(BusinessError) as exc:
             await im_endpoints.upload_im_attachment(conv.id, MagicMock(), fake_user)
     assert exc.value.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_upload_im_attachment_rejects_missing_peer(fake_user: User) -> None:
+    conv = MagicMock(
+        id=uuid4(),
+        type=ImConversationType.DIRECT,
+        user1_id=fake_user.id,
+        user2_id=None,
+        team_id=uuid4(),
+    )
+    qs = MagicMock(first=AsyncMock(return_value=conv))
+    with patch("app.api.v1.endpoints.im.ImConversation.filter", return_value=qs):
+        with pytest.raises(BusinessError) as exc:
+            await im_endpoints.upload_im_attachment(conv.id, MagicMock(), fake_user)
+    assert exc.value.status_code == 403
 
 
 # --- 幂等与资产校验 ---
@@ -324,7 +342,7 @@ async def test_authorize_asset_scope_im_conversation(fake_user: User) -> None:
             scope_id=conv.id,
             user=fake_user,
         )
-    assert team_id == conv.team_id
+    assert team_id is None
 
     admin = User(
         id=uuid4(),
@@ -340,7 +358,7 @@ async def test_authorize_asset_scope_im_conversation(fake_user: User) -> None:
                 scope_id=conv.id,
                 user=admin,
             )
-            == conv.team_id
+            is None
         )
 
     outsider = User(id=uuid4(), username="bob", email="bob@example.com", is_active=True)
@@ -352,6 +370,31 @@ async def test_authorize_asset_scope_im_conversation(fake_user: User) -> None:
                 user=outsider,
             )
     assert exc.value.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_get_authorized_trusted_scope_skips_team_and_owner_checks() -> None:
+    asset = MagicMock(
+        id=uuid4(),
+        status=AssetStatus.AVAILABLE,
+        source=AssetSource.UPLOAD,
+        expires_at=None,
+        team_id=uuid4(),
+        created_by_id=uuid4(),
+    )
+    with patch(
+        "app.services.asset.Asset.get_or_none",
+        new_callable=AsyncMock,
+        return_value=asset,
+    ):
+        resolved = await asset_service.get_authorized(
+            asset.id,
+            team_id=uuid4(),
+            user_id=uuid4(),
+            trusted_scope=True,
+        )
+
+    assert resolved is asset
 
 
 # --- 启动迁移幂等 ---
@@ -423,7 +466,8 @@ async def test_send_direct_message_with_attachment(
             return_value=AsyncMock(first=AsyncMock(return_value=None)),
         ),
         patch(
-            "app.services.im_service._ensure_active_team_member", new_callable=AsyncMock
+            "app.services.im_service.check_users_share_active_team",
+            new_callable=AsyncMock,
         ),
         patch("app.services.im_redis.get_user_unread_counts", return_value=(0, {})),
         patch(
@@ -493,7 +537,8 @@ def _upload_patches(
     stack = [
         patch("app.api.v1.endpoints.im.ImConversation.filter", return_value=qs),
         patch(
-            "app.services.im_service.check_users_in_same_team", new_callable=AsyncMock
+            "app.services.im_service.check_users_share_active_team",
+            new_callable=AsyncMock,
         ),
         patch("app.api.v1.endpoints.im._validate_upload_size"),
         patch(
@@ -543,7 +588,8 @@ async def test_upload_im_attachment_rejects_inline_unsafe_types(
     with (
         patch("app.api.v1.endpoints.im.ImConversation.filter", return_value=qs),
         patch(
-            "app.services.im_service.check_users_in_same_team", new_callable=AsyncMock
+            "app.services.im_service.check_users_share_active_team",
+            new_callable=AsyncMock,
         ),
         patch(
             "app.api.v1.endpoints.im.save_generated_upload", new_callable=AsyncMock

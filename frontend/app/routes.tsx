@@ -41,7 +41,6 @@ const WorkflowEditorPage = React.lazy(() => import('@/app/(platform)/app/apps/wo
 const WorkflowLogsPage = React.lazy(() => import('@/app/(platform)/app/apps/workflow/[id]/logs/page'))
 const WorkflowMonitorPage = React.lazy(() => import('@/app/(platform)/app/apps/workflow/[id]/monitor/page'))
 const WorkflowApiPage = React.lazy(() => import('@/app/(platform)/app/apps/workflow/[id]/api/page'))
-const PlatformNotificationsPage = React.lazy(() => import('@/app/(platform)/app/notifications/page'))
 const PlatformTeamPage = React.lazy(() => import('@/app/(platform)/app/team/page'))
 const PlatformKbPage = React.lazy(() => import('@/app/(platform)/app/kb/page'))
 const PlatformKbDetailPage = React.lazy(() => import('@/app/(platform)/app/kb/[id]/page'))
@@ -51,6 +50,7 @@ const PlatformKbDocumentsPreviewPage = React.lazy(() => import('@/app/(platform)
 const PlatformKbDocumentPage = React.lazy(() => import('@/app/(platform)/app/kb/[id]/documents/[docId]/page'))
 const PlatformApiKeysPage = React.lazy(() => import('@/app/(platform)/app/api-keys/page'))
 const PlatformMemoriesPage = React.lazy(() => import('@/app/(platform)/app/memories/page'))
+const PlatformMessagesPage = React.lazy(() => import('@/app/(platform)/app/messages/page'))
 
 const DashboardHomePage = React.lazy(() => import('@/app/(dashboard)/dashboard/page'))
 const ObservabilityPage = React.lazy(() => import('@/app/(dashboard)/dashboard/observability/page'))
@@ -169,7 +169,6 @@ const routeConfig = [
           { path: 'app/apps/workflow/:id/logs', element: <WorkflowLogsPage /> },
           { path: 'app/apps/workflow/:id/monitor', element: <WorkflowMonitorPage /> },
           { path: 'app/apps/workflow/:id/api', element: <WorkflowApiPage /> },
-          { path: 'app/notifications', element: <PlatformNotificationsPage /> },
           { path: 'app/team', element: <PlatformTeamPage /> },
           { path: 'app/kb', element: <PlatformKbPage /> },
           { path: 'app/kb/:id', element: <PlatformKbDetailPage /> },
@@ -179,6 +178,7 @@ const routeConfig = [
           { path: 'app/kb/:id/documents/:docId', element: <PlatformKbDocumentPage /> },
           { path: 'app/api-keys', element: <PlatformApiKeysPage /> },
           { path: 'app/memories', element: <PlatformMemoriesPage /> },
+          { path: 'app/messages', element: <PlatformMessagesPage /> },
         ],
       },
       {
