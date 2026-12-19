@@ -56,6 +56,16 @@ class ProjectUpdate(BaseModel):
         default=None, max_length=50
     )
 
+    @model_validator(mode="after")
+    def validate_unique_property_ids(self) -> "ProjectUpdate":
+        if self.custom_properties is not None:
+            seen: set[str] = set()
+            for prop in self.custom_properties:
+                if prop.id in seen:
+                    raise ValueError(f"Duplicate custom property id: {prop.id}")
+                seen.add(prop.id)
+        return self
+
 
 class ProjectDeleteRequest(BaseModel):
     confirm_name: str

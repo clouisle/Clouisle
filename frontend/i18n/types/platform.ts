@@ -44,7 +44,6 @@ export type PlatformMessages = {
       allProjects: string
       projectSettings: string
       generalTab: string
-      saving: string
       dangerZone: string
       deleteProject: string
       deleteProjectDescription: string
@@ -64,6 +63,7 @@ export type PlatformMessages = {
       propertyValue: string
       propertyTagsPlaceholder: string
       propertyEmptyValue: string
+      propertyLimitReached: string
       removeProperty: string
       projectLogo: string
       membersTab: string

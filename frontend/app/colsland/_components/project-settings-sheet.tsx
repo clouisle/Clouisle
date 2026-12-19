@@ -60,6 +60,8 @@ import {
 } from '@/components/ui/sheet'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
+const MAX_CUSTOM_PROPERTIES = 50
+
 function isImageUrl(value?: string | null): value is string {
   return Boolean(value && /^(https?:\/\/|\/)/i.test(value))
 }
@@ -164,7 +166,8 @@ export function ProjectSettingsSheet({
   const trimmedDescription = description.trim()
   const hasNameChanged = trimmedName !== project.name
   const hasDescriptionChanged = trimmedDescription !== (project.description ?? '')
-  const canConfirmDelete = confirmName.trim() === project.name
+  const canConfirmDelete = confirmName === project.name
+  const propertyLimitReached = (project.custom_properties ?? []).length >= MAX_CUSTOM_PROPERTIES
   const isBusy = busy || savingInfo || deleting
 
   const memberCandidates = teamMembers.filter(
@@ -203,22 +206,33 @@ export function ProjectSettingsSheet({
         ? t('roleEditor')
         : t('roleViewer')
 
-  const run = async (action: () => Promise<unknown>) => {
+  const run = async (action: () => Promise<unknown>): Promise<boolean> => {
     setBusy(true)
     try {
       await action()
       await Promise.all([refreshProject(), load()])
+      return true
     } catch {
       // The API client surfaces the localized error.
+      return false
     } finally {
       setBusy(false)
     }
   }
 
-  const cancelEdit = () => {
+  const restoreEditTriggerFocus = (field: 'name' | 'description') => {
+    window.requestAnimationFrame(() => {
+      document
+        .querySelector<HTMLButtonElement>(`[data-edit-field="${field}"]`)
+        ?.focus()
+    })
+  }
+
+  const cancelEdit = (field?: 'name' | 'description') => {
     setName(project.name)
     setDescription(project.description ?? '')
     setEditingField(null)
+    if (field) restoreEditTriggerFocus(field)
   }
 
   const saveName = async () => {
@@ -228,6 +242,7 @@ export function ProjectSettingsSheet({
       await colslandApi.updateProject(project.id, { name: trimmedName })
       await refreshProject()
       setEditingField(null)
+      restoreEditTriggerFocus('name')
     } catch {
       // The API client surfaces the localized error.
     } finally {
@@ -244,6 +259,7 @@ export function ProjectSettingsSheet({
       })
       await refreshProject()
       setEditingField(null)
+      restoreEditTriggerFocus('description')
     } catch {
       // The API client surfaces the localized error.
     } finally {
@@ -262,7 +278,7 @@ export function ProjectSettingsSheet({
   const handleAddProperty = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const trimmedKey = propertyKey.trim()
-    if (!trimmedKey) return
+    if (!trimmedKey || propertyLimitReached) return
     const nextValue: string | string[] | null =
       propertyType === 'tags'
         ? propertyValue
@@ -276,19 +292,22 @@ export function ProjectSettingsSheet({
       type: propertyType,
       value: nextValue,
     }
-    await run(async () => {
-      await colslandApi.updateProject(project.id, {
+    const saved = await run(() =>
+      colslandApi.updateProject(project.id, {
         custom_properties: [...customProperties, nextProp],
-      })
+      }),
+    )
+    if (saved) {
       setAddPropertyOpen(false)
       setPropertyKey('')
       setPropertyType('text')
       setPropertyValue('')
-    })
+      setPropertyDateOpen(false)
+    }
   }
 
-  const handleRemoveProperty = (id: string) => {
-    const nextProperties = customProperties.filter(item => item.id !== id)
+  const handleRemoveProperty = (index: number) => {
+    const nextProperties = customProperties.filter((_, itemIndex) => itemIndex !== index)
     void run(() =>
       colslandApi.updateProject(project.id, {
         custom_properties: nextProperties,
@@ -300,7 +319,7 @@ export function ProjectSettingsSheet({
     if (!canConfirmDelete) return
     setDeleting(true)
     try {
-      await colslandApi.deleteProject(project.id, confirmName.trim())
+      await colslandApi.deleteProject(project.id, confirmName)
       setDeleteOpen(false)
       onOpenChange(false)
       router.push('/colsland')
@@ -378,7 +397,10 @@ export function ProjectSettingsSheet({
                           value={name}
                           onChange={event => setName(event.target.value)}
                           onKeyDown={event => {
-                            if (event.key === 'Escape') cancelEdit()
+                            if (event.key === 'Escape') {
+                              event.stopPropagation()
+                              cancelEdit('name')
+                            }
                           }}
                           maxLength={100}
                           autoFocus
@@ -391,7 +413,7 @@ export function ProjectSettingsSheet({
                             variant="ghost"
                             size="sm"
                             disabled={isBusy}
-                            onClick={cancelEdit}
+                            onClick={() => cancelEdit('name')}
                           >
                             {t('cancel')}
                           </Button>
@@ -449,7 +471,10 @@ export function ProjectSettingsSheet({
                         value={description}
                         onChange={event => setDescription(event.target.value)}
                         onKeyDown={event => {
-                          if (event.key === 'Escape') cancelEdit()
+                          if (event.key === 'Escape') {
+                            event.stopPropagation()
+                            cancelEdit('description')
+                          }
                         }}
                         maxLength={500}
                         rows={4}
@@ -463,7 +488,7 @@ export function ProjectSettingsSheet({
                           variant="ghost"
                           size="sm"
                           disabled={isBusy}
-                          onClick={cancelEdit}
+                          onClick={() => cancelEdit('description')}
                         >
                           {t('cancel')}
                         </Button>
@@ -525,11 +550,12 @@ export function ProjectSettingsSheet({
                         aria-label={t('addProperty')}
                         title={t('addProperty')}
                         className="size-7 text-muted-foreground hover:text-foreground"
-                        disabled={isBusy}
+                        disabled={isBusy || propertyLimitReached}
                         onClick={() => {
                           setPropertyKey('')
                           setPropertyType('text')
                           setPropertyValue('')
+                          setPropertyDateOpen(false)
                           setAddPropertyOpen(true)
                         }}
                       >
@@ -537,6 +563,11 @@ export function ProjectSettingsSheet({
                       </Button>
                     )}
                   </div>
+                  {canManage && propertyLimitReached && (
+                    <p className="text-xs text-muted-foreground">
+                      {t('propertyLimitReached', { max: MAX_CUSTOM_PROPERTIES })}
+                    </p>
+                  )}
                   <dl className="space-y-2.5 text-sm">
                     <div className="flex items-center gap-4">
                       <dt className="w-24 shrink-0 truncate text-xs text-muted-foreground">
@@ -554,8 +585,8 @@ export function ProjectSettingsSheet({
                         {formatDateTime(project.updated_at)}
                       </dd>
                     </div>
-                    {customProperties.map(prop => (
-                      <div key={prop.id} className="group flex items-start gap-4">
+                    {customProperties.map((prop, index) => (
+                      <div key={`${prop.id}-${index}`} className="group flex items-start gap-4">
                         <dt className="w-24 shrink-0 truncate pt-0.5 text-xs text-muted-foreground" title={prop.key}>
                           {prop.key}
                         </dt>
@@ -563,9 +594,9 @@ export function ProjectSettingsSheet({
                           {prop.type === 'tags' ? (
                             Array.isArray(prop.value) && prop.value.length > 0 ? (
                               <div className="flex flex-wrap gap-1">
-                                {prop.value.map(tag => (
+                                {prop.value.map((tag, tagIndex) => (
                                   <span
-                                    key={tag}
+                                    key={`${tag}-${tagIndex}`}
                                     className="rounded-md bg-muted px-2 py-0.5 text-[11px] font-medium text-foreground"
                                   >
                                     {tag}
@@ -578,8 +609,10 @@ export function ProjectSettingsSheet({
                           ) : (
                             <span
                               className={cn(
-                                'block truncate text-xs',
-                                prop.type === 'date' && 'tabular-nums',
+                                'block text-xs',
+                                prop.type === 'date'
+                                  ? 'truncate tabular-nums'
+                                  : 'whitespace-pre-wrap break-words leading-relaxed',
                                 !prop.value && 'text-muted-foreground',
                               )}
                             >
@@ -597,7 +630,7 @@ export function ProjectSettingsSheet({
                             aria-label={t('removeProperty')}
                             className="size-6 shrink-0 text-muted-foreground opacity-0 transition hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100 focus-visible:opacity-100"
                             disabled={isBusy}
-                            onClick={() => handleRemoveProperty(prop.id)}
+                            onClick={() => handleRemoveProperty(index)}
                           >
                             <Trash2 className="size-3" aria-hidden="true" />
                           </Button>
@@ -889,14 +922,16 @@ export function ProjectSettingsSheet({
                 type="button"
                 className="h-9 shrink-0"
                 disabled={selectedUserIds.length === 0 || isBusy}
-                onClick={() =>
-                  void run(async () => {
-                    await colslandApi.addMembers(project.id, selectedUserIds, 'editor')
+                onClick={async () => {
+                  const saved = await run(() =>
+                    colslandApi.addMembers(project.id, selectedUserIds, 'editor'),
+                  )
+                  if (saved) {
                     setSelectedUserIds([])
                     setMemberSearch('')
                     setAddMemberOpen(false)
-                  })
-                }
+                  }
+                }}
               >
                 {busy && <Loader2 className="mr-1.5 size-4 animate-spin" aria-hidden="true" />}
                 {selectedUserIds.length > 0 ? `${t('add')} (${selectedUserIds.length})` : t('add')}
@@ -910,8 +945,7 @@ export function ProjectSettingsSheet({
               </div>
             ) : (
               <ul
-                role="listbox"
-                aria-multiselectable="true"
+                role="group"
                 aria-label={t('selectTeamMember')}
                 className="max-h-64 space-y-0.5 overflow-y-auto pr-1"
               >
@@ -921,8 +955,7 @@ export function ProjectSettingsSheet({
                     <li key={member.user_id}>
                       <button
                         type="button"
-                        role="option"
-                        aria-selected={selected}
+                        aria-pressed={selected}
                         data-candidate-member={member.user_id}
                         disabled={isBusy}
                         onClick={() =>
@@ -1011,14 +1044,16 @@ export function ProjectSettingsSheet({
                 type="button"
                 className="h-9 shrink-0"
                 disabled={selectedAgentIds.length === 0 || isBusy}
-                onClick={() =>
-                  void run(async () => {
-                    await colslandApi.addAgents(project.id, selectedAgentIds)
+                onClick={async () => {
+                  const saved = await run(() =>
+                    colslandApi.addAgents(project.id, selectedAgentIds),
+                  )
+                  if (saved) {
                     setSelectedAgentIds([])
                     setAgentSearch('')
                     setAddAgentOpen(false)
-                  })
-                }
+                  }
+                }}
               >
                 {busy && <Loader2 className="mr-1.5 size-4 animate-spin" aria-hidden="true" />}
                 {selectedAgentIds.length > 0 ? `${t('add')} (${selectedAgentIds.length})` : t('add')}
@@ -1032,8 +1067,7 @@ export function ProjectSettingsSheet({
               </div>
             ) : (
               <ul
-                role="listbox"
-                aria-multiselectable="true"
+                role="group"
                 aria-label={t('selectAgent')}
                 className="max-h-64 space-y-0.5 overflow-y-auto pr-1"
               >
@@ -1044,8 +1078,7 @@ export function ProjectSettingsSheet({
                     <li key={agent.id}>
                       <button
                         type="button"
-                        role="option"
-                        aria-selected={selected}
+                        aria-pressed={selected}
                         data-candidate-agent={agent.id}
                         disabled={isBusy}
                         onClick={() =>
@@ -1233,7 +1266,7 @@ export function ProjectSettingsSheet({
               >
                 {t('cancel')}
               </Button>
-              <Button type="submit" disabled={!propertyKey.trim() || isBusy}>
+              <Button type="submit" disabled={!propertyKey.trim() || propertyLimitReached || isBusy}>
                 {busy && <Loader2 className="mr-1.5 size-4 animate-spin" aria-hidden="true" />}
                 {t('add')}
               </Button>

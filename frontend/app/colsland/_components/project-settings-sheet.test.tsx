@@ -788,6 +788,37 @@ describe('ProjectSettingsSheet', () => {
     expect(savedDate[savedDate.length - 1].value).toBe('2026-12-25')
   })
 
+  test('removes only the clicked entry when legacy duplicate property IDs exist and enforces 50-item limit', async () => {
+    setupLoad()
+    const actions = spyActions()
+    workspace.project = project({
+      custom_properties: [
+        { id: 'dup', key: 'First', type: 'text', value: 'A' },
+        { id: 'dup', key: 'Second', type: 'text', value: 'B' },
+      ],
+    })
+    await mount()
+
+    act(() => document.querySelectorAll<HTMLButtonElement>('[aria-label="removeProperty"]')[0].click())
+    await settle()
+    expect(actions.updateProject).toHaveBeenCalledWith('project-1', {
+      custom_properties: [{ id: 'dup', key: 'Second', type: 'text', value: 'B' }],
+    })
+
+    act(() => renderer!.unmount())
+    workspace.project = project({
+      custom_properties: Array.from({ length: 50 }, (_, index) => ({
+        id: `p-${index}`,
+        key: `Prop ${index}`,
+        type: 'text' as const,
+        value: 'v',
+      })),
+    })
+    await mount()
+    expect(document.querySelector<HTMLButtonElement>('[data-add-trigger="property"]')!.disabled).toBe(true)
+    expect(document.body.textContent).toContain('propertyLimitReached')
+  })
+
   test('edits and saves project name and description inline on click', async () => {
     setupLoad()
     const actions = spyActions()
@@ -880,6 +911,10 @@ describe('ProjectSettingsSheet', () => {
     await settle(1)
     expect(confirmDeleteButton.disabled).toBe(true)
 
+    type('deleteProjectConfirmHint', ' Apollo ')
+    await settle(1)
+    expect(confirmDeleteButton.disabled).toBe(true)
+
     type('deleteProjectConfirmHint', 'Apollo')
     await settle(1)
     expect(confirmDeleteButton.disabled).toBe(false)
@@ -892,10 +927,13 @@ describe('ProjectSettingsSheet', () => {
     // Re-open, fail once, then succeed
     act(() => openDeleteButton.click())
     await settle(1)
-    type('deleteProjectConfirmHint', 'Apollo')
+    type('deleteProjectConfirmHint', ' Apollo ')
     await settle(1)
     const dialog2 = document.querySelector('[data-dialog="open"]')!
     const confirmDeleteButton2 = Array.from(dialog2.querySelectorAll<HTMLButtonElement>('button'))[1]
+    expect(confirmDeleteButton2.disabled).toBe(true)
+    type('deleteProjectConfirmHint', 'Apollo')
+    await settle(1)
 
     actions.deleteProject.mockRejectedValueOnce(new Error('server error'))
     act(() => confirmDeleteButton2.click())
