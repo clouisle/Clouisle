@@ -459,7 +459,7 @@ class AuditLogService:
 
     @staticmethod
     def _normalize_sensitive_name(value: str) -> str:
-        return value.lower().replace("-", "_").replace(" ", "_")
+        return "".join(ch for ch in value.lower() if ch.isalnum())
 
     @staticmethod
     def _mask_custom_properties(value: Any) -> Any:

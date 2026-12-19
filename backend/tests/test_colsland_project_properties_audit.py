@@ -99,6 +99,8 @@ def test_project_audit_masks_sensitive_tags_and_handles_non_list_or_non_dict():
                 "type": "text",
                 "value": "-----BEGIN PRIVATE KEY-----",
             },
+            {"id": "4", "key": "apiKey", "type": "text", "value": "sk-camel-secret"},
+            {"id": "5", "key": "accessToken", "type": "text", "value": "tok-camel"},
             "raw-non-dict",
         ],
     )
@@ -106,7 +108,9 @@ def test_project_audit_masks_sensitive_tags_and_handles_non_list_or_non_dict():
     assert snap["custom_properties"][0]["value"] == ["***", "***"]
     assert snap["custom_properties"][1]["value"] == "***"
     assert snap["custom_properties"][2]["value"] == "***"
-    assert snap["custom_properties"][3] == "raw-non-dict"
+    assert snap["custom_properties"][3]["value"] == "***"
+    assert snap["custom_properties"][4]["value"] == "***"
+    assert snap["custom_properties"][5] == "raw-non-dict"
 
     non_list = SimpleNamespace(
         name="Apollo", description=None, icon=None, custom_properties=None
