@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from collections.abc import Iterable
 from typing import Any
 from uuid import UUID
 
@@ -191,6 +192,30 @@ async def generate_next_seq(conversation_id: UUID) -> int:
             .first()
         )
         return (max_msg.seq + 1) if max_msg else 1
+
+
+async def reconcile_conversation_sequences(
+    entries: Iterable[tuple[UUID, int]],
+) -> None:
+    """Reconcile persisted Redis seq counters after a bulk message renumbering.
+
+    Unlike runtime cache writes this raises on Redis failure: migrations must
+    keep the old schema state and retry rather than allow stale counters to
+    produce duplicate ``(conversation, seq)`` values after the upgrade.
+    """
+    pairs = list(entries)
+    if not pairs:
+        return
+    r = await get_redis()
+    pipe = r.pipeline(transaction=False)
+    for conversation_id, latest_seq in pairs:
+        key = CONV_SEQ_KEY_PREFIX.format(str(conversation_id))
+        seq = max(int(latest_seq), 0)
+        if seq:
+            pipe.set(key, seq)
+        else:
+            pipe.delete(key)
+    await pipe.execute()
 
 
 async def acquire_dedup_lock(client_msg_id: str, ttl_seconds: int = 60) -> bool:

@@ -41,7 +41,7 @@ export default function PlatformLayout({
     return (
       <AuthGuard>
         <TeamProvider>
-          <main className="h-screen w-full overflow-hidden">{content}</main>
+          <main className="h-svh w-full overflow-hidden">{content}</main>
         </TeamProvider>
       </AuthGuard>
     )

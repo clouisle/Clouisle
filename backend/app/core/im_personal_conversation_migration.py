@@ -4,8 +4,9 @@ The message center no longer uses ``team_id`` as part of a conversation's
 identity. Existing databases may hold one system conversation per team for a
 user and one direct conversation per team for a user pair; this migration
 merges each group into a single personal conversation, re-sequencing messages
-by creation time, preserving total unread counts, re-pointing attachment scope
-references, and finally dropping the retired ``team_id`` column.
+by creation time, deriving conservative read cursors so unread messages stay
+unread, merging attachment scope references without collisions, reconciling
+Redis sequence counters, and finally dropping the retired ``team_id`` column.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from app.models.im import (
     ImConversationType,
     ImMessage,
 )
+from app.services.im_redis import reconcile_conversation_sequences
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +58,54 @@ def _group_key(conv: ImConversation) -> tuple[Any, ...] | None:
         return None
     u1, u2 = sorted((conv.user1_id, conv.user2_id), key=str)
     return ("direct", u1, u2)
+
+
+def _next_scoped_ref(used_refs: set[str], preferred_ref: str) -> str:
+    start = int(preferred_ref, 16)
+    candidates = (f"{(start + offset) & 0xFFFF:04x}" for offset in range(1, 0x10000))
+    return next(candidate for candidate in candidates if candidate not in used_refs)
+
+
+async def _merge_asset_scope_refs(
+    conn: Any, *, target_id: UUID, scope_ids: list[UUID]
+) -> None:
+    from app.models.asset import AssetScopeRef, AssetScopeType
+
+    refs = (
+        await AssetScopeRef.filter(
+            scope_type=AssetScopeType.IM_CONVERSATION,
+            scope_id__in=scope_ids,
+        )
+        .using_db(conn)
+        .order_by("created_at", "id")
+        .all()
+    )
+    claimed_assets = {
+        binding.asset_id for binding in refs if binding.scope_id == target_id
+    }
+    claimed_refs = {binding.ref for binding in refs if binding.scope_id == target_id}
+    for binding in refs:
+        if binding.scope_id == target_id:
+            continue
+        if binding.asset_id in claimed_assets:
+            await AssetScopeRef.filter(id=binding.id).using_db(conn).delete()
+            continue
+        ref = binding.ref
+        if ref in claimed_refs:
+            ref = _next_scoped_ref(claimed_refs, ref)
+        updates: dict[str, Any] = {"scope_id": target_id}
+        if ref != binding.ref:
+            updates["ref"] = ref
+        await AssetScopeRef.filter(id=binding.id).using_db(conn).update(**updates)
+        claimed_assets.add(binding.asset_id)
+        claimed_refs.add(ref)
+
+
+async def _reconcile_sequence_counters() -> None:
+    conversations = await ImConversation.all().only("id", "latest_seq")
+    await reconcile_conversation_sequences(
+        [(conv.id, int(conv.latest_seq or 0)) for conv in conversations]
+    )
 
 
 async def _merge_group(
@@ -103,13 +153,19 @@ async def _merge_group(
     if duplicate_ids:
         await ImMessage.filter(id__in=duplicate_ids).using_db(conn).delete()
 
+    original_locations = [
+        (message.conversation_id, message.seq or 0) for message in final_messages
+    ]
+    read_boundaries: dict[UUID, dict[UUID, int]] = defaultdict(dict)
     unread_by_user: dict[UUID, int] = defaultdict(int)
     for participant in participants:
+        boundary = participant.last_read_seq or 0
+        read_boundaries[participant.user_id][participant.conversation_id] = boundary
         unread_by_user[participant.user_id] += sum(
             1
             for message in final_messages
             if message.conversation_id == participant.conversation_id
-            and message.seq > (participant.last_read_seq or 0)
+            and message.seq > boundary
             and message.sender_id != participant.user_id
         )
 
@@ -135,8 +191,17 @@ async def _merge_group(
 
     total_messages = len(final_messages)
     for user_id in user_ids:
-        unread = unread_by_user.get(user_id, 0)
-        last_read_seq = max(0, total_messages - unread)
+        boundaries = read_boundaries.get(user_id, {})
+        last_read_seq = total_messages
+        for new_seq, (message, location) in enumerate(
+            zip(final_messages, original_locations), start=1
+        ):
+            original_conv_id, original_seq = location
+            if message.sender_id == user_id:
+                continue
+            if original_seq > boundaries.get(original_conv_id, 0):
+                last_read_seq = new_seq - 1
+                break
         pinned = pinned_by_user.get(user_id, is_system)
         target_participant = target_participants.get(user_id)
         if target_participant is None:
@@ -170,16 +235,7 @@ async def _merge_group(
             .update(user1_id=target.user1_id, user2_id=target.user2_id)
         )
 
-    from app.models.asset import AssetScopeRef, AssetScopeType
-
-    await (
-        AssetScopeRef.filter(
-            scope_type=AssetScopeType.IM_CONVERSATION,
-            scope_id__in=old_ids,
-        )
-        .using_db(conn)
-        .update(scope_id=target.id)
-    )
+    await _merge_asset_scope_refs(conn, target_id=target.id, scope_ids=all_ids)
     await ImConversation.filter(id__in=old_ids).using_db(conn).delete()
 
 
@@ -277,14 +333,16 @@ async def migrate_im_personal_conversations() -> None:
     dialect = getattr(getattr(connection, "capabilities", None), "dialect", "")
     has_team_id = await _column_exists(connection, "im_conversations", "team_id")
     if has_team_id:
+        async with in_transaction() as tx:
+            await _merge_duplicate_conversations(tx)
+        # Keep team_id until Redis counters are reconciled; a failed Redis
+        # update rolls back on retry instead of leaving stale seq counters.
+        await _reconcile_sequence_counters()
         if dialect == "sqlite":
-            async with in_transaction() as tx:
-                await _merge_duplicate_conversations(tx)
             await _rebuild_sqlite_table(connection)
             await _create_unique_indexes(connection)
         else:
             async with in_transaction() as tx:
-                await _merge_duplicate_conversations(tx)
                 await tx.execute_query(
                     "ALTER TABLE im_conversations DROP COLUMN IF EXISTS team_id CASCADE"
                 )

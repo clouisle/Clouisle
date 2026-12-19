@@ -1,4 +1,4 @@
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 import pytest
@@ -45,6 +45,36 @@ async def test_generate_next_seq_normal() -> None:
         seq = await im_redis.generate_next_seq(conv_id)
         assert seq == 42
         fake_redis.incr.assert_called_once_with(f"im:conv:{conv_id}:seq")
+
+
+@pytest.mark.asyncio
+async def test_reconcile_conversation_sequences_updates_and_deletes_keys() -> None:
+    conv_with_messages, empty_conv = uuid4(), uuid4()
+    fake_pipe = MagicMock()
+    fake_pipe.execute = AsyncMock(return_value=[])
+    fake_redis = MagicMock()
+    fake_redis.pipeline = MagicMock(return_value=fake_pipe)
+
+    with patch(
+        "app.services.im_redis.get_redis",
+        new=AsyncMock(return_value=fake_redis),
+    ):
+        await im_redis.reconcile_conversation_sequences(
+            [(conv_with_messages, 5), (empty_conv, 0)]
+        )
+
+    fake_redis.pipeline.assert_called_once_with(transaction=False)
+    fake_pipe.set.assert_called_once_with(f"im:conv:{conv_with_messages}:seq", 5)
+    fake_pipe.delete.assert_called_once_with(f"im:conv:{empty_conv}:seq")
+    fake_pipe.execute.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_reconcile_conversation_sequences_noop_without_entries() -> None:
+    with patch("app.services.im_redis.get_redis", new=AsyncMock()) as get_redis:
+        await im_redis.reconcile_conversation_sequences([])
+
+    get_redis.assert_not_awaited()
 
 
 @pytest.mark.asyncio
