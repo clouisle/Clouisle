@@ -53,7 +53,9 @@ def adapt_notification_for_channel(
         if resolved_link_url is not None
         else getattr(notification, "link_url", None)
     )
-    link_url = raw_link.strip() if isinstance(raw_link, str) and raw_link.strip() else None
+    link_url = (
+        raw_link.strip() if isinstance(raw_link, str) and raw_link.strip() else None
+    )
 
     actions: tuple[NotificationAction, ...] = ()
     link_label: str | None = None

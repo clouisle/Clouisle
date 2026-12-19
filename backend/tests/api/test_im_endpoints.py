@@ -40,9 +40,7 @@ async def test_list_conversations_endpoint(fake_user: User) -> None:
         }
     ]
 
-    with patch(
-        "app.services.im_service.list_conversations", return_value=mock_items
-    ):
+    with patch("app.services.im_service.list_conversations", return_value=mock_items):
         resp = await im_endpoints.list_conversations(current_user=fake_user)
         assert resp["code"] == 0
         assert len(resp["data"]) == 1
@@ -115,9 +113,7 @@ async def test_list_chat_contacts_endpoint(fake_user: User) -> None:
     fake_member.user = other_user
     fake_member.role = "member"
 
-    team_query = MagicMock(
-        values_list=AsyncMock(return_value=[team_id])
-    )
+    team_query = MagicMock(values_list=AsyncMock(return_value=[team_id]))
     members_query = MagicMock()
     members_query.exclude = MagicMock(return_value=members_query)
     members_query.prefetch_related = MagicMock(return_value=members_query)
@@ -179,9 +175,7 @@ async def test_search_messages_endpoint(fake_user: User) -> None:
             "peer": None,
         }
     ]
-    with patch(
-        "app.services.im_service.search_messages", return_value=mock_results
-    ):
+    with patch("app.services.im_service.search_messages", return_value=mock_results):
         resp = await im_endpoints.search_messages(
             q="target", limit=20, current_user=fake_user
         )

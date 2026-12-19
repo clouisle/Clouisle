@@ -105,9 +105,7 @@ def test_email_renders_action_buttons_and_text_actions() -> None:
 
 @pytest.mark.asyncio
 async def test_webhook_delivery_forwards_action_card_buttons() -> None:
-    item = _notification(
-        "workflow.pause_pending", "https://app.example.test/run/1"
-    )
+    item = _notification("workflow.pause_pending", "https://app.example.test/run/1")
     context = tasks.NotificationContext(item, "Clouisle")  # type: ignore[arg-type]
     sender = AsyncMock(return_value=True)
 
@@ -227,9 +225,7 @@ def test_build_notification_message_adds_team_context_to_user_scope() -> None:
     title, content = tasks._build_notification_message(ctx, "en")
 
     assert title == "【Clouisle】[Research Team] [@alice] Workflow approval requested"
-    assert content.startswith(
-        "**Team**: Research Team\n\n**User**: alice\n\n"
-    )
+    assert content.startswith("**Team**: Research Team\n\n**User**: alice\n\n")
 
 
 @pytest.mark.asyncio
@@ -272,7 +268,9 @@ async def test_email_delivery_for_action_card_renders_action_button() -> None:
     message = sender.await_args.args[0]
     assert ">Open in Clouisle</a>" in message.html_content
     assert "https://app.example.test/run/execution-1" in message.html_content
-    assert "Open in Clouisle: https://app.example.test/run/execution-1" in message.content
+    assert (
+        "Open in Clouisle: https://app.example.test/run/execution-1" in message.content
+    )
 
 
 @pytest.mark.asyncio

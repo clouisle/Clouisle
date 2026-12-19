@@ -886,9 +886,7 @@ async def test_im_direct_and_system_conversation_recheck_branches():
             ),
         ),
     ):
-        recovered = await im_service.get_or_create_direct_conversation(
-            alice_id, bob_id
-        )
+        recovered = await im_service.get_or_create_direct_conversation(alice_id, bob_id)
     assert recovered is concurrent
     participants.assert_awaited_once()
     called_args = participants.await_args.args
@@ -980,9 +978,7 @@ async def test_im_send_direct_message_cached_miss_unread_rebuild_and_receiver_ab
             assert exc_info.value.status_code == 403
 
         assert sent.seq == 1
-        assert sent.payload == {
-            "presentation": {"kind": "markdown", "version": 1}
-        }
+        assert sent.payload == {"presentation": {"kind": "markdown", "version": 1}}
         rebuild.assert_awaited_once_with(bob.id)
         publish.assert_awaited_once()
         cache.assert_awaited_once()
@@ -1329,9 +1325,7 @@ async def test_im_untyped_conversation_and_foreign_message_defensive_guards():
             im_service.ImMessage, "filter", MagicMock(return_value=search_query)
         ),
     ):
-        found = await im_service.search_messages(
-            uuid4(), "hello"
-        )
+        found = await im_service.search_messages(uuid4(), "hello")
     assert found == []
 
 

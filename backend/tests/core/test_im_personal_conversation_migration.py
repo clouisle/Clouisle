@@ -30,7 +30,10 @@ async def test_migration_merges_team_scoped_conversations_and_drops_team_id() ->
     try:
         await Tortoise.generate_schemas()
         alice = await User.create(
-            id=uuid4(), username="alice", email="alice@example.test", hashed_password="x"
+            id=uuid4(),
+            username="alice",
+            email="alice@example.test",
+            hashed_password="x",
         )
         bob = await User.create(
             id=uuid4(), username="bob", email="bob@example.test", hashed_password="x"
@@ -62,9 +65,25 @@ async def test_migration_merges_team_scoped_conversations_and_drops_team_id() ->
         direct_a, direct_b = uuid4(), uuid4()
         rows = [
             (sys_a, uuid4(), "system", alice.id, None, base, base),
-            (sys_b, uuid4(), "system", alice.id, None, base + timedelta(seconds=1), base),
+            (
+                sys_b,
+                uuid4(),
+                "system",
+                alice.id,
+                None,
+                base + timedelta(seconds=1),
+                base,
+            ),
             (direct_a, uuid4(), "direct", alice.id, bob.id, base, base),
-            (direct_b, uuid4(), "direct", bob.id, alice.id, base + timedelta(seconds=1), base),
+            (
+                direct_b,
+                uuid4(),
+                "direct",
+                bob.id,
+                alice.id,
+                base + timedelta(seconds=1),
+                base,
+            ),
         ]
         for conv_id, team_id, conv_type, u1, u2, created, _updated in rows:
             await conn.execute_query(

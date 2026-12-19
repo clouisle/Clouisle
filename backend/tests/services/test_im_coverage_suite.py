@@ -103,9 +103,9 @@ async def test_im_redis_helpers_and_error_branches() -> None:
 
     # get_conversation_lock & get_create_conversation_lock
     assert im_redis.get_conversation_lock(conv_id).key.startswith("im:lock:conv:")
-    assert im_redis.get_create_conversation_lock(
-        user_id, uuid4()
-    ).key.startswith("im:lock:create_conv:")
+    assert im_redis.get_create_conversation_lock(user_id, uuid4()).key.startswith(
+        "im:lock:create_conv:"
+    )
 
     # generate_next_seq: seq == 1 且 DB 存在历史消息
     fake_redis = AsyncMock()
@@ -223,7 +223,9 @@ async def test_get_or_create_direct_conversation_branches() -> None:
     # 1. 已存在
     mock_conv = MagicMock(id=uuid4(), type=ImConversationType.DIRECT)
     with (
-        patch("app.services.im_service.check_users_share_active_team", return_value=None),
+        patch(
+            "app.services.im_service.check_users_share_active_team", return_value=None
+        ),
         patch(
             "app.models.im.ImConversation.filter",
             return_value=AsyncMock(first=AsyncMock(return_value=mock_conv)),
@@ -236,7 +238,9 @@ async def test_get_or_create_direct_conversation_branches() -> None:
     # 2. 并发冲突 IntegrityError，二次查出已有
     with (
         patch("app.services.im_service.in_transaction", fake_tx),
-        patch("app.services.im_service.check_users_share_active_team", return_value=None),
+        patch(
+            "app.services.im_service.check_users_share_active_team", return_value=None
+        ),
         patch(
             "app.models.im.ImConversation.filter",
             side_effect=[
@@ -400,9 +404,7 @@ async def test_send_system_message_flow() -> None:
             "app.services.im_redis.publish_im_event", new_callable=AsyncMock
         ) as mock_pub,
     ):
-        msg = await im_service.send_system_message(
-            recipient_id, "system notice"
-        )
+        msg = await im_service.send_system_message(recipient_id, "system notice")
         assert msg.id == mock_msg.id
         mock_pub.assert_called_once()
 
@@ -703,7 +705,9 @@ async def test_im_service_residual_branches(monkeypatch: pytest.MonkeyPatch) -> 
     mock_new_conv = MagicMock(id=uuid4())
     with (
         patch("app.services.im_service.in_transaction", fake_tx),
-        patch("app.services.im_service.check_users_share_active_team", return_value=None),
+        patch(
+            "app.services.im_service.check_users_share_active_team", return_value=None
+        ),
         patch(
             "app.models.im.ImConversation.filter",
             return_value=AsyncMock(first=AsyncMock(return_value=None)),
@@ -717,7 +721,9 @@ async def test_im_service_residual_branches(monkeypatch: pytest.MonkeyPatch) -> 
     # 3. get_or_create_direct_conversation 冲突后第二次仍 None 抛 IntegrityError
     with (
         patch("app.services.im_service.in_transaction", fake_tx),
-        patch("app.services.im_service.check_users_share_active_team", return_value=None),
+        patch(
+            "app.services.im_service.check_users_share_active_team", return_value=None
+        ),
         patch(
             "app.models.im.ImConversation.filter",
             return_value=AsyncMock(first=AsyncMock(return_value=None)),
@@ -812,9 +818,7 @@ async def test_im_service_residual_branches(monkeypatch: pytest.MonkeyPatch) -> 
             return_value=AsyncMock(first=AsyncMock(return_value=mock_msg)),
         ),
     ):
-        res = await im_service.send_system_message(
-            u1, "hi", client_msg_id="uuid"
-        )
+        res = await im_service.send_system_message(u1, "hi", client_msg_id="uuid")
         assert res.id == mock_msg.id
 
     # 9. list_conversations 完整流程（含系统会话与单聊、peer 信息与未读数计算）
@@ -1229,9 +1233,7 @@ async def test_im_exact_branch_gap_closure() -> None:
             ],
         ),
     ):
-        msg = await im_service.send_system_message(
-            u1, "text", client_msg_id="dupe-sys"
-        )
+        msg = await im_service.send_system_message(u1, "text", client_msg_id="dupe-sys")
         assert msg.id == existing_sys_msg.id
 
     # 3. search_messages 搜索命中但没有消息

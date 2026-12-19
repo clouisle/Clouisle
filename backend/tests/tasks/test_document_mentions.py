@@ -312,9 +312,7 @@ async def test_concurrent_events_share_conversation_with_unique_increasing_seq(d
 async def test_recovery_after_commit_reuses_rows_and_repairs_side_effects(db):
     team, recipient, project, document, event = await _seed_event()
 
-    conversation = await im_service.get_or_create_system_conversation(
-        recipient.id
-    )
+    conversation = await im_service.get_or_create_system_conversation(recipient.id)
     client_msg_id = task.mention_message_client_msg_id(event)
     message = await ImMessage.create(
         conversation_id=conversation.id,

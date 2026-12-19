@@ -179,9 +179,7 @@ async def _resolve_im_attachment(
     """校验附件资产已绑定到本会话作用域。"""
     from app.models.asset import Asset, AssetScopeRef, AssetScopeType, AssetStatus
 
-    asset = await Asset.filter(
-        id=asset_id, status=AssetStatus.AVAILABLE
-    ).first()
+    asset = await Asset.filter(id=asset_id, status=AssetStatus.AVAILABLE).first()
     if asset is None:
         raise BusinessError(
             code=ResponseCode.NOT_FOUND,
@@ -909,9 +907,7 @@ async def list_conversations(user_id: UUID) -> list[dict[str, Any]]:
     for p in participants:
         conv = p.conversation
         if conv.type == ImConversationType.DIRECT:
-            first_peer_id = (
-                conv.user2_id if conv.user1_id == user_id else conv.user1_id
-            )
+            first_peer_id = conv.user2_id if conv.user1_id == user_id else conv.user1_id
             if first_peer_id:
                 peer_user_ids.add(first_peer_id)
     peers_with_shared_team = await _peer_ids_with_shared_active_team(

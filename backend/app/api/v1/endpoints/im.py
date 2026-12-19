@@ -385,11 +385,7 @@ async def list_chat_contacts(
     candidates: list[dict[str, Any]] = []
     seen: set[UUID] = set()
     for m in members:
-        if (
-            m.user is None
-            or not m.user.is_active
-            or m.user_id in seen
-        ):
+        if m.user is None or not m.user.is_active or m.user_id in seen:
             continue
         seen.add(m.user_id)
         candidates.append(

@@ -45,9 +45,7 @@ async def test_check_users_share_active_team_forbidden() -> None:
     query_a = MagicMock(values_list=AsyncMock(return_value=[team_id]))
     query_b = MagicMock(values_list=AsyncMock(return_value=[]))
 
-    with patch(
-        "app.models.user.TeamMember.filter", side_effect=[query_a, query_b]
-    ):
+    with patch("app.models.user.TeamMember.filter", side_effect=[query_a, query_b]):
         with pytest.raises(BusinessError) as exc_info:
             await _REAL_CHECK_SHARED_TEAM(u1, u2)
         assert exc_info.value.status_code == 403
@@ -228,10 +226,30 @@ async def test_check_users_share_active_team_allows_shared_team() -> None:
     user_a, user_b = uuid4(), uuid4()
     query_a = MagicMock(values_list=AsyncMock(return_value=[team_id]))
     query_b = MagicMock(values_list=AsyncMock(return_value=[team_id]))
-    with patch(
-        "app.models.user.TeamMember.filter", side_effect=[query_a, query_b]
-    ):
+    with patch("app.models.user.TeamMember.filter", side_effect=[query_a, query_b]):
         await _REAL_CHECK_SHARED_TEAM(user_a, user_b)
+
+
+@pytest.mark.asyncio
+async def test_shared_active_team_ids_returns_empty_when_user_has_no_team() -> None:
+    query = MagicMock(values_list=AsyncMock(return_value=[]))
+    with patch("app.models.user.TeamMember.filter", return_value=query):
+        assert await im_service._shared_active_team_ids(uuid4(), uuid4()) == set()
+
+
+@pytest.mark.asyncio
+async def test_peer_ids_with_shared_active_team_returns_shared_peers() -> None:
+    user_id = uuid4()
+    peer_id = uuid4()
+    team_id = uuid4()
+    team_query = MagicMock(values_list=AsyncMock(return_value=[team_id]))
+    peer_query = MagicMock(values_list=AsyncMock(return_value=[peer_id]))
+    with patch(
+        "app.models.user.TeamMember.filter", side_effect=[team_query, peer_query]
+    ):
+        assert await im_service._peer_ids_with_shared_active_team(
+            user_id, {peer_id}
+        ) == {peer_id}
 
 
 @pytest.mark.asyncio

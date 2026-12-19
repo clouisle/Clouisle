@@ -87,8 +87,7 @@ async def _merge_group(
         if participant.conversation_id == target.id:
             target_participants[participant.user_id] = participant
         pinned_by_user[participant.user_id] = bool(
-            pinned_by_user.get(participant.user_id, False)
-            or participant.is_pinned
+            pinned_by_user.get(participant.user_id, False) or participant.is_pinned
         )
 
     seen_client_ids: set[str] = set()
@@ -148,9 +147,11 @@ async def _merge_group(
                 is_pinned=pinned,
             )
         else:
-            await ImConversationParticipant.filter(id=target_participant.id).using_db(
-                conn
-            ).update(last_read_seq=last_read_seq, is_pinned=pinned)
+            await (
+                ImConversationParticipant.filter(id=target_participant.id)
+                .using_db(conn)
+                .update(last_read_seq=last_read_seq, is_pinned=pinned)
+            )
 
     updates: dict[str, Any] = {"latest_seq": total_messages}
     if final_messages:
@@ -163,22 +164,28 @@ async def _merge_group(
         updates["last_message_at"] = last_message.created_at
     await ImConversation.filter(id=target.id).using_db(conn).update(**updates)
     if not is_system and target.user1_id and target.user2_id:
-        await ImConversation.filter(id=target.id).using_db(conn).update(
-            user1_id=target.user1_id, user2_id=target.user2_id
+        await (
+            ImConversation.filter(id=target.id)
+            .using_db(conn)
+            .update(user1_id=target.user1_id, user2_id=target.user2_id)
         )
 
     from app.models.asset import AssetScopeRef, AssetScopeType
 
-    await AssetScopeRef.filter(
-        scope_type=AssetScopeType.IM_CONVERSATION,
-        scope_id__in=old_ids,
-    ).using_db(conn).update(scope_id=target.id)
+    await (
+        AssetScopeRef.filter(
+            scope_type=AssetScopeType.IM_CONVERSATION,
+            scope_id__in=old_ids,
+        )
+        .using_db(conn)
+        .update(scope_id=target.id)
+    )
     await ImConversation.filter(id__in=old_ids).using_db(conn).delete()
 
 
 async def _merge_duplicate_conversations(conn: Any) -> None:
-    conversations = await ImConversation.all().using_db(conn).order_by(
-        "created_at", "id"
+    conversations = (
+        await ImConversation.all().using_db(conn).order_by("created_at", "id")
     )
     groups: dict[tuple[Any, ...], list[ImConversation]] = defaultdict(list)
     for conv in conversations:
@@ -189,8 +196,10 @@ async def _merge_duplicate_conversations(conn: Any) -> None:
             and str(conv.user1_id) > str(conv.user2_id)
         ):
             conv.user1_id, conv.user2_id = conv.user2_id, conv.user1_id
-            await ImConversation.filter(id=conv.id).using_db(conn).update(
-                user1_id=conv.user1_id, user2_id=conv.user2_id
+            await (
+                ImConversation.filter(id=conv.id)
+                .using_db(conn)
+                .update(user1_id=conv.user1_id, user2_id=conv.user2_id)
             )
         key = _group_key(conv)
         if key is not None:
@@ -266,9 +275,7 @@ async def migrate_im_personal_conversations() -> None:
     """Idempotently merge team-scoped conversations and drop ``team_id``."""
     connection = Tortoise.get_connection("default")
     dialect = getattr(getattr(connection, "capabilities", None), "dialect", "")
-    has_team_id = await _column_exists(
-        connection, "im_conversations", "team_id"
-    )
+    has_team_id = await _column_exists(connection, "im_conversations", "team_id")
     if has_team_id:
         if dialect == "sqlite":
             async with in_transaction() as tx:
@@ -279,8 +286,7 @@ async def migrate_im_personal_conversations() -> None:
             async with in_transaction() as tx:
                 await _merge_duplicate_conversations(tx)
                 await tx.execute_query(
-                    "ALTER TABLE im_conversations "
-                    "DROP COLUMN IF EXISTS team_id CASCADE"
+                    "ALTER TABLE im_conversations DROP COLUMN IF EXISTS team_id CASCADE"
                 )
                 await _create_unique_indexes(tx)
         logger.info("IM personal conversation migration complete")

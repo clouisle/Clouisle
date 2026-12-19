@@ -128,9 +128,7 @@ async def test_sync_legacy_notifications_for_user_skips_already_imported() -> No
     conv = MagicMock(id=uuid4(), latest_seq=1, save=AsyncMock())
     imported = _notification("notice", NotificationScope.GLOBAL)
     filter_mock, limit_mock = _notification_query_mock([[imported]])
-    team_query = MagicMock(
-        values_list=AsyncMock(return_value=[team_id])
-    )
+    team_query = MagicMock(values_list=AsyncMock(return_value=[team_id]))
 
     with (
         patch("app.services.im_redis.DistributedLock", _RecordingLock),
@@ -201,9 +199,7 @@ async def test_sync_legacy_notifications_for_user_imports_new_pages() -> None:
     fake_redis = AsyncMock()
     fake_redis.get = AsyncMock(return_value="5")
     fake_redis.set = AsyncMock()
-    team_query = MagicMock(
-        values_list=AsyncMock(return_value=[team_id])
-    )
+    team_query = MagicMock(values_list=AsyncMock(return_value=[team_id]))
 
     with (
         patch.object(im_system_bridge, "LEGACY_NOTIF_BATCH_SIZE", 2),
@@ -445,9 +441,7 @@ async def test_bridge_swallows_fanout_enqueue_failures() -> None:
 
 
 def test_build_notification_message_prefixes_team_name() -> None:
-    notif = _notification(
-        "team.member_added", NotificationScope.TEAM, team_id=uuid4()
-    )
+    notif = _notification("team.member_added", NotificationScope.TEAM, team_id=uuid4())
     notif.title = "New member joined"
     notif.content = "**bob** has joined the team with role **member**."
     notif.data = {"team_name": "Research Team"}
@@ -461,9 +455,7 @@ def test_build_notification_message_prefixes_team_name() -> None:
 
 def test_build_notification_message_maps_team_notifications_to_cards() -> None:
     team_id = uuid4()
-    notif = _notification(
-        "team.member_added", NotificationScope.TEAM, team_id=team_id
-    )
+    notif = _notification("team.member_added", NotificationScope.TEAM, team_id=team_id)
     notif.title = "新成员加入"
     notif.content = "**bob** 已加入团队，角色为 **member**。"
     notif.data = {"team_id": str(team_id), "team_name": "Research Team"}
@@ -483,9 +475,7 @@ def test_build_notification_message_maps_team_notifications_to_cards() -> None:
 
 
 def test_build_notification_message_avoids_duplicate_team_name() -> None:
-    notif = _notification(
-        "team.member_added", NotificationScope.USER, user_id=uuid4()
-    )
+    notif = _notification("team.member_added", NotificationScope.USER, user_id=uuid4())
     notif.title = "You have joined a team"
     notif.content = "You have been added to team **Research Team**."
     notif.data = {"team_name": "Research Team"}
@@ -536,3 +526,67 @@ def test_build_notification_message_defaults_to_markdown(
 
     assert msg_type is ImMessageType.SYSTEM_NOTICE
     assert payload["presentation"] == {"kind": "markdown", "version": 1}
+
+
+def test_build_notification_message_ignores_blank_team_name() -> None:
+    team_id = uuid4()
+    notif = _notification("team.member_added", NotificationScope.TEAM, team_id=team_id)
+    notif.title = "New member joined"
+    notif.content = "**bob** has joined the team."
+    notif.data = {"team_id": str(team_id), "team_name": "   "}
+
+    _, msg_type, payload = im_system_bridge._build_notification_message(notif)
+
+    assert msg_type is ImMessageType.SYSTEM_NOTICE
+    assert payload["team_name"] is None
+    assert payload["presentation"] == {"kind": "markdown", "version": 1}
+
+
+@pytest.mark.asyncio
+async def test_bridge_skips_document_mention_notifications() -> None:
+    notif = _notification(
+        im_system_bridge.DOCUMENT_MENTION_NOTIFICATION_TYPE,
+        NotificationScope.USER,
+        user_id=uuid4(),
+    )
+    with patch(
+        "app.services.im_service.send_system_message", new_callable=AsyncMock
+    ) as send:
+        await im_system_bridge.bridge_notification_to_im(notif)
+
+    send.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_import_legacy_notifications_skips_empty_mention_batch() -> None:
+    notif = _notification(
+        im_system_bridge.DOCUMENT_MENTION_NOTIFICATION_TYPE,
+        NotificationScope.USER,
+        user_id=uuid4(),
+    )
+
+    created = await im_system_bridge._import_legacy_notifications(
+        MagicMock(), uuid4(), [notif], set()
+    )
+
+    assert created == 0
+
+
+@pytest.mark.asyncio
+async def test_raise_conversation_seq_counter_skips_set_when_current_is_not_lower() -> (
+    None
+):
+    redis = MagicMock(
+        get=AsyncMock(return_value="5"),
+        set=AsyncMock(),
+    )
+    with patch(
+        "app.services.im_redis.get_redis",
+        new_callable=AsyncMock,
+        return_value=redis,
+    ):
+        assert (
+            await im_system_bridge._raise_conversation_seq_counter(uuid4(), 5) is True
+        )
+
+    redis.set.assert_not_awaited()

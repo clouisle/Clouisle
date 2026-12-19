@@ -32,6 +32,7 @@ LEGACY_NOTIF_CLIENT_MSG_PREFIX = "legacy-notif-"
 # 历史回填单批处理条数，避免一次性加载全部历史通知
 LEGACY_NOTIF_BATCH_SIZE = 200
 
+
 def _bridge_client_msg_id(notification_id: UUID, user_id: UUID) -> str:
     """实时桥接使用的幂等键（固定长度，适配 ImMessage.client_msg_id 的 64 字符上限）。"""
     digest = hashlib.sha256(f"{notification_id}:{user_id}".encode()).hexdigest()[:32]
@@ -190,9 +191,7 @@ async def sync_legacy_notifications_for_user(user_id: UUID) -> None:
         )
 
 
-async def _backfill_legacy_notifications(
-    conv: ImConversation, user_id: UUID
-) -> None:
+async def _backfill_legacy_notifications(conv: ImConversation, user_id: UUID) -> None:
     """分页扫描历史通知（按 created_at、id 递增游标），只导入尚未导入的部分。"""
     imported_client_ids = set(
         await ImMessage.filter(
