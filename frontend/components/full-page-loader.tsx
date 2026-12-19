@@ -24,7 +24,7 @@ export function FullPageLoader({
   return (
     <div
       className={cn(
-        'flex h-screen flex-col items-center justify-center gap-3 bg-background',
+        'flex h-svh flex-col items-center justify-center gap-3 bg-background',
         className
       )}
     >
