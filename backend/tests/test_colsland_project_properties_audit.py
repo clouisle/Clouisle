@@ -62,7 +62,12 @@ def test_project_audit_masks_sensitive_tags_property():
         description=None,
         icon=None,
         custom_properties=[
-            {"id": "1", "key": "access_token", "type": "tags", "value": ["short", "very-long-secret-token"]},
+            {
+                "id": "1",
+                "key": "access_token",
+                "type": "tags",
+                "value": ["short", "very-long-secret-token"],
+            },
         ],
     )
     snap = AuditLogService.snapshot(project, "project")

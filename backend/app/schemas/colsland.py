@@ -41,7 +41,9 @@ class ProjectCustomProperty(BaseModel):
                 raise ValueError("Tags property value must be a list of strings")
             else:
                 self.value = [
-                    item.strip() for item in self.value if isinstance(item, str) and item.strip()
+                    item.strip()
+                    for item in self.value
+                    if isinstance(item, str) and item.strip()
                 ]
         elif self.value is not None and not isinstance(self.value, str):
             raise ValueError("Text and date property values must be strings")
