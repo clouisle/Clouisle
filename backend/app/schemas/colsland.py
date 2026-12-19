@@ -23,10 +23,38 @@ class ProjectCreate(BaseModel):
     agent_ids: Optional[list[UUID]] = None
 
 
+class ProjectCustomProperty(BaseModel):
+    id: str = Field(min_length=1, max_length=64)
+    key: str = Field(min_length=1, max_length=50)
+    type: Literal["text", "date", "tags"] = "text"
+    value: Optional[str | list[str]] = None
+
+    @model_validator(mode="after")
+    def validate_value(self) -> "ProjectCustomProperty":
+        self.key = self.key.strip()
+        if not self.key:
+            raise ValueError("Property key must not be blank")
+        if self.type == "tags":
+            if self.value is None:
+                self.value = []
+            elif not isinstance(self.value, list):
+                raise ValueError("Tags property value must be a list of strings")
+            else:
+                self.value = [
+                    item.strip() for item in self.value if isinstance(item, str) and item.strip()
+                ]
+        elif self.value is not None and not isinstance(self.value, str):
+            raise ValueError("Text and date property values must be strings")
+        return self
+
+
 class ProjectUpdate(BaseModel):
     name: Optional[str] = Field(default=None, min_length=1, max_length=100)
     description: Optional[str] = Field(default=None, max_length=500)
     icon: Optional[str] = Field(default=None, max_length=500)
+    custom_properties: Optional[list[ProjectCustomProperty]] = Field(
+        default=None, max_length=50
+    )
 
 
 class ProjectDeleteRequest(BaseModel):
@@ -131,6 +159,7 @@ class ProjectOut(BaseModel):
     name: str
     description: Optional[str] = None
     icon: Optional[str] = None
+    custom_properties: list[ProjectCustomProperty] = Field(default_factory=list)
     my_role: str
     member_count: int = 0
     agent_count: int = 0

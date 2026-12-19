@@ -152,6 +152,7 @@ async def run_bootstrap_steps() -> None:
         init_assets_tables,
         init_colsland_document_folder_field,
         init_colsland_project_icon_width,
+        init_colsland_project_custom_properties,
         init_colsland_trash_fields,
         init_colsland_history_fields,
         init_colsland_todo_optional_assignee,
@@ -456,6 +457,7 @@ async def run_bootstrap_steps() -> None:
 
     await init_colsland_document_folder_field()
     await init_colsland_project_icon_width()
+    await init_colsland_project_custom_properties()
     await init_colsland_trash_fields()
     await init_colsland_history_fields()
     await init_colsland_todo_personal_scope()

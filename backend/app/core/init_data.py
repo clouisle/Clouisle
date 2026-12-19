@@ -1867,6 +1867,18 @@ async def init_colsland_project_icon_width() -> None:
     )
 
 
+async def init_colsland_project_custom_properties() -> None:
+    """Add custom_properties JSONB column for flexible project metadata."""
+    conn = Tortoise.get_connection("default")
+    await execute_startup_migration_query(
+        conn,
+        """
+        ALTER TABLE projects
+            ADD COLUMN IF NOT EXISTS custom_properties JSONB NOT NULL DEFAULT '[]'::jsonb
+        """,
+    )
+
+
 async def init_colsland_trash_fields() -> None:
     """Add soft-delete columns for project folders and assets."""
     conn = Tortoise.get_connection("default")

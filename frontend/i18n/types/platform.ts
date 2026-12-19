@@ -43,15 +43,42 @@ export type PlatformMessages = {
       projectUnavailable: string
       allProjects: string
       projectSettings: string
+      generalTab: string
+      saving: string
+      dangerZone: string
+      deleteProject: string
+      deleteProjectDescription: string
+      deleteProjectConfirmTitle: string
+      deleteProjectConfirmHint: string
+      deleting: string
+      propertiesTitle: string
+      createdAtLabel: string
+      updatedAtLabel: string
+      addProperty: string
+      propertyKey: string
+      propertyKeyPlaceholder: string
+      propertyType: string
+      propertyTypeText: string
+      propertyTypeDate: string
+      propertyTypeTags: string
+      propertyValue: string
+      propertyTagsPlaceholder: string
+      propertyEmptyValue: string
+      removeProperty: string
       projectLogo: string
       membersTab: string
       agentsTab: string
       addMember: string
+      searchMembers: string
+      searchAgents: string
+      noMatchingMembers: string
+      noMatchingAgents: string
       searchTeamMembers: string
       selectTeamMember: string
       add: string
       memberRole: string
       removeMember: string
+      addAgent: string
       selectAgent: string
       noAgents: string
       agentPublished: string

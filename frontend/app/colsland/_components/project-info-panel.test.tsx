@@ -20,8 +20,8 @@ mock.module('@/lib/link', () => ({
   }) => React.createElement('a', { href, ...props }, children),
 }))
 mock.module('@/components/ui/avatar', () => ({
-  Avatar: ({ children }: { children?: React.ReactNode }) =>
-    React.createElement('span', { 'data-avatar': 'true' }, children),
+  Avatar: ({ children, className }: { children?: React.ReactNode; className?: string }) =>
+    React.createElement('span', { 'data-avatar': 'true', className }, children),
   AvatarImage: ({ src, alt, className }: { src?: string; alt?: string; className?: string }) =>
     React.createElement('img', { src, alt, className }),
   AvatarFallback: ({ children }: { children?: React.ReactNode }) =>
@@ -144,6 +144,7 @@ describe('ProjectInfoPanel', () => {
     expect(document.querySelector('h2')?.textContent).toBe('Apollo')
     expect(document.body.textContent).toContain('Platform')
     expect(document.querySelector('img')).toBeNull()
+    expect(document.querySelector('[data-avatar]')?.className).toContain('after:hidden')
     expect(document.querySelector('[data-avatar-fallback]')).not.toBeNull()
 
     for (const [label, value] of [
@@ -199,6 +200,7 @@ describe('ProjectInfoPanel', () => {
     setWorkspace({ project: project({ icon: 'folder-kanban' }) })
     await mount()
     expect(document.querySelector('img')).toBeNull()
+    expect(document.querySelector('[data-avatar]')?.className).toContain('after:hidden')
     expect(document.querySelector('[data-avatar-fallback]')).not.toBeNull()
   })
 })

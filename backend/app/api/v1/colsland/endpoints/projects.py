@@ -321,6 +321,11 @@ async def update_project(
     if "icon" in project_in.model_fields_set:
         update_fields["icon"] = project_in.icon
         changed.append("icon")
+    if "custom_properties" in project_in.model_fields_set:
+        update_fields["custom_properties"] = [
+            prop.model_dump() for prop in (project_in.custom_properties or [])
+        ]
+        changed.append("custom_properties")
 
     if update_fields:
         update_fields["updated_at"] = now_utc()
