@@ -120,7 +120,8 @@ describe('UsersClient', () => {
     usersApi.getUsers.mockImplementation(() => new Promise(resolve => { resolveUsers = resolve }))
     const renderer = render()
 
-    expect(renderer.root.findAllByType('td').some(cell => cell.children.includes('loading'))).toBe(true)
+    expect(renderer.root.findAllByProps({ 'data-slot': 'skeleton' }).length).toBeGreaterThan(0)
+    expect(renderer.root.findAllByProps({ 'aria-hidden': 'true' }).length).toBeGreaterThan(0)
 
     await act(async () => {
       resolveUsers({ items: [user], total: 1 })

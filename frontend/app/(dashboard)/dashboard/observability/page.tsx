@@ -4,7 +4,7 @@ import * as React from 'react'
 import { useLocale, useTranslations } from '@/lib/i18n'
 import { usePathname, useRouter, useSearchParams } from '@/lib/navigation'
 import { useDebounce } from '@/hooks/use-debounce'
-import { Activity, AlertTriangle, Bell, Boxes, CalendarIcon, Check, CheckCircle2, ChevronDown, Clock3, Coins, Database, ExternalLink, Gauge, RefreshCw, Search, Server, Workflow } from 'lucide-react'
+import { Activity, AlertTriangle, Bell, Boxes, CalendarIcon, Check, CheckCircle2, ChevronDown, Clock3, Coins, Database, ExternalLink, Gauge, Loader2, RefreshCw, Search, Server, Workflow } from 'lucide-react'
 import { Area, AreaChart, Bar, CartesianGrid, ComposedChart, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { endOfDay, format, startOfDay } from 'date-fns'
 import { enUS, zhCN } from 'date-fns/locale'
@@ -28,6 +28,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip as UiTooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { CHART_AXIS_COLOR, CHART_COLOR_ORDER, CHART_GRID_COLOR, CHART_HOVER_CURSOR, CHART_SEMANTIC_COLORS, CHART_TOOLTIP_STYLE } from '@/lib/chart-theme'
 import { formatCacheHitRate, formatCompactNumber, StatCard } from '@/components/dashboard/stat-card'
@@ -253,13 +254,13 @@ export default function ObservabilityPage() {
           </Popover>
           {invalidRange && <p role="alert" className="text-sm text-destructive">{t('customRange.invalid')}</p>}
         </Field>
-        <Button variant="outline" onClick={() => void refresh(true)} disabled={loading}><RefreshCw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />{t('actions.refresh')}</Button>
+        <Button variant="outline" onClick={() => void refresh(true)} disabled={loading}><RefreshCw className={`mr-2 h-4 w-4 ${loading && data ? 'animate-spin' : ''}`} />{t('actions.refresh')}</Button>
       </div>
     </header>
     <Tabs value={view} onValueChange={(value) => updateQuery({ tab: value === 'overview' ? null : value })}><TabsList className="max-w-full overflow-x-auto">{VIEWS.map((item) => <TabsTrigger key={item} value={item} className="gap-2"><ViewIcon view={item}/>{t(`tabs.${item}`)}</TabsTrigger>)}</TabsList></Tabs>
     {error && <div role="alert" className="flex items-center justify-between rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm"><span>{t('states.errorDescription')}</span><Button variant="outline" size="sm" onClick={() => void refresh(true)}>{t('actions.retry')}</Button></div>}
     {currentMeta && <QualityState meta={currentMeta} />}
-    {loading && !data ? <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4"><Card className="h-32 animate-pulse bg-muted/40"/><Card className="h-32 animate-pulse bg-muted/40"/><Card className="h-32 animate-pulse bg-muted/40"/><Card className="h-32 animate-pulse bg-muted/40"/></div> : <>
+    {loading && !data ? <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-32 rounded-xl" />)}</div> : <>
       {view === 'overview' && data && 'agents' in data && <Overview data={data} />}
       {view === 'runs' && <RunDiagnostics items={runPages.flatMap((page) => page.items)} nextCursor={runPages.at(-1)?.next_cursor ?? null} loading={loading} onFilter={setRunFilter} filter={runFilter} onNext={(next) => { cursorRef.current = next; setCursor(next) }} onOpen={openRun} />}
       {view === 'dependencies' && dependencyData && <Dependencies data={dependencyData} />}
@@ -692,6 +693,7 @@ function RunDiagnostics({ items, nextCursor, loading, onFilter, filter, onNext, 
             disabled={!nextCursor || loading}
             onClick={() => nextCursor && onNext(nextCursor)}
           >
+            {loading && <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />}
             {loading ? t('states.loading') : t('actions.loadMore')}
             <ChevronDown className="ml-2 h-4 w-4" />
           </Button>

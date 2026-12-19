@@ -91,6 +91,7 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { TableSkeletonRows } from '@/components/table-skeleton-rows'
 import { HttpToolDialog } from '@/app/(platform)/app/capabilities/_components/http-tool-dialog'
 import { McpToolDialog } from '@/app/(platform)/app/capabilities/_components/mcp-tool-dialog'
 import { DeleteToolDialog } from './delete-tool-dialog'
@@ -715,11 +716,7 @@ export function ToolsClient() {
                     </TableHeader>
                     <TableBody>
                         {isLoading ? (
-                            <TableRow>
-                                <TableCell colSpan={8} className="h-24 text-center">
-                                    {commonT('loading')}
-                                </TableCell>
-                            </TableRow>
+                            <TableSkeletonRows columns={8} />
                         ) : filteredTools.length === 0 ? (
                             <TableRow>
                                 <TableCell colSpan={8} className="h-24 text-center text-muted-foreground">

@@ -40,6 +40,7 @@ const react = {
 }
 
 mock.module('react', () => react)
+mock.module('lucide-react', () => ({ Loader2: 'Loader2' }))
 mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('sonner', () => ({ toast: { success, error } }))
 mock.module('@/lib/navigation', () => ({ useRouter: () => ({ push }) }))

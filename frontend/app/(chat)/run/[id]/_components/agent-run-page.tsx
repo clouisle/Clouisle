@@ -3,12 +3,13 @@
 import * as React from 'react'
 import { useRouter, useSearchParams } from '@/lib/navigation'
 import { useTranslations } from '@/lib/i18n'
-import { AlertCircle, Loader2, RefreshCw, Sparkles } from 'lucide-react'
+import { AlertCircle, RefreshCw, Sparkles } from 'lucide-react'
 import Image from '@/lib/image'
 import { ApiError, publicAgentsApi, uploadApi, type PublicAgent, type ChatFileUrl, type ChatImageContent } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { AgentChatEmptyState, AgentChatSurface, type ChatInputFile } from '@/components/chat'
+import { FullPageLoader } from '@/components/full-page-loader'
 import { useRun } from '@/hooks/use-run'
 
 interface AgentRunPageProps {
@@ -78,7 +79,7 @@ export function AgentRunPage({ id }: AgentRunPageProps) {
   }
 
   if (isLoading) {
-    return <div className="h-screen flex items-center justify-center bg-background"><Loader2 className="h-8 w-8 animate-spin text-muted-foreground" /></div>
+    return <FullPageLoader />
   }
 
   if (error || !metadata) {

@@ -21,6 +21,7 @@ import {
   MoreHorizontal,
   LogOut,
   AlertTriangle,
+  Loader2,
   ShieldCheck,
 } from 'lucide-react'
 
@@ -661,7 +662,14 @@ export default function PlatformTeamPage() {
                 {canUpdateTeam && (
                   <div className="md:col-span-2">
                     <Button type="submit" disabled={isSavingBasic}>
-                      {isSavingBasic ? commonT('loading') : commonT('save')}
+                      {isSavingBasic ? (
+                        <>
+                          <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                          {commonT('loading')}
+                        </>
+                      ) : (
+                        commonT('save')
+                      )}
                     </Button>
                   </div>
                 )}
@@ -767,7 +775,14 @@ export default function PlatformTeamPage() {
                 {commonT('cancel')}
               </Button>
               <Button type="submit" disabled={!candidateIdentifier.trim() || isAddingMember}>
-                {isAddingMember ? commonT('loading') : commonT('confirm')}
+                {isAddingMember ? (
+                  <>
+                    <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                    {commonT('loading')}
+                  </>
+                ) : (
+                  commonT('confirm')
+                )}
               </Button>
             </DialogFooter>
           </form>

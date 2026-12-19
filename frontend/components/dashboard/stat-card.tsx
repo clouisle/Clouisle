@@ -2,6 +2,7 @@
 
 import * as React from 'react'
 import { Card, CardContent } from '@/components/ui/card'
+import { Skeleton } from '@/components/ui/skeleton'
 
 export type StatCardTone = 'primary' | 'blue' | 'purple' | 'green' | 'orange' | 'cyan' | 'red'
 
@@ -113,7 +114,7 @@ export function StatCard({
           <div className="min-w-0 space-y-2">
             <p className="truncate text-sm font-medium text-muted-foreground">{title}</p>
             {isLoading ? (
-              <div className="h-9 w-32 rounded bg-muted animate-pulse" />
+              <Skeleton className="h-9 w-32 rounded" />
             ) : (
               <p
                 className={`${dense ? 'text-2xl' : 'text-3xl'} font-bold tracking-tight tabular-nums`}

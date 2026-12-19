@@ -2,6 +2,7 @@
 
 import * as React from 'react'
 import { useTranslations } from '@/lib/i18n'
+import { Skeleton } from '@/components/ui/skeleton'
 import {
   Check,
   ExternalLink,
@@ -605,8 +606,8 @@ export function UserToolConnections() {
       <div className="space-y-3">
         {isLoading ? (
           <div className="space-y-2.5 py-4">
-            <div className="h-16 w-full rounded-md border bg-muted/20 animate-pulse" />
-            <div className="h-16 w-full rounded-md border bg-muted/20 animate-pulse" />
+            <Skeleton className="h-16 w-full rounded-md border" />
+            <Skeleton className="h-16 w-full rounded-md border" />
           </div>
         ) : connections.length === 0 ? (
           <div className="rounded-lg border border-dashed p-8 text-center space-y-3 bg-muted/10">

@@ -150,11 +150,13 @@ describe('KnowledgeBaseDetailClient', () => {
     mounted.push(root)
 
     act(() => root.render(<KnowledgeBaseDetailClient knowledgeBaseId="kb-1" />))
-    expect(container.querySelector('[data-icon="Loader2"]')).not.toBeNull()
+    expect(container.querySelector('[aria-busy="true"]')).not.toBeNull()
+    expect(container.querySelector('[data-slot="skeleton"]')).not.toBeNull()
 
     await act(async () => rejectLoad(new Error('unavailable')))
     expect(push).toHaveBeenCalledWith('/knowledge-bases')
-    expect(container.querySelector('[data-icon="Loader2"]')).not.toBeNull()
+    expect(container.querySelector('[aria-busy="true"]')).not.toBeNull()
+    expect(container.querySelector('[data-slot="skeleton"]')).not.toBeNull()
   })
 
   test('loads details and handles navigation and dialog controls', async () => {

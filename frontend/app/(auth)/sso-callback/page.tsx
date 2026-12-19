@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from '@/lib/navigation'
 import { useTranslations, useLocale } from '@/lib/i18n'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import { ThinkingLoader } from '@/components/ai-elements/thinking-loader'
 import { authApi, usersApi } from '@/lib/api'
 
 export function isInactiveSsoCallbackError(error: string | null): boolean {
@@ -73,7 +74,7 @@ export default function SSOCallbackPage() {
           </>
         ) : (
           <>
-            <div className="mb-4 inline-block h-8 w-8 animate-spin rounded-full border-4 border-solid border-current border-r-transparent motion-reduce:animate-[spin_1.5s_linear_infinite]" />
+            <ThinkingLoader className="mx-auto mb-4 size-8 text-primary" />
             <p className="text-muted-foreground">{t('ssoCallbackProcessing')}</p>
           </>
         )}

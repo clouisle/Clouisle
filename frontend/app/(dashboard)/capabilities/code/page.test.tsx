@@ -293,7 +293,8 @@ describe('CodeToolPage', () => {
       },
     })
     render()
-    expect(output()).toContain('data-loader')
+    expect(output()).toContain('aria-busy')
+    expect(output()).toContain('data-slot')
     await flush()
 
     expect(getById).toHaveBeenCalledWith('tool-1')

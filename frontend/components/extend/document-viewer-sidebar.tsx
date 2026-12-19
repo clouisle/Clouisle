@@ -3,6 +3,7 @@
 import * as React from "react"
 
 import { cn } from "@/lib/utils"
+import { Skeleton } from "@/components/ui/skeleton"
 
 const INLINE_THUMBNAIL_SIDEBAR_MIN_WIDTH = 768
 export function useElementWidth<TElement extends HTMLElement>() {
@@ -97,7 +98,7 @@ export function DocumentViewerSidebarSkeleton({
   return (
     <div className={cn("w-40 shrink-0 border-r bg-sidebar p-4", className)}>
       <div className="mx-auto h-28 w-20 overflow-hidden rounded-md bg-background shadow-xs">
-        <div className="h-full animate-pulse bg-muted" />
+        <Skeleton className="h-full rounded-none" />
       </div>
       <div className="mx-auto mt-3 h-3 w-10 rounded-full bg-muted" />
     </div>

@@ -67,6 +67,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { TableSkeletonRows } from '@/components/table-skeleton-rows'
 import { KnowledgeBaseDialog } from './knowledge-base-dialog'
 import { DeleteKnowledgeBaseDialog } from './delete-knowledge-base-dialog'
 import { PermissionGuard, useCanPerform } from '@/components/permission-guard'
@@ -365,11 +366,7 @@ export function KnowledgeBasesClient() {
           </TableHeader>
           <TableBody>
             {isLoading ? (
-              <TableRow>
-                <TableCell colSpan={8} className="h-24 text-center">
-                  {commonT('loading')}
-                </TableCell>
-              </TableRow>
+              <TableSkeletonRows columns={8} />
             ) : filteredKbs.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={8} className="h-24 text-center text-muted-foreground">

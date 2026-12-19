@@ -114,25 +114,10 @@ function ColslandFileLoading() {
   )
 }
 
-function ColslandIndexLoading() {
-  return (
-    <div
-      className="flex min-h-[60vh] items-center justify-center"
-      aria-hidden="true"
-    >
-      <div className="w-full max-w-md space-y-3">
-        <Skeleton className="mx-auto h-4 w-40" />
-        <Skeleton className="mx-auto h-3 w-64 max-w-full" />
-      </div>
-    </div>
-  )
-}
-
 export function ColslandContentLoading({ pathname }: { pathname?: string }) {
   const path = resolvePathname(pathname)
   if (path.includes('/files/')) return <ColslandFileLoading />
-  if (path.includes('/documents/')) return <ColslandDocumentLoading />
-  return <ColslandIndexLoading />
+  return <ColslandDocumentLoading />
 }
 
 export function ColslandWorkspaceLoading({ pathname }: { pathname?: string }) {

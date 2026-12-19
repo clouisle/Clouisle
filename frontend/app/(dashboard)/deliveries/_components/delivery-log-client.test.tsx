@@ -142,7 +142,7 @@ test('refresh hides stale rows until the replacement page arrives', async () => 
   const pending = Promise.withResolvers<DeliveryPage>()
   listMock.mockImplementationOnce(() => pending.promise)
   await click(container.querySelector('button[aria-label="refresh"]'))
-  expect(container.querySelector('tbody')?.textContent).toContain('loading')
+  expect(container.querySelectorAll('tbody [data-slot="skeleton"]').length).toBeGreaterThan(0)
   expect(container.querySelector('tbody')?.textContent).not.toContain('report.pptx')
   expect(container.querySelector<HTMLButtonElement>('button[aria-label="nextPage"]')?.disabled).toBe(true)
   await React.act(async () => {

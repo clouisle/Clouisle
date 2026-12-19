@@ -10,12 +10,12 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Switch } from '@/components/ui/switch'
 import { integrationsApi, type Integration } from '@/lib/api/admin/integrations'
+import { Skeleton } from '@/components/ui/skeleton'
 
 const features = ['agent_chat', 'knowledge_collection'] as const
 
 export default function WeChatIntegrationPage() {
   const t = useTranslations('siteSettings')
-  const tCommon = useTranslations('common')
   const { canPerform } = useCanPerform()
   const canUpdate = canPerform('admin:integrations:settings:update')
   const [integration, setIntegration] = React.useState<Integration | null>(null)
@@ -62,7 +62,27 @@ export default function WeChatIntegrationPage() {
       </Link>
       <div><h1 className="text-2xl font-semibold">{t('integrations.wechat')}</h1><p className="mt-1 text-sm text-muted-foreground">{t('integrations.wechatDescription')}</p></div>
     </div>
-    {loading ? <p className="text-muted-foreground">{tCommon('loading')}</p> : !integration ? <p role="alert" className="text-muted-foreground">{t('integrations.wechatUnavailable')}</p> : <Card><CardContent className="space-y-5 pt-6">
+    {loading ? (
+      <Card aria-busy="true">
+        <CardContent className="space-y-5 pt-6">
+          <Skeleton className="h-4 w-72" />
+          <div className="flex items-start justify-between gap-4">
+            <div className="space-y-2 flex-1">
+              <Skeleton className="h-4 w-32" />
+              <Skeleton className="h-3 w-64" />
+            </div>
+            <Skeleton className="h-6 w-11 rounded-full" />
+          </div>
+          <div className="flex items-start justify-between gap-4">
+            <div className="space-y-2 flex-1">
+              <Skeleton className="h-4 w-32" />
+              <Skeleton className="h-3 w-64" />
+            </div>
+            <Skeleton className="h-6 w-11 rounded-full" />
+          </div>
+        </CardContent>
+      </Card>
+    ) : !integration ? <p role="alert" className="text-muted-foreground">{t('integrations.wechatUnavailable')}</p> : <Card><CardContent className="space-y-5 pt-6">
       <p className="text-sm text-muted-foreground">{t('integrations.wechatFeaturesHint')}</p>
       {features.map(feature => <div key={feature} className="flex items-start justify-between gap-4">
         <div><h2 className="text-sm font-medium">{t(`integrations.capabilities.${feature}`)}</h2><p className="text-xs text-muted-foreground">{t(`integrations.wechatFeatureDescriptions.${feature}`)}</p></div>

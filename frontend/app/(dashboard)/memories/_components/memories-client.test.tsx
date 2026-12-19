@@ -84,6 +84,7 @@ mock.module('@/components/ui/alert-dialog', () => ({
 mock.module('./entity-dialog', () => ({ EntityDialog }))
 
 const { MemoriesClient } = await import('./memories-client')
+const { TableSkeletonRows } = await import('@/components/table-skeleton-rows')
 
 const entity = {
   id: 'memory-1', user_id: 'user-1', user_name: 'Ada', user_avatar_url: null,
@@ -141,7 +142,7 @@ function reset(apiResult: Promise<unknown> = Promise.resolve(pageData([entity]))
 
 test('renders loading, loaded rows, and failed load empty state', async () => {
   reset(new Promise(() => {}))
-  expect(text(render())).toContain('common.loading')
+  expect(findByType(render(), TableSkeletonRows)).toBeDefined()
 
   reset()
   render()

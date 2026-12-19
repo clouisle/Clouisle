@@ -11,6 +11,7 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel, AlertDialogAction } from '@/components/ui/alert-dialog'
@@ -94,7 +95,34 @@ export function FeishuKnowledgeSync() {
     <div className="flex items-center justify-end gap-2"><Button disabled={busy} onClick={() => void edit(null)}><Plus className="mr-2 size-4" />{t('create')}</Button><Button type="button" variant="outline" size="icon" aria-label={t('refresh')} title={t('refresh')} disabled={loading || busy} onClick={() => void load()}><RefreshCw className={`size-4${loading ? ' animate-spin' : ''}`} /></Button></div>
     {actionError && <Alert variant="destructive"><AlertDescription className="whitespace-pre-wrap">{actionError}</AlertDescription></Alert>}
     {failed && <p role="alert">{t('loadFailed')}</p>}
-    {loading && sources.length === 0 && <p>{t('loading')}</p>}
+    {loading && sources.length === 0 && (
+      <div className="space-y-4" aria-busy="true">
+        {Array.from({ length: 2 }).map((_, index) => (
+          <Card key={index} className="gap-0 py-0">
+            <CardHeader className="flex flex-row items-center justify-between gap-3 px-4 py-3">
+              <div className="flex min-w-0 items-center gap-2">
+                <Skeleton className="h-5 w-40" />
+                <Skeleton className="h-5 w-16 rounded-full" />
+              </div>
+              <Skeleton className="h-5 w-16 rounded-full" />
+            </CardHeader>
+            <CardContent className="space-y-3 px-4 pb-3 pt-0">
+              <div className="grid gap-x-4 gap-y-2 rounded-md bg-muted/40 px-3 py-2 sm:grid-cols-2">
+                <Skeleton className="h-4 w-3/4" />
+                <Skeleton className="h-4 w-2/3" />
+                <Skeleton className="h-4 w-1/2" />
+                <Skeleton className="h-4 w-3/5" />
+              </div>
+              <div className="flex justify-end gap-2 border-t pt-2">
+                <Skeleton className="h-8 w-14" />
+                <Skeleton className="h-8 w-14" />
+                <Skeleton className="h-8 w-14" />
+              </div>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+    )}
     {!loading && !failed && sources.length === 0 && <p className="text-muted-foreground">{t('empty')}</p>}
     {sources.map(source => <Card key={source.id} className="gap-0 py-0"><CardHeader className="flex flex-row items-center justify-between gap-3 px-4 py-3"><div className="flex min-w-0 items-center gap-2"><CardTitle className="truncate text-base">{source.name}</CardTitle><Badge variant="outline" className="shrink-0">{t(`status.${source.status}`)}</Badge></div><Label className="flex shrink-0 items-center gap-2 text-sm"><Switch checked={source.is_enabled} disabled={busy} onCheckedChange={checked => void act(() => feishuKnowledgeApi.update(source.id, { name: source.name, interval_minutes: source.interval_minutes, is_enabled: checked }))} />{t('enabled')}</Label></CardHeader><CardContent className="space-y-3 px-4 pb-3 pt-0">
       <div className="grid gap-x-4 gap-y-1 rounded-md bg-muted/40 px-3 py-2 text-sm sm:grid-cols-2"><p className="min-w-0 truncate"><span className="text-muted-foreground">{t('target')}: </span>{source.knowledge_base_name}</p><p className="min-w-0 truncate"><span className="text-muted-foreground">{t('space')}: </span>{spaces.find(item => item.space_id === source.space_id)?.name || source.space_name || source.space_id}</p><p><span className="text-muted-foreground">{t('interval')}: </span>{source.interval_minutes}</p><p><span className="text-muted-foreground">{t('lastSync')}: </span>{source.last_synced_at ? new Date(source.last_synced_at).toLocaleString() : t('never')}</p></div>

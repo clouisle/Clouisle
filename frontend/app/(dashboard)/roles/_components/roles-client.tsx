@@ -60,6 +60,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { TableSkeletonRows } from '@/components/table-skeleton-rows'
 import { RoleDialog } from './role-dialog'
 import { DeleteRoleDialog } from './delete-role-dialog'
 import { PermissionGuard, useCanPerform } from '@/components/permission-guard'
@@ -257,11 +258,7 @@ export function RolesClient() {
           </TableHeader>
           <TableBody>
             {isLoading ? (
-              <TableRow>
-                <TableCell colSpan={6} className="h-24 text-center">
-                  {commonT('loading')}
-                </TableCell>
-              </TableRow>
+              <TableSkeletonRows columns={6} />
             ) : roles.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={6} className="h-24 text-center text-muted-foreground">

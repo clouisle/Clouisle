@@ -107,7 +107,8 @@ describe('AuditLogsTable', () => {
     const renderer = await render()
 
     expect(renderer.root.findByType('table')).toBeDefined()
-    expect(JSON.stringify(renderer.toJSON())).toContain('loading')
+    expect(renderer.root.findAllByProps({ 'data-slot': 'skeleton' }).length).toBeGreaterThan(0)
+    expect(renderer.root.findAllByProps({ 'aria-hidden': 'true' }).length).toBeGreaterThan(0)
   })
 
   test('renders translated log data, filters, paginates, and opens details', async () => {
@@ -161,7 +162,7 @@ describe('AuditLogsTable', () => {
     const renderer = await render()
 
     expect(JSON.stringify(renderer.toJSON())).toContain('noLogs')
-    expect(JSON.stringify(renderer.toJSON())).not.toContain('loading')
+    expect(renderer.root.findAllByProps({ 'data-slot': 'skeleton' })).toHaveLength(0)
     expect(error).toHaveBeenCalledWith('Failed to load audit logs:', expect.any(Error))
   })
 

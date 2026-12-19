@@ -83,7 +83,7 @@ mock.module('@/lib/i18n', () => ({
 mock.module('sonner', () => ({ toast: { success: toastSuccess } }))
 mock.module('lucide-react', () => ({
   Plus: icon('plus'), Trash2: icon('trash'), Settings2: icon('settings'),
-  Infinity: icon('∞'), AlertCircle: icon('alert'), Search: icon('search'),
+  Infinity: icon('∞'), AlertCircle: icon('alert'), Search: icon('search'), Loader2: icon('loader'),
 }))
 mock.module('@/lib/api', () => ({
   teamModelsApi: { getTeamModels, updateTeamModel, batchAddTeamModels, removeTeamModel },

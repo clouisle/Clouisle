@@ -3,6 +3,7 @@
 import Image from '@/lib/image'
 import { useSiteSettings } from '@/contexts/site-settings-context'
 import { DefaultSiteIcon } from '@/components/default-site-icon'
+import { Skeleton } from '@/components/ui/skeleton'
 import { getBrandingVisibility } from '@/lib/theme-config'
 
 interface SiteBrandingProps {
@@ -41,8 +42,8 @@ export function SiteBranding({ size = 'md', showDescription = false, className =
   if (loading) {
     return (
       <div className={`flex flex-col items-center gap-2 ${className}`}>
-        <div className={`${iconSizes[size]} rounded-lg bg-muted animate-pulse`} />
-        <div className="h-6 w-24 bg-muted rounded animate-pulse" />
+        <Skeleton className={`${iconSizes[size]} rounded-lg`} />
+        <Skeleton className="h-6 w-24" />
       </div>
     )
   }

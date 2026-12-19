@@ -65,6 +65,7 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { TableSkeletonRows } from '@/components/table-skeleton-rows'
 import { APIKeyDialog } from './api-key-dialog'
 import { DeleteAPIKeyDialog } from './delete-api-key-dialog'
 import { ShowKeyDialog } from './show-key-dialog'
@@ -423,11 +424,7 @@ export function APIKeysClient() {
                     </TableHeader>
                     <TableBody>
                         {isLoading ? (
-                            <TableRow>
-                                <TableCell colSpan={10} className="h-24 text-center">
-                                    {commonT('loading')}
-                                </TableCell>
-                            </TableRow>
+                            <TableSkeletonRows columns={10} />
                         ) : apiKeys.length === 0 ? (
                             <TableRow>
                                 <TableCell colSpan={10} className="h-24 text-center text-muted-foreground">

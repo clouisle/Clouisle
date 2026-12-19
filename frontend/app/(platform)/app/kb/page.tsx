@@ -16,6 +16,7 @@ import {
   Search,
   Upload,
   Download,
+  Loader2,
   Share2,
 } from 'lucide-react'
 import { useTeam } from '@/contexts/team-context'
@@ -546,7 +547,14 @@ export default function KnowledgeBasePage() {
               onClick={handleDelete}
               disabled={isDeleting}
             >
-              {isDeleting ? commonT('loading') : commonT('delete')}
+              {isDeleting ? (
+                <>
+                  <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                  {commonT('loading')}
+                </>
+              ) : (
+                commonT('delete')
+              )}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

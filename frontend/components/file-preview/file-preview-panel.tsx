@@ -6,7 +6,7 @@ import type { IframeHTMLAttributes } from 'react'
 import dynamic from '@/lib/dynamic'
 import { useTheme } from '@/lib/theme'
 import { useTranslations } from '@/lib/i18n'
-import { AlertTriangle, Download, Expand, ShieldAlert, ZoomIn, ZoomOut, X } from 'lucide-react'
+import { AlertTriangle, Download, Expand, Loader2, ShieldAlert, ZoomIn, ZoomOut, X } from 'lucide-react'
 import { Streamdown } from 'streamdown'
 import {
   createViewerLabels,
@@ -451,7 +451,7 @@ export function FilePreviewPanel({
   if (status === 'loading') {
     body = (
       <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground">
-        <span aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+        <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
         <span>{resolvedLabels.loading}</span>
       </div>
     )

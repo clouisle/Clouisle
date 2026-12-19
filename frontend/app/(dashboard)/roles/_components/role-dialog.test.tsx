@@ -73,7 +73,7 @@ mock.module('@/components/ui/dialog', () => ({
   Dialog: 'Dialog', DialogContent: 'DialogContent', DialogDescription: 'DialogDescription',
   DialogFooter: 'DialogFooter', DialogHeader: 'DialogHeader', DialogTitle: 'DialogTitle',
 }))
-mock.module('lucide-react', () => ({ Search: 'Search', Shield: 'Shield', ChevronRight: 'ChevronRight' }))
+mock.module('lucide-react', () => ({ Search: 'Search', Shield: 'Shield', ChevronRight: 'ChevronRight', Loader2: 'Loader2' }))
 
 const { RoleDialog } = await import('./role-dialog')
 

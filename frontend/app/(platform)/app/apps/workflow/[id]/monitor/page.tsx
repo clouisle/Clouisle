@@ -16,7 +16,6 @@ import {
   ArrowLeft,
   RefreshCw,
   BarChart3,
-  Loader2,
   ExternalLink,
   FileText,
   LayoutGrid,
@@ -28,6 +27,7 @@ import { formatDateTime } from '@/lib/utils'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import { Skeleton } from '@/components/ui/skeleton'
 import {
   Select,
   SelectContent,
@@ -242,8 +242,21 @@ export default function WorkflowMonitorPage() {
 
   if (isLoading || !workflow || !stats) {
     return (
-      <div className="flex h-screen items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+      <div className="flex h-screen flex-col">
+        <div className="flex items-center gap-2 p-4">
+          <Skeleton className="h-9 w-9 rounded-md" />
+          <Skeleton className="h-9 w-36 rounded-md" />
+          <Skeleton className="h-9 w-[120px] rounded-md" />
+        </div>
+        <div className="flex-1 p-6">
+          <Skeleton className="h-10 w-64 mb-6" />
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+            {[...Array(4)].map((_, i) => (
+              <Skeleton key={i} className="h-28" />
+            ))}
+          </div>
+          <Skeleton className="h-80" />
+        </div>
       </div>
     )
   }

@@ -58,6 +58,8 @@ import { consumeMcpDraft } from '@/lib/chat/mcp-draft'
 import { useDocumentMetadata } from '@/lib/document-title'
 import { PendingToolApprovalCard } from '@/components/tool-interactions'
 import { RunInteractionPanel } from '@/components/chat/run-interaction-panel'
+import { FullPageLoader } from '@/components/full-page-loader'
+import { Skeleton } from '@/components/ui/skeleton'
 import { defaultChatAdapter, type ChatPageAdapter } from '@/lib/chat/chat-adapter'
 import { mergeConversationItems } from '@/lib/chat/conversation-list'
 import {Alert, AlertDescription, AlertTitle} from "@/components/ui/alert";
@@ -807,11 +809,7 @@ function AgentChat({
   }
 
   if (isLoading || isLoggedIn === null) {
-    return (
-      <div className="h-screen flex items-center justify-center bg-background">
-        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-      </div>
-    )
+    return <FullPageLoader />
   }
 
   // Not logged in - show login prompt (JWT only)
@@ -1199,10 +1197,10 @@ function AgentChat({
               {/* Skeleton for user message */}
               <div className="flex justify-end">
                 <div className="max-w-[80%] space-y-2">
-                  <div className="h-4 w-32 bg-muted rounded animate-pulse" />
+                  <Skeleton className="h-4 w-32" />
                   <div className="bg-muted rounded-2xl p-4 space-y-2">
-                    <div className="h-4 w-full bg-muted-foreground/20 rounded animate-pulse" />
-                    <div className="h-4 w-3/4 bg-muted-foreground/20 rounded animate-pulse" />
+                    <Skeleton className="h-4 w-full bg-muted-foreground/20" />
+                    <Skeleton className="h-4 w-3/4 bg-muted-foreground/20" />
                   </div>
                 </div>
               </div>
@@ -1210,12 +1208,12 @@ function AgentChat({
               {/* Skeleton for assistant message */}
               <div className="flex justify-start">
                 <div className="max-w-[80%] space-y-2">
-                  <div className="h-4 w-32 bg-muted rounded animate-pulse" />
+                  <Skeleton className="h-4 w-32" />
                   <div className="bg-muted rounded-2xl p-4 space-y-2">
-                    <div className="h-4 w-full bg-muted-foreground/20 rounded animate-pulse" />
-                    <div className="h-4 w-5/6 bg-muted-foreground/20 rounded animate-pulse" />
-                    <div className="h-4 w-4/5 bg-muted-foreground/20 rounded animate-pulse" />
-                    <div className="h-4 w-2/3 bg-muted-foreground/20 rounded animate-pulse" />
+                    <Skeleton className="h-4 w-full bg-muted-foreground/20" />
+                    <Skeleton className="h-4 w-5/6 bg-muted-foreground/20" />
+                    <Skeleton className="h-4 w-4/5 bg-muted-foreground/20" />
+                    <Skeleton className="h-4 w-2/3 bg-muted-foreground/20" />
                   </div>
                 </div>
               </div>
@@ -1223,9 +1221,9 @@ function AgentChat({
               {/* Skeleton for user message */}
               <div className="flex justify-end">
                 <div className="max-w-[80%] space-y-2">
-                  <div className="h-4 w-32 bg-muted rounded animate-pulse" />
+                  <Skeleton className="h-4 w-32" />
                   <div className="bg-muted rounded-2xl p-4 space-y-2">
-                    <div className="h-4 w-full bg-muted-foreground/20 rounded animate-pulse" />
+                    <Skeleton className="h-4 w-full bg-muted-foreground/20" />
                   </div>
                 </div>
               </div>
@@ -1233,11 +1231,11 @@ function AgentChat({
               {/* Skeleton for assistant message */}
               <div className="flex justify-start">
                 <div className="max-w-[80%] space-y-2">
-                  <div className="h-4 w-32 bg-muted rounded animate-pulse" />
+                  <Skeleton className="h-4 w-32" />
                   <div className="bg-muted rounded-2xl p-4 space-y-2">
-                    <div className="h-4 w-full bg-muted-foreground/20 rounded animate-pulse" />
-                    <div className="h-4 w-11/12 bg-muted-foreground/20 rounded animate-pulse" />
-                    <div className="h-4 w-3/4 bg-muted-foreground/20 rounded animate-pulse" />
+                    <Skeleton className="h-4 w-full bg-muted-foreground/20" />
+                    <Skeleton className="h-4 w-11/12 bg-muted-foreground/20" />
+                    <Skeleton className="h-4 w-3/4 bg-muted-foreground/20" />
                   </div>
                 </div>
               </div>

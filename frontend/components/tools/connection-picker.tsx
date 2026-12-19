@@ -19,6 +19,7 @@ import { Button } from '@/components/ui/button'
 import { FieldError } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   Select,
@@ -497,7 +498,13 @@ export function ToolConnectionManager({
       </div>
 
       {connections.length === 0 ? (
-        <p className="text-xs text-muted-foreground">{isLoading ? t('loading') : t('empty')}</p>
+        isLoading ? (
+          <div className="space-y-1.5" aria-busy="true">
+            <Skeleton className="h-8 w-full" />
+          </div>
+        ) : (
+          <p className="text-xs text-muted-foreground">{t('empty')}</p>
+        )
       ) : (
         <div className="space-y-2">
           {connections.map((connection) => (

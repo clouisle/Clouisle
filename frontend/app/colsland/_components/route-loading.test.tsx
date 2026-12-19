@@ -43,10 +43,12 @@ describe('Colsland route loading', () => {
     )
   })
 
-  test('renders the index skeleton for other workspace routes', () => {
+  test('renders the document skeleton for other workspace routes', () => {
     render(<ColslandContentLoading pathname="/projects/p1" />)
 
-    expect(document.querySelectorAll('[data-slot="skeleton"]').length).toBe(2)
+    expect(document.querySelector('[role="status"]')?.textContent).toBe(
+      'platform.colslandWorkspace.openingDocument',
+    )
     expect(document.querySelector('main')).toBeNull()
   })
 
@@ -76,8 +78,8 @@ describe('Colsland route loading', () => {
     expect(
       document.querySelector('main > div > div > div')?.className,
     ).toContain('mx-auto')
-    expect(document.body.textContent).not.toContain('openingDocument')
-    expect(document.querySelectorAll('[data-slot="skeleton"]').length).toBe(25)
+    expect(document.body.textContent).toContain('openingDocument')
+    expect(document.querySelectorAll('[data-slot="skeleton"]').length).toBe(30)
   })
 
   test('falls back to the current window pathname', () => {

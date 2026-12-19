@@ -63,8 +63,15 @@ test('shows a loading indicator while the skill is unavailable', () => {
     props: Record<string, unknown>
   }
 
-  expect(tree.props.className).toContain('h-64')
-  expect((tree.props.children as { type: { name?: string } }).type.name).toBe('Loader2')
+  expect(tree.props['aria-busy']).toBe('true')
+  const hasSkeleton = (node: unknown): boolean => {
+    if (!node || typeof node !== 'object') return false
+    const el = node as { type?: { name?: string }; props?: { children?: unknown } }
+    if (el.type?.name === 'Skeleton') return true
+    const children = el.props?.children
+    return Array.isArray(children) ? children.some(hasSkeleton) : hasSkeleton(children)
+  }
+  expect(hasSkeleton(tree)).toBe(true)
 })
 
 test('renders detailed skill metadata, parameter names, and navigation', () => {

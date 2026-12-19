@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useRef, useCallback, Suspense } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { useRouter, useSearchParams } from '@/lib/navigation'
 import { useTranslations } from '@/lib/i18n'
 import {
@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 import { RoutePermissionGuard } from '@/components/auth/permission-guard'
 import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
@@ -653,8 +654,32 @@ function CodeToolPageContent() {
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center h-full">
-        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+      <div className="h-[calc(100vh-56px)] flex flex-col px-8 pb-4 overflow-hidden" aria-busy="true">
+        <header className="h-14 shrink-0 flex items-center justify-between border-b bg-background">
+          <div className="flex items-center gap-3">
+            <Skeleton className="h-9 w-9 rounded-md" />
+            <div className="space-y-1.5">
+              <Skeleton className="h-4 w-36" />
+              <Skeleton className="h-3 w-52" />
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <Skeleton className="h-9 w-20" />
+            <Skeleton className="h-9 w-20" />
+          </div>
+        </header>
+        <div className="flex-1 min-h-0 flex gap-4 pt-4">
+          <div className="w-80 shrink-0 space-y-4 overflow-hidden">
+            <Skeleton className="h-9 w-full" />
+            <Skeleton className="h-9 w-full" />
+            <Skeleton className="h-24 w-full" />
+            <Skeleton className="h-32 w-full" />
+          </div>
+          <div className="flex-1 min-w-0 flex flex-col gap-4">
+            <Skeleton className="flex-1 w-full rounded-lg" />
+            <Skeleton className="h-40 w-full rounded-lg" />
+          </div>
+        </div>
       </div>
     )
   }
@@ -1229,13 +1254,7 @@ function CodeToolPageContent() {
 export default function CodeToolPage() {
   return (
     <RoutePermissionGuard>
-      <Suspense fallback={
-      <div className="flex items-center justify-center h-full">
-        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-      </div>
-    }>
       <CodeToolPageContent />
-      </Suspense>
     </RoutePermissionGuard>
   )
 }

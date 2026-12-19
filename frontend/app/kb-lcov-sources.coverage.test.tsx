@@ -85,9 +85,9 @@ describe('KB LCOV source coverage', () => {
       import('./(dashboard)/knowledge-bases/[id]/documents/preview/_components/documents-preview-client'),
     ])
 
-    expect(renderToStaticMarkup(<KnowledgeBaseDetailClient knowledgeBaseId="kb-1" />)).toContain('animate-spin')
-    expect(renderToStaticMarkup(<dashboardDocument.DocumentDetailClient knowledgeBaseId="kb-1" documentId="doc-1" />)).toContain('animate-spin')
-    expect(renderToStaticMarkup(<dashboardPreview.DocumentsPreviewClient knowledgeBaseId="kb-1" documentIds={['doc-1']} />)).toContain('animate-spin')
+    expect(renderToStaticMarkup(<KnowledgeBaseDetailClient knowledgeBaseId="kb-1" />)).toContain('data-slot="skeleton"')
+    expect(renderToStaticMarkup(<dashboardDocument.DocumentDetailClient knowledgeBaseId="kb-1" documentId="doc-1" />)).toContain('data-slot="skeleton"')
+    expect(renderToStaticMarkup(<dashboardPreview.DocumentsPreviewClient knowledgeBaseId="kb-1" documentIds={['doc-1']} />)).toContain('data-slot="skeleton"')
   })
 
   test('imports and renders remaining platform KB page and clients', async () => {
@@ -101,9 +101,9 @@ describe('KB LCOV source coverage', () => {
     params.status = 'fulfilled'
     params.value = { id: 'kb-1' }
 
-    expect(renderToString(<platformPage.default params={params} />)).toContain('animate-spin')
-    expect(renderToStaticMarkup(<platformDocument.DocumentDetailClient knowledgeBaseId="kb-1" documentId="doc-1" />)).toContain('animate-spin')
-    expect(renderToStaticMarkup(<platformPreview.DocumentsPreviewClient knowledgeBaseId="kb-1" documentIds={['doc-1']} />)).toContain('animate-spin')
+    expect(renderToString(<platformPage.default params={params} />)).toContain('data-slot="skeleton"')
+    expect(renderToStaticMarkup(<platformDocument.DocumentDetailClient knowledgeBaseId="kb-1" documentId="doc-1" />)).toContain('data-slot="skeleton"')
+    expect(renderToStaticMarkup(<platformPreview.DocumentsPreviewClient knowledgeBaseId="kb-1" documentIds={['doc-1']} />)).toContain('data-slot="skeleton"')
     expect(renderToStaticMarkup(<platformShare.KnowledgeBaseShareDialog open={true} onOpenChange={() => {}} knowledgeBase={{ id: 'kb-1', name: 'KB', is_owned: true } as unknown as KnowledgeBase} availableTeams={[]} currentTeamId="team-1" />)).toBeDefined()
   })
 })

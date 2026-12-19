@@ -5,9 +5,10 @@ import { useParams, useRouter } from '@/lib/navigation'
 import { useTranslations } from '@/lib/i18n'
 import { useTeam } from '@/contexts/team-context'
 import { usePermissions } from '@/hooks/use-permissions'
-import { ArrowLeft, Loader2, ExternalLink, FileText, Activity, LayoutGrid, GitBranch } from 'lucide-react'
+import { ArrowLeft, ExternalLink, FileText, Activity, LayoutGrid, GitBranch } from 'lucide-react'
 import Image from '@/lib/image'
 import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -52,8 +53,15 @@ export default function WorkflowApiPage() {
 
   if (loading) {
     return (
-      <div className="flex h-screen items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+      <div className="flex h-full min-h-0 flex-col">
+        <div className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
+          <Skeleton className="h-9 w-9 rounded-md" />
+          <Skeleton className="h-9 w-36 rounded-md" />
+        </div>
+        <div className="flex-1 p-6">
+          <Skeleton className="h-10 w-64 mb-6" />
+          <Skeleton className="h-96 rounded-lg" />
+        </div>
       </div>
     )
   }

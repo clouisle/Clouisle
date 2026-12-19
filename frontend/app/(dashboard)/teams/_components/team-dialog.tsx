@@ -7,6 +7,7 @@ import { teamsApi, type Team } from '@/lib/api/admin'
 import { normalizeValidationErrors, clearValidationError, getValidationSummaryEntries,
   formatValidationSummaryMessage
 } from '@/lib/validation'
+import { Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -190,7 +191,14 @@ export function TeamDialog({
               {commonT('cancel')}
             </Button>
             <Button type="submit" disabled={isLoading || !name.trim()}>
-              {isLoading ? commonT('loading') : commonT('save')}
+              {isLoading ? (
+                <>
+                  <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                  {commonT('loading')}
+                </>
+              ) : (
+                commonT('save')
+              )}
             </Button>
           </DialogFooter>
         </form>

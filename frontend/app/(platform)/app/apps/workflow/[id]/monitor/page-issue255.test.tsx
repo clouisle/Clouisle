@@ -39,7 +39,7 @@ mock.module('@/lib/image', () => ({ default: (props: ComponentProps<'img'>) => <
 mock.module('lucide-react', () => ({
   Activity: Icon, TrendingUp: Icon, Clock: Icon, CheckCircle2: Icon, XCircle: Icon,
   AlertTriangle: Icon, Zap: Icon, ArrowLeft: Icon, RefreshCw: Icon, BarChart3: Icon,
-  Loader2: Icon, ExternalLink: Icon, FileText: Icon, LayoutGrid: Icon, GitBranch: Icon,
+  ExternalLink: Icon, FileText: Icon, LayoutGrid: Icon, GitBranch: Icon,
 }))
 mock.module('@/lib/api/workflows', () => ({
   workflowsApi: { getWorkflow, getWorkflowStats, getWorkflowTrends, getWorkflowRuns },
@@ -138,6 +138,6 @@ describe('WorkflowMonitorPage', () => {
     })
 
     expect(error).toHaveBeenCalledWith('Failed to fetch monitor data:', failure)
-    expect(view!.root.findByType('i').props.className).toContain('animate-spin')
+    expect(view!.root.findAllByProps({ 'data-slot': 'skeleton' }).length).toBeGreaterThan(0)
   })
 })

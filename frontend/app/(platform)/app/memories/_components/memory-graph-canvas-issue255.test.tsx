@@ -178,7 +178,7 @@ describe('MemoryGraphCanvas issue #255 coverage', () => {
     let resolveGraph!: (value: { entities: Entity[]; relations: Relation[] }) => void
     getGraph.mockImplementation(() => new Promise((resolve) => { resolveGraph = resolve }))
     await render()
-    expect(container.textContent).toContain('common.loading')
+    expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBeGreaterThan(0)
     await act(async () => { resolveGraph({ entities: [], relations: [] }); await flush() })
     expect(container.querySelector('[data-testid="empty"]')).toBeTruthy()
 

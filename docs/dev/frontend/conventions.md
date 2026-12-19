@@ -118,6 +118,16 @@ The frontend has separate route groups and layout assumptions.
 - Export component symbols in PascalCase.
 - Add an `index.ts` barrel in each `_components/` directory when that route uses multiple files.
 
+## Loading states
+
+Use three tiers consistently across routes:
+
+- **Full-screen / unknown-layout loading** (route lazy-loading fallback, auth callbacks, initial chat/run/embed checks): use `FullPageLoader` (`@/components/full-page-loader`), which wraps the circuit-board `ThinkingLoader`.
+- **Content blocks / known layouts** (tables, forms, cards, dashboards, editors, detail pages): use `Skeleton` (`@/components/ui/skeleton`) or `TableSkeletonRows` (`@/components/table-skeleton-rows`). Do not use plain-text `loading` placeholders or hand-rolled `animate-pulse bg-muted` divs.
+- **Buttons, form submits, inline / low-intrusion async states** (save/delete/test actions, pagination "load more", processing badges): use `Loader2` with `animate-spin` (keep `RefreshCw` spinning for refresh buttons).
+
+Do not add hand-rolled CSS `border-4 animate-spin` rings.
+
 ## Layout-specific gotchas
 
 - Dashboard pages inherit different height and rounded-corner behavior from `SidebarInset`.

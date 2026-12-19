@@ -63,6 +63,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { DataTableFacetedFilter } from '@/components/ui/data-table-faceted-filter'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { TableSkeletonRows } from '@/components/table-skeleton-rows'
 import { ConversationDrawer } from './conversation-drawer'
 import { useCanPerform } from '@/components/permission-guard'
 import { useUrlSearchState } from '@/hooks/use-url-search-state'
@@ -340,12 +341,8 @@ export function ConversationsTable() {
             </TableHeader>
             <TableBody>
               {loading ? (
-                                <TableRow>
-                                  <TableCell colSpan={8} className="text-center py-8">
-                                    {commonT('loading')}
-                                  </TableCell>
-                                </TableRow>
-                              ) : conversations.length === 0 ? (
+                <TableSkeletonRows columns={8} />
+              ) : conversations.length === 0 ? (
                                 <TableRow>
                                   <TableCell colSpan={8} className="text-center py-8 text-muted-foreground">
                                     {t('noConversations')}

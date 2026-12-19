@@ -7,7 +7,7 @@ import { FilePlus2 } from 'lucide-react'
 import { colslandApi } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { useWorkspace } from '@/app/colsland/_components/workspace-context'
-import { ColslandContentLoading, ColslandDocumentLoading } from '@/app/colsland/_components/route-loading'
+import { ColslandDocumentLoading } from '@/app/colsland/_components/route-loading'
 import { flattenDocumentTree } from '@/lib/colsland-tree'
 
 export default function ProjectIndexPage() {
@@ -46,7 +46,7 @@ export default function ProjectIndexPage() {
   }
 
   if (loading) {
-    return <ColslandContentLoading pathname={`/colsland/projects/${projectId}`} />
+    return <ColslandDocumentLoading />
   }
 
   if (!project) return null

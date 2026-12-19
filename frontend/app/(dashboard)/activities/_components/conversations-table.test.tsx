@@ -117,7 +117,9 @@ afterEach(() => {
 describe('ConversationsTable', () => {
   test('shows loading, empty, and failed-load states', async () => {
     listAll.mockImplementation(() => new Promise(() => {}))
-    expect(text((await render()).toJSON())).toContain('common.loading')
+    const loadingRenderer = await render()
+    expect(loadingRenderer.root.findAllByProps({ 'data-slot': 'skeleton' }).length).toBeGreaterThan(0)
+    expect(loadingRenderer.root.findAllByProps({ 'aria-hidden': 'true' }).length).toBeGreaterThan(0)
 
     listAll.mockResolvedValueOnce({ items: [], total: 0 })
     expect(text((await render()).toJSON())).toContain('activities.noConversations')

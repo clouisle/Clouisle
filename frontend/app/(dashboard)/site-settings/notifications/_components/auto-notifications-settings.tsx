@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Loader2 } from 'lucide-react'
 import { FieldError } from '@/components/ui/field'
 import { siteSettingsApi, type AutoNotificationConfig } from '@/lib/api/admin/site-settings'
@@ -142,8 +143,41 @@ export function AutoNotificationsSettingsTab({ canUpdate }: AutoNotificationsSet
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-8">
-        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+      <div className="space-y-6">
+        <Card>
+          <CardHeader>
+            <Skeleton className="h-6 w-40" />
+            <Skeleton className="h-4 w-64" />
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <Skeleton className="h-4 w-32" />
+            <Skeleton className="h-3 w-56" />
+            <div className="flex flex-wrap gap-4 pt-1">
+              <Skeleton className="h-5 w-20" />
+              <Skeleton className="h-5 w-24" />
+              <Skeleton className="h-5 w-20" />
+            </div>
+          </CardContent>
+        </Card>
+        {Array.from({ length: 3 }).map((_, index) => (
+          <Card key={index}>
+            <CardHeader>
+              <Skeleton className="h-6 w-32" />
+              <Skeleton className="h-4 w-48" />
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {Array.from({ length: 2 }).map((__, rowIndex) => (
+                <div key={rowIndex} className="flex items-center justify-between py-2">
+                  <div className="space-y-1.5">
+                    <Skeleton className="h-4 w-36" />
+                    <Skeleton className="h-3 w-64" />
+                  </div>
+                  <Skeleton className="h-5 w-9 rounded-full" />
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+        ))}
       </div>
     )
   }

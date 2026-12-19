@@ -5,6 +5,7 @@ import { useTranslations } from '@/lib/i18n'
 import { toast } from 'sonner'
 import { type Tool } from '@/lib/api'
 import { adminToolsApi } from '@/lib/api/admin'
+import { Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -64,7 +65,14 @@ export function DeleteToolDialog({ open, onOpenChange, tool, onSuccess }: Delete
             {commonT('cancel')}
           </Button>
           <Button type="button" variant="destructive" onClick={handleDelete} disabled={isDeleting}>
-            {isDeleting ? commonT('loading') : commonT('delete')}
+            {isDeleting ? (
+              <>
+                <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                {commonT('loading')}
+              </>
+            ) : (
+              commonT('delete')
+            )}
           </Button>
         </DialogFooter>
       </DialogContent>

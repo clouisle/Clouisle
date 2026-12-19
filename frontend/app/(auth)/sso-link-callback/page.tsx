@@ -7,6 +7,7 @@ import { toast } from 'sonner'
 import { CheckCircle2, Loader2, XCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { ThinkingLoader } from '@/components/ai-elements/thinking-loader'
 import { ApiError } from '@/lib/api/client'
 import { ssoApi, ssoLinkState } from '@/lib/api/sso'
 
@@ -75,7 +76,7 @@ export default function SSOLinkCallbackPage() {
         {(status === 'confirm' || status === 'completing') && (
           <div className="space-y-6">
             <div className="flex flex-col items-center space-y-2 text-center">
-              <Loader2 className="h-8 w-8 animate-spin text-primary" />
+              <ThinkingLoader className="size-8 text-primary" />
               <p className="text-sm text-muted-foreground">{t('ssoLinkCallbackProcessing')}</p>
             </div>
             <Button

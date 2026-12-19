@@ -7,6 +7,7 @@ import { useLocale, useTranslations } from '@/lib/i18n'
 import { AlertCircle, CheckCircle2, ChevronDown, Circle, GitBranch, Loader2, PanelLeft, PanelLeftClose, Play, RotateCcw, SkipForward, Square, SquarePlay, XCircle } from 'lucide-react'
 import { ApiError, type NodeExecution, type Workflow, type WorkflowPauseRequest, type WorkflowRun, type WorkflowRunListItem } from '@/lib/api'
 import { ExecutionTimeline, PauseRequestActions, VariableForm, useVariableForm } from '@/components/chat'
+import { FullPageLoader } from '@/components/full-page-loader'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { useWorkflowRun } from '@/hooks/use-workflow-run'
 import { jwtWorkflowRunAdapter, type WorkflowRunAdapter } from '@/lib/workflow/run-adapter'
@@ -553,11 +554,7 @@ export function WorkflowRunPage({ id, adapter = jwtWorkflowRunAdapter, embedMode
     : null
 
   if (isLoading) {
-    return (
-      <div className="flex h-screen items-center justify-center bg-background">
-        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-      </div>
-    )
+    return <FullPageLoader />
   }
 
   if (error || !workflow) {

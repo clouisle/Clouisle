@@ -3,6 +3,7 @@
 import * as React from 'react'
 import dynamic from '@/lib/dynamic'
 import { DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Skeleton } from '@/components/ui/skeleton'
 import { useTheme } from '@/lib/theme'
 
 const MarkdownPreview = dynamic(
@@ -36,17 +37,17 @@ export function LegalMarkdownDialogContent({ title, source }: { title: string; s
 
 function LegalMarkdownSkeleton() {
   return (
-    <div className="animate-pulse space-y-3" aria-hidden="true">
-      <div className="h-5 w-1/3 rounded bg-muted" />
+    <div className="space-y-3" aria-hidden="true">
+      <Skeleton className="h-5 w-1/3" />
       <div className="space-y-2">
-        <div className="h-3 w-full rounded bg-muted" />
-        <div className="h-3 w-5/6 rounded bg-muted" />
-        <div className="h-3 w-4/6 rounded bg-muted" />
+        <Skeleton className="h-3 w-full" />
+        <Skeleton className="h-3 w-5/6" />
+        <Skeleton className="h-3 w-4/6" />
       </div>
-      <div className="h-4 w-1/4 rounded bg-muted" />
+      <Skeleton className="h-4 w-1/4" />
       <div className="space-y-2">
-        <div className="h-3 w-full rounded bg-muted" />
-        <div className="h-3 w-3/4 rounded bg-muted" />
+        <Skeleton className="h-3 w-full" />
+        <Skeleton className="h-3 w-3/4" />
       </div>
     </div>
   )

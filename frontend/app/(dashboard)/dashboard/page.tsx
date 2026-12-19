@@ -3,11 +3,12 @@
 import * as React from 'react'
 import { useTranslations } from '@/lib/i18n'
 import { useRouter, useSearchParams } from '@/lib/navigation'
-import { Loader2, RefreshCw } from 'lucide-react'
+import { RefreshCw } from 'lucide-react'
 import { dashboardApi, type DashboardActivitySummary, type DashboardStats, type DashboardTrends, type ModelDistribution, type TeamTokenUsage, type TopAgent, type WorkflowSummary } from '@/lib/api/admin/dashboard'
 import { adminTOTPApi, type TOTPStatsResponse } from '@/lib/api/admin/users'
 import { RoutePermissionGuard } from '@/components/auth/permission-guard'
 import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Header } from '@/components/layout/header'
 import { TimeRangeSelector, type TimeRange } from '@/components/dashboard/time-range-selector'
@@ -245,8 +246,29 @@ export default function DashboardPage() {
       <RoutePermissionGuard>
         <div className="flex h-full flex-col">
           <Header />
-          <div className="flex flex-1 items-center justify-center">
-            <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+          <div className="flex-1 overflow-auto p-4">
+            <div className="space-y-6">
+              <div className="space-y-2">
+                <Skeleton className="h-9 w-48" />
+                <Skeleton className="h-4 w-72" />
+              </div>
+              <div className="flex items-center justify-between gap-4">
+                <Skeleton className="h-9 w-64" />
+                <div className="flex items-center gap-2">
+                  <Skeleton className="h-9 w-36" />
+                  <Skeleton className="h-9 w-9" />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                {Array.from({ length: 4 }, (_, index) => (
+                  <Skeleton key={index} className="h-28 rounded-xl" />
+                ))}
+              </div>
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+                <Skeleton className="h-80 rounded-xl lg:col-span-8" />
+                <Skeleton className="h-80 rounded-xl lg:col-span-4" />
+              </div>
+            </div>
           </div>
         </div>
       </RoutePermissionGuard>

@@ -23,6 +23,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { DataTableFacetedFilter } from '@/components/ui/data-table-faceted-filter'
+import { TableSkeletonRows } from '@/components/table-skeleton-rows'
 import {
   Select,
   SelectContent,
@@ -204,10 +205,12 @@ export function DeliveryLogClient() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {loading || rows.length === 0 ? (
+              {loading ? (
+                <TableSkeletonRows columns={7} />
+              ) : rows.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={7} className="h-24 text-center text-muted-foreground">
-                    {loading ? t('loading') : t('empty')}
+                    {t('empty')}
                   </TableCell>
                 </TableRow>
               ) : (

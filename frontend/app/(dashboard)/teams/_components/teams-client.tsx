@@ -25,6 +25,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import {
   Select,
@@ -276,17 +277,17 @@ export function TeamsClient() {
       {isLoading ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {[...Array(8)].map((_, i) => (
-            <div key={i} className="rounded-xl border bg-card p-5 animate-pulse">
+            <div key={i} className="rounded-xl border bg-card p-5">
               <div className="flex items-start gap-4">
-                <div className="h-12 w-12 rounded-full bg-muted" />
+                <Skeleton className="h-12 w-12 rounded-full" />
                 <div className="flex-1 space-y-2">
-                  <div className="h-5 w-24 rounded bg-muted" />
-                  <div className="h-4 w-32 rounded bg-muted" />
+                  <Skeleton className="h-5 w-24" />
+                  <Skeleton className="h-4 w-32" />
                 </div>
               </div>
               <div className="mt-4 pt-4 border-t space-y-2">
-                <div className="h-4 w-20 rounded bg-muted" />
-                <div className="h-4 w-28 rounded bg-muted" />
+                <Skeleton className="h-4 w-20" />
+                <Skeleton className="h-4 w-28" />
               </div>
             </div>
           ))}

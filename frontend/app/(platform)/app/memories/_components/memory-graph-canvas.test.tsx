@@ -19,6 +19,7 @@ const GraphToolbar = component()
 const GraphFilters = component()
 const EntityDetailSheet = component()
 const EmptyState = component()
+const Skeleton = component()
 const listeners = new Map<string, (event: Event) => void>()
 
 Object.assign(globalThis, {
@@ -64,6 +65,7 @@ mock.module('@/lib/i18n', () => ({
 }))
 mock.module('sonner', () => ({ toast: { error: toastError, success: toastSuccess } }))
 mock.module('@/lib/api/memories', () => ({ memoriesApi: { getGraph, deleteEntity } }))
+mock.module('@/components/ui/skeleton', () => ({ Skeleton }))
 mock.module('./empty-state', () => ({ EmptyState }))
 mock.module('./graph-toolbar', () => ({ GraphToolbar }))
 mock.module('./graph-filters', () => ({ GraphFilters }))
@@ -142,13 +144,6 @@ function findByType(node: unknown, type: unknown) {
   return findAll(node, (item) => item.type === type)[0]
 }
 
-function text(node: unknown): string {
-  if (typeof node === 'string' || typeof node === 'number') return String(node)
-  if (!node || typeof node !== 'object') return ''
-  const props = (node as TreeNode).props
-  return [props?.children, props?.render].flat().map(text).join('')
-}
-
 function reset(apiResult: Promise<unknown> = Promise.resolve(graphData)) {
   stateValues = []
   refValues = []
@@ -162,7 +157,7 @@ function reset(apiResult: Promise<unknown> = Promise.resolve(graphData)) {
 
 test('renders loading, empty, and fetch failure states', async () => {
   reset(new Promise(() => {}))
-  expect(text(render())).toContain('common.loading')
+  expect(findAll(render(), (item) => item.type === Skeleton).length).toBeGreaterThan(0)
 
   reset(Promise.resolve({ entities: [], relations: [] }))
   render()

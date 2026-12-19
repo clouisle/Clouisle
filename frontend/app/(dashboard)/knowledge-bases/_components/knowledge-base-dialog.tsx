@@ -8,6 +8,7 @@ import { teamsApi as adminTeamsApi, type Team } from '@/lib/api/admin'
 import { clearValidationError, getValidationSummaryEntries, mapValidationErrors, normalizeValidationErrors,
   formatValidationSummaryMessage
 } from '@/lib/validation'
+import { Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NumberInput } from '@/components/ui/number-input'
@@ -523,7 +524,16 @@ export function KnowledgeBaseDialog({
               {commonT('cancel')}
             </Button>
             <Button type="submit" disabled={isLoading}>
-              {isLoading ? commonT('loading') : (isEditing ? commonT('save') : commonT('create'))}
+              {isLoading ? (
+                <>
+                  <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                  {commonT('loading')}
+                </>
+              ) : isEditing ? (
+                commonT('save')
+              ) : (
+                commonT('create')
+              )}
             </Button>
           </DialogFooter>
         </form>
