@@ -348,6 +348,8 @@ export {
   type ProjectMember,
   type ProjectAgent,
   type AvailableAgent,
+  type ProjectCustomProperty,
+  type ProjectPropertyType,
   type ProjectRole,
   type ProjectFolder,
   type FileTree,

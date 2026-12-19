@@ -3,6 +3,7 @@ import React from 'react'
 
 import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
 import {
+  ApiError,
   colslandApi,
   teamsApi,
   type AvailableAgent,
@@ -14,8 +15,16 @@ import type { TeamMember } from '@/lib/api/teams'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
+const push = mock(() => {})
+mock.module('@/lib/navigation', () => ({
+  useRouter: () => ({ push }),
+}))
 mock.module('@/lib/i18n', () => ({
+  useLocale: () => 'en',
   useTranslations: () => (key: string) => key,
+}))
+mock.module('@/hooks/use-debounce', () => ({
+  useDebounce: <T,>(value: T) => value,
 }))
 
 function passthrough(name: string) {
@@ -76,10 +85,79 @@ const SelectItem = ({ value, children }: { value?: string; children?: React.Reac
   React.createElement('option', { value }, children)
 const SelectEmpty = () => null
 
+mock.module('@/components/ui/avatar', () => ({
+  Avatar: ({ children, className }: { children?: React.ReactNode; className?: string }) =>
+    React.createElement('span', { 'data-avatar': 'true', className }, children),
+  AvatarImage: ({ src, alt, className }: { src?: string; alt?: string; className?: string }) =>
+    React.createElement('img', { src, alt, className }),
+  AvatarFallback: ({ children, className }: { children?: React.ReactNode; className?: string }) =>
+    React.createElement('span', { 'data-avatar-fallback': 'true', className }, children),
+}))
 mock.module('@/components/ui/button', () => ({ Button, buttonVariants: () => '' }))
+mock.module('@/components/ui/calendar', () => ({
+  Calendar: ({
+    onSelect,
+  }: {
+    onSelect?: (date: Date | undefined) => void
+  }) =>
+    React.createElement(
+      'button',
+      {
+        type: 'button',
+        'data-calendar-pick': 'true',
+        onClick: () => onSelect?.(new Date(2026, 11, 25, 12, 0, 0)),
+      },
+      'pick-date',
+    ),
+}))
+mock.module('@/components/ui/popover', () => ({
+  Popover: ({ children }: { children?: React.ReactNode }) =>
+    React.createElement('div', { 'data-popover': 'true' }, children),
+  PopoverTrigger: ({
+    render,
+    children,
+  }: {
+    render?: React.ReactElement
+    children?: React.ReactNode
+  }) => (render ? React.cloneElement(render, undefined, children) : React.createElement(React.Fragment, null, children)),
+  PopoverContent: ({ children }: { children?: React.ReactNode }) =>
+    React.createElement('div', { 'data-popover-content': 'true' }, children),
+}))
 mock.module('@/components/ui/input', () => ({
   Input: ({ onChange, ...props }: React.InputHTMLAttributes<HTMLInputElement>) =>
     React.createElement('input', { ...props, onInput: onChange }, null),
+}))
+mock.module('@/components/ui/textarea', () => ({
+  Textarea: ({ onChange, ...props }: React.TextareaHTMLAttributes<HTMLTextAreaElement>) =>
+    React.createElement('textarea', { ...props, onInput: onChange }, null),
+}))
+mock.module('@/components/ui/dialog', () => ({
+  Dialog: ({
+    open,
+    onOpenChange,
+    children,
+  }: {
+    open?: boolean
+    onOpenChange?: (open: boolean) => void
+    children?: React.ReactNode
+  }) =>
+    open
+      ? React.createElement(
+          'div',
+          {
+            'data-dialog': 'open',
+            onKeyDown: (event: KeyboardEvent) => {
+              if (event.key === 'Escape') onOpenChange?.(false)
+            },
+          },
+          children,
+        )
+      : null,
+  DialogContent: passthrough('dialog-content'),
+  DialogDescription: passthrough('dialog-description'),
+  DialogFooter: passthrough('dialog-footer'),
+  DialogHeader: passthrough('dialog-header'),
+  DialogTitle: passthrough('dialog-title'),
 }))
 mock.module('@/components/ui/image-upload', () => ({
   ImageUpload: ({
@@ -242,6 +320,7 @@ function setupLoad({
 function spyActions() {
   return {
     updateProject: spyOn(colslandApi, 'updateProject').mockResolvedValue(project()),
+    deleteProject: spyOn(colslandApi, 'deleteProject').mockResolvedValue({}),
     addMembers: spyOn(colslandApi, 'addMembers').mockResolvedValue([]),
     updateMemberRole: spyOn(colslandApi, 'updateMemberRole').mockResolvedValue([]),
     removeMember: spyOn(colslandApi, 'removeMember').mockResolvedValue([]),
@@ -290,10 +369,31 @@ function type(label: string, value: string) {
   })
 }
 
+function openAddMemberDialog() {
+  const button = document.querySelector<HTMLButtonElement>('[data-add-trigger="member"]')!
+  expect(button).not.toBeNull()
+  act(() => button.click())
+}
+
+function openAddAgentDialog() {
+  const button = document.querySelector<HTMLButtonElement>('[data-add-trigger="agent"]')!
+  expect(button).not.toBeNull()
+  act(() => button.click())
+}
+
+function typeTextarea(label: string, value: string) {
+  const element = document.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${label}"]`)!
+  element.value = value
+  act(() => {
+    element.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+
 beforeEach(() => {
   workspace = { project: project(), canManage: true, refreshProject }
   refreshProject.mockClear()
   refreshProject.mockResolvedValue(undefined)
+  push.mockClear()
 })
 
 afterEach(() => {
@@ -331,9 +431,12 @@ describe('ProjectSettingsSheet', () => {
     expect(document.body.textContent).toContain('agentsTab')
     expect(document.body.textContent).toContain('Apollo')
     expect(document.querySelector('[data-image-upload]')).not.toBeNull()
+    expect(document.querySelector('select[aria-label="selectTeamMember"]')).toBeNull()
 
-    const options = Array.from(select('selectTeamMember').querySelectorAll('option')).map(
-      option => option.value,
+    openAddMemberDialog()
+    await settle(1)
+    const options = Array.from(document.querySelectorAll('[data-candidate-member]')).map(
+      option => option.getAttribute('data-candidate-member'),
     )
     expect(options).toEqual(['user-2', 'user-3'])
   })
@@ -343,24 +446,31 @@ describe('ProjectSettingsSheet', () => {
     spyActions()
     await mount()
 
+    openAddMemberDialog()
+    await settle(1)
+
     type('searchTeamMembers', 'beta')
     await settle(1)
-    let options = Array.from(select('selectTeamMember').querySelectorAll('option')).map(
-      option => option.value,
+    let options = Array.from(document.querySelectorAll('[data-candidate-member]')).map(
+      option => option.getAttribute('data-candidate-member'),
     )
     expect(options).toEqual(['user-2'])
 
     type('searchTeamMembers', 'OTHER')
     await settle(1)
-    options = Array.from(select('selectTeamMember').querySelectorAll('option')).map(
-      option => option.value,
+    options = Array.from(document.querySelectorAll('[data-candidate-member]')).map(
+      option => option.getAttribute('data-candidate-member'),
     )
     expect(options).toEqual(['user-3'])
 
+    type('searchTeamMembers', 'nobody-at-all')
+    await settle(1)
+    expect(document.querySelector('[data-dialog="open"]')?.textContent).toContain('noMatchingMembers')
+
     type('searchTeamMembers', '   ')
     await settle(1)
-    options = Array.from(select('selectTeamMember').querySelectorAll('option')).map(
-      option => option.value,
+    options = Array.from(document.querySelectorAll('[data-candidate-member]')).map(
+      option => option.getAttribute('data-candidate-member'),
     )
     expect(options).toEqual(['user-2', 'user-3'])
   })
@@ -370,15 +480,37 @@ describe('ProjectSettingsSheet', () => {
     const actions = spyActions()
     await mount()
 
-    choose('selectTeamMember', 'user-2')
-    const add = select('selectTeamMember').parentElement!.querySelector('button')!
+    openAddMemberDialog()
+    await settle(1)
+    act(() => document.querySelector<HTMLButtonElement>('[data-candidate-member="user-2"]')!.click())
+    await settle(1)
+    const dialog = document.querySelector('[data-dialog="open"]')!
+    // Handles cancel closing the dialog and resetting selection
+    const cancel = Array.from(dialog.querySelectorAll<HTMLButtonElement>('button')).find(
+      button => button.textContent?.includes('cancel'),
+    )!
+    act(() => cancel.click())
+    await settle(1)
+    expect(document.querySelector('[data-dialog="open"]')).toBeNull()
+
+    openAddMemberDialog()
+    await settle(1)
+    act(() => document.querySelector<HTMLButtonElement>('[data-candidate-member="user-2"]')!.click())
+    act(() => document.querySelector<HTMLButtonElement>('[data-candidate-member="user-3"]')!.click())
+    await settle(1)
+    const dialog2 = document.querySelector('[data-dialog="open"]')!
+    const add = Array.from(dialog2.querySelectorAll<HTMLButtonElement>('button')).find(
+      button => button.textContent?.includes('add'),
+    )!
     expect(add.disabled).toBe(false)
+    expect(add.textContent).toContain('(2)')
     act(() => add.click())
     await settle()
 
-    expect(actions.addMembers).toHaveBeenCalledWith('project-1', ['user-2'], 'editor')
+    expect(actions.addMembers).toHaveBeenCalledWith('project-1', ['user-2', 'user-3'], 'editor')
     expect(refreshProject).toHaveBeenCalledTimes(1)
     expect(getTeam.mock.calls.length).toBeGreaterThan(1)
+    expect(document.querySelector('[data-dialog="open"]')).toBeNull()
   })
 
   test('updates a member role, removes a member, and shows the selected role copy', async () => {
@@ -458,11 +590,42 @@ describe('ProjectSettingsSheet', () => {
     const actions = spyActions()
     await mount()
 
-    choose('selectAgent', 'agent-2')
-    const add = select('selectAgent').parentElement!.querySelector('button')!
+    expect(document.querySelector('select[aria-label="selectAgent"]')).toBeNull()
+    openAddAgentDialog()
+    await settle(1)
+
+    const cancelDialog = document.querySelector('[data-dialog="open"]')!
+    const cancel = Array.from(cancelDialog.querySelectorAll<HTMLButtonElement>('button')).find(
+      button => button.textContent?.includes('cancel'),
+    )!
+    act(() => cancel.click())
+    await settle(1)
+    expect(document.querySelector('[data-dialog="open"]')).toBeNull()
+
+    openAddAgentDialog()
+    await settle(1)
+    const agentSearchInput = document.querySelector<HTMLInputElement>('[data-dialog="open"] input[aria-label="searchAgents"]')!
+    agentSearchInput.value = 'none-match'
+    act(() => {
+      agentSearchInput.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await settle(1)
+    expect(document.querySelector('[data-dialog="open"]')?.textContent).toContain('noMatchingAgents')
+    agentSearchInput.value = ''
+    act(() => {
+      agentSearchInput.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await settle(1)
+    act(() => document.querySelector<HTMLButtonElement>('[data-candidate-agent="agent-2"]')!.click())
+    await settle(1)
+    const dialog = document.querySelector('[data-dialog="open"]')!
+    const add = Array.from(dialog.querySelectorAll<HTMLButtonElement>('button')).find(
+      button => button.textContent?.includes('add'),
+    )!
     act(() => add.click())
     await settle()
     expect(actions.addAgents).toHaveBeenCalledWith('project-1', ['agent-2'])
+    expect(document.querySelector('[data-dialog="open"]')).toBeNull()
 
     const remove = document.querySelector<HTMLButtonElement>('[aria-label="removeAgent"]')!
     act(() => remove.click())
@@ -504,6 +667,11 @@ describe('ProjectSettingsSheet', () => {
     await mount()
 
     expect(document.querySelector('[data-image-upload]')).toBeNull()
+    expect(document.querySelector('[data-edit-field="name"]')).toBeNull()
+    expect(document.querySelector('[data-edit-field="description"]')).toBeNull()
+    expect(document.querySelector('input[aria-label="projectName"]')).toBeNull()
+    expect(document.querySelector('textarea[aria-label="projectDescription"]')).toBeNull()
+    expect(document.querySelector('button[type="submit"]')).toBeNull()
     expect(document.querySelector('input[aria-label="searchTeamMembers"]')).toBeNull()
     expect(document.querySelector('[aria-label="removeMember"]')).toBeNull()
     expect(document.querySelector('[aria-label="removeAgent"]')).toBeNull()
@@ -511,5 +679,315 @@ describe('ProjectSettingsSheet', () => {
     expect(document.body.textContent).toContain('roleEditor')
     expect(document.body.textContent).toContain('roleViewer')
     expect(document.body.textContent).toContain('agentPublished')
+  })
+
+  test('filters the existing members and agents lists from the top search bars', async () => {
+    setupLoad()
+    spyActions()
+    workspace.project = project({
+      members: [
+        projectMember({ id: 'pm-1', user_id: 'user-1', username: 'Ada', email: 'ada@example.test' }),
+        projectMember({ id: 'pm-2', user_id: 'user-2', username: 'Grace', email: 'grace@other.test' }),
+      ],
+      agents: [
+        projectAgent({ id: 'pa-1', agent_id: 'agent-1', name: 'Helper', icon: '/agent-helper.png' }),
+        projectAgent({ id: 'pa-2', agent_id: 'agent-2', name: 'Reviewer', icon: '🤖' }),
+      ],
+    })
+    await mount()
+
+    expect(document.querySelector('img[src="/agent-helper.png"]')).not.toBeNull()
+    expect(document.body.textContent).toContain('🤖')
+
+    type('searchMembers', 'grace')
+    await settle(1)
+    expect(document.body.textContent).toContain('Grace')
+    expect(document.body.textContent).not.toContain('Ada')
+
+    type('searchMembers', 'example.test')
+    await settle(1)
+    expect(document.body.textContent).toContain('Ada')
+    expect(document.body.textContent).not.toContain('Grace')
+
+    type('searchMembers', 'nobody')
+    await settle(1)
+    expect(document.body.textContent).toContain('noMatchingMembers')
+
+    type('searchAgents', 'review')
+    await settle(1)
+    expect(document.body.textContent).toContain('Reviewer')
+    expect(document.body.textContent).not.toContain('Helper')
+
+    type('searchAgents', 'unknown-agent')
+    await settle(1)
+    expect(document.body.textContent).toContain('noMatchingAgents')
+
+    expect(document.querySelector('[data-add-trigger="member"]')?.getAttribute('aria-label')).toBe('addMember')
+    expect(document.querySelector('[data-add-trigger="member"]')?.textContent).toBe('')
+    expect(document.querySelector('[data-add-trigger="agent"]')?.getAttribute('aria-label')).toBe('addAgent')
+    expect(document.querySelector('[data-add-trigger="agent"]')?.textContent).toBe('')
+  })
+
+  test('renders fixed timestamps and manages custom properties', async () => {
+    setupLoad()
+    const actions = spyActions()
+    workspace.project = project({
+      custom_properties: [
+        { id: 'p-1', key: 'End date', type: 'date', value: '2026-12-31' },
+        { id: 'p-2', key: 'Tags', type: 'tags', value: ['Q4', 'Core'] },
+      ],
+    })
+    await mount()
+
+    expect(document.body.textContent).toContain('createdAtLabel')
+    expect(document.body.textContent).toContain('updatedAtLabel')
+    expect(document.body.textContent).toContain('2026-12-31')
+    expect(document.body.textContent).toContain('Q4')
+    expect(document.body.textContent).toContain('Core')
+
+    // Add a new tags property
+    act(() => document.querySelector<HTMLButtonElement>('[data-add-trigger="property"]')!.click())
+    await settle(1)
+    type('propertyKey', 'Labels')
+    choose('propertyType', 'tags')
+    await settle(1)
+    type('propertyValue', 'Alpha, Beta')
+    await settle(1)
+    const form = document.querySelector('[data-dialog="open"] form')!
+    act(() => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    await settle()
+
+    expect(actions.updateProject).toHaveBeenCalledTimes(1)
+    const saved = actions.updateProject.mock.calls[0][1].custom_properties!
+    expect(saved).toHaveLength(3)
+    expect(saved[2].key).toBe('Labels')
+    expect(saved[2].type).toBe('tags')
+    expect(saved[2].value).toEqual(['Alpha', 'Beta'])
+
+    // Remove the first custom property
+    act(() => document.querySelector<HTMLButtonElement>('[aria-label="removeProperty"]')!.click())
+    await settle()
+    expect(actions.updateProject).toHaveBeenLastCalledWith('project-1', {
+      custom_properties: [{ id: 'p-2', key: 'Tags', type: 'tags', value: ['Q4', 'Core'] }],
+      expected_updated_at: '2026-01-02T00:00:00Z',
+    })
+
+    // Add a date property using the wrapped Calendar popover picker (not native input[type="date"])
+    act(() => document.querySelector<HTMLButtonElement>('[data-add-trigger="property"]')!.click())
+    await settle(1)
+    type('propertyKey', 'Launch')
+    choose('propertyType', 'date')
+    await settle(1)
+    expect(document.querySelector('input[type="date"]')).toBeNull()
+    act(() => document.querySelector<HTMLButtonElement>('[data-calendar-pick="true"]')!.click())
+    await settle(1)
+    const dateForm = document.querySelector('[data-dialog="open"] form')!
+    act(() => dateForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    await settle()
+    const savedDate = actions.updateProject.mock.calls[actions.updateProject.mock.calls.length - 1][1].custom_properties!
+    expect(savedDate[savedDate.length - 1].key).toBe('Launch')
+    expect(savedDate[savedDate.length - 1].type).toBe('date')
+    expect(savedDate[savedDate.length - 1].value).toBe('2026-12-25')
+  })
+
+  test('removes only the clicked entry when legacy duplicate property IDs exist and enforces 50-item limit', async () => {
+    setupLoad()
+    const actions = spyActions()
+    workspace.project = project({
+      custom_properties: [
+        { id: 'dup', key: 'First', type: 'text', value: 'A' },
+        { id: 'dup', key: 'Second', type: 'text', value: 'B' },
+      ],
+    })
+    await mount()
+
+    act(() => document.querySelectorAll<HTMLButtonElement>('[aria-label="removeProperty"]')[0].click())
+    await settle()
+    expect(actions.updateProject).toHaveBeenCalledWith('project-1', {
+      custom_properties: [{ id: 'dup', key: 'Second', type: 'text', value: 'B' }],
+      expected_updated_at: '2026-01-02T00:00:00Z',
+    })
+
+    act(() => renderer!.unmount())
+    workspace.project = project({
+      custom_properties: Array.from({ length: 50 }, (_, index) => ({
+        id: `p-${index}`,
+        key: `Prop ${index}`,
+        type: 'text' as const,
+        value: 'v',
+      })),
+    })
+    await mount()
+    expect(document.querySelector<HTMLButtonElement>('[data-add-trigger="property"]')!.disabled).toBe(true)
+    expect(document.body.textContent).toContain('propertyLimitReached')
+  })
+
+  test('reloads project and preserves pending property input on 409 conflict', async () => {
+    setupLoad()
+    const actions = spyActions()
+    actions.updateProject.mockRejectedValueOnce(new ApiError(6731, 'conflict'))
+    await mount()
+
+    act(() => document.querySelector<HTMLButtonElement>('[data-add-trigger="property"]')!.click())
+    await settle(1)
+    type('propertyKey', 'Status')
+    type('propertyValue', 'Active')
+    await settle(1)
+    const form = document.querySelector('[data-dialog="open"] form')!
+    act(() => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    await settle()
+
+    expect(refreshProject).toHaveBeenCalledTimes(1)
+    expect(refreshProject).toHaveBeenCalledWith({ preserveOnError: true })
+    expect(document.querySelector('[data-dialog="open"]')).not.toBeNull()
+    expect(document.querySelector<HTMLInputElement>('input[aria-label="propertyKey"]')?.value).toBe('Status')
+    expect(document.querySelector<HTMLInputElement>('input[aria-label="propertyValue"]')?.value).toBe('Active')
+  })
+
+  test('closes add-property dialog when mutation succeeds even if auxiliary reload fails', async () => {
+    const { listAvailableAgents } = setupLoad()
+    const actions = spyActions()
+    await mount()
+
+    listAvailableAgents.mockRejectedValueOnce(new Error('aux failure'))
+    act(() => document.querySelector<HTMLButtonElement>('[data-add-trigger="property"]')!.click())
+    await settle(1)
+    type('propertyKey', 'Owner')
+    type('propertyValue', 'Team A')
+    await settle(1)
+    const form = document.querySelector('[data-dialog="open"] form')!
+    act(() => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    await settle()
+
+    expect(actions.updateProject).toHaveBeenCalledTimes(1)
+    expect(document.querySelector('[data-dialog="open"]')).toBeNull()
+  })
+
+  test('edits and saves project name and description inline on click', async () => {
+    setupLoad()
+    const actions = spyActions()
+    workspace.project = project({ description: 'Old desc' })
+    await mount()
+
+    // Starts as plain clickable text, not input boxes
+    expect(document.querySelector('input[aria-label="projectName"]')).toBeNull()
+    expect(document.querySelector('textarea[aria-label="projectDescription"]')).toBeNull()
+
+    // Click name to edit
+    act(() => document.querySelector<HTMLButtonElement>('[data-edit-field="name"]')!.click())
+    await settle(1)
+    const nameInput = document.querySelector<HTMLInputElement>('input[aria-label="projectName"]')!
+    expect(nameInput).not.toBeNull()
+    const saveNameBtn = document.querySelector<HTMLButtonElement>('button[type="submit"]')!
+    expect(saveNameBtn.disabled).toBe(true)
+
+    // Escape cancels editing
+    act(() => {
+      nameInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    await settle(1)
+    expect(document.querySelector('input[aria-label="projectName"]')).toBeNull()
+
+    // Edit and save name
+    act(() => document.querySelector<HTMLButtonElement>('[data-edit-field="name"]')!.click())
+    await settle(1)
+    type('projectName', '  New Apollo  ')
+    await settle(1)
+    const nameForm = document.querySelector<HTMLInputElement>('input[aria-label="projectName"]')!.closest('form')!
+    act(() => nameForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    await settle()
+    expect(actions.updateProject).toHaveBeenCalledWith('project-1', { name: 'New Apollo' })
+    expect(refreshProject).toHaveBeenCalledTimes(1)
+    expect(document.querySelector('input[aria-label="projectName"]')).toBeNull()
+
+    // Click description to edit and clear to null
+    act(() => document.querySelector<HTMLButtonElement>('[data-edit-field="description"]')!.click())
+    await settle(1)
+    typeTextarea('projectDescription', '   ')
+    await settle(1)
+    const descForm = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="projectDescription"]')!.closest('form')!
+    act(() => descForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    await settle()
+    expect(actions.updateProject).toHaveBeenLastCalledWith('project-1', { description: null })
+    expect(document.querySelector('textarea[aria-label="projectDescription"]')).toBeNull()
+
+    // Handles save failure gracefully and keeps editor open
+    actions.updateProject.mockRejectedValueOnce(new Error('network'))
+    act(() => document.querySelector<HTMLButtonElement>('[data-edit-field="description"]')!.click())
+    await settle(1)
+    typeTextarea('projectDescription', 'Updated desc')
+    await settle(1)
+    const descForm2 = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="projectDescription"]')!.closest('form')!
+    act(() => descForm2.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    await settle()
+    expect(document.querySelector('textarea[aria-label="projectDescription"]')).not.toBeNull()
+
+    // Cancel exits description editing
+    const cancelBtn = Array.from(descForm2.querySelectorAll<HTMLButtonElement>('button')).find(
+      button => button.textContent === 'cancel',
+    )!
+    act(() => cancelBtn.click())
+    await settle(1)
+    expect(document.querySelector('textarea[aria-label="projectDescription"]')).toBeNull()
+  })
+
+  test('deletes the project only after matching the project name', async () => {
+    setupLoad()
+    const actions = spyActions()
+    const onOpenChange = await mount()
+
+    const openDeleteButton = Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(
+      button => button.textContent?.includes('deleteProject'),
+    )!
+    expect(openDeleteButton.parentElement?.className).toContain('justify-end')
+    act(() => openDeleteButton.click())
+    await settle(1)
+
+    const dialog = document.querySelector('[data-dialog="open"]')!
+    expect(dialog).not.toBeNull()
+
+    const confirmButtons = Array.from(dialog.querySelectorAll<HTMLButtonElement>('button'))
+    const cancelButton = confirmButtons[0]
+    const confirmDeleteButton = confirmButtons[1]
+    expect(confirmDeleteButton.disabled).toBe(true)
+
+    type('deleteProjectConfirmHint', 'Wrong')
+    await settle(1)
+    expect(confirmDeleteButton.disabled).toBe(true)
+
+    type('deleteProjectConfirmHint', ' Apollo ')
+    await settle(1)
+    expect(confirmDeleteButton.disabled).toBe(true)
+
+    type('deleteProjectConfirmHint', 'Apollo')
+    await settle(1)
+    expect(confirmDeleteButton.disabled).toBe(false)
+
+    // Cancel closes the dialog and resets the input
+    act(() => cancelButton.click())
+    await settle(1)
+    expect(document.querySelector('[data-dialog="open"]')).toBeNull()
+
+    // Re-open, fail once, then succeed
+    act(() => openDeleteButton.click())
+    await settle(1)
+    type('deleteProjectConfirmHint', ' Apollo ')
+    await settle(1)
+    const dialog2 = document.querySelector('[data-dialog="open"]')!
+    const confirmDeleteButton2 = Array.from(dialog2.querySelectorAll<HTMLButtonElement>('button'))[1]
+    expect(confirmDeleteButton2.disabled).toBe(true)
+    type('deleteProjectConfirmHint', 'Apollo')
+    await settle(1)
+
+    actions.deleteProject.mockRejectedValueOnce(new Error('server error'))
+    act(() => confirmDeleteButton2.click())
+    await settle()
+    expect(actions.deleteProject).toHaveBeenCalledWith('project-1', 'Apollo')
+    expect(push).not.toHaveBeenCalled()
+
+    act(() => confirmDeleteButton2.click())
+    await settle()
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+    expect(push).toHaveBeenCalledWith('/colsland')
   })
 })

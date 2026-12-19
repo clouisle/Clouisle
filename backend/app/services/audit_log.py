@@ -200,7 +200,7 @@ class AuditLogService:
         ),
         "skill": ("name", "display_name", "is_enabled", "version"),
         "team_member": ("team_id", "user_id", "role"),
-        "project": ("name", "description", "icon"),
+        "project": ("name", "description", "icon", "custom_properties"),
         "project_member": ("role",),
         "tool_share": ("tool_id", "shared_with_team_id", "permission"),
         "knowledge_base_share": (
@@ -452,6 +452,42 @@ class AuditLogService:
         return value
 
     @staticmethod
+    def _mask_secret_value(value: Any) -> Any:
+        if isinstance(value, list):
+            return [AuditLogService._mask_secret_value(item) for item in value]
+        return "***"
+
+    @staticmethod
+    def _normalize_sensitive_name(value: str) -> str:
+        return "".join(ch for ch in value.lower() if ch.isalnum())
+
+    @staticmethod
+    def _mask_custom_properties(value: Any) -> Any:
+        if not isinstance(value, list):
+            return AuditLogService._json_safe_inner(value, False)
+        normalized_sensitive = tuple(
+            AuditLogService._normalize_sensitive_name(name)
+            for name in AuditLogService.SENSITIVE_FIELDS
+        )
+        masked: list[Any] = []
+        for item in value:
+            if not isinstance(item, dict):
+                masked.append(AuditLogService._json_safe_inner(item, False))
+                continue
+            label = AuditLogService._normalize_sensitive_name(
+                str(item.get("key") or "")
+            )
+            is_sensitive = any(sensitive in label for sensitive in normalized_sensitive)
+            entry: dict[str, Any] = {}
+            for k, v in item.items():
+                if k == "value" and is_sensitive:
+                    entry[k] = AuditLogService._mask_secret_value(v)
+                else:
+                    entry[k] = AuditLogService._json_safe_inner(v, False)
+            masked.append(entry)
+        return masked
+
+    @staticmethod
     def snapshot(instance: Any, resource_type: str) -> dict:
         """对模型/服务实例的注册表字段做 JSON 安全的快照。
 
@@ -462,7 +498,11 @@ class AuditLogService:
         out: dict[str, Any] = {}
         for name in names:
             try:
-                out[name] = AuditLogService._json_safe(getattr(instance, name, None))
+                raw = getattr(instance, name, None)
+                if resource_type == "project" and name == "custom_properties":
+                    out[name] = AuditLogService._mask_custom_properties(raw)
+                else:
+                    out[name] = AuditLogService._json_safe(raw)
             except Exception:
                 continue
         return out
@@ -478,8 +518,16 @@ class AuditLogService:
         for key in sorted(set(before) | set(after)):
             b, a = before.get(key, None), after.get(key, None)
             if b != a:
-                diff_before[key] = b
-                diff_after[key] = a
+                diff_before[key] = (
+                    AuditLogService._structured_or_preview(b)
+                    if isinstance(b, (dict, list))
+                    else b
+                )
+                diff_after[key] = (
+                    AuditLogService._structured_or_preview(a)
+                    if isinstance(a, (dict, list))
+                    else a
+                )
         if not diff_before and not diff_after:
             return None
         return {"before": diff_before, "after": diff_after}

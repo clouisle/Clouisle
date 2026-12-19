@@ -2504,6 +2504,9 @@ msgstr "Project not found"
 msgid "project_updated"
 msgstr "Project updated successfully"
 
+msgid "project_conflict"
+msgstr "Project was updated by another user. Please refresh and try again."
+
 msgid "project_folder_restored"
 msgstr "Folder restored"
 

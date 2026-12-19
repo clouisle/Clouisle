@@ -14,7 +14,7 @@ interface WorkspaceContextValue {
   fileTree: FileTree | null
   selectedFolderId: string | null
   setSelectedFolderId: (folderId: string | null) => void
-  refreshProject: () => Promise<void>
+  refreshProject: (options?: { preserveOnError?: boolean }) => Promise<void>
   refreshFileTree: () => Promise<void>
 }
 
@@ -37,15 +37,20 @@ export function WorkspaceProvider({
   const [loading, setLoading] = React.useState(true)
   const [error, setError] = React.useState(false)
 
-  const refreshProject = React.useCallback(async () => {
-    try {
-      const data = await colslandApi.getProject(projectId)
-      setProject(data)
-      setError(false)
-    } catch {
-      setError(true)
-    }
-  }, [projectId])
+  const refreshProject = React.useCallback(
+    async (options?: { preserveOnError?: boolean }) => {
+      try {
+        const data = await colslandApi.getProject(projectId)
+        setProject(data)
+        setError(false)
+      } catch {
+        if (!options?.preserveOnError) {
+          setError(true)
+        }
+      }
+    },
+    [projectId],
+  )
 
   const refreshFileTree = React.useCallback(async () => {
     try {

@@ -21,12 +21,22 @@ export interface TeamBrief {
   name: string
 }
 
+export type ProjectPropertyType = 'text' | 'date' | 'tags'
+
+export interface ProjectCustomProperty {
+  id: string
+  key: string
+  type: ProjectPropertyType
+  value: string | string[] | null
+}
+
 export interface Project {
   id: string
   team: TeamBrief
   name: string
   description?: string | null
   icon?: string | null
+  custom_properties?: ProjectCustomProperty[]
   my_role: ProjectRole
   member_count: number
   agent_count: number
@@ -170,6 +180,8 @@ export interface ProjectUpdateInput {
   name?: string
   description?: string | null
   icon?: string | null
+  custom_properties?: ProjectCustomProperty[]
+  expected_updated_at?: string
 }
 
 export interface TrashFolder {

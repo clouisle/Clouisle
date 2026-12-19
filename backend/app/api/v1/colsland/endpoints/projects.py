@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Any
 from uuid import UUID
 
@@ -321,10 +322,29 @@ async def update_project(
     if "icon" in project_in.model_fields_set:
         update_fields["icon"] = project_in.icon
         changed.append("icon")
+    if "custom_properties" in project_in.model_fields_set:
+        update_fields["custom_properties"] = [
+            prop.model_dump() for prop in (project_in.custom_properties or [])
+        ]
+        changed.append("custom_properties")
 
     if update_fields:
-        update_fields["updated_at"] = now_utc()
-        await Project.filter(id=project.id).update(**update_fields)
+        next_updated_at = now_utc()
+        if project.updated_at is not None and next_updated_at <= project.updated_at:
+            next_updated_at = project.updated_at + timedelta(microseconds=1)
+        update_fields["updated_at"] = next_updated_at
+        if project_in.expected_updated_at is not None:
+            updated_rows = await Project.filter(
+                id=project.id, updated_at=project_in.expected_updated_at
+            ).update(**update_fields)
+            if updated_rows == 0:
+                raise BusinessError(
+                    code=ResponseCode.PROJECT_CONFLICT,
+                    msg_key="project_conflict",
+                    status_code=409,
+                )
+        else:
+            await Project.filter(id=project.id).update(**update_fields)
         for field, value in update_fields.items():
             setattr(project, field, value)
         changes = AuditLogService.build_changes(

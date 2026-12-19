@@ -125,6 +125,7 @@ def serialize_project(
         "name": project.name,
         "description": project.description,
         "icon": project.icon,
+        "custom_properties": getattr(project, "custom_properties", None) or [],
         "my_role": my_role,
         "member_count": counts.get("member_count", 0),
         "agent_count": counts.get("agent_count", 0),

@@ -58,7 +58,7 @@ export function ProjectInfoPanel() {
             title={t('allProjects')}
             className="group/logo relative grid size-8 shrink-0 place-items-center rounded-lg border bg-background transition hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
-            <Avatar className="size-full rounded-[inherit] transition group-hover/logo:opacity-0 group-focus-visible/logo:opacity-0">
+            <Avatar className="size-full rounded-[inherit] transition after:hidden group-hover/logo:opacity-0 group-focus-visible/logo:opacity-0">
               {project.icon && /^(https?:\/\/|\/)/i.test(project.icon) && (
                 <AvatarImage src={project.icon} alt="" className="rounded-[inherit] object-cover" />
               )}
