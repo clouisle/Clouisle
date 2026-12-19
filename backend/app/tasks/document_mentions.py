@@ -419,7 +419,7 @@ async def _deliver_event(event_id: UUID) -> str:
     already_committed = event.notification_id is not None
     if already_committed:
         conversation = await im_service.get_or_create_system_conversation(
-            event.team_id, event.recipient_id
+            event.recipient_id
         )
         existing_message = await ImMessage.filter(
             conversation_id=conversation.id, client_msg_id=client_msg_id
@@ -459,7 +459,7 @@ async def _deliver_event(event_id: UUID) -> str:
             )
             event.excerpt = excerpt
         conversation = await im_service.get_or_create_system_conversation(
-            event.team_id, event.recipient_id
+            event.recipient_id
         )
 
     notification_id = mention_notification_id(event)

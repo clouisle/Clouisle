@@ -318,6 +318,7 @@ async def _send_doc_indexed_notification(
             await AutoNotificationService.send_to_user(
                 notification_type=AutoNotificationType.KB_DOC_INDEXED,
                 user_id=document.uploaded_by_id,
+                team_id=team_id,
                 title=t("notify_kb_doc_indexed_title", lang=effective_locale),
                 content=t(
                     "notify_kb_doc_indexed_content",
@@ -466,6 +467,7 @@ async def _send_batch_completion_notification(
             await AutoNotificationService.send_to_user(
                 notification_type=resolved_notification_type,
                 user_id=document.uploaded_by_id,
+                team_id=team_id,
                 title=title,
                 content=content,
                 data=data_payload,
@@ -585,6 +587,7 @@ async def _send_doc_failed_notification(
             await AutoNotificationService.send_to_user(
                 notification_type=AutoNotificationType.KB_DOC_FAILED,
                 user_id=document.uploaded_by_id,
+                team_id=team_id,
                 title=t("notify_kb_doc_failed_title", lang=effective_locale),
                 content=t(
                     "notify_kb_doc_failed_content",

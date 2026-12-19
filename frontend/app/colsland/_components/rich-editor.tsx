@@ -1692,17 +1692,15 @@ export function RichEditor({
 
   const startMentionConversation = React.useCallback(async () => {
     const card = mentionCard
-    if (!card || !projectTeamId || !currentUserId || card.userId === currentUserId || card.sending) return
+    if (!card || !currentUserId || card.userId === currentUserId || card.sending) return
     setMentionCard(current => (current ? { ...current, sending: true } : current))
     try {
       const conversation = await imApi.createDirectConversation(
-        projectTeamId,
         card.userId,
         { silent: true },
       )
       requestOpenConversation({
         conversationId: conversation.id,
-        teamId: projectTeamId,
       })
       setMentionCard(null)
     } catch {
@@ -1711,7 +1709,7 @@ export function RichEditor({
       )
       toast.error(t('mentionCardSendFailed'))
     }
-  }, [mentionCard, projectTeamId, currentUserId, t])
+  }, [mentionCard, currentUserId, t])
 
   // Chips are plain DOM created by the Yjs inline spec, so hydrate their real
   // avatars after the roster loads and after remote updates re-render them.

@@ -9,13 +9,22 @@ import {
   Loader2,
   Paperclip,
   ShieldAlert,
+  ArrowUp,
   ArrowUpRight,
   ShieldCheck,
   Sparkles,
   X,
 } from 'lucide-react'
 import { imApi, type ImAttachment, type ImConversation, type ImMessage, type ImMessageType } from '@/lib/api'
+import {
+  documentMentionInfo,
+  documentMentionTarget,
+  resolveMessagePresentation,
+  teamNoticeContext,
+  type DocumentMentionTarget,
+} from '@/lib/im/message-presentation'
 import { parseToolApprovalResolution } from '@/lib/api/tool-approvals'
+import { remarkLineBreaks } from '@/lib/im/remark-line-breaks'
 import { Streamdown } from 'streamdown'
 import { toast } from 'sonner'
 import { PauseRequestActions } from '@/components/chat/pause-request-actions'
@@ -29,12 +38,20 @@ import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { MentionMemberChip } from '@/components/im/mention-member-chip'
+import { TeamNotificationCard } from '@/components/im/team-notification-card'
 import { cn } from '@/lib/utils'
 
+const MESSAGE_REMARK_PLUGINS = [remarkLineBreaks]
+
 function needsApprovalRefresh(message: ImMessage) {
-  if (message.sender_id || message.msg_type !== 'card' ||
-      message.payload?.type !== 'tool.approval_pending') return false
-  const data = message.payload.data as Record<string, unknown> | undefined
+  const presentation = resolveMessagePresentation(message)
+  if (
+    presentation.kind !== 'action' ||
+    presentation.cardType !== 'tool_approval'
+  ) {
+    return false
+  }
+  const data = message.payload?.data as Record<string, unknown> | undefined
   const resolution = parseToolApprovalResolution(data?.resolution)
   return typeof data?.tool_execution_id === 'string' && (!resolution || resolution.pending_others)
 }
@@ -138,79 +155,6 @@ function AttachmentBubble({ attachment }: { attachment: ImAttachment }) {
   )
 }
 
-
-/** Structured target of a Colsland document mention notification. */
-export interface DocumentMentionTarget {
-  projectId: string
-  documentId: string
-  mentionId: string
-}
-
-const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
-function uuidValue(value: unknown): string | null {
-  if (typeof value !== 'string') return null
-  const normalized = value.trim().toLowerCase()
-  return UUID_PATTERN.test(normalized) ? normalized : null
-}
-
-/**
- * Only structured ids from `payload.data` are trusted. `payload.link_url` is
- * display metadata and is never used for navigation.
- */
-function documentMentionTarget(
-  payload: Record<string, unknown> | null | undefined,
-): DocumentMentionTarget | null {
-  if (!payload || payload.type !== 'colsland.document_mention') return null
-  const data = payload.data
-  if (!data || typeof data !== 'object' || Array.isArray(data)) return null
-  const fields = data as Record<string, unknown>
-  const projectId = uuidValue(fields.project_id)
-  const documentId = uuidValue(fields.document_id)
-  const mentionId = uuidValue(fields.mention_id)
-  if (!projectId || !documentId || !mentionId) return null
-  return { projectId, documentId, mentionId }
-}
-
-export interface DocumentMentionInfo {
-  target: DocumentMentionTarget
-  actorId: string
-  actorName: string
-  actorAvatarUrl: string
-  teamId: string
-  teamName: string
-  projectName: string
-  documentTitle: string
-  excerpt: string
-}
-
-function textField(fields: Record<string, unknown>, key: string): string {
-  const value = fields[key]
-  return typeof value === 'string' ? value.trim() : ''
-}
-
-function documentMentionInfo(
-  payload: Record<string, unknown> | null | undefined,
-): DocumentMentionInfo | null {
-  const target = documentMentionTarget(payload)
-  if (!target) return null
-  const fields = (payload?.data ?? {}) as Record<string, unknown>
-  const info: DocumentMentionInfo = {
-    target,
-    actorId: uuidValue(fields.actor_id) ?? '',
-    actorName: textField(fields, 'actor_username'),
-    actorAvatarUrl: textField(fields, 'actor_avatar_url'),
-    teamId: uuidValue(fields.team_id) ?? '',
-    teamName: textField(fields, 'team_name'),
-    projectName: textField(fields, 'project_name'),
-    documentTitle: textField(fields, 'document_title'),
-    excerpt: textField(fields, 'excerpt'),
-  }
-  // Old events only carry ids; keep the previous generic rendering for them.
-  return info.actorName || info.documentTitle ? info : null
-}
-
 interface MessageRowProps {
   message: ImMessage
   isMe: boolean
@@ -248,10 +192,20 @@ const MessageRow = React.memo(function MessageRow({
 }: MessageRowProps) {
   const t = useTranslations('notifications.im')
   const currentDate = new Date(msg.created_at)
+  const presentation = resolveMessagePresentation(msg)
+  const actionCardType =
+    presentation.kind === 'action' ? presentation.cardType : null
+  const teamCardContext =
+    presentation.kind === 'card' &&
+    presentation.cardType === 'team_notice'
+      ? teamNoticeContext(msg.payload)
+      : null
   const mentionInfo =
-    msg.msg_type === 'system_notice' ? documentMentionInfo(msg.payload) : null
+    actionCardType === 'document_mention'
+      ? documentMentionInfo(msg.payload)
+      : null
   const mentionTarget =
-    msg.msg_type === 'system_notice'
+    actionCardType === 'document_mention'
       ? documentMentionTarget(msg.payload)
       : null
   const pauseData =
@@ -272,8 +226,7 @@ const MessageRow = React.memo(function MessageRow({
     pauseData?.run_id || pauseData?.runId || (msg.payload?.run_id as string)
   // A tool approval is execution-scoped: the card decides that execution in
   // place and keeps the run link for context.
-  const isToolApproval =
-    isSystem && !msg.sender_id && msg.payload?.type === 'tool.approval_pending'
+  const isToolApproval = actionCardType === 'tool_approval'
   const toolExecutionId = isToolApproval ? pauseData?.tool_execution_id : undefined
   // A decided request keeps its message; the card then reports the outcome
   // instead of offering buttons that can no longer work.
@@ -338,7 +291,16 @@ const MessageRow = React.memo(function MessageRow({
             <AvatarFallback className="rounded-md text-xs">{senderName.slice(0, 2).toUpperCase()}</AvatarFallback>
           </Avatar>
         )}
-        <div className={cn('flex min-w-0 max-w-[75%] flex-col', isMe ? 'items-end' : 'items-start')}>
+        <div
+          className={cn(
+            'flex min-w-0 flex-col',
+            isMe
+              ? 'max-w-[75%] items-end'
+              : teamCardContext
+                ? 'w-full max-w-2xl items-start'
+                : 'max-w-[75%] items-start'
+          )}
+        >
           {!isSystem && !isMe && <span className="mb-1 text-xs text-muted-foreground">{senderName}</span>}
         {mentionInfo ? (
           <div
@@ -418,7 +380,7 @@ const MessageRow = React.memo(function MessageRow({
               {t('documentMentionTitle')}
             </div>
             <div className="prose prose-xs max-w-none text-xs dark:prose-invert [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
-              <Streamdown>{msg.content}</Streamdown>
+              <Streamdown remarkPlugins={MESSAGE_REMARK_PLUGINS}>{msg.content}</Streamdown>
             </div>
             {onOpenDocumentMention && (
               <div className="border-t pt-2">
@@ -432,9 +394,9 @@ const MessageRow = React.memo(function MessageRow({
               </div>
             )}
           </div>
-        ) : msg.msg_type === 'card' &&
-        !pauseReqId &&
-        toolExecutionId ? (
+        ) : teamCardContext ? (
+          <TeamNotificationCard message={msg} context={teamCardContext} />
+        ) : actionCardType === 'tool_approval' && toolExecutionId ? (
           <div className="w-full max-w-2xl space-y-3 rounded-xl border bg-card p-4 shadow-xs">
             <div
               className={cn(
@@ -464,7 +426,7 @@ const MessageRow = React.memo(function MessageRow({
             ) : (
               <>
                 <div className="prose prose-xs max-w-none text-xs dark:prose-invert [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
-                  <Streamdown>{msg.content}</Streamdown>
+                  <Streamdown remarkPlugins={MESSAGE_REMARK_PLUGINS}>{msg.content}</Streamdown>
                 </div>
                 <div
                   className={cn(
@@ -489,14 +451,17 @@ const MessageRow = React.memo(function MessageRow({
               </>
             )}
           </div>
-        ) : msg.msg_type === 'card' && pauseReqId && workflowId && runId ? (
+        ) : actionCardType === 'workflow_pause' &&
+        pauseReqId &&
+        workflowId &&
+        runId ? (
           <div className="w-full max-w-2xl space-y-3 rounded-xl border bg-card p-4 shadow-xs">
             <div className="flex items-center gap-2 text-xs font-semibold text-primary">
               <ShieldAlert className="size-4" />
               {t('approvalCardTitle')}
             </div>
             <div className="prose prose-xs max-w-none text-xs dark:prose-invert [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
-              <Streamdown>{msg.content}</Streamdown>
+              <Streamdown remarkPlugins={MESSAGE_REMARK_PLUGINS}>{msg.content}</Streamdown>
             </div>
             <div className="border-t pt-2">
               <PauseRequestActions
@@ -508,7 +473,7 @@ const MessageRow = React.memo(function MessageRow({
               />
             </div>
           </div>
-        ) : msg.attachment ? (
+        ) : presentation.kind === 'attachment' && msg.attachment ? (
           <AttachmentBubble attachment={msg.attachment} />
         ) : (
           <div
@@ -524,7 +489,7 @@ const MessageRow = React.memo(function MessageRow({
               isMe && 'before:bg-[#95ec95] dark:before:bg-emerald-800'
             )}
           >
-            <Streamdown>{msg.content}</Streamdown>
+            <Streamdown remarkPlugins={MESSAGE_REMARK_PLUGINS}>{msg.content}</Streamdown>
           </div>
         )}
 
@@ -577,6 +542,7 @@ export function ChatWindow({
   const [loading, setLoading] = React.useState(false)
   const [loadingMore, setLoadingMore] = React.useState(false)
   const [hasMore, setHasMore] = React.useState(false)
+  const [hasLoadedEarlier, setHasLoadedEarlier] = React.useState(false)
   const [inputText, setInputText] = React.useState('')
   const [sending, setSending] = React.useState(false)
   const messagesEndRef = React.useRef<HTMLDivElement>(null)
@@ -602,8 +568,8 @@ export function ChatWindow({
     const textarea = textareaRef.current
     if (!textarea) return
     textarea.style.height = 'auto'
-    const maxHeight = 160
-    const minHeight = 44
+    const maxHeight = 128
+    const minHeight = 32
     const newHeight = Math.min(Math.max(textarea.scrollHeight, minHeight), maxHeight)
     textarea.style.height = `${newHeight}px`
     textarea.style.overflowY = textarea.scrollHeight > maxHeight ? 'auto' : 'hidden'
@@ -615,6 +581,7 @@ export function ChatWindow({
 
   const convId = conversation?.id
   const isSystem = conversation?.type === 'system'
+  const isReadOnly = isSystem || conversation?.can_send === false
 
   React.useEffect(() => {
     messagesRef.current = messages
@@ -648,6 +615,7 @@ export function ChatWindow({
         if (isAround) {
           setMessages(resp.messages)
         } else {
+          setHasLoadedEarlier(false)
           // SSE 可能在历史请求期间到达：保留响应中不存在且比已加载消息更新的实时消息
           setMessages((prev) => {
             const newestSeq = resp.messages.reduce((max, m) => Math.max(max, m.seq), 0)
@@ -745,6 +713,7 @@ export function ChatWindow({
       aroundSeqViewRef.current = false
       setLoading(false)
       setMessages([])
+      setHasLoadedEarlier(false)
       setUnreadWatermark(null)
       setPendingAttachments([])
       draftBatchIdRef.current = null
@@ -757,6 +726,7 @@ export function ChatWindow({
     draftBatchIdRef.current = null
 
     if (targetSeq) {
+      setHasLoadedEarlier(false)
       setUnreadWatermark(null)
       loadInitialMessages(convId, targetSeq)
       return
@@ -916,6 +886,7 @@ export function ChatWindow({
       shouldScrollToBottomRef.current = false
       setMessages((prev) => [...resp.messages, ...prev])
       setHasMore(resp.has_more)
+      setHasLoadedEarlier(true)
     } catch (err) {
       console.error('Failed to load more messages:', err)
       pendingScrollAnchorRef.current = null
@@ -950,7 +921,7 @@ export function ChatWindow({
   // 发送：文本与每个附件拆成独立消息，串行 await 保证顺序与 seq 一致
   const handleSend = async () => {
     const text = inputText.trim()
-    if (!convId || sending || isSystem || uploading) return
+    if (!convId || sending || isReadOnly || uploading) return
     // 与后端 max_length 对齐（按 Unicode 码点计数），超限时不发送并保留草稿
     if (text && [...text].length > 10000) {
       toast.error(t('composerMessageTooLong'))
@@ -1010,7 +981,7 @@ export function ChatWindow({
       if (currentConvIdRef.current === sendConvId) {
         draftBatchIdRef.current = null
         if (textareaRef.current) {
-          textareaRef.current.style.height = '44px'
+          textareaRef.current.style.height = '32px'
           textareaRef.current.style.overflowY = 'hidden'
           textareaRef.current.focus()
         }
@@ -1110,7 +1081,7 @@ export function ChatWindow({
           </div>
         )}
 
-        {!hasMore && messages.length > 0 && !loading && (
+        {hasLoadedEarlier && !hasMore && messages.length > 0 && !loading && (
           <div className="relative flex items-center justify-center my-3 select-none">
             <div className="absolute inset-0 flex items-center">
               <span className="w-full border-t border-border/40" />
@@ -1145,7 +1116,7 @@ export function ChatWindow({
                   message={msg}
                   isMe={msg.sender_id === currentUserId}
                   isSystem={isSystem}
-                  showDateDivider={isDifferentDay(currentDate, prevDate)}
+                  showDateDivider={idx > 0 && isDifferentDay(currentDate, prevDate)}
                   showUnreadDivider={idx === firstUnreadIndex}
                   isTarget={Boolean(
                     (targetMessageId && msg.id === targetMessageId) ||
@@ -1167,15 +1138,15 @@ export function ChatWindow({
       </div>
 
       {/* 底部输入框 */}
-      {isSystem ? (
+      {isReadOnly ? (
         <div className="p-3 border-t bg-muted/20 text-center text-xs text-muted-foreground">
-          {t('systemNoticeReadOnly')}
+          {isSystem ? t('systemNoticeReadOnly') : t('directChatReadOnly')}
         </div>
       ) : (
-        <div className="p-3">
-          <div className="rounded-2xl border bg-muted/40 px-2 py-1.5 transition-colors focus-within:border-ring/60">
+        <div className="px-3 pb-3 pt-1.5">
+          <div className="rounded-[22px] bg-[color-mix(in_oklch,var(--muted),var(--foreground)_4%)] px-3 py-1.5 transition-shadow focus-within:ring-1 focus-within:ring-ring/30">
             {pendingAttachments.length > 0 && (
-              <div className="mb-1 flex flex-wrap gap-2 px-1 pt-1">
+              <div className="mb-2 flex flex-wrap gap-2">
                 {pendingAttachments.map((attachment) => (
                   <span
                     key={attachment.asset_id}
@@ -1213,41 +1184,50 @@ export function ChatWindow({
                 e.target.value = ''
               }}
             />
-            <Textarea
-              ref={textareaRef}
-              value={inputText}
-              onChange={(e) => setInputText(e.target.value)}
-              onKeyDown={handleKeyDown}
-              onCompositionStart={handleCompositionStart}
-              onCompositionEnd={handleCompositionEnd}
-              placeholder={t('inputPlaceholder')}
-              className="min-h-[48px] max-h-40 resize-none border-0 bg-transparent px-2 py-2.5 text-sm leading-normal shadow-none transition-[height] duration-75 focus-visible:border-0 focus-visible:ring-0 dark:bg-transparent"
-              rows={1}
-              disabled={isSystem}
-            />
-            <div className="flex items-center justify-between gap-2 px-1 pb-0.5">
+            <div className="flex items-end gap-1.5">
+              <Textarea
+                ref={textareaRef}
+                value={inputText}
+                onChange={(e) => setInputText(e.target.value)}
+                onKeyDown={handleKeyDown}
+                onCompositionStart={handleCompositionStart}
+                onCompositionEnd={handleCompositionEnd}
+                placeholder={t('inputPlaceholder')}
+                className="min-h-8 max-h-32 flex-1 resize-none border-0 bg-transparent p-0 py-1.5 text-sm leading-5 shadow-none transition-[height] duration-75 focus-visible:border-0 focus-visible:ring-0 dark:bg-transparent"
+                rows={1}
+              />
+              <div className="flex shrink-0 items-center gap-0.5">
               <Button
                 variant="ghost"
                 size="icon"
-                className="size-9 cursor-pointer rounded-full text-muted-foreground hover:text-foreground"
+                className="size-8 cursor-pointer rounded-full text-muted-foreground hover:bg-background/60 hover:text-foreground"
                 title={t('attachFile')}
+                aria-label={t('attachFile')}
                 disabled={uploading || sending}
                 onClick={() => fileInputRef.current?.click()}
               >
                 {uploading ? (
-                  <Loader2 className="size-5 animate-spin" />
+                  <Loader2 className="size-4 animate-spin" />
                 ) : (
-                  <Paperclip className="size-5" />
+                  <Paperclip className="size-4.5" />
                 )}
               </Button>
               <Button
-                className="h-9 cursor-pointer rounded-full px-4 text-sm disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
+                size="icon"
+                className="size-8 shrink-0 cursor-pointer rounded-full shadow-none disabled:opacity-40"
                 onClick={handleSend}
                 onMouseDown={(e) => e.preventDefault()}
                 disabled={(!inputText.trim() && pendingAttachments.length === 0) || sending || uploading}
+                title={t('send')}
+                aria-label={t('send')}
               >
-                {sending ? <Loader2 className="size-4 animate-spin" /> : t('send')}
+                {sending ? (
+                  <Loader2 className="size-3.5 animate-spin" />
+                ) : (
+                  <ArrowUp className="size-3.5" strokeWidth={2.4} />
+                )}
               </Button>
+              </div>
             </div>
           </div>
         </div>

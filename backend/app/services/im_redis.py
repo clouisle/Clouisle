@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from collections.abc import Iterable
 from typing import Any
 from uuid import UUID
 
@@ -12,7 +13,7 @@ logger = logging.getLogger(__name__)
 
 CONV_SEQ_KEY_PREFIX = "im:conv:{}:seq"
 CONV_LOCK_PREFIX = "im:lock:conv:{}"
-CREATE_CONV_LOCK_PREFIX = "im:lock:create_conv:{}:{}:{}"
+CREATE_CONV_LOCK_PREFIX = "im:lock:create_conv:{}:{}"
 DEDUP_KEY_PREFIX = "im:dedup:{}"
 DEDUP_RESULT_PREFIX = "im:msg_result:{}:{}"
 USER_TOTAL_UNREAD_PREFIX = "im:user:{}:total_unread"
@@ -147,11 +148,9 @@ def get_conversation_lock(conversation_id: UUID) -> DistributedLock:
     return DistributedLock(CONV_LOCK_PREFIX.format(conversation_id), lease_seconds=10)
 
 
-def get_create_conversation_lock(team_id: UUID, u1: UUID, u2: UUID) -> DistributedLock:
+def get_create_conversation_lock(u1: UUID, u2: UUID) -> DistributedLock:
     """获取创建会话的分布式锁，防止并发创建重复会话。"""
-    return DistributedLock(
-        CREATE_CONV_LOCK_PREFIX.format(team_id, u1, u2), lease_seconds=5
-    )
+    return DistributedLock(CREATE_CONV_LOCK_PREFIX.format(u1, u2), lease_seconds=5)
 
 
 async def generate_next_seq(conversation_id: UUID) -> int:
@@ -193,6 +192,48 @@ async def generate_next_seq(conversation_id: UUID) -> int:
             .first()
         )
         return (max_msg.seq + 1) if max_msg else 1
+
+
+async def reconcile_conversation_sequences(
+    entries: Iterable[tuple[UUID, int]],
+) -> None:
+    """Reconcile persisted Redis seq counters after a bulk message renumbering.
+
+    Unlike runtime cache writes this raises on Redis failure: migrations must
+    keep the old schema state and retry rather than allow stale counters to
+    produce duplicate ``(conversation, seq)`` values after the upgrade.
+    """
+    pairs = list(entries)
+    if not pairs:
+        return
+    r = await get_redis()
+    pipe = r.pipeline(transaction=False)
+    for conversation_id, latest_seq in pairs:
+        key = CONV_SEQ_KEY_PREFIX.format(str(conversation_id))
+        seq = max(int(latest_seq), 0)
+        if seq:
+            pipe.set(key, seq)
+        else:
+            pipe.delete(key)
+    await pipe.execute()
+
+
+async def invalidate_user_unread_caches(user_ids: Iterable[UUID]) -> None:
+    """Drop cached unread totals after a migration rewrites conversations.
+
+    Raises on Redis failure so the migration can abort and retry before the
+    retired schema is removed; subsequent reads rebuild from database rows.
+    """
+    unique_user_ids = list(dict.fromkeys(user_ids))
+    if not unique_user_ids:
+        return
+    r = await get_redis()
+    pipe = r.pipeline(transaction=False)
+    for user_id in unique_user_ids:
+        user_str = str(user_id)
+        pipe.delete(USER_TOTAL_UNREAD_PREFIX.format(user_str))
+        pipe.delete(USER_CONV_UNREAD_PREFIX.format(user_str))
+    await pipe.execute()
 
 
 async def acquire_dedup_lock(client_msg_id: str, ttl_seconds: int = 60) -> bool:

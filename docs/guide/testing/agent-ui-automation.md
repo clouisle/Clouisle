@@ -88,7 +88,7 @@ Prepare authorized, disposable accounts and data:
 ### 6. Notifications
 
 - **Purpose:** validate user inbox actions, important-notification presentation, admin notification lifecycle, and delivery-state visibility.
-- **Routes:** `/app/notifications`; `/notifications`; `/site-settings/notifications`.
+- **Routes:** `/app/messages`; `/notifications`; `/site-settings/notifications`. Personal notifications live on the standalone message center page (the header bell navigates there).
 - **Landmarks:** `Notifications`; `Search notifications...`; `Unread only`; `Mark all read`; `No notifications`; `Important notifications`; `Notification Management`; `Create Notification`; `Delivery Status`; `Delete`; `External Notification Channels`; `Pending`; `Sending`; `Sent`; `Failed`.
 - **Happy scenarios:** create a disposable admin notification with scoped audience; verify it appears to the intended user; filter/search it; mark it read; inspect detail and delivery status; delete it from administration.
 - **Error/access scenarios:** open admin notification management without dashboard access; create with missing required fields; confirm a notification scoped to another user/team is not visible; test no-results state.

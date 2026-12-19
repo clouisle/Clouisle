@@ -21,13 +21,13 @@ Configure the singleton Webhook Integration in **Site Settings → Integrations*
 | `webhook_url` | `""` | Target URL (required when enabled) |
 | `webhook_method` | `POST` | `POST` or `GET` |
 | `webhook_headers` | `{}` | Encrypted JSON-serialized header credential |
-| `webhook_body_template` | `{"title": "{{title}}", "content": "{{content}}", "link_url": "{{link_url}}"}` | Body template; placeholders `{{title}}`, `{{content}}`, `{{link_url}}` are substituted and JSON-escaped |
+| `webhook_body_template` | `{"title": "{{title}}", "content": "{{content}}", "link_url": "{{link_url}}"}` | Body template; placeholders `{{title}}`, `{{content}}`, `{{link_url}}` are substituted and JSON-escaped; action notifications also provide optional `{{link_label}}`, `{{action_label}}`, `{{action_url}}`, and `{{actions}}` (JSON array) |
 | `webhook_secret` | `""` | Encrypted optional HMAC credential |
 
 **Flow:**
 
 1. A notification is created with the `webhook` channel enabled (system events, security alerts, auto-notifications, team notifications, ...)
-2. The async task `send_notification_webhook` renders the template with the notification's `title`/`content`/`link_url` and sends the request (30s timeout)
+2. The async task `send_notification_webhook` renders the template with the notification's `title`/`content`/`link_url` plus, when present, action variables (`link_label`, `action_label`, `action_url`, `actions`) and sends the request (30s timeout). Approval-type notifications are converted by the channel adapter into Markdown copy plus an action link to the in-app approval page.
 3. Valid JSON templates are sent as `application/json`; otherwise the rendered string is sent as text; `GET` sends the variables as query parameters
 4. Delivery state is persisted in the `notification_deliveries` table
 

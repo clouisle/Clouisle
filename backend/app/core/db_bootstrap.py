@@ -462,6 +462,11 @@ async def run_bootstrap_steps() -> None:
     await init_colsland_todo_optional_assignee()
     await init_workflow_pause_requests_table()
     await init_im_rich_media_columns()
+    from app.core.im_personal_conversation_migration import (
+        migrate_im_personal_conversations,
+    )
+
+    await migrate_im_personal_conversations()
 
     from app.core.agent_run_error_detail_migration import init_agent_run_error_detail
 

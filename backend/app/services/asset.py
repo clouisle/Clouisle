@@ -124,6 +124,7 @@ class AssetService:
         *,
         team_id: UUID | None,
         user_id: UUID | None,
+        trusted_scope: bool = False,
     ) -> Asset:
         asset = await Asset.get_or_none(id=asset_id)
         if (
@@ -147,11 +148,12 @@ class AssetService:
                     msg_key="file_not_found",
                     status_code=404,
                 )
-        if asset.team_id is not None:
-            if team_id != asset.team_id:
+        if not trusted_scope:
+            if asset.team_id is not None:
+                if team_id != asset.team_id:
+                    raise self._access_denied()
+            elif asset.created_by_id is not None and user_id != asset.created_by_id:
                 raise self._access_denied()
-        elif asset.created_by_id is not None and user_id != asset.created_by_id:
-            raise self._access_denied()
         return asset
 
     async def get_or_create_ref(
@@ -237,6 +239,7 @@ class AssetService:
             binding.asset_id,
             team_id=team_id,
             user_id=user_id,
+            trusted_scope=scope_type == AssetScopeType.IM_CONVERSATION,
         )
 
     async def build_conversation_manifest(

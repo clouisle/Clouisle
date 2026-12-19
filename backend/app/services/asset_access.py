@@ -67,6 +67,7 @@ async def authorize_asset_for_scope(
         asset_id,
         team_id=team_id,
         user_id=user.id if user is not None else None,
+        trusted_scope=scope_type == AssetScopeType.IM_CONVERSATION,
     )
     if enforce_history_origin:
         await _check_upload_origin(asset, scope_type, scope_id)
@@ -243,7 +244,6 @@ async def list_authorized_assets(
     access = Q(asset__team_id__isnull=True) & owner
     if team_id is not None:
         access |= Q(asset__team_id=team_id)
-    bindings = bindings.filter(access)
     if scope_type == AssetScopeType.CONVERSATION:
         from app.models.colsland import ProjectDocumentAgentAsset
 
@@ -286,6 +286,8 @@ async def list_authorized_assets(
         )
     if cursor:
         bindings = bindings.filter(ref__gt=cursor)
+    if scope_type != AssetScopeType.IM_CONVERSATION:
+        bindings = bindings.filter(access)
     rows = await bindings.order_by("ref").prefetch_related("asset").limit(limit + 1)
     has_more = len(rows) > limit
     page = rows[:limit]
@@ -377,7 +379,7 @@ async def authorize_asset_scope(
             and not user.is_superuser
         ):
             raise _access_denied()
-        team_id = conv.team_id
+        team_id = None
     elif scope_type == AssetScopeType.PROJECT:
         from app.api.v1.colsland.access import check_project_access
 
@@ -513,7 +515,10 @@ async def _authorize_via_ref(
                 enforce_history_origin=True,
             )
             await asset_service.get_authorized(
-                asset.id, team_id=team_id, user_id=user.id if user is not None else None
+                asset.id,
+                team_id=team_id,
+                user_id=user.id if user is not None else None,
+                trusted_scope=ref.scope_type == AssetScopeType.IM_CONVERSATION,
             )
         except BusinessError as error:
             if error.status_code in (403, 404):

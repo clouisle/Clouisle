@@ -20,12 +20,13 @@ afterAll(() => {
   else Reflect.deleteProperty(globalThis, 'window')
 })
 
+const routerPush = mock(() => {})
 mock.module('@/lib/i18n', () => ({
   useTranslations: () => (key: string) => key,
   useLocale: () => 'zh',
 }))
 mock.module('@/lib/navigation', () => ({
-  useRouter: () => ({ push: mock(() => {}), replace: mock(() => {}) }),
+  useRouter: () => ({ push: routerPush, replace: mock(() => {}) }),
 }))
 const element = ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => (
   <div {...props}>{children}</div>
@@ -50,13 +51,14 @@ mock.module('@/lib/api', () => ({
     sendMessage: mock(async () => ({})),
     markRead: mock(async () => ({ cleared: 0 })),
     searchMessages: mock(async () => []),
-    listTeamCandidates: mock(async () => []),
+    listContacts: mock(async () => []),
     subscribeEvents: mock(() => () => {}),
     createDirectConversation: mock(async () => null),
   },
 }))
 
-test('launcher waits for the user, shows unread count and opens the dialog', async () => {
+test('launcher waits for the user, shows unread count and navigates to the page', async () => {
+  routerPush.mockClear()
   let renderer!: ReactTestRenderer
   await act(async () => {
     renderer = create(<MessageCenterLauncher />)
@@ -74,7 +76,7 @@ test('launcher waits for the user, shows unread count and opens the dialog', asy
     buttons()[0].props.onClick()
     await new Promise((resolve) => setTimeout(resolve, 0))
   })
-  // Dialog mounted -> backend list call happens
   const { imApi } = await import('@/lib/api')
   expect(imApi.listConversations).toHaveBeenCalled()
+  expect(routerPush).toHaveBeenCalledWith('/app/messages')
 })

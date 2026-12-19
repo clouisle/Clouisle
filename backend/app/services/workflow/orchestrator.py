@@ -816,6 +816,7 @@ class WorkflowOrchestrator:
                     await AutoNotificationService.send_to_user(
                         notification_type=AutoNotificationType.WORKFLOW_RUN_SUCCESS,
                         user_id=run.triggered_by_id,
+                        team_id=workflow.team_id,
                         title=t("notify_workflow_run_success_title", lang=user_locale),
                         content=t(
                             "notify_workflow_run_success_content",
@@ -925,6 +926,7 @@ class WorkflowOrchestrator:
                     await AutoNotificationService.send_to_user(
                         notification_type=AutoNotificationType.WORKFLOW_RUN_FAILED,
                         user_id=run.triggered_by_id,
+                        team_id=workflow.team_id,
                         title=t("notify_workflow_run_failed_title", lang=user_locale),
                         content=t(
                             "notify_workflow_run_failed_content",

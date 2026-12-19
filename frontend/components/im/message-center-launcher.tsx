@@ -4,25 +4,30 @@ import * as React from 'react'
 import { Bell } from 'lucide-react'
 import { useTranslations } from '@/lib/i18n'
 import { authApi, imApi, type User } from '@/lib/api'
-import { useTeam } from '@/contexts/team-context'
 import { useOpenConversationRequest } from '@/hooks/use-open-conversation'
 import { Button } from '@/components/ui/button'
-import { MessageCenterDialog } from './message-center-dialog'
+import { useRouter } from '@/lib/navigation'
 
 /**
  * Floating message-center entry for layouts without `PlatformHeader`
- * (the workflow editor). Keeps the same unread + SSE behavior as the header.
+ * (the workflow editor and Colsland). Keeps the same unread + SSE behavior as
+ * the header and navigates to the standalone message center page.
  */
 export function MessageCenterLauncher() {
   const t = useTranslations('notifications')
-  const { currentTeam } = useTeam()
-  const teamId = currentTeam?.id
+  const router = useRouter()
   const [user, setUser] = React.useState<User | null>(null)
-  const [open, setOpen] = React.useState(false)
   const [unread, setUnread] = React.useState(0)
-  const openMessageCenter = React.useCallback(() => setOpen(true), [setOpen])
-  const { pendingConversationId, clearPendingConversation } =
-    useOpenConversationRequest(openMessageCenter)
+  const openMessageCenter = React.useCallback(
+    (conversationId?: string) => {
+      const target = conversationId
+        ? `/app/messages?conversation=${encodeURIComponent(conversationId)}`
+        : '/app/messages'
+      router.push(target)
+    },
+    [router],
+  )
+  useOpenConversationRequest(openMessageCenter)
 
   React.useEffect(() => {
     authApi
@@ -34,10 +39,10 @@ export function MessageCenterLauncher() {
   const lastLegacySyncRef = React.useRef(0)
   const fetchUnread = React.useCallback(async () => {
     const now = Date.now()
-    if (user?.id && teamId && now - lastLegacySyncRef.current > 60_000) {
+    if (user?.id && now - lastLegacySyncRef.current > 60_000) {
       lastLegacySyncRef.current = now
       try {
-        await imApi.listConversations(teamId)
+        await imApi.listConversations()
       } catch {
         lastLegacySyncRef.current = 0
       }
@@ -48,7 +53,7 @@ export function MessageCenterLauncher() {
     } catch {
       // 忽略读取失败
     }
-  }, [user?.id, teamId])
+  }, [user?.id])
 
   React.useEffect(() => {
     if (!user?.id) return
@@ -64,32 +69,20 @@ export function MessageCenterLauncher() {
   if (!user?.id) return null
 
   return (
-    <>
-      <Button
-        variant="outline"
-        size="icon"
-        className="relative rounded-full bg-background/90 shadow-sm"
-        aria-label={t('title')}
-        title={t('title')}
-        onClick={() => setOpen(true)}
-      >
-        <Bell className="size-4" />
-        {unread > 0 && (
-          <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] text-white">
-            {unread > 99 ? '99+' : unread}
-          </span>
-        )}
-      </Button>
-      <MessageCenterDialog
-        open={open}
-        onOpenChange={setOpen}
-        currentUserId={user.id}
-        currentUserName={user.username}
-        currentUserAvatar={user.avatar_url}
-        onUnreadUpdated={fetchUnread}
-        initialConversationId={pendingConversationId}
-        onInitialConversationHandled={clearPendingConversation}
-      />
-    </>
+    <Button
+      variant="outline"
+      size="icon"
+      className="relative rounded-full bg-background/90 shadow-sm"
+      aria-label={t('title')}
+      title={t('title')}
+      onClick={() => router.push('/app/messages')}
+    >
+      <Bell className="size-4" />
+      {unread > 0 && (
+        <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] text-white">
+          {unread > 99 ? '99+' : unread}
+        </span>
+      )}
+    </Button>
   )
 }
