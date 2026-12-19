@@ -6,7 +6,8 @@ import { useTranslations } from '@/lib/i18n'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { authApi, ApiError } from '@/lib/api'
-import { Loader2, CheckCircle2, XCircle } from 'lucide-react'
+import { CheckCircle2, XCircle } from 'lucide-react'
+import { ThinkingLoader } from '@/components/ai-elements/thinking-loader'
 
 export function getVerifyEmailErrorMessage(err: unknown, t: (key: string) => string): string {
   if (err instanceof ApiError) {
@@ -52,7 +53,7 @@ export default function VerifyPage() {
       <CardContent>
         {status === 'loading' && (
           <div className="flex flex-col items-center space-y-4 py-8">
-            <Loader2 className="h-8 w-8 animate-spin text-primary" />
+            <ThinkingLoader className="size-8 text-primary" />
             <p className="text-sm text-muted-foreground">{t('verifyingEmail')}</p>
           </div>
         )}

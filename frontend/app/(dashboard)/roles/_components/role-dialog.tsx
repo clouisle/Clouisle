@@ -17,6 +17,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Badge } from '@/components/ui/badge'
+import { Skeleton } from '@/components/ui/skeleton'
 import {
   Dialog,
   DialogContent,
@@ -26,7 +27,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { FieldError } from '@/components/ui/field'
-import { Search, Shield, ChevronRight } from 'lucide-react'
+import { Search, Shield, ChevronRight, Loader2 } from 'lucide-react'
 
 interface RoleDialogProps {
   open: boolean
@@ -266,8 +267,10 @@ export function RoleDialog({ open, onOpenChange, role, onSuccess }: RoleDialogPr
               {/* 权限列表 */}
               <div className="border rounded-lg max-h-[300px] overflow-y-auto">
                 {isLoadingPermissions ? (
-                  <div className="p-4 text-center text-muted-foreground">
-                    {commonT('loading')}
+                  <div className="space-y-2 p-4" aria-busy="true">
+                    <Skeleton className="h-4 w-1/3" />
+                    <Skeleton className="h-4 w-2/3" />
+                    <Skeleton className="h-4 w-1/2" />
                   </div>
                 ) : Object.keys(groupedPermissions).length === 0 ? (
                   <div className="p-4 text-center text-muted-foreground">
@@ -357,7 +360,16 @@ export function RoleDialog({ open, onOpenChange, role, onSuccess }: RoleDialogPr
               {commonT('cancel')}
             </Button>
             <Button type="submit" disabled={isLoading || !name}>
-              {isLoading ? commonT('loading') : (isEdit ? commonT('save') : commonT('create'))}
+              {isLoading ? (
+                <>
+                  <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                  {commonT('loading')}
+                </>
+              ) : isEdit ? (
+                commonT('save')
+              ) : (
+                commonT('create')
+              )}
             </Button>
           </DialogFooter>
         </form>

@@ -44,6 +44,7 @@ import {
 import { auditLogsApi, AuditLog, type AuditLogActionOption } from "@/lib/api/admin/audit-logs";
 import { toast } from "sonner";
 import { DataTableFacetedFilter } from "@/components/ui/data-table-faceted-filter";
+import { TableSkeletonRows } from "@/components/table-skeleton-rows";
 import { AuditLogDrawer } from "./audit-log-drawer";
 import { WorkflowRunDrawer } from "@/app/(dashboard)/activities/_components/workflow-run-drawer";
 import { PermissionGuard } from "@/components/permission-guard";
@@ -313,11 +314,7 @@ export function AuditLogsTable() {
                             </TableHeader>
                             <TableBody>
                                 {loading ? (
-                                    <TableRow>
-                                        <TableCell colSpan={10} className="text-center">
-                                            {t("loading")}
-                                        </TableCell>
-                                    </TableRow>
+                                    <TableSkeletonRows columns={10} />
                                 ) : logs.length === 0 ? (
                                     <TableRow>
                                         <TableCell colSpan={10} className="text-center">

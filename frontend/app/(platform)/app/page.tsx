@@ -8,7 +8,6 @@ import {
   Wrench,
   Grid3x3,
   ArrowRight,
-  Loader2,
   Plus,
   Workflow,
   Clock,
@@ -515,8 +514,28 @@ export default function PlatformHomePage() {
   // 等待团队加载
   if (isTeamLoading) {
     return (
-      <div className="py-6 px-8 flex items-center justify-center min-h-[400px]">
-        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+      <div className="py-6 px-8 space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-2">
+            <Skeleton className="h-9 w-64" />
+            <Skeleton className="h-4 w-80" />
+          </div>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {[...Array(4)].map((_, i) => (
+            <Skeleton key={i} className="h-24 rounded-xl" />
+          ))}
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="space-y-6 lg:col-span-2">
+            <Skeleton className="h-[300px] rounded-xl" />
+            <Skeleton className="h-[300px] rounded-xl" />
+          </div>
+          <div className="space-y-6">
+            <Skeleton className="h-[240px] rounded-xl" />
+            <Skeleton className="h-[240px] rounded-xl" />
+          </div>
+        </div>
       </div>
     )
   }
@@ -625,9 +644,7 @@ export default function PlatformHomePage() {
             </CardHeader>
             <CardContent>
               {isLoading ? (
-                <div className="h-[220px] flex items-center justify-center">
-                  <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-                </div>
+                <Skeleton className="h-[220px] w-full rounded-lg" />
               ) : (
                 <ChartContainer config={usageTrendChartConfig} className="h-[220px] w-full aspect-auto">
                   <ResponsiveContainer width="100%" height="100%">
@@ -748,9 +765,7 @@ export default function PlatformHomePage() {
             </CardHeader>
             <CardContent>
               {isLoading ? (
-                <div className="h-[220px] flex items-center justify-center">
-                  <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-                </div>
+                <Skeleton className="h-[200px] w-full rounded-lg" />
               ) : (() => {
                 const resourceData = [
                   { category: t('stats.agents'), value: stats.agents, fill: 'var(--chart-1)' },

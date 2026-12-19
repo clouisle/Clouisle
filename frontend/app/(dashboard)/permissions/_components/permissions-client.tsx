@@ -65,6 +65,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { TableSkeletonRows } from '@/components/table-skeleton-rows'
 import { PermissionDialog } from './permission-dialog'
 import { DeletePermissionDialog } from './delete-permission-dialog'
 import { useUrlSearchState } from '@/hooks/use-url-search-state'
@@ -303,11 +304,7 @@ export function PermissionsClient() {
           </TableHeader>
           <TableBody>
             {isLoading ? (
-              <TableRow>
-                <TableCell colSpan={5} className="h-24 text-center">
-                  {commonT('loading')}
-                </TableCell>
-              </TableRow>
+              <TableSkeletonRows columns={5} />
             ) : filteredPermissions.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={5} className="h-24 text-center text-muted-foreground">

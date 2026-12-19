@@ -18,6 +18,7 @@ import {
   Check,
   Users,
   Cpu,
+  Loader2,
 } from 'lucide-react'
 import { teamsApi as platformTeamsApi, type TeamWithMembers, type TeamMember } from '@/lib/api'
 import { teamsApi as adminTeamsApi } from '@/lib/api/admin'
@@ -462,7 +463,14 @@ export function TeamDetailDialog({
                                   disabled={isAddingMember}
                                   onClick={handleAddMember}
                                 >
-                                  {isAddingMember ? commonT('loading') : t('addMember')}
+                                  {isAddingMember ? (
+                                    <>
+                                      <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                                      {commonT('loading')}
+                                    </>
+                                  ) : (
+                                    t('addMember')
+                                  )}
                                 </Button>
                               </div>
                             )}

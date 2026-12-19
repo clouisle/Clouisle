@@ -5,12 +5,12 @@ import Link from '@/lib/link'
 import { useTranslations } from '@/lib/i18n'
 import { useCanPerform } from '@/components/permission-guard'
 import { integrationsApi, type Integration } from '@/lib/api/admin/integrations'
+import { Skeleton } from '@/components/ui/skeleton'
 import type { EmailSettings } from '@/lib/api/site-settings'
 import { EmailSettingsTab } from '../_components'
 
 export default function EmailIntegrationPage() {
   const t = useTranslations('siteSettings')
-  const tCommon = useTranslations('common')
   const { canPerform } = useCanPerform()
   const [settings, setSettings] = React.useState<EmailSettings | null>(null)
   const [integration, setIntegration] = React.useState<Integration | null>(null)
@@ -38,6 +38,16 @@ export default function EmailIntegrationPage() {
           canUpdate={canPerform('admin:integrations:settings:update')}
           credentialsConfigured={integration?.credentials_configured}
         />
-      : <p className="text-muted-foreground">{tCommon('loading')}</p>}
+      : (
+        <div className="space-y-4 rounded-xl border p-6" aria-busy="true">
+          <Skeleton className="h-6 w-36" />
+          <Skeleton className="h-4 w-64" />
+          <div className="space-y-3 pt-2">
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+          </div>
+        </div>
+      )}
   </div>
 }

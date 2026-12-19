@@ -61,6 +61,7 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { TableSkeletonRows } from '@/components/table-skeleton-rows'
 import { EntityDialog } from './entity-dialog'
 import { PermissionGuard, useCanPerform } from '@/components/permission-guard'
 import { useUrlSearchState } from '@/hooks/use-url-search-state'
@@ -311,11 +312,7 @@ export function MemoriesClient() {
                         </TableHeader>
                         <TableBody>
                             {isLoading ? (
-                                <TableRow>
-                                    <TableCell colSpan={9} className="h-24 text-center">
-                                        {commonT('loading')}
-                                    </TableCell>
-                                </TableRow>
+                                <TableSkeletonRows columns={9} />
                             ) : entities.length === 0 ? (
                                 <TableRow>
                                     <TableCell colSpan={9} className="h-24 text-center">

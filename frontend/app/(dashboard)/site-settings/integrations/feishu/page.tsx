@@ -8,13 +8,13 @@ import { useCanPerform } from '@/components/permission-guard'
 import { usePermissions } from '@/hooks/use-permissions'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { integrationsApi, type FeishuConfig, type Integration } from '@/lib/api/admin/integrations'
+import { Skeleton } from '@/components/ui/skeleton'
 import { FeishuIntegrationTab, FeishuKnowledgeSync } from '../_components'
 
 type FeishuSettingsTab = 'configuration' | 'directory' | 'notification' | 'agentChat' | 'knowledge'
 
 export default function FeishuIntegrationPage() {
   const t = useTranslations('siteSettings')
-  const tCommon = useTranslations('common')
   const { user } = usePermissions()
   const { canPerform } = useCanPerform()
   const [config, setConfig] = React.useState<FeishuConfig | null>(null)
@@ -75,7 +75,17 @@ export default function FeishuIntegrationPage() {
             }}
             tab={tab}
           />
-        ) : <p className="text-muted-foreground">{tCommon('loading')}</p>}
+        ) : (
+          <div className="space-y-4 rounded-xl border p-6" aria-busy="true">
+            <Skeleton className="h-6 w-40" />
+            <Skeleton className="h-4 w-72" />
+            <div className="space-y-3 pt-2">
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-10 w-full" />
+              <Skeleton className="h-10 w-full" />
+            </div>
+          </div>
+        )}
       </TabsContent>
     </Tabs>
   </div>

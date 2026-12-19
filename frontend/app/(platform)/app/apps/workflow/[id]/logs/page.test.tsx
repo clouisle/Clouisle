@@ -71,7 +71,7 @@ mock.module('lucide-react', () => ({
 }))
 
 const children = ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => <div {...props}>{children}</div>
-mock.module('@/components/ui/skeleton', () => ({ Skeleton: (props: Record<string, unknown>) => <div data-skeleton {...props} /> }))
+mock.module('@/components/ui/skeleton', () => ({ Skeleton: (props: Record<string, unknown>) => <div data-slot="skeleton" {...props} /> }))
 mock.module('@/components/ui/button', () => ({ Button: ({ children: content, ...props }: React.PropsWithChildren<Record<string, unknown>>) => <button {...props}>{content}</button> }))
 mock.module('@/components/ui/input', () => ({ Input: (props: Record<string, unknown>) => <input {...props} /> }))
 mock.module('@/components/ui/badge', () => ({ Badge: children }))
@@ -158,7 +158,7 @@ describe('WorkflowLogsPage', () => {
     let resolveWorkflow!: (value: typeof workflow) => void
     getWorkflow.mockImplementationOnce(() => new Promise((resolve) => { resolveWorkflow = resolve }))
     const renderer = await render()
-    expect(renderer.root.findAllByProps({ 'data-icon': 'Loader2' })).toHaveLength(1)
+    expect(renderer.root.findAllByProps({ 'data-slot': 'skeleton' }).length).toBeGreaterThan(0)
 
     await act(async () => resolveWorkflow(workflow))
     await flush()

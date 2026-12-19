@@ -5,6 +5,7 @@ import { useParams, useRouter } from '@/lib/navigation'
 import { useTranslations } from '@/lib/i18n'
 import { File as FileIcon, FileText, Folder } from 'lucide-react'
 import { useWorkspace } from '@/app/colsland/_components/workspace-context'
+import { Skeleton } from '@/components/ui/skeleton'
 import { findFolderNode, findFolderPath } from '@/lib/colsland-tree'
 
 function formatSize(bytes: number): string {
@@ -25,7 +26,7 @@ export default function ProjectFolderPage() {
   const path = findFolderPath(folders, folderId)
 
   if (loading) {
-    return <div className="h-40 animate-pulse rounded-xl bg-muted/30" />
+    return <Skeleton className="h-40 rounded-xl" />
   }
 
   if (!folder) {

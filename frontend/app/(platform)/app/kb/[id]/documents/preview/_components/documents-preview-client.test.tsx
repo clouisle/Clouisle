@@ -198,7 +198,8 @@ describe('DocumentsPreviewClient', () => {
       id === 'missing' ? Promise.reject(new Error('gone')) : Promise.resolve(document))
 
     const loading = render(['missing', 'doc-1'])
-    expect(findAll(loading, node => node.props.className?.toString().includes('animate-spin')).length).toBe(1)
+    expect(findAll(loading, node => node.props['aria-busy'] === 'true').length).toBeGreaterThan(0)
+    expect(findAll(loading, node => node.props['data-slot'] === 'skeleton').length).toBeGreaterThan(0)
 
     const tree = await load(['missing', 'doc-1'])
     expect(text(tree)).toContain('batchPreviewTitle')

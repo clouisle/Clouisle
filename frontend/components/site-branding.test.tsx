@@ -13,6 +13,9 @@ mock.module('@/lib/image', () => ({ default: (props: Record<string, unknown>) =>
 mock.module('@/components/default-site-icon', () => ({
   DefaultSiteIcon: (props: Record<string, unknown>) => jsx('default-site-icon', props),
 }))
+mock.module('@/components/ui/skeleton', () => ({
+  Skeleton: (props: Record<string, unknown>) => jsx('div', { 'data-slot': 'skeleton', ...props }),
+}))
 
 const { SiteBranding } = await import('./site-branding')
 
@@ -103,6 +106,6 @@ describe('SiteBranding', () => {
     siteSettings.loading = true
     const loading = SiteBranding({ size: 'sm', className: 'auth' }) as Tree
     expect(loading.props.className).toContain('auth')
-    expect(find(loading, (node) => String(node.props.className).includes('size-8')).props.className).toContain('animate-pulse')
+    expect(find(loading, (node) => String(node.props.className).includes('size-8')).props['data-slot']).toBe('skeleton')
   })
 })

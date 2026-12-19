@@ -1,6 +1,7 @@
 "use client"
 
 import { ScrollArea as ScrollAreaPrimitive } from "@base-ui/react/scroll-area"
+import { Skeleton } from "@/components/ui/skeleton"
 import {
   ReactPptxViewer,
   usePptxViewerThumbnails,
@@ -747,7 +748,7 @@ function PptxThumbnailSidebarList({
       {isLoading ? (
         <div className="p-4">
           <div className="mx-auto aspect-video w-28 overflow-hidden rounded-sm bg-background shadow-xs">
-            <div className="h-full animate-pulse bg-muted" />
+            <Skeleton className="h-full rounded-none" />
           </div>
           <div className="mx-auto mt-3 h-3 w-10 rounded-full bg-muted" />
         </div>

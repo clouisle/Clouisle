@@ -121,7 +121,7 @@ describe('ProjectIndexPage', () => {
     setWorkspace({ loading: true, project: null, fileTree: null })
     renderPage()
     expect(document.querySelector('.animate-pulse')).not.toBeNull()
-    expect(document.body.textContent).not.toContain('label:openingDocument')
+    expect(document.body.textContent).toContain('label:openingDocument')
   })
 
   test('renders nothing when the project is unavailable', async () => {

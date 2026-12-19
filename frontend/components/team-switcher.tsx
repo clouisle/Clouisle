@@ -3,6 +3,7 @@
 import * as React from 'react'
 import { useTranslations } from '@/lib/i18n'
 import Link from '@/lib/link'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Check, ChevronsUpDown, Users, Settings } from 'lucide-react'
 import { useTeam } from '@/contexts/team-context'
 import { usePermissions } from '@/hooks/use-permissions'
@@ -34,7 +35,7 @@ export function TeamSwitcher() {
   if (isLoading) {
     return (
       <Button variant="ghost" size="sm" className="gap-2 h-8 px-2" disabled>
-        <div className="h-5 w-5 rounded bg-muted animate-pulse" />
+        <Skeleton className="h-5 w-5 rounded" />
         <span className="text-muted-foreground">...</span>
       </Button>
     )

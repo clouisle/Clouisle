@@ -71,6 +71,10 @@ docker-compose -f deploy/docker-compose.dev.yml up -d
    - Adapt complex two-column layouts into stack/drawer views on small screens; ensure touch targets are at least 44x44px.
 5. **Full-Chain i18n**:
    - Extract all user-facing strings into `zh` and `en` dictionaries. Match translations namespaces strictly to prevent runtime `MISSING_MESSAGE` errors.
+6. **Frontend Loading States** (see `docs/dev/frontend/conventions.md`):
+   - **Full-screen / unknown-layout loading** (route lazy-loading, `<AuthGuard>` fallbacks, auth callbacks, initial chat/run/embed checks): use `FullPageLoader` (`@/components/full-page-loader`, circuit-board `ThinkingLoader` with `h-svh`). Do not leave `<AuthGuard>` without a fallback or stack duplicate/empty `<Suspense>` boundaries.
+   - **Content blocks / known layouts** (tables, forms, cards, dashboards, editors, detail views): use `<Skeleton>` (`@/components/ui/skeleton`) or `<TableSkeletonRows>` (`@/components/table-skeleton-rows`). Do not use plain-text `loading` placeholders or hand-rolled `animate-pulse bg-muted` divs.
+   - **Buttons, form submits & inline low-intrusion states** (save/delete/test actions, load-more, processing badges): use `Loader2` (`animate-spin`); spin `RefreshCw` only when refreshing already-loaded data, not simultaneously with initial skeletons. Do not add hand-rolled CSS border-ring spinners.
 
 ## Detailed docs
 

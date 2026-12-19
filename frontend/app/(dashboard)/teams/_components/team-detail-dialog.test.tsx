@@ -36,7 +36,7 @@ mock.module('@/hooks/use-permissions', () => ({
   }),
 }))
 mock.module('lucide-react', () => Object.fromEntries([
-  'Crown', 'Shield', 'User', 'Eye', 'MoreHorizontal', 'Pencil', 'Trash2', 'UserPlus', 'LogOut', 'ArrowRightLeft', 'Search', 'Check', 'Users', 'Cpu',
+  'Crown', 'Shield', 'User', 'Eye', 'MoreHorizontal', 'Pencil', 'Trash2', 'UserPlus', 'LogOut', 'ArrowRightLeft', 'Search', 'Check', 'Users', 'Cpu', 'Loader2',
 ].map((name) => [name, (props: Record<string, unknown>) => <i data-icon={name} {...props} />])))
 
 const passthrough = ({ children }: React.PropsWithChildren) => <>{children}</>

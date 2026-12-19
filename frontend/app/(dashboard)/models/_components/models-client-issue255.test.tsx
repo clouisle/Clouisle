@@ -111,7 +111,7 @@ async function click(renderer: ReactTestRenderer, name: string, occurrence = 0) 
 describe('models client issue 255 coverage', () => {
   test('loads metadata and models, rendering translated and fallback labels plus all row states', async () => {
     const renderer = render()
-    expect(JSON.stringify(renderer.toJSON())).toContain('loading')
+    expect(renderer.root.findAllByProps({ 'data-slot': 'skeleton' }).length).toBeGreaterThan(0)
     await settle()
 
     expect(getModels).toHaveBeenCalledWith({ page: 1, pageSize: 10 })

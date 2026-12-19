@@ -10,6 +10,7 @@ import {
   Infinity as InfinityIcon,
   AlertCircle,
   Search,
+  Loader2,
 } from 'lucide-react'
 import {
   teamModelsApi,
@@ -376,7 +377,14 @@ export function TeamModelsTab({ teamId }: TeamModelsTabProps) {
                   disabled={isAdding || selectedModelIds.size === 0}
                   onClick={handleAddModels}
                 >
-                  {isAdding ? commonT('loading') : t('authorizeModels', { count: selectedModelIds.size })}
+                  {isAdding ? (
+                    <>
+                      <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                      {commonT('loading')}
+                    </>
+                  ) : (
+                    t('authorizeModels', { count: selectedModelIds.size })
+                  )}
                 </Button>
               </div>
             </PopoverContent>
@@ -561,7 +569,14 @@ export function TeamModelsTab({ teamId }: TeamModelsTabProps) {
               {commonT('cancel')}
             </Button>
             <Button onClick={handleSaveEdit} disabled={isSaving}>
-              {isSaving ? commonT('loading') : commonT('save')}
+              {isSaving ? (
+                <>
+                  <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                  {commonT('loading')}
+                </>
+              ) : (
+                commonT('save')
+              )}
             </Button>
           </DialogFooter>
         </DialogContent>

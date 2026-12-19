@@ -48,7 +48,7 @@ describe('email integration page', () => {
       renderer = create(<EmailIntegrationPage />)
     })
 
-    expect(renderer.root.findAllByType('p')).toHaveLength(1)
+    expect(renderer.root.findAllByProps({ 'data-slot': 'skeleton' }).length).toBeGreaterThan(0)
 
     await act(async () => {})
 
@@ -72,7 +72,7 @@ describe('email integration page', () => {
     await act(async () => {})
 
     expect(renderer.root.findAllByProps({ 'data-testid': 'email-tab' })).toHaveLength(0)
-    expect(renderer.root.findAllByType('p')).toHaveLength(1)
+    expect(renderer.root.findAllByProps({ 'data-slot': 'skeleton' }).length).toBeGreaterThan(0)
   })
 
   test('withholds the update capability when the viewer cannot change settings', async () => {

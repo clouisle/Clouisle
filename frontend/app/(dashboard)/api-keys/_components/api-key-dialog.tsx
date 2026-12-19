@@ -524,11 +524,16 @@ export function APIKeyDialog({
               {commonT('cancel')}
             </Button>
             <Button type="submit" disabled={isSubmitting}>
-              {isSubmitting
-                ? commonT('loading')
-                : isEditing
-                  ? commonT('save')
-                  : commonT('create')}
+              {isSubmitting ? (
+                <>
+                  <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                  {commonT('loading')}
+                </>
+              ) : isEditing ? (
+                commonT('save')
+              ) : (
+                commonT('create')
+              )}
             </Button>
           </DialogFooter>
         </form>

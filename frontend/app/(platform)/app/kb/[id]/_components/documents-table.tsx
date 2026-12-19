@@ -3,6 +3,7 @@
 import * as React from 'react'
 import { FeishuDocumentSource, isFeishuManaged } from '@/components/knowledge-bases/feishu-document-source'
 import { FileTypeIcon } from '@/components/file-type-icon'
+import { TableSkeletonRows } from '@/components/table-skeleton-rows'
 import { useLocale, useTranslations } from '@/lib/i18n'
 import { useRouter } from '@/lib/navigation'
 import {
@@ -600,11 +601,7 @@ export function DocumentsTable({ knowledgeBaseId, refreshTrigger, onRefresh, rea
           </TableHeader>
           <TableBody>
             {isLoading ? (
-              <TableRow>
-                <TableCell colSpan={readOnly ? 7 : 8} className="h-24 text-center">
-                  {commonT('loading')}
-                </TableCell>
-              </TableRow>
+              <TableSkeletonRows columns={readOnly ? 7 : 8} />
             ) : loadFailed && documents.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={readOnly ? 7 : 8} className="h-24 text-center">

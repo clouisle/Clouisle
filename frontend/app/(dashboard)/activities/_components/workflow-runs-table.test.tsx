@@ -108,7 +108,8 @@ describe('WorkflowRunsTable', () => {
     const renderer = await render()
 
     expect(renderer.root.findByType('table')).toBeDefined()
-    expect(JSON.stringify(renderer.toJSON())).toContain('common.loading')
+    expect(renderer.root.findAllByProps({ 'data-slot': 'skeleton' }).length).toBeGreaterThan(0)
+    expect(renderer.root.findAllByProps({ 'aria-hidden': 'true' }).length).toBeGreaterThan(0)
     expect(renderer.root.findAllByType('input').some((node) => node.props.placeholder === 'activities.filters.workflow')).toBe(true)
   })
 

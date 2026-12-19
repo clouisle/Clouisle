@@ -4,6 +4,7 @@ import { useParams } from '@/lib/navigation'
 import { useTranslations } from '@/lib/i18n'
 import { AssetPreviewPanel } from '@/app/colsland/_components/asset-preview-panel'
 import { useWorkspace } from '@/app/colsland/_components/workspace-context'
+import { Skeleton } from '@/components/ui/skeleton'
 import { findProjectAsset } from '@/lib/colsland-tree'
 
 export default function ProjectFilePage() {
@@ -14,7 +15,7 @@ export default function ProjectFilePage() {
   const asset = findProjectAsset(fileTree, assetId)
 
   if (loading) {
-    return <div className="h-full min-h-40 animate-pulse rounded-xl bg-muted/30" />
+    return <Skeleton className="h-full min-h-40 rounded-xl" />
   }
 
   if (!asset) {

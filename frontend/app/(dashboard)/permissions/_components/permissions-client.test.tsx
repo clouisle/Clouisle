@@ -141,7 +141,7 @@ describe('PermissionsClient', () => {
     getPermissions.mockReturnValueOnce(pending.promise)
 
     await renderClient()
-    expect(text()).toContain('loading')
+    expect(renderer!.root.findAllByProps({ 'data-slot': 'skeleton' }).length).toBeGreaterThan(0)
     expect(getPermissions).toHaveBeenCalledWith(1, 10, undefined, undefined)
 
     await act(async () => pending.resolve({ items: [customPermission], total: 21 }))
@@ -156,7 +156,7 @@ describe('PermissionsClient', () => {
 
     await renderClient()
 
-    expect(text()).not.toContain('loading')
+    expect(renderer!.root.findAllByProps({ 'data-slot': 'skeleton' })).toHaveLength(0)
     expect(text()).toContain('noPermissions')
   })
 

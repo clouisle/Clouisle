@@ -203,7 +203,7 @@ describe('platform apps page', () => {
     let renderer = await renderPage()
     expect(requireTeam).toHaveBeenCalled()
     expect(getAgents).not.toHaveBeenCalled()
-    expect(text(renderer)).toContain('py-12')
+    expect(renderer.root.findAllByProps({ 'data-slot': 'skeleton' }).length).toBeGreaterThan(0)
     act(() => renderer.unmount())
 
     currentTeam = { id: 'team-7', role: 'member' }

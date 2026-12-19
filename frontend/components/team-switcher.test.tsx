@@ -52,7 +52,7 @@ test('renders loading and no-current-team states', () => {
 
   expect((loading.type as { name?: string }).name).toBe('Button')
   expect(loading.props.disabled).toBe(true)
-  expect(JSON.stringify(loading.props.children)).toContain('animate-pulse')
+  expect(JSON.stringify(loading.props.children)).toContain('h-5 w-5 rounded')
 
   teamState = { isLoading: false, currentTeam: null }
   expect(TeamSwitcher()).toBeNull()

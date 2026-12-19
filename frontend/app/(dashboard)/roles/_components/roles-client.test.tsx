@@ -48,6 +48,7 @@ const getRoles = mock(() => Promise.resolve({ items: [role], total: 1 }))
 mock.module('@/lib/api/admin/roles', () => ({ rolesApi: { getRoles, deleteRole: mock() } }))
 
 const { RolesClient } = await import('./roles-client')
+const { TableSkeletonRows } = await import('@/components/table-skeleton-rows')
 
 function render(values: unknown[]) {
   stateValues = values
@@ -71,7 +72,7 @@ function find(node: unknown, predicate: (element: React.ReactElement) => boolean
 }
 
 test('renders loading and loaded role list states', () => {
-  expect(textContent(render([]))).toContain('loading')
+  expect(find(render([]), (node) => node.type === TableSkeletonRows)).toBeDefined()
 
   const loaded = render([[role], false, 1, 10, { items: [role], total: 1 }])
   expect(textContent(loaded)).toContain('Editor')

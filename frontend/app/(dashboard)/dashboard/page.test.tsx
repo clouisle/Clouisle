@@ -21,7 +21,7 @@ let params = new URLSearchParams()
 
 mock.module('@/lib/i18n', () => ({ useTranslations: () => (key: string) => key }))
 mock.module('@/lib/navigation', () => ({ useRouter: () => ({ push }), useSearchParams: () => params }))
-mock.module('lucide-react', () => ({ Loader2: () => <span data-icon="loader" />, RefreshCw: () => null }))
+mock.module('lucide-react', () => ({ RefreshCw: () => null }))
 mock.module('@/lib/api/admin/dashboard', () => ({ dashboardApi: { getStats, getTrends, getModelDistribution, getTeamTokenUsage, getTopAgents, getWorkflowSummary } }))
 mock.module('@/lib/api/admin/users', () => ({ adminTOTPApi: { getStats: getTOTPStats } }))
 mock.module('@/components/auth/permission-guard', () => ({ RoutePermissionGuard: ({ children }: React.PropsWithChildren) => <>{children}</> }))
@@ -93,7 +93,7 @@ test('loads global and TOTP statistics once and tolerates optional TOTP failure'
   getStats.mockReturnValueOnce(pending.promise)
   getTOTPStats.mockRejectedValueOnce(new Error('unavailable'))
   await render()
-  expect(renderer!.root.findByProps({ 'data-icon': 'loader' })).toBeDefined()
+  expect(renderer!.root.findAllByProps({ 'data-slot': 'skeleton' }).length).toBeGreaterThan(0)
   await act(async () => pending.resolve(stats))
   const overview = renderer!.root.findByProps({ 'data-tab': 'overview' })
   expect(getTrends).toHaveBeenCalledWith('30d')
@@ -109,7 +109,7 @@ test('loads global and TOTP statistics once and tolerates optional TOTP failure'
 test('keeps the loading fallback when common statistics fail', async () => {
   getStats.mockRejectedValueOnce(new Error('offline'))
   await render()
-  expect(renderer!.root.findByProps({ 'data-icon': 'loader' })).toBeDefined()
+  expect(renderer!.root.findAllByProps({ 'data-slot': 'skeleton' }).length).toBeGreaterThan(0)
 })
 
 test('derives conversation, message, and token summaries from all trend buckets in the selected range', async () => {

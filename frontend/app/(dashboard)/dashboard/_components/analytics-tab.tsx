@@ -4,6 +4,7 @@ import * as React from 'react'
 import { useTranslations } from '@/lib/i18n'
 import { Workflow, TrendingUp, Clock, Bot } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
+import { Skeleton } from '@/components/ui/skeleton'
 import { WorkflowStatusChart } from '@/components/dashboard/workflow-status-chart'
 import { WorkflowTriggerChart } from '@/components/dashboard/workflow-trigger-chart'
 import { TopWorkflowsCard } from '@/components/dashboard/top-workflows-card'
@@ -104,7 +105,7 @@ function StatCard({
           <div className="space-y-2">
             <p className="text-sm font-medium text-muted-foreground">{title}</p>
             {isLoading ? (
-              <div className="h-9 w-32 bg-muted animate-pulse rounded" />
+              <Skeleton className="h-9 w-32 rounded" />
             ) : (
               <p className="text-3xl font-bold tracking-tight">
                 {displayValue}

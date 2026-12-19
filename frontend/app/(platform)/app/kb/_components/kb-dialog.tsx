@@ -16,6 +16,7 @@ import {
 import { clearValidationError, getValidationSummaryEntries, mapValidationErrors, normalizeValidationErrors,
   formatValidationSummaryMessage
 } from '@/lib/validation'
+import { Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -602,7 +603,16 @@ export function KnowledgeBaseDialog({
               {commonT('cancel')}
             </Button>
             <Button type="submit" disabled={isLoading} data-testid="kb-dialog-submit">
-              {isLoading ? commonT('loading') : (isEditing ? commonT('save') : commonT('create'))}
+              {isLoading ? (
+                <>
+                  <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                  {commonT('loading')}
+                </>
+              ) : isEditing ? (
+                commonT('save')
+              ) : (
+                commonT('create')
+              )}
             </Button>
           </DialogFooter>
         </form>

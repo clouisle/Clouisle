@@ -327,7 +327,7 @@ describe('PublicChatPage', () => {
     const { promise, resolve } = Promise.withResolvers<typeof agent>()
     getPublicAgent.mockReturnValueOnce(promise)
     render('new-agent-id')
-    expect(output()).toContain('animate-spin')
+    expect(output()).toContain('thinking-loader')
     expect(getPublicAgent).toHaveBeenCalledWith('new-agent-id')
     await act(async () => { resolve(agent) })
     await flush()

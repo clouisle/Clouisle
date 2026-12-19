@@ -293,8 +293,15 @@ export default function WorkflowLogsPage() {
 
   if (isLoading || !workflow) {
     return (
-      <div className="flex h-screen items-center justify-center">
-        <LoaderIcon className="h-8 w-8 animate-spin text-muted-foreground" />
+      <div className="flex h-screen flex-col">
+        <div className="flex items-center gap-2 p-4">
+          <Skeleton className="h-9 w-9 rounded-md" />
+          <Skeleton className="h-9 w-36 rounded-md" />
+        </div>
+        <div className="flex-1 p-6">
+          <Skeleton className="h-10 w-64 mb-6" />
+          <Skeleton className="h-96 rounded-lg" />
+        </div>
       </div>
     )
   }

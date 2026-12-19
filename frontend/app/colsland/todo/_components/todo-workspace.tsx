@@ -18,6 +18,7 @@ import {
 } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { ScrollFade } from '@/components/ui/scroll-fade'
+import { Skeleton } from '@/components/ui/skeleton'
 import { TodoCreateDialog } from './todo-create-dialog'
 import { TodoDetailSheet } from './todo-detail-sheet'
 import { TodoToolbar } from './todo-toolbar'
@@ -471,12 +472,12 @@ export function TodoWorkspace() {
 
         {(!loaded || dataScopeKey !== currentScopeKey) && (
           <div className="space-y-3" role="status" aria-label={t('loading')}>
-            <div className="h-9 w-full max-w-xl animate-pulse rounded-md bg-muted" />
+            <Skeleton className="h-9 w-full max-w-xl" />
             <div className="grid gap-3 md:grid-cols-3">
               {[0, 1, 2].map(index => (
-                <div
+                <Skeleton
                   key={index}
-                  className="h-64 animate-pulse rounded-xl border bg-card"
+                  className="h-64 rounded-xl border"
                 />
               ))}
             </div>

@@ -10,6 +10,7 @@ import { toast } from 'sonner'
 
 import type { MemoryEntity, MemoryRelation } from '@/lib/api/memories'
 import { memoriesApi } from '@/lib/api/memories'
+import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState } from './empty-state'
 import { GraphToolbar } from './graph-toolbar'
 import { GraphFilters } from './graph-filters'
@@ -33,7 +34,6 @@ interface Link extends d3.SimulationLinkDatum<Node> {
 
 export function MemoryGraphCanvas() {
   const t = useTranslations('memories')
-  const tCommon = useTranslations('common')
   const svgRef = useRef<SVGSVGElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const zoomBehaviorRef = useRef<ZoomBehavior<SVGSVGElement, unknown> | null>(null)
@@ -731,8 +731,20 @@ export function MemoryGraphCanvas() {
 
   if (loading) {
     return (
-      <div className="flex h-full items-center justify-center">
-        <div className="text-muted-foreground">{tCommon('loading')}</div>
+      <div className="relative h-full w-full overflow-hidden p-4" aria-hidden="true">
+        <div className="flex items-center gap-2">
+          <Skeleton className="h-9 w-56 rounded-md" />
+          <Skeleton className="h-9 w-28 rounded-md" />
+        </div>
+        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+          <div className="relative h-64 w-80">
+            <Skeleton className="absolute left-1/2 top-1/2 h-16 w-16 -translate-x-1/2 -translate-y-1/2 rounded-full" />
+            <Skeleton className="absolute left-8 top-10 h-10 w-10 rounded-full" />
+            <Skeleton className="absolute right-8 top-12 h-12 w-12 rounded-full" />
+            <Skeleton className="absolute left-12 bottom-10 h-11 w-11 rounded-full" />
+            <Skeleton className="absolute right-10 bottom-8 h-9 w-9 rounded-full" />
+          </div>
+        </div>
       </div>
     )
   }

@@ -46,7 +46,7 @@ mock.module('lucide-react', () => Object.fromEntries([
   'Crown', 'ChevronLeft', 'ChevronRight', 'ChevronsLeft', 'ChevronsRight', 'Calendar',
 ].map((name) => [name, ui])))
 mock.module('sonner', () => ({ toast: { success: toastSuccess } }))
-mock.module('@/lib/utils', () => ({ formatDateTime: () => 'formatted-date' }))
+mock.module('@/lib/utils', () => ({ formatDateTime: () => 'formatted-date', cn: (...values: unknown[]) => values.filter(Boolean).join(' ') }))
 mock.module('@/lib/api/admin', () => ({
   teamsApi: { getTeams: (...args: unknown[]) => getTeams(...args), deleteTeam },
 }))
@@ -147,7 +147,7 @@ describe('TeamsClient', () => {
     getTeams = mock(() => Promise.resolve({ items: [team], total: 1 }))
 
     const loading = render()
-    expect(find(loading, (element) => String(element.props.className).includes('animate-pulse'))).toBeDefined()
+    expect(find(loading, (element) => (element.type as { name?: string })?.name === 'Skeleton' || element.props['data-slot'] === 'skeleton')).toBeDefined()
 
     await effects.at(-1)?.()
     const loaded = render()

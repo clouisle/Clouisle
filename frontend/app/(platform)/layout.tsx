@@ -6,6 +6,7 @@ import { PlatformHeader } from '@/components/layout/platform-header'
 import { TeamProvider } from '@/contexts/team-context'
 import { PasswordExpirationBanner } from '@/components/password-expiration-banner'
 import { AuthGuard } from '@/components/auth-guard'
+import { FullPageLoader } from '@/components/full-page-loader'
 import { OnboardingProvider } from '@/components/onboarding/onboarding-provider'
 import { OnboardingTour, allTourIds } from '@/components/onboarding/onboarding-tour'
 import { OAuthResultToast } from '@/components/tools/oauth-result-toast'
@@ -39,7 +40,7 @@ export default function PlatformLayout({
   // 消息中心独立页面：不沿用平台 header/页面外壳，只渲染双栏消息内容
   if (isMessagesPage) {
     return (
-      <AuthGuard>
+      <AuthGuard fallback={<FullPageLoader />}>
         <TeamProvider>
           <>
             <main className="h-svh w-full overflow-hidden">{content}</main>
@@ -52,7 +53,7 @@ export default function PlatformLayout({
 
   if (isWorkflowEditor) {
     return (
-      <AuthGuard>
+      <AuthGuard fallback={<FullPageLoader />}>
         <TeamProvider>
           <OnboardingProvider>
             <div className="h-screen flex flex-col overflow-hidden">
@@ -73,7 +74,7 @@ export default function PlatformLayout({
   }
 
   return (
-    <AuthGuard>
+    <AuthGuard fallback={<FullPageLoader />}>
       <TeamProvider>
         <OnboardingProvider>
           <div className="h-screen flex flex-col overflow-hidden">

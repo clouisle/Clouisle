@@ -2,8 +2,8 @@
 
 import * as React from 'react'
 import { useRouter } from '@/lib/navigation'
-import { Loader2 } from 'lucide-react'
 import { adminKnowledgeBasesApi, type KnowledgeBase } from '@/lib/api'
+import { Skeleton } from '@/components/ui/skeleton'
 import { KbApiAccessContent } from '@/components/knowledge-bases/kb-api-access-content'
 import { APIKeyDialog } from '../../../../api-keys/_components/api-key-dialog'
 import { ShowKeyDialog } from '../../../../api-keys/_components/show-key-dialog'
@@ -38,8 +38,22 @@ export function KnowledgeBaseApiClient({ knowledgeBaseId }: KnowledgeBaseApiClie
 
   if (!knowledgeBase) {
     return (
-      <div className="flex h-64 items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+      <div className="flex flex-col gap-6" aria-busy="true">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <Skeleton className="h-9 w-9 rounded-md" />
+            <div className="space-y-2">
+              <Skeleton className="h-6 w-48" />
+              <Skeleton className="h-4 w-72" />
+            </div>
+          </div>
+          <Skeleton className="h-9 w-28" />
+        </div>
+        <div className="grid gap-4 lg:grid-cols-2">
+          <Skeleton className="h-64 w-full rounded-lg" />
+          <Skeleton className="h-64 w-full rounded-lg" />
+        </div>
+        <Skeleton className="h-48 w-full rounded-lg" />
       </div>
     )
   }

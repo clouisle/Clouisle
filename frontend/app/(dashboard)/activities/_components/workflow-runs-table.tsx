@@ -70,6 +70,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { DataTableFacetedFilter } from '@/components/ui/data-table-faceted-filter'
+import { TableSkeletonRows } from '@/components/table-skeleton-rows'
 import { WorkflowRunDrawer } from './workflow-run-drawer'
 import { useCanPerform } from '@/components/permission-guard'
 import { useUrlSearchState } from '@/hooks/use-url-search-state'
@@ -454,11 +455,7 @@ export function WorkflowRunsTable() {
             </TableHeader>
             <TableBody>
               {loading ? (
-                <TableRow>
-                  <TableCell colSpan={9} className="text-center py-8">
-                    {commonT('loading')}
-                  </TableCell>
-                </TableRow>
+                <TableSkeletonRows columns={9} />
               ) : runs.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={9} className="text-center py-8 text-muted-foreground">

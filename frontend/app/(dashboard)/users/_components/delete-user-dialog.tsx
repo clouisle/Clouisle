@@ -4,6 +4,7 @@ import * as React from 'react'
 import { useTranslations } from '@/lib/i18n'
 import { toast } from 'sonner'
 import { usersApi, type User } from '@/lib/api/admin/users'
+import { Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -68,7 +69,14 @@ export function DeleteUserDialog({ open, onOpenChange, user, onSuccess }: Delete
             onClick={handleDelete}
             disabled={isDeleting}
           >
-            {isDeleting ? commonT('loading') : commonT('delete')}
+            {isDeleting ? (
+              <>
+                <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                {commonT('loading')}
+              </>
+            ) : (
+              commonT('delete')
+            )}
           </Button>
         </DialogFooter>
       </DialogContent>

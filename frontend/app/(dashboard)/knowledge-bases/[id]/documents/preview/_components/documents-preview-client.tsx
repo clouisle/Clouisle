@@ -30,6 +30,7 @@ import {
 } from '@/lib/api'
 import { FilePreviewPanel, getDocumentMimeType } from '@/components/file-preview'
 import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
@@ -623,8 +624,39 @@ export function DocumentsPreviewClient({ knowledgeBaseId, documentIds }: Documen
 
   if (isLoading) {
     return (
-      <div className="flex h-full items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+      <div className="h-full flex gap-4 p-4" aria-busy="true">
+        <div className="flex-1 min-w-0 min-h-0 flex flex-col rounded-xl border bg-card overflow-hidden">
+          <div className="shrink-0 flex items-center justify-between p-4 bg-muted/30">
+            <div className="flex items-center gap-3">
+              <Skeleton className="h-9 w-9 rounded-md" />
+              <div className="space-y-2">
+                <Skeleton className="h-5 w-48" />
+                <Skeleton className="h-3.5 w-32" />
+              </div>
+            </div>
+            <Skeleton className="h-9 w-28" />
+          </div>
+          <div className="flex gap-2 p-3 border-b">
+            <Skeleton className="h-8 w-32 rounded-md" />
+            <Skeleton className="h-8 w-32 rounded-md" />
+          </div>
+          <div className="flex-1 p-4 space-y-3 overflow-hidden">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="rounded-lg border p-3 space-y-2">
+                <Skeleton className="h-4 w-20" />
+                <Skeleton className="h-4 w-full" />
+                <Skeleton className="h-4 w-4/5" />
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="hidden lg:flex w-80 shrink-0 flex-col gap-4 rounded-xl border bg-card p-4">
+          <Skeleton className="h-5 w-28" />
+          <Skeleton className="h-9 w-full" />
+          <Skeleton className="h-9 w-full" />
+          <Skeleton className="h-9 w-full" />
+          <Skeleton className="h-10 w-full mt-auto" />
+        </div>
       </div>
     )
   }

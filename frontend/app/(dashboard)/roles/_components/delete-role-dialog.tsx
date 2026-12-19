@@ -4,6 +4,7 @@ import * as React from 'react'
 import { useTranslations } from '@/lib/i18n'
 import { toast } from 'sonner'
 import { rolesApi, type Role } from '@/lib/api/admin/roles'
+import { Loader2 } from 'lucide-react'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -59,7 +60,14 @@ export function DeleteRoleDialog({ open, onOpenChange, role, onSuccess }: Delete
             onClick={handleDelete}
             disabled={isLoading}
           >
-            {isLoading ? commonT('loading') : commonT('delete')}
+            {isLoading ? (
+              <>
+                <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                {commonT('loading')}
+              </>
+            ) : (
+              commonT('delete')
+            )}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

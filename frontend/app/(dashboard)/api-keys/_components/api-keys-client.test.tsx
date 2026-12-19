@@ -63,7 +63,7 @@ mock.module('lucide-react', () => ({
 mock.module('sonner', () => ({ toast: { success: toastSuccess } }))
 mock.module('@/lib/api', () => ({ apiKeysApi: { getAPIKeys, getStats, activateAPIKey, deactivateAPIKey, deleteAPIKey } }))
 mock.module('@/lib/api/admin/users', () => ({ usersApi: { getUsers } }))
-mock.module('@/lib/utils', () => ({ formatDateTime: (value: string) => `date:${value}` }))
+mock.module('@/lib/utils', () => ({ formatDateTime: (value: string) => `date:${value}`, cn: (...values: unknown[]) => values.filter(Boolean).join(' ') }))
 mock.module('@/hooks/use-url-search-state', () => ({ useUrlSearchState: () => [urlSearch, (value: string) => { urlSearch = value }] }))
 mock.module('@/hooks/use-debounce', () => ({ useDebounce: (value: unknown) => value }))
 mock.module('@/components/permission-guard', () => ({ PermissionGuard: component(), useCanPerform: () => ({ canPerform: (permission: string) => permission in allowedPermissions }) }))
@@ -155,7 +155,7 @@ beforeEach(() => {
 
 test('loads keys, shows empty state after failed load, and fetches users for filters', async () => {
   getAPIKeys.mockImplementationOnce(() => new Promise(() => {}))
-  expect(text(render())).toContain('common.loading')
+  expect(JSON.stringify(render())).toContain('"columns":10')
 
   stateValues = []
   getAPIKeys.mockReset()

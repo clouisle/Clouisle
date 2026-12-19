@@ -2,9 +2,9 @@
 
 import * as React from 'react'
 import { useSearchParams, useParams } from '@/lib/navigation'
-import { Loader2 } from 'lucide-react'
 import { createEmbedChatAdapter } from '@/lib/chat/embed-chat-adapter'
 import { setAuthenticatedAssetToken } from '@/components/chat/authenticated-asset'
+import { FullPageLoader } from '@/components/full-page-loader'
 import PublicChatPage from '@/app/(chat)/chat/[id]/page'
 import { Suspense } from 'react'
 
@@ -49,11 +49,7 @@ function EmbedAgentContent() {
   }, [])
 
   if (!adapter) {
-    return (
-      <div className="flex h-full items-center justify-center">
-        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-      </div>
-    )
+    return <FullPageLoader className="h-full" />
   }
 
   return (
@@ -70,13 +66,7 @@ function EmbedAgentContent() {
 
 export default function EmbedAgentPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="flex h-full items-center justify-center">
-          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-        </div>
-      }
-    >
+    <Suspense fallback={<FullPageLoader className="h-full" />}>
       <EmbedAgentContent />
     </Suspense>
   )

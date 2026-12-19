@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import { ScrollArea as ScrollAreaPrimitive } from "@base-ui/react/scroll-area"
+import { Skeleton } from "@/components/ui/skeleton"
 import {
   DocxEditorViewer,
   useDocxComments,
@@ -875,7 +876,7 @@ function DocxThumbnailSidebarList({
       {isLoadingDocument ? (
         <div className="p-4">
           <div className="mx-auto h-28 w-20 overflow-hidden rounded-md bg-background shadow-xs">
-            <div className="h-full animate-pulse bg-muted" />
+            <Skeleton className="h-full rounded-none" />
           </div>
           <div className="mx-auto mt-3 h-3 w-10 rounded-full bg-muted" />
         </div>

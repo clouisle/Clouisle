@@ -25,7 +25,7 @@ mock.module('@/hooks/use-url-search-state', () => ({
   },
 }))
 mock.module('@/hooks/use-debounce', () => ({ useDebounce: (value: string) => value }))
-mock.module('@/lib/utils', () => ({ formatDateTime: (value: string) => `date:${value}` }))
+mock.module('@/lib/utils', () => ({ formatDateTime: (value: string) => `date:${value}`, cn: (...values: unknown[]) => values.filter(Boolean).join(' ') }))
 
 const passthrough = ({ children }: React.PropsWithChildren) => <>{children}</>
 const Button = ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => <button {...props}>{children}</button>
@@ -87,7 +87,7 @@ function selectedRows(renderer: ReactTestRenderer) { return renderer.root.findAl
  describe('notifications admin client issue 255 coverage', () => {
   test('loads rows and covers delivery icons, translated labels, and fallbacks', async () => {
     const renderer = render()
-    expect(JSON.stringify(renderer.toJSON())).toContain('loading')
+    expect(JSON.stringify(renderer.toJSON())).toContain('data-slot":"skeleton"')
     await settle()
     expect(adminList).toHaveBeenCalledWith({ page: 1, page_size: 10, scope: undefined, level: undefined, search: undefined })
     const output = JSON.stringify(renderer.toJSON())

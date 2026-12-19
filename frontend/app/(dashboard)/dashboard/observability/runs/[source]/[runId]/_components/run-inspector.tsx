@@ -17,6 +17,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Skeleton } from '@/components/ui/skeleton'
 import { isRecord } from '@/lib/utils'
 import { formatCompactNumber } from '@/components/dashboard/stat-card'
 import {
@@ -205,7 +206,7 @@ function RunInspectorView({
             </div>
           </div>
           <Button variant="outline" onClick={onReload} disabled={loading}>
-            <RefreshCw className={`mr-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`mr-2 h-4 w-4 ${loading && detail ? 'animate-spin' : ''}`} />
             {t('runInspector.refresh')}
           </Button>
         </div>
@@ -213,9 +214,9 @@ function RunInspectorView({
 
       {loading && !detail ? (
         <div className="grid gap-4 md:grid-cols-2">
-          <div className="h-28 animate-pulse rounded-lg bg-muted/40" />
-          <div className="h-28 animate-pulse rounded-lg bg-muted/40" />
-          <div className="h-48 animate-pulse rounded-lg bg-muted/40 md:col-span-2" />
+          <Skeleton className="h-28 rounded-lg" />
+          <Skeleton className="h-28 rounded-lg" />
+          <Skeleton className="h-48 rounded-lg md:col-span-2" />
         </div>
       ) : notFound && !detail ? (
         <div role="alert" className="space-y-3 rounded-lg border p-6">
@@ -1087,7 +1088,7 @@ function PayloadInspector({
   onRetry: () => void
 }) {
   const t = useTranslations('dashboard.observability')
-  if (loading) return <div className="h-28 animate-pulse rounded bg-muted/40" />
+  if (loading) return <Skeleton className="h-28 rounded" />
   if (failed) {
     return (
       <div role="alert" className="space-y-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">
@@ -1174,7 +1175,7 @@ function LegacyToolPayload({ source, runId, toolCallId }: { source: Observabilit
     return () => { active = false }
   }, [source, runId, toolCallId])
   if (failed) return <p className="text-xs text-destructive">{t('runInspector.inspector.loadError')}</p>
-  if (!payload) return <div className="h-16 animate-pulse rounded bg-muted/40" />
+  if (!payload) return <Skeleton className="h-16 rounded" />
   if (!payload.recorded) return <p className="text-xs text-muted-foreground">{t('runInspector.inspector.legacyUnavailable')}</p>
   return (
     <div className="space-y-2 rounded-md border bg-muted/10 p-3">

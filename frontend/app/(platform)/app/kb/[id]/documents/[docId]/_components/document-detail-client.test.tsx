@@ -211,7 +211,8 @@ describe('platform DocumentDetailClient', () => {
 
     let tree = render()
     effects.splice(0).forEach(effect => effect())
-    expect(elements(tree).some(item => item.type === 'Loader2')).toBe(true)
+    expect(elements(tree).some(item => item.props['aria-busy'] === 'true')).toBe(true)
+    expect(elements(tree).some(item => typeof item.type === 'function' && item.type.name === 'Skeleton')).toBe(true)
     expect(text(tree)).not.toContain('Guide.pdf')
 
     resolveDocument(document)

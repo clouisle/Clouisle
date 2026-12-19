@@ -20,7 +20,7 @@ mock.module('lucide-react', () => Object.fromEntries([
 ].map((name) => [name, () => null])))
 mock.module('sonner', () => ({ toast: { success: toastSuccess } }))
 mock.module('@/lib/api/admin/memories', () => ({ memoriesApi: { getEntities, deleteEntity } }))
-mock.module('@/lib/utils', () => ({ formatDateTime: (value: string) => `date:${value}` }))
+mock.module('@/lib/utils', () => ({ formatDateTime: (value: string) => `date:${value}`, cn: (...values: unknown[]) => values.filter(Boolean).join(' ') }))
 mock.module('@/hooks/use-url-search-state', () => ({ useUrlSearchState: () => React.useState('') }))
 // The debounce hook is intentionally not mocked: the real 300ms timer is under test.
 mock.module('@/components/permission-guard', () => ({
