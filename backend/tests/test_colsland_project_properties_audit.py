@@ -68,7 +68,7 @@ def test_project_audit_masks_sensitive_custom_properties_and_detects_long_change
     after_snap = AuditLogService.snapshot(after_project, "project")
 
     assert before_snap["custom_properties"][0]["value"] == "x" * 500 + "..."
-    assert before_snap["custom_properties"][1]["value"] == "sk-secre***"
+    assert before_snap["custom_properties"][1]["value"] == "***"
 
     changes = AuditLogService.build_changes(before_snap, after_snap)
     assert changes is not None
@@ -92,12 +92,21 @@ def test_project_audit_masks_sensitive_tags_and_handles_non_list_or_non_dict():
                 "type": "tags",
                 "value": ["short", "very-long-secret-token"],
             },
+            {"id": "2", "key": "API Key", "type": "text", "value": "abcdefghijkl"},
+            {
+                "id": "3",
+                "key": "Private-Key",
+                "type": "text",
+                "value": "-----BEGIN PRIVATE KEY-----",
+            },
             "raw-non-dict",
         ],
     )
     snap = AuditLogService.snapshot(project, "project")
-    assert snap["custom_properties"][0]["value"] == ["***", "very-lon***"]
-    assert snap["custom_properties"][1] == "raw-non-dict"
+    assert snap["custom_properties"][0]["value"] == ["***", "***"]
+    assert snap["custom_properties"][1]["value"] == "***"
+    assert snap["custom_properties"][2]["value"] == "***"
+    assert snap["custom_properties"][3] == "raw-non-dict"
 
     non_list = SimpleNamespace(
         name="Apollo", description=None, icon=None, custom_properties=None

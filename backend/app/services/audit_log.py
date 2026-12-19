@@ -453,25 +453,31 @@ class AuditLogService:
 
     @staticmethod
     def _mask_secret_value(value: Any) -> Any:
-        if isinstance(value, str) and len(value) > 8:
-            return value[:8] + "***"
         if isinstance(value, list):
             return [AuditLogService._mask_secret_value(item) for item in value]
         return "***"
 
     @staticmethod
+    def _normalize_sensitive_name(value: str) -> str:
+        return value.lower().replace("-", "_").replace(" ", "_")
+
+    @staticmethod
     def _mask_custom_properties(value: Any) -> Any:
         if not isinstance(value, list):
             return AuditLogService._json_safe_inner(value, False)
+        normalized_sensitive = tuple(
+            AuditLogService._normalize_sensitive_name(name)
+            for name in AuditLogService.SENSITIVE_FIELDS
+        )
         masked: list[Any] = []
         for item in value:
             if not isinstance(item, dict):
                 masked.append(AuditLogService._json_safe_inner(item, False))
                 continue
-            label = str(item.get("key") or "").lower()
-            is_sensitive = any(
-                sensitive in label for sensitive in AuditLogService.SENSITIVE_FIELDS
+            label = AuditLogService._normalize_sensitive_name(
+                str(item.get("key") or "")
             )
+            is_sensitive = any(sensitive in label for sensitive in normalized_sensitive)
             entry: dict[str, Any] = {}
             for k, v in item.items():
                 if k == "value" and is_sensitive:

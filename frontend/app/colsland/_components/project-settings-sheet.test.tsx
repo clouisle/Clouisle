@@ -838,9 +838,29 @@ describe('ProjectSettingsSheet', () => {
     await settle()
 
     expect(refreshProject).toHaveBeenCalledTimes(1)
+    expect(refreshProject).toHaveBeenCalledWith({ preserveOnError: true })
     expect(document.querySelector('[data-dialog="open"]')).not.toBeNull()
     expect(document.querySelector<HTMLInputElement>('input[aria-label="propertyKey"]')?.value).toBe('Status')
     expect(document.querySelector<HTMLInputElement>('input[aria-label="propertyValue"]')?.value).toBe('Active')
+  })
+
+  test('closes add-property dialog when mutation succeeds even if auxiliary reload fails', async () => {
+    const { listAvailableAgents } = setupLoad()
+    const actions = spyActions()
+    await mount()
+
+    listAvailableAgents.mockRejectedValueOnce(new Error('aux failure'))
+    act(() => document.querySelector<HTMLButtonElement>('[data-add-trigger="property"]')!.click())
+    await settle(1)
+    type('propertyKey', 'Owner')
+    type('propertyValue', 'Team A')
+    await settle(1)
+    const form = document.querySelector('[data-dialog="open"] form')!
+    act(() => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    await settle()
+
+    expect(actions.updateProject).toHaveBeenCalledTimes(1)
+    expect(document.querySelector('[data-dialog="open"]')).toBeNull()
   })
 
   test('edits and saves project name and description inline on click', async () => {

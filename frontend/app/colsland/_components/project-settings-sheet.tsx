@@ -219,19 +219,25 @@ export function ProjectSettingsSheet({
     setBusy(true)
     try {
       await action()
-      await Promise.all([refreshProject(), load()])
-      return true
     } catch (error) {
-      // On optimistic-lock conflict (409), refresh the project so the next
-      // retry uses the latest revision while keeping pending dialog input.
+      // On optimistic-lock conflict (409), refresh the project softly so the
+      // sheet stays mounted and preserves pending dialog input for retry.
       if (error instanceof ApiError && error.code === PROJECT_CONFLICT_CODE) {
-        await Promise.all([refreshProject(), load()]).catch(() => {})
+        await Promise.all([
+          refreshProject({ preserveOnError: true }),
+          load(),
+        ]).catch(() => {})
       }
       // The API client surfaces the localized error.
-      return false
-    } finally {
       setBusy(false)
+      return false
     }
+    await Promise.all([
+      refreshProject({ preserveOnError: true }),
+      load(),
+    ]).catch(() => {})
+    setBusy(false)
+    return true
   }
 
   const restoreEditTriggerFocus = (field: 'name' | 'description') => {
