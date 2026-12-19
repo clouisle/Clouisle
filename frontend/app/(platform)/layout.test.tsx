@@ -52,3 +52,13 @@ test("hides the header and locks scrolling in a workflow editor", () => {
   expect(html).toContain("relative overflow-hidden");
   expect(html).toContain('data-tour="welcome"');
 });
+
+test("keeps the watermark without the header on the message center page", () => {
+  pathname = "/app/messages";
+  const html = renderToStaticMarkup(<PlatformLayout>messages</PlatformLayout>);
+
+  expect(html).not.toContain('data-testid="platform-header"');
+  expect(html).toContain('data-testid="watermark"');
+  expect(html).toContain("h-svh");
+  expect(html).toContain("messages");
+});

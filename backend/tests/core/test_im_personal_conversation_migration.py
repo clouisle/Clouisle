@@ -246,11 +246,20 @@ async def test_migration_merges_team_scoped_conversations_and_drops_team_id() ->
         )
 
         reconcile = AsyncMock()
-        with patch(
-            "app.core.im_personal_conversation_migration.reconcile_conversation_sequences",
-            new=reconcile,
+        invalidate_unread = AsyncMock()
+        with (
+            patch(
+                "app.core.im_personal_conversation_migration.reconcile_conversation_sequences",
+                new=reconcile,
+            ),
+            patch(
+                "app.core.im_personal_conversation_migration.invalidate_user_unread_caches",
+                new=invalidate_unread,
+            ),
         ):
             await migrate_im_personal_conversations()
+        invalidate_unread.assert_awaited_once()
+        assert set(invalidate_unread.await_args.args[0]) == {alice.id, bob.id}
         reconcile.assert_awaited_once()
         assert dict(reconcile.await_args.args[0]) == {
             sys_a: 3,

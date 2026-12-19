@@ -25,7 +25,10 @@ from app.models.im import (
     ImConversationType,
     ImMessage,
 )
-from app.services.im_redis import reconcile_conversation_sequences
+from app.services.im_redis import (
+    invalidate_user_unread_caches,
+    reconcile_conversation_sequences,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -106,6 +109,15 @@ async def _reconcile_sequence_counters() -> None:
     await reconcile_conversation_sequences(
         [(conv.id, int(conv.latest_seq or 0)) for conv in conversations]
     )
+
+
+async def _invalidate_unread_caches(connection: Any) -> None:
+    user_ids = await (
+        ImConversationParticipant.all()
+        .using_db(connection)
+        .values_list("user_id", flat=True)
+    )
+    await invalidate_user_unread_caches(user_ids)
 
 
 async def _merge_group(
@@ -333,6 +345,9 @@ async def migrate_im_personal_conversations() -> None:
     dialect = getattr(getattr(connection, "capabilities", None), "dialect", "")
     has_team_id = await _column_exists(connection, "im_conversations", "team_id")
     if has_team_id:
+        # Drop cached unread maps before IDs merge so both the retained and
+        # deleted conversation entries are rebuilt from merged DB rows.
+        await _invalidate_unread_caches(connection)
         async with in_transaction() as tx:
             await _merge_duplicate_conversations(tx)
         # Keep team_id until Redis counters are reconciled; a failed Redis

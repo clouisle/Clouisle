@@ -218,6 +218,24 @@ async def reconcile_conversation_sequences(
     await pipe.execute()
 
 
+async def invalidate_user_unread_caches(user_ids: Iterable[UUID]) -> None:
+    """Drop cached unread totals after a migration rewrites conversations.
+
+    Raises on Redis failure so the migration can abort and retry before the
+    retired schema is removed; subsequent reads rebuild from database rows.
+    """
+    unique_user_ids = list(dict.fromkeys(user_ids))
+    if not unique_user_ids:
+        return
+    r = await get_redis()
+    pipe = r.pipeline(transaction=False)
+    for user_id in unique_user_ids:
+        user_str = str(user_id)
+        pipe.delete(USER_TOTAL_UNREAD_PREFIX.format(user_str))
+        pipe.delete(USER_CONV_UNREAD_PREFIX.format(user_str))
+    await pipe.execute()
+
+
 async def acquire_dedup_lock(client_msg_id: str, ttl_seconds: int = 60) -> bool:
     """尝试获取客户端消息去重锁，防止高并发或网络超时重复提交。"""
     if not client_msg_id:

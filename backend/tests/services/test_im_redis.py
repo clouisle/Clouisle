@@ -1,4 +1,4 @@
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 from uuid import uuid4
 
 import pytest
@@ -73,6 +73,38 @@ async def test_reconcile_conversation_sequences_updates_and_deletes_keys() -> No
 async def test_reconcile_conversation_sequences_noop_without_entries() -> None:
     with patch("app.services.im_redis.get_redis", new=AsyncMock()) as get_redis:
         await im_redis.reconcile_conversation_sequences([])
+
+    get_redis.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_invalidate_user_unread_caches_deletes_unique_user_keys() -> None:
+    user_a, user_b = uuid4(), uuid4()
+    fake_pipe = MagicMock()
+    fake_pipe.execute = AsyncMock(return_value=[])
+    fake_redis = MagicMock()
+    fake_redis.pipeline = MagicMock(return_value=fake_pipe)
+
+    with patch(
+        "app.services.im_redis.get_redis",
+        new=AsyncMock(return_value=fake_redis),
+    ):
+        await im_redis.invalidate_user_unread_caches([user_a, user_b, user_a])
+
+    fake_redis.pipeline.assert_called_once_with(transaction=False)
+    assert fake_pipe.delete.call_args_list == [
+        call(f"im:user:{user_a}:total_unread"),
+        call(f"im:user:{user_a}:conv_unread"),
+        call(f"im:user:{user_b}:total_unread"),
+        call(f"im:user:{user_b}:conv_unread"),
+    ]
+    fake_pipe.execute.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_invalidate_user_unread_caches_noop_without_users() -> None:
+    with patch("app.services.im_redis.get_redis", new=AsyncMock()) as get_redis:
+        await im_redis.invalidate_user_unread_caches([])
 
     get_redis.assert_not_awaited()
 
