@@ -156,8 +156,8 @@ test('starts a direct conversation and closes the card', async () => {
     await openCard('u-editor')
     const send = card()!.querySelector<HTMLButtonElement>('button')!
     await act(async () => { send.click(); await new Promise(resolve => setTimeout(resolve, 0)) })
-    expect(create).toHaveBeenCalledWith('team-1', 'u-editor', { silent: true })
-    expect(opened).toEqual([{ conversationId: 'conversation-1', teamId: 'team-1' }])
+    expect(create).toHaveBeenCalledWith('u-editor', { silent: true })
+    expect(opened).toEqual([{ conversationId: 'conversation-1' }])
     expect(card()).toBeNull()
   } finally {
     window.removeEventListener(OPEN_CONVERSATION_EVENT, onOpen)

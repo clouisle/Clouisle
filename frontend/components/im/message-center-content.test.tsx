@@ -4,7 +4,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { ConversationList } from './conversation-list'
 import { NewChatDialog } from './new-chat-dialog'
 import { ChatWindow } from './chat-window'
-import { MessageCenterDialog } from './message-center-dialog'
+import { MessageCenterContent } from './message-center-content'
 import { type ImConversation, type ImMessage } from '@/lib/api'
 import { stripMarkdown } from '@/lib/utils'
 
@@ -34,13 +34,39 @@ mock.module('@/components/ui/dialog', () => ({
   DialogTitle: element,
 }))
 mock.module('streamdown', () => ({
-  Streamdown: ({ children }: { children: React.ReactNode }) => <div data-testid="streamdown">{children}</div>,
+  Streamdown: ({
+    children,
+    remarkPlugins,
+  }: {
+    children?: React.ReactNode
+    remarkPlugins?: unknown[]
+  }) => (
+    <div
+      data-testid="streamdown"
+      data-remark-plugin-count={
+        Array.isArray(remarkPlugins) ? String(remarkPlugins.length) : '0'
+      }
+    >
+      {children}
+    </div>
+  ),
 }))
 mock.module('sonner', () => ({
   toast: { error: mock(() => {}), success: mock(() => {}), info: mock(() => {}) },
 }))
+const teamContextValue = {
+  currentTeam: { id: 'team-1', name: 'Team One' },
+  teams: [
+    { id: 'team-1', name: 'Team One' },
+    { id: 'team-2', name: 'Research Team' },
+  ],
+  isLoading: false,
+  setCurrentTeam: mock(() => {}),
+  refreshTeams: mock(async () => {}),
+}
 mock.module('@/contexts/team-context', () => ({
-  useTeam: () => ({ currentTeam: { id: 'team-1', name: 'Team One' } }),
+  useTeam: () => teamContextValue,
+  useOptionalTeam: () => teamContextValue,
 }))
 mock.module('@/components/chat/authenticated-asset', () => ({
   useAuthenticatedAssetUrl: () => ({ src: '/blob-url', loading: false, error: false }),
@@ -62,8 +88,8 @@ mock.module('@/lib/api', () => ({
     })),
     markRead: mock(async () => ({ cleared: 0 })),
     createDirectConversation: mock(async () => null),
-    listTeamCandidates: mock(async () => [
-      { id: 'user-2', username: 'bob', full_name: 'Bob', role: 'member' },
+    listContacts: mock(async () => [
+      { id: 'user-2', username: 'bob', full_name: 'Bob' },
     ]),
     searchMessages: mock(async () => [
       {
@@ -86,7 +112,6 @@ test('renders conversation list and filters by search query', () => {
     {
       id: 'conv-sys',
       type: 'system',
-      team_id: 'team-1',
       is_pinned: true,
       is_muted: false,
       last_read_seq: 0,
@@ -100,7 +125,6 @@ test('renders conversation list and filters by search query', () => {
     {
       id: 'conv-user',
       type: 'direct',
-      team_id: 'team-1',
       is_pinned: false,
       is_muted: false,
       last_read_seq: 5,
@@ -152,7 +176,6 @@ test('renders new chat dialog and lists candidates', async () => {
       <NewChatDialog
         open={true}
         onOpenChange={() => {}}
-        teamId="team-1"
         onSelectUser={(uid) => {
           selectedUser = uid
         }}
@@ -174,7 +197,6 @@ test('ChatWindow ignores Enter key during Chinese IME composition', async () => 
   const conv: ImConversation = {
     id: 'conv-direct',
     type: 'direct',
-    team_id: 'team-1',
     is_pinned: false,
     is_muted: false,
     last_read_seq: 1,
@@ -251,7 +273,6 @@ test('ConversationList strips markdown in last_message_content subtitle', () => 
     {
       id: 'conv-notif',
       type: 'system',
-      team_id: 'team-1',
       is_pinned: true,
       is_muted: false,
       last_read_seq: 1,
@@ -283,11 +304,10 @@ test('ConversationList strips markdown in last_message_content subtitle', () => 
   expect(p.children.join('')).not.toContain('**')
 })
 
-test('ChatWindow renders date divider when messages span across different days', async () => {
+test('ChatWindow renders date divider only between different days without history', async () => {
   const conv: ImConversation = {
     id: 'conv-span-days',
     type: 'direct',
-    team_id: 'team-1',
     is_pinned: false,
     is_muted: false,
     last_read_seq: 2,
@@ -332,23 +352,19 @@ test('ChatWindow renders date divider when messages span across different days',
   const dividers = renderer.root.findAll(
     (node) => node.props['data-testid'] === 'im-date-divider'
   )
-  expect(dividers.length).toBe(2) // 第一天一个分割线，跨天后第二天一个分割线
+  expect(dividers.length).toBe(1) // 首条消息前不显示分割线，仅跨天处显示
 
   const earliestNotice = renderer.root.findAll(
     (node) => node.props.children === 'earliestMessageNotice'
   )
-  expect(earliestNotice.length).toBe(1)
+  expect(earliestNotice.length).toBe(0)
 })
 
-test('MessageCenterDialog renders and mounts correctly when open', async () => {
+test('MessageCenterContent renders and mounts correctly', async () => {
   let renderer!: ReactTestRenderer
   await act(async () => {
     renderer = create(
-      <MessageCenterDialog
-        open={true}
-        onOpenChange={() => {}}
-        currentUserId="user-alice"
-      />
+      <MessageCenterContent currentUserId="user-alice" />
     )
     await Promise.resolve()
   })
@@ -356,12 +372,55 @@ test('MessageCenterDialog renders and mounts correctly when open', async () => {
   expect(renderer.root).toBeTruthy()
 })
 
+test('ChatWindow keeps single newlines and passes the line-break remark plugin', async () => {
+  const conv: ImConversation = {
+    id: 'conv-newlines',
+    type: 'direct',
+    is_pinned: false,
+    is_muted: false,
+    last_read_seq: 0,
+    latest_seq: 1,
+    unread_count: 0,
+    peer: { id: 'user-bob', username: 'bob', full_name: 'Bob' },
+    created_at: '2026-12-19T00:00:00Z',
+    updated_at: '2026-12-19T00:00:00Z',
+  }
+  const { imApi } = await import('@/lib/api')
+  imApi.getMessages = mock(async () => ({
+    messages: [
+      {
+        id: 'msg-newline',
+        conversation_id: conv.id,
+        seq: 1,
+        content: '第一行\n第二行\n第三行',
+        msg_type: 'text',
+        status: 'normal',
+        created_at: '2026-12-19T01:00:00Z',
+      },
+    ],
+    has_more: false,
+  }))
+
+  let renderer!: ReactTestRenderer
+  await act(async () => {
+    renderer = create(<ChatWindow conversation={conv} currentUserId="user-alice" />)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
+
+  const bubble = renderer.root.findAll(
+    (node) =>
+      node.props['data-testid'] === 'streamdown' &&
+      node.props.children === '第一行\n第二行\n第三行'
+  )[0]
+  expect(bubble).toBeTruthy()
+  expect(bubble.props['data-remark-plugin-count']).toBe('1')
+})
+
 test('selects the conversation requested by a mention card', async () => {
   const { imApi } = await import('@/lib/api')
   const systemConv: ImConversation = {
     id: 'conv-system',
     type: 'system',
-    team_id: 'team-1',
     is_pinned: true,
     is_muted: false,
     last_read_seq: 0,
@@ -373,7 +432,6 @@ test('selects the conversation requested by a mention card', async () => {
   const directConv: ImConversation = {
     id: 'conv-from-mention',
     type: 'direct',
-    team_id: 'team-1',
     is_pinned: false,
     is_muted: false,
     last_read_seq: 0,
@@ -392,9 +450,7 @@ test('selects the conversation requested by a mention card', async () => {
 
   await act(async () => {
     create(
-      <MessageCenterDialog
-        open
-        onOpenChange={() => {}}
+      <MessageCenterContent
         currentUserId="user-alice"
         initialConversationId={directConv.id}
         onInitialConversationHandled={handled}
@@ -405,7 +461,7 @@ test('selects the conversation requested by a mention card', async () => {
     await new Promise(resolve => setTimeout(resolve, 0))
   })
 
-  expect(imApi.listConversations).toHaveBeenCalledWith('team-1')
+  expect(imApi.listConversations).toHaveBeenCalled()
   expect(imApi.getMessages.mock.calls.map(call => call[0])).toEqual([
     directConv.id,
   ])
@@ -416,7 +472,6 @@ test('ChatWindow renders unread divider before first unread message', async () =
   const convWithUnread: ImConversation = {
     id: 'conv-with-unread',
     type: 'direct',
-    team_id: 'team-1',
     is_pinned: false,
     is_muted: false,
     last_read_seq: 1, // 已读到 seq 1
@@ -478,7 +533,6 @@ test('ChatWindow preserves textarea focus and enabled state while sending', asyn
   const conv: ImConversation = {
     id: 'conv-focus',
     type: 'direct',
-    team_id: 'team-1',
     is_pinned: false,
     is_muted: false,
     last_read_seq: 1,
@@ -496,7 +550,7 @@ test('ChatWindow preserves textarea focus and enabled state while sending', asyn
   })
 
   const textarea = renderer.root.findByType('textarea')
-  expect(textarea.props.disabled).toBe(false)
+  expect(Boolean(textarea.props.disabled)).toBe(false)
 
   act(() => {
     textarea.props.onChange({ target: { value: 'New message to send' } })
@@ -514,14 +568,13 @@ test('ChatWindow preserves textarea focus and enabled state while sending', asyn
   })
 
   expect(preventDefault).toHaveBeenCalledTimes(1)
-  expect(textarea.props.disabled).toBe(false)
+  expect(Boolean(textarea.props.disabled)).toBe(false)
 })
 
 test('ChatWindow splits text, image and file into ordered separate messages', async () => {
   const conv: ImConversation = {
     id: 'conv-split',
     type: 'direct',
-    team_id: 'team-1',
     is_pinned: false,
     is_muted: false,
     last_read_seq: 0,
@@ -593,7 +646,7 @@ test('ChatWindow splits text, image and file into ordered separate messages', as
   })
 
   const sendButton = renderer.root.findAll(
-    (node) => node.type === 'button' && node.props.children === 'send'
+    (node) => node.type === 'button' && node.props['aria-label'] === 'send'
   )[0]
   await act(async () => {
     await sendButton.props.onClick()
@@ -612,7 +665,6 @@ test('ChatWindow retries a failed draft with stable client message ids', async (
   const conv: ImConversation = {
     id: 'conv-retry',
     type: 'direct',
-    team_id: 'team-1',
     is_pinned: false,
     is_muted: false,
     last_read_seq: 0,
@@ -675,7 +727,7 @@ test('ChatWindow retries a failed draft with stable client message ids', async (
 
   const sendButton = () =>
     renderer.root.findAll(
-      (node) => node.type === 'button' && node.props.children === 'send'
+      (node) => node.type === 'button' && node.props['aria-label'] === 'send'
     )[0]
 
   await act(async () => {
@@ -693,7 +745,6 @@ test('ChatWindow keeps a live SSE message that arrives during the initial histor
   const conv: ImConversation = {
     id: 'conv-live-merge',
     type: 'direct',
-    team_id: 'team-1',
     is_pinned: false,
     is_muted: false,
     last_read_seq: 0,
@@ -773,7 +824,6 @@ test('ChatWindow discards a stale history response after switching conversations
   const convA: ImConversation = {
     id: 'conv-stale-a',
     type: 'direct',
-    team_id: 'team-1',
     is_pinned: false,
     is_muted: false,
     last_read_seq: 0,
@@ -857,7 +907,6 @@ test('ConversationList highlights search matches and keeps the unread badge', ()
     {
       id: 'conv-bob',
       type: 'direct',
-      team_id: 'team-1',
       is_pinned: false,
       is_muted: false,
       last_read_seq: 1,
@@ -875,7 +924,6 @@ test('ConversationList highlights search matches and keeps the unread badge', ()
   act(() => {
     renderer = create(
       <ConversationList
-        teamId="team-1"
         conversations={convs}
         selectedId={null}
         onSelect={(conv) => {
@@ -907,7 +955,6 @@ test('ConversationList shows the search-specific empty state', async () => {
   act(() => {
     renderer = create(
       <ConversationList
-        teamId="team-1"
         conversations={[]}
         selectedId={null}
         onSelect={() => {}}
@@ -944,7 +991,6 @@ test('ConversationList renders message search results and selects them', async (
   act(() => {
     renderer = create(
       <ConversationList
-        teamId="team-1"
         conversations={[]}
         selectedId={null}
         onSelect={() => {}}
@@ -976,7 +1022,6 @@ test('ChatWindow renders attachments without a filename caption and downloads fi
   const conv: ImConversation = {
     id: 'conv-files',
     type: 'direct',
-    team_id: 'team-1',
     is_pinned: false,
     is_muted: false,
     last_read_seq: 2,
@@ -986,6 +1031,7 @@ test('ChatWindow renders attachments without a filename caption and downloads fi
     created_at: '2026-11-04T00:00:00Z',
     updated_at: '2026-11-05T00:00:00Z',
   }
+  // Dynamic imports resolve the modules mocked at the top of this test file.
   const { imApi } = await import('@/lib/api')
   imApi.getMessages = mock(async () => ({
     messages: [
@@ -1057,12 +1103,11 @@ test('ChatWindow renders attachments without a filename caption and downloads fi
   ])
 })
 
-test('MessageCenterDialog loads conversations, applies live events and search jumps', async () => {
+test('MessageCenterContent loads conversations, applies live events and search jumps', async () => {
   const { imApi } = await import('@/lib/api')
   const systemConv: ImConversation = {
     id: 'conv-system',
     type: 'system',
-    team_id: 'team-1',
     is_pinned: true,
     is_muted: false,
     last_read_seq: 3,
@@ -1076,7 +1121,6 @@ test('MessageCenterDialog loads conversations, applies live events and search ju
   const directConv: ImConversation = {
     id: 'conv-direct-live',
     type: 'direct',
-    team_id: 'team-1',
     is_pinned: false,
     is_muted: false,
     last_read_seq: 2,
@@ -1104,15 +1148,10 @@ test('MessageCenterDialog loads conversations, applies live events and search ju
   })
 
   let unreadUpdates = 0
-  let dialogClosed = false
   let renderer!: ReactTestRenderer
   await act(async () => {
     renderer = create(
-      <MessageCenterDialog
-        open
-        onOpenChange={open => {
-          if (!open) dialogClosed = true
-        }}
+      <MessageCenterContent
         currentUserId="user-alice"
         onUnreadUpdated={() => {
           unreadUpdates += 1
@@ -1125,7 +1164,7 @@ test('MessageCenterDialog loads conversations, applies live events and search ju
 
   // 系统通知会话默认选中
   expect(nodeText(renderer.root)).toContain('systemNotifications')
-  expect(imApi.listConversations).toHaveBeenCalledWith('team-1')
+  expect(imApi.listConversations).toHaveBeenCalled()
 
   // The stream has no replay: reconnect reloads the current conversation.
   imApi.getMessages = mock(async () => ({
@@ -1184,7 +1223,6 @@ test('MessageCenterDialog loads conversations, applies live events and search ju
   expect(routerPush).toHaveBeenLastCalledWith(
     '/colsland/projects/11111111-1111-4111-8111-111111111111/documents/22222222-2222-4222-8222-222222222222?mention=33333333-3333-4333-8333-333333333333',
   )
-  expect(dialogClosed).toBe(true)
   act(() => {
     handlers!.onNewMessage({
       id: 'mention-live-invalid',
@@ -1263,14 +1301,13 @@ test('MessageCenterDialog loads conversations, applies live events and search ju
   await act(async () => {
     await newChat.props.onSelectUser('user-2')
   })
-  expect(imApi.createDirectConversation).toHaveBeenCalledWith('team-1', 'user-2')
+  expect(imApi.createDirectConversation).toHaveBeenCalledWith('user-2')
 })
 
 test('ChatWindow loads earlier history and removes a pending attachment', async () => {
   const conv: ImConversation = {
     id: 'conv-history',
     type: 'direct',
-    team_id: 'team-1',
     is_pinned: false,
     is_muted: false,
     last_read_seq: 1,
@@ -1349,7 +1386,6 @@ test('ChatWindow shows a toast when an attachment upload fails', async () => {
   const conv: ImConversation = {
     id: 'conv-upload-fail',
     type: 'direct',
-    team_id: 'team-1',
     is_pinned: false,
     is_muted: false,
     last_read_seq: 0,
@@ -1384,9 +1420,9 @@ test('ChatWindow shows a toast when an attachment upload fails', async () => {
 
 test('NewChatDialog filters candidates and selects a user', async () => {
   const { imApi } = await import('@/lib/api')
-  imApi.listTeamCandidates = mock(async () => [
-    { id: 'user-bob', username: 'bob', full_name: 'Bob', role: 'member' },
-    { id: 'user-charlie', username: 'charlie', full_name: 'Charlie', role: 'member' },
+  imApi.listContacts = mock(async () => [
+    { id: 'user-bob', username: 'bob', full_name: 'Bob' },
+    { id: 'user-charlie', username: 'charlie', full_name: 'Charlie' },
   ])
   const picked: string[] = []
 
@@ -1396,7 +1432,6 @@ test('NewChatDialog filters candidates and selects a user', async () => {
       <NewChatDialog
         open
         onOpenChange={() => {}}
-        teamId="team-1"
         onSelectUser={(userId) => picked.push(userId)}
       />
     )
@@ -1429,7 +1464,6 @@ test.each(['local', 'external'])('ChatWindow refreshes a historical approval in 
   const conv: ImConversation = {
     id: 'conv-approval',
     type: 'system',
-    team_id: 'team-1',
     is_pinned: false,
     is_muted: false,
     last_read_seq: 2,
@@ -1498,7 +1532,6 @@ test('ChatWindow refreshes an approval card the moment SSE delivers it', async (
   const conv: ImConversation = {
     id: 'conv-live-approval',
     type: 'system',
-    team_id: 'team-1',
     is_pinned: false,
     is_muted: false,
     last_read_seq: 0,
@@ -1557,5 +1590,115 @@ test('ChatWindow refreshes an approval card the moment SSE delivers it', async (
   expect(actions).toHaveLength(1)
   expect(actions[0].props.requestId).toBe('req-live')
   expect(nodeText(renderer.root)).toContain('x')
+  act(() => renderer.unmount())
+})
+
+test('ChatWindow disables the composer for a read-only direct conversation', async () => {
+  const conv: ImConversation = {
+    id: 'conv-readonly',
+    type: 'direct',
+    can_send: false,
+    is_pinned: false,
+    is_muted: false,
+    last_read_seq: 1,
+    latest_seq: 1,
+    unread_count: 0,
+    last_message_content: 'history',
+    peer: { id: 'user-bob', username: 'bob', full_name: 'Bob' },
+    created_at: '2026-11-04T00:00:00Z',
+    updated_at: '2026-11-05T00:00:00Z',
+  }
+  let renderer!: ReactTestRenderer
+  await act(async () => {
+    renderer = create(<ChatWindow conversation={conv} currentUserId="user-alice" />)
+    await Promise.resolve()
+    await Promise.resolve()
+  })
+
+  expect(nodeText(renderer.root)).toContain('directChatReadOnly')
+  expect(
+    renderer.root.findAll((node) => node.type === 'textarea')
+  ).toHaveLength(0)
+})
+
+test('ChatWindow renders team notifications as cards and switches teams', async () => {
+  const conv: ImConversation = {
+    id: 'conv-system',
+    type: 'system',
+    is_pinned: true,
+    is_muted: false,
+    last_read_seq: 0,
+    latest_seq: 1,
+    unread_count: 1,
+    peer: null,
+    created_at: '2026-12-18T00:00:00Z',
+    updated_at: '2026-12-19T00:00:00Z',
+  }
+  // Dynamic import resolves the module mocked at the top of this test file.
+  const { imApi } = await import('@/lib/api')
+  imApi.getMessages = mock(async () => ({
+    messages: [
+      {
+        id: 'msg-team-card',
+        conversation_id: 'conv-system',
+        seq: 1,
+        content:
+          '**[Research Team] 新成员加入**\n\n**长相思兮长相忆** 已加入团队，角色为 **member**。',
+        msg_type: 'system_notice',
+        payload: {
+          type: 'team.member_added',
+          title: '新成员加入',
+          body: '**长相思兮长相忆** 已加入团队，角色为 **member**。',
+          team_id: 'team-2',
+          team_name: 'Research Team',
+          data: {
+            team_id: 'team-2',
+            team_name: 'Research Team',
+          },
+          presentation: {
+            kind: 'card',
+            card_type: 'team_notice',
+            version: 1,
+          },
+        },
+        sender_id: null,
+        status: 'normal',
+        created_at: '2026-12-19T01:02:00Z',
+      },
+    ],
+    has_more: false,
+  }))
+  teamContextValue.setCurrentTeam.mockClear()
+  // Dynamic import resolves the mocked sonner module for this test.
+  const { toast } = await import('sonner')
+  toast.success.mockClear()
+
+  let renderer!: ReactTestRenderer
+  await act(async () => {
+    renderer = create(
+      <ChatWindow conversation={conv} currentUserId="user-alice" />
+    )
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
+
+  const card = renderer.root.findByProps({
+    'data-testid': 'im-team-notification',
+  })
+  expect(nodeText(card)).toContain('Research Team')
+  expect(nodeText(card)).toContain('新成员加入')
+  expect(nodeText(card)).toContain('长相思兮长相忆')
+
+  const switchButton = renderer.root.findByProps({
+    'data-testid': 'team-notice-switch',
+  })
+  act(() => {
+    switchButton.props.onClick({ stopPropagation() {} })
+  })
+  expect(teamContextValue.setCurrentTeam).toHaveBeenCalledWith({
+    id: 'team-2',
+    name: 'Research Team',
+  })
+  expect(toast.success).toHaveBeenCalledTimes(1)
+
   act(() => renderer.unmount())
 })

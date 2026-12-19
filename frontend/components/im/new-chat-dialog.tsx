@@ -3,7 +3,7 @@
 import * as React from 'react'
 import { useTranslations } from '@/lib/i18n'
 import { Search, UserPlus } from 'lucide-react'
-import { imApi, type ImTeamChatCandidate } from '@/lib/api'
+import { imApi, type ImChatCandidate } from '@/lib/api'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
@@ -13,24 +13,23 @@ import { Skeleton } from '@/components/ui/skeleton'
 interface NewChatDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  teamId: string
   onSelectUser: (userId: string) => void
 }
 
-export function NewChatDialog({ open, onOpenChange, teamId, onSelectUser }: NewChatDialogProps) {
+export function NewChatDialog({ open, onOpenChange, onSelectUser }: NewChatDialogProps) {
   const t = useTranslations('notifications.im')
-  const [candidates, setCandidates] = React.useState<ImTeamChatCandidate[]>([])
+  const [candidates, setCandidates] = React.useState<ImChatCandidate[]>([])
   const [loading, setLoading] = React.useState(false)
   const [search, setSearch] = React.useState('')
 
   React.useEffect(() => {
-    if (!open || !teamId) return
+    if (!open) return
     let active = true
     setLoading(true)
-    // 换团队/重新打开时立刻清空上一轮候选，避免请求中或失败后残留旧成员
+    // 重新打开时立刻清空上一轮候选，避免请求中或失败后残留旧联系人
     setCandidates([])
     imApi
-      .listTeamCandidates(teamId)
+      .listContacts()
       .then((data) => {
         if (active) setCandidates(data)
       })
@@ -43,7 +42,7 @@ export function NewChatDialog({ open, onOpenChange, teamId, onSelectUser }: NewC
     return () => {
       active = false
     }
-  }, [open, teamId])
+  }, [open])
 
   const filtered = candidates.filter((c) => {
     const q = search.trim().toLowerCase()

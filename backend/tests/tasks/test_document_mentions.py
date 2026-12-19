@@ -20,6 +20,7 @@ from app.models.colsland import (
 from app.models.im import (
     ImConversation,
     ImConversationParticipant,
+    ImConversationType,
     ImMessage,
     ImMessageStatus,
     ImMessageType,
@@ -300,7 +301,9 @@ async def test_concurrent_events_share_conversation_with_unique_increasing_seq(d
     assert result["delivered"] == 2
     messages = await ImMessage.all().order_by("seq")
     assert [message.seq for message in messages] == [1, 2]
-    conversation = await ImConversation.get(team_id=team.id, user1_id=recipient.id)
+    conversation = await ImConversation.get(
+        type=ImConversationType.SYSTEM, user1_id=recipient.id
+    )
     assert conversation.latest_seq == 2
     assert len({message.seq for message in messages}) == 2
 
@@ -310,7 +313,7 @@ async def test_recovery_after_commit_reuses_rows_and_repairs_side_effects(db):
     team, recipient, project, document, event = await _seed_event()
 
     conversation = await im_service.get_or_create_system_conversation(
-        team.id, recipient.id
+        recipient.id
     )
     client_msg_id = task.mention_message_client_msg_id(event)
     message = await ImMessage.create(
@@ -426,7 +429,9 @@ async def test_refresh_failure_retries_committed_message_after_lease_expires(db)
     assert recovered.status == task.EVENT_STATUS_DELIVERED
     assert await Notification.filter(id=pending.notification_id).count() == 1
     assert await ImMessage.filter(conversation_id=message.conversation_id).count() == 1
-    conversation = await ImConversation.get(team_id=team.id, user1_id=recipient.id)
+    conversation = await ImConversation.get(
+        type=ImConversationType.SYSTEM, user1_id=recipient.id
+    )
     assert conversation.latest_seq == message.seq
     assert refresh.await_count == 2
     assert refresh.await_args.args[1].id == message.id
@@ -457,7 +462,7 @@ async def test_redis_failure_keeps_committed_mention_retryable(db):
 @pytest.mark.asyncio
 async def test_legacy_backfill_skips_mention_notifications(db):
     team, recipient, _project, _document, _event = await _seed_event()
-    await im_service.get_or_create_system_conversation(team.id, recipient.id)
+    await im_service.get_or_create_system_conversation(recipient.id)
 
     ordinary = await Notification.create(
         scope=NotificationScope.USER,
@@ -486,7 +491,7 @@ async def test_legacy_backfill_skips_mention_notifications(db):
         "app.services.im_redis.get_redis",
         new=AsyncMock(side_effect=RuntimeError("redis unavailable")),
     ):
-        await sync_legacy_notifications_for_user(team.id, recipient.id)
+        await sync_legacy_notifications_for_user(recipient.id)
 
     messages = await ImMessage.all()
     assert len(messages) == 1

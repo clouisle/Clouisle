@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 CONV_SEQ_KEY_PREFIX = "im:conv:{}:seq"
 CONV_LOCK_PREFIX = "im:lock:conv:{}"
-CREATE_CONV_LOCK_PREFIX = "im:lock:create_conv:{}:{}:{}"
+CREATE_CONV_LOCK_PREFIX = "im:lock:create_conv:{}:{}"
 DEDUP_KEY_PREFIX = "im:dedup:{}"
 DEDUP_RESULT_PREFIX = "im:msg_result:{}:{}"
 USER_TOTAL_UNREAD_PREFIX = "im:user:{}:total_unread"
@@ -147,11 +147,9 @@ def get_conversation_lock(conversation_id: UUID) -> DistributedLock:
     return DistributedLock(CONV_LOCK_PREFIX.format(conversation_id), lease_seconds=10)
 
 
-def get_create_conversation_lock(team_id: UUID, u1: UUID, u2: UUID) -> DistributedLock:
+def get_create_conversation_lock(u1: UUID, u2: UUID) -> DistributedLock:
     """获取创建会话的分布式锁，防止并发创建重复会话。"""
-    return DistributedLock(
-        CREATE_CONV_LOCK_PREFIX.format(team_id, u1, u2), lease_seconds=5
-    )
+    return DistributedLock(CREATE_CONV_LOCK_PREFIX.format(u1, u2), lease_seconds=5)
 
 
 async def generate_next_seq(conversation_id: UUID) -> int:

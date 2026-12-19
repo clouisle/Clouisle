@@ -17,13 +17,13 @@ afterEach(() => {
 
 describe('imApi', () => {
   test('constructs conversation, message, read and search requests', async () => {
-    await imApi.listConversations('team-1')
-    expect(get).toHaveBeenCalledWith('/im/conversations', { params: { team_id: 'team-1' } })
+    await imApi.listConversations()
+    expect(get).toHaveBeenCalledWith('/im/conversations')
 
-    await imApi.createDirectConversation('team-1', 'user-2')
-    expect(post).toHaveBeenCalledWith('/im/conversations/direct', { team_id: 'team-1', target_user_id: 'user-2' }, undefined)
-    await imApi.createDirectConversation('team-1', 'user-2', { silent: true })
-    expect(post).toHaveBeenLastCalledWith('/im/conversations/direct', { team_id: 'team-1', target_user_id: 'user-2' }, { silent: true })
+    await imApi.createDirectConversation('user-2')
+    expect(post).toHaveBeenCalledWith('/im/conversations/direct', { target_user_id: 'user-2' }, undefined)
+    await imApi.createDirectConversation('user-2', { silent: true })
+    expect(post).toHaveBeenLastCalledWith('/im/conversations/direct', { target_user_id: 'user-2' }, { silent: true })
 
     await imApi.getMessages('conv-1', { before_seq: 10, limit: 20 })
     expect(get).toHaveBeenCalledWith('/im/conversations/conv-1/messages', { params: { before_seq: 10, limit: 20 } })
@@ -37,11 +37,11 @@ describe('imApi', () => {
     await imApi.getUnreadCount({ silent: true })
     expect(get).toHaveBeenCalledWith('/im/unread-count', { silent: true, skipAuthRedirect: undefined })
 
-    await imApi.listTeamCandidates('team-1')
-    expect(get).toHaveBeenCalledWith('/im/team-members', { params: { team_id: 'team-1' } })
+    await imApi.listContacts()
+    expect(get).toHaveBeenCalledWith('/im/contacts')
 
-    await imApi.searchMessages('team-1', 'keyword', 10)
-    expect(get).toHaveBeenCalledWith('/im/search', { params: { team_id: 'team-1', q: 'keyword', limit: 10 } })
+    await imApi.searchMessages('keyword', 10)
+    expect(get).toHaveBeenCalledWith('/im/search', { params: { q: 'keyword', limit: 10 } })
   })
 
   test('subscribeEvents handles SSE events and allows aborting', async () => {

@@ -285,6 +285,10 @@ export function WebhookSettingsTab({ settings, onSettingsChange, canUpdate, cred
                 <li><code className="bg-background px-1 rounded">{'{{title}}'}</code> - {t('webhook.placeholderTitle')}</li>
                 <li><code className="bg-background px-1 rounded">{'{{content}}'}</code> - {t('webhook.placeholderContent')}</li>
                 <li><code className="bg-background px-1 rounded">{'{{link_url}}'}</code> - {t('webhook.placeholderLinkUrl')}</li>
+                <li><code className="bg-background px-1 rounded">{'{{link_label}}'}</code> - {t('webhook.placeholderLinkLabel')}</li>
+                <li><code className="bg-background px-1 rounded">{'{{action_label}}'}</code> - {t('webhook.placeholderActionLabel')}</li>
+                <li><code className="bg-background px-1 rounded">{'{{action_url}}'}</code> - {t('webhook.placeholderActionUrl')}</li>
+                <li><code className="bg-background px-1 rounded">{'{{actions}}'}</code> - {t('webhook.placeholderActions')}</li>
               </ul>
             </div>
           </div>

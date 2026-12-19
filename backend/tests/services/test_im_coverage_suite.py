@@ -42,17 +42,24 @@ def _stub_team_membership_guard(monkeypatch: pytest.MonkeyPatch) -> None:
     async def _allow(*args: object, **kwargs: object) -> None:
         return None
 
-    monkeypatch.setattr(im_service, "_ensure_active_team_member", _allow)
+    monkeypatch.setattr(im_service, "check_users_share_active_team", _allow)
+
+    async def _no_shared_peers(*args: object, **kwargs: object) -> set:
+        return set()
+
+    monkeypatch.setattr(
+        im_service, "_peer_ids_with_shared_active_team", _no_shared_peers
+    )
 
 
 @pytest.fixture(autouse=True)
-def _stub_notification_team_resolution(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Backfill tests provide their own rows; skip the real membership lookup."""
+def _stub_backfill_team_membership(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Backfill only needs the user's visible team ids; avoid live DB access."""
 
-    async def _none(_notification: object) -> None:
-        return None
-
-    monkeypatch.setattr(im_system_bridge, "_resolve_notification_team_id", _none)
+    query = MagicMock(values_list=AsyncMock(return_value=[]))
+    monkeypatch.setattr(
+        "app.models.user.TeamMember.filter", MagicMock(return_value=query)
+    )
 
 
 # ============================================================================
@@ -97,7 +104,7 @@ async def test_im_redis_helpers_and_error_branches() -> None:
     # get_conversation_lock & get_create_conversation_lock
     assert im_redis.get_conversation_lock(conv_id).key.startswith("im:lock:conv:")
     assert im_redis.get_create_conversation_lock(
-        uuid4(), user_id, uuid4()
+        user_id, uuid4()
     ).key.startswith("im:lock:create_conv:")
 
     # generate_next_seq: seq == 1 且 DB 存在历史消息
@@ -210,27 +217,26 @@ async def test_im_redis_helpers_and_error_branches() -> None:
 
 @pytest.mark.asyncio
 async def test_get_or_create_direct_conversation_branches() -> None:
-    team_id = uuid4()
     u1 = uuid4()
     u2 = uuid4()
 
     # 1. 已存在
     mock_conv = MagicMock(id=uuid4(), type=ImConversationType.DIRECT)
     with (
-        patch("app.services.im_service.check_users_in_same_team", return_value=None),
+        patch("app.services.im_service.check_users_share_active_team", return_value=None),
         patch(
             "app.models.im.ImConversation.filter",
             return_value=AsyncMock(first=AsyncMock(return_value=mock_conv)),
         ),
         patch("app.services.im_service._ensure_participants", return_value=None),
     ):
-        conv = await im_service.get_or_create_direct_conversation(team_id, u1, u2)
+        conv = await im_service.get_or_create_direct_conversation(u1, u2)
         assert conv.id == mock_conv.id
 
     # 2. 并发冲突 IntegrityError，二次查出已有
     with (
         patch("app.services.im_service.in_transaction", fake_tx),
-        patch("app.services.im_service.check_users_in_same_team", return_value=None),
+        patch("app.services.im_service.check_users_share_active_team", return_value=None),
         patch(
             "app.models.im.ImConversation.filter",
             side_effect=[
@@ -244,7 +250,7 @@ async def test_get_or_create_direct_conversation_branches() -> None:
         ),
         patch("app.services.im_service._ensure_participants", return_value=None),
     ):
-        conv = await im_service.get_or_create_direct_conversation(team_id, u1, u2)
+        conv = await im_service.get_or_create_direct_conversation(u1, u2)
         assert conv.id == mock_conv.id
 
 
@@ -253,7 +259,6 @@ async def test_get_or_create_system_conversation_branches(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _stub_system_conversation_lock(monkeypatch)
-    team_id = uuid4()
     user_id = uuid4()
     mock_conv = MagicMock(id=uuid4(), type=ImConversationType.SYSTEM)
 
@@ -265,7 +270,7 @@ async def test_get_or_create_system_conversation_branches(
         ),
         patch("app.services.im_service._ensure_participants", return_value=None),
     ):
-        conv = await im_service.get_or_create_system_conversation(team_id, user_id)
+        conv = await im_service.get_or_create_system_conversation(user_id)
         assert conv.id == mock_conv.id
 
     # 2. 冲突 IntegrityError 并二次恢复
@@ -285,7 +290,7 @@ async def test_get_or_create_system_conversation_branches(
         ),
         patch("app.services.im_service._ensure_participants", return_value=None),
     ):
-        conv = await im_service.get_or_create_system_conversation(team_id, user_id)
+        conv = await im_service.get_or_create_system_conversation(user_id)
         assert conv.id == mock_conv.id
 
 
@@ -368,7 +373,6 @@ async def test_send_direct_message_error_and_success_branches() -> None:
 
 @pytest.mark.asyncio
 async def test_send_system_message_flow() -> None:
-    team_id = uuid4()
     recipient_id = uuid4()
     conv = MagicMock(id=uuid4(), save=AsyncMock())
     mock_msg = MagicMock(
@@ -397,7 +401,7 @@ async def test_send_system_message_flow() -> None:
         ) as mock_pub,
     ):
         msg = await im_service.send_system_message(
-            team_id, recipient_id, "system notice"
+            recipient_id, "system notice"
         )
         assert msg.id == mock_msg.id
         mock_pub.assert_called_once()
@@ -453,7 +457,13 @@ async def test_get_messages_cursor_branches() -> None:
 async def test_mark_conversation_read_branches() -> None:
     conv_id = uuid4()
     user_id = uuid4()
-    conv = MagicMock(id=conv_id, latest_seq=10)
+    conv = MagicMock(
+        id=conv_id,
+        latest_seq=10,
+        type=ImConversationType.DIRECT,
+        user1_id=user_id,
+        user2_id=uuid4(),
+    )
     part = MagicMock(last_read_seq=5, save=AsyncMock())
 
     with (
@@ -520,13 +530,11 @@ async def test_get_global_unread_count_unmitigated_rebuild() -> None:
 
 @pytest.mark.asyncio
 async def test_search_messages_flow() -> None:
-    team_id = uuid4()
     user_id = uuid4()
     peer_id = uuid4()
 
     conv = MagicMock(
         id=uuid4(),
-        team_id=team_id,
         type=ImConversationType.DIRECT,
         user1_id=user_id,
         user2_id=peer_id,
@@ -572,7 +580,7 @@ async def test_search_messages_flow() -> None:
             return_value=AsyncMock(all=AsyncMock(return_value=[mock_peer])),
         ),
     ):
-        results = await im_service.search_messages(team_id, user_id, "target")
+        results = await im_service.search_messages(user_id, "target")
         assert len(results) == 1
         assert results[0]["content"] == "hello target query"
         assert results[0]["peer"]["username"] == "bob"
@@ -612,7 +620,6 @@ async def test_bridge_notification_team_scope() -> None:
 
 @pytest.mark.asyncio
 async def test_sync_legacy_notifications_for_user_full() -> None:
-    team_id = uuid4()
     user_id = uuid4()
     conv = MagicMock(id=uuid4(), latest_seq=0, save=AsyncMock())
     part = MagicMock(last_read_seq=0, save=AsyncMock())
@@ -676,7 +683,7 @@ async def test_sync_legacy_notifications_for_user_full() -> None:
             "app.services.im_redis.increment_user_unread", new_callable=AsyncMock
         ) as mock_incr,
     ):
-        await im_system_bridge.sync_legacy_notifications_for_user(team_id, user_id)
+        await im_system_bridge.sync_legacy_notifications_for_user(user_id)
         assert mock_msg_create.call_count == 2
         assert conv.latest_seq == 2
         assert part.last_read_seq == 1  # n1 已读，游标停在 1
@@ -696,7 +703,7 @@ async def test_im_service_residual_branches(monkeypatch: pytest.MonkeyPatch) -> 
     mock_new_conv = MagicMock(id=uuid4())
     with (
         patch("app.services.im_service.in_transaction", fake_tx),
-        patch("app.services.im_service.check_users_in_same_team", return_value=None),
+        patch("app.services.im_service.check_users_share_active_team", return_value=None),
         patch(
             "app.models.im.ImConversation.filter",
             return_value=AsyncMock(first=AsyncMock(return_value=None)),
@@ -704,13 +711,13 @@ async def test_im_service_residual_branches(monkeypatch: pytest.MonkeyPatch) -> 
         patch("app.models.im.ImConversation.create", return_value=mock_new_conv),
         patch("app.models.im.ImConversationParticipant.create", new_callable=AsyncMock),
     ):
-        c = await im_service.get_or_create_direct_conversation(team_id, u1, u2)
+        c = await im_service.get_or_create_direct_conversation(u1, u2)
         assert c.id == mock_new_conv.id
 
     # 3. get_or_create_direct_conversation 冲突后第二次仍 None 抛 IntegrityError
     with (
         patch("app.services.im_service.in_transaction", fake_tx),
-        patch("app.services.im_service.check_users_in_same_team", return_value=None),
+        patch("app.services.im_service.check_users_share_active_team", return_value=None),
         patch(
             "app.models.im.ImConversation.filter",
             return_value=AsyncMock(first=AsyncMock(return_value=None)),
@@ -721,7 +728,7 @@ async def test_im_service_residual_branches(monkeypatch: pytest.MonkeyPatch) -> 
         ),
     ):
         with pytest.raises(IntegrityError):
-            await im_service.get_or_create_direct_conversation(team_id, u1, u2)
+            await im_service.get_or_create_direct_conversation(u1, u2)
 
     # 4. get_or_create_system_conversation 正常新建成功
     mock_sys_conv = MagicMock(id=uuid4())
@@ -734,7 +741,7 @@ async def test_im_service_residual_branches(monkeypatch: pytest.MonkeyPatch) -> 
         patch("app.models.im.ImConversation.create", return_value=mock_sys_conv),
         patch("app.models.im.ImConversationParticipant.create", new_callable=AsyncMock),
     ):
-        c = await im_service.get_or_create_system_conversation(team_id, u1)
+        c = await im_service.get_or_create_system_conversation(u1)
         assert c.id == mock_sys_conv.id
 
     # 5. get_or_create_system_conversation 冲突后第二次仍 None 抛 IntegrityError
@@ -750,7 +757,7 @@ async def test_im_service_residual_branches(monkeypatch: pytest.MonkeyPatch) -> 
         ),
     ):
         with pytest.raises(IntegrityError):
-            await im_service.get_or_create_system_conversation(team_id, u1)
+            await im_service.get_or_create_system_conversation(u1)
 
     # 6. _ensure_participants: 部分缺失并成功创建，部分抛异常忽略
     part_query = MagicMock()
@@ -806,7 +813,7 @@ async def test_im_service_residual_branches(monkeypatch: pytest.MonkeyPatch) -> 
         ),
     ):
         res = await im_service.send_system_message(
-            team_id, u1, "hi", client_msg_id="uuid"
+            u1, "hi", client_msg_id="uuid"
         )
         assert res.id == mock_msg.id
 
@@ -882,7 +889,7 @@ async def test_im_service_residual_branches(monkeypatch: pytest.MonkeyPatch) -> 
         ),
         patch("app.services.im_redis.rebuild_unread_cache", new_callable=AsyncMock),
     ):
-        items = await im_service.list_conversations(team_id, u1)
+        items = await im_service.list_conversations(u1)
         assert len(items) == 2
         assert items[0]["is_pinned"] is True
         assert items[1]["unread_count"] == 2
@@ -899,7 +906,13 @@ async def test_im_service_residual_branches(monkeypatch: pytest.MonkeyPatch) -> 
         assert exc.value.status_code == 403
 
     # 11. mark_conversation_read 参与者不存在
-    valid_conv = MagicMock(id=uuid4(), latest_seq=1)
+    valid_conv = MagicMock(
+        id=uuid4(),
+        latest_seq=1,
+        type=ImConversationType.DIRECT,
+        user1_id=u1,
+        user2_id=uuid4(),
+    )
     with (
         patch(
             "app.models.im.ImConversation.filter",
@@ -921,7 +934,7 @@ async def test_im_service_residual_branches(monkeypatch: pytest.MonkeyPatch) -> 
             )
         ),
     ):
-        assert await im_service.search_messages(team_id, u1, "query") == []
+        assert await im_service.search_messages(u1, "query") == []
 
     # 13. bridge_notification_to_im user scope 且未带 team_id
     notif_no_team = Notification(
@@ -934,21 +947,7 @@ async def test_im_service_residual_branches(monkeypatch: pytest.MonkeyPatch) -> 
     )
     notif_no_team.user_id = u1
     notif_no_team.team_id = None
-    mock_tm = MagicMock(team_id=team_id)
-    member_query = MagicMock()
-    member_query.order_by = MagicMock(
-        return_value=MagicMock(first=AsyncMock(return_value=mock_tm))
-    )
     with (
-        patch(
-            "app.services.im_system_bridge._resolve_notification_team_id",
-            new_callable=AsyncMock,
-            return_value=team_id,
-        ),
-        patch(
-            "app.models.user.TeamMember.filter",
-            return_value=member_query,
-        ),
         patch(
             "app.services.im_service.send_system_message", new_callable=AsyncMock
         ) as mock_send,
@@ -987,7 +986,7 @@ async def test_im_service_residual_branches(monkeypatch: pytest.MonkeyPatch) -> 
             "app.models.im.ImMessage.create", new_callable=AsyncMock
         ) as mock_msg_create,
     ):
-        await im_system_bridge.sync_legacy_notifications_for_user(team_id, u1)
+        await im_system_bridge.sync_legacy_notifications_for_user(u1)
         # 没有历史通知时不写入任何消息
         mock_msg_create.assert_not_called()
 
@@ -1135,7 +1134,7 @@ async def test_im_service_more_detailed_branches() -> None:
             return_value=AsyncMock(all=AsyncMock(return_value=[])),
         ),
     ):
-        items = await im_service.list_conversations(team_id, u1)
+        items = await im_service.list_conversations(u1)
         assert len(items) == 1
         assert items[0]["unread_count"] == 5
 
@@ -1187,7 +1186,7 @@ async def test_im_service_more_detailed_branches() -> None:
             "app.services.im_redis.increment_user_unread", new_callable=AsyncMock
         ) as mock_incr_unread,
     ):
-        await im_system_bridge.sync_legacy_notifications_for_user(team_id, u1)
+        await im_system_bridge.sync_legacy_notifications_for_user(u1)
         mock_incr_unread.assert_not_called()  # 全部已读，不增加未读数
         # seq 从会话当前 latest_seq 续写，已读游标推进到新写入消息的 seq
         assert part_all_read.last_read_seq == start_seq + 1
@@ -1231,7 +1230,7 @@ async def test_im_exact_branch_gap_closure() -> None:
         ),
     ):
         msg = await im_service.send_system_message(
-            team_id, u1, "text", client_msg_id="dupe-sys"
+            u1, "text", client_msg_id="dupe-sys"
         )
         assert msg.id == existing_sys_msg.id
 
@@ -1260,7 +1259,7 @@ async def test_im_exact_branch_gap_closure() -> None:
             ),
         ),
     ):
-        assert await im_service.search_messages(team_id, u1, "notfound") == []
+        assert await im_service.search_messages(u1, "notfound") == []
 
     # 4. search_messages 搜索命中包含系统会话消息（peer 为 None）
     sys_msg = MagicMock(
@@ -1295,7 +1294,7 @@ async def test_im_exact_branch_gap_closure() -> None:
             ),
         ),
     ):
-        res = await im_service.search_messages(team_id, u1, "matched")
+        res = await im_service.search_messages(u1, "matched")
         assert len(res) == 1
         assert res[0]["conversation_type"] == "system"
         assert res[0]["peer"] is None
@@ -1306,7 +1305,7 @@ async def test_im_exact_branch_gap_closure() -> None:
         return_value=AsyncMock(first=AsyncMock(return_value=None)),
     ):
         await im_system_bridge.sync_legacy_notifications_for_user(
-            team_id, u1
+            u1
         )  # conv 为 None 直接返回
 
     with (
@@ -1339,7 +1338,7 @@ async def test_im_exact_branch_gap_closure() -> None:
         ) as mock_msg_create,
     ):
         # 已存在会话不再整体短路；没有新的历史通知时不写入任何消息
-        await im_system_bridge.sync_legacy_notifications_for_user(team_id, u1)
+        await im_system_bridge.sync_legacy_notifications_for_user(u1)
         mock_msg_create.assert_not_called()
 
     # 6. bridge_notification_to_im title 已经在 content 中，以及 team scope 成员为空
@@ -1388,7 +1387,6 @@ async def test_final_branch_push() -> None:
     mock_conv_no_peer = MagicMock(
         id=uuid4(),
         type=MagicMock(value="direct"),
-        team_id=uuid4(),
         user1_id=fake_user.id,
         user2_id=fake_user.id,
         latest_seq=0,
@@ -1398,7 +1396,6 @@ async def test_final_branch_push() -> None:
         updated_at=MagicMock(isoformat=lambda: "2026-11-04T00:00:00Z"),
     )
     with (
-        patch("app.api.v1.endpoints.im.check_team_access", return_value=None),
         patch(
             "app.services.im_service.get_or_create_direct_conversation",
             return_value=mock_conv_no_peer,
@@ -1412,7 +1409,7 @@ async def test_final_branch_push() -> None:
         from app.schemas.im import DirectConversationCreate
 
         resp = await im_endpoints.create_or_get_direct_conversation(
-            DirectConversationCreate(team_id=uuid4(), target_user_id=uuid4()),
+            DirectConversationCreate(target_user_id=uuid4()),
             current_user=fake_user,
         )
         assert resp["data"].peer is None
@@ -1457,15 +1454,12 @@ async def test_final_branch_push() -> None:
     notif.team_id = None
     with (
         patch(
-            "app.models.user.TeamMember.filter",
-            return_value=AsyncMock(first=AsyncMock(return_value=None)),
-        ),
-        patch(
             "app.services.im_service.send_system_message", new_callable=AsyncMock
         ) as mock_send,
     ):
         await im_system_bridge.bridge_notification_to_im(notif)
-        mock_send.assert_not_called()
+        mock_send.assert_awaited_once()
+        assert mock_send.await_args.kwargs["recipient_user_id"] == notif.user_id
 
     conv = MagicMock(id=uuid4(), latest_seq=0, save=AsyncMock())
     n = Notification(
@@ -1511,7 +1505,7 @@ async def test_final_branch_push() -> None:
         ),
         patch("app.services.im_redis.increment_user_unread", new_callable=AsyncMock),
     ):
-        await im_system_bridge.sync_legacy_notifications_for_user(uuid4(), uuid4())
+        await im_system_bridge.sync_legacy_notifications_for_user(uuid4())
 
     foreign_conv = MagicMock(
         id=uuid4(), type=ImConversationType.DIRECT, user1_id=uuid4(), user2_id=uuid4()

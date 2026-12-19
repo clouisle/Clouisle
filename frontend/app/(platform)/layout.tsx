@@ -24,6 +24,8 @@ export default function PlatformLayout({
   const isWorkflowEditor = pathname?.match(/^\/app\/apps\/workflow\/[^/]+$/)
   // 代理编排页使用内部滚动，避免 main 被撑高
   const isAgentConfig = pathname?.match(/^\/app\/apps\/[^/]+$/)
+  // 消息中心使用内部双栏滚动，避免页面整体滚动
+  const isMessagesPage = pathname === '/app/messages'
 
   // Render all onboarding tours
   const renderTours = () => (
@@ -33,6 +35,17 @@ export default function PlatformLayout({
       ))}
     </>
   )
+
+  // 消息中心独立页面：不沿用平台 header/页面外壳，只渲染双栏消息内容
+  if (isMessagesPage) {
+    return (
+      <AuthGuard>
+        <TeamProvider>
+          <main className="h-screen w-full overflow-hidden">{content}</main>
+        </TeamProvider>
+      </AuthGuard>
+    )
+  }
 
   if (isWorkflowEditor) {
     return (

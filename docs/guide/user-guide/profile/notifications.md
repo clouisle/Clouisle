@@ -1,8 +1,10 @@
 # Notifications
 
-This guide explains how to view and manage notifications in Clouisle.
+This guide explains how to view and manage notifications and direct messages in Clouisle.
 
 ## Overview
+
+The message center is a personal, user-scoped inbox at `/app/messages`. It is shared across all teams you belong to: there is no team switcher inside the message center, and the bell badge shows the total unread count across teams.
 
 Notifications keep you informed about:
 
@@ -22,64 +24,38 @@ Notifications keep you informed about:
 
 **Displayed in the application:**
 - Bell icon in the navigation bar
-- Badge shows the unread count
+- Badge shows the global unread count across all teams
 - Persistent until marked as read
 
-**Notification center:**
-```
-┌─────────────────────────────────────────┐
-│ 🔔 Notifications (5)        [Mark All] │
-├─────────────────────────────────────────┤
-│                                         │
-│ ✅ Workflow completed                   │
-│    "Document Summarizer" finished      │
-│    1 hour ago                           │
-│    [View]                               │
-│                                         │
-│ 📄 Document processed                   │
-│    "sales_report.pdf" is ready         │
-│    Yesterday                            │
-│    [View]                               │
-│                                         │
-│ 🔒 New login detected                   │
-│    From a new location                  │
-│    2 days ago                           │
-│    [View]                               │
-│                                         │
-│ [View All Notifications]                │
-│                                         │
-└─────────────────────────────────────────┘
-```
+**Personal message center:**
+- One **System Notifications** conversation per user receives platform announcements, security alerts, workflow results, document mentions, and approval cards.
+- Message presentation is explicit: normal notifications (including admin-created ones) render as Markdown, while workflow pause approvals, tool approvals, and document mentions render as action cards. Workflow, knowledge-base, and admin notification link targets are not shown as jump buttons yet.
+- Team-related notifications show the originating team name before the title (for example `[Research Team] New member joined`), including membership, models, agents, workflows, knowledge-base processing, tool approvals, and notices created by administrators.
+- Team-context notifications are rendered as cards with an event icon, title, Markdown details, and a clickable team label; clicking the team switches the current team in the workspace. Approval and document-mention action cards keep their action buttons, and older team notifications upgrade to the card form when their payload carries team context.
+- Direct conversations are personal: the same two users keep one direct conversation regardless of which team they currently share. Starting a direct chat, sending messages, and uploading attachments require sharing at least one active, non-deleted team. If you no longer share any team, message history and attachments stay readable but the composer is disabled.
+- Contacts and message search cover all your teams; there is no team switcher inside the message center.
+- Attachments in direct conversations are visible to both participants and are authorized by conversation participation.
 
 > **Note:** Per-user notification preferences (email digests, per-type toggles, quiet hours, push notifications) are **not implemented**. Notification configuration is global and managed by administrators (see [Notification Preferences](../settings/notification-preferences.md)).
 
 ## Accessing Notifications
 
-### Notification Center
+### Message Center
 
 **Steps:**
 
-1. Click the **bell icon** (🔔) in the navigation bar
-2. The notification panel opens
-3. View recent notifications
-4. Click a notification to view details
+1. Click the **bell icon** (🔔) in the navigation bar (or open `/app/messages`)
+2. The standalone message center page opens with your System Notifications conversation and direct chats
+3. Select a conversation to read its messages, or select **New Direct Message** to choose a contact from any team you share
+4. Search conversations and chat history across all your teams
 
 **Badge indicator:**
-- The badge shows the unread count
+- The badge shows the total unread count across all conversations and teams
 - Disappears when everything is read
 
-### Notification Page
+### External Channels
 
-**View all notifications:**
-
-1. Click **"View All Notifications"** in the panel
-2. The full notification page opens
-3. View the complete list
-4. Filter and search notifications
-
-**Or:**
-
-- Navigate directly to `/app/notifications`
+Administrators can enable Email, Webhook, and Feishu delivery. Approval-related notifications (workflow pause/input, tool approval, document mention) are converted into Markdown content plus a channel-supported action button/link that opens the in-app surface; external channels do not submit approval decisions directly.
 
 ## Managing Notifications
 
@@ -87,21 +63,21 @@ Notifications keep you informed about:
 
 **Mark as read:**
 
-1. Click on a notification
-2. It is marked as read
+1. Open the message center and select a conversation
+2. Messages are marked as read as you view them
 3. The badge count decreases
 
 **Mark all as read:**
 
-1. Click **"Mark All Read"** button
-2. All notifications are marked as read
-3. The badge disappears
+1. Open the conversation and mark it read
+2. The unread state for those notifications is cleared
+3. The badge updates
 
 > **Note:** Dismissing/deleting individual notifications is an admin action (admin notifications page). Regular users mark notifications as read.
 
 ### Notification Filters
 
-The notifications page supports filtering and search:
+The notification list supports filtering and search:
 
 | Filter | Description |
 |--------|-------------|
@@ -113,7 +89,7 @@ The notifications page supports filtering and search:
 
 ### Desktop Notifications
 
-The browser asks for permission to show desktop notifications. If granted, clicking a desktop notification opens `/app/notifications`.
+The browser asks for permission to show desktop notifications. If granted, clicking a desktop notification opens `/app/messages`.
 
 ## Notification Types Reference
 
@@ -136,11 +112,14 @@ Automatic notifications (with admin-controlled delivery channels):
 | `security.password_changed` | Password changed |
 | `password.expiring` / `password.expired` / `password.force_change` | Password policy events |
 
+Team-scoped notifications are delivered to that team's members when created, but in the personal message center they appear in the recipient's single System Notifications conversation.
+
 ## Best Practices
 
 **✅ Do:**
 - Mark notifications as read regularly
 - Review security alerts immediately
+- Use search to find past direct messages across all teams
 
 **❌ Don't:**
 - Ignore security alerts
@@ -157,6 +136,15 @@ Automatic notifications (with admin-controlled delivery channels):
 2. Verify the notification scope includes you (global/team/user)
 3. Refresh the page
 4. Contact the administrator
+
+### Cannot Send a Direct Message
+
+**Problem**: The composer is disabled in a direct conversation
+
+**Solutions:**
+1. Confirm you and the other person still share at least one active team
+2. Ask a team administrator to add both of you back to a shared team
+3. You can still read history and download old attachments while read-only
 
 ### Desktop Notifications Not Working
 
@@ -184,4 +172,4 @@ If you need assistance with notifications:
 
 ---
 
-**Last Updated**: 2026-02-11
+**Last Updated**: 2026-12-18

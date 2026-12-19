@@ -24,8 +24,8 @@ afterAll(() => {
 })
 
 describe('requestOpenConversation', () => {
-  it('broadcasts the conversation and team to the global message center', () => {
-    const detail = { conversationId: 'conversation-1', teamId: 'team-1' }
+  it('broadcasts the conversation to the global message center', () => {
+    const detail = { conversationId: 'conversation-1' }
 
     requestOpenConversation(detail)
 

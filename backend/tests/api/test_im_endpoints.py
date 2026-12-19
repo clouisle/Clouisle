@@ -22,12 +22,11 @@ def fake_user() -> User:
 
 @pytest.mark.asyncio
 async def test_list_conversations_endpoint(fake_user: User) -> None:
-    team_id = uuid4()
     mock_items = [
         {
             "id": str(uuid4()),
             "type": "system",
-            "team_id": str(team_id),
+            "can_send": False,
             "is_pinned": True,
             "is_muted": False,
             "last_read_seq": 0,
@@ -41,13 +40,10 @@ async def test_list_conversations_endpoint(fake_user: User) -> None:
         }
     ]
 
-    with (
-        patch("app.api.v1.endpoints.im.check_team_access", return_value=None),
-        patch("app.services.im_service.list_conversations", return_value=mock_items),
+    with patch(
+        "app.services.im_service.list_conversations", return_value=mock_items
     ):
-        resp = await im_endpoints.list_conversations(
-            team_id=team_id, current_user=fake_user
-        )
+        resp = await im_endpoints.list_conversations(current_user=fake_user)
         assert resp["code"] == 0
         assert len(resp["data"]) == 1
         assert resp["data"][0]["type"] == "system"
@@ -107,7 +103,7 @@ async def test_get_unread_count_endpoint(fake_user: User) -> None:
 
 
 @pytest.mark.asyncio
-async def test_list_team_chat_candidates_endpoint(fake_user: User) -> None:
+async def test_list_chat_contacts_endpoint(fake_user: User) -> None:
     team_id = uuid4()
     other_user = User(
         id=uuid4(),
@@ -119,18 +115,19 @@ async def test_list_team_chat_candidates_endpoint(fake_user: User) -> None:
     fake_member.user = other_user
     fake_member.role = "member"
 
-    fake_query = MagicMock()
-    fake_query.exclude = MagicMock(return_value=fake_query)
-    fake_query.prefetch_related = MagicMock(return_value=fake_query)
-    fake_query.all = AsyncMock(return_value=[fake_member])
+    team_query = MagicMock(
+        values_list=AsyncMock(return_value=[team_id])
+    )
+    members_query = MagicMock()
+    members_query.exclude = MagicMock(return_value=members_query)
+    members_query.prefetch_related = MagicMock(return_value=members_query)
+    members_query.all = AsyncMock(return_value=[fake_member, fake_member])
 
-    with (
-        patch("app.api.v1.endpoints.im.check_team_access", return_value=None),
-        patch("app.models.user.TeamMember.filter", return_value=fake_query),
+    with patch(
+        "app.models.user.TeamMember.filter",
+        side_effect=[team_query, members_query],
     ):
-        resp = await im_endpoints.list_team_chat_candidates(
-            team_id=team_id, current_user=fake_user
-        )
+        resp = await im_endpoints.list_chat_contacts(current_user=fake_user)
         assert resp["code"] == 0
         assert len(resp["data"]) == 1
         assert resp["data"][0]["username"] == "bob"
@@ -170,7 +167,6 @@ async def test_stream_im_events_endpoint(fake_user: User) -> None:
 
 @pytest.mark.asyncio
 async def test_search_messages_endpoint(fake_user: User) -> None:
-    team_id = uuid4()
     mock_results = [
         {
             "message_id": str(uuid4()),
@@ -183,12 +179,11 @@ async def test_search_messages_endpoint(fake_user: User) -> None:
             "peer": None,
         }
     ]
-    with (
-        patch("app.api.v1.endpoints.im.check_team_access", return_value=None),
-        patch("app.services.im_service.search_messages", return_value=mock_results),
+    with patch(
+        "app.services.im_service.search_messages", return_value=mock_results
     ):
         resp = await im_endpoints.search_messages(
-            team_id=team_id, q="target", limit=20, current_user=fake_user
+            q="target", limit=20, current_user=fake_user
         )
         assert resp["code"] == 0
         assert len(resp["data"]) == 1
@@ -197,12 +192,10 @@ async def test_search_messages_endpoint(fake_user: User) -> None:
 
 @pytest.mark.asyncio
 async def test_create_or_get_direct_conversation_endpoint(fake_user: User) -> None:
-    team_id = uuid4()
     target_user_id = uuid4()
     mock_conv = MagicMock(
         id=uuid4(),
         type=MagicMock(value="direct"),
-        team_id=team_id,
         user1_id=fake_user.id,
         user2_id=target_user_id,
         latest_seq=0,
@@ -218,7 +211,6 @@ async def test_create_or_get_direct_conversation_endpoint(fake_user: User) -> No
         avatar_url=None,
     )
     with (
-        patch("app.api.v1.endpoints.im.check_team_access", return_value=None),
         patch(
             "app.services.im_service.get_or_create_direct_conversation",
             return_value=mock_conv,
@@ -230,9 +222,7 @@ async def test_create_or_get_direct_conversation_endpoint(fake_user: User) -> No
     ):
         from app.schemas.im import DirectConversationCreate
 
-        payload = DirectConversationCreate(
-            team_id=team_id, target_user_id=target_user_id
-        )
+        payload = DirectConversationCreate(target_user_id=target_user_id)
         resp = await im_endpoints.create_or_get_direct_conversation(
             payload, current_user=fake_user
         )

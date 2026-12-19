@@ -63,17 +63,15 @@ export function PresenceBar({
   const overflow = users.length - visible.length
 
   const startConversation = async (user: CollabUser) => {
-    if (!projectTeamId || sendingTo) return
+    if (sendingTo) return
     setSendingTo(user.id)
     try {
       const conversation = await imApi.createDirectConversation(
-        projectTeamId,
         user.id,
         { silent: true },
       )
       requestOpenConversation({
         conversationId: conversation.id,
-        teamId: projectTeamId,
       })
     } catch {
       toast.error(t('mentionCardSendFailed'))

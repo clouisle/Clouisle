@@ -328,7 +328,7 @@ async def test_message_page_reads_current_outcome_without_rewriting_history(
         await notify.notify_pending_approval(execution, request)
         [notification] = await _notifications(actor.id)
         conversation, _ = await ImConversation.get_or_create(
-            team_id=team_id, type=ImConversationType.SYSTEM, user1_id=actor.id
+            type=ImConversationType.SYSTEM, user1_id=actor.id
         )
         earlier = await ImMessage.create(
             conversation_id=conversation.id,
@@ -538,7 +538,7 @@ async def test_upgrade_restores_only_live_workflow_cards_in_owning_team(monkeypa
         assert notification.team_id == owning_team.id
         assert notification.data[notify.REQUEST_ID_KEY] == str(request.id)
         [card] = await ImMessage.all().select_related("conversation")
-        assert card.conversation.team_id == owning_team.id
+        assert card.conversation.user1_id == actor.id
         assert card.payload["notification_id"] == str(notification.id)
         im_redis.publish_im_event.assert_awaited_once()
         channels.assert_not_awaited()

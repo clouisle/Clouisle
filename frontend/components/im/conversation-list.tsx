@@ -2,16 +2,19 @@
 
 import * as React from 'react'
 import { useTranslations } from '@/lib/i18n'
-import { Bell, MessageSquarePlus, MessageSquareText, Search } from 'lucide-react'
+import { Bell, CirclePlusIcon, MessageSquareText, SearchIcon } from 'lucide-react'
 import { imApi, type ImConversation, type ImSearchResult } from '@/lib/api'
-import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from '@/components/ui/input-group'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { cn, stripMarkdown } from '@/lib/utils'
 
 interface ConversationListProps {
-  teamId?: string
   conversations: ImConversation[]
   selectedId: string | null
   onSelect: (conv: ImConversation) => void
@@ -53,7 +56,6 @@ function highlightMatch(text: string, query: string) {
 }
 
 export function ConversationList({
-  teamId,
   conversations,
   selectedId,
   onSelect,
@@ -68,7 +70,7 @@ export function ConversationList({
 
   React.useEffect(() => {
     const q = search.trim()
-    if (!q || !teamId) {
+    if (!q) {
       setMatchedMessages([])
       setSearchingMessages(false)
       return
@@ -80,7 +82,7 @@ export function ConversationList({
     setMatchedMessages([])
     const timer = setTimeout(() => {
       imApi
-        .searchMessages(teamId, q)
+        .searchMessages(q)
         .then((res) => {
           if (active) setMatchedMessages(res)
         })
@@ -96,7 +98,7 @@ export function ConversationList({
       active = false
       clearTimeout(timer)
     }
-  }, [search, teamId])
+  }, [search])
 
   const filtered = conversations.filter((conv) => {
     const q = search.trim().toLowerCase()
@@ -116,24 +118,27 @@ export function ConversationList({
   return (
     <div className="flex h-full w-72 md:w-80 flex-col border-r bg-muted/20">
       {/* 头部搜索与新对话 */}
-      <div className="flex h-14 shrink-0 items-center gap-2 px-3 border-b">
-        <div className="relative flex-1">
-          <Search className="text-muted-foreground pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2" />
-          <Input
+      <div className="flex h-12 shrink-0 items-center gap-2 px-3">
+        <InputGroup className="h-9 flex-1 rounded-lg border-0 bg-[color-mix(in_oklch,var(--muted),var(--foreground)_3%)] shadow-none has-[[data-slot=input-group-control]:focus-visible]:border-0 has-[[data-slot=input-group-control]:focus-visible]:ring-1 has-[[data-slot=input-group-control]:focus-visible]:ring-ring/40">
+          <InputGroupAddon align="inline-start" className="pl-3 pr-0">
+            <SearchIcon />
+          </InputGroupAddon>
+          <InputGroupInput
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder={t('searchConversationsPlaceholder')}
-            className="h-8 pl-8 text-xs bg-background"
+            className="h-9 pl-0 pr-2.5 text-sm placeholder:text-muted-foreground"
           />
-        </div>
+        </InputGroup>
         <Button
           size="icon"
           variant="ghost"
-          className="size-8 shrink-0 cursor-pointer"
+          className="shrink-0 rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
           onClick={onNewChat}
           title={t('newChat')}
+          aria-label={t('newChat')}
         >
-          <MessageSquarePlus className="size-4" />
+          <CirclePlusIcon className="size-5" />
         </Button>
       </div>
 

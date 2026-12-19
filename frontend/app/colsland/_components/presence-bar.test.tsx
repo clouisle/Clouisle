@@ -216,12 +216,11 @@ test('starts a direct conversation and opens it', async () => {
 
   await act(async () => send.click())
 
-  expect(createDirectConversation).toHaveBeenCalledWith('team-1', 'other', {
+  expect(createDirectConversation).toHaveBeenCalledWith('other', {
     silent: true,
   })
   expect(openConversation).toHaveBeenCalledWith({
     conversationId: 'conversation-1',
-    teamId: 'team-1',
   })
   expect(send.disabled).toBe(false)
 })

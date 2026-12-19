@@ -19,6 +19,11 @@ from app.models.im import (
 from app.models.notification import Notification, NotificationRead, NotificationScope
 from app.models.user import TeamMember
 from app.services import im_redis
+from app.services.im_message_presentation import (
+    DOCUMENT_MENTION_NOTIFICATION_TYPE,
+    ImMessagePresentationKind,
+    presentation_for_notification,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -26,11 +31,6 @@ logger = logging.getLogger(__name__)
 LEGACY_NOTIF_CLIENT_MSG_PREFIX = "legacy-notif-"
 # 历史回填单批处理条数，避免一次性加载全部历史通知
 LEGACY_NOTIF_BATCH_SIZE = 200
-
-# 文档提及通知由持久化提及事件任务投递（事务内写 Notification 与 IM 消息）。
-# 实时桥接与历史回填都必须跳过该类型，否则同一提及会出现两份 IM 消息。
-DOCUMENT_MENTION_NOTIFICATION_TYPE = "colsland.document_mention"
-
 
 def _bridge_client_msg_id(notification_id: UUID, user_id: UUID) -> str:
     """实时桥接使用的幂等键（固定长度，适配 ImMessage.client_msg_id 的 64 字符上限）。"""
@@ -48,50 +48,53 @@ def _build_notification_message(
 ) -> tuple[str, ImMessageType, dict[str, Any]]:
     """把通知渲染成 IM 消息的内容、类型与 payload（实时桥接与历史回填共用）。"""
     content = notification.content or ""
-    if notification.title and notification.title not in content:
-        content = f"**{notification.title}**\n\n{content}"
+    body = notification.content or ""
+    title = notification.title or ""
+    raw_title = notification.title or ""
+    notification_data = notification.data if isinstance(notification.data, dict) else {}
+    team_name = notification_data.get("team_name")
+    team_name_value: str | None = None
+    if isinstance(team_name, str):
+        team_name = team_name.strip()
+        if team_name:
+            team_name_value = team_name
+        if team_name and team_name not in title and team_name not in content:
+            title = f"[{team_name}] {title}".strip()
+    if title and title not in content:
+        content = f"**{title}**\n\n{content}"
 
-    is_card = "pause" in notification.type or "approval" in notification.type
-    msg_type = ImMessageType.CARD if is_card else ImMessageType.SYSTEM_NOTICE
+    raw_team_id = getattr(notification, "team_id", None) or notification_data.get(
+        "team_id"
+    )
+    team_id_value = (
+        str(raw_team_id)
+        if isinstance(raw_team_id, (UUID, str)) and str(raw_team_id).strip()
+        else None
+    )
+    presentation = presentation_for_notification(
+        notification.type,
+        has_team_context=bool(team_id_value and team_name_value),
+    )
+    msg_type = (
+        ImMessageType.CARD
+        if presentation["kind"] == ImMessagePresentationKind.ACTION.value
+        else ImMessageType.SYSTEM_NOTICE
+    )
     payload: dict[str, Any] = {
         "notification_id": str(notification.id),
         "type": notification.type,
+        "title": raw_title,
+        "body": body,
+        "team_id": team_id_value,
+        "team_name": team_name_value,
         "level": notification.level.value
         if hasattr(notification.level, "value")
         else str(notification.level),
         "link_url": notification.link_url,
-        "data": notification.data or {},
+        "data": notification_data,
+        "presentation": presentation,
     }
     return content, msg_type, payload
-
-
-async def _resolve_notification_team_id(notification: Notification) -> UUID | None:
-    """为未携带 team_id 的 USER 通知确定一个确定的投递团队。
-
-    选择规则（保证同一用户每次得到相同结果，不依赖数据库返回顺序）：
-    1. 优先用户在 `Team.is_default=True` 团队上的成员关系；
-    2. 否则回退到用户最早加入的成员关系（`joined_at` 升序，`id` 兜底）。
-    """
-    if not notification.user_id:
-        return None
-
-    membership = (
-        await TeamMember.filter(
-            user_id=notification.user_id,
-            team__is_default=True,
-        )
-        .order_by("joined_at", "id")
-        .first()
-    )
-    if membership:
-        return membership.team_id
-
-    membership = (
-        await TeamMember.filter(user_id=notification.user_id)
-        .order_by("joined_at", "id")
-        .first()
-    )
-    return membership.team_id if membership else None
 
 
 async def bridge_notification_to_im(notification: Notification) -> None:
@@ -107,21 +110,15 @@ async def bridge_notification_to_im(notification: Notification) -> None:
         content, msg_type, payload = _build_notification_message(notification)
 
         if notification.scope == NotificationScope.USER and notification.user_id:
-            team_id = notification.team_id
-            if not team_id:
-                team_id = await _resolve_notification_team_id(notification)
-
-            if team_id:
-                await im_service.send_system_message(
-                    team_id=team_id,
-                    recipient_user_id=notification.user_id,
-                    content=content,
-                    msg_type=msg_type,
-                    payload=payload,
-                    client_msg_id=_bridge_client_msg_id(
-                        notification.id, notification.user_id
-                    ),
-                )
+            await im_service.send_system_message(
+                recipient_user_id=notification.user_id,
+                content=content,
+                msg_type=msg_type,
+                payload=payload,
+                client_msg_id=_bridge_client_msg_id(
+                    notification.id, notification.user_id
+                ),
+            )
 
         elif notification.scope == NotificationScope.TEAM and notification.team_id:
             members = await TeamMember.filter(team_id=notification.team_id).values_list(
@@ -131,7 +128,6 @@ async def bridge_notification_to_im(notification: Notification) -> None:
             for uid in members:
                 try:
                     await im_service.send_system_message(
-                        team_id=notification.team_id,
                         recipient_user_id=uid,
                         content=content,
                         msg_type=msg_type,
@@ -160,8 +156,8 @@ async def bridge_notification_to_im(notification: Notification) -> None:
         )
 
 
-async def sync_legacy_notifications_for_user(team_id: UUID, user_id: UUID) -> None:
-    """按需平滑将历史 Notification 数据无感同步回填到该用户的系统通知 IM 会话中。
+async def sync_legacy_notifications_for_user(user_id: UUID) -> None:
+    """按需平滑将历史 Notification 数据无感同步回填到该用户的系统通知会话中。
 
     用户初次打开消息中心时，旧系统的历史公告与待办审批完整平滑呈现，
     且其历史已读状态完整保留。
@@ -173,7 +169,6 @@ async def sync_legacy_notifications_for_user(team_id: UUID, user_id: UUID) -> No
     """
     try:
         conv = await ImConversation.filter(
-            team_id=team_id,
             type=ImConversationType.SYSTEM,
             user1_id=user_id,
         ).first()
@@ -185,19 +180,18 @@ async def sync_legacy_notifications_for_user(team_id: UUID, user_id: UUID) -> No
             f"im:lock:sync_legacy_notifs:{user_id}", lease_seconds=60
         )
         async with lock:
-            await _backfill_legacy_notifications(conv, team_id, user_id)
+            await _backfill_legacy_notifications(conv, user_id)
 
     except Exception as exc:
         logger.warning(
-            "sync_legacy_notifications_for_user failed for user %s team %s: %s",
+            "sync_legacy_notifications_for_user failed for user %s: %s",
             user_id,
-            team_id,
             exc,
         )
 
 
 async def _backfill_legacy_notifications(
-    conv: ImConversation, team_id: UUID, user_id: UUID
+    conv: ImConversation, user_id: UUID
 ) -> None:
     """分页扫描历史通知（按 created_at、id 递增游标），只导入尚未导入的部分。"""
     imported_client_ids = set(
@@ -214,23 +208,17 @@ async def _backfill_legacy_notifications(
         )
     )
 
-    # 实时桥接把无团队的 USER 通知投递到默认/最早团队；回填必须使用同一规则，
-    # 否则同一条通知会被导入用户打开的每个团队会话。
-    from types import SimpleNamespace
-
-    resolved_team = await _resolve_notification_team_id(
-        SimpleNamespace(user_id=user_id, team_id=None, scope=NotificationScope.USER)
-    )
-    user_scope_query = Q(scope=NotificationScope.USER, user_id=user_id, team_id=team_id)
-    if resolved_team == team_id:
-        user_scope_query |= Q(
-            scope=NotificationScope.USER, user_id=user_id, team_id__isnull=True
+    team_ids = list(
+        await TeamMember.filter(user_id=user_id, user__is_active=True).values_list(
+            "team_id", flat=True
         )
+    )
+    team_scope_query = Q(scope=NotificationScope.TEAM, team_id__in=team_ids)
 
     base_query = (
         Q(scope=NotificationScope.GLOBAL)
-        | user_scope_query
-        | Q(scope=NotificationScope.TEAM, team_id=team_id)
+        | Q(scope=NotificationScope.USER, user_id=user_id)
+        | team_scope_query
     ) & ~Q(type=DOCUMENT_MENTION_NOTIFICATION_TYPE)
 
     cursor_created_at = None

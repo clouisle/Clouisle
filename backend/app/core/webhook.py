@@ -80,6 +80,9 @@ async def send_webhook_notification(
     title: str,
     content: str,
     link_url: Optional[str] = None,
+    *,
+    link_label: Optional[str] = None,
+    actions: Optional[list[dict[str, str]]] = None,
 ) -> bool:
     """
     发送通用 Webhook 通知
@@ -109,6 +112,12 @@ async def send_webhook_notification(
             "content": content,
             "link_url": link_url or "",
         }
+        if link_label is not None:
+            variables["link_label"] = link_label
+        if actions:
+            variables["actions"] = json.dumps(actions, ensure_ascii=False)
+            variables["action_label"] = actions[0].get("label", "")
+            variables["action_url"] = actions[0].get("url", "")
 
         # 渲染请求体
         body_str = _render_template(config["body_template"], variables)

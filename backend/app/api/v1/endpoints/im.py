@@ -10,7 +10,6 @@ from fastapi import APIRouter, Body, Depends, File, Query, Request, UploadFile
 from fastapi.responses import StreamingResponse
 
 from app.api import deps
-from app.api.team_access import check_team_access
 from app.api.v1.endpoints.upload import (
     ALLOWED_DOCUMENT_TYPES,
     ALLOWED_IMAGE_TYPES,
@@ -73,12 +72,10 @@ async def _build_attachment_map(msgs: list[ImMessage]) -> dict[UUID, ImAttachmen
 
 @router.get("/conversations", response_model=Response[list[ImConversationOut]])
 async def list_conversations(
-    team_id: UUID = Query(..., description="团队 ID"),
     current_user: User = Depends(deps.get_current_active_user),
 ) -> Any:
-    """获取当前用户在指定团队下的所有 IM 会话列表（系统通知置顶）。"""
-    await check_team_access(team_id, current_user)
-    items = await im_service.list_conversations(team_id, current_user.id)
+    """获取当前用户在所有团队下的个人 IM 会话列表（系统通知置顶）。"""
+    items = await im_service.list_conversations(current_user.id)
     return success(data=items)
 
 
@@ -87,10 +84,8 @@ async def create_or_get_direct_conversation(
     payload: DirectConversationCreate,
     current_user: User = Depends(deps.get_current_active_user),
 ) -> Any:
-    """创建或获取与指定同团队成员的单聊会话。"""
-    await check_team_access(payload.team_id, current_user)
+    """创建或获取与当前共享活跃团队对象的单聊会话。"""
     conv = await im_service.get_or_create_direct_conversation(
-        team_id=payload.team_id,
         current_user_id=current_user.id,
         target_user_id=payload.target_user_id,
     )
@@ -112,7 +107,7 @@ async def create_or_get_direct_conversation(
         data=ImConversationOut(
             id=str(conv.id),
             type=conv.type.value,
-            team_id=str(conv.team_id),
+            can_send=True,
             is_pinned=False,
             is_muted=False,
             last_read_seq=0,
@@ -152,13 +147,26 @@ async def get_messages(
     )
 
     attachment_map = await _build_attachment_map(msgs)
+
+    def _is_tool_approval_payload(payload: Any) -> bool:
+        if not isinstance(payload, dict):
+            return False
+        presentation = payload.get("presentation")
+        if (
+            isinstance(presentation, dict)
+            and presentation.get("kind") == "action"
+            and presentation.get("card_type") == "tool_approval"
+        ):
+            return True
+        # Legacy action cards produced before explicit presentation metadata.
+        return payload.get("type") == AutoNotificationType.TOOL_APPROVAL_PENDING.value
+
     approval_messages = [
         (m, m.payload, m.payload["data"])
         for m in msgs
         if m.sender_id is None
         and m.msg_type == ImMessageType.CARD
-        and m.payload
-        and m.payload.get("type") == AutoNotificationType.TOOL_APPROVAL_PENDING.value
+        and _is_tool_approval_payload(m.payload)
         and isinstance(m.payload.get("data"), dict)
     ]
     if (
@@ -257,9 +265,13 @@ async def upload_im_attachment(
             msg_key="conversation_access_denied",
             status_code=403,
         )
-    await im_service.check_users_in_same_team(
-        conv.team_id, conv.user1_id, conv.user2_id
-    )
+    if conv.user1_id is None or conv.user2_id is None:
+        raise BusinessError(
+            code=ResponseCode.FORBIDDEN,
+            msg_key="conversation_access_denied",
+            status_code=403,
+        )
+    await im_service.check_users_share_active_team(conv.user1_id, conv.user2_id)
 
     content_type = file.content_type or "application/octet-stream"
     if content_type not in IM_ATTACHMENT_ALLOWED_TYPES:
@@ -286,7 +298,7 @@ async def upload_im_attachment(
             content_type=content_type,
             content=content,
             source=AssetSource.UPLOAD,
-            team_id=conv.team_id,
+            team_id=None,
             created_by_id=current_user.id,
             provenance={"im_conversation_id": str(conversation_id)},
         )
@@ -349,45 +361,56 @@ async def get_unread_count(
     return success(data=ImUnreadCountOut(total=total))
 
 
-@router.get("/team-members", response_model=Response[list[dict[str, Any]]])
-async def list_team_chat_candidates(
-    team_id: UUID = Query(..., description="团队 ID"),
+@router.get("/contacts", response_model=Response[list[dict[str, Any]]])
+async def list_chat_contacts(
     current_user: User = Depends(deps.get_current_active_user),
 ) -> Any:
-    """获取当前团队内可发起聊天的其他成员列表。"""
-    await check_team_access(team_id, current_user)
+    """获取当前用户可通过任意共享团队发起聊天的联系人（按用户去重）。"""
+    my_team_ids = list(
+        await TeamMember.filter(
+            user_id=current_user.id,
+            user__is_active=True,
+            team__is_deleted=False,
+        ).values_list("team_id", flat=True)
+    )
+    if not my_team_ids:
+        return success(data=[])
     members = (
-        await TeamMember.filter(team_id=team_id)
+        await TeamMember.filter(team_id__in=my_team_ids)
         .exclude(user_id=current_user.id)
         .prefetch_related("user")
         .all()
     )
 
-    candidates = [
-        {
-            "id": str(m.user.id),
-            "username": m.user.username,
-            "full_name": getattr(m.user, "full_name", None) or m.user.username,
-            "avatar_url": m.user.avatar_url,
-            "role": m.role.value if hasattr(m.role, "value") else str(m.role),
-        }
-        for m in members
-        if m.user and m.user.is_active
-    ]
+    candidates: list[dict[str, Any]] = []
+    seen: set[UUID] = set()
+    for m in members:
+        if (
+            m.user is None
+            or not m.user.is_active
+            or m.user_id in seen
+        ):
+            continue
+        seen.add(m.user_id)
+        candidates.append(
+            {
+                "id": str(m.user.id),
+                "username": m.user.username,
+                "full_name": getattr(m.user, "full_name", None) or m.user.username,
+                "avatar_url": m.user.avatar_url,
+            }
+        )
     return success(data=candidates)
 
 
 @router.get("/search", response_model=Response[list[ImSearchResultOut]])
 async def search_messages(
-    team_id: UUID = Query(..., description="团队 ID"),
     q: str = Query(..., min_length=1, max_length=100, description="搜索关键词"),
     limit: int = Query(20, ge=1, le=50, description="返回条数"),
     current_user: User = Depends(deps.get_current_active_user),
 ) -> Any:
-    """全局搜索当前用户在指定团队下的历史聊天消息记录。"""
-    await check_team_access(team_id, current_user)
+    """搜索当前用户所有个人会话的历史聊天消息记录。"""
     results = await im_service.search_messages(
-        team_id=team_id,
         user_id=current_user.id,
         query=q,
         limit=limit,

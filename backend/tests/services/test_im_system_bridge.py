@@ -7,7 +7,12 @@ import pytest
 
 from app.core.timezone import now_utc
 from app.models.im import ImMessageType
-from app.models.notification import Notification, NotificationLevel, NotificationScope
+from app.models.notification import (
+    AutoNotificationType,
+    Notification,
+    NotificationLevel,
+    NotificationScope,
+)
 from app.services import im_system_bridge
 
 
@@ -75,22 +80,17 @@ def _notification_query_mock(
     return filter_mock, limit_mock
 
 
-_REAL_RESOLVE_NOTIFICATION_TEAM = im_system_bridge._resolve_notification_team_id
-
-
-@pytest.fixture(autouse=True)
-def _stub_notification_team_resolution(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Backfill tests do not need the real TeamMember lookup."""
-
-    async def _none(_notification: object) -> None:
-        return None
-
-    monkeypatch.setattr(im_system_bridge, "_resolve_notification_team_id", _none)
-
-
 @pytest.fixture(autouse=True)
 def _reset_recording_locks() -> None:
     _RecordingLock.instances.clear()
+
+
+@pytest.fixture(autouse=True)
+def _stub_team_membership_query(monkeypatch: pytest.MonkeyPatch) -> None:
+    query = MagicMock(values_list=AsyncMock(return_value=[]))
+    monkeypatch.setattr(
+        "app.models.user.TeamMember.filter", MagicMock(return_value=query)
+    )
 
 
 @pytest.mark.asyncio
@@ -115,89 +115,10 @@ async def test_bridge_user_notification_to_im() -> None:
         await im_system_bridge.bridge_notification_to_im(notif)
         mock_send.assert_called_once()
         call_kwargs = mock_send.call_args.kwargs
-        assert call_kwargs["team_id"] == team_id
         assert call_kwargs["recipient_user_id"] == user_id
         assert call_kwargs["msg_type"] == ImMessageType.CARD
         assert "Workflow Paused" in call_kwargs["content"]
         assert call_kwargs["payload"]["data"] == {"run_id": "run-123"}
-
-
-@pytest.mark.asyncio
-async def test_bridge_user_notification_without_team_prefers_default_team(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        im_system_bridge,
-        "_resolve_notification_team_id",
-        _REAL_RESOLVE_NOTIFICATION_TEAM,
-    )
-    user_id = uuid4()
-    default_team_id = uuid4()
-    notif = _notification("notice", NotificationScope.USER, user_id=user_id)
-    membership = MagicMock(team_id=default_team_id)
-    query = MagicMock()
-    query.order_by = MagicMock(
-        return_value=MagicMock(first=AsyncMock(return_value=membership))
-    )
-
-    with (
-        patch(
-            "app.models.user.TeamMember.filter",
-            return_value=query,
-        ) as mock_filter,
-        patch(
-            "app.services.im_service.send_system_message", new_callable=AsyncMock
-        ) as mock_send,
-    ):
-        await im_system_bridge.bridge_notification_to_im(notif)
-
-        # 只查默认团队，且排序显式指定，保证结果确定
-        mock_filter.assert_called_once()
-        assert mock_filter.call_args.kwargs["team__is_default"] is True
-        mock_filter.return_value.order_by.assert_called_once_with("joined_at", "id")
-        assert mock_send.call_args.kwargs["team_id"] == default_team_id
-
-
-@pytest.mark.asyncio
-async def test_bridge_user_notification_falls_back_to_oldest_membership(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        im_system_bridge,
-        "_resolve_notification_team_id",
-        _REAL_RESOLVE_NOTIFICATION_TEAM,
-    )
-    user_id = uuid4()
-    fallback_team_id = uuid4()
-    notif = _notification("notice", NotificationScope.USER, user_id=user_id)
-    membership = MagicMock(team_id=fallback_team_id)
-    queries: list[MagicMock] = []
-
-    def fake_member_filter(**kwargs: object) -> MagicMock:
-        query = MagicMock(
-            first=AsyncMock(
-                return_value=None if kwargs.get("team__is_default") else membership
-            )
-        )
-        query.order_by = MagicMock(return_value=query)
-        queries.append(query)
-        return query
-
-    with (
-        patch(
-            "app.models.user.TeamMember.filter", side_effect=fake_member_filter
-        ) as mock_filter,
-        patch(
-            "app.services.im_service.send_system_message", new_callable=AsyncMock
-        ) as mock_send,
-    ):
-        await im_system_bridge.bridge_notification_to_im(notif)
-
-        assert mock_filter.call_count == 2
-        assert mock_filter.call_args_list[0].kwargs["team__is_default"] is True
-        assert "team__is_default" not in mock_filter.call_args_list[1].kwargs
-        queries[1].order_by.assert_called_once_with("joined_at", "id")
-        assert mock_send.call_args.kwargs["team_id"] == fallback_team_id
 
 
 @pytest.mark.asyncio
@@ -207,9 +128,13 @@ async def test_sync_legacy_notifications_for_user_skips_already_imported() -> No
     conv = MagicMock(id=uuid4(), latest_seq=1, save=AsyncMock())
     imported = _notification("notice", NotificationScope.GLOBAL)
     filter_mock, limit_mock = _notification_query_mock([[imported]])
+    team_query = MagicMock(
+        values_list=AsyncMock(return_value=[team_id])
+    )
 
     with (
         patch("app.services.im_redis.DistributedLock", _RecordingLock),
+        patch("app.models.user.TeamMember.filter", return_value=team_query),
         patch(
             "app.models.im.ImConversation.filter",
             return_value=AsyncMock(first=AsyncMock(return_value=conv)),
@@ -236,7 +161,7 @@ async def test_sync_legacy_notifications_for_user_skips_already_imported() -> No
             new_callable=AsyncMock,
         ) as mock_bump,
     ):
-        await im_system_bridge.sync_legacy_notifications_for_user(team_id, user_id)
+        await im_system_bridge.sync_legacy_notifications_for_user(user_id)
 
         # 已导入的通知不会重复导入，也不会重复累加未读数
         mock_create.assert_not_called()
@@ -263,7 +188,9 @@ async def test_sync_legacy_notifications_for_user_imports_new_pages() -> None:
     )
     already_imported = _notification("notice", NotificationScope.USER, user_id=user_id)
     read_pending = _notification(
-        "approval.pending", NotificationScope.TEAM, team_id=team_id
+        AutoNotificationType.TOOL_APPROVAL_PENDING.value,
+        NotificationScope.TEAM,
+        team_id=team_id,
     )
     unread_pending = _notification("notice", NotificationScope.GLOBAL)
     participant = MagicMock(last_read_seq=2, save=AsyncMock())
@@ -274,10 +201,14 @@ async def test_sync_legacy_notifications_for_user_imports_new_pages() -> None:
     fake_redis = AsyncMock()
     fake_redis.get = AsyncMock(return_value="5")
     fake_redis.set = AsyncMock()
+    team_query = MagicMock(
+        values_list=AsyncMock(return_value=[team_id])
+    )
 
     with (
         patch.object(im_system_bridge, "LEGACY_NOTIF_BATCH_SIZE", 2),
         patch("app.services.im_redis.DistributedLock", _RecordingLock),
+        patch("app.models.user.TeamMember.filter", return_value=team_query),
         patch("app.services.im_redis.get_redis", AsyncMock(return_value=fake_redis)),
         patch("app.services.im_system_bridge.in_transaction", _fake_transaction),
         patch(
@@ -310,7 +241,7 @@ async def test_sync_legacy_notifications_for_user_imports_new_pages() -> None:
             "app.services.im_redis.increment_user_unread", new_callable=AsyncMock
         ) as mock_unread,
     ):
-        await im_system_bridge.sync_legacy_notifications_for_user(team_id, user_id)
+        await im_system_bridge.sync_legacy_notifications_for_user(user_id)
 
         # 分两页取回全部通知，只写入未导入的两条，seq 从会话 latest_seq 续写
         assert limit_mock.call_count == 2
@@ -384,12 +315,6 @@ async def test_raise_conversation_seq_counter_swallows_redis_errors() -> None:
 
 
 @pytest.mark.asyncio
-async def test_resolve_notification_team_id_without_user() -> None:
-    notif = MagicMock(user_id=None)
-    assert await im_system_bridge._resolve_notification_team_id(notif) is None
-
-
-@pytest.mark.asyncio
 async def test_backfill_cursor_advances_only_across_contiguous_reads() -> None:
     user_id = uuid4()
     team_id = uuid4()
@@ -434,7 +359,7 @@ async def test_backfill_cursor_advances_only_across_contiguous_reads() -> None:
             "app.services.im_redis.increment_user_unread", new_callable=AsyncMock
         ) as mock_unread,
     ):
-        await im_system_bridge.sync_legacy_notifications_for_user(team_id, user_id)
+        await im_system_bridge.sync_legacy_notifications_for_user(user_id)
 
     limit_mock.assert_called_once()
     # read_first seq 6 推进游标；unread_second seq 7 之后停止
@@ -490,7 +415,7 @@ async def test_backfill_cursor_stops_before_an_unread_that_precedes_reads() -> N
             "app.services.im_redis.increment_user_unread", new_callable=AsyncMock
         ) as mock_unread,
     ):
-        await im_system_bridge.sync_legacy_notifications_for_user(team_id, user_id)
+        await im_system_bridge.sync_legacy_notifications_for_user(user_id)
 
     # 第一条未读即阻断；其后即使已读也不能越过未读推进游标
     assert participant.last_read_seq == 5
@@ -517,3 +442,97 @@ async def test_bridge_swallows_fanout_enqueue_failures() -> None:
         side_effect=RuntimeError("broker down"),
     ):
         await im_system_bridge.bridge_notification_to_im(notif)
+
+
+def test_build_notification_message_prefixes_team_name() -> None:
+    notif = _notification(
+        "team.member_added", NotificationScope.TEAM, team_id=uuid4()
+    )
+    notif.title = "New member joined"
+    notif.content = "**bob** has joined the team with role **member**."
+    notif.data = {"team_name": "Research Team"}
+
+    content, msg_type, payload = im_system_bridge._build_notification_message(notif)
+
+    assert content.startswith("**[Research Team] New member joined**")
+    assert msg_type is ImMessageType.SYSTEM_NOTICE
+    assert payload["data"]["team_name"] == "Research Team"
+
+
+def test_build_notification_message_maps_team_notifications_to_cards() -> None:
+    team_id = uuid4()
+    notif = _notification(
+        "team.member_added", NotificationScope.TEAM, team_id=team_id
+    )
+    notif.title = "新成员加入"
+    notif.content = "**bob** 已加入团队，角色为 **member**。"
+    notif.data = {"team_id": str(team_id), "team_name": "Research Team"}
+
+    _, msg_type, payload = im_system_bridge._build_notification_message(notif)
+
+    assert msg_type is ImMessageType.SYSTEM_NOTICE
+    assert payload["presentation"] == {
+        "kind": "card",
+        "card_type": "team_notice",
+        "version": 1,
+    }
+    assert payload["title"] == "新成员加入"
+    assert payload["body"] == "**bob** 已加入团队，角色为 **member**。"
+    assert payload["team_id"] == str(team_id)
+    assert payload["team_name"] == "Research Team"
+
+
+def test_build_notification_message_avoids_duplicate_team_name() -> None:
+    notif = _notification(
+        "team.member_added", NotificationScope.USER, user_id=uuid4()
+    )
+    notif.title = "You have joined a team"
+    notif.content = "You have been added to team **Research Team**."
+    notif.data = {"team_name": "Research Team"}
+
+    content, _, _ = im_system_bridge._build_notification_message(notif)
+
+    assert content.startswith("**You have joined a team**")
+    assert content.count("Research Team") == 1
+
+
+@pytest.mark.parametrize(
+    ("notification_type", "card_type"),
+    [
+        (AutoNotificationType.WORKFLOW_PAUSE_PENDING.value, "workflow_pause"),
+        (AutoNotificationType.TOOL_APPROVAL_PENDING.value, "tool_approval"),
+        (im_system_bridge.DOCUMENT_MENTION_NOTIFICATION_TYPE, "document_mention"),
+    ],
+)
+def test_build_notification_message_marks_action_cards_explicitly(
+    notification_type: str, card_type: str
+) -> None:
+    notif = _notification(notification_type, NotificationScope.USER, user_id=uuid4())
+
+    _, msg_type, payload = im_system_bridge._build_notification_message(notif)
+
+    assert msg_type is ImMessageType.CARD
+    assert payload["presentation"] == {
+        "kind": "action",
+        "card_type": card_type,
+        "version": 1,
+    }
+
+
+@pytest.mark.parametrize(
+    "notification_type",
+    [
+        AutoNotificationType.WORKFLOW_RUN_SUCCESS.value,
+        AutoNotificationType.KB_DOC_INDEXED.value,
+        "custom.admin.notice",
+    ],
+)
+def test_build_notification_message_defaults_to_markdown(
+    notification_type: str,
+) -> None:
+    notif = _notification(notification_type, NotificationScope.USER, user_id=uuid4())
+
+    _, msg_type, payload = im_system_bridge._build_notification_message(notif)
+
+    assert msg_type is ImMessageType.SYSTEM_NOTICE
+    assert payload["presentation"] == {"kind": "markdown", "version": 1}

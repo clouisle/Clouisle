@@ -102,11 +102,6 @@ mock.module('@/components/settings-dialog', () => ({
     <button data-profile-open={open} onClick={() => onOpenChange(false)} />
   ),
 }))
-mock.module('@/components/im/message-center-dialog', () => ({
-  MessageCenterDialog: ({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) => (
-    <button data-message-center-open={open} onClick={() => onOpenChange(false)} />
-  ),
-}))
 mock.module('@/components/ui/avatar', () => ({
   Avatar: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
   AvatarFallback: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
@@ -286,7 +281,7 @@ describe('PlatformHeader', () => {
     expect(push).not.toHaveBeenCalled()
   })
 
-  test('shows unread notifications and opens message center modal', async () => {
+  test('shows unread notifications and navigates to the message center page', async () => {
     const renderer = await renderHeader()
 
     expect(unreadCount).toHaveBeenCalledWith({ silent: true, skipAuthRedirect: true })
@@ -295,7 +290,7 @@ describe('PlatformHeader', () => {
     await act(async () => renderer.root.findByProps({ 'data-testid': 'platform-message-center-button' }).props.onClick())
 
     expect(requestPermission).toHaveBeenCalledTimes(1)
-    expect(renderer.root.findByProps({ 'data-message-center-open': true })).toBeTruthy()
+    expect(push).toHaveBeenCalledWith('/app/messages')
   })
 
   test('clears local authentication and redirects even when server logout fails', async () => {
@@ -384,7 +379,7 @@ describe('PlatformHeader', () => {
     await act(async () => renderer.root.findByProps({ 'data-testid': 'platform-message-center-button' }).props.onClick())
 
     expect(requestPermission).not.toHaveBeenCalled()
-    expect(renderer.root.findByProps({ 'data-message-center-open': true })).toBeTruthy()
+    expect(push).toHaveBeenCalledWith('/app/messages')
   })
 
   test('hides team navigation when no team is available', async () => {

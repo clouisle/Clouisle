@@ -22,6 +22,7 @@ from app.models.im import (
 )
 from app.models.user import TeamMember, User
 from app.services import im_redis
+from app.services.im_message_presentation import presentation_for_direct_message
 
 logger = logging.getLogger(__name__)
 
@@ -175,11 +176,11 @@ def _ensure_same_asset(existing: ImMessage, asset_id: UUID | None) -> None:
 async def _resolve_im_attachment(
     conv: ImConversation, asset_id: UUID, msg_type: ImMessageType
 ) -> Any:
-    """校验附件资产属于本会话与团队，且已绑定 IM 会话作用域。"""
+    """校验附件资产已绑定到本会话作用域。"""
     from app.models.asset import Asset, AssetScopeRef, AssetScopeType, AssetStatus
 
     asset = await Asset.filter(
-        id=asset_id, team_id=conv.team_id, status=AssetStatus.AVAILABLE
+        id=asset_id, status=AssetStatus.AVAILABLE
     ).first()
     if asset is None:
         raise BusinessError(
@@ -201,16 +202,29 @@ async def _resolve_im_attachment(
     return asset
 
 
-async def check_users_in_same_team(team_id: UUID, user_a: UUID, user_b: UUID) -> None:
-    """校验两个用户是否同时隶属于指定团队且账号均处于激活状态。"""
-    members = await TeamMember.filter(
-        team_id=team_id,
-        user_id__in=[user_a, user_b],
-        user__is_active=True,
-    ).values_list("user_id", flat=True)
+async def _shared_active_team_ids(user_a: UUID, user_b: UUID) -> set[UUID]:
+    """Return active teams both users belong to (ignoring inactive accounts)."""
+    team_a = set(
+        await TeamMember.filter(
+            user_id=user_a, user__is_active=True, team__is_deleted=False
+        ).values_list("team_id", flat=True)
+    )
+    if not team_a:
+        return set()
+    team_b = set(
+        await TeamMember.filter(
+            user_id=user_b,
+            team_id__in=list(team_a),
+            user__is_active=True,
+            team__is_deleted=False,
+        ).values_list("team_id", flat=True)
+    )
+    return team_a & team_b
 
-    member_set = set(members)
-    if user_a not in member_set or user_b not in member_set:
+
+async def check_users_share_active_team(user_a: UUID, user_b: UUID) -> None:
+    """Require two users to currently share at least one active team."""
+    if not await _shared_active_team_ids(user_a, user_b):
         raise BusinessError(
             code=ResponseCode.FORBIDDEN,
             msg_key="team_access_denied",
@@ -218,17 +232,22 @@ async def check_users_in_same_team(team_id: UUID, user_a: UUID, user_b: UUID) ->
         )
 
 
-async def _ensure_active_team_member(team_id: UUID, user_id: UUID) -> None:
-    """校验用户当前仍是该团队成员且账号处于激活状态。
-
-    被移出团队（或账号被停用）的用户即使仍保留会话参与者记录，也不得再读写会话。
-    """
-    is_active_member = await TeamMember.filter(
-        team_id=team_id,
-        user_id=user_id,
-        user__is_active=True,
-    ).exists()
-    if not is_active_member:
+def _ensure_conversation_participant(conv: ImConversation, user_id: UUID) -> None:
+    if conv.type == ImConversationType.DIRECT:
+        if conv.user1_id != user_id and conv.user2_id != user_id:
+            raise BusinessError(
+                code=ResponseCode.FORBIDDEN,
+                msg_key="conversation_access_denied",
+                status_code=403,
+            )
+    elif conv.type == ImConversationType.SYSTEM:
+        if conv.user1_id != user_id:
+            raise BusinessError(
+                code=ResponseCode.FORBIDDEN,
+                msg_key="conversation_access_denied",
+                status_code=403,
+            )
+    else:
         raise BusinessError(
             code=ResponseCode.FORBIDDEN,
             msg_key="conversation_access_denied",
@@ -237,9 +256,9 @@ async def _ensure_active_team_member(team_id: UUID, user_id: UUID) -> None:
 
 
 async def get_or_create_direct_conversation(
-    team_id: UUID, current_user_id: UUID, target_user_id: UUID
+    current_user_id: UUID, target_user_id: UUID
 ) -> ImConversation:
-    """获取或创建同一团队内的单聊会话（带分布式锁与数据库唯一键冲突容灾）。"""
+    """Get or create the personal direct conversation between two users."""
     if current_user_id == target_user_id:
         raise BusinessError(
             code=ResponseCode.BAD_REQUEST,
@@ -247,12 +266,11 @@ async def get_or_create_direct_conversation(
             status_code=400,
         )
 
-    await check_users_in_same_team(team_id, current_user_id, target_user_id)
+    await check_users_share_active_team(current_user_id, target_user_id)
     u1, u2 = _sort_user_pair(current_user_id, target_user_id)
 
     # 1. 快速读取已有会话
     conv = await ImConversation.filter(
-        team_id=team_id,
         type=ImConversationType.DIRECT,
         user1_id=u1,
         user2_id=u2,
@@ -263,11 +281,10 @@ async def get_or_create_direct_conversation(
         return conv
 
     # 2. 分布式并发创建保护
-    lock = im_redis.get_create_conversation_lock(team_id, u1, u2)
+    lock = im_redis.get_create_conversation_lock(u1, u2)
     async with lock:
         # 双重校验
         conv = await ImConversation.filter(
-            team_id=team_id,
             type=ImConversationType.DIRECT,
             user1_id=u1,
             user2_id=u2,
@@ -279,7 +296,6 @@ async def get_or_create_direct_conversation(
         try:
             async with in_transaction():
                 conv = await ImConversation.create(
-                    team_id=team_id,
                     type=ImConversationType.DIRECT,
                     user1_id=u1,
                     user2_id=u2,
@@ -294,7 +310,6 @@ async def get_or_create_direct_conversation(
         except IntegrityError:
             # 并发竞态已由其他节点落库，重新查询返回
             conv = await ImConversation.filter(
-                team_id=team_id,
                 type=ImConversationType.DIRECT,
                 user1_id=u1,
                 user2_id=u2,
@@ -306,11 +321,10 @@ async def get_or_create_direct_conversation(
 
 
 async def get_or_create_system_conversation(
-    team_id: UUID, user_id: UUID
+    user_id: UUID,
 ) -> ImConversation:
-    """获取或初始化用户的团队系统通知专属会话（默认置顶）。"""
+    """获取或初始化用户唯一的系统通知会话（默认置顶）。"""
     conv = await ImConversation.filter(
-        team_id=team_id,
         type=ImConversationType.SYSTEM,
         user1_id=user_id,
     ).first()
@@ -326,7 +340,6 @@ async def get_or_create_system_conversation(
             await User.filter(id=user_id).using_db(connection).select_for_update().get()
             conv = (
                 await ImConversation.filter(
-                    team_id=team_id,
                     type=ImConversationType.SYSTEM,
                     user1_id=user_id,
                 )
@@ -337,7 +350,6 @@ async def get_or_create_system_conversation(
                 await _ensure_participants(conv.id, [user_id], is_pinned=True)
                 return conv
             conv = await ImConversation.create(
-                team_id=team_id,
                 type=ImConversationType.SYSTEM,
                 user1_id=user_id,
                 user2_id=None,
@@ -348,7 +360,6 @@ async def get_or_create_system_conversation(
         return conv
     except IntegrityError:
         conv = await ImConversation.filter(
-            team_id=team_id,
             type=ImConversationType.SYSTEM,
             user1_id=user_id,
         ).first()
@@ -471,7 +482,14 @@ async def send_direct_message(
             status_code=403,
         )
 
-    await _ensure_active_team_member(conv.team_id, sender_id)
+    receiver_id = conv.user2_id if conv.user1_id == sender_id else conv.user1_id
+    if receiver_id is None:
+        raise BusinessError(
+            code=ResponseCode.FORBIDDEN,
+            msg_key="conversation_access_denied",
+            status_code=403,
+        )
+    await check_users_share_active_team(sender_id, receiver_id)
 
     # 1. 快速检查幂等缓存
     if client_msg_id:
@@ -505,11 +523,9 @@ async def send_direct_message(
 
         # 接收方未读缓存：总键缺失（Redis 冷启动/TTL 过期）时先从数据库重建，
         # 且重建发生在消息落库之前，因此不会把本条消息重复计入。
-        receiver_id = conv.user2_id if conv.user1_id == sender_id else conv.user1_id
-        if receiver_id is not None:
-            cached_total, _ = await im_redis.get_user_unread_counts(receiver_id)
-            if cached_total is None:
-                await _rebuild_unread_cache_from_db(receiver_id)
+        cached_total, _ = await im_redis.get_user_unread_counts(receiver_id)
+        if cached_total is None:
+            await _rebuild_unread_cache_from_db(receiver_id)
 
         # 附件资产校验（字节 IO 在锁外完成，此处只做元数据校验）
         asset = None
@@ -519,6 +535,11 @@ async def send_direct_message(
         # 3. 原子生成单调自增序号
         seq = await im_redis.generate_next_seq(conversation_id)
 
+        message_payload = {
+            **(payload or {}),
+            "presentation": presentation_for_direct_message(msg_type.value),
+        }
+
         # 4. 落库单条消息
         msg = await ImMessage.create(
             conversation_id=conversation_id,
@@ -527,7 +548,7 @@ async def send_direct_message(
             seq=seq,
             msg_type=msg_type,
             content=content,
-            payload=payload,
+            payload=message_payload,
             asset_id=asset_id,
             status=ImMessageStatus.NORMAL,
         )
@@ -554,34 +575,33 @@ async def send_direct_message(
         )
 
         # 6. 原子增加接收方未读数
-        if receiver_id is not None:
-            await im_redis.increment_user_unread(receiver_id, conversation_id, 1)
+        await im_redis.increment_user_unread(receiver_id, conversation_id, 1)
 
-            # 7. 跨实例 Pub/Sub 广播
-            msg_dict = {
-                "id": str(msg.id),
-                "conversation_id": str(conversation_id),
-                "sender_id": str(sender_id),
-                "client_msg_id": client_msg_id,
-                "seq": seq,
-                "msg_type": msg_type.value,
-                "content": content,
-                "payload": payload,
-                "asset_id": str(asset_id) if asset_id else None,
-                "attachment": (
-                    {
-                        "asset_id": str(asset.id),
-                        "filename": asset.display_filename,
-                        "size": asset.size,
-                        "content_type": asset.content_type,
-                        "url": f"/api/v1/upload/files/{asset.storage_key}",
-                    }
-                    if asset is not None
-                    else None
-                ),
-                "created_at": msg.created_at.isoformat(),
-            }
-            await im_redis.publish_im_event(receiver_id, "new_message", msg_dict)
+        # 7. 跨实例 Pub/Sub 广播
+        msg_dict = {
+            "id": str(msg.id),
+            "conversation_id": str(conversation_id),
+            "sender_id": str(sender_id),
+            "client_msg_id": client_msg_id,
+            "seq": seq,
+            "msg_type": msg_type.value,
+            "content": content,
+            "payload": message_payload,
+            "asset_id": str(asset_id) if asset_id else None,
+            "attachment": (
+                {
+                    "asset_id": str(asset.id),
+                    "filename": asset.display_filename,
+                    "size": asset.size,
+                    "content_type": asset.content_type,
+                    "url": f"/api/v1/upload/files/{asset.storage_key}",
+                }
+                if asset is not None
+                else None
+            ),
+            "created_at": msg.created_at.isoformat(),
+        }
+        await im_redis.publish_im_event(receiver_id, "new_message", msg_dict)
 
         # 8. 写入幂等结果缓存（键含会话 ID）
         if client_msg_id:
@@ -600,7 +620,6 @@ async def send_direct_message(
 
 
 async def send_system_message(
-    team_id: UUID,
     recipient_user_id: UUID,
     content: str,
     msg_type: ImMessageType = ImMessageType.SYSTEM_NOTICE,
@@ -608,7 +627,7 @@ async def send_system_message(
     client_msg_id: str | None = None,
 ) -> ImMessage:
     """向用户的系统通知会话发送系统通知/审批卡片消息（带分布式排它锁与广播）。"""
-    conv = await get_or_create_system_conversation(team_id, recipient_user_id)
+    conv = await get_or_create_system_conversation(recipient_user_id)
 
     if client_msg_id:
         existing = await ImMessage.filter(
@@ -841,17 +860,38 @@ async def refresh_system_message_side_effects(
     return healthy
 
 
-async def list_conversations(team_id: UUID, user_id: UUID) -> list[dict[str, Any]]:
-    """获取当前用户在指定团队下的所有会话列表（置顶排前，包含未读数与对方信息）。
+async def _peer_ids_with_shared_active_team(
+    user_id: UUID, peer_ids: set[UUID]
+) -> set[UUID]:
+    if not peer_ids:
+        return set()
+    my_team_ids = set(
+        await TeamMember.filter(
+            user_id=user_id, user__is_active=True, team__is_deleted=False
+        ).values_list("team_id", flat=True)
+    )
+    if not my_team_ids:
+        return set()
+    rows = await TeamMember.filter(
+        user_id__in=list(peer_ids),
+        team_id__in=list(my_team_ids),
+        user__is_active=True,
+        team__is_deleted=False,
+    ).values_list("user_id", flat=True)
+    return set(rows)
+
+
+async def list_conversations(user_id: UUID) -> list[dict[str, Any]]:
+    """获取用户在所有团队下的个人会话列表（置顶排前，包含未读数与对方信息）。
 
     缓存缺失时按数据库消息重算未读数，本人发送的消息不计入未读。
     """
-    await get_or_create_system_conversation(team_id, user_id)
+    await get_or_create_system_conversation(user_id)
 
     try:
         from app.services.im_system_bridge import sync_legacy_notifications_for_user
 
-        await sync_legacy_notifications_for_user(team_id, user_id)
+        await sync_legacy_notifications_for_user(user_id)
     except Exception as exc:
         logger.warning(
             "Failed to sync legacy notifications for user %s: %s", user_id, exc
@@ -863,17 +903,20 @@ async def list_conversations(team_id: UUID, user_id: UUID) -> list[dict[str, Any
         .all()
     )
 
-    team_participants = [p for p in participants if p.conversation.team_id == team_id]
-
     _, cached_conv_unread = await im_redis.get_user_unread_counts(user_id)
 
     peer_user_ids: set[UUID] = set()
-    for p in team_participants:
+    for p in participants:
         conv = p.conversation
         if conv.type == ImConversationType.DIRECT:
-            peer_id = conv.user2_id if conv.user1_id == user_id else conv.user1_id
-            if peer_id:
-                peer_user_ids.add(peer_id)
+            first_peer_id = (
+                conv.user2_id if conv.user1_id == user_id else conv.user1_id
+            )
+            if first_peer_id:
+                peer_user_ids.add(first_peer_id)
+    peers_with_shared_team = await _peer_ids_with_shared_active_team(
+        user_id, peer_user_ids
+    )
 
     user_map: dict[UUID, User] = {}
     if peer_user_ids:
@@ -884,7 +927,7 @@ async def list_conversations(team_id: UUID, user_id: UUID) -> list[dict[str, Any
     need_cache_rebuild = cached_conv_unread is None
     computed_unread_map: dict[str, int] = {}
 
-    for p in team_participants:
+    for p in participants:
         conv = p.conversation
         conv_id_str = str(conv.id)
 
@@ -897,6 +940,7 @@ async def list_conversations(team_id: UUID, user_id: UUID) -> list[dict[str, Any
             computed_unread_map[conv_id_str] = unread_count
 
         peer_info: dict[str, Any] | None = None
+        peer_id: UUID | None = None
         if conv.type == ImConversationType.DIRECT:
             peer_id = conv.user2_id if conv.user1_id == user_id else conv.user1_id
             if peer_id and peer_id in user_map:
@@ -912,7 +956,10 @@ async def list_conversations(team_id: UUID, user_id: UUID) -> list[dict[str, Any
             {
                 "id": conv_id_str,
                 "type": conv.type.value,
-                "team_id": str(conv.team_id),
+                "can_send": (
+                    conv.type == ImConversationType.DIRECT
+                    and peer_id in peers_with_shared_team
+                ),
                 "is_pinned": p.is_pinned,
                 "is_muted": p.is_muted,
                 "last_read_seq": p.last_read_seq,
@@ -955,7 +1002,7 @@ async def get_messages(
 ) -> tuple[list[ImMessage], bool]:
     """基于游标 (Cursor) 高性能分页查询消息流，避免深分页全表扫描。
 
-    仅会话参与者且仍是会话所属团队激活成员的请求会被放行。
+    仅会话参与者会被放行；不再因退出团队而失去历史只读权限。
     """
     conv = await ImConversation.filter(id=conversation_id).first()
     if not conv:
@@ -965,22 +1012,7 @@ async def get_messages(
             status_code=404,
         )
 
-    if conv.type == ImConversationType.DIRECT:
-        if conv.user1_id != user_id and conv.user2_id != user_id:
-            raise BusinessError(
-                code=ResponseCode.FORBIDDEN,
-                msg_key="conversation_access_denied",
-                status_code=403,
-            )
-    elif conv.type == ImConversationType.SYSTEM:
-        if conv.user1_id != user_id:
-            raise BusinessError(
-                code=ResponseCode.FORBIDDEN,
-                msg_key="conversation_access_denied",
-                status_code=403,
-            )
-
-    await _ensure_active_team_member(conv.team_id, user_id)
+    _ensure_conversation_participant(conv, user_id)
 
     safe_limit = max(1, min(limit, 100))
     query = ImMessage.filter(conversation_id=conversation_id)
@@ -1042,7 +1074,7 @@ async def mark_conversation_read(
             status_code=404,
         )
 
-    await _ensure_active_team_member(conv.team_id, user_id)
+    _ensure_conversation_participant(conv, user_id)
 
     participant = await ImConversationParticipant.filter(
         conversation_id=conversation_id, user_id=user_id
@@ -1099,9 +1131,9 @@ async def get_global_unread_count(user_id: UUID) -> int:
 
 
 async def search_messages(
-    team_id: UUID, user_id: UUID, query: str, limit: int = 20
+    user_id: UUID, query: str, limit: int = 20
 ) -> list[dict[str, Any]]:
-    """全局搜索当前用户在指定团队下的历史聊天消息记录。"""
+    """搜索当前用户所有个人会话下的历史聊天消息记录。"""
     cleaned = query.strip()
     if not cleaned:
         return []
@@ -1111,13 +1143,11 @@ async def search_messages(
         .prefetch_related("conversation")
         .all()
     )
-    team_convs = [
-        p.conversation for p in participants if p.conversation.team_id == team_id
-    ]
-    if not team_convs:
+    conversations = [p.conversation for p in participants]
+    if not conversations:
         return []
 
-    conv_map = {c.id: c for c in team_convs}
+    conv_map = {c.id: c for c in conversations}
     conv_ids = list(conv_map.keys())
 
     safe_limit = max(1, min(limit, 50))

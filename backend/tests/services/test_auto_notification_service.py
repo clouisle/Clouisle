@@ -1,5 +1,5 @@
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
 from uuid import uuid4
 
 import pytest
@@ -191,6 +191,40 @@ async def test_send_to_team_sets_team_scope():
 
     assert send.await_args.kwargs["scope"] is NotificationScope.TEAM
     assert send.await_args.kwargs["team_id"] == team_id
+
+
+@pytest.mark.asyncio
+async def test_send_enriches_team_name_for_team_notifications():
+    team_id = uuid4()
+    notification = SimpleNamespace(id=uuid4())
+    team_query = MagicMock(
+        first=AsyncMock(return_value=SimpleNamespace(name="Research Team"))
+    )
+    with (
+        patch.object(
+            AutoNotificationService, "is_enabled", new=AsyncMock(return_value=True)
+        ),
+        patch("app.models.user.Team.filter", return_value=team_query),
+        patch.object(
+            Notification, "create", new=AsyncMock(return_value=notification)
+        ) as create,
+        patch("app.services.auto_notification.create_notification", new=AsyncMock()),
+        patch(
+            "app.services.im_system_bridge.bridge_notification_to_im",
+            new=AsyncMock(),
+        ),
+        patch.object(
+            AutoNotificationService, "get_channels", new=AsyncMock(return_value=[])
+        ),
+    ):
+        await AutoNotificationService.send_to_team(
+            AutoNotificationType.TEAM_MEMBER_ADDED, team_id, "Title", "Content"
+        )
+
+    assert create.await_args.kwargs["data"] == {
+        "team_id": str(team_id),
+        "team_name": "Research Team",
+    }
 
 
 @pytest.mark.asyncio

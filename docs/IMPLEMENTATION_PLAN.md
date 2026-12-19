@@ -1,6 +1,28 @@
 # Implementation Plan
 
 ## Active
+- **message-center-page** — Move the message center from a dialog to the standalone `/app/messages` page; implemented and verified. [Plan](plan/message-center-page.md).
+  - [x] 1. Extract MessageCenterContent and render it on `/app/messages`
+  - [x] 2. Navigate header, launcher and mention deep links to the page
+  - [x] 3. Update tests, routes and documentation
+- **team-notice-card** — Render team-context system notifications as cards with a clickable team switch; implemented and verified. [Plan](plan/team-notice-card.md).
+  - [x] 1. Team-context card presentation in backend payload
+  - [x] 2. Frontend team card with team switching and legacy fallback
+  - [x] 3. Translations, tests and documentation
+- **external-notification-adapter** — Remove the legacy `/app/notifications` page and add a channel adapter that converts action notifications into email/Feishu/Webhook formats. [Plan](plan/external-notification-adapter.md).
+  - [x] 1. Remove legacy `/app/notifications` page, components, routes and references
+  - [x] 2. Add external notification adapter and provider action support
+  - [x] 3. Regression verification and documentation
+- **message-presentation** — Unify system messages into explicit `markdown` / `action` / `attachment` presentation with typed action cards. [Plan](plan/message-presentation.md).
+  - [x] 1. Backend notification presentation mapping and bridge payload
+  - [x] 2. Frontend explicit presentation resolver and action-card rendering
+  - [x] 3. Regression verification and documentation
+- **personal-message-center** — Implemented: personal message center without team switching, with read-only history after losing shared teams. Verification is focused-test based; no browser E2E was run. Deployment requires a full stop and restart. [Plan](plan/personal-message-center.md).
+  - [x] 1. Personal conversation model, schema migration and attachment scope
+  - [x] 2. IM service, notification bridge, APIs and tasks without team scope
+  - [x] 3. Global message center UI without team switching
+  - [x] 4. Verification and documentation
+
 - **YUN-175 — Colsland formula rendering** — Implemented; browser verification pending. [Plan](plan/colsland-formula-rendering.md).
   - [x] 1. Add collaborative inline and display formulas with editing and paste support
   - [x] 2. Protect formula documents from incompatible clients

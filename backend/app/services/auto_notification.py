@@ -27,6 +27,29 @@ from app.services.notification import create_notification
 logger = logging.getLogger(__name__)
 
 
+async def enrich_team_context(
+    data: Optional[dict],
+    team_id: UUID | None,
+) -> Optional[dict]:
+    """Attach originating team id/name so notifications can identify their team."""
+    if team_id is None:
+        return data
+    from app.models.user import Team
+
+    enriched = dict(data) if isinstance(data, dict) else {}
+    enriched.setdefault("team_id", str(team_id))
+    if enriched.get("team_name"):
+        return enriched
+    try:
+        team = await Team.filter(id=team_id).first()
+    except Exception as exc:
+        logger.warning("Failed to load team %s for notification: %s", team_id, exc)
+        return enriched
+    if team and team.name:
+        enriched["team_name"] = team.name
+    return enriched
+
+
 class AutoNotificationService:
     """自动通知服务"""
 
@@ -106,6 +129,9 @@ class AutoNotificationService:
                 f"Auto notification type {notification_type.value} is disabled, skipping"
             )
             return None
+
+        if team_id is not None:
+            data = await enrich_team_context(data, team_id)
 
         # 创建站内通知
         fields = dict(

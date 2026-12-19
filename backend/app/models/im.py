@@ -8,7 +8,7 @@ from uuid import UUID
 from tortoise import fields, models
 
 if TYPE_CHECKING:
-    from app.models.user import Team, User
+    from app.models.user import User
 
 
 class ImConversationType(str, Enum):
@@ -33,13 +33,6 @@ class ImMessageStatus(str, Enum):
 
 class ImConversation(models.Model):
     id = fields.UUIDField(primary_key=True, default=uuid.uuid4)
-
-    team: fields.ForeignKeyRelation["Team"] = fields.ForeignKeyField(
-        "models.Team",
-        related_name="im_conversations",
-        on_delete=fields.CASCADE,
-    )
-    team_id: UUID  # type: ignore[assignment]
 
     type = fields.CharEnumField(
         ImConversationType, max_length=20, default=ImConversationType.DIRECT
@@ -70,9 +63,7 @@ class ImConversation(models.Model):
 
     class Meta:
         table = "im_conversations"
-        unique_together = (("team", "type", "user1", "user2"),)
         indexes = [
-            ("team_id", "updated_at"),
             ("user1_id", "updated_at"),
             ("user2_id", "updated_at"),
         ]

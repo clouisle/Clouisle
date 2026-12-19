@@ -12,17 +12,17 @@ from app.models.im import (
 from app.services import im_service
 
 # Captured before the autouse fixture stubs the module attribute.
-_REAL_ENSURE_ACTIVE_TEAM_MEMBER = im_service._ensure_active_team_member
+_REAL_CHECK_SHARED_TEAM = im_service.check_users_share_active_team
 
 
 @pytest.fixture(autouse=True)
-def _stub_team_membership_guard(monkeypatch: pytest.MonkeyPatch) -> None:
+def _stub_shared_team_check(monkeypatch: pytest.MonkeyPatch) -> None:
     """Other branches are under test here; the live guard has its own coverage."""
 
     async def _allow(*args: object, **kwargs: object) -> None:
         return None
 
-    monkeypatch.setattr(im_service, "_ensure_active_team_member", _allow)
+    monkeypatch.setattr(im_service, "check_users_share_active_team", _allow)
 
 
 def test_sort_user_pair() -> None:
@@ -37,27 +37,28 @@ def test_sort_user_pair() -> None:
 
 
 @pytest.mark.asyncio
-async def test_check_users_in_same_team_forbidden() -> None:
+async def test_check_users_share_active_team_forbidden() -> None:
     team_id = uuid4()
     u1 = uuid4()
     u2 = uuid4()
 
-    fake_query = AsyncMock()
-    fake_query.values_list = AsyncMock(return_value=[u1])  # 只有 u1 在团队中
+    query_a = MagicMock(values_list=AsyncMock(return_value=[team_id]))
+    query_b = MagicMock(values_list=AsyncMock(return_value=[]))
 
-    with patch("app.models.user.TeamMember.filter", return_value=fake_query):
+    with patch(
+        "app.models.user.TeamMember.filter", side_effect=[query_a, query_b]
+    ):
         with pytest.raises(BusinessError) as exc_info:
-            await im_service.check_users_in_same_team(team_id, u1, u2)
+            await _REAL_CHECK_SHARED_TEAM(u1, u2)
         assert exc_info.value.status_code == 403
         assert exc_info.value.msg_key == "team_access_denied"
 
 
 @pytest.mark.asyncio
 async def test_cannot_chat_with_self() -> None:
-    team_id = uuid4()
     u1 = uuid4()
     with pytest.raises(BusinessError) as exc_info:
-        await im_service.get_or_create_direct_conversation(team_id, u1, u1)
+        await im_service.get_or_create_direct_conversation(u1, u1)
     assert exc_info.value.status_code == 400
     assert exc_info.value.msg_key == "cannot_chat_with_self"
 
@@ -73,7 +74,6 @@ async def test_send_direct_message_access_denied() -> None:
         id=conv_id,
         type=ImConversationType.DIRECT,
     )
-    conv.team_id = uuid4()
     conv.user1_id = sender_id
     conv.user2_id = user2_id
 
@@ -102,7 +102,6 @@ async def test_send_direct_message_idempotent() -> None:
         id=conv_id,
         type=ImConversationType.DIRECT,
     )
-    conv.team_id = uuid4()
     conv.user1_id = sender_id
     conv.user2_id = user2_id
 
@@ -140,8 +139,42 @@ async def test_send_direct_message_idempotent() -> None:
 
 @pytest.mark.asyncio
 async def test_search_messages_empty_query() -> None:
-    res = await im_service.search_messages(uuid4(), uuid4(), "   ")
+    res = await im_service.search_messages(uuid4(), "   ")
     assert res == []
+
+
+@pytest.mark.asyncio
+async def test_send_direct_message_rejects_without_shared_team(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.schemas.response import ResponseCode
+
+    conv_id = uuid4()
+    sender_id = uuid4()
+    peer_id = uuid4()
+    conv = ImConversation(id=conv_id, type=ImConversationType.DIRECT)
+    conv.user1_id = sender_id
+    conv.user2_id = peer_id
+
+    async def _deny(*args: object, **kwargs: object) -> None:
+        raise BusinessError(
+            code=ResponseCode.FORBIDDEN,
+            msg_key="team_access_denied",
+            status_code=403,
+        )
+
+    monkeypatch.setattr(im_service, "check_users_share_active_team", _deny)
+    with patch(
+        "app.models.im.ImConversation.filter",
+        return_value=AsyncMock(first=AsyncMock(return_value=conv)),
+    ):
+        with pytest.raises(BusinessError) as exc:
+            await im_service.send_direct_message(
+                conversation_id=conv_id,
+                sender_id=sender_id,
+                content="hello",
+            )
+    assert exc.value.status_code == 403
 
 
 @pytest.mark.parametrize(
@@ -190,31 +223,15 @@ def test_ensure_same_asset_rejects_swapped_attachment() -> None:
 
 
 @pytest.mark.asyncio
-async def test_ensure_active_team_member_allows_active_member() -> None:
-    query = MagicMock()
-    query.exists = AsyncMock(return_value=True)
-    with patch("app.services.im_service.TeamMember.filter", return_value=query):
-        await _REAL_ENSURE_ACTIVE_TEAM_MEMBER(uuid4(), uuid4())
-    query.exists.assert_awaited_once()
-
-
-@pytest.mark.asyncio
-async def test_ensure_active_team_member_rejects_removed_or_inactive_member() -> None:
-    query = MagicMock()
-    query.exists = AsyncMock(return_value=False)
-    with patch("app.services.im_service.TeamMember.filter", return_value=query):
-        with pytest.raises(BusinessError) as exc:
-            await _REAL_ENSURE_ACTIVE_TEAM_MEMBER(uuid4(), uuid4())
-    assert exc.value.status_code == 403
-
-
-@pytest.mark.asyncio
-async def test_check_users_in_same_team_allows_both_members() -> None:
+async def test_check_users_share_active_team_allows_shared_team() -> None:
+    team_id = uuid4()
     user_a, user_b = uuid4(), uuid4()
-    query = MagicMock()
-    query.values_list = AsyncMock(return_value=[user_a, user_b])
-    with patch("app.services.im_service.TeamMember.filter", return_value=query):
-        await im_service.check_users_in_same_team(uuid4(), user_a, user_b)
+    query_a = MagicMock(values_list=AsyncMock(return_value=[team_id]))
+    query_b = MagicMock(values_list=AsyncMock(return_value=[team_id]))
+    with patch(
+        "app.models.user.TeamMember.filter", side_effect=[query_a, query_b]
+    ):
+        await _REAL_CHECK_SHARED_TEAM(user_a, user_b)
 
 
 @pytest.mark.asyncio

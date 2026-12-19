@@ -98,10 +98,9 @@ describe('MentionMemberChip', () => {
     })
     await flush()
 
-    expect(createDirectConversation).toHaveBeenCalledWith('team-1', 'user-bob', { silent: true })
+    expect(createDirectConversation).toHaveBeenCalledWith('user-bob', { silent: true })
     expect(requestOpenConversation).toHaveBeenCalledWith({
       conversationId: 'conversation-9',
-      teamId: 'team-1',
     })
     expect(toastError).not.toHaveBeenCalled()
     expect(renderer.root.findByType('button').props.disabled).toBe(false)
