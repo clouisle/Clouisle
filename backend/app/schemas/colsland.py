@@ -55,6 +55,7 @@ class ProjectUpdate(BaseModel):
     custom_properties: Optional[list[ProjectCustomProperty]] = Field(
         default=None, max_length=50
     )
+    expected_updated_at: Optional[datetime] = None
 
     @model_validator(mode="after")
     def validate_unique_property_ids(self) -> "ProjectUpdate":

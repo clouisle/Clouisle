@@ -19,6 +19,7 @@ import {
 import { useWorkspace } from './workspace-context'
 import { useDebounce } from '@/hooks/use-debounce'
 import {
+  ApiError,
   colslandApi,
   teamsApi,
   type AvailableAgent,
@@ -61,6 +62,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 const MAX_CUSTOM_PROPERTIES = 50
+const PROJECT_CONFLICT_CODE = 6731
 
 function isImageUrl(value?: string | null): value is string {
   return Boolean(value && /^(https?:\/\/|\/)/i.test(value))
@@ -138,8 +140,15 @@ export function ProjectSettingsSheet({
     if (open) void load()
   }, [open, load])
 
+  const lastResetKeyRef = React.useRef<string | null>(null)
+
   React.useEffect(() => {
-    if (!open || !project) return
+    if (!open || !project) {
+      lastResetKeyRef.current = null
+      return
+    }
+    if (lastResetKeyRef.current === project.id) return
+    lastResetKeyRef.current = project.id
     setName(project.name)
     setDescription(project.description ?? '')
     setEditingField(null)
@@ -212,7 +221,12 @@ export function ProjectSettingsSheet({
       await action()
       await Promise.all([refreshProject(), load()])
       return true
-    } catch {
+    } catch (error) {
+      // On optimistic-lock conflict (409), refresh the project so the next
+      // retry uses the latest revision while keeping pending dialog input.
+      if (error instanceof ApiError && error.code === PROJECT_CONFLICT_CODE) {
+        await Promise.all([refreshProject(), load()]).catch(() => {})
+      }
       // The API client surfaces the localized error.
       return false
     } finally {
@@ -295,6 +309,7 @@ export function ProjectSettingsSheet({
     const saved = await run(() =>
       colslandApi.updateProject(project.id, {
         custom_properties: [...customProperties, nextProp],
+        expected_updated_at: project.updated_at,
       }),
     )
     if (saved) {
@@ -311,6 +326,7 @@ export function ProjectSettingsSheet({
     void run(() =>
       colslandApi.updateProject(project.id, {
         custom_properties: nextProperties,
+        expected_updated_at: project.updated_at,
       }),
     )
   }

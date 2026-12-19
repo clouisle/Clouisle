@@ -67,3 +67,14 @@ def test_project_audit_masks_sensitive_tags_property():
     )
     snap = AuditLogService.snapshot(project, "project")
     assert snap["custom_properties"][0]["value"] == ["***", "very-lon***"]
+
+
+def test_project_update_accepts_expected_updated_at():
+    payload = ProjectUpdate(
+        custom_properties=[
+            ProjectCustomProperty(id="1", key="Region", type="text", value="us-east-1"),
+        ],
+        expected_updated_at="2026-01-02T00:00:00Z",  # type: ignore[arg-type]
+    )
+    assert payload.expected_updated_at is not None
+    assert payload.expected_updated_at.year == 2026

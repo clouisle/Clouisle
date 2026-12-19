@@ -3,6 +3,7 @@ import React from 'react'
 
 import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
 import {
+  ApiError,
   colslandApi,
   teamsApi,
   type AvailableAgent,
@@ -768,6 +769,7 @@ describe('ProjectSettingsSheet', () => {
     await settle()
     expect(actions.updateProject).toHaveBeenLastCalledWith('project-1', {
       custom_properties: [{ id: 'p-2', key: 'Tags', type: 'tags', value: ['Q4', 'Core'] }],
+      expected_updated_at: '2026-01-02T00:00:00Z',
     })
 
     // Add a date property using the wrapped Calendar popover picker (not native input[type="date"])
@@ -803,6 +805,7 @@ describe('ProjectSettingsSheet', () => {
     await settle()
     expect(actions.updateProject).toHaveBeenCalledWith('project-1', {
       custom_properties: [{ id: 'dup', key: 'Second', type: 'text', value: 'B' }],
+      expected_updated_at: '2026-01-02T00:00:00Z',
     })
 
     act(() => renderer!.unmount())
@@ -817,6 +820,27 @@ describe('ProjectSettingsSheet', () => {
     await mount()
     expect(document.querySelector<HTMLButtonElement>('[data-add-trigger="property"]')!.disabled).toBe(true)
     expect(document.body.textContent).toContain('propertyLimitReached')
+  })
+
+  test('reloads project and preserves pending property input on 409 conflict', async () => {
+    setupLoad()
+    const actions = spyActions()
+    actions.updateProject.mockRejectedValueOnce(new ApiError(6731, 'conflict'))
+    await mount()
+
+    act(() => document.querySelector<HTMLButtonElement>('[data-add-trigger="property"]')!.click())
+    await settle(1)
+    type('propertyKey', 'Status')
+    type('propertyValue', 'Active')
+    await settle(1)
+    const form = document.querySelector('[data-dialog="open"] form')!
+    act(() => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    await settle()
+
+    expect(refreshProject).toHaveBeenCalledTimes(1)
+    expect(document.querySelector('[data-dialog="open"]')).not.toBeNull()
+    expect(document.querySelector<HTMLInputElement>('input[aria-label="propertyKey"]')?.value).toBe('Status')
+    expect(document.querySelector<HTMLInputElement>('input[aria-label="propertyValue"]')?.value).toBe('Active')
   })
 
   test('edits and saves project name and description inline on click', async () => {

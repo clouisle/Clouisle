@@ -212,6 +212,7 @@ class ResponseCode(IntEnum):
     PROJECT_AGENT_TASK_RESULT_DUPLICATE = 6728
     TODO_NOT_FOUND = 6729
     TODO_ACCESS_DENIED = 6730
+    PROJECT_CONFLICT = 6731
 
 
 class BusinessError(Exception):

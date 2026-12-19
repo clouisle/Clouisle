@@ -181,6 +181,7 @@ export interface ProjectUpdateInput {
   description?: string | null
   icon?: string | null
   custom_properties?: ProjectCustomProperty[]
+  expected_updated_at?: string
 }
 
 export interface TrashFolder {
