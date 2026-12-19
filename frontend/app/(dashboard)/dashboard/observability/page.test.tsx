@@ -45,7 +45,7 @@ mock.module('@/lib/i18n', () => ({ useLocale: () => instanceLocale ?? 'en', useT
 mock.module('@/lib/navigation', () => ({ usePathname: () => '/dashboard/observability', useRouter: () => ({ replace, push }), useSearchParams: () => params }))
 mock.module('lucide-react', () => {
   const Icon = () => null
-  return { Activity: Icon, AlertTriangle: Icon, Bell: Icon, Boxes: Icon, CalendarIcon: Icon, Check: Icon, CheckCircle2: Icon, ChevronDown: Icon, ChevronRight: Icon, Clock3: Icon, Coins: Icon, Database: Icon, ExternalLink: Icon, Gauge: Icon, RefreshCw: Icon, Search: Icon, Server: Icon, Workflow: Icon }
+  return { Activity: Icon, AlertTriangle: Icon, Bell: Icon, Boxes: Icon, CalendarIcon: Icon, Check: Icon, CheckCircle2: Icon, ChevronDown: Icon, ChevronRight: Icon, Clock3: Icon, Coins: Icon, Database: Icon, ExternalLink: Icon, Gauge: Icon, Loader2: Icon, RefreshCw: Icon, Search: Icon, Server: Icon, Workflow: Icon }
 })
 mock.module('recharts', () => {
   const Chart = ({ children }: React.PropsWithChildren) => <div>{children}</div>
@@ -101,7 +101,7 @@ mock.module('@/components/ui/select', () => ({
   ),
 }))
 mock.module('@/lib/chart-theme', () => ({ CHART_AXIS_COLOR: '#666', CHART_COLOR_ORDER: ['#123', '#456'], CHART_GRID_COLOR: '#ddd', CHART_HOVER_CURSOR: {}, CHART_SEMANTIC_COLORS: { uncachedInput: '#123', cacheRead: '#10b981', completion: '#789', cacheHitRate: '#059669', latencyP95: '#f97316', latencyP50: '#38bdf8', firstToken: '#8b5cf6' }, CHART_TOOLTIP_STYLE: {} }))
-mock.module('@/lib/utils', () => ({ formatTime: () => '11:00' }))
+mock.module('@/lib/utils', () => ({ formatTime: () => '11:00', cn: (...values: unknown[]) => values.filter(Boolean).join(' ') }))
 mock.module('@/lib/api/admin/observability', () => ({ observabilityApi: { getSummary, getRuns, getDependencies, getQueues, getInfrastructure, getAlerts, getAlertRules, acknowledgeAlert, silenceAlert, updateAlertRule } }))
 
 // Import after registering mocks so the page exercises its real state and effects against deterministic service/UI boundaries.

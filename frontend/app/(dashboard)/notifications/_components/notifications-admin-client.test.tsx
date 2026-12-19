@@ -75,7 +75,7 @@ mock.module('@/hooks/use-url-search-state', () => ({
   useUrlSearchState: () => [searchValue, (next: string) => { searchValue = next; setSearchCalls.push(next) }],
 }))
 mock.module('@/hooks/use-debounce', () => ({ useDebounce: (value: string) => value }))
-mock.module('@/lib/utils', () => ({ formatDateTime: (value: string) => `date:${value}` }))
+mock.module('@/lib/utils', () => ({ formatDateTime: (value: string) => `date:${value}`, cn: (...values: unknown[]) => values.filter(Boolean).join(' ') }))
 mock.module('./create-notification-dialog', () => ({
   CreateNotificationDialog: ({ open, onOpenChange, onSuccess }: { open: boolean; onOpenChange: (open: boolean) => void; onSuccess: () => void }) => (
     <div data-open={open} data-testid="create-dialog" onClick={() => { onSuccess(); onOpenChange(false) }} />
@@ -203,7 +203,7 @@ test('shows loading then empty success state', async () => {
   await Promise.all(pendingEffects.map(effect => effect()))
   await render(false)
 
-  expect(byText('common.loading')).toHaveLength(1)
+  expect(JSON.stringify(tree)).toContain('"columns":7')
 
   await resolveList({ items: [], total: 0, page: 1, page_size: 10 })
   await render(false)

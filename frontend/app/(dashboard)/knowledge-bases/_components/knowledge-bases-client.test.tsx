@@ -21,7 +21,7 @@ mock.module('@/lib/api', () => ({
   downloadBlob,
 }))
 mock.module('@/lib/api/admin', () => ({ teamsApi: { getTeams } }))
-mock.module('@/lib/utils', () => ({ formatDateTime: (value: string) => `date:${value}` }))
+mock.module('@/lib/utils', () => ({ formatDateTime: (value: string) => `date:${value}`, cn: (...values: unknown[]) => values.filter(Boolean).join(' ') }))
 mock.module('@/hooks/use-url-search-state', () => ({ useUrlSearchState: () => React.useState('') }))
 mock.module('@/components/permission-guard', () => ({
   PermissionGuard: ({ permission, children }: React.PropsWithChildren<{ permission: string }>) =>
@@ -160,7 +160,7 @@ describe('KnowledgeBasesClient', () => {
     getKnowledgeBases.mockReturnValueOnce(pending.promise)
 
     await renderClient()
-    expect(text()).toContain('loading')
+    expect(document.querySelectorAll('[data-slot="skeleton"]').length).toBeGreaterThan(0)
     expect(getKnowledgeBases).toHaveBeenCalledWith({ page: 1, pageSize: 10 })
 
     await act(async () => pending.resolve({ items: [knowledgeBase], total: 21 }))
