@@ -160,8 +160,12 @@ describe('TeamDetailDialog', () => {
   test('adds a searched user, resets selection, and reloads details', async () => {
     platformTeamsApi.addMember.mockResolvedValue({})
     const renderer = await render()
+    const callsBeforeSelect = usersApi.getUsers.mock.calls.length
 
     await act(() => button(renderer, 'Ada').props.onClick())
+    expect(usersApi.getUsers).toHaveBeenCalledTimes(callsBeforeSelect)
+    expect(button(renderer, 'Ada').findAllByProps({ 'data-icon': 'Check' })).toHaveLength(1)
+
     await act(() => renderer.root.findByType('select').props.onChange({ target: { value: 'admin' } }))
     await act(async () => buttons(renderer, 'addMember').find((node) => typeof node.props.onClick === 'function')!.props.onClick())
 
