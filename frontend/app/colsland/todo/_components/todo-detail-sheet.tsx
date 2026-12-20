@@ -572,7 +572,7 @@ export function TodoDetailSheet({
                 <Tooltip>
                   <TooltipTrigger
                     render={
-                      <time className="min-w-0 truncate" dateTime={todo.created_at}>
+                      <time className="min-w-0 truncate" dateTime={todo.created_at} tabIndex={0}>
                         {createdAtDateLabel}
                       </time>
                     }

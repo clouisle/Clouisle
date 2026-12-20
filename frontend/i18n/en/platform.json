@@ -63,6 +63,7 @@
       "propertyTagsPlaceholder": "Separate tags with commas",
       "propertyEmptyValue": "Not set",
       "propertyLimitReached": "Up to {max} custom properties allowed",
+      "propertyNotFound": "This property no longer exists. Refresh and try again.",
       "removeProperty": "Remove property",
       "projectLogo": "Project logo",
       "membersTab": "Members ({count})",

@@ -365,6 +365,7 @@ describe('TodoDetailSheet status history', () => {
     expect(properties.textContent).toContain('Created at')
     const createdAtTime = properties.querySelector('time')!
     expect(createdAtTime.dateTime).toBe('2026-11-20T10:00:00Z')
+    expect(createdAtTime.tabIndex).toBe(0)
     expect(createdAtTime.hasAttribute('title')).toBe(false)
     expect(createdAtTime.textContent).not.toContain(':')
     expect(properties.textContent).toContain('Ada')

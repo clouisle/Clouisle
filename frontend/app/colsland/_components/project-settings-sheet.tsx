@@ -117,7 +117,13 @@ export function ProjectSettingsSheet({
   const [addMemberOpen, setAddMemberOpen] = React.useState(false)
   const [addAgentOpen, setAddAgentOpen] = React.useState(false)
   const [addPropertyOpen, setAddPropertyOpen] = React.useState(false)
-  const [editingPropertyIndex, setEditingPropertyIndex] = React.useState<number | null>(null)
+  const [editingPropertyId, setEditingPropertyId] = React.useState<string | null>(null)
+  const [editingOriginal, setEditingOriginal] = React.useState<{
+    type: ProjectPropertyType
+    rawInput: string
+    value: string | string[] | null
+  } | null>(null)
+  const [propertyError, setPropertyError] = React.useState<string | null>(null)
   const [propertyKey, setPropertyKey] = React.useState('')
   const [propertyType, setPropertyType] = React.useState<ProjectPropertyType>('text')
   const [propertyValue, setPropertyValue] = React.useState('')
@@ -162,7 +168,9 @@ export function ProjectSettingsSheet({
     setSelectedAgentIds([])
     setAgentSearch('')
     setAddPropertyOpen(false)
-    setEditingPropertyIndex(null)
+    setEditingPropertyId(null)
+    setEditingOriginal(null)
+    setPropertyError(null)
     setPropertyKey('')
     setPropertyType('text')
     setPropertyValue('')
@@ -298,20 +306,23 @@ export function ProjectSettingsSheet({
         : t('propertyTypeText')
 
   const resetPropertyForm = () => {
-    setEditingPropertyIndex(null)
+    setEditingPropertyId(null)
+    setEditingOriginal(null)
+    setPropertyError(null)
     setPropertyKey('')
     setPropertyType('text')
     setPropertyValue('')
     setPropertyDateOpen(false)
   }
 
-  const openEditProperty = (prop: ProjectCustomProperty, index: number) => {
-    setEditingPropertyIndex(index)
+  const openEditProperty = (prop: ProjectCustomProperty) => {
+    const rawInput = Array.isArray(prop.value) ? prop.value.join(', ') : (prop.value ?? '')
+    setEditingPropertyId(prop.id)
+    setEditingOriginal({ type: prop.type, rawInput, value: prop.value })
+    setPropertyError(null)
     setPropertyKey(prop.key)
     setPropertyType(prop.type)
-    setPropertyValue(
-      Array.isArray(prop.value) ? prop.value.join(', ') : (prop.value ?? ''),
-    )
+    setPropertyValue(rawInput)
     setPropertyDateOpen(false)
     setAddPropertyOpen(true)
   }
@@ -319,24 +330,37 @@ export function ProjectSettingsSheet({
   const handleSaveProperty = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const trimmedKey = propertyKey.trim()
-    const isEditing = editingPropertyIndex !== null
+    const isEditing = editingPropertyId !== null
     if (!trimmedKey || (!isEditing && propertyLimitReached)) return
-    const nextValue: string | string[] | null =
-      propertyType === 'tags'
+    setPropertyError(null)
+    const targetIndex = isEditing
+      ? customProperties.findIndex(item => item.id === editingPropertyId)
+      : -1
+    if (isEditing && targetIndex === -1) {
+      setPropertyError(t('propertyNotFound'))
+      return
+    }
+    const isUnchangedValue =
+      isEditing &&
+      editingOriginal !== null &&
+      propertyType === editingOriginal.type &&
+      propertyValue === editingOriginal.rawInput
+    const nextValue: string | string[] | null = isUnchangedValue
+      ? editingOriginal.value
+      : propertyType === 'tags'
         ? propertyValue
             .split(/[,，]/)
             .map(item => item.trim())
             .filter(Boolean)
         : propertyValue.trim() || null
-    const existing = isEditing ? customProperties[editingPropertyIndex] : null
     const nextProp: ProjectCustomProperty = {
-      id: existing?.id ?? createPropertyId(),
+      id: isEditing ? editingPropertyId : createPropertyId(),
       key: trimmedKey,
       type: propertyType,
       value: nextValue,
     }
     const nextProperties = isEditing
-      ? customProperties.map((item, itemIndex) => (itemIndex === editingPropertyIndex ? nextProp : item))
+      ? customProperties.map((item, itemIndex) => (itemIndex === targetIndex ? nextProp : item))
       : [...customProperties, nextProp]
     const saved = await run(() =>
       colslandApi.updateProject(project.id, {
@@ -665,7 +689,7 @@ export function ProjectSettingsSheet({
                           )}
                         </dd>
                         {canManage && (
-                          <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100">
+                          <div className="flex shrink-0 items-center gap-0.5 transition [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 focus-within:opacity-100">
                             <Button
                               type="button"
                               variant="ghost"
@@ -673,7 +697,7 @@ export function ProjectSettingsSheet({
                               aria-label={t('editProperty')}
                               className="size-6 shrink-0 text-muted-foreground hover:text-foreground"
                               disabled={isBusy}
-                              onClick={() => openEditProperty(prop, index)}
+                              onClick={() => openEditProperty(prop)}
                             >
                               <Pencil className="size-3" aria-hidden="true" />
                             </Button>
@@ -1202,9 +1226,14 @@ export function ProjectSettingsSheet({
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{editingPropertyIndex !== null ? t('editProperty') : t('addProperty')}</DialogTitle>
+            <DialogTitle>{editingPropertyId !== null ? t('editProperty') : t('addProperty')}</DialogTitle>
           </DialogHeader>
           <form onSubmit={event => void handleSaveProperty(event)} className="space-y-4">
+            {propertyError && (
+              <p role="alert" className="text-xs text-destructive">
+                {propertyError}
+              </p>
+            )}
             <div className="space-y-1.5">
               <label htmlFor="colsland-property-key" className="text-sm font-medium">
                 {t('propertyKey')}
@@ -1319,10 +1348,10 @@ export function ProjectSettingsSheet({
               </Button>
               <Button
                 type="submit"
-                disabled={!propertyKey.trim() || (editingPropertyIndex === null && propertyLimitReached) || isBusy}
+                disabled={!propertyKey.trim() || (editingPropertyId === null && propertyLimitReached) || isBusy}
               >
                 {busy && <Loader2 className="mr-1.5 size-4 animate-spin" aria-hidden="true" />}
-                {editingPropertyIndex !== null ? t('save') : t('add')}
+                {editingPropertyId !== null ? t('save') : t('add')}
               </Button>
             </DialogFooter>
           </form>

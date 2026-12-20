@@ -65,6 +65,7 @@ export type PlatformMessages = {
       propertyTagsPlaceholder: string
       propertyEmptyValue: string
       propertyLimitReached: string
+      propertyNotFound: string
       removeProperty: string
       projectLogo: string
       membersTab: string
