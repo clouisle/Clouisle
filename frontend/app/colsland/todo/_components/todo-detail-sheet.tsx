@@ -47,8 +47,9 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import dynamic from '@/lib/dynamic'
-import { cn, formatDateTime } from '@/lib/utils'
+import { cn, formatDate, formatDateTime } from '@/lib/utils'
 import { TodoOptionLabel, TodoStatusDot } from './todo-option-label'
 import { TodoDueDatePicker } from './todo-due-date-picker'
 import {
@@ -117,6 +118,7 @@ export function TodoDetailSheet({
   const [historyLoading, setHistoryLoading] = React.useState(false)
   const [historyError, setHistoryError] = React.useState(false)
   const [propertiesOpen, setPropertiesOpen] = React.useState(true)
+  const [historyOpen, setHistoryOpen] = React.useState(true)
   const historyRequestRef = React.useRef(0)
   const todoId = todo?.id ?? null
   const canAssign = Boolean(todo?.can_assign && !todo.parent_id)
@@ -222,6 +224,7 @@ export function TodoDetailSheet({
   React.useEffect(() => {
     if (!open) return
     setPropertiesOpen(true)
+    setHistoryOpen(true)
   }, [open, todoId])
 
   React.useEffect(() => {
@@ -351,6 +354,7 @@ export function TodoDetailSheet({
   }
 
   const createdAtLabel = formatDateTime(todo.created_at, locale)
+  const createdAtDateLabel = formatDate(todo.created_at, locale)
   const propertyValueClass = 'flex min-h-8 min-w-0 items-center gap-2 border border-transparent px-2.5 text-sm text-foreground'
   const propertyControlClass = 'h-8 w-full border-transparent bg-transparent px-2.5 shadow-none hover:bg-muted/50 dark:bg-transparent'
 
@@ -566,9 +570,16 @@ export function TodoDetailSheet({
               <span>{t('fieldCreatedAt')}</span>
               <span className={propertyValueClass}>
                 <Clock className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                <time className="min-w-0 truncate" dateTime={todo.created_at} title={createdAtLabel}>
-                  {createdAtLabel}
-                </time>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <time className="min-w-0 truncate" dateTime={todo.created_at} tabIndex={0}>
+                        {createdAtDateLabel}
+                      </time>
+                    }
+                  />
+                  <TooltipContent>{createdAtLabel}</TooltipContent>
+                </Tooltip>
               </span>
             </div>
 
@@ -754,9 +765,23 @@ export function TodoDetailSheet({
           </section>
 
           <section className="mt-4 space-y-2 border-t pt-3" data-testid="todo-status-history">
-            <h3 className="text-sm font-medium">{t('historyTitle')}</h3>
+            <h3 className="text-sm font-medium">
+              <button
+                type="button"
+                className="inline-flex cursor-pointer items-center gap-1 font-medium"
+                aria-expanded={historyOpen}
+                data-testid="todo-history-toggle"
+                onClick={() => setHistoryOpen(value => !value)}
+              >
+                {t('historyTitle')}
+                <ChevronDown
+                  className={cn('size-3.5 text-muted-foreground transition-transform', !historyOpen && '-rotate-90')}
+                  aria-hidden="true"
+                />
+              </button>
+            </h3>
 
-            {historyLoading || (!historyError && history === null) ? (
+            {historyOpen && (historyLoading || (!historyError && history === null) ? (
               <p className="text-xs text-muted-foreground" role="status">
                 {t('historyLoading')}
               </p>
@@ -790,7 +815,7 @@ export function TodoDetailSheet({
                   </li>
                 ))}
               </ol>
-            )}
+            ))}
           </section>
           </aside>
           </div>

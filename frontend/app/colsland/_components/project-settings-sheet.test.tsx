@@ -790,6 +790,322 @@ describe('ProjectSettingsSheet', () => {
     expect(savedDate[savedDate.length - 1].value).toBe('2026-12-25')
   })
 
+  test('edits an existing custom property and preserves its id', async () => {
+    setupLoad()
+    const actions = spyActions()
+    workspace.project = project({
+      custom_properties: [
+        { id: 'p-1', key: 'Owner', type: 'text', value: 'Alice' },
+        { id: 'p-2', key: 'Tags', type: 'tags', value: ['Q4', 'Core'] },
+      ],
+    })
+    await mount()
+
+    act(() => document.querySelectorAll<HTMLButtonElement>('[aria-label="editProperty"]')[1].click())
+    await settle(1)
+    expect(document.querySelector<HTMLInputElement>('[aria-label="propertyKey"]')!.value).toBe('Tags')
+    expect(document.querySelector<HTMLInputElement>('[aria-label="propertyValue"]')!.value).toBe('Q4, Core')
+
+    type('propertyKey', 'Labels')
+    type('propertyValue', 'Q4, Launch')
+    await settle(1)
+    act(() => document.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    await settle()
+
+    expect(actions.updateProject).toHaveBeenCalledWith('project-1', {
+      custom_properties: [
+        { id: 'p-1', key: 'Owner', type: 'text', value: 'Alice' },
+        { id: 'p-2', key: 'Labels', type: 'tags', value: ['Q4', 'Launch'] },
+      ],
+      expected_updated_at: '2026-01-02T00:00:00Z',
+    })
+  })
+
+  test('allows editing an existing property when at the 50-item limit', async () => {
+    setupLoad()
+    const actions = spyActions()
+    workspace.project = project({
+      custom_properties: Array.from({ length: 50 }, (_, index) => ({
+        id: `p-${index}`,
+        key: `Prop ${index}`,
+        type: 'text' as const,
+        value: `v-${index}`,
+      })),
+    })
+    await mount()
+
+    act(() => document.querySelectorAll<HTMLButtonElement>('[aria-label="editProperty"]')[0].click())
+    await settle(1)
+    const submitBtn = document.querySelector<HTMLButtonElement>('form button[type="submit"]')!
+    expect(submitBtn.disabled).toBe(false)
+    type('propertyValue', 'updated')
+    await settle(1)
+    act(() => document.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    await settle()
+
+    const saved = actions.updateProject.mock.calls[0][1].custom_properties!
+    expect(saved).toHaveLength(50)
+    expect(saved[0]).toEqual({ id: 'p-0', key: 'Prop 0', type: 'text', value: 'updated' })
+  })
+
+  test('preserves unchanged comma-containing tag values and raw text whitespace on rename', async () => {
+    setupLoad()
+    const actions = spyActions()
+    workspace.project = project({
+      custom_properties: [
+        { id: 'p-tags', key: 'Region', type: 'tags', value: ['Sales, EMEA'] },
+        { id: 'p-text', key: 'Note', type: 'text', value: '  abc  ' },
+      ],
+    })
+    await mount()
+
+    act(() => document.querySelectorAll<HTMLButtonElement>('[aria-label="editProperty"]')[0].click())
+    await settle(1)
+    type('propertyKey', 'Regions')
+    await settle(1)
+    act(() => document.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    await settle()
+
+    expect(actions.updateProject).toHaveBeenNthCalledWith(1, 'project-1', {
+      custom_properties: [
+        { id: 'p-tags', key: 'Regions', type: 'tags', value: ['Sales, EMEA'] },
+        { id: 'p-text', key: 'Note', type: 'text', value: '  abc  ' },
+      ],
+      expected_updated_at: '2026-01-02T00:00:00Z',
+    })
+
+    act(() => document.querySelectorAll<HTMLButtonElement>('[aria-label="editProperty"]')[1].click())
+    await settle(1)
+    type('propertyKey', 'Notes')
+    await settle(1)
+    act(() => document.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    await settle()
+
+    expect(actions.updateProject).toHaveBeenNthCalledWith(2, 'project-1', {
+      custom_properties: [
+        { id: 'p-tags', key: 'Region', type: 'tags', value: ['Sales, EMEA'] },
+        { id: 'p-text', key: 'Notes', type: 'text', value: '  abc  ' },
+      ],
+      expected_updated_at: '2026-01-02T00:00:00Z',
+    })
+  })
+
+  test('tracks edited property by id across conflict refreshes and reports missing target', async () => {
+    setupLoad()
+    const actions = spyActions()
+    workspace.project = project({
+      custom_properties: [
+        { id: 'p-a', key: 'A', type: 'text', value: '1' },
+        { id: 'p-b', key: 'B', type: 'text', value: '2' },
+        { id: 'p-c', key: 'C', type: 'text', value: '3' },
+      ],
+    })
+    workspace.refreshProject.mockImplementationOnce(async () => {
+      workspace.project = project({
+        updated_at: '2026-01-03T00:00:00Z',
+        custom_properties: [
+          { id: 'p-b', key: 'B', type: 'text', value: '2' },
+          { id: 'p-c', key: 'C', type: 'text', value: '3' },
+        ],
+      })
+    })
+    actions.updateProject.mockRejectedValueOnce(new ApiError(6731, 'conflict'))
+    await mount()
+
+    act(() => document.querySelectorAll<HTMLButtonElement>('[aria-label="editProperty"]')[1].click())
+    await settle(1)
+    type('propertyValue', '2-edited')
+    await settle(1)
+    act(() => document.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    await settle()
+
+    // Re-render the existing root with the refreshed project where p-a was deleted so p-b shifted to index 0
+    const onChange = mock(() => {})
+    await act(async () => {
+      renderer!.update(<ProjectSettingsSheet open onOpenChange={onChange} />)
+    })
+    await settle()
+    act(() => document.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    await settle()
+
+    expect(actions.updateProject).toHaveBeenNthCalledWith(2, 'project-1', {
+      custom_properties: [
+        { id: 'p-b', key: 'B', type: 'text', value: '2-edited' },
+        { id: 'p-c', key: 'C', type: 'text', value: '3' },
+      ],
+      expected_updated_at: '2026-01-03T00:00:00Z',
+    })
+
+    // Now test when the target property itself disappears after conflict refresh
+    workspace.refreshProject.mockImplementationOnce(async () => {
+      workspace.project = project({
+        updated_at: '2026-01-04T00:00:00Z',
+        custom_properties: [{ id: 'p-c', key: 'C', type: 'text', value: '3' }],
+      })
+    })
+    actions.updateProject.mockRejectedValueOnce(new ApiError(6731, 'conflict'))
+    act(() => document.querySelectorAll<HTMLButtonElement>('[aria-label="editProperty"]')[0].click())
+    await settle(1)
+    type('propertyValue', '2-again')
+    await settle(1)
+    act(() => document.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    await settle()
+    await act(async () => {
+      renderer!.update(<ProjectSettingsSheet open onOpenChange={onChange} />)
+    })
+    await settle()
+    act(() => document.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    await settle()
+
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain('propertyNotFound')
+    expect(actions.updateProject).toHaveBeenCalledTimes(3)
+  })
+
+  test('targets the clicked row when editing legacy duplicate property IDs and mints a unique id', async () => {
+    setupLoad()
+    const actions = spyActions()
+    workspace.project = project({
+      custom_properties: [
+        { id: 'dup', key: 'First', type: 'text', value: 'A' },
+        { id: 'dup', key: 'Second', type: 'text', value: 'B' },
+      ],
+    })
+    await mount()
+
+    act(() => document.querySelectorAll<HTMLButtonElement>('[aria-label="editProperty"]')[1].click())
+    await settle(1)
+    expect(document.querySelector<HTMLInputElement>('[aria-label="propertyKey"]')!.value).toBe('Second')
+    type('propertyValue', 'B-edited')
+    await settle(1)
+    act(() => document.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    await settle()
+
+    const saved = actions.updateProject.mock.calls[0][1].custom_properties!
+    expect(saved[0]).toEqual({ id: 'dup', key: 'First', type: 'text', value: 'A' })
+    expect(saved[1].key).toBe('Second')
+    expect(saved[1].value).toBe('B-edited')
+    expect(saved[1].id).not.toBe('dup')
+    expect(saved[1].id.length).toBeGreaterThan(0)
+  })
+
+  test('handles concurrent conflict refreshes for legacy duplicate property IDs safely', async () => {
+    setupLoad()
+    const actions = spyActions()
+    const onChange = mock(() => {})
+
+    // Case 1: both duplicates still exist after refresh with distinct content -> resolves by snapshot
+    workspace.project = project({
+      updated_at: '2026-01-02T00:00:00Z',
+      custom_properties: [
+        { id: 'dup', key: 'TagsA', type: 'tags', value: ['one'] },
+        { id: 'dup', key: 'TagsB', type: 'tags', value: ['two'] },
+      ],
+    })
+    workspace.refreshProject.mockImplementationOnce(async () => {
+      workspace.project = project({
+        updated_at: '2026-01-03T00:00:00Z',
+        custom_properties: [
+          { id: 'dup', key: 'TagsB', type: 'tags', value: ['two'] },
+          { id: 'dup', key: 'TagsA', type: 'tags', value: ['one'] },
+        ],
+      })
+    })
+    actions.updateProject.mockRejectedValueOnce(new ApiError(6731, 'conflict'))
+    await mount(true, onChange)
+
+    act(() => document.querySelectorAll<HTMLButtonElement>('[aria-label="editProperty"]')[1].click())
+    await settle(1)
+    type('propertyKey', 'TagsB-renamed')
+    await settle(1)
+    act(() => document.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    await settle()
+    await act(async () => {
+      renderer!.update(<ProjectSettingsSheet open onOpenChange={onChange} />)
+    })
+    await settle()
+    act(() => document.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    await settle()
+
+    const saved = actions.updateProject.mock.calls[1][1].custom_properties!
+    expect(saved[0].key).toBe('TagsB-renamed')
+    expect(saved[0].value).toEqual(['two'])
+    expect(saved[0].id).not.toBe('dup')
+    expect(saved[1]).toEqual({ id: 'dup', key: 'TagsA', type: 'tags', value: ['one'] })
+
+    // Case 2: the clicked duplicate was deleted after refresh, leaving only the other duplicate -> reports missing
+    workspace.project = project({
+      updated_at: '2026-01-04T00:00:00Z',
+      custom_properties: [
+        { id: 'dup', key: 'First', type: 'text', value: 'A' },
+        { id: 'dup', key: 'Second', type: 'text', value: 'B' },
+      ],
+    })
+    workspace.refreshProject.mockImplementationOnce(async () => {
+      workspace.project = project({
+        updated_at: '2026-01-05T00:00:00Z',
+        custom_properties: [{ id: 'dup', key: 'First', type: 'text', value: 'A' }],
+      })
+    })
+    actions.updateProject.mockRejectedValueOnce(new ApiError(6731, 'conflict'))
+    await act(async () => {
+      renderer!.update(<ProjectSettingsSheet open onOpenChange={onChange} />)
+    })
+    await settle()
+    act(() => document.querySelectorAll<HTMLButtonElement>('[aria-label="editProperty"]')[1].click())
+    await settle(1)
+    type('propertyValue', 'B-edited')
+    await settle(1)
+    act(() => document.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    await settle()
+    await act(async () => {
+      renderer!.update(<ProjectSettingsSheet open onOpenChange={onChange} />)
+    })
+    await settle()
+    act(() => document.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    await settle()
+
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain('propertyNotFound')
+    expect(actions.updateProject).toHaveBeenCalledTimes(3)
+
+    // Case 3: both duplicates share identical content after a concurrent refresh (ambiguous) -> reports missing
+    workspace.project = project({
+      updated_at: '2026-01-06T00:00:00Z',
+      custom_properties: [
+        { id: 'dup', key: 'Same', type: 'text', value: 'x' },
+        { id: 'dup', key: 'Same', type: 'text', value: 'y' },
+      ],
+    })
+    workspace.refreshProject.mockImplementationOnce(async () => {
+      workspace.project = project({
+        updated_at: '2026-01-07T00:00:00Z',
+        custom_properties: [
+          { id: 'dup', key: 'Same', type: 'text', value: 'y' },
+          { id: 'dup', key: 'Same', type: 'text', value: 'y' },
+        ],
+      })
+    })
+    actions.updateProject.mockRejectedValueOnce(new ApiError(6731, 'conflict'))
+    await act(async () => {
+      renderer!.update(<ProjectSettingsSheet open onOpenChange={onChange} />)
+    })
+    await settle()
+    act(() => document.querySelectorAll<HTMLButtonElement>('[aria-label="editProperty"]')[1].click())
+    await settle(1)
+    type('propertyValue', 'y-edited')
+    await settle(1)
+    act(() => document.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    await settle()
+    await act(async () => {
+      renderer!.update(<ProjectSettingsSheet open onOpenChange={onChange} />)
+    })
+    await settle()
+    act(() => document.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    await settle()
+
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain('propertyNotFound')
+    expect(actions.updateProject).toHaveBeenCalledTimes(4)
+  })
+
   test('removes only the clicked entry when legacy duplicate property IDs exist and enforces 50-item limit', async () => {
     setupLoad()
     const actions = spyActions()
