@@ -87,6 +87,66 @@ function createPropertyId(): string {
     : `prop-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
 }
 
+type EditingPropertyTarget = {
+  id: string
+  occurrence: number
+  hadDuplicateId: boolean
+  originalUpdatedAt: string
+  key: string
+  type: ProjectPropertyType
+  rawInput: string
+  value: string | string[] | null
+}
+
+function isSamePropertyContent(
+  prop: ProjectCustomProperty,
+  target: EditingPropertyTarget,
+): boolean {
+  if (prop.key !== target.key || prop.type !== target.type) return false
+  if (Array.isArray(prop.value) && Array.isArray(target.value)) {
+    return (
+      prop.value.length === target.value.length &&
+      prop.value.every((item, idx) => item === target.value![idx])
+    )
+  }
+  return prop.value === target.value
+}
+
+function resolveEditingTargetIndex(
+  properties: ProjectCustomProperty[],
+  target: EditingPropertyTarget,
+  currentUpdatedAt: string,
+): { index: number; isDuplicate: boolean } {
+  const matchingIndices: number[] = []
+  properties.forEach((item, idx) => {
+    if (item.id === target.id) matchingIndices.push(idx)
+  })
+  if (matchingIndices.length === 0) {
+    return { index: -1, isDuplicate: false }
+  }
+  if (matchingIndices.length === 1) {
+    const onlyIndex = matchingIndices[0]
+    if (
+      target.hadDuplicateId &&
+      currentUpdatedAt !== target.originalUpdatedAt &&
+      !isSamePropertyContent(properties[onlyIndex], target)
+    ) {
+      return { index: -1, isDuplicate: false }
+    }
+    return { index: onlyIndex, isDuplicate: false }
+  }
+  if (currentUpdatedAt === target.originalUpdatedAt) {
+    const index = matchingIndices[target.occurrence]
+    return { index: index ?? -1, isDuplicate: index !== undefined }
+  }
+  const contentMatches = matchingIndices.filter(idx =>
+    isSamePropertyContent(properties[idx], target),
+  )
+  return contentMatches.length === 1
+    ? { index: contentMatches[0], isDuplicate: true }
+    : { index: -1, isDuplicate: true }
+}
+
 export function ProjectSettingsSheet({
   open,
   onOpenChange,
@@ -117,12 +177,7 @@ export function ProjectSettingsSheet({
   const [addMemberOpen, setAddMemberOpen] = React.useState(false)
   const [addAgentOpen, setAddAgentOpen] = React.useState(false)
   const [addPropertyOpen, setAddPropertyOpen] = React.useState(false)
-  const [editingPropertyId, setEditingPropertyId] = React.useState<string | null>(null)
-  const [editingOriginal, setEditingOriginal] = React.useState<{
-    type: ProjectPropertyType
-    rawInput: string
-    value: string | string[] | null
-  } | null>(null)
+  const [editingTarget, setEditingTarget] = React.useState<EditingPropertyTarget | null>(null)
   const [propertyError, setPropertyError] = React.useState<string | null>(null)
   const [propertyKey, setPropertyKey] = React.useState('')
   const [propertyType, setPropertyType] = React.useState<ProjectPropertyType>('text')
@@ -168,8 +223,7 @@ export function ProjectSettingsSheet({
     setSelectedAgentIds([])
     setAgentSearch('')
     setAddPropertyOpen(false)
-    setEditingPropertyId(null)
-    setEditingOriginal(null)
+    setEditingTarget(null)
     setPropertyError(null)
     setPropertyKey('')
     setPropertyType('text')
@@ -306,8 +360,7 @@ export function ProjectSettingsSheet({
         : t('propertyTypeText')
 
   const resetPropertyForm = () => {
-    setEditingPropertyId(null)
-    setEditingOriginal(null)
+    setEditingTarget(null)
     setPropertyError(null)
     setPropertyKey('')
     setPropertyType('text')
@@ -315,10 +368,22 @@ export function ProjectSettingsSheet({
     setPropertyDateOpen(false)
   }
 
-  const openEditProperty = (prop: ProjectCustomProperty) => {
+  const openEditProperty = (prop: ProjectCustomProperty, index: number) => {
+    const matchingIndices: number[] = []
+    customProperties.forEach((item, itemIndex) => {
+      if (item.id === prop.id) matchingIndices.push(itemIndex)
+    })
     const rawInput = Array.isArray(prop.value) ? prop.value.join(', ') : (prop.value ?? '')
-    setEditingPropertyId(prop.id)
-    setEditingOriginal({ type: prop.type, rawInput, value: prop.value })
+    setEditingTarget({
+      id: prop.id,
+      occurrence: matchingIndices.indexOf(index),
+      hadDuplicateId: matchingIndices.length > 1,
+      originalUpdatedAt: project.updated_at,
+      key: prop.key,
+      type: prop.type,
+      rawInput,
+      value: prop.value,
+    })
     setPropertyError(null)
     setPropertyKey(prop.key)
     setPropertyType(prop.type)
@@ -330,23 +395,22 @@ export function ProjectSettingsSheet({
   const handleSaveProperty = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const trimmedKey = propertyKey.trim()
-    const isEditing = editingPropertyId !== null
+    const isEditing = editingTarget !== null
     if (!trimmedKey || (!isEditing && propertyLimitReached)) return
     setPropertyError(null)
-    const targetIndex = isEditing
-      ? customProperties.findIndex(item => item.id === editingPropertyId)
-      : -1
-    if (isEditing && targetIndex === -1) {
+    const resolved = isEditing
+      ? resolveEditingTargetIndex(customProperties, editingTarget, project.updated_at)
+      : { index: -1, isDuplicate: false }
+    if (isEditing && resolved.index === -1) {
       setPropertyError(t('propertyNotFound'))
       return
     }
     const isUnchangedValue =
       isEditing &&
-      editingOriginal !== null &&
-      propertyType === editingOriginal.type &&
-      propertyValue === editingOriginal.rawInput
+      propertyType === editingTarget.type &&
+      propertyValue === editingTarget.rawInput
     const nextValue: string | string[] | null = isUnchangedValue
-      ? editingOriginal.value
+      ? editingTarget.value
       : propertyType === 'tags'
         ? propertyValue
             .split(/[,，]/)
@@ -354,13 +418,13 @@ export function ProjectSettingsSheet({
             .filter(Boolean)
         : propertyValue.trim() || null
     const nextProp: ProjectCustomProperty = {
-      id: isEditing ? editingPropertyId : createPropertyId(),
+      id: isEditing && !resolved.isDuplicate ? editingTarget.id : createPropertyId(),
       key: trimmedKey,
       type: propertyType,
       value: nextValue,
     }
     const nextProperties = isEditing
-      ? customProperties.map((item, itemIndex) => (itemIndex === targetIndex ? nextProp : item))
+      ? customProperties.map((item, itemIndex) => (itemIndex === resolved.index ? nextProp : item))
       : [...customProperties, nextProp]
     const saved = await run(() =>
       colslandApi.updateProject(project.id, {
@@ -697,7 +761,7 @@ export function ProjectSettingsSheet({
                               aria-label={t('editProperty')}
                               className="size-6 shrink-0 text-muted-foreground hover:text-foreground"
                               disabled={isBusy}
-                              onClick={() => openEditProperty(prop)}
+                              onClick={() => openEditProperty(prop, index)}
                             >
                               <Pencil className="size-3" aria-hidden="true" />
                             </Button>
@@ -1226,7 +1290,7 @@ export function ProjectSettingsSheet({
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{editingPropertyId !== null ? t('editProperty') : t('addProperty')}</DialogTitle>
+            <DialogTitle>{editingTarget !== null ? t('editProperty') : t('addProperty')}</DialogTitle>
           </DialogHeader>
           <form onSubmit={event => void handleSaveProperty(event)} className="space-y-4">
             {propertyError && (
@@ -1348,10 +1412,10 @@ export function ProjectSettingsSheet({
               </Button>
               <Button
                 type="submit"
-                disabled={!propertyKey.trim() || (editingPropertyId === null && propertyLimitReached) || isBusy}
+                disabled={!propertyKey.trim() || (editingTarget === null && propertyLimitReached) || isBusy}
               >
                 {busy && <Loader2 className="mr-1.5 size-4 animate-spin" aria-hidden="true" />}
-                {editingPropertyId !== null ? t('save') : t('add')}
+                {editingTarget !== null ? t('save') : t('add')}
               </Button>
             </DialogFooter>
           </form>

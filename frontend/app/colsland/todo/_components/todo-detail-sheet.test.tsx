@@ -259,6 +259,41 @@ describe('TodoDetailSheet status history', () => {
     expect(historyItems().length).toBe(1)
   })
 
+  test('resets status history expansion when switching todos or reopening the sheet', async () => {
+    spyOn(colslandTodoApi, 'getStatusHistory').mockResolvedValue([
+      historyEntry({ id: 'h1', status: 'todo', created_at: '2026-11-20T10:00:00Z' }),
+    ])
+    await mount(todo({ id: 'todo-1' }))
+    const toggle = () =>
+      document.querySelector<HTMLButtonElement>('[data-testid="todo-history-toggle"]')!
+
+    await act(async () => {
+      toggle().dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(toggle().getAttribute('aria-expanded')).toBe('false')
+
+    await act(async () => {
+      setShell?.(() => ({ open: true, todo: todo({ id: 'todo-2', title: 'Second task' }) }))
+    })
+    await settle()
+    expect(toggle().getAttribute('aria-expanded')).toBe('true')
+
+    await act(async () => {
+      toggle().dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(toggle().getAttribute('aria-expanded')).toBe('false')
+
+    await act(async () => {
+      setShell?.(state => ({ ...state, open: false }))
+    })
+    await settle()
+    await act(async () => {
+      setShell?.(state => ({ ...state, open: true }))
+    })
+    await settle()
+    expect(toggle().getAttribute('aria-expanded')).toBe('true')
+  })
+
   test('searches existing tasks when opening the subtask picker', async () => {
     spyOn(colslandTodoApi, 'getStatusHistory').mockResolvedValue([])
     const search = spyOn(

@@ -224,6 +224,7 @@ export function TodoDetailSheet({
   React.useEffect(() => {
     if (!open) return
     setPropertiesOpen(true)
+    setHistoryOpen(true)
   }, [open, todoId])
 
   React.useEffect(() => {
