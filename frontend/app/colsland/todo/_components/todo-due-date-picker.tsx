@@ -34,7 +34,7 @@ export function TodoDueDatePicker({ id, value, onChange, disabled, className }: 
           className={cn('w-full min-w-0 justify-start gap-2 px-2.5 font-normal', className)} />
       }>
         <CalendarIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <span className="truncate text-muted-foreground">
+        <span className={cn('truncate', !selected && 'text-muted-foreground')}>
           {selected ? formatDate(selected, locale) : t('due.none')}
         </span>
       </PopoverTrigger>

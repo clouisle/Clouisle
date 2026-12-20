@@ -52,6 +52,7 @@
       "createdAtLabel": "Created",
       "updatedAtLabel": "Updated",
       "addProperty": "Add property",
+      "editProperty": "Edit property",
       "propertyKey": "Property name",
       "propertyKeyPlaceholder": "e.g. End date, Tags",
       "propertyType": "Type",

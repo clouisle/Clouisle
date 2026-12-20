@@ -117,6 +117,7 @@ export function ProjectSettingsSheet({
   const [addMemberOpen, setAddMemberOpen] = React.useState(false)
   const [addAgentOpen, setAddAgentOpen] = React.useState(false)
   const [addPropertyOpen, setAddPropertyOpen] = React.useState(false)
+  const [editingPropertyIndex, setEditingPropertyIndex] = React.useState<number | null>(null)
   const [propertyKey, setPropertyKey] = React.useState('')
   const [propertyType, setPropertyType] = React.useState<ProjectPropertyType>('text')
   const [propertyValue, setPropertyValue] = React.useState('')
@@ -161,6 +162,7 @@ export function ProjectSettingsSheet({
     setSelectedAgentIds([])
     setAgentSearch('')
     setAddPropertyOpen(false)
+    setEditingPropertyIndex(null)
     setPropertyKey('')
     setPropertyType('text')
     setPropertyValue('')
@@ -295,10 +297,30 @@ export function ProjectSettingsSheet({
         ? t('propertyTypeTags')
         : t('propertyTypeText')
 
-  const handleAddProperty = async (event: React.FormEvent<HTMLFormElement>) => {
+  const resetPropertyForm = () => {
+    setEditingPropertyIndex(null)
+    setPropertyKey('')
+    setPropertyType('text')
+    setPropertyValue('')
+    setPropertyDateOpen(false)
+  }
+
+  const openEditProperty = (prop: ProjectCustomProperty, index: number) => {
+    setEditingPropertyIndex(index)
+    setPropertyKey(prop.key)
+    setPropertyType(prop.type)
+    setPropertyValue(
+      Array.isArray(prop.value) ? prop.value.join(', ') : (prop.value ?? ''),
+    )
+    setPropertyDateOpen(false)
+    setAddPropertyOpen(true)
+  }
+
+  const handleSaveProperty = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const trimmedKey = propertyKey.trim()
-    if (!trimmedKey || propertyLimitReached) return
+    const isEditing = editingPropertyIndex !== null
+    if (!trimmedKey || (!isEditing && propertyLimitReached)) return
     const nextValue: string | string[] | null =
       propertyType === 'tags'
         ? propertyValue
@@ -306,24 +328,25 @@ export function ProjectSettingsSheet({
             .map(item => item.trim())
             .filter(Boolean)
         : propertyValue.trim() || null
+    const existing = isEditing ? customProperties[editingPropertyIndex] : null
     const nextProp: ProjectCustomProperty = {
-      id: createPropertyId(),
+      id: existing?.id ?? createPropertyId(),
       key: trimmedKey,
       type: propertyType,
       value: nextValue,
     }
+    const nextProperties = isEditing
+      ? customProperties.map((item, itemIndex) => (itemIndex === editingPropertyIndex ? nextProp : item))
+      : [...customProperties, nextProp]
     const saved = await run(() =>
       colslandApi.updateProject(project.id, {
-        custom_properties: [...customProperties, nextProp],
+        custom_properties: nextProperties,
         expected_updated_at: project.updated_at,
       }),
     )
     if (saved) {
       setAddPropertyOpen(false)
-      setPropertyKey('')
-      setPropertyType('text')
-      setPropertyValue('')
-      setPropertyDateOpen(false)
+      resetPropertyForm()
     }
   }
 
@@ -574,10 +597,7 @@ export function ProjectSettingsSheet({
                         className="size-7 text-muted-foreground hover:text-foreground"
                         disabled={isBusy || propertyLimitReached}
                         onClick={() => {
-                          setPropertyKey('')
-                          setPropertyType('text')
-                          setPropertyValue('')
-                          setPropertyDateOpen(false)
+                          resetPropertyForm()
                           setAddPropertyOpen(true)
                         }}
                       >
@@ -645,17 +665,30 @@ export function ProjectSettingsSheet({
                           )}
                         </dd>
                         {canManage && (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            aria-label={t('removeProperty')}
-                            className="size-6 shrink-0 text-muted-foreground opacity-0 transition hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100 focus-visible:opacity-100"
-                            disabled={isBusy}
-                            onClick={() => handleRemoveProperty(index)}
-                          >
-                            <Trash2 className="size-3" aria-hidden="true" />
-                          </Button>
+                          <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              aria-label={t('editProperty')}
+                              className="size-6 shrink-0 text-muted-foreground hover:text-foreground"
+                              disabled={isBusy}
+                              onClick={() => openEditProperty(prop, index)}
+                            >
+                              <Pencil className="size-3" aria-hidden="true" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              aria-label={t('removeProperty')}
+                              className="size-6 shrink-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                              disabled={isBusy}
+                              onClick={() => handleRemoveProperty(index)}
+                            >
+                              <Trash2 className="size-3" aria-hidden="true" />
+                            </Button>
+                          </div>
                         )}
                       </div>
                     ))}
@@ -1163,17 +1196,15 @@ export function ProjectSettingsSheet({
           if (busy) return
           setAddPropertyOpen(nextOpen)
           if (!nextOpen) {
-            setPropertyKey('')
-            setPropertyType('text')
-            setPropertyValue('')
+            resetPropertyForm()
           }
         }}
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{t('addProperty')}</DialogTitle>
+            <DialogTitle>{editingPropertyIndex !== null ? t('editProperty') : t('addProperty')}</DialogTitle>
           </DialogHeader>
-          <form onSubmit={event => void handleAddProperty(event)} className="space-y-4">
+          <form onSubmit={event => void handleSaveProperty(event)} className="space-y-4">
             <div className="space-y-1.5">
               <label htmlFor="colsland-property-key" className="text-sm font-medium">
                 {t('propertyKey')}
@@ -1281,16 +1312,17 @@ export function ProjectSettingsSheet({
                 disabled={isBusy}
                 onClick={() => {
                   setAddPropertyOpen(false)
-                  setPropertyKey('')
-                  setPropertyType('text')
-                  setPropertyValue('')
+                  resetPropertyForm()
                 }}
               >
                 {t('cancel')}
               </Button>
-              <Button type="submit" disabled={!propertyKey.trim() || propertyLimitReached || isBusy}>
+              <Button
+                type="submit"
+                disabled={!propertyKey.trim() || (editingPropertyIndex === null && propertyLimitReached) || isBusy}
+              >
                 {busy && <Loader2 className="mr-1.5 size-4 animate-spin" aria-hidden="true" />}
-                {t('add')}
+                {editingPropertyIndex !== null ? t('save') : t('add')}
               </Button>
             </DialogFooter>
           </form>

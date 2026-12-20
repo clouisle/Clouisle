@@ -790,6 +790,64 @@ describe('ProjectSettingsSheet', () => {
     expect(savedDate[savedDate.length - 1].value).toBe('2026-12-25')
   })
 
+  test('edits an existing custom property and preserves its id', async () => {
+    setupLoad()
+    const actions = spyActions()
+    workspace.project = project({
+      custom_properties: [
+        { id: 'p-1', key: 'Owner', type: 'text', value: 'Alice' },
+        { id: 'p-2', key: 'Tags', type: 'tags', value: ['Q4', 'Core'] },
+      ],
+    })
+    await mount()
+
+    act(() => document.querySelectorAll<HTMLButtonElement>('[aria-label="editProperty"]')[1].click())
+    await settle(1)
+    expect(document.querySelector<HTMLInputElement>('[aria-label="propertyKey"]')!.value).toBe('Tags')
+    expect(document.querySelector<HTMLInputElement>('[aria-label="propertyValue"]')!.value).toBe('Q4, Core')
+
+    type('propertyKey', 'Labels')
+    type('propertyValue', 'Q4, Launch')
+    await settle(1)
+    act(() => document.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    await settle()
+
+    expect(actions.updateProject).toHaveBeenCalledWith('project-1', {
+      custom_properties: [
+        { id: 'p-1', key: 'Owner', type: 'text', value: 'Alice' },
+        { id: 'p-2', key: 'Labels', type: 'tags', value: ['Q4', 'Launch'] },
+      ],
+      expected_updated_at: '2026-01-02T00:00:00Z',
+    })
+  })
+
+  test('allows editing an existing property when at the 50-item limit', async () => {
+    setupLoad()
+    const actions = spyActions()
+    workspace.project = project({
+      custom_properties: Array.from({ length: 50 }, (_, index) => ({
+        id: `p-${index}`,
+        key: `Prop ${index}`,
+        type: 'text' as const,
+        value: `v-${index}`,
+      })),
+    })
+    await mount()
+
+    act(() => document.querySelectorAll<HTMLButtonElement>('[aria-label="editProperty"]')[0].click())
+    await settle(1)
+    const submitBtn = document.querySelector<HTMLButtonElement>('form button[type="submit"]')!
+    expect(submitBtn.disabled).toBe(false)
+    type('propertyValue', 'updated')
+    await settle(1)
+    act(() => document.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    await settle()
+
+    const saved = actions.updateProject.mock.calls[0][1].custom_properties!
+    expect(saved).toHaveLength(50)
+    expect(saved[0]).toEqual({ id: 'p-0', key: 'Prop 0', type: 'text', value: 'updated' })
+  })
+
   test('removes only the clicked entry when legacy duplicate property IDs exist and enforces 50-item limit', async () => {
     setupLoad()
     const actions = spyActions()

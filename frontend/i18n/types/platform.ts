@@ -54,6 +54,7 @@ export type PlatformMessages = {
       createdAtLabel: string
       updatedAtLabel: string
       addProperty: string
+      editProperty: string
       propertyKey: string
       propertyKeyPlaceholder: string
       propertyType: string

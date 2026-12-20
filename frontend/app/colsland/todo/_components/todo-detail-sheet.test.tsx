@@ -233,6 +233,32 @@ describe('TodoDetailSheet status history', () => {
     expect(document.querySelector('#todo-detail-status')).not.toBeNull()
   })
 
+  test('collapses and reopens the status history section', async () => {
+    spyOn(colslandTodoApi, 'getStatusHistory').mockResolvedValue([
+      historyEntry({ id: 'h1', status: 'todo', created_at: '2026-11-20T10:00:00Z' }),
+    ])
+    await mount()
+    const toggle = document.querySelector<HTMLButtonElement>(
+      '[data-testid="todo-history-toggle"]',
+    )!
+
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(historyItems().length).toBe(1)
+
+    await act(async () => {
+      toggle.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(historyItems().length).toBe(0)
+    expect(document.querySelector('#todo-detail-status')).not.toBeNull()
+
+    await act(async () => {
+      toggle.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(historyItems().length).toBe(1)
+  })
+
   test('searches existing tasks when opening the subtask picker', async () => {
     spyOn(colslandTodoApi, 'getStatusHistory').mockResolvedValue([])
     const search = spyOn(
@@ -337,7 +363,10 @@ describe('TodoDetailSheet status history', () => {
     expect(historyItems().map(item => item.querySelector('span:not([aria-hidden])')?.textContent)).toEqual(['To do', 'In progress'])
     const properties = document.querySelector('aside')!
     expect(properties.textContent).toContain('Created at')
-    expect(properties.querySelector('time')?.dateTime).toBe('2026-11-20T10:00:00Z')
+    const createdAtTime = properties.querySelector('time')!
+    expect(createdAtTime.dateTime).toBe('2026-11-20T10:00:00Z')
+    expect(createdAtTime.hasAttribute('title')).toBe(false)
+    expect(createdAtTime.textContent).not.toContain(':')
     expect(properties.textContent).toContain('Ada')
   })
 

@@ -52,6 +52,7 @@
       "createdAtLabel": "创建时间",
       "updatedAtLabel": "更新时间",
       "addProperty": "添加属性",
+      "editProperty": "编辑属性",
       "propertyKey": "属性名",
       "propertyKeyPlaceholder": "例如：结束时间、标签",
       "propertyType": "属性类型",
