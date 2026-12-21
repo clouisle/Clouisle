@@ -159,6 +159,10 @@ export type KnowledgeBasesMessages = {
     chunkEditor: string
     editChunks: string
     chunkSettings: string
+    collapseChunkSettings: string
+    expandChunkSettings: string
+    scrollTabsLeft: string
+    scrollTabsRight: string
     unsavedChanges: string
     unsavedChangesDescription: string
     discard: string

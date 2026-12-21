@@ -209,6 +209,127 @@ def test_markitdown_parser_success_and_missing_dependency(processor, monkeypatch
             processor._extract_with_markitdown("input.pdf", "pdf")
 
 
+def test_markitdown_repairs_missing_pptx_namespaces(processor, monkeypatch, tmp_path):
+    import zipfile
+
+    pptx_path = tmp_path / "broken.pptx"
+    with zipfile.ZipFile(pptx_path, "w") as zf:
+        zf.writestr("ppt/media/note.txt", "plain")
+        zf.writestr("ppt/slides/invalid.xml", "not xml")
+        zf.writestr(
+            "ppt/slides/ok.xml",
+            '<?xml version="1.0"?><p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:t>ok</a:t></p:sld>',
+        )
+        zf.writestr(
+            "ppt/slides/slide1.xml",
+            '<?xml version="1.0"?><p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><a:xfrm/></p:sld>',
+        )
+
+    calls: list[str] = []
+
+    class FakeMarkItDown:
+        def convert(self, path, **kwargs):
+            calls.append(path)
+            if len(calls) == 1:
+                raise RuntimeError("Namespace prefix a on xfrm is not defined")
+            with zipfile.ZipFile(path, "r") as zf:
+                repaired = zf.read("ppt/slides/slide1.xml")
+                assert (
+                    b'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"'
+                    in repaired
+                )
+                assert zf.read("ppt/media/note.txt") == b"plain"
+                assert zf.read("ppt/slides/invalid.xml") == b"not xml"
+            return SimpleNamespace(text_content="slide text", title=None)
+
+    with monkeypatch.context() as scoped:
+        scoped.setitem(
+            sys.modules, "markitdown", SimpleNamespace(MarkItDown=FakeMarkItDown)
+        )
+        assert processor._extract_with_markitdown(str(pptx_path), "pptx") == (
+            "slide text",
+            {"format": "markdown"},
+        )
+    assert len(calls) == 2
+
+    clean_pptx = tmp_path / "clean.pptx"
+    with zipfile.ZipFile(clean_pptx, "w") as zf:
+        zf.writestr(
+            "ppt/slides/slide1.xml",
+            '<?xml version="1.0"?><p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"></p:sld>',
+        )
+
+    class AlwaysFailNamespaceMarkItDown:
+        def convert(self, path, **kwargs):
+            raise RuntimeError("Namespace prefix a on xfrm is not defined")
+
+    with monkeypatch.context() as scoped:
+        scoped.setitem(
+            sys.modules,
+            "markitdown",
+            SimpleNamespace(MarkItDown=AlwaysFailNamespaceMarkItDown),
+        )
+        with pytest.raises(RuntimeError, match="Namespace prefix a"):
+            processor._extract_with_markitdown(str(clean_pptx), "pptx")
+        with pytest.raises(RuntimeError, match="Namespace prefix a"):
+            processor._extract_with_markitdown("input.pdf", "pdf")
+
+
+def test_repair_pptx_namespaces_handles_quotes_whitespace_and_comments(
+    processor, tmp_path
+):
+    import time
+    import zipfile
+    import xml.etree.ElementTree as ET
+
+    src = tmp_path / "src.pptx"
+    dst = tmp_path / "dst.pptx"
+    comment_entry = b"<!--x-->" * 26 + b"not xml"
+    with zipfile.ZipFile(src, "w") as zf:
+        zf.writestr(
+            "ppt/slides/quoted.xml",
+            b'<a:theme name="A>B"><a:srgbClr/></a:theme>',
+        )
+        zf.writestr(
+            "ppt/slides/spaced.xml",
+            b'<p:sld xmlns:p = "http://schemas.openxmlformats.org/presentationml/2006/main" >'
+            b"<a:xfrm/></p:sld>",
+        )
+        zf.writestr(
+            "ppt/slides/commented.xml",
+            b'\xef\xbb\xbf<?xml version="1.0"?><!--note--><p:sld><a:t/></p:sld>',
+        )
+        zf.writestr("ppt/slides/self-closing.xml", b"<p:sld/>")
+        zf.writestr("ppt/slides/comments-only.xml", comment_entry)
+
+    started = time.perf_counter()
+    assert processor._repair_pptx_namespaces(str(src), str(dst)) is True
+    assert time.perf_counter() - started < 1
+
+    with zipfile.ZipFile(dst, "r") as zf:
+        quoted = zf.read("ppt/slides/quoted.xml")
+        assert b'name="A>B" xmlns:a="' in quoted
+        assert ET.fromstring(quoted).attrib["name"] == "A>B"
+
+        spaced = zf.read("ppt/slides/spaced.xml")
+        assert spaced.count(b"xmlns:p") == 1
+        assert b"xmlns:a=" in spaced
+        ET.fromstring(spaced)
+
+        commented = zf.read("ppt/slides/commented.xml")
+        assert commented.startswith(
+            b'\xef\xbb\xbf<?xml version="1.0"?><!--note--><p:sld xmlns:a="'
+        )
+        ET.fromstring(commented.lstrip(b"\xef\xbb\xbf"))
+
+        self_closing = zf.read("ppt/slides/self-closing.xml")
+        assert self_closing.startswith(b"<p:sld xmlns:p=")
+        assert self_closing.endswith(b"/>")
+        ET.fromstring(self_closing)
+
+        assert zf.read("ppt/slides/comments-only.xml") == comment_entry
+
+
 @pytest.mark.asyncio
 async def test_fetch_url_content_with_markitdown(processor, monkeypatch):
     class FakeMarkItDown:

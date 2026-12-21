@@ -11,7 +11,7 @@ export default function DocumentsPreviewPage() {
   const documentIds = docs ? docs.split(',') : []
   
   return (
-    <div className="h-[calc(100vh-56px)] overflow-hidden px-8 py-4">
+    <div className="h-full overflow-hidden">
       <DocumentsPreviewClient 
         knowledgeBaseId={id} 
         documentIds={documentIds} 

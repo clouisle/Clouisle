@@ -29,6 +29,68 @@ import httpx2
 
 logger = logging.getLogger(__name__)
 
+_OOXML_NAMESPACE_URIS: dict[str, str] = {
+    "a": "http://schemas.openxmlformats.org/drawingml/2006/main",
+    "r": "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+    "p": "http://schemas.openxmlformats.org/presentationml/2006/main",
+    "c": "http://schemas.openxmlformats.org/drawingml/2006/chart",
+    "wp": "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing",
+    "mc": "http://schemas.openxmlformats.org/markup-compatibility/2006",
+}
+_XML_TAG_NAME_RE = re.compile(rb"[A-Za-z_][\w:.-]*")
+_XML_WHITESPACE = b" \t\r\n"
+
+
+def _find_xml_root_start_tag(data: bytes) -> tuple[int, bytes] | None:
+    """Locate the XML root start tag in a single linear pass.
+
+    Returns ``(insert_at, root_tag)`` where ``insert_at`` is the position just
+    before a closing ``/>`` or ``>`` and ``root_tag`` excludes that terminator,
+    or ``None`` when the bytes have no root start tag.
+    """
+    pos = 3 if data.startswith(b"\xef\xbb\xbf") else 0
+    length = len(data)
+    while True:
+        while pos < length and data[pos] in _XML_WHITESPACE:
+            pos += 1
+        if data.startswith(b"<?", pos):
+            end = data.find(b"?>", pos + 2)
+            if end == -1:
+                return None
+            pos = end + 2
+        elif data.startswith(b"<!--", pos):
+            end = data.find(b"-->", pos + 4)
+            if end == -1:
+                return None
+            pos = end + 3
+        else:
+            break
+    if pos >= length or data[pos] != ord("<"):
+        return None
+    name_match = _XML_TAG_NAME_RE.match(data, pos + 1)
+    if not name_match:
+        return None
+    quote = 0
+    cursor = name_match.end()
+    while cursor < length:
+        byte = data[cursor]
+        if quote:
+            if byte == quote:
+                quote = 0
+        elif byte in (ord('"'), ord("'")):
+            quote = byte
+        elif byte == ord(">"):
+            insert_at = cursor
+            while (
+                insert_at > name_match.end() and data[insert_at - 1] in _XML_WHITESPACE
+            ):
+                insert_at -= 1
+            if insert_at > name_match.end() and data[insert_at - 1] == ord("/"):
+                insert_at -= 1
+            return insert_at, data[pos:insert_at]
+        cursor += 1
+    return None
+
 
 MIME_TYPE_MAP: dict[str, str] = {
     "application/pdf": DocumentType.PDF.value,
@@ -606,6 +668,48 @@ class DocumentProcessor:
             return text
         return bleach.clean(text, tags=[], attributes={}, strip=True)
 
+    @staticmethod
+    def _repair_pptx_namespaces(src_path: str, dst_path: str) -> bool:
+        """Declare missing standard OOXML namespace prefixes on PPTX XML roots."""
+        import zipfile
+
+        repaired = False
+        with (
+            zipfile.ZipFile(src_path, "r") as zin,
+            zipfile.ZipFile(dst_path, "w", compression=zipfile.ZIP_DEFLATED) as zout,
+        ):
+            for info in zin.infolist():
+                data = zin.read(info.filename)
+                if info.filename.endswith(".xml"):
+                    root = _find_xml_root_start_tag(data)
+                    if root is not None:
+                        insert_at, root_tag = root
+                        missing_decls: list[bytes] = []
+                        for prefix, uri in _OOXML_NAMESPACE_URIS.items():
+                            prefix_bytes = prefix.encode("ascii")
+                            if re.search(
+                                rb"(?:<|\s)" + prefix_bytes + rb":", data
+                            ) and not re.search(
+                                rb"\sxmlns:" + prefix_bytes + rb"\s*=\s*[\"']",
+                                root_tag,
+                            ):
+                                missing_decls.append(
+                                    b" xmlns:"
+                                    + prefix_bytes
+                                    + b'="'
+                                    + uri.encode("ascii")
+                                    + b'"'
+                                )
+                        if missing_decls:
+                            data = (
+                                data[:insert_at]
+                                + b"".join(missing_decls)
+                                + data[insert_at:]
+                            )
+                            repaired = True
+                zout.writestr(info, data)
+        return repaired
+
     def _extract_with_markitdown(
         self, path: str, doc_type: str
     ) -> tuple[str, dict[str, Any]]:
@@ -621,7 +725,27 @@ class DocumentProcessor:
             from markitdown import MarkItDown
 
             md = MarkItDown()
-            result = md.convert(path, keep_data_uris=True)
+            try:
+                result = md.convert(path, keep_data_uris=True)
+            except Exception as exc:
+                if (
+                    doc_type == "pptx"
+                    and "Namespace prefix" in str(exc)
+                    and "is not defined" in str(exc)
+                ):
+                    with tempfile.NamedTemporaryFile(
+                        suffix=".pptx", delete=True
+                    ) as repaired_file:
+                        if self._repair_pptx_namespaces(path, repaired_file.name):
+                            logger.warning(
+                                "Retrying PPTX conversion after repairing missing OOXML namespaces: %s",
+                                exc,
+                            )
+                            result = md.convert(repaired_file.name, keep_data_uris=True)
+                        else:
+                            raise
+                else:
+                    raise
 
             text = result.text_content
 

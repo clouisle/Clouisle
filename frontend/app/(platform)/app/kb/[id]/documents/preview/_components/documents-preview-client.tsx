@@ -7,11 +7,16 @@ import { useRouter } from '@/lib/navigation'
 import { toast } from 'sonner'
 import {
   ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
   Play,
   FileText,
   Loader2,
   Settings2,
   Eye,
+  Layers,
+  PanelRightClose,
+  PanelRightOpen,
   AlertTriangle,
   CheckCircle2,
   X,
@@ -30,6 +35,7 @@ import {
 } from '@/lib/api'
 import { FilePreviewPanel, getDocumentMimeType } from '@/components/file-preview'
 import { Button } from '@/components/ui/button'
+import { ScrollFade } from '@/components/ui/scroll-fade'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { Badge } from '@/components/ui/badge'
@@ -73,7 +79,12 @@ export function DocumentsPreviewClient({ knowledgeBaseId, documentIds }: Documen
   
   // 当前选中的文档 tab
   const [activeDocId, setActiveDocId] = React.useState<string>(documentIds[0] || '')
-  const [originalPreviewDocId, setOriginalPreviewDocId] = React.useState<string | null>(null)
+  const [isOriginalPreviewOpen, setIsOriginalPreviewOpen] = React.useState(false)
+  const [isSettingsCollapsed, setIsSettingsCollapsed] = React.useState(false)
+  const tabsScrollRef = React.useRef<HTMLDivElement>(null)
+  const tabsContentRef = React.useRef<HTMLDivElement>(null)
+  const [canScrollTabsLeft, setCanScrollTabsLeft] = React.useState(false)
+  const [canScrollTabsRight, setCanScrollTabsRight] = React.useState(false)
 
   // 编辑状态：记录正在编辑的分块 { docId: chunkIndex }
   const [editingChunk, setEditingChunk] = React.useState<{ docId: string; chunkIndex: number } | null>(null)
@@ -457,7 +468,6 @@ export function DocumentsPreviewClient({ knowledgeBaseId, documentIds }: Documen
   }
   // 移除文档
   const handleRemoveDocument = (docId: string) => {
-    setOriginalPreviewDocId(null)
     setDocumentsState(prev => {
       const newState = { ...prev }
       delete newState[docId]
@@ -636,6 +646,12 @@ export function DocumentsPreviewClient({ knowledgeBaseId, documentIds }: Documen
   const readyToProcessCount = Object.values(documentsState).filter(
     state => state.document?.status !== 'processing' && state.previewChunks && state.previewChunks.length > 0
   ).length
+  const isAnyPreviewing = Object.values(documentsState).some(s => s.isPreviewing)
+  const isAnyProcessing = Object.values(documentsState).some(s => s.isProcessing)
+  const previewAllLabel = `${t('previewAll')} (${pendingCount})`
+  const processAllLabel = isAnyProcessing
+    ? t('processing')
+    : `${t('startProcessingAll')} (${readyToProcessCount})`
   const activeDocument = documentsState[activeDocId]?.document ?? null
   const loadActiveOriginalFile = React.useCallback(() => {
     if (!activeDocId) return Promise.reject(new Error(t('documentNotSelected')))
@@ -643,24 +659,63 @@ export function DocumentsPreviewClient({ knowledgeBaseId, documentIds }: Documen
   }, [knowledgeBaseId, activeDocId, t])
 
   const validDocuments = Object.entries(documentsState).filter(([, state]) => state.document)
+  const validDocumentsCount = validDocuments.length
+
+  const updateTabsScrollState = React.useCallback(() => {
+    const el = tabsScrollRef.current
+    if (!el) {
+      setCanScrollTabsLeft(false)
+      setCanScrollTabsRight(false)
+      return
+    }
+    setCanScrollTabsLeft(el.scrollLeft > 1)
+    setCanScrollTabsRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 1)
+  }, [])
+
+  React.useEffect(() => {
+    const el = tabsScrollRef.current
+    if (!el) return
+    updateTabsScrollState()
+    const handleResize = () => updateTabsScrollState()
+    window.addEventListener('resize', handleResize)
+    let observer: ResizeObserver | undefined
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(updateTabsScrollState)
+      observer.observe(el)
+      const content = tabsContentRef.current
+      if (content) observer.observe(content)
+    }
+    return () => {
+      window.removeEventListener('resize', handleResize)
+      observer?.disconnect()
+    }
+  }, [updateTabsScrollState, validDocumentsCount, isSettingsCollapsed])
+
+  const handleScrollTabs = (direction: 'left' | 'right') => {
+    const el = tabsScrollRef.current
+    if (!el) return
+    const offset = Math.max(160, Math.round(el.clientWidth * 0.6))
+    el.scrollBy({
+      left: direction === 'left' ? -offset : offset,
+      behavior: 'smooth',
+    })
+  }
 
   if (isLoading) {
     return (
-      <div className="h-full flex gap-4 p-4" aria-busy="true">
-        <div className="flex-1 min-w-0 min-h-0 flex flex-col rounded-xl border bg-card overflow-hidden">
-          <div className="shrink-0 flex items-center justify-between p-4 bg-muted/30">
-            <div className="flex items-center gap-3">
+      <div className="h-full min-h-0 flex" aria-busy="true">
+        <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden bg-background">
+          <div className="shrink-0 h-14 px-4 flex items-center gap-3 border-b bg-muted/30">
+            <div className="flex items-center gap-2 shrink-0">
               <Skeleton className="h-9 w-9 rounded-md" />
-              <div className="space-y-2">
-                <Skeleton className="h-5 w-48" />
-                <Skeleton className="h-3.5 w-32" />
-              </div>
+              <Skeleton className="h-5 w-32" />
             </div>
-            <Skeleton className="h-9 w-28" />
-          </div>
-          <div className="flex gap-2 p-3 border-b">
-            <Skeleton className="h-8 w-32 rounded-md" />
-            <Skeleton className="h-8 w-32 rounded-md" />
+            <div className="h-5 w-px shrink-0 bg-border" />
+            <div className="flex-1 min-w-0 flex items-center gap-2 overflow-hidden">
+              <Skeleton className="h-9 w-32 rounded-md shrink-0" />
+              <Skeleton className="h-9 w-32 rounded-md shrink-0" />
+            </div>
+            <Skeleton className="h-9 w-9 shrink-0 rounded-md" />
           </div>
           <div className="flex-1 p-4 space-y-3 overflow-hidden">
             {Array.from({ length: 5 }).map((_, i) => (
@@ -672,12 +727,16 @@ export function DocumentsPreviewClient({ knowledgeBaseId, documentIds }: Documen
             ))}
           </div>
         </div>
-        <div className="hidden lg:flex w-80 shrink-0 flex-col gap-4 rounded-xl border bg-card p-4">
-          <Skeleton className="h-5 w-28" />
-          <Skeleton className="h-9 w-full" />
-          <Skeleton className="h-9 w-full" />
-          <Skeleton className="h-9 w-full" />
-          <Skeleton className="h-10 w-full mt-auto" />
+        <div className="hidden lg:flex w-80 shrink-0 flex-col border-l bg-background overflow-hidden">
+          <div className="shrink-0 h-14 px-4 flex items-center border-b bg-muted/30">
+            <Skeleton className="h-5 w-28" />
+          </div>
+          <div className="flex-1 flex flex-col gap-4 p-4">
+            <Skeleton className="h-9 w-full" />
+            <Skeleton className="h-9 w-full" />
+            <Skeleton className="h-9 w-full" />
+            <Skeleton className="h-10 w-full mt-auto" />
+          </div>
         </div>
       </div>
     )
@@ -699,12 +758,12 @@ export function DocumentsPreviewClient({ knowledgeBaseId, documentIds }: Documen
   }
 
   return (
-    <div className="h-full flex gap-4 p-4">
+    <div className="h-full min-h-0 flex flex-col lg:flex-row">
       {/* 左侧：文档 Tab 和预览内容 */}
-      <div className="flex-1 min-w-0 min-h-0 flex flex-col rounded-xl border bg-card overflow-hidden">
-        {/* 头部 */}
-        <div className="shrink-0 flex items-center justify-between p-4 bg-muted/30">
-          <div className="flex items-center gap-3 min-w-0 flex-1">
+      <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden bg-background">
+        {/* 头部（含文档 Tab 切换） */}
+        <div className="shrink-0 border-b bg-muted/30 flex flex-wrap items-center lg:h-14 lg:flex-nowrap lg:gap-3 lg:px-4">
+          <div className="flex h-14 min-w-0 flex-1 items-center gap-2 px-4 lg:h-full lg:flex-none lg:px-0">
             <Button 
               variant="ghost" 
               size="icon" 
@@ -713,66 +772,85 @@ export function DocumentsPreviewClient({ knowledgeBaseId, documentIds }: Documen
             >
               <ArrowLeft className="h-4 w-4" />
             </Button>
-            <div className="min-w-0 flex-1">
-              <h1 className="text-lg font-semibold">
-                {t('batchPreviewTitle')}
-              </h1>
-              <p className="text-sm text-muted-foreground">
-                {knowledgeBase?.name} · {validDocuments.length} {t('documentsCount')}
-              </p>
-            </div>
+            <h1 className="flex min-w-0 items-center text-sm font-semibold">
+              {knowledgeBase?.name ? (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={<span />}
+                    className="max-w-36 min-w-0 truncate"
+                  >
+                    {knowledgeBase.name}
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    {`${knowledgeBase.name} · ${validDocuments.length} ${t('documentsCount')}`}
+                  </TooltipContent>
+                </Tooltip>
+              ) : (
+                <span className="max-w-36 min-w-0 truncate">{knowledgeBase?.name}</span>
+              )}
+              <span className="hidden shrink-0 whitespace-nowrap font-normal text-muted-foreground sm:inline">
+                {' · '}
+                {validDocuments.length} {t('documentsCount')}
+              </span>
+            </h1>
           </div>
-          {activeDocument && activeDocument.doc_type !== 'url' && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setOriginalPreviewDocId(activeDocId)}
-              aria-label={t('previewOriginal')}
-            >
-              <Eye className="mr-2 h-4 w-4" />
-              {t('previewOriginal')}
-            </Button>
-          )}
-        </div>
 
-        {/* 文档 Tab 栏 */}
-        <div className="shrink-0 border-t px-4 overflow-x-auto bg-muted/20">
-          <div className="flex h-12 items-center gap-1">
+          <div className="hidden h-5 w-px shrink-0 bg-border lg:block" />
+
+          {/* 文档 Tab 栏 */}
+          <div className="order-last flex h-12 w-full items-center gap-1 border-t px-4 lg:order-none lg:h-full lg:w-auto lg:flex-1 lg:min-w-0 lg:border-t-0 lg:px-0">
+            {canScrollTabsLeft && (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="size-11 shrink-0"
+                onClick={() => handleScrollTabs('left')}
+                aria-label={t('scrollTabsLeft')}
+              >
+                <ChevronLeft className="size-4" />
+              </Button>
+            )}
+            <ScrollFade
+              ref={tabsScrollRef}
+              axis="x"
+              onScroll={updateTabsScrollState}
+              className="flex-1 min-w-0 h-full overflow-x-auto flex items-center gap-1"
+            >
+            <div ref={tabsContentRef} className="flex h-full w-max shrink-0 items-center gap-1">
             {validDocuments.map(([docId, state]) => (
               <button
                 key={docId}
                 onClick={() => {
                   setActiveDocId(docId)
-                  setOriginalPreviewDocId(null)
                 }}
                 className={cn(
-                  "group relative flex items-center gap-2 px-4 py-2 rounded-t-lg border-b-2 transition-colors",
+                  "group relative shrink-0 whitespace-nowrap h-9 flex items-center gap-2 px-3 rounded-md border text-sm transition-colors",
                   activeDocId === docId
-                    ? "bg-background border-primary"
-                    : "border-transparent hover:bg-muted/50"
+                    ? "bg-background border-border text-foreground shadow-xs font-medium"
+                    : "border-transparent text-muted-foreground hover:bg-muted/60 hover:text-foreground"
                 )}
               >
                 <FileTypeIcon
                   filename={state.document?.name ?? ''}
                   fileType={state.document?.doc_type}
-                  className="h-4 w-4"
+                  className="h-4 w-4 shrink-0"
                 />
-                <span className="max-w-32 truncate text-sm">{state.document?.name}</span>
+                <span className="max-w-36 truncate">{state.document?.name}</span>
                 {state.previewStats && (
-                  <Badge variant="secondary" className="ml-1">
+                  <Badge variant="secondary" className="ml-0.5">
                     {state.previewStats.total_chunks}
                   </Badge>
                 )}
                 {state.isPreviewing && (
-                  <Loader2 className="h-3 w-3 animate-spin" />
+                  <Loader2 className="h-3 w-3 shrink-0 animate-spin" />
                 )}
                 {state.document?.status !== 'pending' && (
-                  <CheckCircle2 className="h-3 w-3 text-emerald-500" />
+                  <CheckCircle2 className="h-3 w-3 shrink-0 text-emerald-500" />
                 )}
                 <span
                   role="button"
                   tabIndex={0}
-                  className="inline-flex items-center justify-center h-5 w-5 ml-1 rounded opacity-0 group-hover:opacity-100 hover:bg-destructive/10 hover:text-destructive cursor-pointer"
+                  className="inline-flex items-center justify-center h-5 w-5 rounded opacity-0 group-hover:opacity-100 hover:bg-destructive/10 hover:text-destructive cursor-pointer shrink-0"
                   onClick={(e) => {
                     e.stopPropagation()
                     handleRemoveDocument(docId)
@@ -788,6 +866,113 @@ export function DocumentsPreviewClient({ knowledgeBaseId, documentIds }: Documen
                 </span>
               </button>
             ))}
+            </div>
+            </ScrollFade>
+            {canScrollTabsRight && (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="size-11 shrink-0"
+                onClick={() => handleScrollTabs('right')}
+                aria-label={t('scrollTabsRight')}
+              >
+                <ChevronRight className="size-4" />
+              </Button>
+            )}
+          </div>
+
+          <div className="flex h-14 shrink-0 items-center px-4 lg:h-full lg:px-0">
+            {activeDocument && activeDocument.doc_type !== 'url' && (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className={cn(
+                        "size-11 shrink-0",
+                        isOriginalPreviewOpen && "bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary"
+                      )}
+                      onClick={() => setIsOriginalPreviewOpen(prev => !prev)}
+                      aria-label={t('previewOriginal')}
+                      aria-pressed={isOriginalPreviewOpen}
+                    >
+                      <Eye className="h-4 w-4" />
+                    </Button>
+                  }
+                />
+                <TooltipContent>
+                  {isOriginalPreviewOpen ? t('previewOriginalClose') : t('previewOriginal')}
+                </TooltipContent>
+              </Tooltip>
+            )}
+            <div
+              aria-hidden={!isSettingsCollapsed}
+              className={cn(
+                "flex items-center gap-1 shrink-0 overflow-hidden transition-[width,margin,opacity,visibility] duration-200 ease-out motion-reduce:transition-none",
+                isSettingsCollapsed
+                  ? "w-[140px] ml-1 opacity-100 visible"
+                  : "w-0 ml-0 opacity-0 invisible pointer-events-none"
+              )}
+            >
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="size-11 shrink-0"
+                      tabIndex={isSettingsCollapsed ? 0 : -1}
+                      disabled={pendingCount === 0 || isAnyPreviewing}
+                      onClick={handlePreviewAll}
+                      aria-label={previewAllLabel}
+                    >
+                      <Layers className="h-4 w-4" />
+                    </Button>
+                  }
+                />
+                <TooltipContent>{previewAllLabel}</TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="size-11 shrink-0 text-primary hover:text-primary"
+                      tabIndex={isSettingsCollapsed ? 0 : -1}
+                      disabled={readyToProcessCount === 0 || isAnyProcessing}
+                      onClick={handleProcessAll}
+                      aria-label={processAllLabel}
+                    >
+                      {isAnyProcessing ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Play className="h-4 w-4" />
+                      )}
+                    </Button>
+                  }
+                />
+                <TooltipContent>{processAllLabel}</TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="size-11 shrink-0"
+                      tabIndex={isSettingsCollapsed ? 0 : -1}
+                      onClick={() => setIsSettingsCollapsed(false)}
+                      aria-label={t('expandChunkSettings')}
+                    >
+                      <PanelRightOpen className="h-4 w-4" />
+                    </Button>
+                  }
+                />
+                <TooltipContent>{t('expandChunkSettings')}</TooltipContent>
+              </Tooltip>
+            </div>
           </div>
         </div>
 
@@ -796,9 +981,10 @@ export function DocumentsPreviewClient({ knowledgeBaseId, documentIds }: Documen
           {(() => {
             const state = documentsState[activeDocId]
             if (!state) return null
-            if (originalPreviewDocId === activeDocId && state.document) {
+            if (isOriginalPreviewOpen && state.document && state.document.doc_type !== 'url') {
               return (
                 <FilePreviewPanel
+                  key={activeDocId}
                   file={{
                     filename: state.document.name,
                     mimeType: getDocumentMimeType(state.document.name, state.document.doc_type),
@@ -806,7 +992,7 @@ export function DocumentsPreviewClient({ knowledgeBaseId, documentIds }: Documen
                   }}
                   loadFile={loadActiveOriginalFile}
                   locale={locale}
-                  onClose={() => setOriginalPreviewDocId(null)}
+                  onClose={() => setIsOriginalPreviewOpen(false)}
                   labels={{
                     title: t('previewOriginalTitle'),
                     loading: t('previewOriginalLoading'),
@@ -1002,14 +1188,40 @@ export function DocumentsPreviewClient({ knowledgeBaseId, documentIds }: Documen
         </div>
       </div>
 
-      {/* 右侧：设置面板 - 固定 */}
-      <div className="w-80 shrink-0 min-h-0 flex flex-col rounded-xl border bg-card overflow-hidden">
-        <div className="shrink-0 p-4 bg-muted/30">
-          <h2 className="font-semibold flex items-center gap-2">
-            <Settings2 className="h-4 w-4" />
-            {t('chunkSettings')}
-          </h2>
-        </div>
+      {/* 右侧：设置面板 - 可折叠：宽屏侧栏，窄屏堆叠在预览下方 */}
+      <div
+        aria-hidden={isSettingsCollapsed}
+        className={cn(
+          "shrink-0 min-h-0 overflow-hidden bg-background transition-[width,height,opacity,visibility] duration-200 ease-out motion-reduce:transition-none",
+          isSettingsCollapsed
+            ? "h-0 w-full opacity-0 invisible pointer-events-none lg:h-auto lg:w-0"
+            : "h-72 w-full opacity-100 visible lg:h-auto lg:w-80"
+        )}
+      >
+        <div className="h-full min-h-0 w-full flex flex-col overflow-hidden border-t lg:w-80 lg:border-t-0 lg:border-l">
+          <div className="shrink-0 h-14 px-4 flex items-center justify-between border-b bg-muted/30">
+            <h2 className="font-semibold flex items-center gap-2">
+              <Settings2 className="h-4 w-4" />
+              {t('chunkSettings')}
+            </h2>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="size-11 shrink-0"
+                    tabIndex={isSettingsCollapsed ? -1 : 0}
+                    onClick={() => setIsSettingsCollapsed(true)}
+                    aria-label={t('collapseChunkSettings')}
+                  >
+                    <PanelRightClose className="h-4 w-4" />
+                  </Button>
+                }
+              />
+              <TooltipContent>{t('collapseChunkSettings')}</TooltipContent>
+            </Tooltip>
+          </div>
 
         <div className="flex-1 min-h-0 overflow-auto p-4 space-y-5">
           {/* 分块参数 */}
@@ -1102,21 +1314,21 @@ export function DocumentsPreviewClient({ knowledgeBaseId, documentIds }: Documen
           <Button
             variant="outline"
             onClick={handlePreviewAll}
-            disabled={pendingCount === 0 || Object.values(documentsState).some(s => s.isPreviewing)}
+            disabled={pendingCount === 0 || isAnyPreviewing}
             className="w-full"
           >
-            <Eye className="mr-2 h-4 w-4" />
-            {t('previewAll')} ({pendingCount})
+            <Layers className="mr-2 h-4 w-4" />
+            {previewAllLabel}
           </Button>
 
           {/* 开始处理全部按钮 */}
           <Button
             onClick={handleProcessAll}
-            disabled={readyToProcessCount === 0 || Object.values(documentsState).some(s => s.isProcessing)}
+            disabled={readyToProcessCount === 0 || isAnyProcessing}
             className="w-full"
             size="lg"
           >
-            {Object.values(documentsState).some(s => s.isProcessing) ? (
+            {isAnyProcessing ? (
               <>
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                 {t('processing')}
@@ -1124,10 +1336,11 @@ export function DocumentsPreviewClient({ knowledgeBaseId, documentIds }: Documen
             ) : (
               <>
                 <Play className="mr-2 h-4 w-4" />
-                {t('startProcessingAll')} ({readyToProcessCount})
+                {processAllLabel}
               </>
             )}
           </Button>
+        </div>
         </div>
       </div>
     </div>
