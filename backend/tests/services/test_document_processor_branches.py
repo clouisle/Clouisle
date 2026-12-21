@@ -209,6 +209,72 @@ def test_markitdown_parser_success_and_missing_dependency(processor, monkeypatch
             processor._extract_with_markitdown("input.pdf", "pdf")
 
 
+def test_markitdown_repairs_missing_pptx_namespaces(processor, monkeypatch, tmp_path):
+    import zipfile
+
+    pptx_path = tmp_path / "broken.pptx"
+    with zipfile.ZipFile(pptx_path, "w") as zf:
+        zf.writestr("ppt/media/note.txt", "plain")
+        zf.writestr("ppt/slides/invalid.xml", "not xml")
+        zf.writestr(
+            "ppt/slides/ok.xml",
+            '<?xml version="1.0"?><p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:t>ok</a:t></p:sld>',
+        )
+        zf.writestr(
+            "ppt/slides/slide1.xml",
+            '<?xml version="1.0"?><p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><a:xfrm/></p:sld>',
+        )
+
+    calls: list[str] = []
+
+    class FakeMarkItDown:
+        def convert(self, path, **kwargs):
+            calls.append(path)
+            if len(calls) == 1:
+                raise RuntimeError("Namespace prefix a on xfrm is not defined")
+            with zipfile.ZipFile(path, "r") as zf:
+                repaired = zf.read("ppt/slides/slide1.xml")
+                assert (
+                    b'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"'
+                    in repaired
+                )
+                assert zf.read("ppt/media/note.txt") == b"plain"
+                assert zf.read("ppt/slides/invalid.xml") == b"not xml"
+            return SimpleNamespace(text_content="slide text", title=None)
+
+    with monkeypatch.context() as scoped:
+        scoped.setitem(
+            sys.modules, "markitdown", SimpleNamespace(MarkItDown=FakeMarkItDown)
+        )
+        assert processor._extract_with_markitdown(str(pptx_path), "pptx") == (
+            "slide text",
+            {"format": "markdown"},
+        )
+    assert len(calls) == 2
+
+    clean_pptx = tmp_path / "clean.pptx"
+    with zipfile.ZipFile(clean_pptx, "w") as zf:
+        zf.writestr(
+            "ppt/slides/slide1.xml",
+            '<?xml version="1.0"?><p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"></p:sld>',
+        )
+
+    class AlwaysFailNamespaceMarkItDown:
+        def convert(self, path, **kwargs):
+            raise RuntimeError("Namespace prefix a on xfrm is not defined")
+
+    with monkeypatch.context() as scoped:
+        scoped.setitem(
+            sys.modules,
+            "markitdown",
+            SimpleNamespace(MarkItDown=AlwaysFailNamespaceMarkItDown),
+        )
+        with pytest.raises(RuntimeError, match="Namespace prefix a"):
+            processor._extract_with_markitdown(str(clean_pptx), "pptx")
+        with pytest.raises(RuntimeError, match="Namespace prefix a"):
+            processor._extract_with_markitdown("input.pdf", "pdf")
+
+
 @pytest.mark.asyncio
 async def test_fetch_url_content_with_markitdown(processor, monkeypatch):
     class FakeMarkItDown:

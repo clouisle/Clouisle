@@ -29,6 +29,19 @@ import httpx2
 
 logger = logging.getLogger(__name__)
 
+_OOXML_NAMESPACE_URIS: dict[str, str] = {
+    "a": "http://schemas.openxmlformats.org/drawingml/2006/main",
+    "r": "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+    "p": "http://schemas.openxmlformats.org/presentationml/2006/main",
+    "c": "http://schemas.openxmlformats.org/drawingml/2006/chart",
+    "wp": "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing",
+    "mc": "http://schemas.openxmlformats.org/markup-compatibility/2006",
+}
+_XML_ROOT_TAG_RE = re.compile(
+    rb"^(?:\xef\xbb\xbf)?(?:\s*<\?xml[^?]*\?>)?(?:\s*<!--.*?-->)*\s*<[A-Za-z_][\w:.-]*(?:\s[^<>]*?)?(?=/?\s*>)",
+    re.DOTALL,
+)
+
 
 MIME_TYPE_MAP: dict[str, str] = {
     "application/pdf": DocumentType.PDF.value,
@@ -606,6 +619,47 @@ class DocumentProcessor:
             return text
         return bleach.clean(text, tags=[], attributes={}, strip=True)
 
+    @staticmethod
+    def _repair_pptx_namespaces(src_path: str, dst_path: str) -> bool:
+        """Declare missing standard OOXML namespace prefixes on PPTX XML roots."""
+        import zipfile
+
+        repaired = False
+        with (
+            zipfile.ZipFile(src_path, "r") as zin,
+            zipfile.ZipFile(dst_path, "w", compression=zipfile.ZIP_DEFLATED) as zout,
+        ):
+            for info in zin.infolist():
+                data = zin.read(info.filename)
+                if info.filename.endswith(".xml"):
+                    match = _XML_ROOT_TAG_RE.match(data)
+                    if match:
+                        root_tag = match.group(0)
+                        missing_decls: list[bytes] = []
+                        for prefix, uri in _OOXML_NAMESPACE_URIS.items():
+                            prefix_bytes = prefix.encode("ascii")
+                            if (
+                                re.search(rb"(?:<|\s)" + prefix_bytes + rb":", data)
+                                and b"xmlns:" + prefix_bytes + b'="' not in root_tag
+                                and b"xmlns:" + prefix_bytes + b"='" not in root_tag
+                            ):
+                                missing_decls.append(
+                                    b" xmlns:"
+                                    + prefix_bytes
+                                    + b'="'
+                                    + uri.encode("ascii")
+                                    + b'"'
+                                )
+                        if missing_decls:
+                            data = (
+                                data[: match.end()]
+                                + b"".join(missing_decls)
+                                + data[match.end() :]
+                            )
+                            repaired = True
+                zout.writestr(info, data)
+        return repaired
+
     def _extract_with_markitdown(
         self, path: str, doc_type: str
     ) -> tuple[str, dict[str, Any]]:
@@ -621,7 +675,27 @@ class DocumentProcessor:
             from markitdown import MarkItDown
 
             md = MarkItDown()
-            result = md.convert(path, keep_data_uris=True)
+            try:
+                result = md.convert(path, keep_data_uris=True)
+            except Exception as exc:
+                if (
+                    doc_type == "pptx"
+                    and "Namespace prefix" in str(exc)
+                    and "is not defined" in str(exc)
+                ):
+                    with tempfile.NamedTemporaryFile(
+                        suffix=".pptx", delete=True
+                    ) as repaired_file:
+                        if self._repair_pptx_namespaces(path, repaired_file.name):
+                            logger.warning(
+                                "Retrying PPTX conversion after repairing missing OOXML namespaces: %s",
+                                exc,
+                            )
+                            result = md.convert(repaired_file.name, keep_data_uris=True)
+                        else:
+                            raise
+                else:
+                    raise
 
             text = result.text_content
 
