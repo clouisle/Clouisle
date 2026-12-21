@@ -1,5 +1,6 @@
 import asyncio
 import importlib.util
+import platform as stdlib_platform
 import sys
 from types import ModuleType, SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -104,7 +105,9 @@ def test_configures_celery_with_and_without_redis_password(monkeypatch):
         ("darwin", None, None, False),
         ("darwin", "explicit.pem", None, False),
         ("darwin", None, "explicit-ca-dir", False),
-        ("linux", None, None, True),
+        # httpcore2 2.18 only uses truststore on macOS/Windows; Linux keeps
+        # OpenSSL's system trust paths and returns a plain ssl.SSLContext.
+        ("linux", None, None, False),
     ],
 )
 def test_worker_preserves_explicit_ca_and_avoids_macos_system_trust_after_fork(
@@ -115,6 +118,11 @@ def test_worker_preserves_explicit_ca_and_avoids_macos_system_trust_after_fork(
 
     module, _ = _load_celery_module(monkeypatch)
     monkeypatch.setattr(sys, "platform", platform)
+    monkeypatch.setattr(
+        stdlib_platform,
+        "system",
+        lambda: "Darwin" if platform == "darwin" else "Linux",
+    )
     monkeypatch.delenv("SSL_CERT_FILE", raising=False)
     monkeypatch.delenv("SSL_CERT_DIR", raising=False)
     if ca_file:
