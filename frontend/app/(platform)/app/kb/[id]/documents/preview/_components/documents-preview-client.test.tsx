@@ -22,6 +22,8 @@ const api = {
 
 let state: unknown[] = []
 let stateIndex = 0
+let refs: Array<{ current: unknown }> = []
+let refIndex = 0
 let effects: Array<() => void | (() => void)> = []
 
 mock.module('react/jsx-dev-runtime', () => ({
@@ -38,6 +40,11 @@ mock.module('react', () => ({
   ...ActualReact,
   useCallback: <T,>(callback: T) => callback,
   useEffect: (effect: () => void | (() => void)) => effects.push(effect),
+  useRef: <T,>(initial: T) => {
+    const index = refIndex++
+    refs[index] ??= { current: initial }
+    return refs[index] as { current: T }
+  },
   useState: <T,>(initial: T) => {
     const index = stateIndex++
     state[index] ??= initial
@@ -88,7 +95,7 @@ mock.module('@/components/ui/switch', () => ({
   }),
 }))
 
-const icons = ['ArrowLeft', 'Play', 'FileText', 'FileType', 'FileAudio', 'FileCode', 'FileIcon', 'FileImage', 'FileVideo', 'Link', 'Loader2', 'Settings2', 'Eye', 'AlertTriangle', 'CheckCircle2', 'X', 'Pencil', 'Check', 'Trash2', 'Plus', 'Download', 'Expand', 'ZoomIn', 'ZoomOut']
+const icons = ['ArrowLeft', 'ChevronLeft', 'ChevronRight', 'Play', 'FileText', 'FileType', 'FileAudio', 'FileCode', 'FileIcon', 'FileImage', 'FileVideo', 'Link', 'Loader2', 'Settings2', 'Eye', 'Layers', 'PanelRightClose', 'PanelRightOpen', 'AlertTriangle', 'CheckCircle2', 'X', 'Pencil', 'Check', 'Trash2', 'Plus', 'Download', 'Expand', 'ZoomIn', 'ZoomOut']
 mock.module('lucide-react', () => Object.fromEntries(icons.map(name => [name, (props: Record<string, unknown>) => ({
   type: 'svg',
   props: { ...props, 'data-icon': name },
@@ -130,6 +137,7 @@ function text(node: ReactNode): string {
 
 function render(documentIds = ['doc-1']) {
   stateIndex = 0
+  refIndex = 0
   effects = []
   return DocumentsPreviewClient({ knowledgeBaseId: 'kb-1', documentIds })
 }
@@ -176,6 +184,7 @@ const preview = {
 
 beforeEach(() => {
   state = []
+  refs = []
   effects = []
   Object.values(api).forEach(fn => fn.mockReset())
   toast.success.mockReset()
@@ -202,7 +211,7 @@ describe('DocumentsPreviewClient', () => {
     expect(findAll(loading, node => node.props['data-slot'] === 'skeleton').length).toBeGreaterThan(0)
 
     const tree = await load(['missing', 'doc-1'])
-    expect(text(tree)).toContain('batchPreviewTitle')
+    expect(text(tree)).not.toContain('batchPreviewTitle')
     expect(text(tree)).toContain('Product docs · 1 documentsCount')
     expect(text(tree)).toContain('Guide.pdf')
     expect(findAll(tree, node => node.props.id === 'chunk_size')[0].props.value).toBe(700)
@@ -435,15 +444,21 @@ describe('DocumentsPreviewClient', () => {
   test('opens original preview and delegates to getDocumentFile', async () => {
     api.getDocumentFile.mockResolvedValueOnce(new Blob(['original preview blob'], { type: 'text/plain' }))
     let tree = await load()
-    const previewBtn = findAll(tree, (node) => node.props?.['aria-label'] === 'previewOriginal')[0]
+    let previewBtn = findAll(tree, (node) => node.props?.['aria-label'] === 'previewOriginal')[0]
     expect(previewBtn).toBeDefined()
+    expect(previewBtn.props['aria-pressed']).toBe(false)
     ;(previewBtn.props.onClick as () => void)()
     tree = render()
+    previewBtn = findAll(tree, (node) => node.props?.['aria-label'] === 'previewOriginal')[0]
+    expect(previewBtn.props['aria-pressed']).toBe(true)
     const filePreview = findAll(tree, (node) => typeof node.props?.loadFile === 'function')[0]
     expect(filePreview).toBeDefined()
     await (filePreview.props.loadFile as () => Promise<Blob>)()
     expect(api.getDocumentFile).toHaveBeenCalledWith('kb-1', 'doc-1')
-    ;(filePreview.props.onClose as () => void)()
+    ;(previewBtn.props.onClick as () => void)()
+    tree = render()
+    expect(findAll(tree, (node) => typeof node.props?.loadFile === 'function')).toHaveLength(0)
+    expect(findAll(tree, (node) => node.props?.['aria-label'] === 'previewOriginal')[0].props['aria-pressed']).toBe(false)
   })
   test('applies updated chunk settings to API preview and clears stale chunks', async () => {
     let tree = await load()
@@ -493,23 +508,28 @@ describe('DocumentsPreviewClient', () => {
     expect(toast.success).toHaveBeenCalledWith('batchPreviewGenerated')
   })
 
-  test('opens the selected document original and requests its file', async () => {
+  test('keeps original preview open when switching document tabs and requests the new file', async () => {
     api.getDocument.mockImplementation((_kb: string, id: string) => Promise.resolve({
       ...document,
       id,
       name: id === 'doc-1' ? 'Guide.pdf' : 'Notes.txt',
     }))
-    const tree = await load(['doc-1', 'doc-2'])
+    let tree = await load(['doc-1', 'doc-2'])
+    const previewBtn = findAll(tree, node => node.props['aria-label'] === 'previewOriginal')[0]
+    ;(previewBtn.props.onClick as () => void)()
+    tree = render(['doc-1', 'doc-2'])
+
     const secondTab = findAll(tree, node => node.type === 'button' && text(node).includes('Notes.txt'))[0]
     ;(secondTab.props.onClick as () => void)()
-    const selectedTree = render(['doc-1', 'doc-2'])
-    const previewBtn = findAll(selectedTree, node => node.props['aria-label'] === 'previewOriginal')[0]
-    ;(previewBtn.props.onClick as () => void)()
     const originalTree = render(['doc-1', 'doc-2'])
     const filePreview = findAll(originalTree, node => typeof node.props.loadFile === 'function')[0]
+    expect(filePreview).toBeDefined()
+    expect((filePreview.props.file as { filename: string }).filename).toBe('Notes.txt')
 
     await (filePreview.props.loadFile as () => Promise<Blob>)()
     expect(api.getDocumentFile).toHaveBeenCalledWith('kb-1', 'doc-2')
+    ;(filePreview.props.onClose as () => void)()
+    expect(findAll(render(['doc-1', 'doc-2']), node => typeof node.props.loadFile === 'function')).toHaveLength(0)
   })
   test('processes all previewed documents with shared batch metadata and visible progress', async () => {
     const randomUUID = mock(() => 'batch-123')
@@ -555,5 +575,105 @@ describe('DocumentsPreviewClient', () => {
 
     expect(toast.warning).toHaveBeenCalledWith('processStarted:{"count":1} (processFailed:{"count":1})', { id: 'toast-1' })
     expect(push).toHaveBeenCalledWith('/app/kb/kb-1')
+  })
+
+  test('collapses and expands the chunk settings panel from the header', async () => {
+    let tree = await load()
+    const hiddenBefore = findAll(tree, node => node.props['aria-hidden'] === true)
+    expect(hiddenBefore.some(node => node.props.className?.toString().includes('w-0'))).toBe(true)
+
+    const collapseBtn = findAll(tree, node => node.props['aria-label'] === 'collapseChunkSettings')[0]
+    expect(collapseBtn).toBeDefined()
+    ;(collapseBtn.props.onClick as () => void)()
+
+    tree = render()
+    const collapsedPanel = findAll(tree, node =>
+      node.props['aria-hidden'] === true && node.props.className?.toString().includes('w-0')
+    )
+    expect(collapsedPanel.length).toBeGreaterThan(0)
+    const headerPreviewAll = findAll(tree, node => node.props['aria-label'] === 'previewAll (1)')[0]
+    const headerProcessAll = findAll(tree, node => node.props['aria-label'] === 'startProcessingAll (0)')[0]
+    expect(headerPreviewAll.props.tabIndex).toBe(0)
+    expect(headerProcessAll.props.tabIndex).toBe(0)
+    expect(headerProcessAll.props.disabled).toBe(true)
+    const expandBtn = findAll(tree, node => node.props['aria-label'] === 'expandChunkSettings')[0]
+    expect(expandBtn.props.tabIndex).toBe(0)
+    ;(expandBtn.props.onClick as () => void)()
+
+    tree = render()
+    expect(findAll(tree, node => node.props['aria-label'] === 'previewAll (1)')[0].props.tabIndex).toBe(-1)
+    expect(findAll(tree, node => node.props['aria-label'] === 'startProcessingAll (0)')[0].props.tabIndex).toBe(-1)
+    expect(findAll(tree, node => node.props['aria-label'] === 'expandChunkSettings')[0].props.tabIndex).toBe(-1)
+    expect(findAll(tree, node => node.props.className?.toString().includes('w-80 opacity-100'))).toHaveLength(1)
+  })
+
+  test('shows scroll arrow buttons when document tabs overflow and scrolls on click', async () => {
+    const scrollBy = mock()
+    const listeners = new Map<string, () => void>()
+    const originalWindow = globalThis.window
+    const originalResizeObserver = globalThis.ResizeObserver
+    const disconnect = mock()
+    const observe = mock()
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: {
+        addEventListener: (event: string, handler: () => void) => listeners.set(event, handler),
+        removeEventListener: (event: string) => listeners.delete(event),
+      },
+    })
+    Object.defineProperty(globalThis, 'ResizeObserver', {
+      configurable: true,
+      value: class {
+        observe = observe
+        disconnect = disconnect
+      },
+    })
+    try {
+      let tree = await load()
+      expect(findAll(tree, node => node.props['aria-label'] === 'scrollTabsLeft')).toHaveLength(0)
+      expect(findAll(tree, node => node.props['aria-label'] === 'scrollTabsRight')).toHaveLength(0)
+
+      const scrollEl = {
+        scrollLeft: 40,
+        clientWidth: 200,
+        scrollWidth: 600,
+        scrollBy,
+      }
+      refs[0].current = scrollEl
+
+      const cleanup = effects[1]?.()
+      expect(observe).toHaveBeenCalledWith(scrollEl)
+      listeners.get('resize')?.()
+
+      tree = render()
+      const leftBtn = findAll(tree, node => node.props['aria-label'] === 'scrollTabsLeft')[0]
+      const rightBtn = findAll(tree, node => node.props['aria-label'] === 'scrollTabsRight')[0]
+      expect(leftBtn).toBeDefined()
+      expect(rightBtn).toBeDefined()
+
+      ;(leftBtn.props.onClick as () => void)()
+      ;(rightBtn.props.onClick as () => void)()
+      expect(scrollBy).toHaveBeenNthCalledWith(1, { left: -160, behavior: 'smooth' })
+      expect(scrollBy).toHaveBeenNthCalledWith(2, { left: 160, behavior: 'smooth' })
+
+      scrollEl.scrollLeft = 0
+      const scrollFade = findAll(tree, node => node.props['data-axis'] === 'x')[0]
+      ;(scrollFade.props.onScroll as () => void)()
+      tree = render()
+      expect(findAll(tree, node => node.props['aria-label'] === 'scrollTabsLeft')).toHaveLength(0)
+      expect(findAll(tree, node => node.props['aria-label'] === 'scrollTabsRight')).toHaveLength(1)
+
+      refs[0].current = null
+      ;(scrollFade.props.onScroll as () => void)()
+      tree = render()
+      expect(findAll(tree, node => node.props['aria-label'] === 'scrollTabsLeft')).toHaveLength(0)
+      expect(findAll(tree, node => node.props['aria-label'] === 'scrollTabsRight')).toHaveLength(0)
+
+      cleanup?.()
+      expect(disconnect).toHaveBeenCalled()
+    } finally {
+      Object.defineProperty(globalThis, 'window', { configurable: true, value: originalWindow })
+      Object.defineProperty(globalThis, 'ResizeObserver', { configurable: true, value: originalResizeObserver })
+    }
   })
  })
