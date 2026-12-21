@@ -37,10 +37,59 @@ _OOXML_NAMESPACE_URIS: dict[str, str] = {
     "wp": "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing",
     "mc": "http://schemas.openxmlformats.org/markup-compatibility/2006",
 }
-_XML_ROOT_TAG_RE = re.compile(
-    rb"^(?:\xef\xbb\xbf)?(?:\s*<\?xml[^?]*\?>)?(?:\s*<!--.*?-->)*\s*<[A-Za-z_][\w:.-]*(?:\s[^<>]*?)?(?=/?\s*>)",
-    re.DOTALL,
-)
+_XML_TAG_NAME_RE = re.compile(rb"[A-Za-z_][\w:.-]*")
+_XML_WHITESPACE = b" \t\r\n"
+
+
+def _find_xml_root_start_tag(data: bytes) -> tuple[int, bytes] | None:
+    """Locate the XML root start tag in a single linear pass.
+
+    Returns ``(insert_at, root_tag)`` where ``insert_at`` is the position just
+    before a closing ``/>`` or ``>`` and ``root_tag`` excludes that terminator,
+    or ``None`` when the bytes have no root start tag.
+    """
+    pos = 3 if data.startswith(b"\xef\xbb\xbf") else 0
+    length = len(data)
+    while True:
+        while pos < length and data[pos] in _XML_WHITESPACE:
+            pos += 1
+        if data.startswith(b"<?", pos):
+            end = data.find(b"?>", pos + 2)
+            if end == -1:
+                return None
+            pos = end + 2
+        elif data.startswith(b"<!--", pos):
+            end = data.find(b"-->", pos + 4)
+            if end == -1:
+                return None
+            pos = end + 3
+        else:
+            break
+    if pos >= length or data[pos] != ord("<"):
+        return None
+    name_match = _XML_TAG_NAME_RE.match(data, pos + 1)
+    if not name_match:
+        return None
+    quote = 0
+    cursor = name_match.end()
+    while cursor < length:
+        byte = data[cursor]
+        if quote:
+            if byte == quote:
+                quote = 0
+        elif byte in (ord('"'), ord("'")):
+            quote = byte
+        elif byte == ord(">"):
+            insert_at = cursor
+            while (
+                insert_at > name_match.end() and data[insert_at - 1] in _XML_WHITESPACE
+            ):
+                insert_at -= 1
+            if insert_at > name_match.end() and data[insert_at - 1] == ord("/"):
+                insert_at -= 1
+            return insert_at, data[pos:insert_at]
+        cursor += 1
+    return None
 
 
 MIME_TYPE_MAP: dict[str, str] = {
@@ -632,16 +681,17 @@ class DocumentProcessor:
             for info in zin.infolist():
                 data = zin.read(info.filename)
                 if info.filename.endswith(".xml"):
-                    match = _XML_ROOT_TAG_RE.match(data)
-                    if match:
-                        root_tag = match.group(0)
+                    root = _find_xml_root_start_tag(data)
+                    if root is not None:
+                        insert_at, root_tag = root
                         missing_decls: list[bytes] = []
                         for prefix, uri in _OOXML_NAMESPACE_URIS.items():
                             prefix_bytes = prefix.encode("ascii")
-                            if (
-                                re.search(rb"(?:<|\s)" + prefix_bytes + rb":", data)
-                                and b"xmlns:" + prefix_bytes + b'="' not in root_tag
-                                and b"xmlns:" + prefix_bytes + b"='" not in root_tag
+                            if re.search(
+                                rb"(?:<|\s)" + prefix_bytes + rb":", data
+                            ) and not re.search(
+                                rb"\sxmlns:" + prefix_bytes + rb"\s*=\s*[\"']",
+                                root_tag,
                             ):
                                 missing_decls.append(
                                     b" xmlns:"
@@ -652,9 +702,9 @@ class DocumentProcessor:
                                 )
                         if missing_decls:
                             data = (
-                                data[: match.end()]
+                                data[:insert_at]
                                 + b"".join(missing_decls)
-                                + data[match.end() :]
+                                + data[insert_at:]
                             )
                             repaired = True
                 zout.writestr(info, data)
