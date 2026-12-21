@@ -54,7 +54,7 @@ const sidebar = {
 mock.module('@/components/ui/button', () => ({ Button, buttonVariants: () => '' }))
 mock.module('@/components/ui/input', () => ({
   Input: ({ onChange, ...props }: React.InputHTMLAttributes<HTMLInputElement>) =>
-    React.createElement('input', { ...props, onInput: onChange }, null),
+    React.createElement('input', { ...props, onInput: onChange }),
 }))
 mock.module('@/components/ui/sidebar', () => ({
   useSidebar: () => sidebar,

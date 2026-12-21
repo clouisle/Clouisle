@@ -25,6 +25,7 @@ allowed_licenses:
 conditionally_allowed_licenses:
   - MPL-2.0
   - CC-BY-4.0
+  - OFL-1.1
 
 denied_licenses:
   - GPL-2.0
@@ -53,9 +54,9 @@ exceptions:
     license: GPL-3.0-only
     justification: "First-party harness extracted from this repository; inheritance of the repository license is intended"
     owner: backend
-  - ecosystem: python
-    package: tld
-    version: 0.13.2
-    license: MPL-1.1 OR GPL-2.0-only OR LGPL-2.1-or-later
-    justification: "Transitive dependency of trafilatura for top-level domain parsing under MPL-1.1 / LGPL-2.1-or-later"
-    owner: backend
+  - ecosystem: node
+    package: "@embedpdf/default-stamps"
+    version: "1.0.0"
+    license: "Apache-2.0*"
+    justification: "Transitive dependency of @embedpdf/viewer-react; package.json omits license field so license-checker infers Apache-2.0* from repo LICENSE (only cloudpdf/server uses FCL-1.0-ALv2)"
+    owner: frontend

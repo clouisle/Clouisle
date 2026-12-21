@@ -125,7 +125,7 @@ mock.module('@/components/ui/popover', () => ({
 }))
 mock.module('@/components/ui/input', () => ({
   Input: ({ onChange, ...props }: React.InputHTMLAttributes<HTMLInputElement>) =>
-    React.createElement('input', { ...props, onInput: onChange }, null),
+    React.createElement('input', { ...props, onInput: onChange }),
 }))
 mock.module('@/components/ui/textarea', () => ({
   Textarea: ({ onChange, ...props }: React.TextareaHTMLAttributes<HTMLTextAreaElement>) =>

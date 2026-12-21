@@ -17,8 +17,6 @@ mock.module("lucide-react", () => ({
   ArrowUpDown: () => null,
   Volume2: () => null,
   Mic: () => null,
-  Image: () => null,
-  Video: () => null,
   Infinity: () => <span>∞</span>,
   TrendingUp: () => null,
 }));

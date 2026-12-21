@@ -279,7 +279,7 @@ async function productionPackageNames() {
 async function runLicenseChecker() {
   const { stdout } = await execFileAsync(
     path.join(frontendDir, 'node_modules', '.bin', 'license-checker-rseidelsohn'),
-    ['--json', '--start', path.join(frontendDir, 'node_modules')],
+    ['--json', '--start', frontendDir],
     { cwd: frontendDir, maxBuffer: 10 * 1024 * 1024 },
   )
   const production = await productionPackageNames()
