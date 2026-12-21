@@ -120,8 +120,20 @@ const setNodes = (value: unknown) => {
 const setEdges = (value: unknown) => {
   edges = typeof value === 'function' ? (value as (current: Props[]) => Props[])(edges) : value as Props[]
 }
-const onNodesChangeBase = mock(() => {})
-const onEdgesChangeBase = mock(() => {})
+const onNodesChangeBase = mock((_changes?: unknown) => {})
+const onEdgesChangeBase = mock((_changes?: unknown) => {})
+
+const createChangeset = (initial: Props[]) => {
+  const items = [...initial]
+  return {
+    getByType: (type: string) => items.filter((item) => item.type === type),
+    remove: (target: Props) => {
+      const idx = items.indexOf(target)
+      if (idx >= 0) items.splice(idx, 1)
+    },
+    toArray: () => [...items],
+  }
+}
 
 mock.module('react', () => ({ ...React, default: React }))
 mock.module('react/jsx-runtime', () => ({ jsx, jsxs: jsx, Fragment: Symbol.for('react.fragment') }))
@@ -372,9 +384,11 @@ test('protects the start node from removal and saves its input variables', async
   const editorApi = api()
   let tree = await settle(editorApi)
 
-  ;(flow(tree).props.onNodesChange as (changes: Props[]) => void)([{ type: 'remove', id: 'start-1' }])
+  const startRemoval = createChangeset([{ type: 'remove', id: 'start-1' }])
+  ;(flow(tree).props.onNodesChange as (changes: unknown) => void)(startRemoval)
   expect(toastError).toHaveBeenCalledWith('editor.cannotDeleteStart')
-  expect(onNodesChangeBase).toHaveBeenCalledWith([])
+  expect(onNodesChangeBase).toHaveBeenCalledWith(startRemoval)
+  expect(startRemoval.toArray()).toEqual([])
 
   tree = render(editorApi)
   const save = findAction(tree, 'save')
@@ -440,19 +454,22 @@ test('passes edge changes through and updates container child extents', async ()
   const editorApi = api({ getWorkflow: mock(async () => nestedWorkflow) })
   let tree = await settle(editorApi)
 
-  ;(flow(tree).props.onEdgesChange as (changes: Props[]) => void)([{ type: 'remove', id: 'edge-1' }])
-  expect(onEdgesChangeBase).toHaveBeenCalledWith([{ type: 'remove', id: 'edge-1' }])
+  const edgeRemoval = createChangeset([{ type: 'remove', id: 'edge-1' }])
+  ;(flow(tree).props.onEdgesChange as (changes: unknown) => void)(edgeRemoval)
+  expect(onEdgesChangeBase).toHaveBeenCalledWith(edgeRemoval)
 
-  ;(flow(tree).props.onNodesChange as (changes: Props[]) => void)([
+  const loopResize = createChangeset([
     { type: 'dimensions', id: 'loop-1', resizing: true, dimensions: { width: 600, height: 350 } },
   ])
+  ;(flow(tree).props.onNodesChange as (changes: unknown) => void)(loopResize)
   tree = render(editorApi)
 
   expect((flow(tree).props.nodes as Props[]).find((node) => node.id === 'child-1')?.extent).toEqual([
     [12, 14],
     [588, 338],
   ])
-  expect(onNodesChangeBase).toHaveBeenLastCalledWith([
+  expect(onNodesChangeBase).toHaveBeenLastCalledWith(loopResize)
+  expect(loopResize.toArray()).toEqual([
     { type: 'dimensions', id: 'loop-1', resizing: true, dimensions: { width: 600, height: 350 } },
   ])
 })
@@ -786,8 +803,10 @@ test('executes controller guards for iteration containment, dragging, and protec
   let tree = await settle(editorApi)
   const canvas = flow(tree)
 
-  ;(canvas.props.onNodesChange as (changes: Props[]) => void)([{ type: 'remove', id: 'outside-1' }])
-  expect(onNodesChangeBase).toHaveBeenCalledWith([{ type: 'remove', id: 'outside-1' }])
+  const outsideRemoval = createChangeset([{ type: 'remove', id: 'outside-1' }])
+  ;(canvas.props.onNodesChange as (changes: unknown) => void)(outsideRemoval)
+  expect(onNodesChangeBase).toHaveBeenCalledWith(outsideRemoval)
+  expect(outsideRemoval.toArray()).toEqual([{ type: 'remove', id: 'outside-1' }])
   ;(canvas.props.onNodeDragStop as (event: unknown, node: Props | null) => void)({}, null)
   ;(canvas.props.onNodeDragStop as (event: unknown, node: Props) => void)({}, (canvas.props.nodes as Props[]).find((node) => node.id === 'child-1')!)
   ;(canvas.props.onNodeDragStop as (event: unknown, node: Props) => void)({}, (canvas.props.nodes as Props[]).find((node) => node.id === 'outside-1')!)

@@ -164,7 +164,7 @@ export function VariableSelector({
                       </button>
                     )
                     return typeMismatchMessage ? (
-                      <Tooltip>
+                      <Tooltip key={variable.id}>
                         <TooltipTrigger render={variableButton} />
                         <TooltipContent>{typeMismatchMessage}</TooltipContent>
                       </Tooltip>

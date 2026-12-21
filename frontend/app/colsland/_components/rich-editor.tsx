@@ -743,10 +743,10 @@ function SideMenuDragHandle({ dragHandleMenu }: SideMenuProps) {
   const dict = useDictionary()
   const editor = useBlockNoteEditor()
   const sideMenu = useExtension(SideMenuExtension)
-  const block = useExtensionState(SideMenuExtension, {
-    selector: state => state?.block,
+  const blockId = useExtensionState(SideMenuExtension, {
+    selector: state => state?.blockId,
   })
-  if (block === undefined) return null
+  if (blockId === undefined) return null
   const Menu = dragHandleMenu || DragHandleMenu
   return (
     <Components.Generic.Menu.Root
@@ -774,7 +774,7 @@ function SideMenuDragHandle({ dragHandleMenu }: SideMenuProps) {
         <Components.SideMenu.Button
           label={dict.side_menu.drag_handle_label}
           draggable
-          onDragStart={event => sideMenu.blockDragStart(event, block)}
+          onDragStart={event => sideMenu.blockDragStart(event, blockId)}
           onDragEnd={sideMenu.blockDragEnd}
           className="bn-button"
           icon={<GripVertical size={22} data-test="dragHandle" />}

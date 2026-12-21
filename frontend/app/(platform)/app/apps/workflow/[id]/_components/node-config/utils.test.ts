@@ -8,14 +8,6 @@ import {
 } from './constants'
 import { getLoopVarTypeName, getTypeName, isValidVariableName } from './utils'
 
-import {
-  defaultStartParameters,
-  loopVariableTypeConfig,
-  parameterTypeConfig,
-  systemParameters,
-} from './constants'
-import { getLoopVarTypeName, getTypeName, isValidVariableName } from './utils'
-
 describe('node config utilities', () => {
   test('accepts workflow variable identifiers and rejects invalid names', () => {
     expect(isValidVariableName('result')).toBe(true)

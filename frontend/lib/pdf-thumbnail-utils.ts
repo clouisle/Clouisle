@@ -1,21 +1,37 @@
-import type { PdfDocumentObject, PdfEngine } from "@embedpdf/models"
+import type { DocumentHandle, LocalEngine } from "@embedpdf/engine"
 
-const PDFIUM_WASM_PATH = "/pdfium/pdfium.wasm"
+const EMBEDPDF_ASSETS_PATH = "/embedpdf/"
 
-export function resolvePdfiumWasmUrl() {
+export function resolveEmbedPdfAssetsUrl() {
   return typeof window === "undefined"
-    ? PDFIUM_WASM_PATH
-    : new URL(PDFIUM_WASM_PATH, window.location.origin).toString()
+    ? EMBEDPDF_ASSETS_PATH
+    : new URL(EMBEDPDF_ASSETS_PATH, window.location.origin).toString()
 }
 
-let sharedEnginePromise: Promise<PdfEngine> | null = null
-const pdfDocumentCache = new Map<string, Promise<PdfDocumentObject>>()
+export function resolveEmbedPdfWorkerUrl() {
+  return `${resolveEmbedPdfAssetsUrl()}embedpdf-worker.js`
+}
+
+export function resolveEmbedPdfEncoderWorkerUrl() {
+  return `${resolveEmbedPdfAssetsUrl()}encoder-worker.js`
+}
+
+export function resolvePdfiumWasmUrl() {
+  return `${resolveEmbedPdfAssetsUrl()}embedpdf.wasm`
+}
+
+let sharedEnginePromise: Promise<LocalEngine> | null = null
+const pdfDocumentCache = new Map<string, Promise<DocumentHandle>>()
 const thumbnailUrlCache = new Map<string, Promise<string | null>>()
 
 export function loadSharedPdfEngine() {
-  sharedEnginePromise ??= import("@embedpdf/engines/pdfium-worker-engine")
-    .then(({ createPdfiumEngine }) =>
-      createPdfiumEngine(resolvePdfiumWasmUrl(), {})
+  sharedEnginePromise ??= import("@embedpdf/engine")
+    .then(({ localEngine }) =>
+      localEngine({
+        assetsUrl: resolveEmbedPdfAssetsUrl(),
+        worker: resolveEmbedPdfWorkerUrl(),
+        encoderWorker: resolveEmbedPdfEncoderWorkerUrl(),
+      })
     )
     .catch((error: unknown) => {
       sharedEnginePromise = null
@@ -29,14 +45,22 @@ export async function loadPdfDocument(url: string) {
   let documentPromise = pdfDocumentCache.get(url)
 
   if (!documentPromise) {
-    documentPromise = loadSharedPdfEngine().then((engine) =>
-      engine
-        .openDocumentUrl(
-          { id: url, url },
-          { mode: url.startsWith("blob:") ? "full-fetch" : "auto" }
-        )
-        .toPromise()
-    )
+    documentPromise = Promise.all([
+      loadSharedPdfEngine(),
+      fetch(url).then(async (response) => {
+        if (!response.ok) {
+          throw new Error(`Failed to fetch PDF (${response.status}): ${url}`)
+        }
+        return new Uint8Array(await response.arrayBuffer())
+      }),
+    ])
+      .then(([engine, bytes]) =>
+        engine.open({ kind: "bytes", bytes, id: url })
+      )
+      .catch((error: unknown) => {
+        pdfDocumentCache.delete(url)
+        throw error
+      })
     pdfDocumentCache.set(url, documentPromise)
   }
 
@@ -44,7 +68,8 @@ export async function loadPdfDocument(url: string) {
 }
 
 export async function getPdfPageCount(url: string) {
-  return (await loadPdfDocument(url)).pageCount
+  const document = await loadPdfDocument(url)
+  return (await document.pages.list()).pageCount
 }
 
 export function renderPdfThumbnailUrl({
@@ -63,22 +88,28 @@ export function renderPdfThumbnailUrl({
 
   if (!thumbnailPromise) {
     thumbnailPromise = (async () => {
-      const [engine, document] = await Promise.all([
-        loadSharedPdfEngine(),
-        loadPdfDocument(url),
-      ])
-      const page = document.pages[pageIndex]
+      const document = await loadPdfDocument(url)
+      const { pages } = await document.pages.list()
+      const page = pages[pageIndex]
 
       if (!page) return null
 
-      const blob = await engine
-        .renderThumbnail(document, page, {
-          dpr,
-          imageType: "image/png",
-          scaleFactor: width / page.size.width,
-          withAnnotations: true,
-        })
-        .toPromise()
+      const rendered = await document.page(page.ref).render.image({
+        format: "png",
+        includeAnnotations: true,
+        viewport: {
+          kind: "scale",
+          scale: (width / page.size.width) * dpr,
+        },
+      })
+
+      if (rendered.source.kind === "url") {
+        return rendered.source.url
+      }
+
+      const blob = new Blob([new Uint8Array(rendered.source.bytes)], {
+        type: rendered.mimeType,
+      })
 
       return URL.createObjectURL(blob)
     })()
