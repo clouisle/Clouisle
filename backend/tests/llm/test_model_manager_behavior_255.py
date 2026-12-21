@@ -31,7 +31,7 @@ def allow_model_endpoints(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.parametrize(
     ("identifier", "expected"),
     [
-        (str(uuid4()), "uuid"),
+        ("00000000-0000-0000-0000-000000000001", "uuid"),
         ("openai/gpt-4o", "invalid"),
         ("openai/", "invalid"),
         ("gpt-4o", "invalid"),

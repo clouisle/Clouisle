@@ -345,7 +345,10 @@ def test_sampling_rejects_content_and_decline(run_orm):
     run_orm(scenario)
 
 
-def test_wait_timeout_expires_and_blocks_late_response(run_orm):
+def test_wait_timeout_expires_and_blocks_late_response(run_orm, monkeypatch):
+    monkeypatch.setattr(tool_interactions, "MIN_TTL_SECONDS", 0.05)
+    monkeypatch.setattr(tool_interactions, "POLL_INTERVAL_SECONDS", 0.02)
+
     async def scenario():
         owner = await _user("owner")
         team = await _team(owner)
