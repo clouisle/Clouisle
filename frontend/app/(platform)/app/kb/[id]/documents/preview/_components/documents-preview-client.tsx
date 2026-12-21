@@ -758,12 +758,12 @@ export function DocumentsPreviewClient({ knowledgeBaseId, documentIds }: Documen
   }
 
   return (
-    <div className="h-full min-h-0 flex">
+    <div className="h-full min-h-0 flex flex-col lg:flex-row">
       {/* 左侧：文档 Tab 和预览内容 */}
       <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden bg-background">
         {/* 头部（含文档 Tab 切换） */}
-        <div className="shrink-0 h-14 px-4 flex items-center gap-3 border-b bg-muted/30">
-          <div className="flex items-center gap-2 shrink-0">
+        <div className="shrink-0 border-b bg-muted/30 flex flex-wrap items-center lg:h-14 lg:flex-nowrap lg:gap-3 lg:px-4">
+          <div className="flex h-14 min-w-0 flex-1 items-center gap-2 px-4 lg:h-full lg:flex-none lg:px-0">
             <Button 
               variant="ghost" 
               size="icon" 
@@ -772,12 +772,12 @@ export function DocumentsPreviewClient({ knowledgeBaseId, documentIds }: Documen
             >
               <ArrowLeft className="h-4 w-4" />
             </Button>
-            <h1 className="flex shrink-0 items-center text-sm font-semibold">
+            <h1 className="flex min-w-0 items-center text-sm font-semibold">
               {knowledgeBase?.name ? (
                 <Tooltip>
                   <TooltipTrigger
                     render={<span />}
-                    className="max-w-36 truncate"
+                    className="max-w-36 min-w-0 truncate"
                   >
                     {knowledgeBase.name}
                   </TooltipTrigger>
@@ -786,19 +786,19 @@ export function DocumentsPreviewClient({ knowledgeBaseId, documentIds }: Documen
                   </TooltipContent>
                 </Tooltip>
               ) : (
-                <span className="max-w-36 truncate">{knowledgeBase?.name}</span>
+                <span className="max-w-36 min-w-0 truncate">{knowledgeBase?.name}</span>
               )}
-              <span className="shrink-0 whitespace-nowrap font-normal text-muted-foreground">
+              <span className="hidden shrink-0 whitespace-nowrap font-normal text-muted-foreground sm:inline">
                 {' · '}
                 {validDocuments.length} {t('documentsCount')}
               </span>
             </h1>
           </div>
 
-          <div className="h-5 w-px shrink-0 bg-border" />
+          <div className="hidden h-5 w-px shrink-0 bg-border lg:block" />
 
           {/* 文档 Tab 栏 */}
-          <div className="flex-1 min-w-0 h-full flex items-center gap-1">
+          <div className="order-last flex h-12 w-full items-center gap-1 border-t px-4 lg:order-none lg:h-full lg:w-auto lg:flex-1 lg:min-w-0 lg:border-t-0 lg:px-0">
             {canScrollTabsLeft && (
               <Button
                 variant="ghost"
@@ -881,7 +881,7 @@ export function DocumentsPreviewClient({ knowledgeBaseId, documentIds }: Documen
             )}
           </div>
 
-          <div className="flex items-center shrink-0">
+          <div className="flex h-14 shrink-0 items-center px-4 lg:h-full lg:px-0">
             {activeDocument && activeDocument.doc_type !== 'url' && (
               <Tooltip>
                 <TooltipTrigger
@@ -1188,17 +1188,17 @@ export function DocumentsPreviewClient({ knowledgeBaseId, documentIds }: Documen
         </div>
       </div>
 
-      {/* 右侧：设置面板 - 可折叠 */}
+      {/* 右侧：设置面板 - 可折叠：宽屏侧栏，窄屏堆叠在预览下方 */}
       <div
         aria-hidden={isSettingsCollapsed}
         className={cn(
-          "shrink-0 min-h-0 overflow-hidden bg-background transition-[width,opacity,visibility] duration-200 ease-out motion-reduce:transition-none",
+          "shrink-0 min-h-0 overflow-hidden bg-background transition-[width,height,opacity,visibility] duration-200 ease-out motion-reduce:transition-none",
           isSettingsCollapsed
-            ? "w-0 opacity-0 invisible pointer-events-none"
-            : "w-80 opacity-100 visible"
+            ? "h-0 w-full opacity-0 invisible pointer-events-none lg:h-auto lg:w-0"
+            : "h-72 w-full opacity-100 visible lg:h-auto lg:w-80"
         )}
       >
-        <div className="w-80 h-full min-h-0 flex flex-col border-l overflow-hidden">
+        <div className="h-full min-h-0 w-full flex flex-col overflow-hidden border-t lg:w-80 lg:border-t-0 lg:border-l">
           <div className="shrink-0 h-14 px-4 flex items-center justify-between border-b bg-muted/30">
             <h2 className="font-semibold flex items-center gap-2">
               <Settings2 className="h-4 w-4" />

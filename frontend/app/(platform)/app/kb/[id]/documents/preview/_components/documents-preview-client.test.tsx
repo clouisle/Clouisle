@@ -611,7 +611,12 @@ describe('DocumentsPreviewClient', () => {
     expect(findAll(tree, node => node.props['aria-label'] === 'previewAll (1)')[0].props.tabIndex).toBe(-1)
     expect(findAll(tree, node => node.props['aria-label'] === 'startProcessingAll (0)')[0].props.tabIndex).toBe(-1)
     expect(findAll(tree, node => node.props['aria-label'] === 'expandChunkSettings')[0].props.tabIndex).toBe(-1)
-    expect(findAll(tree, node => node.props.className?.toString().includes('w-80 opacity-100'))).toHaveLength(1)
+    expect(findAll(tree, node => {
+      const cls = node.props.className?.toString() ?? ''
+      return cls.includes('lg:w-80') && cls.includes('opacity-100')
+    })).toHaveLength(1)
+    expect(findAll(tree, node => node.props.className?.toString().includes('order-last'))
+      .some(node => node.props.className?.toString().includes('w-full'))).toBe(true)
   })
 
   test('shows scroll arrow buttons when document tabs overflow and scrolls on click', async () => {
