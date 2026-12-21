@@ -153,7 +153,11 @@ async def test_workflow_stats_cover_empty_and_completed_runs(monkeypatch):
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("search", "expected_filter"),
-    [(str(uuid4()), "id"), ("not-a-uuid", "id__isnull"), ("  ", None)],
+    [
+        ("00000000-0000-0000-0000-000000000001", "id"),
+        ("not-a-uuid", "id__isnull"),
+        ("  ", None),
+    ],
 )
 async def test_list_workflow_runs_search_paths(monkeypatch, search, expected_filter):
     query = QueryStub()

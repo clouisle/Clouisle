@@ -27,7 +27,7 @@ def allow_model_endpoints(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.parametrize(
     ("identifier", "expected"),
     [
-        (str(uuid4()), "uuid"),
+        ("00000000-0000-0000-0000-000000000001", "uuid"),
         ("openai/gpt-4o", "invalid"),
         ("gpt-4o", "invalid"),
     ],
@@ -45,7 +45,10 @@ def test_parse_model_identifier_accepts_only_uuid(identifier, expected):
 @pytest.mark.parametrize(
     ("identifier", "expected_filter"),
     [
-        (str(uuid4()), lambda value: {"id": value, "model_type": ModelType.EMBEDDING}),
+        (
+            "00000000-0000-0000-0000-000000000002",
+            lambda value: {"id": value, "model_type": ModelType.EMBEDDING},
+        ),
         (None, lambda _value: {"model_type": ModelType.EMBEDDING, "is_default": True}),
     ],
 )
