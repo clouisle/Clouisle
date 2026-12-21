@@ -2,7 +2,7 @@ import uuid
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
-import httpx
+import httpx2
 import pytest
 
 from app.llm.tools.builtin import web_search as subject
@@ -28,7 +28,7 @@ class FakeClient:
 
 def install_client(monkeypatch, client):
     factory = Mock(return_value=client)
-    monkeypatch.setattr(subject.httpx, "AsyncClient", factory)
+    monkeypatch.setattr(subject.httpx2, "AsyncClient", factory)
     return factory
 
 
@@ -39,9 +39,9 @@ def fake_response(*, text="", content_type="text/html", data=None):
 
 
 def http_error(status_code=503):
-    request = httpx.Request("GET", "https://example.test")
-    response = httpx.Response(status_code, request=request)
-    return httpx.HTTPStatusError("rejected", request=request, response=response)
+    request = httpx2.Request("GET", "https://example.test")
+    response = httpx2.Response(status_code, request=request)
+    return httpx2.HTTPStatusError("rejected", request=request, response=response)
 
 
 @pytest.mark.anyio
@@ -77,7 +77,7 @@ async def test_web_search_dispatches_tavily_and_rejects_other_engines(monkeypatc
 @pytest.mark.parametrize("credentials", [None, {}, {"OTHER": "value"}])
 async def test_tavily_requires_key_without_opening_client(monkeypatch, credentials):
     factory = Mock(side_effect=AssertionError("network client must not be created"))
-    monkeypatch.setattr(subject.httpx, "AsyncClient", factory)
+    monkeypatch.setattr(subject.httpx2, "AsyncClient", factory)
     monkeypatch.setattr(subject, "t", lambda key, **_kwargs: key)
 
     result = await subject._tavily_search("safe query", 5, credentials)
@@ -149,12 +149,12 @@ async def test_tavily_posts_expected_payload_and_normalizes_results(monkeypatch)
     ("failure", "expected_error"),
     [
         (http_error(429), ("web_search_api_error", {"status_code": 429})),
-        (httpx.ConnectError("offline"), "offline"),
+        (httpx2.ConnectError("offline"), "offline"),
     ],
 )
 async def test_tavily_maps_provider_failures(monkeypatch, failure, expected_error):
     response = fake_response()
-    if isinstance(failure, httpx.HTTPStatusError):
+    if isinstance(failure, httpx2.HTTPStatusError):
         response.raise_for_status.side_effect = failure
         client = FakeClient(post=response)
     else:

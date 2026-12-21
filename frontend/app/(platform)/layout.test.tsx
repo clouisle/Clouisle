@@ -19,6 +19,7 @@ mock.module("@/components/layout/platform-header", () => ({
 mock.module("@/contexts/team-context", () => ({
   TeamProvider: boundary,
   useTeam: () => ({ currentTeam: null }),
+  useOptionalTeam: () => null,
 }));
 mock.module("@/components/password-expiration-banner", () => ({
   PasswordExpirationBanner: () => <div data-testid="password-banner" />,

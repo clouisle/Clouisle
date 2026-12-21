@@ -3,7 +3,7 @@
 import socket
 from unittest.mock import AsyncMock, patch
 
-import httpx
+import httpx2
 import pytest
 
 from app.core.i18n import t
@@ -128,7 +128,7 @@ async def test_execute_returns_text_and_extracts_nested_json_path():
 
     with (
         patch("app.llm.tools.executors._validate_external_http_url", side_effect=str),
-        patch("httpx.AsyncClient.request", side_effect=[json_response, _Response()]),
+        patch("httpx2.AsyncClient.request", side_effect=[json_response, _Response()]),
     ):
         nested = await execute_http_tool(
             {"url": "https://example.com", "response_path": "data.value"}, {}
@@ -143,14 +143,14 @@ async def test_execute_returns_text_and_extracts_nested_json_path():
 @pytest.mark.parametrize(
     ("failure", "expected"),
     [
-        (httpx.TimeoutException("late"), "request_timeout"),
+        (httpx2.TimeoutException("late"), "request_timeout"),
         (RuntimeError("broken"), "tool_execution_failed"),
     ],
 )
 async def test_execute_translates_request_failures(failure, expected):
     with (
         patch("app.llm.tools.executors._validate_external_http_url", side_effect=str),
-        patch("httpx.AsyncClient.request", side_effect=failure),
+        patch("httpx2.AsyncClient.request", side_effect=failure),
     ):
         result = await execute_http_tool({"url": "https://example.com"}, {})
 

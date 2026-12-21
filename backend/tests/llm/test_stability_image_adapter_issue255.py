@@ -3,7 +3,7 @@ import base64
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-import httpx
+import httpx2
 import pytest
 
 from app.llm.adapters.image.stability import StabilityImageAdapter
@@ -38,10 +38,10 @@ def build_adapter(
 
 
 def response(status=200, *, content=b"", headers=None, json=None, text=None):
-    request = httpx.Request("POST", "https://api.stability.ai/fake")
+    request = httpx2.Request("POST", "https://api.stability.ai/fake")
     if json is not None:
-        return httpx.Response(status, json=json, headers=headers, request=request)
-    return httpx.Response(
+        return httpx2.Response(status, json=json, headers=headers, request=request)
+    return httpx2.Response(
         status,
         content=content if text is None else text.encode(),
         headers=headers,
@@ -79,7 +79,7 @@ def test_generate_posts_each_image_and_parses_binary_responses():
         ),
     ]
 
-    with patch("app.llm.adapters.image.stability.httpx.AsyncClient", FakeAsyncClient):
+    with patch("app.llm.adapters.image.stability.httpx2.AsyncClient", FakeAsyncClient):
         result = asyncio.run(
             adapter.generate(
                 ImageGenerationRequest(
@@ -106,10 +106,14 @@ def test_generate_posts_each_image_and_parses_binary_responses():
     assert first_call.args == (
         "https://api.stability.ai/v2beta/stable-image/generate/core",
     )
-    assert first_call.kwargs["headers"] == {
-        "Authorization": "Bearer fake-key",
-        "Accept": "image/*",
-    }
+    from app.llm.client_headers import build_llm_client_headers
+
+    assert first_call.kwargs["headers"] == build_llm_client_headers(
+        {
+            "Authorization": "Bearer fake-key",
+            "Accept": "image/*",
+        }
+    )
     assert first_call.kwargs["files"] == {"none": ("", b"")}
     assert first_call.kwargs["data"]["seed"] == 7
     assert second_call.kwargs["data"]["seed"] == 8
@@ -118,8 +122,8 @@ def test_generate_posts_each_image_and_parses_binary_responses():
 @pytest.mark.parametrize(
     ("error", "message"),
     [
-        (httpx.TimeoutException("late"), None),
-        (httpx.RequestError("offline"), "Request error: offline"),
+        (httpx2.TimeoutException("late"), None),
+        (httpx2.RequestError("offline"), "Request error: offline"),
     ],
 )
 def test_submit_generation_translates_transport_errors(error, message):
@@ -287,8 +291,8 @@ def test_extractors_handle_invalid_values_and_headers():
     assert (
         adapter._extract_seed({"seed": "3", "artifacts": [{"seed": "4"}, None]}) is None
     )
-    assert adapter._extract_seed(httpx.Headers({"seed": "bad", "x-seed": "12"})) == 12
-    assert adapter._extract_seed(httpx.Headers({"seed": "", "x-seed": "bad"})) is None
+    assert adapter._extract_seed(httpx2.Headers({"seed": "bad", "x-seed": "12"})) == 12
+    assert adapter._extract_seed(httpx2.Headers({"seed": "", "x-seed": "bad"})) is None
     assert adapter._extract_seed("bad") is None
 
 

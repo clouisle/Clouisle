@@ -917,6 +917,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "zh": "只能重试失败的分块",
     },
     "chunk_not_found": {"en": "Chunk not found", "zh": "分块未找到"},
+    "chunk_overlap_must_be_less_than_chunk_size": {
+        "en": "Chunk overlap must be less than chunk size",
+        "zh": "分块重叠必须小于分块大小",
+    },
     "chunk_preview_failed": {
         "en": "Failed to generate chunk preview",
         "zh": "生成分块预览失败",
@@ -2844,6 +2848,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "project_asset_not_found": {"en": "Asset not found", "zh": "资产未找到"},
     "project_asset_purged": {"en": "Asset permanently deleted", "zh": "文件已永久删除"},
     "project_asset_restored": {"en": "Asset restored", "zh": "文件已恢复"},
+    "project_conflict": {
+        "en": "Project was updated by another user. Please refresh and try again.",
+        "zh": "项目已被其他成员更新，请刷新后重试。",
+    },
     "project_created": {"en": "Project created successfully", "zh": "项目创建成功"},
     "project_deleted": {"en": "Project deleted successfully", "zh": "项目删除成功"},
     "project_document_conflict": {
@@ -2935,10 +2943,6 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     },
     "project_not_found": {"en": "Project not found", "zh": "项目未找到"},
     "project_updated": {"en": "Project updated successfully", "zh": "项目更新成功"},
-    "project_conflict": {
-        "en": "Project was updated by another user. Please refresh and try again.",
-        "zh": "项目已被其他成员更新，请刷新后重试。",
-    },
     "project_version_not_found": {
         "en": "Document version not found",
         "zh": "文档版本未找到",
@@ -4045,6 +4049,22 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     },
     "username_exists": {"en": "Username already exists", "zh": "用户名已存在"},
     "validation_error": {"en": "Validation error", "zh": "验证错误"},
+    "validation_error_ge": {
+        "en": "Value must be greater than or equal to {limit}",
+        "zh": "值必须大于或等于 {limit}",
+    },
+    "validation_error_gt": {
+        "en": "Value must be greater than {limit}",
+        "zh": "值必须大于 {limit}",
+    },
+    "validation_error_le": {
+        "en": "Value must be less than or equal to {limit}",
+        "zh": "值必须小于或等于 {limit}",
+    },
+    "validation_error_lt": {
+        "en": "Value must be less than {limit}",
+        "zh": "值必须小于 {limit}",
+    },
     "vector_search_failed": {
         "en": "Knowledge retrieval failed. Please try again.",
         "zh": "知识检索失败，请稍后重试。",

@@ -17,7 +17,7 @@ from datetime import timedelta, timezone
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
-import httpx
+import httpx2
 import pytest
 from tortoise import Tortoise
 
@@ -1157,15 +1157,15 @@ async def test_remote_revocation_maps_transport_outcomes(monkeypatch):
     _allow_ssrf(monkeypatch)
     seen: dict[str, str] = {}
     handler_holder: dict[str, object] = {}
-    real_client = httpx.AsyncClient
+    real_client = httpx2.AsyncClient
 
     def client_factory(*args, **kwargs):
         return real_client(
-            transport=httpx.MockTransport(handler_holder["handler"]),
+            transport=httpx2.MockTransport(handler_holder["handler"]),
             follow_redirects=False,
         )
 
-    monkeypatch.setattr(oauth.httpx, "AsyncClient", client_factory)
+    monkeypatch.setattr(oauth.httpx2, "AsyncClient", client_factory)
     async with _database():
         admin = await _user("admin")
         team = await _team(admin)
@@ -1181,7 +1181,7 @@ async def test_remote_revocation_maps_transport_outcomes(monkeypatch):
         def success(request):
             seen["authorization"] = request.headers.get("authorization", "")
             seen["body"] = request.content.decode()
-            return httpx.Response(204)
+            return httpx2.Response(204)
 
         handler_holder["handler"] = success
         assert (
@@ -1195,7 +1195,7 @@ async def test_remote_revocation_maps_transport_outcomes(monkeypatch):
         assert body["token"] == ["refresh-token"]
         assert body["token_type_hint"] == ["refresh_token"]
 
-        handler_holder["handler"] = lambda request: httpx.Response(500)
+        handler_holder["handler"] = lambda request: httpx2.Response(500)
         assert (
             await oauth.ToolOAuthService._revoke_remote_token(
                 provider, "token", "access_token"
@@ -1204,7 +1204,7 @@ async def test_remote_revocation_maps_transport_outcomes(monkeypatch):
         )
 
         def explode(request):
-            raise httpx.ConnectError("boom", request=request)
+            raise httpx2.ConnectError("boom", request=request)
 
         handler_holder["handler"] = explode
         assert (
@@ -1456,17 +1456,17 @@ async def test_has_oauth_binding_requires_matching_connection_and_tool(monkeypat
 async def test_http_json_bounds_and_error_shapes(monkeypatch):
     _allow_ssrf(monkeypatch)
     handler_holder: dict[str, object] = {}
-    real_client = httpx.AsyncClient
+    real_client = httpx2.AsyncClient
 
     def client_factory(*args, **kwargs):
         return real_client(
-            transport=httpx.MockTransport(handler_holder["handler"]),
+            transport=httpx2.MockTransport(handler_holder["handler"]),
             follow_redirects=False,
         )
 
-    monkeypatch.setattr(oauth.httpx, "AsyncClient", client_factory)
+    monkeypatch.setattr(oauth.httpx2, "AsyncClient", client_factory)
 
-    handler_holder["handler"] = lambda request: httpx.Response(
+    handler_holder["handler"] = lambda request: httpx2.Response(
         400, json={"error": "invalid_client", "error_description": "bad client"}
     )
     with pytest.raises(oauth._OAuthEndpointError) as failed:
@@ -1479,12 +1479,12 @@ async def test_http_json_bounds_and_error_shapes(monkeypatch):
         400,
     )
 
-    handler_holder["handler"] = lambda request: httpx.Response(200, json={"ok": True})
+    handler_holder["handler"] = lambda request: httpx2.Response(200, json={"ok": True})
     assert await oauth.ToolOAuthService._http_json(
         "https://as.example.test/token", method="POST"
     ) == {"ok": True}
 
-    handler_holder["handler"] = lambda request: httpx.Response(
+    handler_holder["handler"] = lambda request: httpx2.Response(
         200, content=b"not json", headers={"content-type": "text/plain"}
     )
     with pytest.raises(oauth._OAuthEndpointError) as invalid:
@@ -1493,7 +1493,7 @@ async def test_http_json_bounds_and_error_shapes(monkeypatch):
         )
     assert invalid.value.error == "invalid_json"
 
-    handler_holder["handler"] = lambda request: httpx.Response(
+    handler_holder["handler"] = lambda request: httpx2.Response(
         200, content=b"0123456789", headers={"content-type": "application/json"}
     )
     with pytest.raises(oauth._OAuthEndpointError) as oversized:
@@ -1503,7 +1503,7 @@ async def test_http_json_bounds_and_error_shapes(monkeypatch):
     assert oversized.value.error == "response_too_large"
 
     def explode(request):
-        raise httpx.ConnectError("unreachable", request=request)
+        raise httpx2.ConnectError("unreachable", request=request)
 
     handler_holder["handler"] = explode
     with pytest.raises(oauth._OAuthEndpointError) as network:

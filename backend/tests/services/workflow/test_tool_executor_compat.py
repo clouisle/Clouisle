@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 import json
 
-import httpx
+import httpx2
 
 from app.services.workflow.executors.tool import ToolNodeExecutor, _convert_tool_input
 from app.llm.tools.builtin import web_search as search_module
@@ -43,13 +43,13 @@ async def test_workflow_search_uses_integer_result_limit(source):
         }
     }
     context = MagicMock(resolve_variable_ref=AsyncMock(return_value="3"))
-    real_client = httpx.AsyncClient
+    real_client = httpx2.AsyncClient
 
     def respond(request):
         limit = json.loads(request.content)["max_results"]
         assert type(limit) is int
         assert limit == 3
-        return httpx.Response(
+        return httpx2.Response(
             200,
             json={
                 "results": [
@@ -96,10 +96,10 @@ async def test_workflow_search_uses_integer_result_limit(source):
             AsyncMock(return_value=("tavily", {"TAVILY_API_KEY": "test-key"})),
         ),
         patch.object(
-            search_module.httpx,
+            search_module.httpx2,
             "AsyncClient",
             lambda **kwargs: real_client(
-                transport=httpx.MockTransport(respond), **kwargs
+                transport=httpx2.MockTransport(respond), **kwargs
             ),
         ),
     ):

@@ -78,6 +78,7 @@ mock.module('d3-force', () => ({
   forceSimulation: () => ({ force: () => ({ force: () => ({ force: () => ({ force: () => ({ on: () => {}, stop: () => {} }) }) }) }), alphaTarget: () => ({ restart: () => {} }) }),
 }))
 mock.module('d3-selection', () => ({ select: () => ({ selectAll: () => ({ remove: () => {}, each: () => {} }), style: () => {} }) }))
+mock.module('d3-transition', () => ({}))
 mock.module('d3-zoom', () => ({ zoom: () => ({ scaleExtent: () => ({ filter: () => ({ on: () => {} }) }) }), zoomIdentity: {}, zoomTransform: () => ({ x: 0, y: 0, k: 1 }) }))
 mock.module('d3-drag', () => ({ drag: () => ({ on: () => ({ on: () => ({ on: () => ({}) }) }) }) }))
 

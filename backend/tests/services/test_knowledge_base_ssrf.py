@@ -111,23 +111,23 @@ async def test_fetch_url_content_httpx_fallback_redirect_blocked(monkeypatch):
     )
     monkeypatch.setitem(sys.modules, "markitdown", None)
 
-    import httpx
+    import httpx2
 
-    async def fake_handler(request: httpx.Request):
+    async def fake_handler(request: httpx2.Request):
         if str(request.url) == "http://public.example.org/redirect":
-            return httpx.Response(
+            return httpx2.Response(
                 302, headers={"location": "http://127.0.0.1:8000/secret"}
             )
-        return httpx.Response(200, text="ok")
+        return httpx2.Response(200, text="ok")
 
-    transport = httpx.MockTransport(fake_handler)
-    orig_client_init = httpx.AsyncClient.__init__
+    transport = httpx2.MockTransport(fake_handler)
+    orig_client_init = httpx2.AsyncClient.__init__
 
     def custom_client_init(self, *args, **kwargs):
         kwargs["transport"] = transport
         orig_client_init(self, *args, **kwargs)
 
-    monkeypatch.setattr("httpx.AsyncClient.__init__", custom_client_init)
+    monkeypatch.setattr("httpx2.AsyncClient.__init__", custom_client_init)
 
     with pytest.raises(BusinessError) as exc_info:
         await processor.fetch_url_content("http://public.example.org/redirect")

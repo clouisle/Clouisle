@@ -9,9 +9,10 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-import httpx
+import httpx2
 
 from app.core.i18n import t
+from app.llm.client_headers import get_llm_client_headers
 from app.llm.errors import (
     AuthenticationError,
     InvalidRequestError,
@@ -48,26 +49,28 @@ class VolcengineAudioGenerationAdapter(BaseAudioGenerationAdapter):
         self, request: AudioGenerationRequest
     ) -> AudioGenerationResponse:
         payload, audio_format = await asyncio.to_thread(self._build_payload, request)
-        headers = {
-            "Content-Type": "application/json",
-            "X-Api-Key": str(self.api_key),
-            "X-Api-Request-Id": str(uuid4()),
-        }
+        headers = await get_llm_client_headers(
+            {
+                "Content-Type": "application/json",
+                "X-Api-Key": str(self.api_key),
+                "X-Api-Request-Id": str(uuid4()),
+            }
+        )
 
         try:
-            async with httpx.AsyncClient(timeout=self._timeout()) as client:
+            async with httpx2.AsyncClient(timeout=self._timeout()) as client:
                 response = await client.post(
                     self.base_url,
                     json=payload,
                     headers=headers,
                 )
-        except httpx.TimeoutException as exc:
+        except httpx2.TimeoutException as exc:
             raise ProviderError(
                 message=t("volcengine_request_timeout"),
                 provider=self.provider,
                 model=self.model_id,
             ) from exc
-        except httpx.RequestError as exc:
+        except httpx2.RequestError as exc:
             raise ProviderError(
                 message=f"Volcengine request failed: {exc}",
                 provider=self.provider,
@@ -213,7 +216,7 @@ class VolcengineAudioGenerationAdapter(BaseAudioGenerationAdapter):
             model=self.model_id,
         )
 
-    def _raise_for_status(self, response: httpx.Response) -> None:
+    def _raise_for_status(self, response: httpx2.Response) -> None:
         if response.status_code == 401:
             raise AuthenticationError(
                 message=t("invalid_volcengine_api_key"),

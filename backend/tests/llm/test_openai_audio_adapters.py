@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-import httpx
+import httpx2
 import pytest
 
 from app.llm.adapters.audio.openai_stt import OpenAISTTAdapter
@@ -34,7 +34,7 @@ async def test_tts_normalizes_options_and_returns_encoded_audio():
     adapter = OpenAITTSAdapter(model("tts-1"))
 
     with patch(
-        "app.llm.adapters.audio.openai_tts.httpx.AsyncClient", return_value=client
+        "app.llm.adapters.audio.openai_tts.httpx2.AsyncClient", return_value=client
     ):
         result = await adapter.synthesize(
             TTSRequest(text="Hello", voice="unsupported", format="other", speed=1.25)
@@ -42,6 +42,8 @@ async def test_tts_normalizes_options_and_returns_encoded_audio():
 
     assert result.audio.base64 == "YXVkaW8="
     assert result.audio.format == "mp3"
+    from app.llm.client_headers import build_llm_client_headers
+
     client.post.assert_awaited_once_with(
         "https://api.openai.com/v1/audio/speech",
         json={
@@ -51,10 +53,12 @@ async def test_tts_normalizes_options_and_returns_encoded_audio():
             "response_format": "mp3",
             "speed": 1.25,
         },
-        headers={
-            "Authorization": "Bearer mock-key",
-            "Content-Type": "application/json",
-        },
+        headers=build_llm_client_headers(
+            {
+                "Authorization": "Bearer mock-key",
+                "Content-Type": "application/json",
+            }
+        ),
     )
 
 
@@ -75,7 +79,7 @@ async def test_tts_normalizes_options_and_returns_encoded_audio():
 )
 async def test_tts_translates_provider_failures(response, expected):
     with patch(
-        "app.llm.adapters.audio.openai_tts.httpx.AsyncClient",
+        "app.llm.adapters.audio.openai_tts.httpx2.AsyncClient",
         return_value=AsyncClient(response),
     ):
         with pytest.raises(expected):
@@ -84,13 +88,13 @@ async def test_tts_translates_provider_failures(response, expected):
 
 @pytest.mark.anyio
 async def test_tts_translates_transport_failures():
-    request = httpx.Request("POST", "https://api.openai.com")
+    request = httpx2.Request("POST", "https://api.openai.com")
     for error in (
-        httpx.TimeoutException("timed out", request=request),
-        httpx.RequestError("offline", request=request),
+        httpx2.TimeoutException("timed out", request=request),
+        httpx2.RequestError("offline", request=request),
     ):
         with patch(
-            "app.llm.adapters.audio.openai_tts.httpx.AsyncClient",
+            "app.llm.adapters.audio.openai_tts.httpx2.AsyncClient",
             return_value=AsyncClient(error=error),
         ):
             with pytest.raises(ProviderError):
@@ -115,7 +119,7 @@ async def test_stt_posts_audio_options_and_parses_verbose_response():
     adapter = OpenAISTTAdapter(model("whisper-1"))
 
     with patch(
-        "app.llm.adapters.audio.openai_stt.httpx.AsyncClient", return_value=client
+        "app.llm.adapters.audio.openai_stt.httpx2.AsyncClient", return_value=client
     ):
         result = await adapter.transcribe(
             STTRequest(
@@ -148,7 +152,7 @@ async def test_stt_handles_text_and_missing_audio():
     client = AsyncClient(SimpleNamespace(status_code=200, text="Transcript"))
 
     with patch(
-        "app.llm.adapters.audio.openai_stt.httpx.AsyncClient", return_value=client
+        "app.llm.adapters.audio.openai_stt.httpx2.AsyncClient", return_value=client
     ):
         result = await adapter.transcribe(
             STTRequest(audio=AudioContent(base64="YQ=="), response_format="text")
@@ -179,7 +183,7 @@ async def test_stt_translates_provider_failures(response, expected):
     adapter = OpenAISTTAdapter(model("whisper-1"))
     adapter._get_audio_data = AsyncMock(return_value=b"audio")
     with patch(
-        "app.llm.adapters.audio.openai_stt.httpx.AsyncClient",
+        "app.llm.adapters.audio.openai_stt.httpx2.AsyncClient",
         return_value=AsyncClient(response),
     ):
         with pytest.raises(expected):
@@ -190,13 +194,13 @@ async def test_stt_translates_provider_failures(response, expected):
 async def test_stt_translates_transport_failures():
     adapter = OpenAISTTAdapter(model("whisper-1"))
     adapter._get_audio_data = AsyncMock(return_value=b"audio")
-    request = httpx.Request("POST", "https://api.openai.com")
+    request = httpx2.Request("POST", "https://api.openai.com")
     for error in (
-        httpx.TimeoutException("timed out", request=request),
-        httpx.RequestError("offline", request=request),
+        httpx2.TimeoutException("timed out", request=request),
+        httpx2.RequestError("offline", request=request),
     ):
         with patch(
-            "app.llm.adapters.audio.openai_stt.httpx.AsyncClient",
+            "app.llm.adapters.audio.openai_stt.httpx2.AsyncClient",
             return_value=AsyncClient(error=error),
         ):
             with pytest.raises(ProviderError):
@@ -218,7 +222,7 @@ async def test_stt_loads_audio_from_file_and_url(tmp_path):
 
     client = AsyncClient(SimpleNamespace(status_code=200, content=b"url-audio"))
     with patch(
-        "app.llm.adapters.audio.openai_stt.httpx.AsyncClient", return_value=client
+        "app.llm.adapters.audio.openai_stt.httpx2.AsyncClient", return_value=client
     ):
         assert (
             await adapter._get_audio_data(

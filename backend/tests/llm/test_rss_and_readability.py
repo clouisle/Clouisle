@@ -54,7 +54,9 @@ async def test_rss_feed_reader_success(monkeypatch):
         async def get(self, url):
             return FakeResponse()
 
-    monkeypatch.setattr(rss_subject.httpx, "AsyncClient", lambda **kwargs: FakeClient())
+    monkeypatch.setattr(
+        rss_subject.httpx2, "AsyncClient", lambda **kwargs: FakeClient()
+    )
 
     result = await rss_subject.read_rss_feed("https://example.com/feed.xml", limit=5)
 
@@ -100,7 +102,9 @@ async def test_rss_feed_reader_http_error(monkeypatch):
         async def get(self, url):
             return FakeResponse()
 
-    monkeypatch.setattr(rss_subject.httpx, "AsyncClient", lambda **kwargs: FakeClient())
+    monkeypatch.setattr(
+        rss_subject.httpx2, "AsyncClient", lambda **kwargs: FakeClient()
+    )
     monkeypatch.setattr(rss_subject, "t", lambda key, **kwargs: (key, kwargs))
 
     result = await rss_subject.read_rss_feed("https://example.com/not-found.xml")

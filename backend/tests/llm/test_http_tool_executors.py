@@ -34,7 +34,7 @@ class TestHttpToolExecutors:
                 "app.llm.tools.executors._validate_external_http_url",
                 side_effect=lambda value: value,
             ),
-            patch("httpx.AsyncClient.request", side_effect=fake_request),
+            patch("httpx2.AsyncClient.request", side_effect=fake_request),
         ):
             result = await execute_http_tool(
                 http_config={
@@ -83,7 +83,7 @@ class TestHttpToolExecutors:
                 "app.llm.tools.executors._validate_external_http_url",
                 side_effect=lambda value: value,
             ),
-            patch("httpx.AsyncClient.request", side_effect=fake_request),
+            patch("httpx2.AsyncClient.request", side_effect=fake_request),
         ):
             await execute_http_tool(
                 http_config={
@@ -118,7 +118,7 @@ class TestHttpToolExecutors:
                 "app.llm.tools.executors._validate_external_http_url",
                 side_effect=fake_validate,
             ),
-            patch("httpx.AsyncClient.request", side_effect=fake_request),
+            patch("httpx2.AsyncClient.request", side_effect=fake_request),
         ):
             result = await execute_http_tool(
                 http_config={
@@ -145,7 +145,7 @@ class TestHttpToolExecutors:
                 "app.llm.tools.executors._validate_external_http_url",
                 side_effect=lambda value, allowlist=(): value,
             ),
-            patch("httpx.AsyncClient.request", side_effect=fake_request),
+            patch("httpx2.AsyncClient.request", side_effect=fake_request),
         ):
             result = await execute_http_tool(
                 http_config={"url": "{{endpoint}}", "method": "GET"},
@@ -168,7 +168,7 @@ class TestHttpToolExecutors:
                 "app.llm.tools.executors._validate_external_http_url",
                 side_effect=lambda value, allowlist=(): value,
             ),
-            patch("httpx.AsyncClient.request", side_effect=fake_request),
+            patch("httpx2.AsyncClient.request", side_effect=fake_request),
         ):
             result = await execute_http_tool(
                 http_config={
@@ -192,7 +192,7 @@ class TestHttpToolExecutors:
                 "app.llm.tools.executors._validate_external_http_url",
                 side_effect=lambda value, allowlist=(): value,
             ),
-            patch("httpx.AsyncClient.request", side_effect=forbidden_request),
+            patch("httpx2.AsyncClient.request", side_effect=forbidden_request),
         ):
             result = await execute_http_tool(
                 http_config={
@@ -217,7 +217,7 @@ class TestHttpToolExecutors:
                 "app.llm.tools.executors._validate_external_http_url",
                 side_effect=lambda value, allowlist=(): value,
             ),
-            patch("httpx.AsyncClient.request", side_effect=forbidden_request),
+            patch("httpx2.AsyncClient.request", side_effect=forbidden_request),
         ):
             result = await execute_http_tool(
                 http_config={"url": "https://example.com/{{segment}}", "method": "GET"},
@@ -242,7 +242,7 @@ class TestHttpToolExecutors:
                 "app.llm.tools.executors._validate_external_http_url",
                 side_effect=fake_validate,
             ),
-            patch("httpx.AsyncClient.request", side_effect=forbidden_request),
+            patch("httpx2.AsyncClient.request", side_effect=forbidden_request),
         ):
             result = await execute_http_tool(
                 http_config={"url": "http://{{host}}/admin", "method": "GET"},
@@ -277,7 +277,7 @@ class TestHttpToolExecutors:
                 "app.llm.tools.executors._validate_external_http_url",
                 side_effect=lambda value: value,
             ),
-            patch("httpx.AsyncClient.request", side_effect=fake_request),
+            patch("httpx2.AsyncClient.request", side_effect=fake_request),
         ):
             result = await execute_http_tool(
                 http_config={
@@ -320,7 +320,7 @@ class TestHttpToolExecutors:
                 "app.llm.tools.executors._validate_external_http_url",
                 side_effect=lambda value: value,
             ),
-            patch("httpx.AsyncClient.request", side_effect=fake_request),
+            patch("httpx2.AsyncClient.request", side_effect=fake_request),
         ):
             result = await execute_http_tool(
                 http_config={
@@ -354,7 +354,7 @@ class TestHttpToolExecutors:
                 "app.llm.tools.executors._validate_external_http_url",
                 side_effect=lambda value: value,
             ),
-            patch("httpx.AsyncClient.request", side_effect=fake_request),
+            patch("httpx2.AsyncClient.request", side_effect=fake_request),
         ):
             result = await execute_http_tool(
                 http_config={
@@ -385,7 +385,7 @@ class TestHttpToolExecutors:
                 "app.llm.tools.executors._validate_external_http_url",
                 side_effect=lambda value: value,
             ),
-            patch("httpx.AsyncClient.request", side_effect=fake_request),
+            patch("httpx2.AsyncClient.request", side_effect=fake_request),
         ):
             result = await execute_http_tool(
                 http_config={

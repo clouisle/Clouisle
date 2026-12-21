@@ -15,7 +15,7 @@ from datetime import timedelta
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
-import httpx
+import httpx2
 import pytest
 from pydantic import ValidationError
 from tortoise import Tortoise
@@ -916,20 +916,20 @@ async def test_authorization_server_metadata_tries_path_scoped_candidates(
 async def test_probe_ignores_non_bearer_and_insecure_metadata_hints(monkeypatch):
     _allow_ssrf(monkeypatch)
     handler_holder: dict[str, object] = {}
-    real_client = httpx.AsyncClient
+    real_client = httpx2.AsyncClient
 
     def client_factory(*args, **kwargs):
         return real_client(
-            transport=httpx.MockTransport(handler_holder["handler"]),
+            transport=httpx2.MockTransport(handler_holder["handler"]),
             follow_redirects=False,
         )
 
-    monkeypatch.setattr(oauth.httpx, "AsyncClient", client_factory)
+    monkeypatch.setattr(oauth.httpx2, "AsyncClient", client_factory)
 
     def handler(request):
         if request.method == "GET":
-            return httpx.Response(200, content=b"not a challenge")
-        return httpx.Response(401, headers={"www-authenticate": 'Basic realm="mcp"'})
+            return httpx2.Response(200, content=b"not a challenge")
+        return httpx2.Response(401, headers={"www-authenticate": 'Basic realm="mcp"'})
 
     handler_holder["handler"] = handler
     assert (
@@ -940,7 +940,7 @@ async def test_probe_ignores_non_bearer_and_insecure_metadata_hints(monkeypatch)
     )
 
     def insecure_handler(request):
-        return httpx.Response(
+        return httpx2.Response(
             401,
             headers={
                 "www-authenticate": (

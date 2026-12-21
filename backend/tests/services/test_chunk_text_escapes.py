@@ -10,6 +10,7 @@ sequence the chunker would never split on real newlines.
 
 from app.services.document_processor import (
     _decode_separator_escapes,
+    _recursive_split_text,
     chunk_text,
 )
 
@@ -226,3 +227,49 @@ def test_chunk_text_empty_and_exact_overlap_boundaries():
 
     assert [chunk["content"] for chunk in chunks] == ["abc", "abcdef"]
     assert [chunk["overlap_length"] for chunk in chunks] == [0, 3]
+
+
+def test_chunk_text_custom_separator_overrides_markdown_ast_explicit_flag():
+    text = (
+        "304. Wolf SJ, Bebarta VS. 2009. Blast injuries. Lancet 374:405-15\n"
+        "305. Wu H, Ma J. 2010. HMGB1 contributes to kidney injury.\n"
+        "306. Xiao W, Mindrinos MN. 2011. A genomic storm."
+    )
+
+    chunks = chunk_text(
+        text,
+        chunk_size=1000,
+        chunk_overlap=0,
+        separators=["\\n"],
+        is_markdown=True,
+    )
+
+    assert len(chunks) == 3
+    assert chunks[0]["content"].startswith("304.")
+    assert chunks[1]["content"].startswith("305.")
+    assert chunks[2]["content"].startswith("306.")
+    assert all("\n" not in c["content"] for c in chunks)
+
+
+def test_chunk_text_custom_separator_overrides_markdown_ast_autodetect():
+    text = "# References\n304. Alpha entry\n305. Beta entry\n306. Gamma entry"
+
+    chunks = chunk_text(
+        text,
+        chunk_size=1000,
+        chunk_overlap=0,
+        separators=["\\n"],
+        is_markdown=None,
+    )
+
+    assert [c["content"] for c in chunks] == [
+        "# References",
+        "304. Alpha entry",
+        "305. Beta entry",
+        "306. Gamma entry",
+    ]
+
+
+def test_recursive_split_text_preserves_short_text_with_secondary_separators():
+    assert _recursive_split_text("a\n\nb\n", 100, ["\n\n", "\n"]) == ["a\n\nb"]
+    assert _recursive_split_text("   ", 100, ["\n"]) == []

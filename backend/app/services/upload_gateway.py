@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import httpx
+import httpx2
 
 from app.core.config import settings
 
@@ -11,9 +11,9 @@ class UploadGatewayError(RuntimeError):
     """A transient failure while a worker calls the API upload gateway."""
 
 
-def client() -> httpx.AsyncClient:
+def client() -> httpx2.AsyncClient:
     """Create an authenticated client for the internal uploads API."""
-    return httpx.AsyncClient(
+    return httpx2.AsyncClient(
         base_url=(settings.API_INTERNAL_BASE_URL or settings.API_BASE_URL).rstrip("/"),
         headers={"Authorization": f"Bearer {settings.get_internal_api_token()}"},
         timeout=60.0,
@@ -36,7 +36,7 @@ async def read(key: str) -> bytes:
                 return bytes(content)
     except FileNotFoundError:
         raise
-    except httpx.HTTPError as exc:
+    except httpx2.HTTPError as exc:
         raise UploadGatewayError("Unable to read upload through api gateway") from exc
 
 
@@ -58,5 +58,5 @@ async def read_limited(key: str, max_bytes: int) -> bytes:
                 return bytes(content)
     except FileNotFoundError:
         raise
-    except httpx.HTTPError as exc:
+    except httpx2.HTTPError as exc:
         raise UploadGatewayError("Unable to read upload through api gateway") from exc

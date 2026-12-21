@@ -4,10 +4,11 @@ OpenAI Whisper STT 语音识别适配器
 
 import logging
 import base64
-import httpx
+import httpx2
 from pathlib import Path
 
 from app.core.i18n import t
+from app.llm.client_headers import get_llm_client_headers
 from app.models.model import Model
 from app.llm.types import (
     STTRequest,
@@ -80,11 +81,13 @@ class OpenAISTTAdapter(BaseSTTAdapter):
                 request.timestamp_granularities
             )
 
-        headers = {
-            "Authorization": f"Bearer {self.api_key}",
-        }
+        headers = await get_llm_client_headers(
+            {
+                "Authorization": f"Bearer {self.api_key}",
+            }
+        )
 
-        async with httpx.AsyncClient(timeout=120.0) as client:
+        async with httpx2.AsyncClient(timeout=120.0) as client:
             try:
                 response = await client.post(
                     f"{self.base_url}/audio/transcriptions",
@@ -172,13 +175,13 @@ class OpenAISTTAdapter(BaseSTTAdapter):
                     model=self.model_id,
                 )
 
-            except httpx.TimeoutException:
+            except httpx2.TimeoutException:
                 raise ProviderError(
                     message=t("request_timeout"),
                     provider="openai",
                     model=self.model_id,
                 )
-            except httpx.RequestError as e:
+            except httpx2.RequestError as e:
                 raise ProviderError(
                     message=f"Request error: {str(e)}",
                     provider="openai",
@@ -198,7 +201,7 @@ class OpenAISTTAdapter(BaseSTTAdapter):
                 return path.read_bytes()
 
         if audio.url:
-            async with httpx.AsyncClient(timeout=60.0) as client:
+            async with httpx2.AsyncClient(timeout=60.0) as client:
                 response = await client.get(audio.url)
                 if response.status_code == 200:
                     return response.content

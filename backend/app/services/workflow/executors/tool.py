@@ -681,7 +681,7 @@ class HTTPRequestNodeExecutor(NodeExecutor):
         run: "WorkflowRun",
     ) -> ExecutionResult:
         """Execute HTTP request node."""
-        import httpx
+        import httpx2
 
         node_data = node.get("data", {})
         config = node_data.get("config", {})
@@ -724,7 +724,7 @@ class HTTPRequestNodeExecutor(NodeExecutor):
                 body = await self._resolve_body(body_template, context)
 
         try:
-            async with httpx.AsyncClient(timeout=timeout) as client:
+            async with httpx2.AsyncClient(timeout=timeout) as client:
                 response = await client.request(
                     method=method,
                     url=validated_url,
@@ -747,7 +747,7 @@ class HTTPRequestNodeExecutor(NodeExecutor):
                     }
                 )
 
-        except httpx.TimeoutException:
+        except httpx2.TimeoutException:
             return ExecutionResult(
                 error=resolve_user_visible_error(
                     f"Request timed out after {timeout}s",

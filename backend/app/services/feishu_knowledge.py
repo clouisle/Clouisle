@@ -22,7 +22,7 @@ from urllib.parse import quote
 from uuid import UUID, uuid4
 
 import asyncpg
-import httpx
+import httpx2
 from tortoise import connections
 from tortoise.expressions import Q
 from tortoise.functions import Sum
@@ -97,7 +97,7 @@ def public_error(error: Exception) -> str:
         )
     if isinstance(error, BusinessError):
         return t(error.msg_key or "feishu_knowledge_sync_failed")[:500]
-    if isinstance(error, httpx.HTTPError):
+    if isinstance(error, httpx2.HTTPError):
         return t("feishu_knowledge_connection_failed")
     if isinstance(error, _ImportIndexingError):
         return t("feishu_knowledge_processing_failed")

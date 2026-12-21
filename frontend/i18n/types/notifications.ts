@@ -3,6 +3,7 @@
 export type NotificationsMessages = {
   notifications: {
     title: string
+    openFullscreen: string
     description: string
     searchPlaceholder: string
     unreadOnly: string

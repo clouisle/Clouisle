@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
-import httpx
+import httpx2
 import pytest
 
 from app.llm.adapters import dashscope_video_client as client_module
@@ -41,20 +41,26 @@ async def test_create_task_sends_async_request(monkeypatch: pytest.MonkeyPatch) 
     response = Mock(status_code=200)
     response.json.return_value = {"output": {"task_id": "task-1"}}
     transport = AsyncClient(response)
-    monkeypatch.setattr(client_module.httpx, "AsyncClient", lambda **_kwargs: transport)
+    monkeypatch.setattr(
+        client_module.httpx2, "AsyncClient", lambda **_kwargs: transport
+    )
 
     result = await make_client(timeout=12).create_task({"model": "wan-video"})
+
+    from app.llm.client_headers import build_llm_client_headers
 
     assert result == {"output": {"task_id": "task-1"}}
     transport.request.assert_awaited_once_with(
         "POST",
         "https://dashscope.example/api/services/aigc/video-generation/generation",
         json={"model": "wan-video"},
-        headers={
-            "Authorization": "Bearer secret",
-            "Content-Type": "application/json",
-            "X-DashScope-Async": "enable",
-        },
+        headers=build_llm_client_headers(
+            {
+                "Authorization": "Bearer secret",
+                "Content-Type": "application/json",
+                "X-DashScope-Async": "enable",
+            }
+        ),
     )
 
 
@@ -79,7 +85,7 @@ async def test_request_maps_http_errors(
     response = Mock(status_code=status, text="unavailable")
     response.json.return_value = {"message": "provider message"}
     monkeypatch.setattr(
-        client_module.httpx,
+        client_module.httpx2,
         "AsyncClient",
         lambda **_kwargs: AsyncClient(response),
     )
@@ -98,7 +104,7 @@ async def test_request_uses_text_for_non_json_provider_error(
     response = Mock(status_code=502, text="bad gateway")
     response.json.side_effect = ValueError
     monkeypatch.setattr(
-        client_module.httpx,
+        client_module.httpx2,
         "AsyncClient",
         lambda **_kwargs: AsyncClient(response),
     )
@@ -110,16 +116,16 @@ async def test_request_uses_text_for_non_json_provider_error(
 @pytest.mark.parametrize(
     "error",
     [
-        httpx.ReadTimeout("slow"),
-        httpx.ConnectError("offline"),
+        httpx2.ReadTimeout("slow"),
+        httpx2.ConnectError("offline"),
     ],
 )
 @pytest.mark.asyncio
 async def test_request_maps_transport_errors(
-    monkeypatch: pytest.MonkeyPatch, error: httpx.RequestError
+    monkeypatch: pytest.MonkeyPatch, error: httpx2.RequestError
 ) -> None:
     monkeypatch.setattr(
-        client_module.httpx,
+        client_module.httpx2,
         "AsyncClient",
         lambda **_kwargs: AsyncClient(error=error),
     )

@@ -306,7 +306,7 @@ async def test_read_rss_feed_branches():
     mock_resp.content = b"<xml>broken</xml>"
     mock_resp.status_code = 200
 
-    with patch("httpx.AsyncClient") as mock_client_cls:
+    with patch("httpx2.AsyncClient") as mock_client_cls:
         client = AsyncMock()
         client.get.return_value = mock_resp
         client.__aenter__.return_value = client

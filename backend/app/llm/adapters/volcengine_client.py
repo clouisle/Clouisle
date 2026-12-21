@@ -7,9 +7,10 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-import httpx
+import httpx2
 
 from app.core.i18n import t
+from app.llm.client_headers import build_llm_client_headers, get_llm_client_headers
 from app.llm.errors import (
     AuthenticationError,
     InvalidRequestError,
@@ -42,10 +43,12 @@ class VolcengineClient:
         return f"{self.base_url}{normalized}"
 
     def _headers(self) -> dict[str, str]:
-        return {
-            "Authorization": f"Bearer {self.api_key}",
-            "Content-Type": "application/json",
-        }
+        return build_llm_client_headers(
+            {
+                "Authorization": f"Bearer {self.api_key}",
+                "Content-Type": "application/json",
+            }
+        )
 
     async def _request(
         self,
@@ -55,20 +58,20 @@ class VolcengineClient:
         json: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         try:
-            async with httpx.AsyncClient(timeout=self.timeout) as client:
+            async with httpx2.AsyncClient(timeout=self.timeout) as client:
                 response = await client.request(
                     method,
                     self._build_url(path),
                     json=json,
-                    headers=self._headers(),
+                    headers=await get_llm_client_headers(self._headers()),
                 )
-        except httpx.TimeoutException as exc:
+        except httpx2.TimeoutException as exc:
             raise ProviderError(
                 message=t("volcengine_request_timeout"),
                 provider=self.provider,
                 model=self.model_id,
             ) from exc
-        except httpx.RequestError as exc:
+        except httpx2.RequestError as exc:
             raise ProviderError(
                 message=f"Volcengine request failed: {exc}",
                 provider=self.provider,

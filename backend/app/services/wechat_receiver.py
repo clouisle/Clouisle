@@ -8,7 +8,7 @@ import logging
 from dataclasses import dataclass, field
 from uuid import uuid4
 
-import httpx
+import httpx2
 
 from tortoise.transactions import in_transaction
 
@@ -269,7 +269,7 @@ LEASE_SECONDS = 90
 
 
 async def poll_binding(
-    binding: WeChatKnowledgeBinding, *, http: httpx.AsyncClient | None = None
+    binding: WeChatKnowledgeBinding, *, http: httpx2.AsyncClient | None = None
 ) -> dict:
     """Read one update batch for a binding and persist it durably."""
     feature = "agent_chat" if binding.purpose == "agent" else binding.purpose

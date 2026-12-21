@@ -4,7 +4,7 @@ import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-import httpx
+import httpx2
 import pytest
 from pydantic import ValidationError
 
@@ -55,19 +55,19 @@ def build_request(**overrides: object) -> OCRRequest:
     return OCRRequest(**values)
 
 
-def text_response(payload: dict[str, object]) -> httpx.Response:
-    return httpx.Response(
+def text_response(payload: dict[str, object]) -> httpx2.Response:
+    return httpx2.Response(
         200,
         json=payload,
-        request=httpx.Request("POST", "https://example.test/ocr"),
+        request=httpx2.Request("POST", "https://example.test/ocr"),
     )
 
 
-def error_response(status: int, body: object) -> httpx.Response:
-    request = httpx.Request("POST", "https://example.test/ocr")
+def error_response(status: int, body: object) -> httpx2.Response:
+    request = httpx2.Request("POST", "https://example.test/ocr")
     if isinstance(body, dict):
-        return httpx.Response(status, json=body, request=request)
-    return httpx.Response(status, content=body, request=request)
+        return httpx2.Response(status, json=body, request=request)
+    return httpx2.Response(status, content=body, request=request)
 
 
 # ---------------------------------------------------------------- factory
@@ -200,7 +200,7 @@ def test_ocr_request_rejects_a_local_file_path() -> None:
 )
 async def test_chat_adapter_rejects_unsupported_request_fields(field, kwargs) -> None:
     adapter = OpenAICompatibleOCRAdapter(build_config(provider=ModelProvider.QWEN))
-    with patch("httpx.AsyncClient") as client_cls:
+    with patch("httpx2.AsyncClient") as client_cls:
         with pytest.raises(InvalidRequestError) as error:
             await adapter.recognize(build_request(**kwargs))
 
@@ -219,7 +219,7 @@ async def test_mistral_adapter_accepts_page_selection_and_blocks() -> None:
         return_value=text_response({"pages": [{"index": 0, "markdown": "hi"}]})
     )
 
-    with patch("app.llm.adapters.ocr.mistral_adapter.httpx.AsyncClient") as client_cls:
+    with patch("app.llm.adapters.ocr.mistral_adapter.httpx2.AsyncClient") as client_cls:
         client_cls.return_value.__aenter__ = AsyncMock(return_value=client)
         client_cls.return_value.__aexit__ = AsyncMock(return_value=False)
         result = await adapter.recognize(
@@ -359,7 +359,7 @@ async def test_mistral_recognize_posts_and_returns_response() -> None:
         )
     )
 
-    with patch("app.llm.adapters.ocr.mistral_adapter.httpx.AsyncClient") as client_cls:
+    with patch("app.llm.adapters.ocr.mistral_adapter.httpx2.AsyncClient") as client_cls:
         client_cls.return_value.__aenter__ = AsyncMock(return_value=client)
         client_cls.return_value.__aexit__ = AsyncMock(return_value=False)
         result = await adapter.recognize(build_request())
@@ -373,12 +373,12 @@ async def test_mistral_recognize_rejects_non_mapping_body() -> None:
     adapter = MistralOCRAdapter(build_config())
     client = AsyncMock()
     client.post = AsyncMock(
-        return_value=httpx.Response(
-            200, json=[1, 2], request=httpx.Request("POST", "https://x.test/ocr")
+        return_value=httpx2.Response(
+            200, json=[1, 2], request=httpx2.Request("POST", "https://x.test/ocr")
         )
     )
 
-    with patch("app.llm.adapters.ocr.mistral_adapter.httpx.AsyncClient") as client_cls:
+    with patch("app.llm.adapters.ocr.mistral_adapter.httpx2.AsyncClient") as client_cls:
         client_cls.return_value.__aenter__ = AsyncMock(return_value=client)
         client_cls.return_value.__aexit__ = AsyncMock(return_value=False)
         with pytest.raises(ProviderError, match="Invalid OCR provider response"):
@@ -389,9 +389,9 @@ async def test_mistral_recognize_rejects_non_mapping_body() -> None:
 async def test_mistral_recognize_maps_timeout() -> None:
     adapter = MistralOCRAdapter(build_config())
     client = AsyncMock()
-    client.post = AsyncMock(side_effect=httpx.ConnectTimeout("slow"))
+    client.post = AsyncMock(side_effect=httpx2.ConnectTimeout("slow"))
 
-    with patch("app.llm.adapters.ocr.mistral_adapter.httpx.AsyncClient") as client_cls:
+    with patch("app.llm.adapters.ocr.mistral_adapter.httpx2.AsyncClient") as client_cls:
         client_cls.return_value.__aenter__ = AsyncMock(return_value=client)
         client_cls.return_value.__aexit__ = AsyncMock(return_value=False)
         with pytest.raises(LLMTimeoutError):
@@ -402,9 +402,9 @@ async def test_mistral_recognize_maps_timeout() -> None:
 async def test_mistral_recognize_maps_request_error() -> None:
     adapter = MistralOCRAdapter(build_config())
     client = AsyncMock()
-    client.post = AsyncMock(side_effect=httpx.ConnectError("boom"))
+    client.post = AsyncMock(side_effect=httpx2.ConnectError("boom"))
 
-    with patch("app.llm.adapters.ocr.mistral_adapter.httpx.AsyncClient") as client_cls:
+    with patch("app.llm.adapters.ocr.mistral_adapter.httpx2.AsyncClient") as client_cls:
         client_cls.return_value.__aenter__ = AsyncMock(return_value=client)
         client_cls.return_value.__aexit__ = AsyncMock(return_value=False)
         with pytest.raises(ProviderError, match="request failed"):
@@ -611,13 +611,13 @@ def test_chat_parse_accepts_blank_transcription() -> None:
 )
 async def test_recognize_rejects_invalid_success_response(provider, body) -> None:
     adapter = create_ocr_adapter(build_config(provider=provider))
-    response = httpx.Response(
+    response = httpx2.Response(
         200,
         content=body if isinstance(body, bytes) else None,
         json=body if isinstance(body, dict) else None,
-        request=httpx.Request("POST", "https://x.test/ocr"),
+        request=httpx2.Request("POST", "https://x.test/ocr"),
     )
-    with patch("httpx.AsyncClient") as client_cls:
+    with patch("httpx2.AsyncClient") as client_cls:
         client_cls.return_value.__aenter__ = AsyncMock(
             return_value=SimpleNamespace(post=AsyncMock(return_value=response))
         )
@@ -638,7 +638,7 @@ async def test_chat_recognize_posts_and_returns_response() -> None:
     )
 
     with patch(
-        "app.llm.adapters.ocr.openai_compatible_adapter.httpx.AsyncClient"
+        "app.llm.adapters.ocr.openai_compatible_adapter.httpx2.AsyncClient"
     ) as client_cls:
         client_cls.return_value.__aenter__ = AsyncMock(return_value=client)
         client_cls.return_value.__aexit__ = AsyncMock(return_value=False)
@@ -652,15 +652,15 @@ async def test_chat_recognize_rejects_non_mapping_body() -> None:
     adapter = OpenAICompatibleOCRAdapter(build_config(provider=ModelProvider.QWEN))
     client = AsyncMock()
     client.post = AsyncMock(
-        return_value=httpx.Response(
+        return_value=httpx2.Response(
             200,
             json=[1],
-            request=httpx.Request("POST", "https://x.test/chat/completions"),
+            request=httpx2.Request("POST", "https://x.test/chat/completions"),
         )
     )
 
     with patch(
-        "app.llm.adapters.ocr.openai_compatible_adapter.httpx.AsyncClient"
+        "app.llm.adapters.ocr.openai_compatible_adapter.httpx2.AsyncClient"
     ) as client_cls:
         client_cls.return_value.__aenter__ = AsyncMock(return_value=client)
         client_cls.return_value.__aexit__ = AsyncMock(return_value=False)
@@ -672,10 +672,10 @@ async def test_chat_recognize_rejects_non_mapping_body() -> None:
 async def test_chat_recognize_maps_request_error() -> None:
     adapter = OpenAICompatibleOCRAdapter(build_config(provider=ModelProvider.QWEN))
     client = AsyncMock()
-    client.post = AsyncMock(side_effect=httpx.ConnectError("boom"))
+    client.post = AsyncMock(side_effect=httpx2.ConnectError("boom"))
 
     with patch(
-        "app.llm.adapters.ocr.openai_compatible_adapter.httpx.AsyncClient"
+        "app.llm.adapters.ocr.openai_compatible_adapter.httpx2.AsyncClient"
     ) as client_cls:
         client_cls.return_value.__aenter__ = AsyncMock(return_value=client)
         client_cls.return_value.__aexit__ = AsyncMock(return_value=False)
@@ -705,7 +705,7 @@ async def test_mistral_maps_http_status_to_error(
     client = AsyncMock()
     client.post = AsyncMock(return_value=error_response(status, {"detail": "nope"}))
 
-    with patch("app.llm.adapters.ocr.mistral_adapter.httpx.AsyncClient") as client_cls:
+    with patch("app.llm.adapters.ocr.mistral_adapter.httpx2.AsyncClient") as client_cls:
         client_cls.return_value.__aenter__ = AsyncMock(return_value=client)
         client_cls.return_value.__aexit__ = AsyncMock(return_value=False)
         with pytest.raises(expected) as exc_info:

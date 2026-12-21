@@ -177,7 +177,9 @@ def normalize_token(token: str) -> str:
         "BSD": "BSD-3-Clause",
         "3-Clause BSD License": "BSD-3-Clause",
         "BSD-3-Clause License": "BSD-3-Clause",
+        "BSD 3-Clause License": "BSD-3-Clause",
         "BSD-2-Clause License": "BSD-2-Clause",
+        "BSD 2-Clause License": "BSD-2-Clause",
         "The Unlicense": "Unlicense",
         "ISC License": "ISC",
         "Python Software Foundation License": "PSF-2.0",
@@ -373,14 +375,24 @@ def evaluate_license(policy: Policy, license_value: str) -> tuple[bool, str]:
 
 
 def read_license_expression(name: str) -> str:
-    """Read the PEP 639 ``License-Expression`` field when the collector misses it."""
+    """Read authoritative PEP 639 ``License-Expression`` or OSI license classifiers."""
     from importlib.metadata import PackageNotFoundError, distribution
 
     try:
         metadata = distribution(name).metadata
     except (PackageNotFoundError, ValueError, TypeError):
         return ""
-    return str(metadata.get("License-Expression") or "").strip()
+    expression = str(metadata.get("License-Expression") or "").strip()
+    if expression:
+        return expression
+    classifiers = [
+        part.rsplit("::", 1)[-1].strip()
+        for part in (metadata.get_all("Classifier") or [])
+        if part.startswith("License :: OSI Approved :: ")
+    ]
+    if classifiers:
+        return " OR ".join(dict.fromkeys(classifiers))
+    return ""
 
 
 def run_pip_licenses() -> list[dict[str, Any]]:
@@ -401,10 +413,10 @@ def main() -> int:
     for package in packages:
         name = package.get("Name", "")
         version = package.get("Version", "")
-        license_value = str(package.get("License", "")).strip()
-        license_value = license_value.split("\n", 1)[0].strip()
+        license_value = read_license_expression(name)
         if not license_value or license_value.upper() == "UNKNOWN":
-            license_value = read_license_expression(name)
+            license_value = str(package.get("License", "")).strip()
+            license_value = license_value.split("\n", 1)[0].strip()
 
         exception = find_exception(policy, name, version, license_value)
         if exception is not None:

@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
-import httpx
+import httpx2
 import pytest
 from fastapi import FastAPI
 
@@ -672,8 +672,8 @@ async def test_dashboard_consumers_reject_invalid_ranges(
         params["start_time"] = start
     if end is not None:
         params["end_time"] = end
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    async with httpx2.AsyncClient(
+        transport=httpx2.ASGITransport(app=app), base_url="http://test"
     ) as client:
         response = await client.get(path, params=params)
     assert response.status_code == 422
@@ -840,8 +840,8 @@ async def test_custom_consumers_clip_events_and_preserve_inclusive_microseconds(
         for dependency in route.dependant.dependencies:
             if dependency.name == "current_user":
                 app.dependency_overrides[dependency.call] = lambda: SimpleNamespace()
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    async with httpx2.AsyncClient(
+        transport=httpx2.ASGITransport(app=app), base_url="http://test"
     ) as client:
         trends = await client.get(
             "/stats/trends", params={"period": "custom", **bounds}
@@ -948,8 +948,8 @@ async def test_bounded_rankings_execute_aggregate_sql_over_event_rows(monkeypatc
             if dependency.name == "current_user":
                 app.dependency_overrides[dependency.call] = lambda: SimpleNamespace()
     try:
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        async with httpx2.AsyncClient(
+            transport=httpx2.ASGITransport(app=app), base_url="http://test"
         ) as client:
             for metric, expected in (
                 ("conversation_count", 1),

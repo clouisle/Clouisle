@@ -141,6 +141,14 @@ app = FastAPI(
 
 
 # 自定义验证错误处理器
+_NUMERIC_VALIDATION_TRANSLATIONS: dict[str, tuple[str, str]] = {
+    "greater_than_equal": ("validation_error_ge", "ge"),
+    "greater_than": ("validation_error_gt", "gt"),
+    "less_than_equal": ("validation_error_le", "le"),
+    "less_than": ("validation_error_lt", "lt"),
+}
+
+
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError):
     """
@@ -154,10 +162,25 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
         field_parts = [str(part) for part in loc if part != "body"]
         field = ".".join(field_parts) if field_parts else "unknown"
 
-        # 获取错误消息；只有在确认为翻译 key 时才翻译，否则回退到统一文案
+        # 获取错误消息；只有在确认为翻译 key 或受信任的约束类型时才返回明细，否则回退到统一文案
         raw_msg = err.get("msg", "validation_error")
+        err_type = err.get("type", "")
+        ctx = err.get("ctx") or {}
         if isinstance(raw_msg, str) and has_translation(raw_msg):
             msg = t(raw_msg)
+        elif (
+            err_type == "value_error"
+            and isinstance(raw_msg, str)
+            and has_translation(raw_msg.removeprefix("Value error, "))
+        ):
+            msg = t(raw_msg.removeprefix("Value error, "))
+        elif (
+            err_type in _NUMERIC_VALIDATION_TRANSLATIONS
+            and isinstance(ctx, dict)
+            and _NUMERIC_VALIDATION_TRANSLATIONS[err_type][1] in ctx
+        ):
+            msg_key, ctx_key = _NUMERIC_VALIDATION_TRANSLATIONS[err_type]
+            msg = t(msg_key, limit=ctx[ctx_key])
         else:
             msg = t("validation_error")
 

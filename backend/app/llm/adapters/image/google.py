@@ -9,9 +9,10 @@ import mimetypes
 from pathlib import Path
 from typing import Any
 
-import httpx
+import httpx2
 
 from app.core.i18n import t
+from app.llm.client_headers import get_llm_client_headers
 from app.llm.adapters.media_utils import append_prompt_directives
 from app.llm.errors import ContentFilterError, InvalidRequestError, ProviderError
 from app.llm.types import (
@@ -66,11 +67,13 @@ class GoogleImageAdapter(BaseImageAdapter):
         from google import genai
         from google.genai import types
 
+        headers = await get_llm_client_headers()
         client_kwargs: dict[str, Any] = {
             "api_key": self.api_key,
             "http_options": types.HttpOptions(
                 base_url=self.base_url,
                 timeout=int(self._get_request_timeout() * 1000),
+                headers=headers,
             ),
         }
         client = genai.Client(**client_kwargs)
@@ -290,11 +293,11 @@ class GoogleImageAdapter(BaseImageAdapter):
     async def _fetch_remote_image(
         self, url: str, fallback_mime: str
     ) -> tuple[bytes, str]:
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        async with httpx2.AsyncClient(timeout=30.0) as client:
             try:
                 response = await client.get(url)
                 response.raise_for_status()
-            except httpx.HTTPError as exc:
+            except httpx2.HTTPError as exc:
                 raise ProviderError(
                     message=f"Failed to fetch Google reference image: {exc}",
                     provider=self.provider,

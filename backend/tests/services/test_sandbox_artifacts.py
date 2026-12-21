@@ -3,7 +3,7 @@ import hmac
 from pathlib import Path
 from unittest.mock import patch
 
-import httpx
+import httpx2
 import pytest
 
 from app.core.config import settings
@@ -49,7 +49,7 @@ async def test_collect_uploads_file_artifact_via_http(tmp_path: Path):
         )
 
     with (
-        patch("httpx.AsyncClient.post", new=fake_post),
+        patch("httpx2.AsyncClient.post", new=fake_post),
         patch(
             "app.services.sandbox.artifacts.settings.SANDBOX_ARTIFACT_UPLOAD_BASE_URL",
             "http://backend:8000",
@@ -123,7 +123,7 @@ async def test_collect_rejects_total_size_over_limit(tmp_path: Path):
         )
 
     with (
-        patch("httpx.AsyncClient.post", new=fake_post),
+        patch("httpx2.AsyncClient.post", new=fake_post),
         patch(
             "app.services.sandbox.artifacts.settings.SANDBOX_ARTIFACT_UPLOAD_BASE_URL",
             "http://backend:8000",
@@ -259,7 +259,7 @@ async def test_upload_artifact_rejects_invalid_response(response_data, match):
         return response
 
     with (
-        patch("httpx.AsyncClient.post", new=fake_post),
+        patch("httpx2.AsyncClient.post", new=fake_post),
         pytest.raises(ValueError, match=match),
     ):
         await SandboxArtifactStore()._upload_artifact(
@@ -272,17 +272,17 @@ async def test_upload_artifact_rejects_invalid_response(response_data, match):
     ("error", "match"),
     [
         (
-            httpx.HTTPStatusError(
+            httpx2.HTTPStatusError(
                 "bad status",
-                request=httpx.Request("POST", "http://backend/upload"),
-                response=httpx.Response(500, text="upload rejected"),
+                request=httpx2.Request("POST", "http://backend/upload"),
+                response=httpx2.Response(500, text="upload rejected"),
             ),
             "upload rejected",
         ),
         (
-            httpx.ConnectError(
+            httpx2.ConnectError(
                 "connection refused",
-                request=httpx.Request("POST", "http://backend/upload"),
+                request=httpx2.Request("POST", "http://backend/upload"),
             ),
             "connection refused",
         ),
@@ -293,7 +293,7 @@ async def test_upload_artifact_wraps_http_errors(error, match):
         raise error
 
     with (
-        patch("httpx.AsyncClient.post", new=fake_post),
+        patch("httpx2.AsyncClient.post", new=fake_post),
         pytest.raises(ValueError, match=match),
     ):
         await SandboxArtifactStore()._upload_artifact(

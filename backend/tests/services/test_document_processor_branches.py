@@ -288,7 +288,7 @@ async def test_fetch_url_content_http_fallback(
             "app.core.network_security.validate_external_http_url",
             lambda value, **kwargs: value,
         )
-        scoped.setattr("httpx.AsyncClient", lambda **kwargs: ClientContext())
+        scoped.setattr("httpx2.AsyncClient", lambda **kwargs: ClientContext())
         text, metadata = await processor.fetch_url_content("https://example.test")
     assert text == expected
     assert metadata["content_type"] == content_type
@@ -418,3 +418,12 @@ async def test_clean_text_applies_sanitization():
     clean = proc._clean_text("<script>x</script>", clean=False)
     assert "x" in clean
     assert "<script>" not in clean
+
+
+def test_clean_text_removes_whitespace_only_blank_lines_and_preserves_when_disabled():
+    from app.services.document_processor import DocumentProcessor
+
+    proc = DocumentProcessor.__new__(DocumentProcessor)
+
+    assert proc._clean_text("a\n   \n\t\nb  c", clean=True) == "a\nb c"
+    assert proc._clean_text("a\n   \nb  c", clean=False) == "a\n   \nb  c"

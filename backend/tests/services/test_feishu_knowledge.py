@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
-import httpx
+import httpx2
 import pytest
 
 from app.integrations import feishu
@@ -36,12 +36,12 @@ class Query:
 
 @pytest.fixture
 def transport_client(monkeypatch):
-    original = httpx.AsyncClient
+    original = httpx2.AsyncClient
 
     def install(handler):
-        transport = httpx.MockTransport(handler)
+        transport = httpx2.MockTransport(handler)
         monkeypatch.setattr(
-            feishu.httpx,
+            feishu.httpx2,
             "AsyncClient",
             lambda **kwargs: original(transport=transport, **kwargs),
         )
@@ -59,7 +59,7 @@ async def test_wiki_scan_follows_empty_pages_and_recurses(transport_client):
         requests.append(request)
         path = request.url.path
         if path.endswith("/internal"):
-            return httpx.Response(
+            return httpx2.Response(
                 200, json={"code": 0, "tenant_access_token": "tenant"}
             )
         assert request.headers["authorization"] == "Bearer tenant"
@@ -91,7 +91,7 @@ async def test_wiki_scan_follows_empty_pages_and_recurses(transport_client):
                 ],
                 "has_more": False,
             }
-        return httpx.Response(200, json={"code": 0, "data": data})
+        return httpx2.Response(200, json={"code": 0, "data": data})
 
     nodes = await transport_client(handler).list_wiki_nodes("space")
     assert [node["node_token"] for node in nodes] == ["root", "child"]
@@ -102,10 +102,10 @@ async def test_wiki_scan_follows_empty_pages_and_recurses(transport_client):
 async def test_wiki_repeated_page_token_aborts(transport_client):
     def handler(request):
         if request.url.path.endswith("/internal"):
-            return httpx.Response(
+            return httpx2.Response(
                 200, json={"code": 0, "tenant_access_token": "tenant"}
             )
-        return httpx.Response(
+        return httpx2.Response(
             200,
             json={
                 "code": 0,
@@ -121,13 +121,13 @@ async def test_wiki_repeated_page_token_aborts(transport_client):
 async def test_docx_requests_and_permission_error_classification(transport_client):
     def handler(request):
         if request.url.path.endswith("/internal"):
-            return httpx.Response(
+            return httpx2.Response(
                 200, json={"code": 0, "tenant_access_token": "tenant"}
             )
         assert request.url.path == "/open-apis/docx/v1/documents/doc/blocks"
         assert request.url.params["document_revision_id"] == "-1"
         assert request.url.params["page_size"] == "500"
-        return httpx.Response(
+        return httpx2.Response(
             400, json={"code": 1770032, "msg": "secret provider details"}
         )
 
@@ -339,7 +339,7 @@ async def test_failed_doc_download_retains_previous_document(monkeypatch, source
         list_wiki_nodes=AsyncMock(
             return_value=[{"node_token": "n", "obj_token": "doc", "obj_type": "docx"}]
         ),
-        get_docx_blocks=AsyncMock(side_effect=httpx.ReadTimeout("temporary")),
+        get_docx_blocks=AsyncMock(side_effect=httpx2.ReadTimeout("temporary")),
     )
     result = await service._scan_source(source, client)
     assert result["failed"] == 1 and result["indexed"] == 0
@@ -486,7 +486,7 @@ async def test_missing_api_permissions_explain_scopes_without_leaking_details(
 
     def handler(request):
         if request.url.path.endswith("/internal"):
-            return httpx.Response(
+            return httpx2.Response(
                 200, json={"code": 0, "tenant_access_token": "secret-token"}
             )
         body = {"code": 99991672, "msg": "secret provider response"}
@@ -497,7 +497,7 @@ async def test_missing_api_permissions_explain_scopes_without_leaking_details(
                     {"subject": "https://secret.invalid/token"},
                 ]
             }
-        return httpx.Response(status, json=body)
+        return httpx2.Response(status, json=body)
 
     with pytest.raises(feishu.FeishuAPIError) as raised:
         await transport_client(handler).list_wiki_spaces()
@@ -710,7 +710,7 @@ async def test_sync_skips_unsupported_types_without_hiding_real_errors(
         "load_rich_content",
         AsyncMock(
             return_value=service.FeishuContent("source.md", b"text"),
-            side_effect=httpx.ReadTimeout("temporary") if document_fails else None,
+            side_effect=httpx2.ReadTimeout("temporary") if document_fails else None,
         ),
     )
     monkeypatch.setattr(service, "import_content", AsyncMock(return_value=True))
@@ -738,7 +738,7 @@ async def test_sync_skips_unsupported_types_without_hiding_real_errors(
 @pytest.mark.parametrize(
     ("error", "expected"),
     [
-        (httpx.ReadTimeout("private url"), "feishu_knowledge_connection_failed"),
+        (httpx2.ReadTimeout("private url"), "feishu_knowledge_connection_failed"),
         (service._ImportIndexingError(), "feishu_knowledge_processing_failed"),
         (
             service.ImportProcessingError("secret details"),

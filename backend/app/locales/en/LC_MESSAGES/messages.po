@@ -1182,6 +1182,9 @@ msgstr "Chunk not found"
 msgid "chunk_not_failed"
 msgstr "Only failed chunks can be retried"
 
+msgid "chunk_overlap_must_be_less_than_chunk_size"
+msgstr "Chunk overlap must be less than chunk size"
+
 msgid "chunk_preview_stale"
 msgstr "The preview is out of date. Refresh the preview and try again."
 
@@ -3378,6 +3381,18 @@ msgstr "Username already exists"
 
 msgid "validation_error"
 msgstr "Validation error"
+
+msgid "validation_error_ge"
+msgstr "Value must be greater than or equal to {limit}"
+
+msgid "validation_error_gt"
+msgstr "Value must be greater than {limit}"
+
+msgid "validation_error_le"
+msgstr "Value must be less than or equal to {limit}"
+
+msgid "validation_error_lt"
+msgstr "Value must be less than {limit}"
 
 msgid "workflow_media_invalid_mode"
 msgstr "Select image or video generation mode in the media generation node"

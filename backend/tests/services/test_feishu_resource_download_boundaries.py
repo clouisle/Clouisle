@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock
 
-import httpx
+import httpx2
 import pytest
 
 from app.integrations.feishu import FeishuAPIError, FeishuClient
@@ -21,13 +21,13 @@ def transport_for(monkeypatch, client, status, content, headers=None):
 
     def handle(request):
         requests.append(request)
-        return httpx.Response(status, content=content, headers=headers)
+        return httpx2.Response(status, content=content, headers=headers)
 
     @asynccontextmanager
     async def transport():
-        async with httpx.AsyncClient(
+        async with httpx2.AsyncClient(
             base_url="https://open.feishu.cn/open-apis",
-            transport=httpx.MockTransport(handle),
+            transport=httpx2.MockTransport(handle),
         ) as session:
             yield session
 

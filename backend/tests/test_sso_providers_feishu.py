@@ -46,7 +46,7 @@ class AsyncClient:
 
 def install_client(monkeypatch: pytest.MonkeyPatch, result: Mock) -> AsyncClient:
     client = AsyncClient(result)
-    monkeypatch.setattr(feishu_module.httpx, "AsyncClient", lambda **_kwargs: client)
+    monkeypatch.setattr(feishu_module.httpx2, "AsyncClient", lambda **_kwargs: client)
     return client
 
 
@@ -435,7 +435,7 @@ async def test_send_user_message_posts_interactive_card_button_for_link(
     message_response = response(json_body={"code": 0, "data": {"message_id": "om_1"}})
     client = AsyncClient(message_response)
     client.request = AsyncMock(side_effect=[token_response, message_response])
-    monkeypatch.setattr(feishu_module.httpx, "AsyncClient", lambda **_kwargs: client)
+    monkeypatch.setattr(feishu_module.httpx2, "AsyncClient", lambda **_kwargs: client)
     instance = feishu_module.FeishuClient("cli_test", encrypt_secret("secret"))
     await instance.send_user_message(
         "ou_1",
@@ -479,7 +479,7 @@ async def test_send_user_message_renders_multiple_action_buttons(
     message_response = response(json_body={"code": 0, "data": {"message_id": "om_1"}})
     client = AsyncClient(message_response)
     client.request = AsyncMock(side_effect=[token_response, message_response])
-    monkeypatch.setattr(feishu_module.httpx, "AsyncClient", lambda **_kwargs: client)
+    monkeypatch.setattr(feishu_module.httpx2, "AsyncClient", lambda **_kwargs: client)
     instance = feishu_module.FeishuClient("cli_test", encrypt_secret("secret"))
 
     await instance.send_user_message(

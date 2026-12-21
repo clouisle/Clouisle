@@ -278,9 +278,14 @@ async def test_chat_builds_request_and_normalizes_reasoning_tool_and_usage():
             response_format={"type": "json_schema", "json_schema": {"schema": schema}},
         )
 
+    from app.llm.client_headers import build_llm_client_headers
+
     client_class.assert_called_once_with(
         api_key="test-key",
-        http_options={"base_url": "https://gemini.example.com"},
+        http_options={
+            "base_url": "https://gemini.example.com",
+            "headers": build_llm_client_headers(),
+        },
     )
     request = client.aio.models.generate_content.await_args.kwargs
     assert request == {

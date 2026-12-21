@@ -1,6 +1,6 @@
 """ClawBot iLink transport behavior: URL policy, request/response mapping, media crypto.
 
-The HTTP boundary is an ``httpx.MockTransport`` and outbound SSRF validation is
+The HTTP boundary is an ``httpx2.MockTransport`` and outbound SSRF validation is
 disabled explicitly, so every assertion is about this client's own decisions.
 """
 
@@ -9,7 +9,7 @@ import json
 import logging
 from unittest.mock import AsyncMock
 
-import httpx
+import httpx2
 import pytest
 from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
@@ -21,8 +21,8 @@ def make_client(
     handler, *, token="tok", base_url=wechat.API_BASE
 ) -> wechat.WeChatClient:
     client = wechat.WeChatClient(base_url, token)
-    client.http = httpx.AsyncClient(
-        transport=httpx.MockTransport(handler), follow_redirects=False
+    client.http = httpx2.AsyncClient(
+        transport=httpx2.MockTransport(handler), follow_redirects=False
     )
     return client
 
@@ -40,13 +40,13 @@ def _no_ssrf_lookup(monkeypatch):
     return calls
 
 
-def json_response(payload, status=200, headers=None) -> httpx.Response:
-    return httpx.Response(
+def json_response(payload, status=200, headers=None) -> httpx2.Response:
+    return httpx2.Response(
         status, content=json.dumps(payload).encode(), headers=headers or {}
     )
 
 
-def recorded_json(request: httpx.Request):
+def recorded_json(request: httpx2.Request):
     return json.loads(request.content.decode())
 
 
@@ -87,7 +87,7 @@ def test_transport_filter_redacts_only_parsed_wechat_hosts():
         "HTTP Request: GET https://novac2c.cdn.weixin.qq.com/c2c/download?x=1",
     ):
         record = logging.LogRecord(
-            "httpx", logging.INFO, __file__, 1, message, (), None
+            "httpx2", logging.INFO, __file__, 1, message, (), None
         )
         assert filt.filter(record) is True
         assert record.getMessage() == "WeChat transport request (URL redacted)"
@@ -99,7 +99,7 @@ def test_transport_filter_redacts_only_parsed_wechat_hosts():
         "HTTP Request: GET https://api.example.com",
     ):
         record = logging.LogRecord(
-            "httpx", logging.INFO, __file__, 1, message, (), None
+            "httpx2", logging.INFO, __file__, 1, message, (), None
         )
         assert filt.filter(record) is True
         assert record.getMessage() == message
@@ -108,7 +108,7 @@ def test_transport_filter_redacts_only_parsed_wechat_hosts():
 def test_transport_filter_redacts_wechat_request_urls():
     filt = wechat._RedactWeChatTransport()
     record = logging.LogRecord(
-        "httpx",
+        "httpx2",
         logging.INFO,
         __file__,
         1,
@@ -120,7 +120,7 @@ def test_transport_filter_redacts_wechat_request_urls():
     assert record.getMessage() == "WeChat transport request (URL redacted)"
 
     unrelated = logging.LogRecord(
-        "httpx",
+        "httpx2",
         logging.INFO,
         __file__,
         1,
@@ -134,9 +134,9 @@ def test_transport_filter_redacts_wechat_request_urls():
 
 @pytest.mark.asyncio
 async def test_request_authenticates_only_when_a_token_body_is_sent(_no_ssrf_lookup):
-    seen: list[httpx.Request] = []
+    seen: list[httpx2.Request] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         seen.append(request)
         return json_response({"ret": 0, "value": "ok"})
 
@@ -190,17 +190,17 @@ async def test_request_maps_api_codes_and_transport_failures():
 
     with pytest.raises(wechat.WeChatAPIError) as size_error:
         await call_with(
-            lambda request: httpx.Response(200, content=b"x" * (4 * 1024 * 1024 + 1))
+            lambda request: httpx2.Response(200, content=b"x" * (4 * 1024 * 1024 + 1))
         )
     assert size_error.value.code == "response_size"
 
     with pytest.raises(wechat.WeChatAPIError) as status_error:
-        await call_with(lambda request: httpx.Response(500, content=b"{}"))
+        await call_with(lambda request: httpx2.Response(500, content=b"{}"))
     assert status_error.value.code == "connection"
-    assert isinstance(status_error.value.__cause__, httpx.HTTPError)
+    assert isinstance(status_error.value.__cause__, httpx2.HTTPError)
 
     with pytest.raises(wechat.WeChatAPIError) as json_error:
-        await call_with(lambda request: httpx.Response(200, content=b"not json"))
+        await call_with(lambda request: httpx2.Response(200, content=b"not json"))
     assert json_error.value.code == "connection"
 
 
@@ -226,7 +226,7 @@ async def test_qrcode_status_waits_on_verification_code_timeout(monkeypatch):
 async def test_get_updates_bounds_the_poll_and_tolerates_read_timeouts(monkeypatch):
     seen: list[dict] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         seen.append(recorded_json(request))
         return json_response({"msgs": [{"message_id": "1"}], "get_updates_buf": "next"})
 
@@ -249,7 +249,7 @@ async def test_get_updates_bounds_the_poll_and_tolerates_read_timeouts(monkeypat
 
     async def read_timeout(endpoint, body=None, **kwargs):
         error = wechat.WeChatAPIError()
-        error.__cause__ = httpx.ReadTimeout("slow")
+        error.__cause__ = httpx2.ReadTimeout("slow")
         raise error
 
     monkeypatch.setattr(client, "_request", read_timeout)
@@ -338,17 +338,17 @@ async def test_upload_media_returns_the_download_parameter():
 
     assert (
         await upload(
-            httpx.Response(200, headers={"x-encrypted-param": "download-param"})
+            httpx2.Response(200, headers={"x-encrypted-param": "download-param"})
         )
         == "download-param"
     )
 
     with pytest.raises(wechat.WeChatAPIError) as no_param:
-        await upload(httpx.Response(200))
+        await upload(httpx2.Response(200))
     assert no_param.value.code == "upload_param"
 
     with pytest.raises(wechat.WeChatAPIError) as http_failure:
-        await upload(httpx.Response(500))
+        await upload(httpx2.Response(500))
     assert http_failure.value.code == "media_upload"
 
     client = make_client(lambda request: json_response({}))
@@ -372,11 +372,11 @@ async def test_media_download_follows_one_redirect_and_decrypts_ciphertext():
     ciphertext, key_hex = _encrypt(b"hello media")
     calls: list[str] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         calls.append(str(request.url))
         if len(calls) == 1:
-            return httpx.Response(302, headers={"location": "/c2c/download?again=1"})
-        return httpx.Response(
+            return httpx2.Response(302, headers={"location": "/c2c/download?again=1"})
+        return httpx2.Response(
             200, content=ciphertext, headers={"content-length": str(len(ciphertext))}
         )
 
@@ -405,7 +405,7 @@ async def test_media_download_validates_items_names_sizes_and_keys():
 
     async def download(item, max_bytes=1024, handler=None):
         client = make_client(
-            handler or (lambda request: httpx.Response(200, content=b"payload"))
+            handler or (lambda request: httpx2.Response(200, content=b"payload"))
         )
         try:
             return await client.download_media(item, max_bytes)
@@ -423,8 +423,8 @@ async def test_media_download_validates_items_names_sizes_and_keys():
         )
     assert missing_key.value.code == "missing_media"
 
-    def oversized(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, content=b"x" * 64, headers={"content-length": "64"})
+    def oversized(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, content=b"x" * 64, headers={"content-length": "64"})
 
     with pytest.raises(wechat.WeChatAPIError) as too_large:
         await download(file_item("note.txt"), max_bytes=8, handler=oversized)
@@ -433,7 +433,7 @@ async def test_media_download_validates_items_names_sizes_and_keys():
     with pytest.raises(wechat.WeChatAPIError) as empty:
         await download(
             {"type": 2, "image_item": {"media": {"encrypt_query_param": "x"}}},
-            handler=lambda request: httpx.Response(200, content=b""),
+            handler=lambda request: httpx2.Response(200, content=b""),
         )
     assert empty.value.code == "empty_media"
 
@@ -441,9 +441,9 @@ async def test_media_download_validates_items_names_sizes_and_keys():
     # CDN URL rather than the composed download endpoint.
     image_urls: list[str] = []
 
-    def image_handler(request: httpx.Request) -> httpx.Response:
+    def image_handler(request: httpx2.Request) -> httpx2.Response:
         image_urls.append(str(request.url))
-        return httpx.Response(200, content=b"image-bytes")
+        return httpx2.Response(200, content=b"image-bytes")
 
     raw, name, mime = await download(
         {
@@ -470,7 +470,7 @@ async def test_media_download_validates_items_names_sizes_and_keys():
                 "aeskey": image_key_hex,
             },
         },
-        handler=lambda request: httpx.Response(200, content=image_ciphertext),
+        handler=lambda request: httpx2.Response(200, content=image_ciphertext),
     )
     assert raw == b"image body"
 
@@ -478,7 +478,7 @@ async def test_media_download_validates_items_names_sizes_and_keys():
     # typed by extension.
     raw, name, mime = await download(
         file_item("../../../etc/report.pdf"),
-        handler=lambda request: httpx.Response(200, content=encrypted_body),
+        handler=lambda request: httpx2.Response(200, content=encrypted_body),
     )
     assert (raw, name, mime) == (b"file body", "report.pdf", "application/pdf")
 
@@ -490,7 +490,7 @@ async def test_media_download_validates_items_names_sizes_and_keys():
     # A 32-byte hex key (base64-encoded) is decoded to its 16 raw bytes.
     raw, _, _ = await download(
         file_item("note.txt", key=base64.b64encode(hex_key.encode()).decode()),
-        handler=lambda request: httpx.Response(200, content=encrypted_body),
+        handler=lambda request: httpx2.Response(200, content=encrypted_body),
     )
     assert raw == b"file body"
 
@@ -514,8 +514,8 @@ async def test_client_context_manager_closes_the_transport():
 
 @pytest.mark.asyncio
 async def test_client_with_borrowed_transport_does_not_close_it():
-    transport = httpx.MockTransport(lambda request: httpx.Response(200, json={}))
-    shared = httpx.AsyncClient(transport=transport)
+    transport = httpx2.MockTransport(lambda request: httpx2.Response(200, json={}))
+    shared = httpx2.AsyncClient(transport=transport)
     async with wechat.WeChatClient(token="account-token", http=shared) as client:
         assert client.http is shared
     assert not shared.is_closed
@@ -528,10 +528,10 @@ async def test_shared_transport_never_reuses_account_auth_or_cookies():
 
     def handler(request):
         requests.append(request)
-        return httpx.Response(200, json={})
+        return httpx2.Response(200, json={})
 
-    shared = httpx.AsyncClient(
-        transport=httpx.MockTransport(handler),
+    shared = httpx2.AsyncClient(
+        transport=httpx2.MockTransport(handler),
         headers={"Authorization": "Bearer shared-default"},
         cookies={"session": "shared-cookie"},
     )
@@ -551,7 +551,7 @@ async def test_shared_transport_never_reuses_account_auth_or_cookies():
 @pytest.mark.asyncio
 async def test_media_download_gives_up_after_repeated_redirects():
     client = make_client(
-        lambda request: httpx.Response(302, headers={"location": "/c2c/download"})
+        lambda request: httpx2.Response(302, headers={"location": "/c2c/download"})
     )
     with pytest.raises(wechat.WeChatAPIError) as redirects:
         await client.download_media(
@@ -573,8 +573,8 @@ async def test_media_download_gives_up_after_repeated_redirects():
 
 @pytest.mark.asyncio
 async def test_media_download_wraps_transport_failures():
-    def boom(request: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectError("no route")
+    def boom(request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ConnectError("no route")
 
     client = make_client(boom)
     with pytest.raises(wechat.WeChatAPIError) as failure:

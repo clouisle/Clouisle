@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-import httpx
+import httpx2
 import trafilatura
 
 from app.core.i18n import t
@@ -100,7 +100,7 @@ async def _tavily_search(
         }
 
     try:
-        async with httpx.AsyncClient(timeout=30) as client:
+        async with httpx2.AsyncClient(timeout=30) as client:
             response = await client.post(
                 "https://api.tavily.com/search",
                 json={
@@ -131,7 +131,7 @@ async def _tavily_search(
                 "results": with_web_citation_ids(results),
                 "success": True,
             }
-    except httpx.HTTPStatusError as e:
+    except httpx2.HTTPStatusError as e:
         logger.error("Tavily search HTTP error: %s", e)
         return {
             "query": query,
@@ -168,7 +168,7 @@ async def _bocha_search(
         }
 
     try:
-        async with httpx.AsyncClient(timeout=25) as client:
+        async with httpx2.AsyncClient(timeout=25) as client:
             response = await client.post(
                 "https://api.bochaai.com/v1/web-search",
                 headers={"Authorization": f"Bearer {api_key}"},
@@ -201,7 +201,7 @@ async def _bocha_search(
                 "results": with_web_citation_ids(results),
                 "success": True,
             }
-    except httpx.HTTPStatusError as e:
+    except httpx2.HTTPStatusError as e:
         logger.error("Bocha search HTTP error: %s", e)
         return {
             "query": query,
@@ -239,7 +239,7 @@ async def _deepseek_search(
         }
 
     try:
-        async with httpx.AsyncClient(timeout=30) as client:
+        async with httpx2.AsyncClient(timeout=30) as client:
             response = await client.post(
                 "https://api.deepseek.com/v1/tools/search",
                 headers={
@@ -280,7 +280,7 @@ async def _deepseek_search(
             "results": with_web_citation_ids(results),
             "success": True,
         }
-    except httpx.HTTPStatusError as e:
+    except httpx2.HTTPStatusError as e:
         logger.error("DeepSeek search HTTP error: %s", e)
         return {
             "query": query,
@@ -319,7 +319,7 @@ async def _searxng_search(
         headers["Authorization"] = f"Bearer {token}"
 
     try:
-        async with httpx.AsyncClient(
+        async with httpx2.AsyncClient(
             timeout=SEARXNG_TIMEOUT_SECONDS, follow_redirects=False
         ) as client:
             response = await client.post(
@@ -327,7 +327,7 @@ async def _searxng_search(
                 data={"q": query, "format": "json"},
                 headers=headers,
             )
-    except httpx.TimeoutException:
+    except httpx2.TimeoutException:
         logger.error("SearXNG search timed out")
         return {
             "query": query,

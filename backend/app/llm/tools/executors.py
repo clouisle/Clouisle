@@ -13,7 +13,7 @@ from traceback import walk_tb
 from typing import Any
 import socket
 
-import httpx
+import httpx2
 
 from app.core.i18n import t
 from app.core.network_security import (
@@ -362,7 +362,7 @@ async def execute_http_tool(
         headers.pop("content-type", None)
 
     try:
-        async with httpx.AsyncClient(timeout=timeout) as client:
+        async with httpx2.AsyncClient(timeout=timeout) as client:
             response = await client.request(  # lgtm[py/full-ssrf]
                 method=method,
                 url=url,
@@ -399,7 +399,7 @@ async def execute_http_tool(
                 ),
             }
 
-    except httpx.TimeoutException:
+    except httpx2.TimeoutException:
         return {"success": False, "error": t("request_timeout")}
     except Exception as e:
         # Log frame locations only: HTTP exceptions can contain credential headers.

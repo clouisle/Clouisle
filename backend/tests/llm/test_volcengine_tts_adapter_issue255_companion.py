@@ -2,7 +2,7 @@ import json
 from types import SimpleNamespace
 from unittest.mock import patch
 
-import httpx
+import httpx2
 import pytest
 
 from app.llm.adapters.audio.volcengine_tts import VolcengineTTSAdapter
@@ -28,13 +28,13 @@ def adapter(**overrides) -> VolcengineTTSAdapter:
 
 
 def install_transport(monkeypatch, handler):
-    transport = httpx.MockTransport(handler)
-    real_client = httpx.AsyncClient
+    transport = httpx2.MockTransport(handler)
+    real_client = httpx2.AsyncClient
 
     def client(*args, **kwargs):
         return real_client(*args, transport=transport, **kwargs)
 
-    monkeypatch.setattr(httpx, "AsyncClient", client)
+    monkeypatch.setattr(httpx2, "AsyncClient", client)
 
 
 def test_config_precedence_defaults_and_payload():
@@ -144,11 +144,11 @@ def test_payload_validation(instance, tts_request, error_type, message):
     [(401, AuthenticationError), (429, RateLimitError), (503, ProviderError)],
 )
 def test_http_status_variants(status_code, error_type):
-    response = httpx.Response(status_code, text="failed")
+    response = httpx2.Response(status_code, text="failed")
     with pytest.raises(error_type):
         adapter()._raise_for_status(response)
 
-    adapter()._raise_for_status(httpx.Response(200))
+    adapter()._raise_for_status(httpx2.Response(200))
 
 
 @pytest.mark.parametrize(
@@ -186,9 +186,9 @@ def test_non_audio_and_empty_events_are_ignored():
 async def test_synthesize_streams_binary_chunks_and_sends_payload(monkeypatch):
     captured = {}
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         captured["request"] = request
-        return httpx.Response(
+        return httpx2.Response(
             200,
             headers={"content-type": "text/event-stream"},
             content=(
@@ -211,7 +211,7 @@ async def test_synthesize_streams_binary_chunks_and_sends_payload(monkeypatch):
 
     request = captured["request"]
     assert request.method == "POST"
-    assert request.url == httpx.URL("https://volcengine.invalid/tts")
+    assert request.url == httpx2.URL("https://volcengine.invalid/tts")
     assert request.headers["x-api-key"] == "test-key"
     assert request.headers["x-api-resource-id"] == "seed-tts-2.0"
     assert json.loads(request.content)["req_params"]["text"] == "Hello"
@@ -231,7 +231,9 @@ async def test_synthesize_streams_binary_chunks_and_sends_payload(monkeypatch):
 async def test_synthesize_rejects_incomplete_or_empty_streams(
     monkeypatch, content, message
 ):
-    install_transport(monkeypatch, lambda request: httpx.Response(200, content=content))
+    install_transport(
+        monkeypatch, lambda request: httpx2.Response(200, content=content)
+    )
 
     with pytest.raises(ProviderError, match=message):
         await adapter(default_params={"speaker": "narrator"}).synthesize(
@@ -243,14 +245,14 @@ async def test_synthesize_rejects_incomplete_or_empty_streams(
 @pytest.mark.parametrize(
     ("transport_error", "message"),
     [
-        (httpx.ReadTimeout("slow"), "timeout"),
-        (httpx.ConnectError("offline"), "request failed: offline"),
+        (httpx2.ReadTimeout("slow"), "timeout"),
+        (httpx2.ConnectError("offline"), "request failed: offline"),
     ],
 )
 async def test_synthesize_translates_transport_errors(
     monkeypatch, transport_error, message
 ):
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         raise transport_error
 
     install_transport(monkeypatch, handler)

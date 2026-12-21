@@ -12,12 +12,13 @@ from typing import Any, Optional, cast
 from urllib.parse import urlsplit
 from uuid import UUID
 
-import httpx
+import httpx2
 from fastapi import APIRouter, Depends, Query
 from tortoise.expressions import Q
 
 from app.api import deps
 from app.core.i18n import t
+from app.llm.client_headers import get_llm_client_headers
 from app.models.model import Model, get_effective_model_base_url
 from app.models.user import User
 from app.schemas.model import (
@@ -701,12 +702,13 @@ async def discover_models(
     request_path, headers, params = _build_model_discovery_request(
         provider, api_key, base_url
     )
+    headers = await get_llm_client_headers(headers)
     # Never let a provider path become an HTTP authority or escape the allowlisted origin.
     if not request_path.startswith("/") or request_path.startswith("//"):
         return _model_discovery_failure("model_discovery_base_url_invalid")
 
     try:
-        async with httpx.AsyncClient(
+        async with httpx2.AsyncClient(
             base_url=allowed_origin,
             timeout=_MODEL_DISCOVERY_TIMEOUT_SECONDS,
             follow_redirects=False,
@@ -726,7 +728,7 @@ async def discover_models(
                 discovered_models = _parse_discovered_models(
                     provider, json.loads(response_body)
                 )
-    except (httpx.HTTPError, ValueError):
+    except (httpx2.HTTPError, ValueError):
         return _model_discovery_failure("model_discovery_failed")
 
     message = t("model_discovery_success", count=len(discovered_models))
@@ -1182,21 +1184,25 @@ async def _test_embedding_model(
             self.base_url = base_url
             self.config = config
 
-    from app.llm.adapters.embedding.factory import create_embedding_model
+    from app.llm.adapters.embedding import create_embedding_adapter
 
-    embedding_model = create_embedding_model(TempModel())
+    adapter = create_embedding_adapter(TempModel())
 
     try:
-        result = await embedding_model.aembed_query("test")
-    except AttributeError as e:
-        if "'str' object has no attribute 'data'" in str(e):
+        response = await adapter.embed(["test"])
+    except (AttributeError, ValueError) as e:
+        message = str(e)
+        if (
+            "'str' object has no attribute 'data'" in message
+            or "Incompatible embedding response" in message
+        ):
             raise BusinessError(
                 code=ResponseCode.VALIDATION_ERROR,
                 msg_key="model_test_embedding_response_incompatible",
             )
         raise
 
-    if not result or len(result) == 0:
+    if not response.embeddings or not response.embeddings[0]:
         raise BusinessError(
             code=ResponseCode.VALIDATION_ERROR,
             msg_key="model_test_empty_embedding_result",

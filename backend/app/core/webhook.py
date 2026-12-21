@@ -10,7 +10,7 @@ import json
 import re
 from typing import Optional
 
-import httpx
+import httpx2
 
 from app.services.integration_config import get_builtin_integration, get_runtime_config
 
@@ -139,7 +139,7 @@ async def send_webhook_notification(
             headers["X-Webhook-Signature-256"] = signature
 
         # 发送请求
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        async with httpx2.AsyncClient(timeout=30.0) as client:
             method = config["method"].upper()
 
             if method == "GET":

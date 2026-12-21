@@ -12,7 +12,7 @@ import time
 from typing import Any
 from urllib.parse import quote, urlsplit
 
-import httpx
+import httpx2
 
 from app.integrations.feishu import (
     API_BASE,
@@ -94,8 +94,8 @@ def _api_path(path: str) -> str:
     return path
 
 
-def _http_client() -> httpx.AsyncClient:
-    return httpx.AsyncClient(
+def _http_client() -> httpx2.AsyncClient:
+    return httpx2.AsyncClient(
         base_url=API_BASE, timeout=TIMEOUT, follow_redirects=False, trust_env=False
     )
 
@@ -145,7 +145,7 @@ def _safe_filename(value: str | None, mime: str, fallback: str = "feishu-file") 
     return name
 
 
-def _response_filename(response: httpx.Response) -> str | None:
+def _response_filename(response: httpx2.Response) -> str | None:
     disposition = response.headers.get("content-disposition")
     if not disposition:
         return None
@@ -155,7 +155,7 @@ def _response_filename(response: httpx.Response) -> str | None:
     return filename if isinstance(filename, str) and filename.strip() else None
 
 
-def _binary_error(response: httpx.Response, content: bytes) -> None:
+def _binary_error(response: httpx2.Response, content: bytes) -> None:
     """Keep download failures compatible with the normal Feishu error contract."""
     body = None
     # Named successful JSON attachments may themselves contain code/msg fields.
@@ -169,7 +169,7 @@ def _binary_error(response: httpx.Response, content: bytes) -> None:
             pass
     code = body.get("code") if isinstance(body, dict) else None
     if response.status_code != 200:
-        buffered = httpx.Response(
+        buffered = httpx2.Response(
             response.status_code,
             headers=response.headers,
             content=content,

@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
-import httpx
+import httpx2
 import pytest
 
 from app.llm.adapters import minimax_client as client_module
@@ -32,7 +32,7 @@ def install_response(monkeypatch, *, status_code=200, data=None, error=None):
     client = AsyncMock()
     client.__aenter__.return_value = client
     client.request = request
-    monkeypatch.setattr(client_module.httpx, "AsyncClient", lambda **_kwargs: client)
+    monkeypatch.setattr(client_module.httpx2, "AsyncClient", lambda **_kwargs: client)
     return request
 
 
@@ -50,10 +50,14 @@ def test_configuration_url_and_headers_cover_defaults_and_normalization():
     assert custom.timeout == 12.5
     assert custom.base_url == "https://minimax.invalid/api"
     assert custom._build_url("/v1/tasks") == "https://minimax.invalid/api/v1/tasks"
-    assert custom._headers() == {
-        "Authorization": "Bearer fake-key",
-        "Content-Type": "application/json",
-    }
+    from app.llm.client_headers import build_llm_client_headers
+
+    assert custom._headers() == build_llm_client_headers(
+        {
+            "Authorization": "Bearer fake-key",
+            "Content-Type": "application/json",
+        }
+    )
 
 
 @pytest.mark.anyio
@@ -68,16 +72,20 @@ async def test_request_returns_json_and_forwards_all_arguments(monkeypatch):
         "POST", "v1/video_generation", json={"prompt": "fake"}, params={"x": 1}
     )
 
+    from app.llm.client_headers import build_llm_client_headers
+
     assert result["task_id"] == "task-1"
     request.assert_awaited_once_with(
         "POST",
         "https://api.minimax.chat/v1/video_generation",
         json={"prompt": "fake"},
         params={"x": 1},
-        headers={
-            "Authorization": "Bearer fake-key",
-            "Content-Type": "application/json",
-        },
+        headers=build_llm_client_headers(
+            {
+                "Authorization": "Bearer fake-key",
+                "Content-Type": "application/json",
+            }
+        ),
     )
 
 
@@ -85,8 +93,8 @@ async def test_request_returns_json_and_forwards_all_arguments(monkeypatch):
 @pytest.mark.parametrize(
     ("error", "message_key"),
     [
-        (httpx.ReadTimeout("slow"), "minimax_request_timeout"),
-        (httpx.ConnectError("offline"), "minimax_api_error"),
+        (httpx2.ReadTimeout("slow"), "minimax_request_timeout"),
+        (httpx2.ConnectError("offline"), "minimax_api_error"),
     ],
 )
 async def test_request_maps_transport_errors(monkeypatch, error, message_key):
@@ -127,7 +135,7 @@ async def test_request_rejects_invalid_json(monkeypatch, payload):
         client.__aenter__.return_value = client
         client.request = request
         monkeypatch.setattr(
-            client_module.httpx, "AsyncClient", lambda **_kwargs: client
+            client_module.httpx2, "AsyncClient", lambda **_kwargs: client
         )
     else:
         install_response(monkeypatch, data=payload)

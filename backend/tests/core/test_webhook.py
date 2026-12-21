@@ -40,7 +40,7 @@ def config(**overrides):
 
 def install(monkeypatch, settings, client):
     monkeypatch.setattr(webhook, "get_webhook_config", AsyncMock(return_value=settings))
-    monkeypatch.setattr(webhook.httpx, "AsyncClient", lambda **_kwargs: client)
+    monkeypatch.setattr(webhook.httpx2, "AsyncClient", lambda **_kwargs: client)
 
 
 @pytest.mark.asyncio

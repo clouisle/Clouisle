@@ -13,7 +13,7 @@ license-files = ["LICENSE"]
 dependencies = []
 
 [project.optional-dependencies]
-openai = ["openai==2.50.0"]
+openai = ["openai>=3.74.1,<4"]
 
 [project.scripts]
 clouisle-harness = "clouisle_harness.cli:main"

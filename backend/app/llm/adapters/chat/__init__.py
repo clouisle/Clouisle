@@ -2,7 +2,6 @@
 Chat 适配器
 """
 
-from .factory import create_chat_model
 from .base import BaseChatAdapter
 from .openai_adapter import OpenAIAdapter
 from .deepseek_adapter import DeepSeekAdapter
@@ -16,7 +15,6 @@ from .thinking import ThinkingExtractor, ContentExtractor
 from .tool_call_accumulator import ToolCallAccumulator, extract_tool_calls_from_content
 
 __all__ = [
-    "create_chat_model",
     "BaseChatAdapter",
     "OpenAIAdapter",
     "DeepSeekAdapter",

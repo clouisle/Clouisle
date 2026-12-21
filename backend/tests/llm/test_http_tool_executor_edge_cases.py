@@ -1,6 +1,6 @@
 from unittest.mock import patch
 
-import httpx
+import httpx2
 import pytest
 
 from app.core.i18n import t
@@ -30,7 +30,7 @@ async def test_execute_http_tool_extracts_json_path_and_normalizes_plain_text_re
             "app.llm.tools.executors._validate_external_http_url",
             side_effect=lambda value: value,
         ),
-        patch("httpx.AsyncClient.request", side_effect=json_request),
+        patch("httpx2.AsyncClient.request", side_effect=json_request),
     ):
         result = await execute_http_tool(
             {"url": "https://example.com", "response_path": "data.answer"}, {}
@@ -54,7 +54,7 @@ async def test_execute_http_tool_uses_text_when_response_json_is_invalid():
             "app.llm.tools.executors._validate_external_http_url",
             side_effect=lambda value: value,
         ),
-        patch("httpx.AsyncClient.request", side_effect=request),
+        patch("httpx2.AsyncClient.request", side_effect=request),
     ):
         result = await execute_http_tool({"url": "https://example.com"}, {})
 
@@ -70,7 +70,7 @@ async def test_execute_http_tool_rejects_unresolvable_url_before_request():
             "app.llm.tools.executors._validate_external_http_url",
             side_effect=ValueError("host cannot resolve"),
         ),
-        patch("httpx.AsyncClient.request") as request,
+        patch("httpx2.AsyncClient.request") as request,
     ):
         result = await execute_http_tool({"url": "https://missing.example"}, {})
 
@@ -85,7 +85,9 @@ async def test_execute_http_tool_normalizes_timeout_and_unexpected_client_failur
             "app.llm.tools.executors._validate_external_http_url",
             side_effect=lambda value: value,
         ),
-        patch("httpx.AsyncClient.request", side_effect=httpx.TimeoutException("slow")),
+        patch(
+            "httpx2.AsyncClient.request", side_effect=httpx2.TimeoutException("slow")
+        ),
     ):
         timeout_result = await execute_http_tool({"url": "https://example.com"}, {})
 
@@ -94,7 +96,7 @@ async def test_execute_http_tool_normalizes_timeout_and_unexpected_client_failur
             "app.llm.tools.executors._validate_external_http_url",
             side_effect=lambda value: value,
         ),
-        patch("httpx.AsyncClient.request", side_effect=RuntimeError("offline")),
+        patch("httpx2.AsyncClient.request", side_effect=RuntimeError("offline")),
     ):
         failure_result = await execute_http_tool({"url": "https://example.com"}, {})
 
@@ -109,7 +111,7 @@ async def test_execute_http_tool_rejects_invalid_multipart_file_before_request()
             "app.llm.tools.executors._validate_external_http_url",
             side_effect=lambda value: value,
         ),
-        patch("httpx.AsyncClient.request") as request,
+        patch("httpx2.AsyncClient.request") as request,
     ):
         with pytest.raises(ValueError, match="Expected data URL"):
             await execute_http_tool(

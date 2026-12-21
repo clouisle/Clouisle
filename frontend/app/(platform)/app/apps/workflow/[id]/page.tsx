@@ -404,63 +404,40 @@ export function WorkflowEditorContent({
     return nodeType === 'user_input' || nodeType === 'trigger' || nodeType === 'start'
   }, [nodes])
 
-  // 自定义边变化处理 - 保护开始节点的连线不被删除
+  // 自定义边变化处理 - 保持与 ReactFlow v13 EdgeChangeset 兼容
   const onEdgesChange = React.useCallback(
     (changes: Parameters<typeof onEdgesChangeBase>[0]) => {
-      // 过滤掉与开始节点相连的边的删除操作
-      const filteredChanges = changes.filter((change) => {
-        if (change.type === 'remove') {
-          const edge = edges.find((e) => e.id === change.id)
-          if (edge && isStartNode(edge.source)) {
-            // 不阻止边删除，因为这可能是用户删除目标节点导致的
-            // 只有当用户直接尝试删除开始节点时才阻止
-          }
-        }
-        return true
-      })
-      
-      onEdgesChangeBase(filteredChanges)
+      onEdgesChangeBase(changes)
     },
-    [edges, isStartNode, onEdgesChangeBase]
+    [onEdgesChangeBase]
   )
 
   // 自定义节点变化处理 - 当父节点大小变化时更新子节点的extent，并保护开始节点不被删除
   const onNodesChange = React.useCallback(
     (changes: Parameters<typeof onNodesChangeBase>[0]) => {
       // 检查是否有尝试删除开始节点的操作
-      const hasStartNodeRemoval = changes.some((change) => {
-        if (change.type === 'remove') {
-          return isStartNode(change.id)
-        }
-        return false
-      })
-      
-      // 如果尝试删除开始节点，显示提示
-      if (hasStartNodeRemoval) {
+      const blockedRemovals = changes
+        .getByType('remove')
+        .filter((change) => isStartNode(change.id))
+
+      // 如果尝试删除开始节点，显示提示并从变更集中移除
+      if (blockedRemovals.length > 0) {
         toast.error(t('editor.cannotDeleteStart'))
-      }
-      
-      // 过滤掉开始节点的删除操作
-      const filteredChanges = changes.filter((change) => {
-        if (change.type === 'remove') {
-          // 不允许删除开始类型的节点
-          if (isStartNode(change.id)) {
-            return false
-          }
+        for (const change of blockedRemovals) {
+          changes.remove(change)
         }
-        return true
-      })
-      
+      }
+
       // 检查是否有迭代节点的大小变化
-      const dimensionChanges = filteredChanges.filter(
-        (change) => change.type === 'dimensions' && change.resizing
-      )
-      
+      const dimensionChanges = changes
+        .getByType('dimensions')
+        .filter((change) => change.resizing)
+
       if (dimensionChanges.length > 0) {
         // 找出受影响的父节点及其新尺寸
         const parentUpdates = new Map<string, { width: number; height: number }>()
         for (const change of dimensionChanges) {
-          if (change.type === 'dimensions' && change.dimensions) {
+          if (change.dimensions) {
             const node = nodes.find((n) => n.id === change.id)
             if (node && parentableNodeTypes.includes(node.type || '')) {
               parentUpdates.set(change.id, {
@@ -470,7 +447,7 @@ export function WorkflowEditorContent({
             }
           }
         }
-        
+
         // 更新子节点的extent
         if (parentUpdates.size > 0) {
           setNodes((nds) =>
@@ -487,8 +464,8 @@ export function WorkflowEditorContent({
           )
         }
       }
-      
-      onNodesChangeBase(filteredChanges)
+
+      onNodesChangeBase(changes)
     },
     [nodes, setNodes, onNodesChangeBase, isStartNode, t]
   )

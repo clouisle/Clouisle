@@ -27,7 +27,7 @@ from urllib.parse import (
 )
 from uuid import UUID
 
-import httpx
+import httpx2
 
 from app.api.v1.endpoints.upload import save_generated_upload
 from app.core.config import settings
@@ -276,7 +276,7 @@ async def fetch_external_url(
         raise BusinessError(msg_key="validation_error")
     current = url
     try:
-        async with httpx.AsyncClient(
+        async with httpx2.AsyncClient(
             timeout=timeout,
             follow_redirects=False,
             trust_env=False,
@@ -331,9 +331,9 @@ async def fetch_external_url(
                     break
     except BusinessError:
         raise
-    except httpx.TimeoutException as exc:
+    except httpx2.TimeoutException as exc:
         raise BusinessError(msg_key="tool_execution_timeout") from exc
-    except httpx.HTTPError as exc:
+    except httpx2.HTTPError as exc:
         raise BusinessError(msg_key="file_download_failed") from exc
 
     content = b"".join(chunks)

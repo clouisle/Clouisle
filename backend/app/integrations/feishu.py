@@ -10,7 +10,7 @@ import re
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
-import httpx
+import httpx2
 
 from app.integrations.credentials import decrypt_secret
 
@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from app.integrations.factory import NotificationAction
 
 API_BASE = "https://open.feishu.cn/open-apis"
-TIMEOUT = httpx.Timeout(20.0, connect=5.0)
+TIMEOUT = httpx2.Timeout(20.0, connect=5.0)
 PAGE_SIZE = 50
 # Feishu rejects these sizes before storing anything.
 IMAGE_MAX_BYTES = 10 * 1024 * 1024
@@ -96,7 +96,7 @@ def _short(value: object, limit: int = 120) -> str:
     return text[:limit]
 
 
-def _error_message(response: httpx.Response) -> tuple[str, str]:
+def _error_message(response: httpx2.Response) -> tuple[str, str]:
     """Build a displayable message plus a log-only detail from a Feishu error response."""
     raw = response.text[:1024]
     try:
@@ -170,7 +170,7 @@ class FeishuClient:
         self._knowledge_request_at = 0.0
 
     async def _request(
-        self, client: httpx.AsyncClient, method: str, path: str, **kwargs: Any
+        self, client: httpx2.AsyncClient, method: str, path: str, **kwargs: Any
     ) -> dict[str, Any]:
         response = await client.request(method, path, **kwargs)
         if response.status_code >= 400:
@@ -206,7 +206,7 @@ class FeishuClient:
             )
         return body
 
-    async def _token(self, client: httpx.AsyncClient) -> str:
+    async def _token(self, client: httpx2.AsyncClient) -> str:
         body = await self._request(
             client,
             "POST",
@@ -220,7 +220,7 @@ class FeishuClient:
 
     async def check_connection(self) -> None:
         """Verify app credentials by requesting a tenant access token."""
-        async with httpx.AsyncClient(
+        async with httpx2.AsyncClient(
             base_url=API_BASE,
             timeout=TIMEOUT,
             follow_redirects=False,
@@ -278,7 +278,7 @@ class FeishuClient:
                 }
             )
 
-        async with httpx.AsyncClient(
+        async with httpx2.AsyncClient(
             base_url=API_BASE,
             timeout=TIMEOUT,
             follow_redirects=False,
@@ -309,7 +309,7 @@ class FeishuClient:
             or len(uuid) > 50
         ):
             raise ValueError("Invalid Feishu reply parameters")
-        async with httpx.AsyncClient(
+        async with httpx2.AsyncClient(
             base_url=API_BASE,
             timeout=TIMEOUT,
             follow_redirects=False,
@@ -344,7 +344,7 @@ class FeishuClient:
             "config": {"wide_screen_mode": True},
             "body": {"elements": [{"tag": "markdown", "content": text}]},
         }
-        async with httpx.AsyncClient(
+        async with httpx2.AsyncClient(
             base_url=API_BASE,
             timeout=TIMEOUT,
             follow_redirects=False,
@@ -478,8 +478,8 @@ class FeishuClient:
                 ).split(";")[0]
                 return bytes(content), "", mime
 
-    def _transport(self) -> httpx.AsyncClient:
-        return httpx.AsyncClient(
+    def _transport(self) -> httpx2.AsyncClient:
+        return httpx2.AsyncClient(
             base_url=API_BASE,
             timeout=TIMEOUT,
             follow_redirects=False,
@@ -487,7 +487,7 @@ class FeishuClient:
         )
 
     async def list_departments(self) -> list[FeishuDepartment]:
-        async with httpx.AsyncClient(
+        async with httpx2.AsyncClient(
             base_url=API_BASE,
             timeout=TIMEOUT,
             follow_redirects=False,
@@ -570,7 +570,7 @@ class FeishuClient:
             return [FeishuDepartment("0", company_name, None, roots)]
 
     async def list_users(self, department_ids: list[str]) -> list[FeishuDirectoryUser]:
-        async with httpx.AsyncClient(
+        async with httpx2.AsyncClient(
             base_url=API_BASE,
             timeout=TIMEOUT,
             follow_redirects=False,
@@ -669,7 +669,7 @@ class FeishuClient:
 
     async def _wiki_pages(
         self,
-        client: httpx.AsyncClient,
+        client: httpx2.AsyncClient,
         headers: dict[str, str],
         path: str,
         *,
@@ -705,7 +705,7 @@ class FeishuClient:
             query["page_token"] = token
 
     async def list_wiki_spaces(self) -> list[dict[str, str]]:
-        async with httpx.AsyncClient(
+        async with httpx2.AsyncClient(
             base_url=API_BASE, timeout=TIMEOUT, follow_redirects=False, trust_env=False
         ) as client:
             token = await self._token(client)
@@ -723,7 +723,7 @@ class FeishuClient:
 
     async def list_wiki_nodes(self, space_id: str) -> list[dict[str, Any]]:
         """Walk every child page, including empty permission-filtered pages."""
-        async with httpx.AsyncClient(
+        async with httpx2.AsyncClient(
             base_url=API_BASE, timeout=TIMEOUT, follow_redirects=False, trust_env=False
         ) as client:
             headers = {"Authorization": f"Bearer {await self._token(client)}"}
@@ -769,7 +769,7 @@ class FeishuClient:
             return nodes
 
     async def get_docx_blocks(self, document_id: str) -> list[dict[str, Any]]:
-        async with httpx.AsyncClient(
+        async with httpx2.AsyncClient(
             base_url=API_BASE, timeout=TIMEOUT, follow_redirects=False, trust_env=False
         ) as client:
             headers = {"Authorization": f"Bearer {await self._token(client)}"}
@@ -794,7 +794,7 @@ def build_authorization_url(
     authorization_url: str = DEFAULT_AUTHORIZATION_URL,
 ) -> str:
     """Authorization page the browser is redirected to; Feishu returns `code`."""
-    query = httpx.QueryParams(
+    query = httpx2.QueryParams(
         {
             "client_id": app_id,
             "response_type": "code",
@@ -808,7 +808,7 @@ def build_authorization_url(
     return f"{authorization_url}?{query}"
 
 
-def _login_body(response: httpx.Response, operation: str) -> dict[str, Any]:
+def _login_body(response: httpx2.Response, operation: str) -> dict[str, Any]:
     if response.status_code >= 400:
         message, detail = _error_message(response)
         raise FeishuAPIError(f"{operation} failed: {message}", detail=detail)
@@ -845,7 +845,7 @@ async def exchange_user_access_token(
     code_verifier: str,
 ) -> str:
     """Trade the authorization code for a `user_access_token`."""
-    async with httpx.AsyncClient(
+    async with httpx2.AsyncClient(
         timeout=TIMEOUT, follow_redirects=False, trust_env=False
     ) as client:
         response = await client.post(
@@ -880,7 +880,7 @@ async def fetch_user_info(
     *, userinfo_url: str, user_access_token: str
 ) -> dict[str, Any]:
     """User profile authorized by `user_access_token`."""
-    async with httpx.AsyncClient(
+    async with httpx2.AsyncClient(
         timeout=TIMEOUT, follow_redirects=False, trust_env=False
     ) as client:
         response = await client.get(

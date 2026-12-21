@@ -122,7 +122,7 @@ async def test_cas_validates_ticket_at_version_endpoint(
         provider({"server_url": "https://cas.example", "version": version})
     )
     instance._parse_cas_response = Mock(return_value={"provider_user_id": "alice"})
-    monkeypatch.setattr("app.sso.providers.cas.httpx.AsyncClient", lambda: client)
+    monkeypatch.setattr("app.sso.providers.cas.httpx2.AsyncClient", lambda: client)
 
     result = await instance._validate_ticket("ST-1", "https://app.example/callback")
 
@@ -230,7 +230,7 @@ async def test_oidc_exchanges_code_json_or_form_encoded(
     response.json = Mock(return_value=response_value)
     response.text = response_value if isinstance(response_value, str) else ""
     client = AsyncClient(response)
-    monkeypatch.setattr(oidc_module.httpx, "AsyncClient", lambda: client)
+    monkeypatch.setattr(oidc_module.httpx2, "AsyncClient", lambda: client)
     instance = OIDCProvider(
         provider(
             {
@@ -269,7 +269,7 @@ async def test_oidc_gets_user_info_with_bearer_token(
     response.raise_for_status = Mock()
     response.json = Mock(return_value={"sub": "alice"})
     client = AsyncClient(response)
-    monkeypatch.setattr(oidc_module.httpx, "AsyncClient", lambda: client)
+    monkeypatch.setattr(oidc_module.httpx2, "AsyncClient", lambda: client)
     instance = OIDCProvider(provider({"userinfo_url": "https://id.example/userinfo"}))
 
     assert await instance._get_user_info("token") == {"sub": "alice"}

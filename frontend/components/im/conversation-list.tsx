@@ -119,7 +119,7 @@ export function ConversationList({
     <div className="flex h-full w-72 md:w-80 flex-col border-r bg-muted/20">
       {/* 头部搜索与新对话 */}
       <div className="flex h-12 shrink-0 items-center gap-2 px-3">
-        <InputGroup className="h-9 flex-1 rounded-lg border-0 bg-[color-mix(in_oklch,var(--muted),var(--foreground)_3%)] shadow-none has-[[data-slot=input-group-control]:focus-visible]:border-0 has-[[data-slot=input-group-control]:focus-visible]:ring-1 has-[[data-slot=input-group-control]:focus-visible]:ring-ring/40">
+        <InputGroup className="h-9 flex-1 rounded-lg border border-input bg-background shadow-none has-[[data-slot=input-group-control]:focus-visible]:border-ring has-[[data-slot=input-group-control]:focus-visible]:ring-1 has-[[data-slot=input-group-control]:focus-visible]:ring-ring/40">
           <InputGroupAddon align="inline-start" className="pl-3 pr-0">
             <SearchIcon />
           </InputGroupAddon>

@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 from uuid import UUID
 
-import httpx
+import httpx2
 import pytest
 from fastapi import FastAPI
 
@@ -237,8 +237,10 @@ async def test_asgi_route_serves_shell_without_a_listener(monkeypatch):
     monkeypatch.setattr(chat_share, "_fetch_shell", fake_fetch_shell)
     monkeypatch.setattr(chat_share, "get_public_agent", anonymous_lookup)
 
-    transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+    transport = httpx2.ASGITransport(app=app)
+    async with httpx2.AsyncClient(
+        transport=transport, base_url="http://test"
+    ) as client:
         response = await client.get(
             "/chat/00000000-0000-0000-0000-000000000001",
             headers={"Authorization": "Bearer browser-cookie-token"},
@@ -253,7 +255,7 @@ async def test_asgi_route_serves_shell_without_a_listener(monkeypatch):
 
 
 class _FakeAsyncClient:
-    response: httpx.Response | None = None
+    response: httpx2.Response | None = None
     error: Exception | None = None
     calls: list[str] = []
 
@@ -276,11 +278,11 @@ class _FakeAsyncClient:
 
 @pytest.mark.asyncio
 async def test_fetches_shell_from_internal_frontend_origin(monkeypatch):
-    request = httpx.Request("GET", "http://frontend:3000/index.html")
+    request = httpx2.Request("GET", "http://frontend:3000/index.html")
     fake = _FakeAsyncClient
-    fake.response = httpx.Response(200, text=SHELL, request=request)
+    fake.response = httpx2.Response(200, text=SHELL, request=request)
     fake.error = None
-    monkeypatch.setattr(chat_share.httpx, "AsyncClient", fake)
+    monkeypatch.setattr(chat_share.httpx2, "AsyncClient", fake)
     monkeypatch.setattr(
         chat_share.settings, "FRONTEND_INTERNAL_URL", "http://frontend:3000/"
     )
@@ -295,10 +297,11 @@ async def test_fetches_shell_from_internal_frontend_origin(monkeypatch):
 async def test_shell_fetch_failure_returns_503_without_spa_html(monkeypatch):
     fake = _FakeAsyncClient
     fake.response = None
-    fake.error = httpx.ConnectError(
-        "frontend down", request=httpx.Request("GET", "http://frontend:3000/index.html")
+    fake.error = httpx2.ConnectError(
+        "frontend down",
+        request=httpx2.Request("GET", "http://frontend:3000/index.html"),
     )
-    monkeypatch.setattr(chat_share.httpx, "AsyncClient", fake)
+    monkeypatch.setattr(chat_share.httpx2, "AsyncClient", fake)
     monkeypatch.setattr(
         chat_share.settings, "FRONTEND_INTERNAL_URL", "http://frontend:3000"
     )

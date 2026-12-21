@@ -1098,6 +1098,9 @@ msgstr "分块未找到"
 msgid "chunk_not_failed"
 msgstr "只能重试失败的分块"
 
+msgid "chunk_overlap_must_be_less_than_chunk_size"
+msgstr "分块重叠必须小于分块大小"
+
 msgid "chunk_preview_stale"
 msgstr "预览已过期，请刷新预览后重试。"
 
@@ -3207,6 +3210,18 @@ msgstr "用户名已存在"
 
 msgid "validation_error"
 msgstr "验证错误"
+
+msgid "validation_error_ge"
+msgstr "值必须大于或等于 {limit}"
+
+msgid "validation_error_gt"
+msgstr "值必须大于 {limit}"
+
+msgid "validation_error_le"
+msgstr "值必须小于或等于 {limit}"
+
+msgid "validation_error_lt"
+msgstr "值必须小于 {limit}"
 
 msgid "workflow_media_invalid_mode"
 msgstr "请在媒体生成节点中选择图片或视频生成模式"

@@ -236,12 +236,34 @@ export function DocumentsPreviewClient({ knowledgeBaseId, documentIds }: Documen
         }
       }))
     } catch (error) {
+      let message = error instanceof Error ? error.message : t('previewFailed')
+      if (error instanceof ApiError && error.isValidationError()) {
+        const fieldLabels: Record<string, string> = {
+          chunk_size: t('chunkSize'),
+          chunk_overlap: t('chunkOverlap'),
+          separator: t('customSeparator'),
+          clean_text: t('cleanText'),
+        }
+        const fieldErrors = Object.entries(error.getFieldErrorsRaw()).flatMap(
+          ([field, messages]) => {
+            if (field === 'unknown') return messages
+            const label = fieldLabels[field]
+            if (!label) return messages.map((msg) => `${field}: ${msg}`)
+            return messages.map((msg) =>
+              locale === 'zh' ? `${label}${msg}` : `${label}: ${msg}`
+            )
+          }
+        )
+        if (fieldErrors.length > 0) {
+          message = fieldErrors.join(locale === 'zh' ? '；' : '; ')
+        }
+      }
       setDocumentsState(prev => ({
         ...prev,
         [docId]: {
           ...prev[docId],
           isPreviewing: false,
-          error: error instanceof Error ? error.message : t('previewFailed'),
+          error: message,
         }
       }))
     }

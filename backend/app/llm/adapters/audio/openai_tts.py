@@ -4,9 +4,10 @@ OpenAI TTS 语音合成适配器
 
 import logging
 import base64
-import httpx
+import httpx2
 
 from app.core.i18n import t
+from app.llm.client_headers import get_llm_client_headers
 from app.models.model import Model
 from app.llm.types import TTSRequest, TTSResponse, AudioContent
 from app.llm.errors import (
@@ -62,12 +63,14 @@ class OpenAITTSAdapter(BaseTTSAdapter):
             "speed": request.speed,
         }
 
-        headers = {
-            "Authorization": f"Bearer {self.api_key}",
-            "Content-Type": "application/json",
-        }
+        headers = await get_llm_client_headers(
+            {
+                "Authorization": f"Bearer {self.api_key}",
+                "Content-Type": "application/json",
+            }
+        )
 
-        async with httpx.AsyncClient(timeout=60.0) as client:
+        async with httpx2.AsyncClient(timeout=60.0) as client:
             try:
                 response = await client.post(
                     f"{self.base_url}/audio/speech",
@@ -117,13 +120,13 @@ class OpenAITTSAdapter(BaseTTSAdapter):
                     model=self.model_id,
                 )
 
-            except httpx.TimeoutException:
+            except httpx2.TimeoutException:
                 raise ProviderError(
                     message=t("request_timeout"),
                     provider="openai",
                     model=self.model_id,
                 )
-            except httpx.RequestError as e:
+            except httpx2.RequestError as e:
                 raise ProviderError(
                     message=f"Request error: {str(e)}",
                     provider="openai",

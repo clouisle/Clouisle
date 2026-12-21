@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import httpx
+import httpx2
 import pytest
 
 from app.llm.adapters.image.siliconflow import SiliconFlowImageAdapter
@@ -28,10 +28,10 @@ def build_adapter(**overrides):
 
 
 def response(status_code=200, *, json_data=None, text=""):
-    request = httpx.Request("POST", "https://images.example/v1/images/generations")
+    request = httpx2.Request("POST", "https://images.example/v1/images/generations")
     if json_data is not None:
-        return httpx.Response(status_code, json=json_data, request=request)
-    return httpx.Response(status_code, text=text, request=request)
+        return httpx2.Response(status_code, json=json_data, request=request)
+    return httpx2.Response(status_code, text=text, request=request)
 
 
 def mock_client(*, result=None, error=None):
@@ -142,7 +142,7 @@ async def test_generate_posts_payload_and_parses_data_response():
     client = mock_client(result=provider_response)
 
     with patch(
-        "app.llm.adapters.image.siliconflow.httpx.AsyncClient",
+        "app.llm.adapters.image.siliconflow.httpx2.AsyncClient",
         return_value=client,
     ) as client_class:
         result = await build_adapter(config={"timeout": 9}).generate(
@@ -167,10 +167,10 @@ async def test_generate_posts_payload_and_parses_data_response():
 @pytest.mark.parametrize(
     ("error", "message"),
     [
-        (httpx.ReadTimeout("slow"), "timeout"),
+        (httpx2.ReadTimeout("slow"), "timeout"),
         (
-            httpx.RequestError(
-                "offline", request=httpx.Request("POST", "https://images.example")
+            httpx2.RequestError(
+                "offline", request=httpx2.Request("POST", "https://images.example")
             ),
             "request failed",
         ),
@@ -181,7 +181,7 @@ async def test_generate_maps_transport_errors(error, message):
 
     with (
         patch(
-            "app.llm.adapters.image.siliconflow.httpx.AsyncClient",
+            "app.llm.adapters.image.siliconflow.httpx2.AsyncClient",
             return_value=client,
         ),
         pytest.raises(ProviderError, match=message),
@@ -195,7 +195,7 @@ async def test_generate_rejects_non_json_success_response():
 
     with (
         patch(
-            "app.llm.adapters.image.siliconflow.httpx.AsyncClient",
+            "app.llm.adapters.image.siliconflow.httpx2.AsyncClient",
             return_value=client,
         ),
         pytest.raises(ProviderError),
@@ -257,10 +257,10 @@ def test_extract_error_message_variants(body, text, expected):
         response(500, json_data=body) if body is not None else response(500, text=text)
     )
     if body is not None and text:
-        provider_response = httpx.Response(
+        provider_response = httpx2.Response(
             500,
             json=body,
-            request=httpx.Request("POST", "https://images.example"),
+            request=httpx2.Request("POST", "https://images.example"),
         )
 
     assert build_adapter()._extract_error_message(provider_response) == expected

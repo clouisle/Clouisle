@@ -10,7 +10,7 @@ import logging
 from datetime import timedelta
 from uuid import UUID, uuid4
 
-import httpx
+import httpx2
 from tortoise.expressions import Q
 from tortoise.transactions import in_transaction
 
@@ -187,10 +187,10 @@ async def poll_batch(slot_id: int, claim_text: str) -> dict:
         # checked again for each request, not loaded as a batch-wide ORM cache.
         work = iter(snapshots)
         concurrency = min(settings.WECHAT_POLL_CONCURRENCY, len(snapshots))
-        limits = httpx.Limits(
+        limits = httpx2.Limits(
             max_connections=concurrency, max_keepalive_connections=concurrency
         )
-        async with httpx.AsyncClient(
+        async with httpx2.AsyncClient(
             follow_redirects=False, timeout=40.0, limits=limits
         ) as http:
 

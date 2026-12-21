@@ -19,6 +19,7 @@
 
 # generated runtime assets
 /public/pdfium/
+/public/embedpdf/
 
 # production
 /build

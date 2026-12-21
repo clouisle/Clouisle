@@ -157,8 +157,12 @@ def users_client():
                 "password": "not-a-real-secret",
             },
         ),
-        ("post", f"/api/v1/admin/users/{uuid4()}/activate", None),
-        ("delete", f"/api/v1/admin/users/{uuid4()}", None),
+        (
+            "post",
+            "/api/v1/admin/users/00000000-0000-0000-0000-000000000001/activate",
+            None,
+        ),
+        ("delete", "/api/v1/admin/users/00000000-0000-0000-0000-000000000002", None),
     ],
 )
 def test_user_routes_require_matching_permissions(users_client, method, path, json):

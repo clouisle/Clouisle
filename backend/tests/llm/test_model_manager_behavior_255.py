@@ -31,7 +31,7 @@ def allow_model_endpoints(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.parametrize(
     ("identifier", "expected"),
     [
-        (str(uuid4()), "uuid"),
+        ("00000000-0000-0000-0000-000000000001", "uuid"),
         ("openai/gpt-4o", "invalid"),
         ("openai/", "invalid"),
         ("gpt-4o", "invalid"),
@@ -320,17 +320,17 @@ async def test_chat_stream_yields_chunks_and_maps_provider_failure(
     [
         (
             "embed",
-            "create_embedding_model",
+            "create_embedding_adapter",
             ModelType.EMBEDDING,
-            "aembed_documents",
+            "embed",
             (["a"],),
             [[0.1]],
         ),
         (
             "embed_query",
-            "create_embedding_model",
+            "create_embedding_adapter",
             ModelType.EMBEDDING,
-            "aembed_query",
+            "embed",
             ("a",),
             [0.1],
         ),
@@ -354,7 +354,12 @@ async def test_direct_invocations_select_model_factory_and_forward_arguments(
     expected: object,
 ) -> None:
     config = SimpleNamespace(provider="openai", model_id="model")
-    operation = AsyncMock(return_value=expected)
+    raw_return = (
+        SimpleNamespace(embeddings=[[0.1]])
+        if method_name in {"embed", "embed_query"}
+        else expected
+    )
+    operation = AsyncMock(return_value=raw_return)
     manager = ModelManager()
     get_config = AsyncMock(return_value=config)
     monkeypatch.setattr(manager, "_get_model_config", get_config)
@@ -372,6 +377,8 @@ async def test_direct_invocations_select_model_factory_and_forward_arguments(
     get_config.assert_awaited_once_with("selected", model_type)
     if method_name == "rerank":
         operation.assert_awaited_once_with(*args, top_n=1, temperature=0)
+    elif method_name == "embed_query":
+        operation.assert_awaited_once_with([args[0]])
     else:
         operation.assert_awaited_once_with(*args)
 
@@ -448,28 +455,27 @@ async def test_media_invocations_build_requests_and_preserve_llm_errors(
 
 
 @pytest.mark.anyio
-async def test_model_factories_and_get_embedding_return_selected_configuration(
+async def test_get_embedding_returns_selected_configuration(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     config = SimpleNamespace(model_id="embedding-model", is_enabled=True)
     manager = ModelManager()
     get_config = AsyncMock(return_value=config)
     monkeypatch.setattr(manager, "_get_model_config", get_config)
-    chat_model = object()
-    embedding_model = SimpleNamespace(aembed_query=AsyncMock(return_value=[0.2]))
-    monkeypatch.setattr(
-        manager_module, "create_chat_model", Mock(return_value=chat_model)
+    embedding_adapter = SimpleNamespace(
+        embed=AsyncMock(return_value=SimpleNamespace(embeddings=[[0.2]]))
     )
     monkeypatch.setattr(
-        manager_module, "create_embedding_model", Mock(return_value=embedding_model)
+        manager_module,
+        "create_embedding_adapter",
+        Mock(return_value=embedding_adapter),
     )
 
-    assert await manager.get_chat_model("chat") is chat_model
-    assert await manager.get_embedding_model("embedding") is embedding_model
     assert await manager.get_embedding("text", user_id=None, model_id="embedding") == {
         "embedding": [0.2],
         "model_id": "embedding-model",
     }
+    embedding_adapter.embed.assert_awaited_once_with(["text"])
 
 
 @pytest.mark.anyio
@@ -799,12 +805,13 @@ async def test_get_embedding_with_user_id_but_no_team_falls_back_to_global_defau
         "app.models.user.TeamMember.filter",
         lambda user_id: SimpleNamespace(first=AsyncMock(return_value=None)),
     )
+    embedding_adapter = SimpleNamespace(
+        embed=AsyncMock(return_value=SimpleNamespace(embeddings=[[0.5]]))
+    )
     monkeypatch.setattr(
-        manager,
-        "get_embedding_model",
-        AsyncMock(
-            return_value=SimpleNamespace(aembed_query=AsyncMock(return_value=[0.5]))
-        ),
+        manager_module,
+        "create_embedding_adapter",
+        Mock(return_value=embedding_adapter),
     )
     monkeypatch.setattr(
         manager,
@@ -873,12 +880,13 @@ async def test_get_embedding_falls_back_when_team_embed_fails_unexpectedly(
         "team_embed",
         AsyncMock(side_effect=RuntimeError("transient team embed failure")),
     )
+    embedding_adapter = SimpleNamespace(
+        embed=AsyncMock(return_value=SimpleNamespace(embeddings=[[0.88]]))
+    )
     monkeypatch.setattr(
-        manager,
-        "get_embedding_model",
-        AsyncMock(
-            return_value=SimpleNamespace(aembed_query=AsyncMock(return_value=[0.88]))
-        ),
+        manager_module,
+        "create_embedding_adapter",
+        Mock(return_value=embedding_adapter),
     )
     monkeypatch.setattr(
         manager,

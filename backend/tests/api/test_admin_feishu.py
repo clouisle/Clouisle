@@ -2,7 +2,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
-import httpx
+import httpx2
 import pytest
 
 from app.api.v1.admin.endpoints import feishu
@@ -716,15 +716,17 @@ async def test_subteam_sync_queries_only_scoped_users_with_real_client(
 
     async def handler(request):
         if request.url.path.endswith("/tenant_access_token/internal"):
-            return httpx.Response(200, json={"code": 0, "tenant_access_token": "token"})
+            return httpx2.Response(
+                200, json={"code": 0, "tenant_access_token": "token"}
+            )
         assert request.url.path.endswith("/users/find_by_department")
         department_id = request.url.params["department_id"]
         queried_departments.append(department_id)
         if department_id == "0" and root_denied:
-            return httpx.Response(
+            return httpx2.Response(
                 403, json={"code": 41050, "msg": "no user authority error"}
             )
-        return httpx.Response(
+        return httpx2.Response(
             200,
             json={
                 "code": 0,
@@ -742,10 +744,10 @@ async def test_subteam_sync_queries_only_scoped_users_with_real_client(
             },
         )
 
-    original_client = httpx.AsyncClient
-    transport = httpx.MockTransport(handler)
+    original_client = httpx2.AsyncClient
+    transport = httpx2.MockTransport(handler)
     monkeypatch.setattr(
-        feishu_transport.httpx,
+        feishu_transport.httpx2,
         "AsyncClient",
         lambda **kwargs: original_client(transport=transport, **kwargs),
     )

@@ -1,6 +1,7 @@
 {
   "notifications": {
     "title": "消息中心",
+    "openFullscreen": "全屏打开",
     "description": "管理个人消息与系统通知，可在任意共享团队中联系对方",
     "searchPlaceholder": "搜索通知...",
     "unreadOnly": "仅未读",

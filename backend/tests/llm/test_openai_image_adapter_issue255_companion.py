@@ -3,7 +3,7 @@ from enum import Enum
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-import httpx
+import httpx2
 import pytest
 
 from app.llm.adapters.image.openai import OpenAIImageAdapter
@@ -43,7 +43,7 @@ def run_generate(instance, response_or_error):
         client.post.return_value = response_or_error
 
     with patch(
-        "app.llm.adapters.image.openai.httpx.AsyncClient", return_value=client
+        "app.llm.adapters.image.openai.httpx2.AsyncClient", return_value=client
     ) as factory:
         result = asyncio.run(
             instance.generate(ImageGenerationRequest(prompt="Draw a lighthouse"))
@@ -160,7 +160,7 @@ def test_dalle_payload_variants_and_size_defaults():
 
 def test_generate_posts_payload_and_parses_response_formats():
     instance = adapter(base_url="https://images.invalid/v1", config={"timeout": 12})
-    response = httpx.Response(
+    response = httpx2.Response(
         200,
         json={
             "data": [
@@ -191,20 +191,20 @@ def test_generate_posts_payload_and_parses_response_formats():
 @pytest.mark.parametrize(
     ("response", "error_type", "message"),
     [
-        (httpx.Response(401), AuthenticationError, None),
-        (httpx.Response(429), RateLimitError, None),
+        (httpx2.Response(401), AuthenticationError, None),
+        (httpx2.Response(429), RateLimitError, None),
         (
-            httpx.Response(400, json={"error": {"message": "content_policy"}}),
+            httpx2.Response(400, json={"error": {"message": "content_policy"}}),
             ContentFilterError,
             "content_policy",
         ),
         (
-            httpx.Response(400, json={"error": {"message": "Safety rejection"}}),
+            httpx2.Response(400, json={"error": {"message": "Safety rejection"}}),
             ContentFilterError,
             "Safety rejection",
         ),
-        (httpx.Response(400, json={"error": {}}), InvalidRequestError, None),
-        (httpx.Response(503, text="offline"), ProviderError, "Image API error"),
+        (httpx2.Response(400, json={"error": {}}), InvalidRequestError, None),
+        (httpx2.Response(503, text="offline"), ProviderError, "Image API error"),
     ],
 )
 def test_generate_translates_http_errors(response, error_type, message):
@@ -215,8 +215,8 @@ def test_generate_translates_http_errors(response, error_type, message):
 @pytest.mark.parametrize(
     ("network_error", "message"),
     [
-        (httpx.ReadTimeout("slow"), "request_timeout"),
-        (httpx.ConnectError("offline"), "Request error: offline"),
+        (httpx2.ReadTimeout("slow"), "request_timeout"),
+        (httpx2.ConnectError("offline"), "Request error: offline"),
     ],
 )
 def test_generate_translates_network_errors(network_error, message):

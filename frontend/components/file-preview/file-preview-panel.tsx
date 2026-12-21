@@ -258,6 +258,7 @@ export function FilePreviewPanel({
   labels,
   loadFile,
   streamUrl,
+  locale,
   onClose,
   isResizing = false,
   maxPreviewBytes = DEFAULT_MAX_PREVIEW_BYTES,
@@ -525,6 +526,8 @@ export function FilePreviewPanel({
         fileName={file.filename}
         className="h-full w-full"
         defaultZoom="automatic"
+        isDark={isDark}
+        locale={locale}
         showUpload={false}
       />
     )

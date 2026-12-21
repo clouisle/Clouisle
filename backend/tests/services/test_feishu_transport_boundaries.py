@@ -1,7 +1,7 @@
 import json
 from unittest.mock import AsyncMock
 
-import httpx
+import httpx2
 import pytest
 
 from app.integrations import feishu
@@ -10,12 +10,12 @@ from app.integrations.credentials import encrypt_secret
 
 @pytest.fixture
 def transport_client(monkeypatch):
-    original = httpx.AsyncClient
+    original = httpx2.AsyncClient
 
     def install(handler):
-        transport = httpx.MockTransport(handler)
+        transport = httpx2.MockTransport(handler)
         monkeypatch.setattr(
-            feishu.httpx,
+            feishu.httpx2,
             "AsyncClient",
             lambda **kwargs: original(transport=transport, **kwargs),
         )
@@ -27,7 +27,7 @@ def transport_client(monkeypatch):
 
 def token_response(request):
     if request.url.path.endswith("/internal"):
-        return httpx.Response(
+        return httpx2.Response(
             200, json={"code": 0, "tenant_access_token": "tenant-token"}
         )
     return None
@@ -37,10 +37,12 @@ def token_response(request):
 @pytest.mark.parametrize(
     "response",
     [
-        httpx.Response(200, text="not-json"),
-        httpx.Response(200, json=["not", "an", "object"]),
-        httpx.Response(200, json={"code": 0, "data": {"items": "invalid"}}),
-        httpx.Response(200, json={"code": 0, "data": {"items": [], "has_more": "yes"}}),
+        httpx2.Response(200, text="not-json"),
+        httpx2.Response(200, json=["not", "an", "object"]),
+        httpx2.Response(200, json={"code": 0, "data": {"items": "invalid"}}),
+        httpx2.Response(
+            200, json={"code": 0, "data": {"items": [], "has_more": "yes"}}
+        ),
     ],
 )
 async def test_wiki_malformed_page_responses_abort_scan(transport_client, response):
@@ -63,7 +65,7 @@ async def test_wiki_pagination_must_advance(transport_client, page_token):
             return auth
         calls += 1
         token = "first" if calls == 1 or page_token == "first" else page_token
-        return httpx.Response(
+        return httpx2.Response(
             200,
             json={
                 "code": 0,
@@ -83,7 +85,7 @@ async def test_wiki_permission_denial_is_classified_and_scopes_are_validated(
         auth = token_response(request)
         if auth:
             return auth
-        return httpx.Response(
+        return httpx2.Response(
             403,
             json={
                 "code": 99991672,
@@ -114,7 +116,7 @@ async def test_wiki_node_permission_error_marks_denied_subtree(transport_client)
         auth = token_response(request)
         if auth:
             return auth
-        return httpx.Response(403, json={"code": 131006, "msg": "denied"})
+        return httpx2.Response(403, json={"code": 131006, "msg": "denied"})
 
     with pytest.raises(feishu.FeishuAPIError) as raised:
         await transport_client(handler).list_wiki_nodes("space")
@@ -132,10 +134,10 @@ async def test_directory_pagination_stops_when_more_has_no_token(transport_clien
         if auth:
             return auth
         if request.url.path.endswith("/tenant/query"):
-            return httpx.Response(
+            return httpx2.Response(
                 200, json={"code": 0, "data": {"tenant": {"name": "Org"}}}
             )
-        return httpx.Response(
+        return httpx2.Response(
             200, json={"code": 0, "data": {"items": [], "has_more": True}}
         )
 
@@ -151,7 +153,7 @@ async def test_transport_error_does_not_expose_app_secret(transport_client):
         auth = token_response(request)
         if auth:
             return auth
-        return httpx.Response(500, text="provider echoed never-display-secret")
+        return httpx2.Response(500, text="provider echoed never-display-secret")
 
     with pytest.raises(feishu.FeishuAPIError) as raised:
         await transport_client(handler).list_wiki_spaces()
@@ -173,7 +175,7 @@ async def test_invalid_wiki_node_never_looks_like_complete_inventory(
     transport_client, item
 ):
     def handler(request):
-        return token_response(request) or httpx.Response(
+        return token_response(request) or httpx2.Response(
             200, json={"code": 0, "data": {"items": [item], "has_more": False}}
         )
 
@@ -185,7 +187,7 @@ async def test_invalid_wiki_node_never_looks_like_complete_inventory(
 @pytest.mark.parametrize("item", [{}, {"space_id": ""}, {"space_id": 123}, None])
 async def test_invalid_wiki_space_identity_aborts_inventory(transport_client, item):
     def handler(request):
-        return token_response(request) or httpx.Response(
+        return token_response(request) or httpx2.Response(
             200, json={"code": 0, "data": {"items": [item], "has_more": False}}
         )
 
@@ -205,7 +207,7 @@ async def test_invalid_wiki_space_identity_aborts_inventory(transport_client, it
 )
 async def test_directory_skips_unidentifiable_entries(transport_client, items):
     def handler(request):
-        return token_response(request) or httpx.Response(
+        return token_response(request) or httpx2.Response(
             200, json={"code": 0, "data": {"items": items, "has_more": False}}
         )
 
@@ -217,7 +219,7 @@ async def test_directory_missing_user_id_aborts_instead_of_creating_wrong_identi
     transport_client,
 ):
     def handler(request):
-        return token_response(request) or httpx.Response(
+        return token_response(request) or httpx2.Response(
             200,
             json={
                 "code": 0,
@@ -241,7 +243,7 @@ async def test_reply_text_sends_text_with_provider_idempotency(transport_client)
         if auth:
             return auth
         requests.append(request)
-        return httpx.Response(200, json={"code": 0, "data": {"message_id": "reply"}})
+        return httpx2.Response(200, json={"code": 0, "data": {"message_id": "reply"}})
 
     client = transport_client(handler)
     await client.reply_text("om_source", "hello 飞书", uuid="delivery-1")
@@ -266,7 +268,7 @@ async def test_reply_markdown_uses_interactive_card_and_idempotency(transport_cl
         if auth:
             return auth
         requests.append(request)
-        return httpx.Response(200, json={"code": 0, "data": {"message_id": "reply"}})
+        return httpx2.Response(200, json={"code": 0, "data": {"message_id": "reply"}})
 
     await transport_client(handler).reply_markdown(
         "om_source", "**answer**", uuid="delivery-markdown"
@@ -283,7 +285,7 @@ async def test_reply_markdown_uses_interactive_card_and_idempotency(transport_cl
 
 @pytest.mark.asyncio
 async def test_reply_text_rejects_invalid_provider_parameters(transport_client):
-    client = transport_client(lambda _request: httpx.Response(200, json={"code": 0}))
+    client = transport_client(lambda _request: httpx2.Response(200, json={"code": 0}))
 
     with pytest.raises(ValueError):
         await client.reply_text("", "reply", uuid="delivery-1")
@@ -309,7 +311,7 @@ async def test_upload_image_uses_authenticated_multipart_and_returns_key(
         assert b'name="image"; filename="photo.png"' in body
         assert b"Content-Type: image/png" in body
         assert b"png-bytes" in body
-        return httpx.Response(200, json={"code": 0, "data": {"image_key": "img-key"}})
+        return httpx2.Response(200, json={"code": 0, "data": {"image_key": "img-key"}})
 
     assert (
         await transport_client(handler).upload_image(
@@ -334,7 +336,7 @@ async def test_upload_file_uses_authenticated_multipart_and_returns_key(
         assert b'name="file"; filename="video.mp4"' in body
         assert b"Content-Type: video/mp4" in body
         assert b"mp4-bytes" in body
-        return httpx.Response(200, json={"code": 0, "data": {"file_key": "file-key"}})
+        return httpx2.Response(200, json={"code": 0, "data": {"file_key": "file-key"}})
 
     assert (
         await transport_client(handler).upload_file(
@@ -397,7 +399,7 @@ async def test_upload_image_rejects_missing_or_invalid_key(transport_client, bod
     def handler(request):
         if token_response(request):
             return token_response(request)
-        return httpx.Response(200, json=body)
+        return httpx2.Response(200, json=body)
 
     with pytest.raises(feishu.FeishuAPIError, match="image key"):
         await transport_client(handler).upload_image(
@@ -410,7 +412,7 @@ async def test_upload_permission_failure_uses_sanitized_feishu_error(transport_c
     def handler(request):
         if token_response(request):
             return token_response(request)
-        return httpx.Response(403, json={"code": 99991672, "msg": "permission denied"})
+        return httpx2.Response(403, json={"code": 99991672, "msg": "permission denied"})
 
     with pytest.raises(feishu.FeishuAPIError) as raised:
         await transport_client(handler).upload_file(
@@ -441,7 +443,7 @@ async def test_reply_media_sends_resource_with_provider_idempotency(
             "content": json.dumps(expected),
             "uuid": "stable-delivery",
         }
-        return httpx.Response(200, json={"code": 0})
+        return httpx2.Response(200, json={"code": 0})
 
     await transport_client(handler).reply_media(
         "om_media", msg_type=msg_type, key="resource", uuid="stable-delivery"
@@ -478,11 +480,11 @@ async def test_directory_user_pagination_merges_departments_and_normalizes_field
         requests.append(request)
         if request.url.params.get("department_id") == "dept-a":
             if request.url.params.get("page_token"):
-                return httpx.Response(
+                return httpx2.Response(
                     200,
                     json={"code": 0, "data": {"items": [], "has_more": False}},
                 )
-            return httpx.Response(
+            return httpx2.Response(
                 200,
                 json={
                     "code": 0,
@@ -502,7 +504,7 @@ async def test_directory_user_pagination_merges_departments_and_normalizes_field
                     },
                 },
             )
-        return httpx.Response(
+        return httpx2.Response(
             200,
             json={
                 "code": 0,
@@ -547,11 +549,11 @@ async def test_department_tree_handles_missing_parent_and_skips_malformed_rows(
         if auth:
             return auth
         if request.url.path.endswith("/tenant/query"):
-            return httpx.Response(
+            return httpx2.Response(
                 200, json={"code": 0, "data": {"tenant": {"name": "  Acme  "}}}
             )
         if request.url.path.endswith("/0/children"):
-            return httpx.Response(
+            return httpx2.Response(
                 200,
                 json={
                     "code": 0,
@@ -569,7 +571,7 @@ async def test_department_tree_handles_missing_parent_and_skips_malformed_rows(
                     },
                 },
             )
-        return httpx.Response(200, json={"code": 0, "data": {"items": []}})
+        return httpx2.Response(200, json={"code": 0, "data": {"items": []}})
 
     root = (await transport_client(handler).list_departments())[0]
 

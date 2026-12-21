@@ -234,13 +234,15 @@ async def test_saved_connection_rejects_unhandled_enum_member(monkeypatch):
 
 @pytest.mark.anyio
 async def test_embedding_and_rerank_helpers_accept_nonempty_results():
-    embedding = SimpleNamespace(aembed_query=AsyncMock(return_value=[0.1]))
+    embedding = SimpleNamespace(
+        embed=AsyncMock(return_value=SimpleNamespace(embeddings=[[0.1]]))
+    )
     reranker = SimpleNamespace(
         rerank=AsyncMock(return_value=SimpleNamespace(results=[SimpleNamespace()]))
     )
 
     with patch(
-        "app.llm.adapters.embedding.factory.create_embedding_model",
+        "app.llm.adapters.embedding.create_embedding_adapter",
         return_value=embedding,
     ):
         await models._test_embedding_model(
@@ -252,5 +254,5 @@ async def test_embedding_and_rerank_helpers_accept_nonempty_results():
             ModelProvider.OPENAI, "rerank", "sk-test", None, {}
         )
 
-    embedding.aembed_query.assert_awaited_once_with("test")
+    embedding.embed.assert_awaited_once_with(["test"])
     reranker.rerank.assert_awaited_once()

@@ -1107,7 +1107,7 @@ async def test_in_process_oauth_http_smoke_via_mock_transport(monkeypatch):
     metadata_url = "https://as.example.test/.well-known/oauth-protected-resource"
 
     def handler(request):
-        import httpx as http
+        import httpx2 as http
 
         url = str(request.url)
         calls.append((request.method, url))
@@ -1167,17 +1167,17 @@ async def test_in_process_oauth_http_smoke_via_mock_transport(monkeypatch):
             return http.Response(200, json={})
         raise AssertionError(f"unexpected request {request.method} {url}")
 
-    real_client = __import__("httpx").AsyncClient
+    real_client = __import__("httpx2").AsyncClient
 
     def client_factory(*args, **kwargs):
-        import httpx as http
+        import httpx2 as http
 
         return real_client(
             transport=http.MockTransport(handler),
             follow_redirects=False,
         )
 
-    monkeypatch.setattr(oauth.httpx, "AsyncClient", client_factory)
+    monkeypatch.setattr(oauth.httpx2, "AsyncClient", client_factory)
     async with _database():
         admin = await _user("admin")
         team = await _team(admin)

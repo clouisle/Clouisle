@@ -3,7 +3,7 @@
 import json
 from unittest.mock import AsyncMock, Mock
 
-import httpx
+import httpx2
 import pytest
 
 from app.llm.tools.builtin import web_search as subject
@@ -22,16 +22,16 @@ def install_runtime(monkeypatch, engine="tavily", config=None, error=None):
 
 
 def install_transport(monkeypatch, handler):
-    real_client = httpx.AsyncClient
-    requests: list[httpx.Request] = []
+    real_client = httpx2.AsyncClient
+    requests: list[httpx2.Request] = []
 
     def respond(request):
         requests.append(request)
         return handler(request)
 
-    transport = httpx.MockTransport(respond)
+    transport = httpx2.MockTransport(respond)
     monkeypatch.setattr(
-        subject.httpx,
+        subject.httpx2,
         "AsyncClient",
         lambda **kwargs: real_client(transport=transport, **kwargs),
     )
@@ -61,7 +61,7 @@ async def test_site_failure_returns_a_localized_failure_payload(monkeypatch):
     )
     monkeypatch.setattr(subject, "t", lambda key, **kwargs: (key, kwargs))
     factory = Mock(side_effect=AssertionError("runtime failure must not search"))
-    monkeypatch.setattr(subject.httpx, "AsyncClient", factory)
+    monkeypatch.setattr(subject.httpx2, "AsyncClient", factory)
 
     result = await subject.web_search("cloud")
 
@@ -95,7 +95,7 @@ async def test_tavily_request_uses_only_the_site_key(monkeypatch):
     )
 
     def handler(request):
-        return httpx.Response(
+        return httpx2.Response(
             200,
             json={
                 "answer": "answer",
@@ -130,7 +130,7 @@ async def test_bocha_request_uses_only_the_site_key(monkeypatch):
     install_runtime(monkeypatch, engine="bocha", config={"BOCHA_API_KEY": "site-bocha"})
 
     def handler(request):
-        return httpx.Response(
+        return httpx2.Response(
             200,
             json={
                 "code": 200,
@@ -170,7 +170,7 @@ async def test_deepseek_request_uses_only_the_site_key(monkeypatch):
     )
 
     def handler(request):
-        return httpx.Response(
+        return httpx2.Response(
             200,
             json={
                 "results": [
@@ -221,7 +221,7 @@ async def test_deepseek_malformed_response_is_explicit(monkeypatch):
     )
 
     requests = install_transport(
-        monkeypatch, lambda request: httpx.Response(200, json={"results": "no"})
+        monkeypatch, lambda request: httpx2.Response(200, json={"results": "no"})
     )
 
     result = await subject.web_search("cloud", search_engine="deepseek")
@@ -237,7 +237,7 @@ async def test_deepseek_billing_failure_is_explicit(monkeypatch):
         monkeypatch, engine="deepseek", config={"DEEPSEEK_API_KEY": "site-deepseek"}
     )
     monkeypatch.setattr(subject, "t", lambda key, **kwargs: (key, kwargs))
-    requests = install_transport(monkeypatch, lambda request: httpx.Response(402))
+    requests = install_transport(monkeypatch, lambda request: httpx2.Response(402))
 
     result = await subject.web_search("cloud", search_engine="deepseek")
 
@@ -253,7 +253,7 @@ async def test_provider_failure_does_not_fall_back_to_another_provider(monkeypat
     )
 
     def handler(request):
-        return httpx.Response(503)
+        return httpx2.Response(503)
 
     requests = install_transport(monkeypatch, handler)
 

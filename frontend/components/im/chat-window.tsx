@@ -1144,7 +1144,7 @@ export function ChatWindow({
         </div>
       ) : (
         <div className="px-3 pb-3 pt-1.5">
-          <div className="rounded-[22px] bg-[color-mix(in_oklch,var(--muted),var(--foreground)_4%)] px-3 py-1.5 transition-shadow focus-within:ring-1 focus-within:ring-ring/30">
+          <div className="rounded-lg border border-input bg-background px-3 py-1.5 transition-colors focus-within:border-ring focus-within:ring-1 focus-within:ring-ring/30">
             {pendingAttachments.length > 0 && (
               <div className="mb-2 flex flex-wrap gap-2">
                 {pendingAttachments.map((attachment) => (
@@ -1200,7 +1200,7 @@ export function ChatWindow({
               <Button
                 variant="ghost"
                 size="icon"
-                className="size-8 cursor-pointer rounded-full text-muted-foreground hover:bg-background/60 hover:text-foreground"
+                className="size-8 cursor-pointer rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
                 title={t('attachFile')}
                 aria-label={t('attachFile')}
                 disabled={uploading || sending}

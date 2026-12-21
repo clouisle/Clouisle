@@ -10,7 +10,7 @@ import re
 from datetime import timedelta
 from uuid import uuid4
 
-import httpx
+import httpx2
 from tortoise.expressions import F, Q
 from tortoise.transactions import in_transaction
 
@@ -462,7 +462,7 @@ async def _process_receipt(receipt_id: str) -> dict:
                 item = await process_item(receipt, index, spec)
             except CollectionBusy:
                 raise
-            except (httpx.HTTPError, OSError) as exc:
+            except (httpx2.HTTPError, OSError) as exc:
                 # Leave the receipt recoverable after infrastructure failures.
                 raise CollectionBusy() from exc
             except Exception as exc:

@@ -3,7 +3,7 @@ from urllib.parse import urlsplit
 
 from unittest.mock import AsyncMock, MagicMock
 
-import httpx
+import httpx2
 import pytest
 
 from app.core.model_endpoint_policy import ModelEndpointPolicyError
@@ -22,7 +22,9 @@ def allow_model_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 class StreamContext:
-    def __init__(self, response: httpx.Response | None, error: Exception | None = None):
+    def __init__(
+        self, response: httpx2.Response | None, error: Exception | None = None
+    ):
         self.response = response
         self.error = error
 
@@ -35,7 +37,7 @@ class StreamContext:
         return False
 
 
-class ChunkedStream(httpx.AsyncByteStream):
+class ChunkedStream(httpx2.AsyncByteStream):
     def __init__(self, chunks: list[bytes]):
         self.chunks = chunks
 
@@ -46,7 +48,7 @@ class ChunkedStream(httpx.AsyncByteStream):
 
 class AsyncClient:
     def __init__(
-        self, response: httpx.Response | None = None, error: Exception | None = None
+        self, response: httpx2.Response | None = None, error: Exception | None = None
     ):
         self.stream = MagicMock(return_value=StreamContext(response, error))
 
@@ -59,18 +61,18 @@ class AsyncClient:
 
 def install_client(
     monkeypatch: pytest.MonkeyPatch,
-    response: httpx.Response | None = None,
+    response: httpx2.Response | None = None,
     error: Exception | None = None,
 ) -> tuple[AsyncClient, MagicMock]:
     client = AsyncClient(response=response, error=error)
     factory = MagicMock(return_value=client)
-    monkeypatch.setattr(models.httpx, "AsyncClient", factory)
+    monkeypatch.setattr(models.httpx2, "AsyncClient", factory)
     return client, factory
 
 
 @pytest.mark.anyio
 async def test_discover_models_requests_openai_compatible_api(monkeypatch):
-    response = httpx.Response(
+    response = httpx2.Response(
         200,
         json={
             "data": [
@@ -81,7 +83,7 @@ async def test_discover_models_requests_openai_compatible_api(monkeypatch):
                 {},
             ]
         },
-        request=httpx.Request("GET", "https://api.example.test/v1/models"),
+        request=httpx2.Request("GET", "https://api.example.test/v1/models"),
     )
     client, factory = install_client(monkeypatch, response)
 
@@ -99,10 +101,12 @@ async def test_discover_models_requests_openai_compatible_api(monkeypatch):
         timeout=15.0,
         follow_redirects=False,
     )
+    from app.llm.client_headers import build_llm_client_headers
+
     client.stream.assert_called_once_with(
         "GET",
         "/v1/models",
-        headers={"Authorization": "Bearer secret"},
+        headers=build_llm_client_headers({"Authorization": "Bearer secret"}),
         params=None,
     )
     assert result["data"].success is True
@@ -114,7 +118,7 @@ async def test_discover_models_requests_openai_compatible_api(monkeypatch):
 
 @pytest.mark.anyio
 async def test_discover_models_normalizes_safe_remote_metadata(monkeypatch):
-    response = httpx.Response(
+    response = httpx2.Response(
         200,
         json={
             "data": [
@@ -137,7 +141,7 @@ async def test_discover_models_normalizes_safe_remote_metadata(monkeypatch):
                 },
             ]
         },
-        request=httpx.Request("GET", "https://api.example.test/v1/models"),
+        request=httpx2.Request("GET", "https://api.example.test/v1/models"),
     )
     install_client(monkeypatch, response)
 
@@ -244,10 +248,10 @@ async def test_discover_models_uses_provider_specific_protocol(
     params,
     expected,
 ):
-    response = httpx.Response(
+    response = httpx2.Response(
         200,
         json=payload,
-        request=httpx.Request("GET", endpoint),
+        request=httpx2.Request("GET", endpoint),
     )
     client, _ = install_client(monkeypatch, response)
 
@@ -260,10 +264,12 @@ async def test_discover_models_uses_provider_specific_protocol(
         current_user=SimpleNamespace(),
     )
 
+    from app.llm.client_headers import build_llm_client_headers
+
     client.stream.assert_called_once_with(
         "GET",
         urlsplit(endpoint).path,
-        headers=headers,
+        headers=build_llm_client_headers(headers),
         params=params,
     )
     assert result["data"].success is True
@@ -322,7 +328,7 @@ async def test_discover_models_rejects_unusable_configuration(
 ):
     monkeypatch.setattr(models, "t", lambda key, **_kwargs: key)
     factory = MagicMock()
-    monkeypatch.setattr(models.httpx, "AsyncClient", factory)
+    monkeypatch.setattr(models.httpx2, "AsyncClient", factory)
 
     result = await models.discover_models(
         discovery_request, current_user=SimpleNamespace()
@@ -348,7 +354,7 @@ async def test_discover_models_rejects_endpoint_outside_allowlist(monkeypatch):
         ),
     )
     factory = MagicMock()
-    monkeypatch.setattr(models.httpx, "AsyncClient", factory)
+    monkeypatch.setattr(models.httpx2, "AsyncClient", factory)
 
     result = await models.discover_models(
         ModelDiscoveryRequest(
@@ -368,12 +374,12 @@ async def test_discover_models_rejects_endpoint_outside_allowlist(monkeypatch):
 @pytest.mark.parametrize(
     ("response", "error"),
     [
-        (None, httpx.ConnectError("offline")),
+        (None, httpx2.ConnectError("offline")),
         (
-            httpx.Response(
+            httpx2.Response(
                 200,
                 json={"unexpected": []},
-                request=httpx.Request("GET", "https://api.example.test/v1/models"),
+                request=httpx2.Request("GET", "https://api.example.test/v1/models"),
             ),
             None,
         ),
@@ -404,7 +410,7 @@ async def test_discover_models_returns_safe_failure_for_remote_errors(
 @pytest.mark.anyio
 async def test_discover_models_rejects_oversized_chunked_response(monkeypatch):
     prefix = b'{"data": []}'
-    response = httpx.Response(
+    response = httpx2.Response(
         200,
         stream=ChunkedStream(
             [
@@ -412,7 +418,7 @@ async def test_discover_models_rejects_oversized_chunked_response(monkeypatch):
                 b" " * (models._MODEL_DISCOVERY_MAX_RESPONSE_BYTES - len(prefix) + 1),
             ]
         ),
-        request=httpx.Request("GET", "https://api.example.test/v1/models"),
+        request=httpx2.Request("GET", "https://api.example.test/v1/models"),
     )
     install_client(monkeypatch, response=response)
     monkeypatch.setattr(models, "t", lambda key, **_kwargs: key)

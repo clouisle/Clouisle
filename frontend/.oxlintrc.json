@@ -1,0 +1,37 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "react"],
+  "categories": {
+    "correctness": "error"
+  },
+  "ignorePatterns": ["dist/**", ".next/**", "coverage/**", "node_modules/**", "public/embedpdf/**"],
+  "rules": {
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "warn",
+    "no-unused-vars": ["warn", { "argsIgnorePattern": "^_", "varsIgnorePattern": "^_" }],
+    "typescript/no-explicit-any": "off",
+    "react/set-state-in-effect": "off",
+    "react/refs": "off",
+    "react/immutability": "off",
+    "react/preserve-manual-memoization": "off",
+    "react/globals": "off",
+    "react/purity": "off",
+    "react/static-components": "off"
+  },
+  "overrides": [
+    {
+      "files": ["vendor/**/*.js"],
+      "rules": {
+        "no-undef": "off",
+        "react/no-this-in-sfc": "off"
+      }
+    },
+    {
+      "files": ["**/*.test.{ts,tsx}"],
+      "rules": {
+        "no-useless-assignment": "off",
+        "no-unsafe-optional-chaining": "off"
+      }
+    }
+  ]
+}

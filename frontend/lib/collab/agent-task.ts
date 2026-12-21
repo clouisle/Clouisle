@@ -696,6 +696,7 @@ export function AgentTaskView({
                     createElement(NextIntlClientProvider, {
                       locale: resultLocale,
                       messages: getResultMessages(resultLocale),
+                      // oxlint-disable-next-line react/no-children-prop -- NextIntlClientProvider types require children in props
                       children: createElement(TextWithCitations, {
                         text: resultText,
                         sources: EMPTY_SOURCES,

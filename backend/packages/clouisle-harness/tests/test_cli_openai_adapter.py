@@ -401,10 +401,10 @@ class OpenAIGapTests(unittest.IsolatedAsyncioTestCase):
             await adapter.complete(self._request())
 
     async def test_bad_request_without_overflow_marker_propagates(self) -> None:
-        import httpx
+        import httpx2
 
-        request = httpx.Request("POST", "https://api.openai.com/v1/chat/completions")
-        response = httpx.Response(400, request=request)
+        request = httpx2.Request("POST", "https://api.openai.com/v1/chat/completions")
+        response = httpx2.Response(400, request=request)
         bad_request = openai.BadRequestError(
             "invalid parameter: temperature",
             response=response,

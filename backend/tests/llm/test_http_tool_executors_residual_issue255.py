@@ -2,7 +2,7 @@ import json
 import socket
 from unittest.mock import patch
 
-import httpx
+import httpx2
 import pytest
 
 from app.core.i18n import t
@@ -208,7 +208,7 @@ async def test_execute_http_tool_covers_credentials_text_and_response_paths():
             "app.llm.tools.executors._validate_external_http_url",
             side_effect=lambda value: value,
         ),
-        patch("httpx.AsyncClient.request", side_effect=request),
+        patch("httpx2.AsyncClient.request", side_effect=request),
     ):
         result = await execute_http_tool(
             {
@@ -227,7 +227,7 @@ async def test_execute_http_tool_covers_credentials_text_and_response_paths():
             "app.llm.tools.executors._validate_external_http_url",
             side_effect=lambda value: value,
         ),
-        patch("httpx.AsyncClient.request", side_effect=request),
+        patch("httpx2.AsyncClient.request", side_effect=request),
     ):
         result = await execute_http_tool(
             {"url": "https://example.com", "response_path": "outer.value"}, {}
@@ -239,7 +239,7 @@ async def test_execute_http_tool_covers_credentials_text_and_response_paths():
             "app.llm.tools.executors._validate_external_http_url",
             side_effect=lambda value: value,
         ),
-        patch("httpx.AsyncClient.request", return_value=_Response(json_error=True)),
+        patch("httpx2.AsyncClient.request", return_value=_Response(json_error=True)),
     ):
         result = await execute_http_tool({"url": "https://example.com"}, {})
     assert result["result"] == "plain"
@@ -249,9 +249,9 @@ async def test_execute_http_tool_covers_credentials_text_and_response_paths():
 @pytest.mark.parametrize(
     ("error", "message"),
     [
-        (httpx.TimeoutException("late"), "request_timeout"),
+        (httpx2.TimeoutException("late"), "request_timeout"),
         (
-            httpx.LocalProtocolError("Illegal header value b'opaque-example\\n'"),
+            httpx2.LocalProtocolError("Illegal header value b'opaque-example\\n'"),
             "tool_execution_failed",
         ),
         (RuntimeError("boom"), "tool_execution_failed"),
@@ -263,11 +263,11 @@ async def test_execute_http_tool_handles_request_errors(error, message, caplog):
             "app.llm.tools.executors._validate_external_http_url",
             side_effect=lambda value: value,
         ),
-        patch("httpx.AsyncClient.request", side_effect=error),
+        patch("httpx2.AsyncClient.request", side_effect=error),
     ):
         result = await execute_http_tool({"url": "https://example.com"}, {})
     assert result == {"success": False, "error": t(message)}
-    if isinstance(error, httpx.LocalProtocolError):
+    if isinstance(error, httpx2.LocalProtocolError):
         assert "LocalProtocolError" in caplog.text
         assert "in execute_http_tool" in caplog.text
         assert "opaque-example" not in caplog.text

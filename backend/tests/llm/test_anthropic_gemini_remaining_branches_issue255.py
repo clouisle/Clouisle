@@ -276,4 +276,10 @@ async def test_remaining_sdk_and_stream_branches(monkeypatch):
         )
     ]
     assert chunks == []
-    assert client_calls == [{"api_key": "secret"}, {"api_key": "secret"}]
+    from app.llm.client_headers import build_llm_client_headers
+
+    expected_options = {"headers": build_llm_client_headers()}
+    assert client_calls == [
+        {"api_key": "secret", "http_options": expected_options},
+        {"api_key": "secret", "http_options": expected_options},
+    ]

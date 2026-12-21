@@ -34,9 +34,6 @@ Clouisle LLM 调用模块
 
     # 视频生成
     video_task = await model_manager.generate_video({"prompt": "A cinematic flying car"})
-
-    # 获取模型
-    chat_model = await model_manager.get_chat_model()
 """
 
 from .manager import model_manager, ModelManager

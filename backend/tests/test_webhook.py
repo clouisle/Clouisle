@@ -112,7 +112,7 @@ async def test_send_json_request_adds_signature_and_returns_success():
         patch(
             "app.core.webhook.get_webhook_config", new=AsyncMock(return_value=config)
         ),
-        patch("app.core.webhook.httpx.AsyncClient", return_value=context),
+        patch("app.core.webhook.httpx2.AsyncClient", return_value=context),
     ):
         assert await send_webhook_notification(
             'A "title"', "content", "https://example.com"
@@ -151,7 +151,7 @@ async def test_send_get_uses_template_variables_as_query_parameters():
         patch(
             "app.core.webhook.get_webhook_config", new=AsyncMock(return_value=config)
         ),
-        patch("app.core.webhook.httpx.AsyncClient", return_value=context),
+        patch("app.core.webhook.httpx2.AsyncClient", return_value=context),
     ):
         assert await send_webhook_notification("title", "content")
 
@@ -181,7 +181,7 @@ async def test_send_treats_only_2xx_responses_as_success(status_code, expected):
         patch(
             "app.core.webhook.get_webhook_config", new=AsyncMock(return_value=config)
         ),
-        patch("app.core.webhook.httpx.AsyncClient", return_value=context),
+        patch("app.core.webhook.httpx2.AsyncClient", return_value=context),
     ):
         assert await send_webhook_notification("title", "content") is expected
 
@@ -210,6 +210,6 @@ async def test_send_returns_false_when_http_client_raises():
         patch(
             "app.core.webhook.get_webhook_config", new=AsyncMock(return_value=config)
         ),
-        patch("app.core.webhook.httpx.AsyncClient", return_value=context),
+        patch("app.core.webhook.httpx2.AsyncClient", return_value=context),
     ):
         assert await send_webhook_notification("title", "content") is False

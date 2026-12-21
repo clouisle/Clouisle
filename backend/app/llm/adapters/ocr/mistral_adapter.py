@@ -10,8 +10,9 @@ with an image part.
 import logging
 from typing import Any, cast, get_args
 
-import httpx
+import httpx2
 
+from app.llm.client_headers import build_llm_client_headers, get_llm_client_headers
 from app.llm.errors import ProviderError, TimeoutError as LLMTimeoutError
 from app.llm.types import (
     MediaContent,
@@ -157,7 +158,7 @@ class MistralOCRAdapter(BaseOCRAdapter):
         api_key = getattr(self.model_config, "api_key", None)
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
-        return headers
+        return build_llm_client_headers(headers)
 
     def _build_payload(self, request: OCRRequest) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -192,24 +193,25 @@ class MistralOCRAdapter(BaseOCRAdapter):
         provider = provider_value(self.model_config) or None
         model = str(getattr(self.model_config, "model_id", "") or "") or None
 
+        headers = await get_llm_client_headers(self._build_headers())
         try:
-            async with httpx.AsyncClient(timeout=timeout) as client:
+            async with httpx2.AsyncClient(timeout=timeout) as client:
                 response = await client.post(
                     self._get_endpoint(),
-                    headers=self._build_headers(),
+                    headers=headers,
                     json=self._build_payload(request),
                 )
                 response.raise_for_status()
-        except httpx.HTTPStatusError as exc:
+        except httpx2.HTTPStatusError as exc:
             raise map_http_error(exc, provider, model) from exc
-        except httpx.TimeoutException as exc:
+        except httpx2.TimeoutException as exc:
             raise LLMTimeoutError(
                 message=f"Mistral OCR request timed out after {timeout}s",
                 timeout=timeout,
                 provider=provider,
                 model=model,
             ) from exc
-        except httpx.RequestError as exc:
+        except httpx2.RequestError as exc:
             raise ProviderError(
                 message=f"Mistral OCR request failed: {exc}",
                 provider=provider,

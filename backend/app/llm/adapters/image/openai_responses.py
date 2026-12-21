@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.core.i18n import t
+from app.llm.client_headers import get_llm_client_headers
 from app.llm.adapters.media_utils import (
     append_prompt_directives,
     image_content_to_data_uri,
@@ -72,6 +73,7 @@ class OpenAIResponsesImageAdapter(BaseImageAdapter):
             api_key=self.api_key,
             base_url=self.base_url,
             timeout=self._get_request_timeout(),
+            default_headers=await get_llm_client_headers(),
         )
         payload, output_format = self._build_payload(request)
         images: list[GeneratedImage] = []

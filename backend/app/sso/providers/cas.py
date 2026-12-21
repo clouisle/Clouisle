@@ -3,7 +3,7 @@ from typing import Any, Dict
 from urllib.parse import urlencode
 from xml.etree import ElementTree as ET
 
-import httpx
+import httpx2
 
 from app.core.i18n import t
 from app.sso.providers.base import BaseSSOProvider
@@ -80,7 +80,7 @@ class CASProvider(BaseSSOProvider):
             "service": service_url,
         }
 
-        async with httpx.AsyncClient() as client:
+        async with httpx2.AsyncClient() as client:
             response = await client.get(validate_url, params=params)
             response.raise_for_status()
 

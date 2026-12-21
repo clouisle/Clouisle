@@ -12,7 +12,7 @@ from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from uuid import uuid4
 
-import httpx
+import httpx2
 import pytest
 import pytest_asyncio
 from fastapi import FastAPI
@@ -212,8 +212,8 @@ async def sub_app(monkeypatch, tmp_path):
                 ),
             )
 
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url="http://api"
+        async with httpx2.AsyncClient(
+            transport=httpx2.ASGITransport(app=app), base_url="http://api"
         ) as client:
             yield SimpleNamespace(client=client, actor=actor)
         await Tortoise.close_connections()

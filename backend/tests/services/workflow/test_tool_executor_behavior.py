@@ -6,7 +6,7 @@ import sys
 from types import ModuleType, SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, call, patch
 
-import httpx
+import httpx2
 import pytest
 
 from app.services.workflow.executors.tool import (
@@ -585,7 +585,7 @@ class TestHTTPRequestNodeExecutorBehavior:
                 "app.services.workflow.executors.tool.validate_external_http_url",
                 side_effect=lambda value: value,
             ),
-            patch("httpx.AsyncClient", return_value=client_context) as client_class,
+            patch("httpx2.AsyncClient", return_value=client_context) as client_class,
         ):
             result = await HTTPRequestNodeExecutor().execute(node, context, run)
         client_class.assert_called_once_with(timeout=5)
@@ -620,7 +620,7 @@ class TestHTTPRequestNodeExecutorBehavior:
                 "app.services.workflow.executors.tool.validate_external_http_url",
                 side_effect=lambda value: value,
             ),
-            patch("httpx.AsyncClient", return_value=client_context),
+            patch("httpx2.AsyncClient", return_value=client_context),
         ):
             result = await HTTPRequestNodeExecutor().execute(
                 {
@@ -647,7 +647,7 @@ class TestHTTPRequestNodeExecutorBehavior:
         missing_url = await executor.execute({"data": {"config": {}}}, context, run)
 
         client = AsyncMock()
-        client.request.side_effect = httpx.TimeoutException("late")
+        client.request.side_effect = httpx2.TimeoutException("late")
         client_context = AsyncMock()
         client_context.__aenter__.return_value = client
 
@@ -656,7 +656,7 @@ class TestHTTPRequestNodeExecutorBehavior:
                 "app.services.workflow.executors.tool.validate_external_http_url",
                 side_effect=lambda value: value,
             ),
-            patch("httpx.AsyncClient", return_value=client_context),
+            patch("httpx2.AsyncClient", return_value=client_context),
             patch(
                 "app.services.workflow.executors.tool.resolve_user_visible_error",
                 side_effect=lambda message, **kwargs: f"public: {message}",

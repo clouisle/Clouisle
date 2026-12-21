@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
-import httpx
+import httpx2
 import pytest
 
 from app.llm.adapters import volcengine_client as client_module
@@ -43,20 +43,26 @@ async def test_generate_image_sends_normalized_authenticated_request(
     response = Mock(status_code=200)
     response.json.return_value = {"data": [{"url": "https://cdn.example/image.png"}]}
     transport = AsyncClient(response)
-    monkeypatch.setattr(client_module.httpx, "AsyncClient", lambda **_kwargs: transport)
+    monkeypatch.setattr(
+        client_module.httpx2, "AsyncClient", lambda **_kwargs: transport
+    )
 
     payload = {"model": "seedream", "prompt": "A lighthouse"}
     result = await make_client(timeout=12).generate_image(payload)
 
     assert result == {"data": [{"url": "https://cdn.example/image.png"}]}
+    from app.llm.client_headers import build_llm_client_headers
+
     transport.request.assert_awaited_once_with(
         "POST",
         "https://ark.example/api/v3/images/generations",
         json=payload,
-        headers={
-            "Authorization": "Bearer secret",
-            "Content-Type": "application/json",
-        },
+        headers=build_llm_client_headers(
+            {
+                "Authorization": "Bearer secret",
+                "Content-Type": "application/json",
+            }
+        ),
     )
 
 
@@ -81,7 +87,7 @@ async def test_request_maps_http_errors(
     response = Mock(status_code=status, text="unavailable")
     response.json.return_value = {"message": "provider message"}
     monkeypatch.setattr(
-        client_module.httpx,
+        client_module.httpx2,
         "AsyncClient",
         lambda **_kwargs: AsyncClient(response),
     )
@@ -100,7 +106,9 @@ async def test_request_deduplicates_v3_and_uses_text_for_non_json_error(
     response = Mock(status_code=502, text="bad gateway")
     response.json.side_effect = ValueError
     transport = AsyncClient(response)
-    monkeypatch.setattr(client_module.httpx, "AsyncClient", lambda **_kwargs: transport)
+    monkeypatch.setattr(
+        client_module.httpx2, "AsyncClient", lambda **_kwargs: transport
+    )
 
     with pytest.raises(ProviderError, match="bad gateway"):
         await make_client()._request("POST", "/v3/images/generations")
@@ -112,14 +120,14 @@ async def test_request_deduplicates_v3_and_uses_text_for_non_json_error(
 
 @pytest.mark.parametrize(
     "error",
-    [httpx.ReadTimeout("slow"), httpx.ConnectError("offline")],
+    [httpx2.ReadTimeout("slow"), httpx2.ConnectError("offline")],
 )
 @pytest.mark.asyncio
 async def test_request_maps_transport_errors(
-    monkeypatch: pytest.MonkeyPatch, error: httpx.RequestError
+    monkeypatch: pytest.MonkeyPatch, error: httpx2.RequestError
 ) -> None:
     monkeypatch.setattr(
-        client_module.httpx,
+        client_module.httpx2,
         "AsyncClient",
         lambda **_kwargs: AsyncClient(error=error),
     )

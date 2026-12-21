@@ -2,13 +2,14 @@ import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
-import httpx
+import httpx2
 import openai
 import pytest
 
 from app.api.v1.endpoints import prompt_generator
 from app.schemas.response import ResponseCode
 from app.llm.errors import InsufficientQuotaError
+from app.llm.types import ChatStreamChunk, ChatStreamDelta
 
 
 async def collect_events(response):
@@ -22,18 +23,24 @@ def mock_default_model(monkeypatch, model=None):
     return query
 
 
-class FakeChatModel:
+class FakeChatStream:
     def __init__(self, *contents, error=None):
         self.contents = contents
         self.error = error
         self.messages = None
+        self.model_id = None
 
-    async def astream(self, messages):
+    async def __call__(self, messages, model_id=None):
         self.messages = messages
+        self.model_id = model_id
         if self.error:
             raise self.error
         for content in self.contents:
-            yield SimpleNamespace(content=content)
+            yield ChatStreamChunk(
+                id="chunk-1",
+                model="test-model",
+                delta=ChatStreamDelta(content=content),
+            )
 
 
 @pytest.fixture
@@ -169,13 +176,10 @@ def test_tool_callable_name_is_preserved_alongside_display_label():
 
 @pytest.mark.asyncio
 async def test_generate_prompt_streams_content_and_audits(monkeypatch, audit_log):
-    model = SimpleNamespace(name="default-chat")
+    model = SimpleNamespace(id="model-uuid-1", name="default-chat")
     mock_default_model(monkeypatch, model)
-    chat_model = FakeChatModel("First", "", " second")
-    monkeypatch.setattr(
-        "app.llm.adapters.chat.factory.create_chat_model",
-        MagicMock(return_value=chat_model),
-    )
+    chat_stream = FakeChatStream("First", "", " second")
+    monkeypatch.setattr("app.llm.model_manager.chat_stream", chat_stream)
     body = prompt_generator.PromptGenerateRequest(
         description="Answer questions",
         language="en",
@@ -193,7 +197,8 @@ async def test_generate_prompt_streams_content_and_audits(monkeypatch, audit_log
     assert '"delta": "First"' in events
     assert '"delta": " second"' in events
     assert '"total_length": 12' in events
-    generated_prompt = chat_model.messages[0].content
+    generated_prompt = chat_stream.messages[0].content
+    assert chat_stream.model_id == "model-uuid-1"
     assert "Answer questions" in generated_prompt
     assert "Agent Name: Helper" in generated_prompt
     assert "Friendly and approachable" in generated_prompt
@@ -230,10 +235,10 @@ async def test_generate_prompt_reports_missing_model(monkeypatch, audit_log):
 
 @pytest.mark.asyncio
 async def test_generate_prompt_normalizes_provider_error(monkeypatch, audit_log):
-    mock_default_model(monkeypatch, SimpleNamespace(name="broken"))
+    mock_default_model(monkeypatch, SimpleNamespace(id="model-uuid-2", name="broken"))
     monkeypatch.setattr(
-        "app.llm.adapters.chat.factory.create_chat_model",
-        MagicMock(return_value=FakeChatModel(error=RuntimeError("secret"))),
+        "app.llm.model_manager.chat_stream",
+        FakeChatStream(error=RuntimeError("secret")),
     )
 
     events = await collect_events(
@@ -251,12 +256,11 @@ async def test_generate_prompt_normalizes_provider_error(monkeypatch, audit_log)
 
 @pytest.mark.asyncio
 async def test_optimize_prompt_streams_content_and_audits(monkeypatch, audit_log):
-    mock_default_model(monkeypatch, SimpleNamespace(name="optimizer"))
-    chat_model = FakeChatModel("Better")
-    monkeypatch.setattr(
-        "app.llm.adapters.chat.factory.create_chat_model",
-        MagicMock(return_value=chat_model),
+    mock_default_model(
+        monkeypatch, SimpleNamespace(id="model-uuid-3", name="optimizer")
     )
+    chat_stream = FakeChatStream("Better")
+    monkeypatch.setattr("app.llm.model_manager.chat_stream", chat_stream)
     request = MagicMock()
     user = MagicMock()
 
@@ -268,8 +272,9 @@ async def test_optimize_prompt_streams_content_and_audits(monkeypatch, audit_log
 
     assert '"delta": "Better"' in events
     assert '"total_length": 6' in events
-    assert "Old prompt" in chat_model.messages[0].content
-    assert "Be clearer" in chat_model.messages[0].content
+    assert "Old prompt" in chat_stream.messages[0].content
+    assert "Be clearer" in chat_stream.messages[0].content
+    assert chat_stream.model_id == "model-uuid-3"
     audit_log.assert_awaited_once_with(
         user=user,
         action="optimize_prompt",
@@ -302,9 +307,9 @@ async def test_optimize_prompt_reports_missing_model(
 
 @pytest.mark.asyncio
 async def test_optimize_prompt_normalizes_provider_error(monkeypatch, audit_log):
-    mock_default_model(monkeypatch, SimpleNamespace(name="broken"))
+    mock_default_model(monkeypatch, SimpleNamespace(id="model-uuid-4", name="broken"))
     monkeypatch.setattr(
-        "app.llm.adapters.chat.factory.create_chat_model",
+        "app.llm.model_manager.chat_stream",
         MagicMock(side_effect=RuntimeError("secret")),
     )
 
@@ -325,7 +330,7 @@ async def test_optimize_prompt_normalizes_provider_error(monkeypatch, audit_log)
 async def test_provider_quota_errors_are_safe_and_terminal(
     monkeypatch, audit_log, endpoint, typed
 ):
-    mock_default_model(monkeypatch, SimpleNamespace(name="default"))
+    mock_default_model(monkeypatch, SimpleNamespace(id="model-uuid-5", name="default"))
     body = {
         "error": {
             "message": "Call failed: Insufficient token quota. secret-provider-data",
@@ -338,15 +343,15 @@ async def test_provider_quota_errors_are_safe_and_terminal(
         if typed
         else openai.APIStatusError(
             "Call failed: Insufficient token quota.",
-            response=httpx.Response(
-                402, request=httpx.Request("POST", "https://example.test")
+            response=httpx2.Response(
+                402, request=httpx2.Request("POST", "https://example.test")
             ),
             body=body,
         )
     )
     monkeypatch.setattr(
-        "app.llm.adapters.chat.factory.create_chat_model",
-        MagicMock(return_value=FakeChatModel(error=error)),
+        "app.llm.model_manager.chat_stream",
+        FakeChatStream(error=error),
     )
     if endpoint == "generate":
         response = await prompt_generator.generate_prompt(

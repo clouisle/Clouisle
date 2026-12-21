@@ -10,6 +10,7 @@ import uuid
 from collections.abc import AsyncIterator
 from typing import Any
 
+from app.llm.client_headers import build_llm_client_headers, get_llm_client_headers
 from app.llm.errors import InvalidRequestError
 from app.llm.types import (
     Message,
@@ -617,13 +618,16 @@ class AnthropicAdapter(BaseChatAdapter):
 
         return new_system, anthropic_messages, anthropic_tools
 
-    def _client(self) -> Any:
+    def _client(self, headers: dict[str, str] | None = None) -> Any:
         from anthropic import AsyncAnthropic
 
         return AsyncAnthropic(
             api_key=self.api_key,
             base_url=self.base_url,
             timeout=self.http_timeout,
+            default_headers=headers
+            if headers is not None
+            else build_llm_client_headers(),
         )
 
     @staticmethod
@@ -1085,7 +1089,7 @@ class AnthropicAdapter(BaseChatAdapter):
         **kwargs: Any,
     ) -> ChatResponse:
         """非流式调用"""
-        client = self._client()
+        client = self._client(await get_llm_client_headers())
 
         try:
             request_params = self._request_params(messages, tools, kwargs)
@@ -1161,7 +1165,7 @@ class AnthropicAdapter(BaseChatAdapter):
         **kwargs: Any,
     ) -> AsyncIterator[ChatStreamChunk]:
         """流式调用"""
-        client = self._client()
+        client = self._client(await get_llm_client_headers())
 
         try:
             request_params = self._request_params(messages, tools, kwargs)

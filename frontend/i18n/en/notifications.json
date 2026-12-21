@@ -1,6 +1,7 @@
 {
   "notifications": {
     "title": "Message Center",
+    "openFullscreen": "Open in fullscreen",
     "description": "Manage personal messages and system notifications; contact people sharing any team",
     "searchPlaceholder": "Search notifications...",
     "unreadOnly": "Unread only",

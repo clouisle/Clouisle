@@ -9,6 +9,7 @@ import uuid
 from collections.abc import AsyncIterator
 from typing import Any
 
+from app.llm.client_headers import get_llm_client_headers
 from app.llm.types import (
     Message,
     MessageRole,
@@ -144,6 +145,7 @@ class OllamaAdapter(BaseChatAdapter):
             api_key=self.api_key or "ollama",
             base_url=self._get_base_url(),
             timeout=self.http_timeout,
+            default_headers=await get_llm_client_headers(),
         )
 
         try:
@@ -236,6 +238,7 @@ class OllamaAdapter(BaseChatAdapter):
             api_key=self.api_key or "ollama",
             base_url=self._get_base_url(),
             timeout=self.http_timeout,
+            default_headers=await get_llm_client_headers(),
         )
 
         try:

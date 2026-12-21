@@ -187,8 +187,16 @@ async def test_chat_builds_config_and_parses_tool_response(monkeypatch):
         },
     )
 
+    from app.llm.client_headers import build_llm_client_headers
+
     assert client_calls == [
-        {"api_key": "secret", "http_options": {"base_url": "https://gemini.invalid"}}
+        {
+            "api_key": "secret",
+            "http_options": {
+                "base_url": "https://gemini.invalid",
+                "headers": build_llm_client_headers(),
+            },
+        }
     ]
     request = models.generate_content.await_args.kwargs
     config = request["config"]

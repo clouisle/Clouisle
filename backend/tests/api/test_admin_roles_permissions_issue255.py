@@ -108,12 +108,20 @@ def admin_client():
     [
         ("get", "/roles", "admin:role:read"),
         ("post", "/roles", "admin:role:create"),
-        ("put", f"/roles/{uuid4()}", "admin:role:update"),
-        ("delete", f"/roles/{uuid4()}", "admin:role:delete"),
+        ("put", "/roles/00000000-0000-0000-0000-000000000001", "admin:role:update"),
+        ("delete", "/roles/00000000-0000-0000-0000-000000000002", "admin:role:delete"),
         ("get", "/permissions", "admin:permission:read"),
         ("post", "/permissions", "admin:permission:create"),
-        ("put", f"/permissions/{uuid4()}", "admin:permission:update"),
-        ("delete", f"/permissions/{uuid4()}", "admin:permission:delete"),
+        (
+            "put",
+            "/permissions/00000000-0000-0000-0000-000000000003",
+            "admin:permission:update",
+        ),
+        (
+            "delete",
+            "/permissions/00000000-0000-0000-0000-000000000004",
+            "admin:permission:delete",
+        ),
     ],
 )
 def test_routes_enforce_their_specific_permission(admin_client, method, path, required):
