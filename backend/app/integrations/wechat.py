@@ -11,7 +11,7 @@ from pathlib import PurePosixPath
 from urllib.parse import urlencode, urljoin, urlsplit
 from uuid import uuid4
 
-import httpx
+import httpx2
 from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
@@ -44,7 +44,7 @@ def _is_wechat_transport_log(rendered: str) -> bool:
 
 class _RedactWeChatTransport(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
-        # httpx logs the full QR/cursor/media query URL at INFO by default.
+        # httpx2 logs the full QR/cursor/media query URL at INFO by default.
         rendered = record.getMessage()
         if "HTTP Request:" in rendered and _is_wechat_transport_log(rendered):
             record.msg = "WeChat transport request (URL redacted)"
@@ -52,7 +52,7 @@ class _RedactWeChatTransport(logging.Filter):
         return True
 
 
-logging.getLogger("httpx").addFilter(_RedactWeChatTransport())
+logging.getLogger("httpx2").addFilter(_RedactWeChatTransport())
 
 
 class WeChatAPIError(RuntimeError):
@@ -84,12 +84,12 @@ class WeChatClient:
         base_url: str = API_BASE,
         token: str = "",
         *,
-        http: httpx.AsyncClient | None = None,
+        http: httpx2.AsyncClient | None = None,
     ):
         self.base_url = official_url(base_url)
         self.token = token
         self._owns_http = http is None
-        self.http = http or httpx.AsyncClient(follow_redirects=False, timeout=40.0)
+        self.http = http or httpx2.AsyncClient(follow_redirects=False, timeout=40.0)
 
     async def __aenter__(self):
         return self
@@ -139,7 +139,7 @@ class WeChatClient:
             if code:
                 raise WeChatAPIError(code)
             return data
-        except (httpx.HTTPError, ValueError) as exc:
+        except (httpx2.HTTPError, ValueError) as exc:
             raise WeChatAPIError() from exc
 
     async def get_qrcode(self) -> dict:
@@ -186,7 +186,7 @@ class WeChatClient:
                 "ilink/bot/getupdates", {"get_updates_buf": cursor}
             )
         except WeChatAPIError as exc:
-            if isinstance(exc.__cause__, httpx.ReadTimeout):
+            if isinstance(exc.__cause__, httpx2.ReadTimeout):
                 return {"msgs": [], "get_updates_buf": cursor}
             raise
 
@@ -261,7 +261,7 @@ class WeChatClient:
                 return param
         except WeChatAPIError:
             raise
-        except (httpx.HTTPError, ValueError) as exc:
+        except (httpx2.HTTPError, ValueError) as exc:
             raise WeChatAPIError("media_upload") from exc
 
     async def send_media(
@@ -358,5 +358,5 @@ class WeChatClient:
                 name,
                 mimetypes.guess_type(name)[0] or "application/octet-stream",
             )
-        except (httpx.HTTPError, ValueError, TypeError) as exc:
+        except (httpx2.HTTPError, ValueError, TypeError) as exc:
             raise WeChatAPIError("media_download") from exc

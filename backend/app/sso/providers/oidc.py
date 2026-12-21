@@ -3,7 +3,7 @@ import hashlib
 import secrets
 from typing import Any, Dict, Tuple
 
-import httpx
+import httpx2
 from joserfc import jwt
 
 from app.core.i18n import t
@@ -48,7 +48,7 @@ class OIDCProvider(BaseSSOProvider):
 
         # Build query string
         query_string = "&".join(
-            f"{k}={httpx.QueryParams({k: v})[k]}" for k, v in params.items()
+            f"{k}={httpx2.QueryParams({k: v})[k]}" for k, v in params.items()
         )
         authorization_url = f"{self.config['authorization_url']}?{query_string}"
 
@@ -111,7 +111,7 @@ class OIDCProvider(BaseSSOProvider):
         if client_secret:
             data["client_secret"] = client_secret
 
-        async with httpx.AsyncClient() as client:
+        async with httpx2.AsyncClient() as client:
             response = await client.post(
                 token_url, data=data, headers={"Accept": "application/json"}
             )
@@ -132,7 +132,7 @@ class OIDCProvider(BaseSSOProvider):
         """Fetch user information from userinfo endpoint"""
         userinfo_url = self.config["userinfo_url"]
 
-        async with httpx.AsyncClient() as client:
+        async with httpx2.AsyncClient() as client:
             response = await client.get(
                 userinfo_url, headers={"Authorization": f"Bearer {access_token}"}
             )

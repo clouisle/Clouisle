@@ -88,13 +88,13 @@ async def test_chat_helper_rejects_empty_response():
 @pytest.mark.anyio
 async def test_embedding_helper_forwards_config_and_translates_incompatible_response():
     embedding = SimpleNamespace(
-        aembed_query=AsyncMock(
+        embed=AsyncMock(
             side_effect=AttributeError("'str' object has no attribute 'data'")
         )
     )
 
     with patch(
-        "app.llm.adapters.embedding.factory.create_embedding_model",
+        "app.llm.adapters.embedding.create_embedding_adapter",
         return_value=embedding,
     ) as create_embedding:
         with pytest.raises(BusinessError) as exc_info:

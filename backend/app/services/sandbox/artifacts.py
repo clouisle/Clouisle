@@ -13,7 +13,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import aiofiles
-import httpx
+import httpx2
 
 from app.core.config import settings
 
@@ -267,16 +267,16 @@ class SandboxArtifactStore:
     ) -> dict[str, Any]:
         url = f"{self._upload_base_url()}{self.UPLOAD_ENDPOINT}"
         headers = self._upload_headers(content=content, filename=filename)
-        timeout = httpx.Timeout(self.REQUEST_TIMEOUT_SECONDS)
+        timeout = httpx2.Timeout(self.REQUEST_TIMEOUT_SECONDS)
         files = {"file": (filename, content, content_type)}
         try:
-            async with httpx.AsyncClient(timeout=timeout) as client:
+            async with httpx2.AsyncClient(timeout=timeout) as client:
                 response = await client.post(url, files=files, headers=headers)
                 response.raise_for_status()
-        except httpx.HTTPStatusError as exc:
+        except httpx2.HTTPStatusError as exc:
             detail = exc.response.text.strip() or str(exc)
             raise ValueError(f"Sandbox artifact upload failed: {detail}") from exc
-        except httpx.HTTPError as exc:
+        except httpx2.HTTPError as exc:
             raise ValueError(f"Sandbox artifact upload failed: {exc}") from exc
 
         payload = response.json()

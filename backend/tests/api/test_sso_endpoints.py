@@ -3,7 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from urllib.parse import parse_qs, urlsplit
 
-import httpx
+import httpx2
 import pytest
 import pytest_asyncio
 from fastapi import FastAPI
@@ -53,8 +53,8 @@ async def sso_app(monkeypatch):
     monkeypatch.setattr(sso.SiteSetting, "get_value", setting)
     monkeypatch.setattr(sso.AuditLogService, "log", AsyncMock())
     try:
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url="http://api"
+        async with httpx2.AsyncClient(
+            transport=httpx2.ASGITransport(app=app), base_url="http://api"
         ) as client:
             yield SimpleNamespace(client=client, actor=actor, provider=provider)
     finally:

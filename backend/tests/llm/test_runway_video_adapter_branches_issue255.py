@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-import httpx
+import httpx2
 import pytest
 
 from app.llm.adapters.video.runway import RunwayVideoAdapter
@@ -24,9 +24,9 @@ def mock_http(*responses):
     client = AsyncMock()
     client.__aenter__.return_value = client
     client.request.side_effect = [
-        httpx.Response(
+        httpx2.Response(
             200,
-            request=httpx.Request("GET", "https://runway.invalid"),
+            request=httpx2.Request("GET", "https://runway.invalid"),
             json=response,
         )
         for response in responses
@@ -169,7 +169,7 @@ async def test_polling_success_failure_and_timeout_use_mocked_http_and_sleep():
     )
     sleep = AsyncMock()
     with (
-        patch("httpx.AsyncClient", return_value=http_client),
+        patch("httpx2.AsyncClient", return_value=http_client),
         patch("asyncio.sleep", sleep),
     ):
         succeeded = await runway.client.wait_for_task("success")
@@ -180,7 +180,7 @@ async def test_polling_success_failure_and_timeout_use_mocked_http_and_sleep():
 
     timeout_client = mock_http(*[{"status": "PROCESSING"}] * 6)
     with (
-        patch("httpx.AsyncClient", return_value=timeout_client),
+        patch("httpx2.AsyncClient", return_value=timeout_client),
         patch("asyncio.sleep", AsyncMock()) as timeout_sleep,
         pytest.raises(ProviderError, match="timed out"),
     ):

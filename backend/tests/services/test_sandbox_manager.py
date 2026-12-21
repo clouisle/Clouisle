@@ -1120,7 +1120,7 @@ class TestSandboxManager:
         client = Client()
         async_client = Mock(return_value=client)
         monkeypatch.setattr(
-            "app.services.upload_gateway.httpx.AsyncClient", async_client
+            "app.services.upload_gateway.httpx2.AsyncClient", async_client
         )
         job = SandboxJob(
             command=["python3"],
@@ -1196,7 +1196,7 @@ class TestSandboxManager:
     async def test_upload_gateway_preserves_missing_and_wraps_network_error(
         self, monkeypatch
     ):
-        import httpx
+        import httpx2
 
         monkeypatch.setattr(settings, "API_INTERNAL_BASE_URL", "http://api:8000")
         monkeypatch.setattr(settings, "INTERNAL_API_TOKEN", "gateway-token")
@@ -1224,15 +1224,15 @@ class TestSandboxManager:
                 return None
 
         monkeypatch.setattr(
-            "app.services.upload_gateway.httpx.AsyncClient",
+            "app.services.upload_gateway.httpx2.AsyncClient",
             Mock(return_value=Client()),
         )
         with pytest.raises(FileNotFoundError, match="files/missing.bin"):
             await read_upload("files/missing.bin")
 
         monkeypatch.setattr(
-            "app.services.upload_gateway.httpx.AsyncClient",
-            Mock(side_effect=httpx.ConnectError("connection reset")),
+            "app.services.upload_gateway.httpx2.AsyncClient",
+            Mock(side_effect=httpx2.ConnectError("connection reset")),
         )
         with pytest.raises(UploadGatewayError, match="api gateway"):
             await read_upload("files/missing.bin")

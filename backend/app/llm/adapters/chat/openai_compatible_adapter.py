@@ -9,6 +9,7 @@ import uuid
 from collections.abc import AsyncIterator
 from typing import Any
 
+from app.llm.client_headers import get_llm_client_headers
 from app.llm.errors import InvalidRequestError
 from app.llm.types import (
     Message,
@@ -321,6 +322,7 @@ class OpenAICompatibleAdapter(BaseChatAdapter):
             api_key=api_key,
             base_url=base_url,
             timeout=self.http_timeout,
+            default_headers=await get_llm_client_headers(),
         )
 
         try:
@@ -438,6 +440,7 @@ class OpenAICompatibleAdapter(BaseChatAdapter):
             api_key=api_key,
             base_url=base_url,
             timeout=self.http_timeout,
+            default_headers=await get_llm_client_headers(),
         )
 
         try:

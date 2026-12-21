@@ -4,7 +4,7 @@ import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
-import httpx
+import httpx2
 import pytest
 
 from app.llm.adapters.decision.factory import create_decision_adapter
@@ -74,10 +74,10 @@ def test_decision_question_rejects_non_typesafe_criteria(question):
         DecisionQuestion(instructions="Evaluate this state", **question)
 
 
-def http_status_error(status: int, body: object) -> httpx.HTTPStatusError:
-    request = httpx.Request("POST", SYSTEMONE_URL)
-    response = httpx.Response(status, json=body, request=request)
-    return httpx.HTTPStatusError("boom", request=request, response=response)
+def http_status_error(status: int, body: object) -> httpx2.HTTPStatusError:
+    request = httpx2.Request("POST", SYSTEMONE_URL)
+    response = httpx2.Response(status, json=body, request=request)
+    return httpx2.HTTPStatusError("boom", request=request, response=response)
 
 
 def patch_client(response: Mock) -> Mock:
@@ -86,7 +86,7 @@ def patch_client(response: Mock) -> Mock:
     context = AsyncMock()
     context.__aenter__.return_value = client
     return patch(
-        "app.llm.adapters.decision.typesafe_adapter.httpx.AsyncClient",
+        "app.llm.adapters.decision.typesafe_adapter.httpx2.AsyncClient",
         return_value=context,
     )
 
@@ -117,7 +117,11 @@ class TestTypeSafeDecisionAdapter:
     def test_headers_and_payload_omit_missing_api_key_and_use_model_config(self):
         adapter = TypeSafeDecisionAdapter(build_config(api_key=None))
 
-        assert adapter._build_headers() == {"Content-Type": "application/json"}
+        from app.llm.client_headers import build_llm_client_headers
+
+        assert adapter._build_headers() == build_llm_client_headers(
+            {"Content-Type": "application/json"}
+        )
         payload = adapter._build_payload(build_request())
         assert payload["model"] == "jev-latest"
         assert payload["state"] == "I was charged twice for the same order."
@@ -231,12 +235,16 @@ class TestTypeSafeDecisionAdapter:
             result = asyncio.run(adapter.decide(build_request(), timeout=9))
 
         client_factory.assert_called_once_with(timeout=9)
+        from app.llm.client_headers import build_llm_client_headers
+
         client_factory.return_value.__aenter__.return_value.post.assert_awaited_once_with(
             SYSTEMONE_URL,
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": "Bearer secret",
-            },
+            headers=build_llm_client_headers(
+                {
+                    "Content-Type": "application/json",
+                    "Authorization": "Bearer secret",
+                }
+            ),
             json={
                 "state": "I was charged twice for the same order.",
                 "model": "jev-latest",
@@ -257,7 +265,7 @@ class TestTypeSafeDecisionAdapter:
         adapter = TypeSafeDecisionAdapter(build_config())
 
         with patch(
-            "app.llm.adapters.decision.typesafe_adapter.httpx.AsyncClient"
+            "app.llm.adapters.decision.typesafe_adapter.httpx2.AsyncClient"
         ) as client_factory:
             result = asyncio.run(adapter.decide(build_request(questions={})))
 
@@ -297,14 +305,14 @@ class TestTypeSafeDecisionAdapter:
         adapter = TypeSafeDecisionAdapter(build_config())
 
         timeout_response = Mock()
-        timeout_response.raise_for_status.side_effect = httpx.ConnectTimeout("slow")
+        timeout_response.raise_for_status.side_effect = httpx2.ConnectTimeout("slow")
         with patch_client(timeout_response):
             with pytest.raises(LLMTimeoutError) as timeout_exc:
                 asyncio.run(adapter.decide(build_request()))
         assert timeout_exc.value.timeout == 60.0
 
         broken_response = Mock()
-        broken_response.raise_for_status.side_effect = httpx.ConnectError("refused")
+        broken_response.raise_for_status.side_effect = httpx2.ConnectError("refused")
         with patch_client(broken_response):
             with pytest.raises(ProviderError):
                 asyncio.run(adapter.decide(build_request()))
@@ -336,12 +344,12 @@ class TestTypeSafeDecisionAdapter:
             == "TypeSafe request failed with status 503"
         )
 
-        plain = httpx.Response(
+        plain = httpx2.Response(
             502,
             content=b"<html>bad gateway</html>",
-            request=httpx.Request("POST", SYSTEMONE_URL),
+            request=httpx2.Request("POST", SYSTEMONE_URL),
         )
-        error = httpx.HTTPStatusError(
+        error = httpx2.HTTPStatusError(
             "bad gateway", request=plain.request, response=plain
         )
         assert (
@@ -349,12 +357,12 @@ class TestTypeSafeDecisionAdapter:
             == "TypeSafe request failed with status 502"
         )
 
-        listed = httpx.Response(
+        listed = httpx2.Response(
             500,
             json=[{"detail": "shape changed"}],
-            request=httpx.Request("POST", SYSTEMONE_URL),
+            request=httpx2.Request("POST", SYSTEMONE_URL),
         )
-        listed_error = httpx.HTTPStatusError(
+        listed_error = httpx2.HTTPStatusError(
             "server error", request=listed.request, response=listed
         )
         assert (

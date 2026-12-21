@@ -7,7 +7,7 @@ from urllib.parse import urlparse
 from uuid import UUID
 
 import aiofiles
-import httpx
+import httpx2
 
 from app.api.v1.endpoints.upload import infer_extension, save_generated_upload
 from app.llm.errors import InvalidRequestError, ProviderError
@@ -212,12 +212,12 @@ class MediaAssetService:
         workflow_run_id: UUID | None = None,
     ) -> ImageContent | VideoContent:
         url = content.url or ""
-        timeout = httpx.Timeout(self.REMOTE_TIMEOUT)
-        async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
+        timeout = httpx2.Timeout(self.REMOTE_TIMEOUT)
+        async with httpx2.AsyncClient(timeout=timeout, follow_redirects=True) as client:
             try:
                 response = await client.get(url)
                 response.raise_for_status()
-            except httpx.HTTPError as exc:
+            except httpx2.HTTPError as exc:
                 raise ProviderError(
                     message=f"Failed to download generated media: {exc}"
                 ) from exc

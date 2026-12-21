@@ -291,13 +291,13 @@ def _patch_http_client(
     fake_client.request = AsyncMock(return_value=fake_resp)
     fake_client.stream = Mock(return_value=StreamContext())
     fake_client.__aenter__ = AsyncMock(return_value=fake_client)
-    import httpx
+    import httpx2
 
     fake_httpx = SimpleNamespace(
-        AsyncClient=Mock(return_value=fake_client), HTTPError=httpx.HTTPError
+        AsyncClient=Mock(return_value=fake_client), HTTPError=httpx2.HTTPError
     )
-    monkeypatch.setattr(module, "httpx", fake_httpx)
-    monkeypatch.setattr(gateway_module, "httpx", fake_httpx)
+    monkeypatch.setattr(module, "httpx2", fake_httpx)
+    monkeypatch.setattr(gateway_module, "httpx2", fake_httpx)
     return fake_client
 
 
@@ -325,9 +325,9 @@ async def test_remote_read_file_preserves_missing_error(remote_processor, monkey
 
 @pytest.mark.asyncio
 async def test_remote_read_file_wraps_network_error(remote_processor, monkeypatch):
-    import httpx
+    import httpx2
 
-    _patch_http_client(monkeypatch, stream_error=httpx.ReadError("connection reset"))
+    _patch_http_client(monkeypatch, stream_error=httpx2.ReadError("connection reset"))
 
     with pytest.raises(UploadGatewayError, match="api gateway"):
         await remote_processor.read_file("documents/kb/doc.pdf")
@@ -337,17 +337,17 @@ async def test_remote_read_file_wraps_network_error(remote_processor, monkeypatc
 async def test_remote_processor_reads_through_internal_gateway_app(
     gateway_app, monkeypatch, tmp_path
 ):
-    import httpx
+    import httpx2
 
     monkeypatch.setattr(settings, "INTERNAL_API_TOKEN", "gateway-token")
     monkeypatch.setattr(settings, "INTERNAL_API_TOKEN_FILE", "")
     monkeypatch.setattr(settings, "UPLOAD_STORAGE_MODE", "remote")
     storage = _mock_storage(monkeypatch)
     processor = DocumentProcessor(upload_dir=str(tmp_path / "uploads" / "documents"))
-    transport = httpx.ASGITransport(app=gateway_app)
+    transport = httpx2.ASGITransport(app=gateway_app)
     monkeypatch.setattr(
         "app.services.upload_gateway.client",
-        lambda: httpx.AsyncClient(
+        lambda: httpx2.AsyncClient(
             transport=transport,
             base_url="http://gateway",
             headers={"Authorization": "Bearer gateway-token"},

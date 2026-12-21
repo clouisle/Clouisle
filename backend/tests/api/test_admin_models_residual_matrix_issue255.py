@@ -347,10 +347,12 @@ def test_api_key_validation(provider, key, raises):
 
 @pytest.mark.anyio
 async def test_embedding_rerank_and_audio_empty_results():
-    embedding = SimpleNamespace(aembed_query=AsyncMock(return_value=[]))
+    embedding = SimpleNamespace(
+        embed=AsyncMock(return_value=SimpleNamespace(embeddings=[]))
+    )
     with (
         patch(
-            "app.llm.adapters.embedding.factory.create_embedding_model",
+            "app.llm.adapters.embedding.create_embedding_adapter",
             return_value=embedding,
         ),
         pytest.raises(BusinessError),
@@ -360,13 +362,13 @@ async def test_embedding_rerank_and_audio_empty_results():
         )
 
     incompatible = SimpleNamespace(
-        aembed_query=AsyncMock(
+        embed=AsyncMock(
             side_effect=AttributeError("'str' object has no attribute 'data'")
         )
     )
     with (
         patch(
-            "app.llm.adapters.embedding.factory.create_embedding_model",
+            "app.llm.adapters.embedding.create_embedding_adapter",
             return_value=incompatible,
         ),
         pytest.raises(BusinessError),
@@ -375,11 +377,27 @@ async def test_embedding_rerank_and_audio_empty_results():
             ModelProvider.OPENAI, "embed", "sk-key", None, {}
         )
 
-    other_error = AttributeError("other")
-    embedding.aembed_query.side_effect = other_error
+    incompatible_payload = SimpleNamespace(
+        embed=AsyncMock(
+            side_effect=ValueError("Incompatible embedding response payload")
+        )
+    )
     with (
         patch(
-            "app.llm.adapters.embedding.factory.create_embedding_model",
+            "app.llm.adapters.embedding.create_embedding_adapter",
+            return_value=incompatible_payload,
+        ),
+        pytest.raises(BusinessError),
+    ):
+        await models._test_embedding_model(
+            ModelProvider.OPENAI, "embed", "sk-key", None, {}
+        )
+
+    other_error = AttributeError("other")
+    embedding.embed.side_effect = other_error
+    with (
+        patch(
+            "app.llm.adapters.embedding.create_embedding_adapter",
             return_value=embedding,
         ),
         pytest.raises(AttributeError) as exc,
@@ -500,8 +518,8 @@ async def test_create_model_accepts_supported_embedding_provider(
     assert resp["data"].model_id == "text-embedding-3-small"
 
 
-def test_create_embedding_model_rejects_unsupported_provider() -> None:
-    from app.llm.adapters.embedding.factory import create_embedding_model
+def test_create_embedding_adapter_rejects_unsupported_provider() -> None:
+    from app.llm.adapters.embedding import create_embedding_adapter
 
     config = SimpleNamespace(
         provider=ModelProvider.PIKA,
@@ -511,7 +529,7 @@ def test_create_embedding_model_rejects_unsupported_provider() -> None:
         config=None,
     )
     with pytest.raises(ValueError, match="Unsupported provider"):
-        create_embedding_model(config)
+        create_embedding_adapter(config)
 
 
 def test_validate_provider_model_type_handles_invalid_string_values() -> None:

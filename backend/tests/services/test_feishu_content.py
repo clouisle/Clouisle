@@ -1,6 +1,6 @@
 from unittest.mock import AsyncMock
 
-import httpx
+import httpx2
 import pytest
 
 from app.integrations import feishu_content as content
@@ -10,7 +10,7 @@ from app.integrations.feishu import FeishuAPIError, FeishuClient
 
 @pytest.fixture
 def transport_client(monkeypatch):
-    original = httpx.AsyncClient
+    original = httpx2.AsyncClient
     monkeypatch.setattr(content, "_pace", AsyncMock())
     monkeypatch.setattr(content.SiteSetting, "get_value", AsyncMock(return_value=1))
 
@@ -21,17 +21,17 @@ def transport_client(monkeypatch):
             requests.append(request)
             assert request.url.host == "open.feishu.cn"
             if request.url.path.endswith("/auth/v3/tenant_access_token/internal"):
-                return httpx.Response(
+                return httpx2.Response(
                     200, json={"code": 0, "tenant_access_token": "tenant-secret"}
                 )
             assert request.headers["authorization"] == "Bearer tenant-secret"
             return handler(request)
 
         monkeypatch.setattr(
-            content.httpx,
+            content.httpx2,
             "AsyncClient",
             lambda **kwargs: original(
-                transport=httpx.MockTransport(dispatch), **kwargs
+                transport=httpx2.MockTransport(dispatch), **kwargs
             ),
         )
         return FeishuClient("app", encrypt_secret("secret")), requests
@@ -43,9 +43,9 @@ def transport_client(monkeypatch):
 async def test_json_returns_full_envelope_and_preserves_api_error(transport_client):
     client, requests = transport_client(
         lambda request: (
-            httpx.Response(403, json={"code": 1069902, "msg": "denied"})
+            httpx2.Response(403, json={"code": 1069902, "msg": "denied"})
             if request.url.params.get("deny")
-            else httpx.Response(200, json={"code": 0, "data": {"value": "ok"}})
+            else httpx2.Response(200, json={"code": 0, "data": {"value": "ok"}})
         )
     )
     assert await content.request_json(client, "GET", "/drive/v1/example") == {
@@ -83,7 +83,7 @@ async def test_media_encodes_token_and_passes_permission_extra(transport_client)
             b"/open-apis/drive/v1/medias/token%2Fpart/download"
         )
         assert request.url.params["extra"] == extra
-        return httpx.Response(
+        return httpx2.Response(
             200, content=b"image", headers={"content-type": "image/png; charset=binary"}
         )
 
@@ -97,7 +97,7 @@ async def test_media_encodes_token_and_passes_permission_extra(transport_client)
 @pytest.mark.asyncio
 async def test_media_never_follows_credentialed_redirect(transport_client):
     client, requests = transport_client(
-        lambda _: httpx.Response(
+        lambda _: httpx2.Response(
             302, headers={"location": "https://attacker.test/stolen"}
         )
     )
@@ -107,7 +107,7 @@ async def test_media_never_follows_credentialed_redirect(transport_client):
     assert len(requests) == 2
 
 
-class Chunks(httpx.AsyncByteStream):
+class Chunks(httpx2.AsyncByteStream):
     def __init__(self):
         self.read_count = 0
 
@@ -120,7 +120,7 @@ class Chunks(httpx.AsyncByteStream):
 @pytest.mark.asyncio
 async def test_streaming_download_stops_at_configured_limit(transport_client):
     chunks = Chunks()
-    client, _ = transport_client(lambda _: httpx.Response(200, stream=chunks))
+    client, _ = transport_client(lambda _: httpx2.Response(200, stream=chunks))
     with pytest.raises(FeishuAPIError, match="size limit"):
         await content.download_media(client, "token")
     assert chunks.read_count == 17
@@ -130,7 +130,7 @@ async def test_streaming_download_stops_at_configured_limit(transport_client):
 async def test_oversized_content_length_rejected_before_reading(transport_client):
     chunks = Chunks()
     client, _ = transport_client(
-        lambda _: httpx.Response(
+        lambda _: httpx2.Response(
             200, stream=chunks, headers={"content-length": str(1024 * 1024 + 1)}
         )
     )
@@ -150,7 +150,7 @@ async def test_oversized_content_length_rejected_before_reading(transport_client
 async def test_binary_api_errors_are_not_imported_as_content(
     transport_client, status, payload
 ):
-    client, _ = transport_client(lambda _: httpx.Response(status, json=payload))
+    client, _ = transport_client(lambda _: httpx2.Response(status, json=payload))
     with pytest.raises(FeishuAPIError) as raised:
         await content.download_media(client, "token")
     assert raised.value.code == 1770032
@@ -161,10 +161,10 @@ async def test_binary_api_errors_are_not_imported_as_content(
 @pytest.mark.parametrize(
     "response",
     [
-        httpx.Response(206, content=b"partial"),
-        httpx.Response(200, content=b"short", headers={"content-length": "100"}),
-        httpx.Response(200, content=b""),
-        httpx.Response(200, content=b"file", headers={"content-length": "invalid"}),
+        httpx2.Response(206, content=b"partial"),
+        httpx2.Response(200, content=b"short", headers={"content-length": "100"}),
+        httpx2.Response(200, content=b""),
+        httpx2.Response(200, content=b"file", headers={"content-length": "invalid"}),
     ],
 )
 async def test_incomplete_or_invalid_downloads_fail(transport_client, response):
@@ -178,7 +178,7 @@ async def test_file_uses_metadata_original_name_and_mime_extension(transport_cli
     def handler(request):
         if request.url.path.endswith("/metas/batch_query"):
             assert b'"doc_type":"file"' in request.content
-            return httpx.Response(
+            return httpx2.Response(
                 200,
                 json={
                     "code": 0,
@@ -195,7 +195,7 @@ async def test_file_uses_metadata_original_name_and_mime_extension(transport_cli
                 },
             )
         assert request.url.path == "/open-apis/drive/v1/files/file/download"
-        return httpx.Response(
+        return httpx2.Response(
             200, content=b"%PDF-1.7", headers={"content-type": "application/pdf"}
         )
 
@@ -209,7 +209,7 @@ async def test_file_uses_metadata_original_name_and_mime_extension(transport_cli
 @pytest.mark.asyncio
 async def test_file_sanitizes_rfc5987_filename(transport_client):
     client, _ = transport_client(
-        lambda _: httpx.Response(
+        lambda _: httpx2.Response(
             200,
             content=b"text",
             headers={
@@ -224,7 +224,7 @@ async def test_file_sanitizes_rfc5987_filename(transport_client):
 
 @pytest.mark.asyncio
 async def test_file_rejects_unsupported_parser_extension(transport_client):
-    client, _ = transport_client(lambda _: httpx.Response(200, content=b"archive"))
+    client, _ = transport_client(lambda _: httpx2.Response(200, content=b"archive"))
     with pytest.raises(content.UnsupportedContentError, match=".zip"):
         await content.download_file(client, "token", "archive.zip")
 
@@ -244,7 +244,7 @@ async def test_file_rejects_unsupported_parser_extension(transport_client):
 )
 async def test_invalid_file_metadata_fails_before_download(transport_client, data):
     client, requests = transport_client(
-        lambda _: httpx.Response(200, json={"code": 0, "data": data})
+        lambda _: httpx2.Response(200, json={"code": 0, "data": data})
     )
     with pytest.raises(FeishuAPIError, match="metadata"):
         await content.download_file(client, "token")
@@ -274,17 +274,17 @@ async def test_export_polls_supported_statuses_and_uses_export_download(
         if request.method == "POST":
             assert request.url.path == "/open-apis/drive/v1/export_tasks"
             assert b'"file_extension":"docx"' in request.content
-            return httpx.Response(200, json={"code": 0, "data": {"ticket": "ticket"}})
+            return httpx2.Response(200, json={"code": 0, "data": {"ticket": "ticket"}})
         if request.url.path.endswith("/ticket"):
             assert request.url.params["token"] == "doc-token"
-            return httpx.Response(
+            return httpx2.Response(
                 200, json={"code": 0, "data": {"result": next(states)}}
             )
         assert (
             request.url.path
             == "/open-apis/drive/v1/export_tasks/file/export-token/download"
         )
-        return httpx.Response(200, content=b"docx")
+        return httpx2.Response(200, content=b"docx")
 
     client, _ = transport_client(handler)
     result = await content.export_document(client, "doc-token", "doc", "docx")
@@ -311,7 +311,7 @@ async def test_export_polls_supported_statuses_and_uses_export_download(
 async def test_failed_or_malformed_exports_never_download(transport_client, result):
     def handler(request):
         data = {"ticket": "ticket"} if request.method == "POST" else {"result": result}
-        return httpx.Response(200, json={"code": 0, "data": data})
+        return httpx2.Response(200, json={"code": 0, "data": data})
 
     client, requests = transport_client(handler)
     with pytest.raises(FeishuAPIError):
@@ -323,13 +323,13 @@ async def test_failed_or_malformed_exports_never_download(transport_client, resu
 async def test_export_rejects_size_mismatch(transport_client):
     def handler(request):
         if request.url.path.endswith("/download"):
-            return httpx.Response(200, content=b"partial")
+            return httpx2.Response(200, content=b"partial")
         data = (
             {"ticket": "ticket"}
             if request.method == "POST"
             else {"result": export_result()}
         )
-        return httpx.Response(200, json={"code": 0, "data": data})
+        return httpx2.Response(200, json={"code": 0, "data": data})
 
     client, _ = transport_client(handler)
     with pytest.raises(FeishuAPIError, match="size does not match"):
@@ -376,7 +376,7 @@ async def test_content_limit_matches_upload_setting_bounds(
 @pytest.mark.asyncio
 async def test_named_json_file_with_code_fields_is_not_api_error(transport_client):
     client, _ = transport_client(
-        lambda _: httpx.Response(
+        lambda _: httpx2.Response(
             200,
             json={"code": 123, "msg": "real document content"},
             headers={"content-disposition": 'attachment; filename="record.json"'},
@@ -395,7 +395,7 @@ async def test_oversized_export_result_never_requests_download(transport_client)
             if request.method == "POST"
             else {"result": export_result(file_size=1024 * 1024 + 1)}
         )
-        return httpx.Response(200, json={"code": 0, "data": data})
+        return httpx2.Response(200, json={"code": 0, "data": data})
 
     client, requests = transport_client(handler)
     with pytest.raises(FeishuAPIError, match="size limit"):
@@ -414,15 +414,15 @@ async def test_export_download_checks_decoded_size_and_accepts_gzip_encoding(
     encoded = gzip.compress(decoded)
     states = iter(
         [
-            httpx.Response(200, json={"code": 0, "data": {"ticket": "task"}}),
-            httpx.Response(
+            httpx2.Response(200, json={"code": 0, "data": {"ticket": "task"}}),
+            httpx2.Response(
                 200,
                 json={
                     "code": 0,
                     "data": {"result": export_result(file_size=len(decoded))},
                 },
             ),
-            httpx.Response(
+            httpx2.Response(
                 200,
                 content=encoded,
                 headers={

@@ -12,6 +12,7 @@ import uuid
 from collections.abc import AsyncIterator
 from typing import Any
 
+from app.llm.client_headers import build_llm_client_headers, get_llm_client_headers
 from app.llm.errors import InvalidRequestError, ProviderError
 from app.llm.types import (
     Message,
@@ -687,13 +688,19 @@ class GeminiAdapter(BaseChatAdapter):
             total_input_tokens=prompt + tool_use_prompt,
         )
 
-    def _client(self) -> Any:
+    def _client(self, headers: dict[str, str] | None = None) -> Any:
         from google import genai
 
-        client_kwargs: dict[str, Any] = {"api_key": self.api_key}
+        http_options: dict[str, Any] = {
+            "headers": headers if headers is not None else build_llm_client_headers()
+        }
         if self.base_url:
             # google-genai 使用 http_options 设置自定义端点
-            client_kwargs["http_options"] = {"base_url": self.base_url}
+            http_options["base_url"] = self.base_url
+        client_kwargs: dict[str, Any] = {
+            "api_key": self.api_key,
+            "http_options": http_options,
+        }
         return genai.Client(**client_kwargs)
 
     def _generation_config(self, kwargs: dict[str, Any]) -> dict[str, Any]:
@@ -780,7 +787,7 @@ class GeminiAdapter(BaseChatAdapter):
         **kwargs: Any,
     ) -> ChatResponse:
         """非流式调用"""
-        client = self._client()
+        client = self._client(await get_llm_client_headers())
         try:
             request_kwargs = self._request_kwargs(messages, tools, kwargs)
             response = await client.aio.models.generate_content(**request_kwargs)
@@ -825,7 +832,7 @@ class GeminiAdapter(BaseChatAdapter):
         **kwargs: Any,
     ) -> AsyncIterator[ChatStreamChunk]:
         """流式调用"""
-        client = self._client()
+        client = self._client(await get_llm_client_headers())
         stream: Any = None
         try:
             request_kwargs = self._request_kwargs(messages, tools, kwargs)

@@ -4,7 +4,7 @@ from enum import Enum
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
-import httpx
+import httpx2
 import pytest
 
 from app.llm.adapters.image.google import GoogleImageAdapter
@@ -249,7 +249,7 @@ class FakeAsyncClient:
 
 
 def test_fetch_remote_image_success_and_content_type_fallback(monkeypatch):
-    monkeypatch.setattr(httpx, "AsyncClient", FakeAsyncClient)
+    monkeypatch.setattr(httpx2, "AsyncClient", FakeAsyncClient)
     response = SimpleNamespace(
         content=b"remote", headers={"content-type": "image/webp; charset=binary"}
     )
@@ -267,8 +267,8 @@ def test_fetch_remote_image_success_and_content_type_fallback(monkeypatch):
 
 
 def test_fetch_remote_image_wraps_http_errors(monkeypatch):
-    monkeypatch.setattr(httpx, "AsyncClient", FakeAsyncClient)
-    FakeAsyncClient.error = httpx.ConnectError("offline")
+    monkeypatch.setattr(httpx2, "AsyncClient", FakeAsyncClient)
+    FakeAsyncClient.error = httpx2.ConnectError("offline")
     with pytest.raises(ProviderError, match="offline"):
         asyncio.run(
             adapter()._fetch_remote_image("https://fake.invalid/reference", "image/png")

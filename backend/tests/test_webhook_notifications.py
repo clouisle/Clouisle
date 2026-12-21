@@ -52,7 +52,7 @@ async def test_send_webhook_posts_rendered_json_with_signature(monkeypatch):
             }
         ),
     )
-    monkeypatch.setattr(webhook.httpx, "AsyncClient", lambda **kwargs: client)
+    monkeypatch.setattr(webhook.httpx2, "AsyncClient", lambda **kwargs: client)
 
     assert await webhook.send_webhook_notification('A "title"', "Content") is True
 
@@ -97,7 +97,7 @@ async def test_send_webhook_uses_get_parameters_and_reports_non_success(monkeypa
             }
         ),
     )
-    monkeypatch.setattr(webhook.httpx, "AsyncClient", lambda **kwargs: client)
+    monkeypatch.setattr(webhook.httpx2, "AsyncClient", lambda **kwargs: client)
 
     assert (
         await webhook.send_webhook_notification("Title", "Content", "https://app.test")

@@ -2,7 +2,7 @@ import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-import httpx
+import httpx2
 import pytest
 
 from app.llm.adapters.video.luma import LumaVideoAdapter
@@ -10,7 +10,7 @@ from app.llm.errors import InvalidRequestError, ProviderError
 from app.llm.types import ImageContent, TaskStatus, VideoGenerationRequest
 
 
-REAL_ASYNC_CLIENT = httpx.AsyncClient
+REAL_ASYNC_CLIENT = httpx2.AsyncClient
 
 
 def adapter(**config):
@@ -25,9 +25,9 @@ def adapter(**config):
 
 
 def mock_http(monkeypatch, handler):
-    transport = httpx.MockTransport(handler)
+    transport = httpx2.MockTransport(handler)
     monkeypatch.setattr(
-        httpx,
+        httpx2,
         "AsyncClient",
         lambda *args, **kwargs: REAL_ASYNC_CLIENT(*args, transport=transport, **kwargs),
     )
@@ -130,7 +130,7 @@ async def test_generate_success_failure_and_missing_id_with_mocked_http(monkeypa
 
     def handler(request):
         requests.append(request)
-        return httpx.Response(200, json=next(responses))
+        return httpx2.Response(200, json=next(responses))
 
     mock_http(monkeypatch, handler)
     luma = adapter()
@@ -146,7 +146,7 @@ async def test_generate_success_failure_and_missing_id_with_mocked_http(monkeypa
     assert failed.status == TaskStatus.FAILED
     assert failed.video is None
     assert failed.error == "blocked"
-    assert requests[0].url == httpx.URL("https://luma.invalid/v1/generations")
+    assert requests[0].url == httpx2.URL("https://luma.invalid/v1/generations")
     assert requests[0].headers["authorization"] == "Bearer test-key"
     assert json.loads(requests[0].content)["prompt"] == "Orbit"
 
@@ -163,7 +163,7 @@ async def test_polling_terminal_states_and_timeout_use_mocked_http_and_sleep(
             {"state": "cancelled"},
         ]
     )
-    mock_http(monkeypatch, lambda request: httpx.Response(200, json=next(responses)))
+    mock_http(monkeypatch, lambda request: httpx2.Response(200, json=next(responses)))
     luma = adapter(poll_interval_seconds=1, task_timeout_seconds=5)
 
     with patch("asyncio.sleep", AsyncMock()) as sleep:
@@ -178,7 +178,7 @@ async def test_polling_terminal_states_and_timeout_use_mocked_http_and_sleep(
 
     mock_http(
         monkeypatch,
-        lambda request: httpx.Response(200, json={"state": "processing"}),
+        lambda request: httpx2.Response(200, json={"state": "processing"}),
     )
     with (
         patch("asyncio.sleep", AsyncMock()) as timeout_sleep,
@@ -191,7 +191,7 @@ async def test_polling_terminal_states_and_timeout_use_mocked_http_and_sleep(
 @pytest.mark.anyio
 @pytest.mark.parametrize(
     "error",
-    [httpx.ReadTimeout("slow"), httpx.ConnectError("offline")],
+    [httpx2.ReadTimeout("slow"), httpx2.ConnectError("offline")],
 )
 async def test_http_errors_are_translated(monkeypatch, error):
     def handler(request):

@@ -19,7 +19,7 @@ import time
 import uuid
 from typing import Any
 
-import httpx
+import httpx2
 from clouisle_harness.errors import ConfigurationError
 from harbor.agents.base import BaseAgent
 
@@ -175,7 +175,7 @@ class ClouisleAgent(BaseAgent):
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
         }
-        async with httpx.AsyncClient(
+        async with httpx2.AsyncClient(
             base_url=self.base_url,
             timeout=self.request_timeout,
         ) as client:
@@ -185,7 +185,7 @@ class ClouisleAgent(BaseAgent):
                     json={"message": instruction},
                     headers=headers,
                 )
-            except httpx.HTTPError as exc:
+            except httpx2.HTTPError as exc:
                 # No run_id means the submission outcome is unknowable. Never
                 # retry: a duplicate run could execute tools twice.
                 metadata["submission_unknown"] = True
@@ -211,7 +211,7 @@ class ClouisleAgent(BaseAgent):
 
     async def _poll(
         self,
-        client: httpx.AsyncClient,
+        client: httpx2.AsyncClient,
         headers: dict[str, str],
         run_id: str,
         deadline: float,
@@ -234,7 +234,7 @@ class ClouisleAgent(BaseAgent):
                     headers=headers,
                     timeout=poll_timeout,
                 )
-            except httpx.HTTPError:
+            except httpx2.HTTPError:
                 sleep_for = min(
                     self.poll_interval, max(0.0, deadline - time.monotonic())
                 )
@@ -279,7 +279,7 @@ class ClouisleAgent(BaseAgent):
 
     async def _stop_waiting(
         self,
-        client: httpx.AsyncClient,
+        client: httpx2.AsyncClient,
         headers: dict[str, str],
         run_id: str,
         trial_id: str,
@@ -296,7 +296,7 @@ class ClouisleAgent(BaseAgent):
                 headers=headers,
                 timeout=request_timeout,
             )
-        except httpx.HTTPError:
+        except httpx2.HTTPError:
             metadata["waiting_stop_unconfirmed"] = True
             return False
         if response.status_code >= 400:
@@ -321,7 +321,7 @@ class ClouisleAgent(BaseAgent):
         )
 
 
-def _data_of(response: httpx.Response) -> dict[str, Any]:
+def _data_of(response: httpx2.Response) -> dict[str, Any]:
     try:
         body = response.json()
     except ValueError:

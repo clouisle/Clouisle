@@ -6,9 +6,10 @@ from __future__ import annotations
 
 from typing import Any
 
-import httpx
+import httpx2
 
 from app.core.i18n import t
+from app.llm.client_headers import get_llm_client_headers
 from app.llm.adapters.media_utils import (
     append_prompt_directives,
     infer_format,
@@ -59,23 +60,28 @@ class SiliconFlowImageAdapter(BaseImageAdapter):
     ) -> ImageGenerationResponse:
         payload = self._build_payload(request)
 
+        headers = await get_llm_client_headers(
+            {
+                "Authorization": f"Bearer {self.api_key}",
+                "Content-Type": "application/json",
+            }
+        )
         try:
-            async with httpx.AsyncClient(timeout=self._get_request_timeout()) as client:
+            async with httpx2.AsyncClient(
+                timeout=self._get_request_timeout()
+            ) as client:
                 response = await client.post(
                     self._build_url("/images/generations"),
                     json=payload,
-                    headers={
-                        "Authorization": f"Bearer {self.api_key}",
-                        "Content-Type": "application/json",
-                    },
+                    headers=headers,
                 )
-        except httpx.TimeoutException as exc:
+        except httpx2.TimeoutException as exc:
             raise ProviderError(
                 message=t("siliconflow_request_timeout"),
                 provider=self.provider,
                 model=self.model_id,
             ) from exc
-        except httpx.RequestError as exc:
+        except httpx2.RequestError as exc:
             raise ProviderError(
                 message=f"SiliconFlow request failed: {exc}",
                 provider=self.provider,
@@ -219,7 +225,7 @@ class SiliconFlowImageAdapter(BaseImageAdapter):
 
         return ImageGenerationResponse(images=images, model=self.model_id)
 
-    def _raise_for_status(self, response: httpx.Response) -> None:
+    def _raise_for_status(self, response: httpx2.Response) -> None:
         if response.status_code == 200:
             return
 
@@ -264,7 +270,7 @@ class SiliconFlowImageAdapter(BaseImageAdapter):
             model=self.model_id,
         )
 
-    def _extract_error_message(self, response: httpx.Response) -> str:
+    def _extract_error_message(self, response: httpx2.Response) -> str:
         try:
             data = response.json()
         except ValueError:

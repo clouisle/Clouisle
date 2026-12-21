@@ -9,8 +9,9 @@ Nothing is generated, so the payload has no chat/streaming shape.
 import logging
 from typing import Any
 
-import httpx
+import httpx2
 
+from app.llm.client_headers import build_llm_client_headers, get_llm_client_headers
 from app.llm.errors import (
     AuthenticationError,
     InsufficientQuotaError,
@@ -62,7 +63,7 @@ class TypeSafeDecisionAdapter(BaseDecisionAdapter):
         api_key = getattr(self.model_config, "api_key", None)
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
-        return headers
+        return build_llm_client_headers(headers)
 
     def _build_payload(self, request: DecisionRequest) -> dict[str, Any]:
         return {
@@ -109,7 +110,7 @@ class TypeSafeDecisionAdapter(BaseDecisionAdapter):
             total_input_tokens=input_tokens,
         )
 
-    def _map_http_error(self, exc: httpx.HTTPStatusError) -> LLMError:
+    def _map_http_error(self, exc: httpx2.HTTPStatusError) -> LLMError:
         status = exc.response.status_code
         provider = self._provider_value() or None
         model = str(getattr(self.model_config, "model_id", "") or "") or None
@@ -140,25 +141,26 @@ class TypeSafeDecisionAdapter(BaseDecisionAdapter):
         provider = self._provider_value() or None
         model = str(getattr(self.model_config, "model_id", "") or "") or None
 
+        headers = await get_llm_client_headers(self._build_headers())
         try:
-            async with httpx.AsyncClient(timeout=timeout) as client:
+            async with httpx2.AsyncClient(timeout=timeout) as client:
                 response = await client.post(
                     self._get_endpoint(),
-                    headers=self._build_headers(),
+                    headers=headers,
                     json=self._build_payload(request),
                 )
                 response.raise_for_status()
                 data = response.json()
-        except httpx.HTTPStatusError as exc:
+        except httpx2.HTTPStatusError as exc:
             raise self._map_http_error(exc) from exc
-        except httpx.TimeoutException as exc:
+        except httpx2.TimeoutException as exc:
             raise LLMTimeoutError(
                 message=f"TypeSafe request timed out after {timeout}s",
                 timeout=timeout,
                 provider=provider,
                 model=model,
             ) from exc
-        except httpx.RequestError as exc:
+        except httpx2.RequestError as exc:
             raise ProviderError(
                 message=f"TypeSafe request failed: {exc}",
                 provider=provider,
@@ -179,7 +181,7 @@ class TypeSafeDecisionAdapter(BaseDecisionAdapter):
         )
 
 
-def _error_message(response: httpx.Response) -> str:
+def _error_message(response: httpx2.Response) -> str:
     try:
         payload = response.json()
     except ValueError:

@@ -5,7 +5,7 @@ OCR adapter base class and shared HTTP error mapping.
 from abc import ABC, abstractmethod
 from typing import Any
 
-import httpx
+import httpx2
 
 from app.llm.errors import (
     AuthenticationError,
@@ -28,7 +28,7 @@ def provider_value(model_config: Any) -> str:
     return str(provider)
 
 
-def error_message(response: httpx.Response, provider: str) -> str:
+def error_message(response: httpx2.Response, provider: str) -> str:
     """Extract a human-readable error message from a provider error body."""
     try:
         payload = response.json()
@@ -46,7 +46,7 @@ def error_message(response: httpx.Response, provider: str) -> str:
 
 
 def map_http_error(
-    exc: httpx.HTTPStatusError, provider: str | None, model: str | None
+    exc: httpx2.HTTPStatusError, provider: str | None, model: str | None
 ) -> LLMError:
     """Map an HTTP status to the shared LLM error hierarchy."""
     status = exc.response.status_code
@@ -109,7 +109,7 @@ class BaseOCRAdapter(ABC):
         )
 
     def _parse_http_response(
-        self, response: httpx.Response, request: OCRRequest
+        self, response: httpx2.Response, request: OCRRequest
     ) -> OCRResponse:
         """Map invalid successful responses without masking request errors."""
         try:

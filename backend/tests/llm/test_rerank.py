@@ -102,11 +102,15 @@ class TestOpenAICompatibleRerankAdapter:
             }
         )
 
+        from app.llm.client_headers import build_llm_client_headers
+
         assert adapter._get_endpoint() == "https://rerank.example/v1/rerank"
-        assert adapter._build_headers() == {
-            "Content-Type": "application/json",
-            "Authorization": "Bearer secret",
-        }
+        assert adapter._build_headers() == build_llm_client_headers(
+            {
+                "Content-Type": "application/json",
+                "Authorization": "Bearer secret",
+            }
+        )
         assert adapter._build_payload(
             "query",
             ["first", "second"],
@@ -130,7 +134,11 @@ class TestOpenAICompatibleRerankAdapter:
         with pytest.raises(ValueError, match="base_url"):
             adapter._get_endpoint()
 
-        assert adapter._build_headers() == {"Content-Type": "application/json"}
+        from app.llm.client_headers import build_llm_client_headers
+
+        assert adapter._build_headers() == build_llm_client_headers(
+            {"Content-Type": "application/json"}
+        )
         assert "top_n" not in adapter._build_payload("query", ["doc"], None)
 
     def test_parses_results_and_usage_boundaries(self):
@@ -173,18 +181,22 @@ class TestOpenAICompatibleRerankAdapter:
         context.__aenter__.return_value = client
 
         with patch(
-            "app.llm.adapters.rerank.openai_compatible_adapter.httpx.AsyncClient",
+            "app.llm.adapters.rerank.openai_compatible_adapter.httpx2.AsyncClient",
             return_value=context,
         ) as client_factory:
             result = asyncio.run(adapter.rerank("query", ["doc"], top_n=1, timeout=9))
 
         client_factory.assert_called_once_with(timeout=9)
+        from app.llm.client_headers import build_llm_client_headers
+
         client.post.assert_awaited_once_with(
             "https://rerank.example/v1/rerank",
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": "Bearer secret",
-            },
+            headers=build_llm_client_headers(
+                {
+                    "Content-Type": "application/json",
+                    "Authorization": "Bearer secret",
+                }
+            ),
             json={
                 "model": "rerank-model",
                 "query": "query",
@@ -201,7 +213,7 @@ class TestOpenAICompatibleRerankAdapter:
         adapter = self.build_adapter()
 
         with patch(
-            "app.llm.adapters.rerank.openai_compatible_adapter.httpx.AsyncClient"
+            "app.llm.adapters.rerank.openai_compatible_adapter.httpx2.AsyncClient"
         ) as client_factory:
             result = asyncio.run(adapter.rerank("query", []))
 

@@ -19,9 +19,6 @@ from collections.abc import AsyncIterator, Sequence
 from uuid import UUID
 from typing import Any
 
-from langchain_core.embeddings import Embeddings
-from langchain_core.language_models.chat_models import BaseChatModel
-
 from app.core.i18n import t
 from app.models.model import Model, ModelType, TeamModel, ModelProvider
 from app.schemas.response import BusinessError, ResponseCode
@@ -33,9 +30,8 @@ from app.services.usage_tracker import usage_tracker, QuotaExceededError
 
 from .adapters import (
     create_audio_generation_adapter,
-    create_chat_model,
     create_decision_adapter,
-    create_embedding_model,
+    create_embedding_adapter,
     create_image_adapter,
     create_ocr_adapter,
     create_rerank_adapter,
@@ -43,7 +39,6 @@ from .adapters import (
     create_tts_adapter,
     create_video_adapter,
 )
-from app.llm.adapters.embedding import create_embedding_adapter
 from .adapters.chat import (
     BaseChatAdapter,
     OpenAIAdapter,
@@ -114,9 +109,6 @@ class ModelManager:
 
         # Embedding
         vectors = await model_manager.embed(["text1", "text2"])
-
-        # 获取 LangChain 原生模型
-        chat_model = await model_manager.get_chat_model()
     """
 
     # ==================== 内部辅助方法 ====================
@@ -497,19 +489,6 @@ class ModelManager:
                 e, model_config.provider, model_config.model_id
             ) from e
 
-    async def get_chat_model(self, model_id: str | None = None) -> BaseChatModel:
-        """
-        获取 LangChain Chat 模型实例，用于高级用法
-
-        Args:
-            model_id: 模型 ID
-
-        Returns:
-            BaseChatModel: LangChain 模型实例
-        """
-        model_config = await self._get_model_config(model_id, ModelType.CHAT)
-        return create_chat_model(model_config)
-
     # ==================== Embedding 方法 ====================
 
     async def embed(
@@ -528,10 +507,11 @@ class ModelManager:
             list[list[float]]: 嵌入向量列表
         """
         model_config = await self._get_model_config(model_id, ModelType.EMBEDDING)
-        embedding_model = create_embedding_model(model_config)
+        adapter = create_embedding_adapter(model_config)
 
         try:
-            return await embedding_model.aembed_documents(texts)
+            response = await adapter.embed(texts)
+            return response.embeddings
         except Exception as e:
             logger.exception(f"Embedding error: {e}")
             raise self._handle_error(e, model_config.provider, model_config.model_id)
@@ -552,26 +532,14 @@ class ModelManager:
             list[float]: 嵌入向量
         """
         model_config = await self._get_model_config(model_id, ModelType.EMBEDDING)
-        embedding_model = create_embedding_model(model_config)
+        adapter = create_embedding_adapter(model_config)
 
         try:
-            return await embedding_model.aembed_query(text)
+            response = await adapter.embed([text])
+            return response.embeddings[0] if response.embeddings else []
         except Exception as e:
             logger.exception(f"Embed query error: {e}")
             raise self._handle_error(e, model_config.provider, model_config.model_id)
-
-    async def get_embedding_model(self, model_id: str | None = None) -> Embeddings:
-        """
-        获取 LangChain Embedding 模型实例
-
-        Args:
-            model_id: 模型 ID
-
-        Returns:
-            Embeddings: LangChain Embedding 模型实例
-        """
-        model_config = await self._get_model_config(model_id, ModelType.EMBEDDING)
-        return create_embedding_model(model_config)
 
     async def get_embedding(
         self, text: str, user_id: UUID | None = None, model_id: str | None = None
@@ -625,9 +593,10 @@ class ModelManager:
                     exc,
                 )
         # Fallback to global model without team quota
-        embedding_model = await self.get_embedding_model(model_id)
-        embedding_vector = await embedding_model.aembed_query(text)
         model_config = await self._get_model_config(model_id, ModelType.EMBEDDING)
+        adapter = create_embedding_adapter(model_config)
+        response = await adapter.embed([text])
+        embedding_vector = response.embeddings[0] if response.embeddings else []
 
         return {
             "embedding": embedding_vector,

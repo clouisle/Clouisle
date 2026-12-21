@@ -7,9 +7,10 @@ from __future__ import annotations
 import base64
 from typing import Any
 
-import httpx
+import httpx2
 
 from app.core.i18n import t
+from app.llm.client_headers import get_llm_client_headers
 from app.llm.errors import (
     AuthenticationError,
     ContentFilterError,
@@ -65,7 +66,7 @@ class StabilityImageAdapter(BaseImageAdapter):
         output_format = self._get_output_format(request)
         images: list[GeneratedImage] = []
 
-        async with httpx.AsyncClient(timeout=self._get_request_timeout()) as client:
+        async with httpx2.AsyncClient(timeout=self._get_request_timeout()) as client:
             for index in range(request.num_images):
                 response = await self._submit_generation(
                     client=client,
@@ -84,26 +85,29 @@ class StabilityImageAdapter(BaseImageAdapter):
     async def _submit_generation(
         self,
         *,
-        client: httpx.AsyncClient,
+        client: httpx2.AsyncClient,
         payload: dict[str, Any],
-    ) -> httpx.Response:
+    ) -> httpx2.Response:
+        headers = await get_llm_client_headers(
+            {
+                "Authorization": f"Bearer {self.api_key}",
+                "Accept": "image/*",
+            }
+        )
         try:
             response = await client.post(
                 self._build_url(self._build_path()),
-                headers={
-                    "Authorization": f"Bearer {self.api_key}",
-                    "Accept": "image/*",
-                },
+                headers=headers,
                 data=payload,
                 files={"none": ("", b"")},
             )
-        except httpx.TimeoutException as exc:
+        except httpx2.TimeoutException as exc:
             raise ProviderError(
                 message=t("request_timeout"),
                 provider=self.provider,
                 model=self.model_id,
             ) from exc
-        except httpx.RequestError as exc:
+        except httpx2.RequestError as exc:
             raise ProviderError(
                 message=f"Request error: {exc}",
                 provider=self.provider,
@@ -176,7 +180,7 @@ class StabilityImageAdapter(BaseImageAdapter):
 
     def _parse_response(
         self,
-        response: httpx.Response,
+        response: httpx2.Response,
         *,
         output_format: str,
     ) -> GeneratedImage:
@@ -214,7 +218,7 @@ class StabilityImageAdapter(BaseImageAdapter):
             seed=self._extract_seed(response.headers),
         )
 
-    def _raise_for_status(self, response: httpx.Response) -> None:
+    def _raise_for_status(self, response: httpx2.Response) -> None:
         if response.status_code == 200:
             return
 
@@ -252,7 +256,7 @@ class StabilityImageAdapter(BaseImageAdapter):
             model=self.model_id,
         )
 
-    def _extract_error_message(self, response: httpx.Response) -> str:
+    def _extract_error_message(self, response: httpx2.Response) -> str:
         try:
             data = response.json()
         except ValueError:
@@ -310,7 +314,7 @@ class StabilityImageAdapter(BaseImageAdapter):
                     ):
                         return artifact["seed"]
 
-        if isinstance(data, httpx.Headers):
+        if isinstance(data, httpx2.Headers):
             for key in ("seed", "x-seed"):
                 value = data.get(key)
                 if value and value.isdigit():

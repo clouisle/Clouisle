@@ -10,7 +10,7 @@ from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator
 from typing import Any
 
-import httpx
+import httpx2
 
 from app.core.config import settings
 from app.llm.types import (
@@ -215,11 +215,11 @@ class BaseChatAdapter(ABC):
         return float(settings.STREAM_HTTP_READ_TIMEOUT)
 
     @property
-    def http_timeout(self) -> httpx.Timeout:
+    def http_timeout(self) -> httpx2.Timeout:
         """HTTP 客户端超时配置"""
         connect_timeout = self.get_effective_param("connect_timeout")
         write_timeout = self.get_effective_param("write_timeout")
-        return httpx.Timeout(
+        return httpx2.Timeout(
             connect=float(connect_timeout)
             if connect_timeout is not None
             else settings.STREAM_HTTP_CONNECT_TIMEOUT,

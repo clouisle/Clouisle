@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
-import httpx
+import httpx2
 import pytest
 
 from app.llm.errors import InvalidRequestError, ProviderError
@@ -96,7 +96,7 @@ async def test_normalize_remote_media_mirrors_http_only_and_maps_download_error(
         async def get(self, _url):
             return response
 
-    monkeypatch.setattr(media_module.httpx, "AsyncClient", lambda **_kwargs: Client())
+    monkeypatch.setattr(media_module.httpx2, "AsyncClient", lambda **_kwargs: Client())
     service = MediaAssetService()
 
     mirrored = await service.normalize_image(
@@ -117,10 +117,10 @@ async def test_normalize_remote_media_mirrors_http_only_and_maps_download_error(
 
     class FailingClient(Client):
         async def get(self, _url):
-            raise httpx.ConnectError("offline")
+            raise httpx2.ConnectError("offline")
 
     monkeypatch.setattr(
-        media_module.httpx, "AsyncClient", lambda **_kwargs: FailingClient()
+        media_module.httpx2, "AsyncClient", lambda **_kwargs: FailingClient()
     )
     with pytest.raises(ProviderError, match="Failed to download generated media"):
         await service.normalize_image(

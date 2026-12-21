@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-import httpx
+import httpx2
 import pytest
 
 from app.llm.adapters.audio.volcengine_generation import (
@@ -28,10 +28,10 @@ def adapter(**overrides) -> VolcengineAudioGenerationAdapter:
     return VolcengineAudioGenerationAdapter(SimpleNamespace(**values))
 
 
-def response(status_code=200, **kwargs) -> httpx.Response:
-    return httpx.Response(
+def response(status_code=200, **kwargs) -> httpx2.Response:
+    return httpx2.Response(
         status_code,
-        request=httpx.Request("POST", "https://volcengine.invalid"),
+        request=httpx2.Request("POST", "https://volcengine.invalid"),
         **kwargs,
     )
 
@@ -59,7 +59,7 @@ async def test_generate_rejects_malformed_success_responses(provider_response, m
     client.post.return_value = provider_response
 
     with (
-        patch("httpx.AsyncClient", return_value=client),
+        patch("httpx2.AsyncClient", return_value=client),
         pytest.raises(ProviderError, match=message),
     ):
         await adapter().generate(AudioGenerationRequest(prompt="Ocean"))
@@ -69,17 +69,17 @@ async def test_generate_rejects_malformed_success_responses(provider_response, m
 async def test_generate_translates_request_errors_and_accepts_url_audio():
     client = AsyncMock()
     client.__aenter__.return_value = client
-    client.post.side_effect = httpx.RequestError("offline")
+    client.post.side_effect = httpx2.RequestError("offline")
 
     with (
-        patch("httpx.AsyncClient", return_value=client),
+        patch("httpx2.AsyncClient", return_value=client),
         pytest.raises(ProviderError, match="request failed: offline"),
     ):
         await adapter().generate(AudioGenerationRequest(prompt="Ocean"))
 
     client.post.side_effect = None
     client.post.return_value = response(json={"url": "https://audio.invalid/ocean.mp3"})
-    with patch("httpx.AsyncClient", return_value=client):
+    with patch("httpx2.AsyncClient", return_value=client):
         result = await adapter(config={"timeout": "12"}).generate(
             AudioGenerationRequest(prompt="Ocean")
         )

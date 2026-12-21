@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-import httpx
+import httpx2
 
 sys_path_root = Path(__file__).resolve().parents[1]
 if str(sys_path_root) not in sys.path:
@@ -767,10 +767,10 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         bridge = self._bridge(InMemoryOps(), token="secret")
         app = build_app(bridge, allowed_hosts=["runner.internal:8765"])
-        transport = httpx.ASGITransport(app=app)
+        transport = httpx2.ASGITransport(app=app)
         async with (
             app.app.router.lifespan_context(app.app),
-            httpx.AsyncClient(
+            httpx2.AsyncClient(
                 transport=transport, base_url="http://runner.internal:8765"
             ) as client,
         ):
@@ -821,8 +821,8 @@ class BridgeTests(unittest.IsolatedAsyncioTestCase):
             await send({"type": "http.response.body", "body": b""})
 
         app = _BearerAuth(inner, bridge)
-        transport = httpx.ASGITransport(app=app)
-        async with httpx.AsyncClient(
+        transport = httpx2.ASGITransport(app=app)
+        async with httpx2.AsyncClient(
             transport=transport, base_url="http://bridge"
         ) as client:
             denied = await client.post(
@@ -893,13 +893,13 @@ class ProductTests(unittest.IsolatedAsyncioTestCase):
         class _FakeClient:
             async def get(self, _url, *, headers, timeout):
                 del headers, timeout
-                return httpx.Response(200, json={"data": {"status": "waiting"}})
+                return httpx2.Response(200, json={"data": {"status": "waiting"}})
 
             async def post(self, _url, *, headers, timeout):
                 del headers
                 stop_timeouts.append(float(timeout))
                 await asyncio.sleep(0.06)
-                return httpx.Response(503, json={})
+                return httpx2.Response(503, json={})
 
         agent = ClouisleAgent(
             logs_dir=Path(self.tmp.name),
@@ -919,10 +919,10 @@ class ProductTests(unittest.IsolatedAsyncioTestCase):
         calls: list[tuple[str, str]] = []
         statuses = iter(["waiting", "waiting", "completed"])
 
-        def handler(request: httpx.Request) -> httpx.Response:
+        def handler(request: httpx2.Request) -> httpx2.Response:
             calls.append((request.method, request.url.path))
             if request.method == "POST" and request.url.path.endswith("/chat/runs"):
-                return httpx.Response(
+                return httpx2.Response(
                     200,
                     json={
                         "data": {
@@ -933,24 +933,24 @@ class ProductTests(unittest.IsolatedAsyncioTestCase):
                     },
                 )
             if request.url.path.endswith("/stop"):
-                return httpx.Response(200, json={"data": {"status": "waiting"}})
-            return httpx.Response(
+                return httpx2.Response(200, json={"data": {"status": "waiting"}})
+            return httpx2.Response(
                 200, json={"data": {"status": next(statuses, "completed")}}
             )
 
         agent = await self._agent()
         context = SimpleNamespace(metadata=None, trial_id="trial-1")
 
-        original_client = httpx.AsyncClient
+        original_client = httpx2.AsyncClient
 
         def client_factory(*args, **kwargs):
-            kwargs["transport"] = httpx.MockTransport(handler)
+            kwargs["transport"] = httpx2.MockTransport(handler)
             return original_client(*args, **kwargs)
 
         import tb2.product as product_module
 
-        product_module.httpx.AsyncClient = client_factory  # type: ignore[assignment]
-        self.addCleanup(setattr, product_module.httpx, "AsyncClient", original_client)
+        product_module.httpx2.AsyncClient = client_factory  # type: ignore[assignment]
+        self.addCleanup(setattr, product_module.httpx2, "AsyncClient", original_client)
 
         async def _bridge(environment):
             return _NoopBridge(True)
@@ -966,22 +966,22 @@ class ProductTests(unittest.IsolatedAsyncioTestCase):
     async def test_submission_failure_is_not_retried(self) -> None:
         calls: list[str] = []
 
-        def handler(request: httpx.Request) -> httpx.Response:
+        def handler(request: httpx2.Request) -> httpx2.Response:
             calls.append(request.url.path)
-            raise httpx.ConnectError("network down", request=request)
+            raise httpx2.ConnectError("network down", request=request)
 
         agent = await self._agent()
         context = SimpleNamespace(metadata=None, trial_id="trial-2")
-        original_client = httpx.AsyncClient
+        original_client = httpx2.AsyncClient
 
         def client_factory(*args, **kwargs):
-            kwargs["transport"] = httpx.MockTransport(handler)
+            kwargs["transport"] = httpx2.MockTransport(handler)
             return original_client(*args, **kwargs)
 
         import tb2.product as product_module
 
-        product_module.httpx.AsyncClient = client_factory  # type: ignore[assignment]
-        self.addCleanup(setattr, product_module.httpx, "AsyncClient", original_client)
+        product_module.httpx2.AsyncClient = client_factory  # type: ignore[assignment]
+        self.addCleanup(setattr, product_module.httpx2, "AsyncClient", original_client)
 
         async def _bridge(environment):
             return _NoopBridge(False)
@@ -999,30 +999,30 @@ class ProductTests(unittest.IsolatedAsyncioTestCase):
 
         stop_attempts = {"n": 0}
 
-        def handler(request: httpx.Request) -> httpx.Response:
+        def handler(request: httpx2.Request) -> httpx2.Response:
             if request.method == "POST" and request.url.path.endswith("/chat/runs"):
-                return httpx.Response(200, json={"data": {"run_id": "run-retry"}})
+                return httpx2.Response(200, json={"data": {"run_id": "run-retry"}})
             if request.url.path.endswith("/stop"):
                 stop_attempts["n"] += 1
                 if stop_attempts["n"] == 1:
-                    return httpx.Response(503, json={})
-                return httpx.Response(200, json={"data": {"status": "stopped"}})
-            return httpx.Response(200, json={"data": {"status": "running"}})
+                    return httpx2.Response(503, json={})
+                return httpx2.Response(200, json={"data": {"status": "stopped"}})
+            return httpx2.Response(200, json={"data": {"status": "running"}})
 
         agent = await self._agent()
         agent.request_timeout = 1.0
         agent.timeout_seconds = AGENT_LIMIT_MARGIN_SECONDS + 0.05
         context = SimpleNamespace(metadata=None, trial_id="trial-3")
-        original_client = httpx.AsyncClient
+        original_client = httpx2.AsyncClient
 
         def client_factory(*args, **kwargs):
-            kwargs["transport"] = httpx.MockTransport(handler)
+            kwargs["transport"] = httpx2.MockTransport(handler)
             return original_client(*args, **kwargs)
 
         import tb2.product as product_module
 
-        product_module.httpx.AsyncClient = client_factory  # type: ignore[assignment]
-        self.addCleanup(setattr, product_module.httpx, "AsyncClient", original_client)
+        product_module.httpx2.AsyncClient = client_factory  # type: ignore[assignment]
+        self.addCleanup(setattr, product_module.httpx2, "AsyncClient", original_client)
 
         async def _bridge(environment):
             return _NoopBridge(True)
@@ -1038,23 +1038,23 @@ class ProductTests(unittest.IsolatedAsyncioTestCase):
         poll_statuses = iter(["waiting", "waiting", "completed"])
         retry_stops = {"n": 0}
 
-        def retry_handler(request: httpx.Request) -> httpx.Response:
+        def retry_handler(request: httpx2.Request) -> httpx2.Response:
             if request.method == "POST" and request.url.path.endswith("/chat/runs"):
-                return httpx.Response(200, json={"data": {"run_id": "run-poll-retry"}})
+                return httpx2.Response(200, json={"data": {"run_id": "run-poll-retry"}})
             if request.url.path.endswith("/stop"):
                 retry_stops["n"] += 1
                 if retry_stops["n"] == 1:
-                    return httpx.Response(503, json={})
-                return httpx.Response(200, json={"data": {"status": "stopped"}})
-            return httpx.Response(
+                    return httpx2.Response(503, json={})
+                return httpx2.Response(200, json={"data": {"status": "stopped"}})
+            return httpx2.Response(
                 200, json={"data": {"status": next(poll_statuses, "completed")}}
             )
 
         def retry_client_factory(*args, **kwargs):
-            kwargs["transport"] = httpx.MockTransport(retry_handler)
+            kwargs["transport"] = httpx2.MockTransport(retry_handler)
             return original_client(*args, **kwargs)
 
-        product_module.httpx.AsyncClient = retry_client_factory  # type: ignore[assignment]
+        product_module.httpx2.AsyncClient = retry_client_factory  # type: ignore[assignment]
         agent2 = await self._agent()
         agent2._start_bridge = _bridge
         ctx2 = SimpleNamespace(metadata=None, trial_id="trial-retry")

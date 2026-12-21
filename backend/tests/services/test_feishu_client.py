@@ -1,4 +1,4 @@
-import httpx
+import httpx2
 import pytest
 
 from app.integrations import feishu
@@ -53,10 +53,10 @@ async def test_list_users_uses_documented_department_query_and_deduplicates(
     async def handler(request):
         requests.append(request)
         status, body = responses.pop(0)
-        return httpx.Response(status, json=body, request=request)
+        return httpx2.Response(status, json=body, request=request)
 
-    transport = httpx.MockTransport(handler)
-    original_client = httpx.AsyncClient
+    transport = httpx2.MockTransport(handler)
+    original_client = httpx2.AsyncClient
 
     class ClientFactory:
         def __init__(self, **kwargs):
@@ -71,7 +71,7 @@ async def test_list_users_uses_documented_department_query_and_deduplicates(
         async def __aexit__(self, *args):
             await self.client.aclose()
 
-    monkeypatch.setattr(feishu.httpx, "AsyncClient", ClientFactory)
+    monkeypatch.setattr(feishu.httpx2, "AsyncClient", ClientFactory)
     client = feishu.FeishuClient.__new__(feishu.FeishuClient)
     client.app_id = "app"
     client.app_secret = "secret"
@@ -121,10 +121,10 @@ async def test_missing_user_id_raises_actionable_permission_error(monkeypatch):
 
     async def handler(request):
         status, body = responses.pop(0)
-        return httpx.Response(status, json=body, request=request)
+        return httpx2.Response(status, json=body, request=request)
 
-    transport = httpx.MockTransport(handler)
-    original_client = httpx.AsyncClient
+    transport = httpx2.MockTransport(handler)
+    original_client = httpx2.AsyncClient
 
     class ClientFactory:
         def __init__(self, **kwargs):
@@ -139,7 +139,7 @@ async def test_missing_user_id_raises_actionable_permission_error(monkeypatch):
         async def __aexit__(self, *args):
             await self.client.aclose()
 
-    monkeypatch.setattr(feishu.httpx, "AsyncClient", ClientFactory)
+    monkeypatch.setattr(feishu.httpx2, "AsyncClient", ClientFactory)
     client = feishu.FeishuClient.__new__(feishu.FeishuClient)
     client.app_id = "app"
     client.app_secret = "secret"
@@ -160,10 +160,10 @@ async def test_http_error_stays_short_for_ui_and_keeps_raw_detail_for_logs(monke
             "log_id": "abc",
         },
     }
-    transport = httpx.MockTransport(
-        lambda request: httpx.Response(400, json=body, request=request)
+    transport = httpx2.MockTransport(
+        lambda request: httpx2.Response(400, json=body, request=request)
     )
-    original_client = httpx.AsyncClient
+    original_client = httpx2.AsyncClient
 
     class ClientFactory:
         def __init__(self, **_kwargs):
@@ -175,7 +175,7 @@ async def test_http_error_stays_short_for_ui_and_keeps_raw_detail_for_logs(monke
         async def __aexit__(self, *args):
             await self.client.aclose()
 
-    monkeypatch.setattr(feishu.httpx, "AsyncClient", ClientFactory)
+    monkeypatch.setattr(feishu.httpx2, "AsyncClient", ClientFactory)
     client = feishu.FeishuClient.__new__(feishu.FeishuClient)
     client.app_id = "app"
     client.app_secret = "secret"
@@ -193,10 +193,10 @@ async def test_http_error_stays_short_for_ui_and_keeps_raw_detail_for_logs(monke
 @pytest.mark.asyncio
 async def test_long_feishu_message_is_truncated_to_a_displayable_length(monkeypatch):
     body = {"code": 99991672, "msg": "x" * 500}
-    transport = httpx.MockTransport(
-        lambda request: httpx.Response(400, json=body, request=request)
+    transport = httpx2.MockTransport(
+        lambda request: httpx2.Response(400, json=body, request=request)
     )
-    original_client = httpx.AsyncClient
+    original_client = httpx2.AsyncClient
 
     class ClientFactory:
         def __init__(self, **_kwargs):
@@ -208,7 +208,7 @@ async def test_long_feishu_message_is_truncated_to_a_displayable_length(monkeypa
         async def __aexit__(self, *args):
             await self.client.aclose()
 
-    monkeypatch.setattr(feishu.httpx, "AsyncClient", ClientFactory)
+    monkeypatch.setattr(feishu.httpx2, "AsyncClient", ClientFactory)
     client = feishu.FeishuClient.__new__(feishu.FeishuClient)
     client.app_id = "app"
     client.app_secret = "secret"
@@ -267,9 +267,9 @@ async def test_list_departments_includes_company_root_node_and_attaches_children
     async def handler(request):
         requests.append(request)
         status, body = responses.pop(0)
-        return httpx.Response(status, json=body, request=request)
+        return httpx2.Response(status, json=body, request=request)
 
-    original_client = httpx.AsyncClient
+    original_client = httpx2.AsyncClient
 
     class ClientFactory:
         def __init__(self, **kwargs):
@@ -277,7 +277,7 @@ async def test_list_departments_includes_company_root_node_and_attaches_children
             kwargs.pop("follow_redirects", None)
             kwargs.pop("trust_env", None)
             self.client = original_client(
-                transport=httpx.MockTransport(handler), **kwargs
+                transport=httpx2.MockTransport(handler), **kwargs
             )
 
         async def __aenter__(self):
@@ -286,7 +286,7 @@ async def test_list_departments_includes_company_root_node_and_attaches_children
         async def __aexit__(self, *args):
             await self.client.aclose()
 
-    monkeypatch.setattr(feishu.httpx, "AsyncClient", ClientFactory)
+    monkeypatch.setattr(feishu.httpx2, "AsyncClient", ClientFactory)
     client = feishu.FeishuClient.__new__(feishu.FeishuClient)
     client.app_id = "app"
     client.app_secret = "secret"
@@ -322,10 +322,10 @@ async def test_malformed_token_and_directory_responses_are_rejected(monkeypatch)
     ]
 
     def handler(request):
-        return httpx.Response(200, json=responses.pop(0), request=request)
+        return httpx2.Response(200, json=responses.pop(0), request=request)
 
-    transport = httpx.MockTransport(handler)
-    original = httpx.AsyncClient
+    transport = httpx2.MockTransport(handler)
+    original = httpx2.AsyncClient
 
     class Factory:
         def __init__(self, **kwargs):
@@ -340,7 +340,7 @@ async def test_malformed_token_and_directory_responses_are_rejected(monkeypatch)
         async def __aexit__(self, *args):
             await self.client.aclose()
 
-    monkeypatch.setattr(feishu.httpx, "AsyncClient", Factory)
+    monkeypatch.setattr(feishu.httpx2, "AsyncClient", Factory)
     client = feishu.FeishuClient.__new__(feishu.FeishuClient)
     client.app_id, client.app_secret = "app", "secret"
     with pytest.raises(feishu.FeishuAPIError, match="access token"):
@@ -380,10 +380,10 @@ async def test_message_without_link_omits_card_button(monkeypatch):
             body = {"code": 0, "tenant_access_token": "token"}
         else:
             body = {"code": 0}
-        return httpx.Response(200, json=body, request=request)
+        return httpx2.Response(200, json=body, request=request)
 
-    transport = httpx.MockTransport(handler)
-    original = httpx.AsyncClient
+    transport = httpx2.MockTransport(handler)
+    original = httpx2.AsyncClient
 
     class Factory:
         def __init__(self, **kwargs):
@@ -398,7 +398,7 @@ async def test_message_without_link_omits_card_button(monkeypatch):
         async def __aexit__(self, *args):
             await self.client.aclose()
 
-    monkeypatch.setattr(feishu.httpx, "AsyncClient", Factory)
+    monkeypatch.setattr(feishu.httpx2, "AsyncClient", Factory)
     client = feishu.FeishuClient.__new__(feishu.FeishuClient)
     client.app_id, client.app_secret = "app", "secret"
     await client.send_user_message("user", "Title", "body")
@@ -415,10 +415,10 @@ async def test_directory_and_wiki_malformed_payloads_fail_closed(monkeypatch):
 
     def handler(request):
         body = responses.pop(0)
-        return httpx.Response(200, json=body, request=request)
+        return httpx2.Response(200, json=body, request=request)
 
-    transport = httpx.MockTransport(handler)
-    original = httpx.AsyncClient
+    transport = httpx2.MockTransport(handler)
+    original = httpx2.AsyncClient
 
     class Factory:
         def __init__(self, **kwargs):
@@ -433,7 +433,7 @@ async def test_directory_and_wiki_malformed_payloads_fail_closed(monkeypatch):
         async def __aexit__(self, *args):
             await self.client.aclose()
 
-    monkeypatch.setattr(feishu.httpx, "AsyncClient", Factory)
+    monkeypatch.setattr(feishu.httpx2, "AsyncClient", Factory)
     client = feishu.FeishuClient.__new__(feishu.FeishuClient)
     client.app_id, client.app_secret = "app", "secret"
     client._knowledge_request_at = 0
@@ -474,10 +474,10 @@ async def test_directory_and_wiki_malformed_payloads_fail_closed(monkeypatch):
 
 
 def test_login_body_rejects_non_object_response():
-    request = httpx.Request("POST", "https://example.com/login")
+    request = httpx2.Request("POST", "https://example.com/login")
     with pytest.raises(feishu.FeishuAPIError, match="unexpected body"):
         feishu._login_body(
-            httpx.Response(200, json=["unexpected"], request=request), "login"
+            httpx2.Response(200, json=["unexpected"], request=request), "login"
         )
 
 
@@ -487,13 +487,13 @@ async def test_error_without_message_uses_request_path(monkeypatch):
 
     def handler(request):
         if request.url.path.endswith("tenant_access_token/internal"):
-            return httpx.Response(
+            return httpx2.Response(
                 200, json={"code": 0, "tenant_access_token": "token"}, request=request
             )
-        return httpx.Response(400, json={"code": 123}, request=request)
+        return httpx2.Response(400, json={"code": 123}, request=request)
 
-    transport = httpx.MockTransport(handler)
-    original = httpx.AsyncClient
+    transport = httpx2.MockTransport(handler)
+    original = httpx2.AsyncClient
 
     class Factory:
         def __init__(self, **kwargs):
@@ -508,7 +508,7 @@ async def test_error_without_message_uses_request_path(monkeypatch):
         async def __aexit__(self, *args):
             await self.client.aclose()
 
-    monkeypatch.setattr(feishu.httpx, "AsyncClient", Factory)
+    monkeypatch.setattr(feishu.httpx2, "AsyncClient", Factory)
     client = feishu.FeishuClient.__new__(feishu.FeishuClient)
     client.app_id, client.app_secret = "app", "secret"
     with pytest.raises(feishu.FeishuAPIError, match="HTTP 400"):
@@ -524,10 +524,10 @@ async def test_user_and_wiki_pagination_validate_payload_and_duplicate_nodes(
     responses = []
 
     def handler(request):
-        return httpx.Response(200, json=responses.pop(0), request=request)
+        return httpx2.Response(200, json=responses.pop(0), request=request)
 
-    transport = httpx.MockTransport(handler)
-    original = httpx.AsyncClient
+    transport = httpx2.MockTransport(handler)
+    original = httpx2.AsyncClient
 
     class Factory:
         def __init__(self, **kwargs):
@@ -542,7 +542,7 @@ async def test_user_and_wiki_pagination_validate_payload_and_duplicate_nodes(
         async def __aexit__(self, *args):
             await self.client.aclose()
 
-    monkeypatch.setattr(feishu.httpx, "AsyncClient", Factory)
+    monkeypatch.setattr(feishu.httpx2, "AsyncClient", Factory)
     client = feishu.FeishuClient.__new__(feishu.FeishuClient)
     client.app_id, client.app_secret = "app", "secret"
     client._knowledge_request_at = 0

@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 from urllib.parse import parse_qs
 
-import httpx
+import httpx2
 import pytest
 
 from app.llm.tools.builtin import web_search as subject
@@ -13,20 +13,20 @@ from app.services import web_search_config as config_service
 
 BASE_URL = "https://search.example.test/searx"
 SEARCH_URL = f"{BASE_URL}/search"
-REAL_ASYNC_CLIENT = httpx.AsyncClient
+REAL_ASYNC_CLIENT = httpx2.AsyncClient
 
 
 def install_transport(monkeypatch, handler):
     real_client = REAL_ASYNC_CLIENT
-    requests: list[httpx.Request] = []
+    requests: list[httpx2.Request] = []
 
     def respond(request):
         requests.append(request)
         return handler(request)
 
-    transport = httpx.MockTransport(respond)
+    transport = httpx2.MockTransport(respond)
     monkeypatch.setattr(
-        subject.httpx,
+        subject.httpx2,
         "AsyncClient",
         lambda **kwargs: real_client(transport=transport, **kwargs),
     )
@@ -63,7 +63,7 @@ async def test_searxng_result_normalization_filters_bad_entries(monkeypatch):
     monkeypatch.setattr(subject, "t", lambda key, **kwargs: key)
 
     def handler(request):
-        return httpx.Response(
+        return httpx2.Response(
             200,
             json={
                 "results": [
@@ -110,7 +110,7 @@ async def test_searxng_posts_json_format_to_subpath_with_bearer(monkeypatch):
     monkeypatch.setattr(subject, "t", lambda key, **kwargs: key)
 
     def handler(request):
-        return httpx.Response(
+        return httpx2.Response(
             200,
             json={
                 "results": [
@@ -143,7 +143,7 @@ async def test_web_search_uses_saved_config_and_searxng_provider(monkeypatch):
     install_site_config(monkeypatch, token=None)
 
     def handler(request):
-        return httpx.Response(
+        return httpx2.Response(
             200,
             json={
                 "results": [
@@ -182,7 +182,7 @@ async def test_web_search_fails_closed_when_ssrf_policy_blocks_base_url(monkeypa
     )
     monkeypatch.setattr(subject, "t", lambda key, **kwargs: (key, kwargs))
     factory = Mock(side_effect=AssertionError("blocked target must not be called"))
-    monkeypatch.setattr(subject.httpx, "AsyncClient", factory)
+    monkeypatch.setattr(subject.httpx2, "AsyncClient", factory)
 
     result = await subject.web_search("query")
 
@@ -207,7 +207,7 @@ async def test_web_search_fails_closed_when_ssrf_policy_blocks_base_url(monkeypa
 async def test_searxng_http_status_failures(monkeypatch, status_code, error):
     monkeypatch.setattr(subject, "t", lambda key, **kwargs: key)
     requests = install_transport(
-        monkeypatch, lambda request: httpx.Response(status_code)
+        monkeypatch, lambda request: httpx2.Response(status_code)
     )
 
     result = await subject._searxng_search("query", 5, {"SEARXNG_BASE_URL": BASE_URL})
@@ -224,16 +224,16 @@ async def test_searxng_invalid_json_and_empty_results_are_explicit(monkeypatch):
     monkeypatch.setattr(subject, "t", lambda key, **kwargs: key)
 
     install_transport(
-        monkeypatch, lambda request: httpx.Response(200, content=b"not-json")
+        monkeypatch, lambda request: httpx2.Response(200, content=b"not-json")
     )
     invalid = await subject._searxng_search("query", 5, {"SEARXNG_BASE_URL": BASE_URL})
 
-    install_transport(monkeypatch, lambda request: httpx.Response(200, json={}))
+    install_transport(monkeypatch, lambda request: httpx2.Response(200, json={}))
     missing = await subject._searxng_search("query", 5, {"SEARXNG_BASE_URL": BASE_URL})
 
     install_transport(
         monkeypatch,
-        lambda request: httpx.Response(200, json={"results": [{"url": "ftp://bad"}]}),
+        lambda request: httpx2.Response(200, json={"results": [{"url": "ftp://bad"}]}),
     )
     empty = await subject._searxng_search("query", 5, {"SEARXNG_BASE_URL": BASE_URL})
 
@@ -248,8 +248,8 @@ async def test_searxng_invalid_json_and_empty_results_are_explicit(monkeypatch):
 @pytest.mark.parametrize(
     ("failure", "error"),
     [
-        (httpx.ReadTimeout("slow"), "web_search_searxng_timeout"),
-        (httpx.ConnectError("offline"), "tool_execution_failed"),
+        (httpx2.ReadTimeout("slow"), "web_search_searxng_timeout"),
+        (httpx2.ConnectError("offline"), "tool_execution_failed"),
     ],
 )
 async def test_searxng_transport_failures(monkeypatch, failure, error):
@@ -267,7 +267,7 @@ async def test_searxng_transport_failures(monkeypatch, failure, error):
 async def test_searxng_missing_base_url_fails_without_network(monkeypatch):
     monkeypatch.setattr(subject, "t", lambda key, **kwargs: key)
     factory = AsyncMock(side_effect=AssertionError("no base URL, no network"))
-    monkeypatch.setattr(subject.httpx, "AsyncClient", factory)
+    monkeypatch.setattr(subject.httpx2, "AsyncClient", factory)
 
     result = await subject._searxng_search("query", 5, {})
 

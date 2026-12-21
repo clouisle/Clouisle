@@ -5,7 +5,7 @@ from copy import deepcopy
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
-import httpx
+import httpx2
 import pytest
 
 from app.integrations.feishu import FeishuAPIError
@@ -178,14 +178,14 @@ async def test_attachment_staging_uses_gateway_in_remote_mode(monkeypatch):
 
     def handler(request):
         requests.append(request)
-        return httpx.Response(200)
+        return httpx2.Response(200)
 
     monkeypatch.setattr(service, "document_processor", processor)
     monkeypatch.setattr(
         service.upload_gateway,
         "client",
-        lambda: httpx.AsyncClient(
-            base_url="http://gateway", transport=httpx.MockTransport(handler)
+        lambda: httpx2.AsyncClient(
+            base_url="http://gateway", transport=httpx2.MockTransport(handler)
         ),
     )
 

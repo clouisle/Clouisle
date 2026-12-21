@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-import httpx
+import httpx2
 import pytest
 from pydantic import ValidationError
 
@@ -315,37 +315,37 @@ def test_seed_audio_converts_data_uri_and_rejects_invalid_image_file(tmp_path):
 @pytest.mark.anyio
 async def test_seed_audio_generate_maps_success_and_provider_responses():
     adapter = VolcengineAudioGenerationAdapter(build_volcengine_model("seed-audio-1.0"))
-    response = httpx.Response(
+    response = httpx2.Response(
         200,
         json={"code": 20000000, "audio": "YQ==", "duration": "1.25"},
-        request=httpx.Request("POST", adapter.base_url),
+        request=httpx2.Request("POST", adapter.base_url),
     )
     client = AsyncMock()
     client.post.return_value = response
     client.__aenter__.return_value = client
 
-    with patch("httpx.AsyncClient", return_value=client):
+    with patch("httpx2.AsyncClient", return_value=client):
         result = await adapter.generate(AudioGenerationRequest(prompt="Ocean"))
 
     assert result.audio.base64 == "YQ=="
     assert result.audio.duration == 1.25
     assert result.audio.format == "mp3"
 
-    response = httpx.Response(
+    response = httpx2.Response(
         200,
         json={"code": 400, "message": "denied"},
-        request=httpx.Request("POST", adapter.base_url),
+        request=httpx2.Request("POST", adapter.base_url),
     )
     client.post.return_value = response
     with (
-        patch("httpx.AsyncClient", return_value=client),
+        patch("httpx2.AsyncClient", return_value=client),
         pytest.raises(ProviderError, match="denied"),
     ):
         await adapter.generate(AudioGenerationRequest(prompt="Ocean"))
 
-    client.post.side_effect = httpx.TimeoutException("slow")
+    client.post.side_effect = httpx2.TimeoutException("slow")
     with (
-        patch("httpx.AsyncClient", return_value=client),
+        patch("httpx2.AsyncClient", return_value=client),
         pytest.raises(ProviderError, match="timeout"),
     ):
         await adapter.generate(AudioGenerationRequest(prompt="Ocean"))

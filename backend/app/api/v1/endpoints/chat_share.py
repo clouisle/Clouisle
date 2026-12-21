@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from urllib.parse import urlsplit
 from uuid import UUID
 
-import httpx
+import httpx2
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import HTMLResponse
 
@@ -41,7 +41,7 @@ SHARE_MARKER = "<!--chat-share-metadata-->"
 SHARE_MARKER_END = "<!--/chat-share-metadata-->"
 GENERIC_TITLE = "Chat"
 GENERIC_DESCRIPTION = "AI Chat"
-SHELL_TIMEOUT = httpx.Timeout(5.0, connect=2.0)
+SHELL_TIMEOUT = httpx2.Timeout(5.0, connect=2.0)
 
 
 @dataclass(frozen=True)
@@ -182,11 +182,11 @@ async def _fetch_shell() -> str:
     """Read the SPA shell from the internal frontend origin."""
     try:
         url = _frontend_shell_url()
-        async with httpx.AsyncClient(timeout=SHELL_TIMEOUT) as client:
+        async with httpx2.AsyncClient(timeout=SHELL_TIMEOUT) as client:
             response = await client.get(url)
             response.raise_for_status()
             return response.text
-    except (httpx.HTTPError, ValueError) as exc:
+    except (httpx2.HTTPError, ValueError) as exc:
         logger.warning("Unable to load the frontend shell: %s", exc)
         raise HTTPException(
             status_code=503, detail="Frontend shell unavailable"

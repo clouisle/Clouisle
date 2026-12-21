@@ -15,7 +15,7 @@ from unittest.mock import AsyncMock, MagicMock, Mock
 from urllib.parse import parse_qs, urlparse
 from uuid import uuid4
 
-import httpx
+import httpx2
 import pytest
 from tortoise import Tortoise
 from tortoise.exceptions import IntegrityError
@@ -536,7 +536,7 @@ async def test_oidc_public_client_omits_pkce_and_empty_secret(
         async def __aexit__(self, *_args):
             return None
 
-    monkeypatch.setattr(oidc_module.httpx, "AsyncClient", lambda: _Client())
+    monkeypatch.setattr(oidc_module.httpx2, "AsyncClient", lambda: _Client())
     instance = OIDCProvider(
         _provider_runtime(
             {
@@ -600,18 +600,18 @@ async def test_http_json_normalizes_error_bodies_without_leaking_detail(
 ) -> None:
     monkeypatch.setattr(oauth, "ensure_external_http_url_allowed", AsyncMock())
     handler_holder: dict[str, object] = {}
-    real_client = httpx.AsyncClient
+    real_client = httpx2.AsyncClient
 
     def client_factory(*_args, **_kwargs):
         return real_client(
-            transport=httpx.MockTransport(handler_holder["handler"]),
+            transport=httpx2.MockTransport(handler_holder["handler"]),
             follow_redirects=False,
         )
 
-    monkeypatch.setattr(oauth.httpx, "AsyncClient", client_factory)
+    monkeypatch.setattr(oauth.httpx2, "AsyncClient", client_factory)
 
     # Empty, non-JSON body: no payload shape is trusted, so only the status is.
-    handler_holder["handler"] = lambda request: httpx.Response(
+    handler_holder["handler"] = lambda request: httpx2.Response(
         503, content=b"", headers={"content-type": "text/plain"}
     )
     with pytest.raises(oauth._OAuthEndpointError) as empty:
@@ -625,7 +625,7 @@ async def test_http_json_normalizes_error_bodies_without_leaking_detail(
     )
 
     # Non-string error/description fields must not reach the redirect surface.
-    handler_holder["handler"] = lambda request: httpx.Response(
+    handler_holder["handler"] = lambda request: httpx2.Response(
         400, json={"error": 5, "error_description": ["secret"]}
     )
     with pytest.raises(oauth._OAuthEndpointError) as typed:

@@ -3,7 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
-import httpx
+import httpx2
 import pytest
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
@@ -201,8 +201,8 @@ async def test_workflow_routes_use_visibility_team_role_and_rbac(monkeypatch):
                 status_code=exc.status_code, content={"key": exc.msg_key}
             )
 
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url="http://api/workflows/"
+        async with httpx2.AsyncClient(
+            transport=httpx2.ASGITransport(app=app), base_url="http://api/workflows/"
         ) as client:
             shared_read = await client.get(f"/{shared.id}")
             assert shared_read.status_code == 200, shared_read.text

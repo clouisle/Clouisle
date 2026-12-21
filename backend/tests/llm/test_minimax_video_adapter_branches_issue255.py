@@ -1,7 +1,7 @@
 import json
 from types import SimpleNamespace
 
-import httpx
+import httpx2
 import pytest
 
 from app.llm.adapters.video.minimax import MiniMaxVideoAdapter
@@ -10,10 +10,10 @@ from app.llm.types import TaskStatus, VideoGenerationRequest
 
 
 def build_adapter(monkeypatch, handler, *, default_params=None):
-    original_client = httpx.AsyncClient
-    transport = httpx.MockTransport(handler)
+    original_client = httpx2.AsyncClient
+    transport = httpx2.MockTransport(handler)
     monkeypatch.setattr(
-        httpx,
+        httpx2,
         "AsyncClient",
         lambda **kwargs: original_client(transport=transport, **kwargs),
     )
@@ -34,10 +34,10 @@ async def test_generate_posts_payload_and_downloads_completed_video(monkeypatch)
     def handler(request):
         requests.append(request)
         if request.url.path == "/v1/video_generation":
-            return httpx.Response(200, json={"task_id": 42})
+            return httpx2.Response(200, json={"task_id": 42})
         if request.url.path == "/v1/query/video_generation":
-            return httpx.Response(200, json={"status": "Success", "file_id": "file-1"})
-        return httpx.Response(
+            return httpx2.Response(200, json={"status": "Success", "file_id": "file-1"})
+        return httpx2.Response(
             200,
             json={"file": {"download_url": "https://cdn.test/video.mp4"}},
         )
@@ -73,7 +73,7 @@ async def test_generate_posts_payload_and_downloads_completed_video(monkeypatch)
 @pytest.mark.anyio
 async def test_generate_rejects_response_without_task_id(monkeypatch):
     adapter = build_adapter(
-        monkeypatch, lambda _request: httpx.Response(200, json={"task_id": ""})
+        monkeypatch, lambda _request: httpx2.Response(200, json={"task_id": ""})
     )
 
     with pytest.raises(ProviderError):
@@ -106,8 +106,8 @@ async def test_get_status_covers_missing_output_and_failure_details(
 ):
     def handler(request):
         if request.url.path == "/v1/files/retrieve":
-            return httpx.Response(200, json=file_data)
-        return httpx.Response(200, json=task)
+            return httpx2.Response(200, json=file_data)
+        return httpx2.Response(200, json=task)
 
     response = await build_adapter(monkeypatch, handler).get_status("task-1")
 

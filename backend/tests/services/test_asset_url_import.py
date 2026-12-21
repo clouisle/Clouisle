@@ -218,7 +218,7 @@ def _fakes(monkeypatch, responses, requests):
             requests.append(url)
             return FakeStream(responses[url])
 
-    monkeypatch.setattr(asset_url_import.httpx, "AsyncClient", FakeClient)
+    monkeypatch.setattr(asset_url_import.httpx2, "AsyncClient", FakeClient)
 
 
 @pytest.mark.asyncio
@@ -315,7 +315,7 @@ async def test_fetch_external_pins_the_validated_address(monkeypatch):
             resolved_ips=["93.184.216.34"],
         )
 
-    monkeypatch.setattr(asset_url_import.httpx, "AsyncClient", FakeClient)
+    monkeypatch.setattr(asset_url_import.httpx2, "AsyncClient", FakeClient)
     monkeypatch.setattr(asset_url_import, "ensure_external_http_url_allowed", validated)
 
     fetched = await fetch_external_url(url)
@@ -369,7 +369,7 @@ async def test_fetch_external_pins_explicit_port_and_keeps_host_header(monkeypat
             resolved_ips=["93.184.216.34"],
         )
 
-    monkeypatch.setattr(asset_url_import.httpx, "AsyncClient", FakeClient)
+    monkeypatch.setattr(asset_url_import.httpx2, "AsyncClient", FakeClient)
     monkeypatch.setattr(asset_url_import, "ensure_external_http_url_allowed", validated)
 
     await fetch_external_url(url)
@@ -419,7 +419,7 @@ async def test_fetch_external_keeps_the_url_when_no_addresses_were_checked(
     async def validated(_value):
         return asset_url_import._ValidatedExternalUrl(url, host="example.test")
 
-    monkeypatch.setattr(asset_url_import.httpx, "AsyncClient", FakeClient)
+    monkeypatch.setattr(asset_url_import.httpx2, "AsyncClient", FakeClient)
     monkeypatch.setattr(asset_url_import, "ensure_external_http_url_allowed", validated)
 
     await fetch_external_url(url)
@@ -556,9 +556,9 @@ async def test_fetch_external_maps_timeout_and_connection_errors(monkeypatch):
             return False
 
         def stream(self, *_args):
-            raise asset_url_import.httpx.TimeoutException("slow")
+            raise asset_url_import.httpx2.TimeoutException("slow")
 
-    monkeypatch.setattr(asset_url_import.httpx, "AsyncClient", TimeoutClient)
+    monkeypatch.setattr(asset_url_import.httpx2, "AsyncClient", TimeoutClient)
     monkeypatch.setattr(
         asset_url_import, "ensure_external_http_url_allowed", AsyncMock()
     )
@@ -569,9 +569,9 @@ async def test_fetch_external_maps_timeout_and_connection_errors(monkeypatch):
 
     class OfflineClient(TimeoutClient):
         def stream(self, *_args):
-            raise asset_url_import.httpx.ConnectError("offline")
+            raise asset_url_import.httpx2.ConnectError("offline")
 
-    monkeypatch.setattr(asset_url_import.httpx, "AsyncClient", OfflineClient)
+    monkeypatch.setattr(asset_url_import.httpx2, "AsyncClient", OfflineClient)
     with pytest.raises(BusinessError) as offline:
         await fetch_external_url("https://example.test/offline")
     assert offline.value.msg_key == "file_download_failed"
@@ -692,7 +692,7 @@ def test_decode_data_url_rejects_invalid_base64():
 @pytest.mark.asyncio
 async def test_fetch_external_rejects_invalid_max_bytes_before_client(monkeypatch):
     monkeypatch.setattr(
-        asset_url_import.httpx,
+        asset_url_import.httpx2,
         "AsyncClient",
         lambda **_: (_ for _ in ()).throw(AssertionError("client must not open")),
     )

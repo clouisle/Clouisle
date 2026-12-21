@@ -176,8 +176,14 @@ async def test_chat_builds_structured_tool_thinking_request_and_response():
             },
         )
 
+    from app.llm.client_headers import build_llm_client_headers
+
     factory.assert_called_once_with(
-        api_key="secret", http_options={"base_url": "https://gemini.invalid"}
+        api_key="secret",
+        http_options={
+            "base_url": "https://gemini.invalid",
+            "headers": build_llm_client_headers(),
+        },
     )
     config = models.generate_content.await_args.kwargs["config"]
     assert config == {
@@ -336,7 +342,12 @@ async def test_chat_minimal_request_without_usage_or_candidates():
             response_format="ignored",
         )
 
-    factory.assert_called_once_with(api_key="secret")
+    from app.llm.client_headers import build_llm_client_headers
+
+    factory.assert_called_once_with(
+        api_key="secret",
+        http_options={"headers": build_llm_client_headers()},
+    )
     assert models.generate_content.await_args.kwargs["config"] == {
         "tools": [{"function_declarations": [{"name": "ping", "description": ""}]}]
     }

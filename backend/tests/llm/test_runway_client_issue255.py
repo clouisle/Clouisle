@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
-import httpx
+import httpx2
 import pytest
 
 from app.llm.adapters import runway_client
@@ -38,7 +38,7 @@ def mock_transport(monkeypatch, result):
     transport = Transport()
     transport.request = request
     factory = Mock(return_value=transport)
-    monkeypatch.setattr(runway_client.httpx, "AsyncClient", factory)
+    monkeypatch.setattr(runway_client.httpx2, "AsyncClient", factory)
     return factory, request
 
 
@@ -60,11 +60,15 @@ def test_configuration_url_and_headers():
     assert client.task_timeout == 5
     assert client._build_url("v1/tasks") == "https://api.test/v1/tasks"
     assert client._build_url("tasks") == "https://api.test/v1/tasks"
-    assert client._headers() == {
-        "Authorization": "Bearer fake-runway-key",
-        "Content-Type": "application/json",
-        "X-Runway-Version": "2025-01-01",
-    }
+    from app.llm.client_headers import build_llm_client_headers
+
+    assert client._headers() == build_llm_client_headers(
+        {
+            "Authorization": "Bearer fake-runway-key",
+            "Content-Type": "application/json",
+            "X-Runway-Version": "2025-01-01",
+        }
+    )
 
     default_client = runway_client.RunwayClient(model(base_url=None))
     assert default_client.base_url == "https://api.dev.runwayml.com"
@@ -88,15 +92,19 @@ async def test_request_and_task_helpers_send_expected_http(monkeypatch):
         "id": "task-1"
     }
     factory.assert_called_once_with(timeout=12.0)
+    from app.llm.client_headers import build_llm_client_headers
+
     request.assert_awaited_once_with(
         "POST",
         "https://api.test/v1/tasks",
         json={"prompt": "ocean"},
-        headers={
-            "Authorization": "Bearer fake-runway-key",
-            "Content-Type": "application/json",
-            "X-Runway-Version": "2024-11-06",
-        },
+        headers=build_llm_client_headers(
+            {
+                "Authorization": "Bearer fake-runway-key",
+                "Content-Type": "application/json",
+                "X-Runway-Version": "2024-11-06",
+            }
+        ),
     )
 
     client._request = AsyncMock(return_value={"status": "RUNNING"})
@@ -108,8 +116,8 @@ async def test_request_and_task_helpers_send_expected_http(monkeypatch):
 @pytest.mark.parametrize(
     ("transport_error", "message"),
     [
-        (httpx.TimeoutException("slow"), "request timeout"),
-        (httpx.RequestError("offline"), "request failed: offline"),
+        (httpx2.TimeoutException("slow"), "request timeout"),
+        (httpx2.RequestError("offline"), "request failed: offline"),
     ],
 )
 async def test_request_maps_transport_errors(monkeypatch, transport_error, message):

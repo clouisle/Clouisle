@@ -7,9 +7,10 @@ import json
 from typing import Any
 from uuid import uuid4
 
-import httpx
+import httpx2
 
 from app.core.i18n import t
+from app.llm.client_headers import build_llm_client_headers, get_llm_client_headers
 from app.llm.errors import (
     AuthenticationError,
     InvalidRequestError,
@@ -43,13 +44,14 @@ class VolcengineTTSAdapter(BaseTTSAdapter):
         chunks: list[bytes] = []
         completed = False
 
+        headers = await get_llm_client_headers(self._headers())
         try:
-            async with httpx.AsyncClient(timeout=self._timeout()) as client:
+            async with httpx2.AsyncClient(timeout=self._timeout()) as client:
                 async with client.stream(
                     "POST",
                     self.base_url,
                     json=payload,
-                    headers=self._headers(),
+                    headers=headers,
                 ) as response:
                     self._raise_for_status(response)
                     event = ""
@@ -76,13 +78,13 @@ class VolcengineTTSAdapter(BaseTTSAdapter):
                         )
                         chunks.extend(event_chunks)
                         completed = completed or event_completed
-        except httpx.TimeoutException as exc:
+        except httpx2.TimeoutException as exc:
             raise ProviderError(
                 message=t("volcengine_request_timeout"),
                 provider=self.provider,
                 model=self.model_id,
             ) from exc
-        except httpx.RequestError as exc:
+        except httpx2.RequestError as exc:
             raise ProviderError(
                 message=f"Volcengine request failed: {exc}",
                 provider=self.provider,
@@ -190,13 +192,15 @@ class VolcengineTTSAdapter(BaseTTSAdapter):
         )
 
     def _headers(self) -> dict[str, str]:
-        return {
-            "Content-Type": "application/json",
-            "Accept": "text/event-stream",
-            "X-Api-Key": str(self.api_key),
-            "X-Api-Resource-Id": self.model_id,
-            "X-Api-Request-Id": str(uuid4()),
-        }
+        return build_llm_client_headers(
+            {
+                "Content-Type": "application/json",
+                "Accept": "text/event-stream",
+                "X-Api-Key": str(self.api_key),
+                "X-Api-Resource-Id": self.model_id,
+                "X-Api-Request-Id": str(uuid4()),
+            }
+        )
 
     def _consume_event(self, event: str, data: str) -> tuple[list[bytes], bool]:
         if not data:
@@ -230,7 +234,7 @@ class VolcengineTTSAdapter(BaseTTSAdapter):
                 ) from exc
         return [], False
 
-    def _raise_for_status(self, response: httpx.Response) -> None:
+    def _raise_for_status(self, response: httpx2.Response) -> None:
         if response.status_code == 401:
             raise AuthenticationError(
                 message=t("invalid_volcengine_api_key"),

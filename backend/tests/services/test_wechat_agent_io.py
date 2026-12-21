@@ -13,7 +13,7 @@ from uuid import uuid4
 from types import SimpleNamespace
 
 from unittest.mock import AsyncMock
-import httpx
+import httpx2
 import pytest
 import pytest_asyncio
 from tortoise.context import TortoiseContext
@@ -631,7 +631,7 @@ async def test_upload_media_encrypts_and_posts_without_bearer(monkeypatch):
         captured["authorization"] = request.headers.get("authorization")
         captured["content_type"] = request.headers.get("content-type")
         captured["body"] = await request.aread()
-        return httpx.Response(200, headers={"X-Encrypted-Param": "download-param"})
+        return httpx2.Response(200, headers={"X-Encrypted-Param": "download-param"})
 
     monkeypatch.setattr(
         transport,
@@ -642,7 +642,7 @@ async def test_upload_media_encrypts_and_posts_without_bearer(monkeypatch):
     ciphertext, aeskey_hex, raw_md5 = _encrypt_media(plaintext)
     async with transport.WeChatClient() as client:
         await client.http.aclose()
-        client.http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        client.http = httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
         param = await client.upload_media(
             "https://novac2c.cdn.weixin.qq.com/c2c/upload?encrypted_query_param=x",
             ciphertext,
@@ -665,7 +665,7 @@ async def test_upload_media_rejects_nonofficial_host(monkeypatch):
 
     async with transport.WeChatClient() as client:
         await client.http.aclose()
-        client.http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        client.http = httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
         with pytest.raises(WeChatAPIError):
             await client.upload_media("https://evil.example/upload", b"x" * 16)
 
@@ -678,7 +678,7 @@ async def test_send_media_item_shape_matches_protocol(monkeypatch):
 
     async def handler(request):
         payloads.append(await request.aread())
-        return httpx.Response(200, text='{"ret":0}')
+        return httpx2.Response(200, text='{"ret":0}')
 
     monkeypatch.setattr(
         transport,
@@ -694,7 +694,7 @@ async def test_send_media_item_shape_matches_protocol(monkeypatch):
     }
     async with transport.WeChatClient("https://ilinkai.weixin.qq.com", "tok") as client:
         await client.http.aclose()
-        client.http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        client.http = httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
         await client.send_media("wechat-user", "ctx", item=item, client_id="stable-id")
     payload = json.loads(payloads[0])
     msg = payload["msg"]
@@ -712,7 +712,7 @@ async def test_send_text_uses_stable_client_id(monkeypatch):
 
     async def handler(request):
         bodies.append(await request.aread())
-        return httpx.Response(200, text='{"ret":0}')
+        return httpx2.Response(200, text='{"ret":0}')
 
     monkeypatch.setattr(
         transport,
@@ -721,7 +721,7 @@ async def test_send_text_uses_stable_client_id(monkeypatch):
     )
     async with transport.WeChatClient("https://ilinkai.weixin.qq.com", "tok") as client:
         await client.http.aclose()
-        client.http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        client.http = httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
         await client.send_text("wechat-user", "hi", "ctx", client_id="fixed")
         await client.send_text("wechat-user", "hi", "ctx")
     assert json.loads(bodies[0])["msg"]["client_id"] == "fixed"

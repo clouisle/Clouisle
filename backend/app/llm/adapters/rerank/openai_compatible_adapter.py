@@ -6,8 +6,9 @@ Used for providers exposing a dedicated `/rerank` endpoint, such as SiliconFlow.
 
 from typing import Any
 
-import httpx
+import httpx2
 
+from app.llm.client_headers import build_llm_client_headers, get_llm_client_headers
 from app.llm.types import RerankResponse, RerankResult, Usage
 
 from .base import BaseRerankAdapter
@@ -26,7 +27,7 @@ class OpenAICompatibleRerankAdapter(BaseRerankAdapter):
         api_key = getattr(self.model_config, "api_key", None)
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
-        return headers
+        return build_llm_client_headers(headers)
 
     def _build_payload(
         self,
@@ -123,10 +124,11 @@ class OpenAICompatibleRerankAdapter(BaseRerankAdapter):
             return RerankResponse(model=self.model_config.model_id, results=[])
 
         timeout = kwargs.get("timeout") or 60
-        async with httpx.AsyncClient(timeout=timeout) as client:
+        headers = await get_llm_client_headers(self._build_headers())
+        async with httpx2.AsyncClient(timeout=timeout) as client:
             response = await client.post(
                 self._get_endpoint(),
-                headers=self._build_headers(),
+                headers=headers,
                 json=self._build_payload(query, documents, top_n, **kwargs),
             )
             response.raise_for_status()

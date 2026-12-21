@@ -7,9 +7,10 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-import httpx
+import httpx2
 
 from app.core.i18n import t
+from app.llm.client_headers import build_llm_client_headers, get_llm_client_headers
 from app.llm.errors import (
     AuthenticationError,
     InvalidRequestError,
@@ -48,7 +49,7 @@ class RunwayClient:
             "Content-Type": "application/json",
             "X-Runway-Version": str(self.api_version),
         }
-        return headers
+        return build_llm_client_headers(headers)
 
     async def _request(
         self,
@@ -58,20 +59,20 @@ class RunwayClient:
         json: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         try:
-            async with httpx.AsyncClient(timeout=self.timeout) as client:
+            async with httpx2.AsyncClient(timeout=self.timeout) as client:
                 response = await client.request(
                     method,
                     self._build_url(path),
                     json=json,
-                    headers=self._headers(),
+                    headers=await get_llm_client_headers(self._headers()),
                 )
-        except httpx.TimeoutException as exc:
+        except httpx2.TimeoutException as exc:
             raise ProviderError(
                 message=t("runway_request_timeout"),
                 provider=self.provider,
                 model=self.model_id,
             ) from exc
-        except httpx.RequestError as exc:
+        except httpx2.RequestError as exc:
             raise ProviderError(
                 message=f"Runway request failed: {exc}",
                 provider=self.provider,

@@ -5,7 +5,7 @@ from datetime import timedelta
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
-import httpx
+import httpx2
 import pytest
 import pytest_asyncio
 from cryptography.hazmat.primitives import padding
@@ -492,11 +492,11 @@ async def test_real_media_decryption_and_size_boundary(monkeypatch):
 
     async def handler(request):
         assert "authorization" not in request.headers
-        return httpx.Response(200, content=encrypted)
+        return httpx2.Response(200, content=encrypted)
 
     async with WeChatClient() as client:
         await client.http.aclose()
-        client.http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        client.http = httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
         item = {
             "type": 4,
             "file_item": {
@@ -574,11 +574,11 @@ async def test_media_redirect_cannot_escape_official_cdn(monkeypatch):
 
     async def handler(request):
         calls.append(str(request.url))
-        return httpx.Response(302, headers={"location": "https://evil.example/steal"})
+        return httpx2.Response(302, headers={"location": "https://evil.example/steal"})
 
     async with WeChatClient() as client:
         await client.http.aclose()
-        client.http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        client.http = httpx2.AsyncClient(transport=httpx2.MockTransport(handler))
         with pytest.raises(WeChatAPIError) as rejected:
             await client.download_media(
                 {
@@ -1256,8 +1256,8 @@ async def test_poll_binding_borrows_shared_http_client(collection_db, monkeypatc
 
     _, _, _, _, binding, _ = collection_db
     redis = _FakeRedis()
-    shared = httpx.AsyncClient(
-        transport=httpx.MockTransport(lambda request: httpx.Response(200))
+    shared = httpx2.AsyncClient(
+        transport=httpx2.MockTransport(lambda request: httpx2.Response(200))
     )
 
     class Client:

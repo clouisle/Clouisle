@@ -473,7 +473,7 @@ async def test_openai_stt_parses_sparse_verbose_payload_with_provider_defaults()
             return Response()
 
     with patch(
-        "app.llm.adapters.audio.openai_stt.httpx.AsyncClient", return_value=Client()
+        "app.llm.adapters.audio.openai_stt.httpx2.AsyncClient", return_value=Client()
     ):
         result = await OpenAISTTAdapter(model("openai", "whisper-1")).transcribe(
             STTRequest(

@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 from uuid import uuid4
 
-import httpx
+import httpx2
 import pytest
 import pytest_asyncio
 from fastapi import FastAPI
@@ -92,8 +92,8 @@ async def test_delivery_log_multi_filters_use_sqlite_and_hide_content(client, da
     rows[0].error_detail = "Original provider failure detail"
     await rows[0].save()
 
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=http.app), base_url="http://test"
+    async with httpx2.AsyncClient(
+        transport=httpx2.ASGITransport(app=http.app), base_url="http://test"
     ) as api:
         response = await api.get(
             "/api/v1/admin/deliveries",

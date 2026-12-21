@@ -14,7 +14,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
-import httpx
+import httpx2
 import pytest
 import pytest_asyncio
 from tortoise.context import TortoiseContext
@@ -170,8 +170,8 @@ async def test_remote_storage_routes_through_upload_gateway(
 
         async def put(self, url, params=None, content=None):
             calls.append((url, params, content))
-            return httpx.Response(
-                gateway_status, request=httpx.Request("PUT", "https://api.internal")
+            return httpx2.Response(
+                gateway_status, request=httpx2.Request("PUT", "https://api.internal")
             )
 
     monkeypatch.setattr(ingestion, "save_content", real_save_content)
@@ -182,7 +182,7 @@ async def test_remote_storage_routes_through_upload_gateway(
         assert calls == [("/internal/uploads/save", {"key": path}, b"payload")]
     else:
         # A rejected gateway write must surface as retryable transport failure.
-        with pytest.raises(httpx.HTTPStatusError):
+        with pytest.raises(httpx2.HTTPStatusError):
             await real_save_content(path, b"payload")
         assert calls == [("/internal/uploads/save", {"key": path}, b"payload")]
 

@@ -10,7 +10,7 @@ import logging
 from typing import Any
 import bleach
 import feedparser
-import httpx
+import httpx2
 
 from app.core.i18n import t
 from app.services.citations import stable_citation_id
@@ -51,7 +51,7 @@ async def read_rss_feed(url: str, limit: int = 10) -> dict[str, Any]:
     limit = max(1, min(limit, 30))
 
     try:
-        async with httpx.AsyncClient(
+        async with httpx2.AsyncClient(
             timeout=20.0,
             follow_redirects=True,
             headers={
@@ -130,7 +130,7 @@ async def read_rss_feed(url: str, limit: int = 10) -> dict[str, Any]:
             result["feed_description"] = feed_description
 
         return result
-    except httpx.TimeoutException:
+    except httpx2.TimeoutException:
         return {"url": url, "error": t("tool_execution_timeout"), "success": False}
     except Exception as e:
         logger.exception("Failed to read RSS feed from %s: %s", url, e)

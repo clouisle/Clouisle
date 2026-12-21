@@ -524,19 +524,18 @@ async def generate_prompt(
             # Send start event
             yield f"event: {SSEEventType.START}\ndata: {json.dumps({'model': default_model.name})}\n\n"
 
-            # Import LLM manager
-            from app.llm.adapters.chat.factory import create_chat_model
-            from langchain_core.messages import HumanMessage
+            # Stream the response via native model_manager
+            from app.llm import model_manager
+            from app.llm.types import Message, MessageRole
 
-            # Create chat model
-            chat_model = create_chat_model(default_model)
-
-            # Stream the response
             full_content = ""
-            async for chunk in chat_model.astream([HumanMessage(content=meta_prompt)]):
-                if hasattr(chunk, "content") and chunk.content:
-                    full_content += chunk.content
-                    yield f"event: {SSEEventType.CONTENT_DELTA}\ndata: {json.dumps({'delta': chunk.content})}\n\n"
+            async for chunk in model_manager.chat_stream(
+                [Message(role=MessageRole.USER, content=meta_prompt)],
+                model_id=str(default_model.id),
+            ):
+                if chunk.delta.content:
+                    full_content += chunk.delta.content
+                    yield f"event: {SSEEventType.CONTENT_DELTA}\ndata: {json.dumps({'delta': chunk.delta.content})}\n\n"
 
             # Send complete event
             yield f"event: {SSEEventType.COMPLETE}\ndata: {json.dumps({'total_length': len(full_content)})}\n\n"
@@ -615,20 +614,18 @@ async def optimize_prompt(
             # Send start event
             yield f"event: {SSEEventType.START}\ndata: {json.dumps({'model': default_model.name})}\n\n"
 
-            # Import and create chat model
-            from app.llm.adapters.chat.factory import create_chat_model
-            from langchain_core.messages import HumanMessage
+            # Stream the response via native model_manager
+            from app.llm import model_manager
+            from app.llm.types import Message, MessageRole
 
-            chat_model = create_chat_model(default_model)
-
-            # Stream the response
             full_content = ""
-            async for chunk in chat_model.astream(
-                [HumanMessage(content=optimize_prompt_text)]
+            async for chunk in model_manager.chat_stream(
+                [Message(role=MessageRole.USER, content=optimize_prompt_text)],
+                model_id=str(default_model.id),
             ):
-                if hasattr(chunk, "content") and chunk.content:
-                    full_content += chunk.content
-                    yield f"event: {SSEEventType.CONTENT_DELTA}\ndata: {json.dumps({'delta': chunk.content})}\n\n"
+                if chunk.delta.content:
+                    full_content += chunk.delta.content
+                    yield f"event: {SSEEventType.CONTENT_DELTA}\ndata: {json.dumps({'delta': chunk.delta.content})}\n\n"
 
             # Send complete event
             yield f"event: {SSEEventType.COMPLETE}\ndata: {json.dumps({'total_length': len(full_content)})}\n\n"

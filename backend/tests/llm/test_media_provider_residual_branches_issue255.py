@@ -2,7 +2,7 @@ import sys
 from types import ModuleType, SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
-import httpx
+import httpx2
 import pytest
 
 from app.llm.adapters.audio.openai_stt import OpenAISTTAdapter
@@ -210,7 +210,7 @@ async def test_openai_stt_posts_all_options_and_parses_verbose_response():
     client = MockAsyncClient(response)
 
     with patch(
-        "app.llm.adapters.audio.openai_stt.httpx.AsyncClient", return_value=client
+        "app.llm.adapters.audio.openai_stt.httpx2.AsyncClient", return_value=client
     ):
         result = await OpenAISTTAdapter(model("openai", "whisper-1")).transcribe(
             STTRequest(
@@ -251,7 +251,7 @@ async def test_openai_stt_translates_mocked_provider_failures(status, error, exp
         json=Mock(return_value=error),
     )
     with patch(
-        "app.llm.adapters.audio.openai_stt.httpx.AsyncClient",
+        "app.llm.adapters.audio.openai_stt.httpx2.AsyncClient",
         return_value=MockAsyncClient(response),
     ):
         with pytest.raises(expected):
@@ -263,14 +263,14 @@ async def test_openai_stt_translates_mocked_provider_failures(status, error, exp
 @pytest.mark.parametrize(
     "error",
     [
-        httpx.TimeoutException("slow"),
-        httpx.RequestError("disconnected"),
+        httpx2.TimeoutException("slow"),
+        httpx2.RequestError("disconnected"),
     ],
 )
 @pytest.mark.anyio
 async def test_openai_stt_translates_mocked_transport_failures(error):
     with patch(
-        "app.llm.adapters.audio.openai_stt.httpx.AsyncClient",
+        "app.llm.adapters.audio.openai_stt.httpx2.AsyncClient",
         return_value=MockAsyncClient(error=error),
     ):
         with pytest.raises(ProviderError):

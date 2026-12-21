@@ -176,7 +176,7 @@ async def test_multi_file_value_produces_absolutized_url_list_from_site_url(
 
 @pytest.mark.asyncio
 async def test_legacy_path_to_base64_streams_internal_upload(monkeypatch):
-    import httpx
+    import httpx2
 
     async def aiter_bytes():
         yield b"hel"
@@ -206,7 +206,7 @@ async def test_legacy_path_to_base64_streams_internal_upload(monkeypatch):
             return None
 
     client = Client()
-    monkeypatch.setattr(httpx, "AsyncClient", Mock(return_value=client))
+    monkeypatch.setattr(httpx2, "AsyncClient", Mock(return_value=client))
     monkeypatch.setattr(settings, "API_INTERNAL_BASE_URL", "http://api:8000")
     monkeypatch.setattr(settings, "INTERNAL_API_TOKEN", "internal-token")
     monkeypatch.setattr(settings, "INTERNAL_API_TOKEN_FILE", "")

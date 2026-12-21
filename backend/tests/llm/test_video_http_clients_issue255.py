@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
-import httpx
+import httpx2
 import pytest
 
 from app.llm.adapters import kling_client, luma_client, pika_client, siliconflow_client
@@ -45,7 +45,7 @@ def mock_transport(monkeypatch, module, result):
     transport = Transport()
     transport.request = request
     factory = Mock(return_value=transport)
-    monkeypatch.setattr(module.httpx, "AsyncClient", factory)
+    monkeypatch.setattr(module.httpx2, "AsyncClient", factory)
     return factory, request
 
 
@@ -63,11 +63,15 @@ async def test_request_sends_payload_and_returns_json(
 
     assert result == {"id": "task-1"}
     factory.assert_called_once_with(timeout=12)
+    from app.llm.client_headers import build_llm_client_headers
+
     request.assert_awaited_once_with(
         "POST",
         "https://api.test/v1/jobs",
         json={"prompt": "ocean"},
-        headers={"Authorization": "Bearer secret", "Content-Type": "application/json"},
+        headers=build_llm_client_headers(
+            {"Authorization": "Bearer secret", "Content-Type": "application/json"}
+        ),
     )
 
 
@@ -76,8 +80,8 @@ async def test_request_sends_payload_and_returns_json(
 @pytest.mark.parametrize(
     ("transport_error", "message"),
     [
-        (httpx.TimeoutException("slow"), "timeout"),
-        (httpx.RequestError("offline"), "request failed"),
+        (httpx2.TimeoutException("slow"), "timeout"),
+        (httpx2.RequestError("offline"), "request failed"),
     ],
 )
 async def test_request_maps_transport_errors(

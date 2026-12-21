@@ -44,7 +44,7 @@ from typing import Any, Mapping, Sequence
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 from uuid import UUID, uuid4
 
-import httpx
+import httpx2
 from tortoise.exceptions import IntegrityError
 from tortoise.expressions import Q
 from tortoise.transactions import in_transaction
@@ -945,11 +945,11 @@ class ToolOAuthService:
                 "token_type_hint": token_type_hint,
                 **auth_fields,
             }
-            timeout = httpx.Timeout(
+            timeout = httpx2.Timeout(
                 REVOCATION_TIMEOUT_SECONDS,
                 connect=min(2.0, REVOCATION_TIMEOUT_SECONDS),
             )
-            async with httpx.AsyncClient(
+            async with httpx2.AsyncClient(
                 timeout=timeout, follow_redirects=False
             ) as client:
                 response = await client.post(
@@ -1423,7 +1423,7 @@ class ToolOAuthService:
         HTTPS and pass the centralized SSRF check when fetched.
         """
         await ensure_external_http_url_allowed(mcp_url)
-        timeout = httpx.Timeout(
+        timeout = httpx2.Timeout(
             HTTP_CONNECT_TIMEOUT_SECONDS,
             connect=HTTP_CONNECT_TIMEOUT_SECONDS,
         )
@@ -1450,7 +1450,9 @@ class ToolOAuthService:
                 },
             ),
         )
-        async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
+        async with httpx2.AsyncClient(
+            timeout=timeout, follow_redirects=False
+        ) as client:
             for method, kwargs in attempts:
                 try:
                     async with client.stream(method, mcp_url, **kwargs) as response:
@@ -1472,7 +1474,7 @@ class ToolOAuthService:
                                 "WWW-Authenticate"
                             )
                             continue
-                except httpx.HTTPError as exc:
+                except httpx2.HTTPError as exc:
                     logger.warning(
                         "MCP OAuth discovery probe failed (%s): %s",
                         method,
@@ -1593,12 +1595,12 @@ class ToolOAuthService:
         request_headers = {"Accept": "application/json"}
         if headers:
             request_headers.update(headers)
-        timeout = httpx.Timeout(
+        timeout = httpx2.Timeout(
             HTTP_TIMEOUT_SECONDS,
             connect=HTTP_CONNECT_TIMEOUT_SECONDS,
         )
         try:
-            async with httpx.AsyncClient(
+            async with httpx2.AsyncClient(
                 timeout=timeout,
                 follow_redirects=False,
             ) as client:
@@ -1643,7 +1645,7 @@ class ToolOAuthService:
                             status=response.status_code,
                         )
                     return dict(payload)
-        except httpx.HTTPError as exc:
+        except httpx2.HTTPError as exc:
             logger.warning(
                 "OAuth endpoint request failed (%s): %s",
                 urlsplit(url).hostname,
