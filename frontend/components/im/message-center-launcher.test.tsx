@@ -57,7 +57,7 @@ mock.module('@/lib/api', () => ({
   },
 }))
 
-test('launcher waits for the user, shows unread count and navigates to the page', async () => {
+test('launcher waits for the user, shows unread count and opens the modal', async () => {
   routerPush.mockClear()
   let renderer!: ReactTestRenderer
   await act(async () => {
@@ -78,5 +78,6 @@ test('launcher waits for the user, shows unread count and navigates to the page'
   })
   const { imApi } = await import('@/lib/api')
   expect(imApi.listConversations).toHaveBeenCalled()
-  expect(routerPush).toHaveBeenCalledWith('/app/messages')
+  expect(renderer.root.findByProps({ 'data-testid': 'message-center-dialog' }).props.open).toBe(true)
+  expect(routerPush).not.toHaveBeenCalledWith('/app/messages')
 })

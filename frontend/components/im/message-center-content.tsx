@@ -16,6 +16,8 @@ export interface MessageCenterContentProps {
   /** Conversation to select after opening, e.g. from a mention profile card. */
   initialConversationId?: string | null
   onInitialConversationHandled?: () => void
+  /** Notifies parent (e.g. modal wrapper) when the active conversation changes. */
+  onSelectedConversationChange?: (conversationId: string | null) => void
 }
 
 export function MessageCenterContent({
@@ -25,6 +27,7 @@ export function MessageCenterContent({
   currentUserAvatar,
   initialConversationId = null,
   onInitialConversationHandled,
+  onSelectedConversationChange,
 }: MessageCenterContentProps) {
   const router = useRouter()
 
@@ -193,6 +196,10 @@ export function MessageCenterContent({
       console.error('Failed to create direct conversation:', err)
     }
   }
+
+  React.useEffect(() => {
+    onSelectedConversationChange?.(selectedConv?.id ?? null)
+  }, [selectedConv?.id, onSelectedConversationChange])
 
   // 打开被 @ 的文档：只使用结构化校验过的 id，绝不消费 payload.link_url
   const handleOpenDocumentMention = React.useCallback(

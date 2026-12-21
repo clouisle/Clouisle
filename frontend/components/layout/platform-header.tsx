@@ -54,6 +54,7 @@ import {
 } from '@/components/ui/dialog'
 import { SettingsDrawer } from '@/components/settings-drawer'
 import { SettingsDialog } from '@/components/settings-dialog'
+import { MessageCenterDialog } from '@/components/im/message-center-dialog'
 import { TeamSwitcher } from '@/components/team-switcher'
 import { useSettings } from '@/hooks/use-settings'
 import { cn, formatDateTime } from '@/lib/utils'
@@ -110,6 +111,8 @@ export function PlatformHeader() {
   const router = useRouter()
   const [user, setUser] = React.useState<UserType | null>(null)
   const [unreadCount, setUnreadCount] = React.useState(0)
+  const [messageCenterOpen, setMessageCenterOpen] = React.useState(false)
+  const [pendingConversationId, setPendingConversationId] = React.useState<string | null>(null)
   const [settingsOpen, setSettingsOpen] = React.useState(false)
   const [profileOpen, setProfileOpen] = React.useState(false)
   const [aboutOpen, setAboutOpen] = React.useState(false)
@@ -137,12 +140,12 @@ export function PlatformHeader() {
   )
   const openMessageCenter = React.useCallback(
     (conversationId?: string) => {
-      const target = conversationId
-        ? `/app/messages?conversation=${encodeURIComponent(conversationId)}`
-        : '/app/messages'
-      router.push(target)
+      if (conversationId) {
+        setPendingConversationId(conversationId)
+      }
+      setMessageCenterOpen(true)
     },
-    [router],
+    [],
   )
   useOpenConversationRequest(openMessageCenter)
 
@@ -489,7 +492,7 @@ export function PlatformHeader() {
                 onClick={() => {
                   if (!user?.id) return
                   requestNotificationPermission()
-                  router.push('/app/messages')
+                  openMessageCenter()
                 }}
                 data-testid="platform-message-center-button"
               >
@@ -730,6 +733,20 @@ export function PlatformHeader() {
           </div>
         </DialogContent>
       </Dialog>
+
+      {/* Message Center Dialog */}
+      {user?.id && (
+        <MessageCenterDialog
+          open={messageCenterOpen}
+          onOpenChange={setMessageCenterOpen}
+          currentUserId={user.id}
+          currentUserName={user.username}
+          currentUserAvatar={user.avatar_url}
+          onUnreadUpdated={() => void fetchUnread()}
+          initialConversationId={pendingConversationId}
+          onInitialConversationHandled={() => setPendingConversationId(null)}
+        />
+      )}
     </header>
   )
 }

@@ -6,27 +6,25 @@ import { useTranslations } from '@/lib/i18n'
 import { authApi, imApi, type User } from '@/lib/api'
 import { useOpenConversationRequest } from '@/hooks/use-open-conversation'
 import { Button } from '@/components/ui/button'
-import { useRouter } from '@/lib/navigation'
+import { MessageCenterDialog } from './message-center-dialog'
 
 /**
  * Floating message-center entry for layouts without `PlatformHeader`
  * (the workflow editor and Colsland). Keeps the same unread + SSE behavior as
- * the header and navigates to the standalone message center page.
+ * the header and opens the shared modal message center (with a fullscreen action).
  */
 export function MessageCenterLauncher() {
   const t = useTranslations('notifications')
-  const router = useRouter()
   const [user, setUser] = React.useState<User | null>(null)
   const [unread, setUnread] = React.useState(0)
-  const openMessageCenter = React.useCallback(
-    (conversationId?: string) => {
-      const target = conversationId
-        ? `/app/messages?conversation=${encodeURIComponent(conversationId)}`
-        : '/app/messages'
-      router.push(target)
-    },
-    [router],
-  )
+  const [open, setOpen] = React.useState(false)
+  const [pendingConversationId, setPendingConversationId] = React.useState<string | null>(null)
+  const openMessageCenter = React.useCallback((conversationId?: string) => {
+    if (conversationId) {
+      setPendingConversationId(conversationId)
+    }
+    setOpen(true)
+  }, [])
   useOpenConversationRequest(openMessageCenter)
 
   React.useEffect(() => {
@@ -69,20 +67,33 @@ export function MessageCenterLauncher() {
   if (!user?.id) return null
 
   return (
-    <Button
-      variant="outline"
-      size="icon"
-      className="relative rounded-full bg-background/90 shadow-sm"
-      aria-label={t('title')}
-      title={t('title')}
-      onClick={() => router.push('/app/messages')}
-    >
-      <Bell className="size-4" />
-      {unread > 0 && (
-        <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] text-white">
-          {unread > 99 ? '99+' : unread}
-        </span>
-      )}
-    </Button>
+    <>
+      <Button
+        variant="outline"
+        size="icon"
+        className="relative rounded-full bg-background/90 shadow-sm"
+        aria-label={t('title')}
+        title={t('title')}
+        onClick={() => openMessageCenter()}
+      >
+        <Bell className="size-4" />
+        {unread > 0 && (
+          <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] text-white">
+            {unread > 99 ? '99+' : unread}
+          </span>
+        )}
+      </Button>
+
+      <MessageCenterDialog
+        open={open}
+        onOpenChange={setOpen}
+        currentUserId={user.id}
+        currentUserName={user.username}
+        currentUserAvatar={user.avatar_url}
+        onUnreadUpdated={() => void fetchUnread()}
+        initialConversationId={pendingConversationId}
+        onInitialConversationHandled={() => setPendingConversationId(null)}
+      />
+    </>
   )
 }
