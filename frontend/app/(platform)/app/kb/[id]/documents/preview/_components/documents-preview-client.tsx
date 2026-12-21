@@ -82,6 +82,7 @@ export function DocumentsPreviewClient({ knowledgeBaseId, documentIds }: Documen
   const [isOriginalPreviewOpen, setIsOriginalPreviewOpen] = React.useState(false)
   const [isSettingsCollapsed, setIsSettingsCollapsed] = React.useState(false)
   const tabsScrollRef = React.useRef<HTMLDivElement>(null)
+  const tabsContentRef = React.useRef<HTMLDivElement>(null)
   const [canScrollTabsLeft, setCanScrollTabsLeft] = React.useState(false)
   const [canScrollTabsRight, setCanScrollTabsRight] = React.useState(false)
 
@@ -681,6 +682,8 @@ export function DocumentsPreviewClient({ knowledgeBaseId, documentIds }: Documen
     if (typeof ResizeObserver !== 'undefined') {
       observer = new ResizeObserver(updateTabsScrollState)
       observer.observe(el)
+      const content = tabsContentRef.current
+      if (content) observer.observe(content)
     }
     return () => {
       window.removeEventListener('resize', handleResize)
@@ -769,11 +772,22 @@ export function DocumentsPreviewClient({ knowledgeBaseId, documentIds }: Documen
             >
               <ArrowLeft className="h-4 w-4" />
             </Button>
-            <h1
-              className="flex shrink-0 items-center text-sm font-semibold"
-              title={knowledgeBase?.name ? `${knowledgeBase.name} · ${validDocuments.length} ${t('documentsCount')}` : undefined}
-            >
-              <span className="max-w-36 truncate">{knowledgeBase?.name}</span>
+            <h1 className="flex shrink-0 items-center text-sm font-semibold">
+              {knowledgeBase?.name ? (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={<span />}
+                    className="max-w-36 truncate"
+                  >
+                    {knowledgeBase.name}
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    {`${knowledgeBase.name} · ${validDocuments.length} ${t('documentsCount')}`}
+                  </TooltipContent>
+                </Tooltip>
+              ) : (
+                <span className="max-w-36 truncate">{knowledgeBase?.name}</span>
+              )}
               <span className="shrink-0 whitespace-nowrap font-normal text-muted-foreground">
                 {' · '}
                 {validDocuments.length} {t('documentsCount')}
@@ -789,7 +803,7 @@ export function DocumentsPreviewClient({ knowledgeBaseId, documentIds }: Documen
               <Button
                 variant="ghost"
                 size="icon-sm"
-                className="shrink-0"
+                className="size-11 shrink-0"
                 onClick={() => handleScrollTabs('left')}
                 aria-label={t('scrollTabsLeft')}
               >
@@ -802,6 +816,7 @@ export function DocumentsPreviewClient({ knowledgeBaseId, documentIds }: Documen
               onScroll={updateTabsScrollState}
               className="flex-1 min-w-0 h-full overflow-x-auto flex items-center gap-1"
             >
+            <div ref={tabsContentRef} className="flex h-full w-max shrink-0 items-center gap-1">
             {validDocuments.map(([docId, state]) => (
               <button
                 key={docId}
@@ -851,12 +866,13 @@ export function DocumentsPreviewClient({ knowledgeBaseId, documentIds }: Documen
                 </span>
               </button>
             ))}
+            </div>
             </ScrollFade>
             {canScrollTabsRight && (
               <Button
                 variant="ghost"
                 size="icon-sm"
-                className="shrink-0"
+                className="size-11 shrink-0"
                 onClick={() => handleScrollTabs('right')}
                 aria-label={t('scrollTabsRight')}
               >
@@ -874,7 +890,7 @@ export function DocumentsPreviewClient({ knowledgeBaseId, documentIds }: Documen
                       variant="ghost"
                       size="icon"
                       className={cn(
-                        "shrink-0",
+                        "size-11 shrink-0",
                         isOriginalPreviewOpen && "bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary"
                       )}
                       onClick={() => setIsOriginalPreviewOpen(prev => !prev)}
@@ -895,7 +911,7 @@ export function DocumentsPreviewClient({ knowledgeBaseId, documentIds }: Documen
               className={cn(
                 "flex items-center gap-1 shrink-0 overflow-hidden transition-[width,margin,opacity,visibility] duration-200 ease-out motion-reduce:transition-none",
                 isSettingsCollapsed
-                  ? "w-[116px] ml-1 opacity-100 visible"
+                  ? "w-[140px] ml-1 opacity-100 visible"
                   : "w-0 ml-0 opacity-0 invisible pointer-events-none"
               )}
             >
@@ -905,7 +921,7 @@ export function DocumentsPreviewClient({ knowledgeBaseId, documentIds }: Documen
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="shrink-0"
+                      className="size-11 shrink-0"
                       tabIndex={isSettingsCollapsed ? 0 : -1}
                       disabled={pendingCount === 0 || isAnyPreviewing}
                       onClick={handlePreviewAll}
@@ -923,7 +939,7 @@ export function DocumentsPreviewClient({ knowledgeBaseId, documentIds }: Documen
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="shrink-0 text-primary hover:text-primary"
+                      className="size-11 shrink-0 text-primary hover:text-primary"
                       tabIndex={isSettingsCollapsed ? 0 : -1}
                       disabled={readyToProcessCount === 0 || isAnyProcessing}
                       onClick={handleProcessAll}
@@ -945,7 +961,7 @@ export function DocumentsPreviewClient({ knowledgeBaseId, documentIds }: Documen
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="shrink-0"
+                      className="size-11 shrink-0"
                       tabIndex={isSettingsCollapsed ? 0 : -1}
                       onClick={() => setIsSettingsCollapsed(false)}
                       aria-label={t('expandChunkSettings')}
@@ -1194,7 +1210,7 @@ export function DocumentsPreviewClient({ knowledgeBaseId, documentIds }: Documen
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="shrink-0"
+                    className="size-11 shrink-0"
                     tabIndex={isSettingsCollapsed ? -1 : 0}
                     onClick={() => setIsSettingsCollapsed(true)}
                     aria-label={t('collapseChunkSettings')}

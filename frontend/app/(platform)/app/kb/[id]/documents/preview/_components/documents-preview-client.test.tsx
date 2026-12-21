@@ -150,6 +150,13 @@ async function load(documentIds = ['doc-1']) {
   return render(documentIds)
 }
 
+function refOf(value: unknown) {
+  if (!value || typeof value !== 'object' || !('current' in value)) {
+    throw new Error('Expected a React ref object')
+  }
+  return value
+}
+
 function button(tree: ReactNode, name: string) {
   const match = findAll(tree, node => node.type === 'button' && text(node) === name)[0]
   if (!match) throw new Error(`Button not found: ${name}`)
@@ -614,6 +621,7 @@ describe('DocumentsPreviewClient', () => {
     const originalResizeObserver = globalThis.ResizeObserver
     const disconnect = mock()
     const observe = mock()
+    let observerCallback: (() => void) | undefined
     Object.defineProperty(globalThis, 'window', {
       configurable: true,
       value: {
@@ -626,6 +634,9 @@ describe('DocumentsPreviewClient', () => {
       value: class {
         observe = observe
         disconnect = disconnect
+        constructor(callback: () => void) {
+          observerCallback = callback
+        }
       },
     })
     try {
@@ -633,16 +644,27 @@ describe('DocumentsPreviewClient', () => {
       expect(findAll(tree, node => node.props['aria-label'] === 'scrollTabsLeft')).toHaveLength(0)
       expect(findAll(tree, node => node.props['aria-label'] === 'scrollTabsRight')).toHaveLength(0)
 
+      const scrollFadeEl = findAll(tree, node => node.props['data-axis'] === 'x')[0]
+      const scrollRef = refOf(scrollFadeEl.props.ref)
+      expect(scrollRef).toBe(refs[0])
+      const contentWrapper = findAll(tree, node => node.props.ref === refs[1])[0]
+      expect(contentWrapper).toBeDefined()
+      const contentRef = refOf(contentWrapper.props.ref)
+      expect(contentRef).toBe(refs[1])
+
       const scrollEl = {
         scrollLeft: 40,
         clientWidth: 200,
         scrollWidth: 600,
         scrollBy,
       }
-      refs[0].current = scrollEl
+      const contentEl = {}
+      scrollRef.current = scrollEl
+      contentRef.current = contentEl
 
       const cleanup = effects[1]?.()
       expect(observe).toHaveBeenCalledWith(scrollEl)
+      expect(observe).toHaveBeenCalledWith(contentEl)
       listeners.get('resize')?.()
 
       tree = render()
@@ -650,6 +672,15 @@ describe('DocumentsPreviewClient', () => {
       const rightBtn = findAll(tree, node => node.props['aria-label'] === 'scrollTabsRight')[0]
       expect(leftBtn).toBeDefined()
       expect(rightBtn).toBeDefined()
+
+      scrollEl.scrollWidth = 235
+      observerCallback?.()
+      tree = render()
+      expect(findAll(tree, node => node.props['aria-label'] === 'scrollTabsRight')).toHaveLength(0)
+      scrollEl.scrollWidth = 600
+      observerCallback?.()
+      tree = render()
+      expect(findAll(tree, node => node.props['aria-label'] === 'scrollTabsRight')).toHaveLength(1)
 
       ;(leftBtn.props.onClick as () => void)()
       ;(rightBtn.props.onClick as () => void)()
@@ -663,7 +694,7 @@ describe('DocumentsPreviewClient', () => {
       expect(findAll(tree, node => node.props['aria-label'] === 'scrollTabsLeft')).toHaveLength(0)
       expect(findAll(tree, node => node.props['aria-label'] === 'scrollTabsRight')).toHaveLength(1)
 
-      refs[0].current = null
+      scrollRef.current = null
       ;(scrollFade.props.onScroll as () => void)()
       tree = render()
       expect(findAll(tree, node => node.props['aria-label'] === 'scrollTabsLeft')).toHaveLength(0)
