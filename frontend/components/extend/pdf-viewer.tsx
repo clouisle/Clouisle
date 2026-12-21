@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { PDFViewer as EmbedPdfViewer } from "@embedpdf/viewer-react"
+import { PDFViewer as EmbedPdfViewer, type Viewer } from "@embedpdf/viewer-react"
 
 import {
   resolveEmbedPdfAssetsUrl,
@@ -96,14 +96,50 @@ export const PDFViewer = React.forwardRef<PDFViewerHandle, PDFViewerProps>(
     ref
   ) {
     const containerRef = React.useRef<HTMLDivElement | null>(null)
+    const viewerRef = React.useRef<Viewer | null>(null)
 
     React.useImperativeHandle(
       ref,
-      () => ({
-        scrollToPage: () => {},
-        scrollToPageArea: () => {},
-        getViewportElement: () => containerRef.current,
-      }),
+      () => {
+        const getStage = () => viewerRef.current?.tryGet("stage") ?? null
+        const scrollBehavior = (behavior?: ScrollBehavior) =>
+          behavior === "smooth" ? "smooth" : "instant"
+
+        return {
+          scrollToPage: (pageNumber, options) => {
+            const stage = getStage()
+            if (!stage) return
+            stage.goToPage(pageNumber - 1, {
+              behavior: scrollBehavior(options?.behavior),
+            })
+          },
+          scrollToPageArea: (pageNumber, area, options) => {
+            const stage = getStage()
+            if (!stage) return
+            const pageIndex = pageNumber - 1
+            const behavior = scrollBehavior(options?.behavior)
+            const pageBox = stage.getPageBox(pageIndex)
+            if (!pageBox) {
+              stage.goToPage(pageIndex, { behavior })
+              return
+            }
+            const quarterTurned = pageBox.rotation % 180 !== 0
+            const pageWidth = (quarterTurned ? pageBox.height : pageBox.width) / pageBox.contentScale
+            const pageHeight = (quarterTurned ? pageBox.width : pageBox.height) / pageBox.contentScale
+            const x = ((area.left ?? 0) / 100) * pageWidth
+            const y = (area.top / 100) * pageHeight
+            const width = ((area.width ?? 0) / 100) * pageWidth
+            const height = ((area.height ?? 0) / 100) * pageHeight
+            stage.reveal(pageIndex, {
+              rect: { x, y, width, height },
+              align: { x: "start", y: 0.25 },
+              zoom: "keep",
+              behavior,
+            })
+          },
+          getViewportElement: () => containerRef.current,
+        }
+      },
       []
     )
 
@@ -143,6 +179,9 @@ export const PDFViewer = React.forwardRef<PDFViewerHandle, PDFViewerProps>(
           theme={theme}
           locale={normalizeViewerLocale(locale)}
           className="block h-full w-full"
+          onReady={(viewer) => {
+            viewerRef.current = viewer
+          }}
         />
       </div>
     )
