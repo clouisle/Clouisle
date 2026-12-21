@@ -25,7 +25,7 @@ from app.services import upload_gateway
 from app.services.upload_storage import LocalUploadStorage, get_upload_storage_backend
 from app.services.skill_package import resolve_child_path
 import bleach
-import httpx
+import httpx2
 
 logger = logging.getLogger(__name__)
 
@@ -264,7 +264,7 @@ class DocumentProcessor:
                         return False
                     resp.raise_for_status()
                     return True
-            except httpx.HTTPError as exc:
+            except httpx2.HTTPError as exc:
                 raise upload_gateway.UploadGatewayError(
                     "Unable to delete upload through api gateway"
                 ) from exc
@@ -282,7 +282,7 @@ class DocumentProcessor:
                         f"/internal/uploads/media/{kb_id}/{document_id}"
                     )
                     resp.raise_for_status()
-            except httpx.HTTPError as exc:
+            except httpx2.HTTPError as exc:
                 raise upload_gateway.UploadGatewayError(
                     "Unable to delete media through api gateway"
                 ) from exc
@@ -334,7 +334,7 @@ class DocumentProcessor:
                         headers={"Content-Type": content_type},
                     )
                     resp.raise_for_status()
-            except httpx.HTTPError as exc:
+            except httpx2.HTTPError as exc:
                 raise upload_gateway.UploadGatewayError(
                     "Unable to save media through api gateway"
                 ) from exc
@@ -586,16 +586,11 @@ class DocumentProcessor:
         text = text.replace("\r\n", "\n").replace("\r", "\n")
 
         if clean:
-            # Remove excessive blank lines (collapse consecutive newlines to single newline)
-            text = re.sub(r"\n{2,}", "\n", text)
-            # Remove excessive spaces on the same line (but preserve newlines)
-            text = re.sub(r"[^\S\n]+", " ", text)
-            # Strip leading/trailing whitespace from each line
-            lines = [line.strip() for line in text.split("\n")]
-            text = "\n".join(lines)
-
-            # Strip leading/trailing whitespace from the whole text
-            text = text.strip()
+            # Collapse horizontal whitespace per line, strip each line, and drop blank lines
+            lines = [
+                re.sub(r"[^\S\n]+", " ", line).strip() for line in text.split("\n")
+            ]
+            text = "\n".join(line for line in lines if line)
 
         text = sanitize_content(text)
         return text
@@ -725,16 +720,16 @@ class DocumentProcessor:
 
         except ImportError:
             # Fallback to httpx
-            import httpx
+            import httpx2
 
-            async def _validate_httpx_request(request: httpx.Request) -> None:
+            async def _validate_httpx_request(request: httpx2.Request) -> None:
                 await asyncio.to_thread(
                     validate_external_http_url,
                     str(request.url),
                     allowlist=allowlist,
                 )
 
-            async with httpx.AsyncClient(
+            async with httpx2.AsyncClient(
                 follow_redirects=True,
                 timeout=30.0,
                 event_hooks={"request": [_validate_httpx_request]},
@@ -829,6 +824,73 @@ def sanitize_content(text: str) -> str:
     return bleach.clean(text, tags=[], attributes={}, strip=True)
 
 
+def _recursive_split_text(
+    text: str,
+    chunk_size: int,
+    separators: list[str],
+) -> list[str]:
+    """Recursively split text into non-empty stripped chunks within ``chunk_size``."""
+    target_size = max(1, chunk_size)
+    if not text:
+        return []
+    if len(text) <= target_size:
+        stripped = text.strip()
+        return [stripped] if stripped else []
+
+    separator = ""
+    remaining_seps: list[str] = []
+    for idx, sep in enumerate(separators):
+        if sep == "":
+            separator = ""
+            remaining_seps = []
+            break
+        if sep in text:
+            separator = sep
+            remaining_seps = separators[idx + 1 :]
+            break
+
+    if separator == "":
+        return [
+            stripped
+            for i in range(0, len(text), target_size)
+            if (stripped := text[i : i + target_size].strip())
+        ]
+
+    parts = [part for part in text.split(separator) if part]
+    chunks: list[str] = []
+    current: list[str] = []
+    current_len = 0
+    sep_len = len(separator)
+
+    def _flush() -> None:
+        nonlocal current, current_len
+        if current:
+            merged = separator.join(current).strip()
+            if merged:
+                chunks.append(merged)
+            current = []
+            current_len = 0
+
+    for part in parts:
+        part_len = len(part)
+        if part_len > target_size:
+            _flush()
+            chunks.extend(
+                _recursive_split_text(part, target_size, remaining_seps or [""])
+            )
+            continue
+
+        added_len = part_len if not current else sep_len + part_len
+        if current and current_len + added_len > target_size:
+            _flush()
+            added_len = part_len
+        current.append(part)
+        current_len += added_len
+
+    _flush()
+    return chunks
+
+
 def chunk_text(
     text: str,
     chunk_size: int = DEFAULT_CHUNK_SIZE,
@@ -837,21 +899,16 @@ def chunk_text(
     is_markdown: bool | None = None,
 ) -> list[dict[str, Any]]:
     """
-    Split text into chunks using LangChain's RecursiveCharacterTextSplitter,
+    Split text into chunks using recursive character splitting,
     then apply exact character-level overlap.
 
-    LangChain's built-in overlap works at the split-unit level, which can
-    produce much larger overlaps than requested for CJK text (where sentence
-    separators create units larger than the overlap value). To fix this, we
-    split with overlap=0 first, then prepend the exact trailing characters
-    from the previous chunk.
+    Overlap is applied at the character level rather than split-unit level
+    because CJK sentence units can be larger than the requested overlap value.
 
     When the caller provides a custom separator it is treated as a hard split
     boundary: the text is pre-split on the (escape-decoded) separator first,
-    and each piece is then passed through the splitter so that pieces still
-    larger than ``chunk_size`` are broken down further. Without this,
-    LangChain returns the whole text as a single chunk whenever it already
-    fits in ``chunk_size``, ignoring the user's separator entirely.
+    and each piece is then passed through the recursive splitter so that pieces
+    still larger than ``chunk_size`` are broken down further.
 
     Args:
         text: Text to chunk
@@ -867,14 +924,16 @@ def chunk_text(
     if not text.strip():
         return []
 
-    # Detect whether Markdown AST chunking should be used
+    # Honor explicit custom separators instead of letting Markdown AST packing
+    # merge blocks across the user's separator boundary.
+    has_custom_separators = bool(separators and any(separators))
     should_use_markdown = (
-        is_markdown if is_markdown is not None else _is_markdown_text(text)
+        False
+        if has_custom_separators
+        else (is_markdown if is_markdown is not None else _is_markdown_text(text))
     )
     if should_use_markdown:
         return chunk_markdown_ast(text, chunk_size, chunk_overlap, separators)
-
-    from langchain_text_splitters import RecursiveCharacterTextSplitter
 
     if separators:
         custom = [_decode_separator_escapes(s) for s in separators if s]
@@ -888,25 +947,15 @@ def chunk_text(
 
     # If no piece is over chunk_size we still need to honour the splitter's
     # secondary separators (e.g. when the custom separator is not present in
-    # the text at all, leave the splitter's default behaviour in charge).
+    # the text at all, leave the default recursive behaviour in charge).
     if len(texts) == 1 and texts[0] == text:
-        splitter = RecursiveCharacterTextSplitter(
-            chunk_size=chunk_size,
-            chunk_overlap=0,
-            separators=seps,
-            length_function=len,
-        )
-        texts = splitter.split_text(text)
+        texts = _recursive_split_text(text, chunk_size, seps)
     else:
-        splitter = RecursiveCharacterTextSplitter(
-            chunk_size=chunk_size,
-            chunk_overlap=0,
-            separators=seps[1:] if len(seps) > 1 else [""],
-            length_function=len,
-        )
+        fallback_seps = seps[1:] if len(seps) > 1 else [""]
         chunked: list[str] = []
         for piece in texts:
-            chunked.extend(splitter.split_text(piece) if piece else [])
+            if piece:
+                chunked.extend(_recursive_split_text(piece, chunk_size, fallback_seps))
         texts = chunked
 
     # Apply exact character-level overlap and track overlap lengths
@@ -1177,6 +1226,9 @@ def chunk_markdown_ast(
             text, chunk_size, chunk_overlap, separators, is_markdown=False
         )
 
+    block_sep = "\n\n" if "\n\n" in text else "\n"
+    block_sep_len = len(block_sep)
+
     chunks: list[dict[str, Any]] = []
     current_parts: list[str] = []
     current_len = 0
@@ -1187,7 +1239,7 @@ def chunk_markdown_ast(
         nonlocal current_parts, current_len, current_section, current_chunk_type
         if not current_parts:
             return
-        content = "\n\n".join(current_parts).strip()
+        content = block_sep.join(current_parts).strip()
         if content:
             metadata: dict[str, Any] = {}
             if current_section:
@@ -1229,9 +1281,9 @@ def chunk_markdown_ast(
             header_len = len(header_prefix) + 1
 
             # Small table fits in remaining buffer
-            if current_len + b_len + 2 <= chunk_size:
+            if current_len + b_len + block_sep_len <= chunk_size:
                 current_parts.append(b_content)
-                current_len += b_len + 2
+                current_len += b_len + block_sep_len
                 if current_chunk_type == "text":
                     current_chunk_type = "table"
                 continue
@@ -1307,9 +1359,9 @@ def chunk_markdown_ast(
 
         # Code block handling
         if b_type == "code":
-            if current_len + b_len + 2 <= chunk_size:
+            if current_len + b_len + block_sep_len <= chunk_size:
                 current_parts.append(b_content)
-                current_len += b_len + 2
+                current_len += b_len + block_sep_len
                 if current_chunk_type == "text":
                     current_chunk_type = "code"
                 continue
@@ -1353,9 +1405,9 @@ def chunk_markdown_ast(
             continue
 
         # List or Paragraph handling
-        if current_len + b_len + 2 <= chunk_size:
+        if current_len + b_len + block_sep_len <= chunk_size:
             current_parts.append(b_content)
-            current_len += b_len + 2
+            current_len += b_len + block_sep_len
             if b_section:
                 current_section = b_section
         else:

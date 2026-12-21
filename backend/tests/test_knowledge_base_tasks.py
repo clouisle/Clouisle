@@ -162,14 +162,27 @@ def test_embedding_errors_translate_timeout_and_generic_failures(monkeypatch):
 
     monkeypatch.setattr(f"{MODULE}.t", fake_translate)
 
+    from app.llm.errors import InsufficientQuotaError
+
     assert _get_embedding_error(document, EmbeddingRequestTimeoutError(), "zh") == (
         "translated:request_timeout"
+    )
+    assert _get_embedding_error(
+        document, InsufficientQuotaError("402 Payment Required\nFor more info..."), "zh"
+    ) == ("translated:model_quota_exceeded")
+    assert (
+        _get_embedding_error(
+            document,
+            RuntimeError("Client error '500 Internal Server Error'\nFor more info..."),
+        )
+        == "Client error '500 Internal Server Error'"
     )
     assert _get_embedding_error(document, RuntimeError()) == (
         "translated:unknown_error_generic"
     )
     assert translations == [
         ("request_timeout", {"lang": "zh"}),
+        ("model_quota_exceeded", {"lang": "zh"}),
         ("unknown_error_generic", {"lang": "en"}),
     ]
 

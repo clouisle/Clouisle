@@ -103,6 +103,8 @@ class KnowledgeBaseSettings(BaseModel):
             and self.lexical_weight == 0
         ):
             raise ValueError("at least one retrieval weight must be positive")
+        if self.chunk_overlap >= self.chunk_size:
+            raise ValueError("chunk_overlap_must_be_less_than_chunk_size")
         return self
 
 
@@ -372,6 +374,12 @@ class RechunkRequest(BaseModel):
     )
     separator: Optional[str] = Field(default=None, description="Custom text separator")
 
+    @model_validator(mode="after")
+    def validate_chunk_overlap(self):
+        if self.chunk_overlap >= self.chunk_size:
+            raise ValueError("chunk_overlap_must_be_less_than_chunk_size")
+        return self
+
 
 class ProcessRequest(BaseModel):
     """Request to start processing a pending document"""
@@ -386,6 +394,16 @@ class ProcessRequest(BaseModel):
     clean_text: Optional[bool] = Field(
         None, description="Whether to clean and normalize text"
     )
+
+    @model_validator(mode="after")
+    def validate_chunk_overlap(self):
+        if (
+            self.chunk_size is not None
+            and self.chunk_overlap is not None
+            and self.chunk_overlap >= self.chunk_size
+        ):
+            raise ValueError("chunk_overlap_must_be_less_than_chunk_size")
+        return self
 
 
 class ChunkInput(BaseModel):
@@ -430,6 +448,12 @@ class ChunkPreviewRequest(BaseModel):
     clean_text: bool = Field(
         default=True, description="Whether to clean and normalize text"
     )
+
+    @model_validator(mode="after")
+    def validate_chunk_overlap(self):
+        if self.chunk_overlap >= self.chunk_size:
+            raise ValueError("chunk_overlap_must_be_less_than_chunk_size")
+        return self
 
 
 class ChunkPreviewItem(BaseModel):

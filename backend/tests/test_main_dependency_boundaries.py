@@ -89,6 +89,63 @@ async def test_validation_handler_groups_fields_and_rejects_untrusted_messages()
 
 
 @pytest.mark.asyncio
+async def test_validation_handler_formats_numeric_constraints() -> None:
+    exc = RequestValidationError(
+        [
+            {
+                "type": "greater_than_equal",
+                "loc": ("body", "chunk_size"),
+                "msg": "Input should be greater than or equal to 100",
+                "ctx": {"ge": 100},
+            },
+            {
+                "type": "less_than_equal",
+                "loc": ("body", "chunk_overlap"),
+                "msg": "Input should be less than or equal to 500",
+                "ctx": {"le": 500},
+            },
+        ]
+    )
+
+    response = await validation_exception_handler(make_request(), exc)
+
+    assert response.status_code == 422
+    assert response_json(response)["data"] == {
+        "errors": {
+            "chunk_size": ["Value must be greater than or equal to 100"],
+            "chunk_overlap": ["Value must be less than or equal to 500"],
+        }
+    }
+
+
+@pytest.mark.asyncio
+async def test_chunk_overlap_must_be_less_than_chunk_size() -> None:
+    from pydantic import ValidationError
+
+    from app.schemas.knowledge_base import (
+        ChunkPreviewRequest,
+        KnowledgeBaseSettings,
+        ProcessRequest,
+        RechunkRequest,
+    )
+
+    for schema_cls in (
+        KnowledgeBaseSettings,
+        RechunkRequest,
+        ProcessRequest,
+        ChunkPreviewRequest,
+    ):
+        with pytest.raises(ValidationError) as exc_info:
+            schema_cls(chunk_size=100, chunk_overlap=100)
+        exc = RequestValidationError(exc_info.value.errors())
+        response = await validation_exception_handler(make_request(), exc)
+        assert response.status_code == 422
+        assert response_json(response)["data"] == {
+            "errors": {"unknown": ["Chunk overlap must be less than chunk size"]}
+        }
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("error", "expected"),
     [

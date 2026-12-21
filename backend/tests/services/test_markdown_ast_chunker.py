@@ -317,3 +317,20 @@ def test_markdown_ast_unreached_branches():
     assert tbl_chunks[0]["metadata"]["chunk_type"] == "table"
     assert len(b4) == 2
     assert all(c["metadata"]["chunk_type"] == "table" for c in chunks)
+
+
+def test_markdown_ast_preserves_single_newlines_for_cleaned_text():
+    cleaned = (
+        "304. Wolf SJ, Bebarta VS. 2009. Blast injuries.\n"
+        "Lancet 374:405-15\n"
+        "305. Wu H, Ma J. 2010. HMGB1 contributes to kidney injury."
+    )
+    chunks = chunk_markdown_ast(cleaned, chunk_size=1000, chunk_overlap=0)
+    assert len(chunks) == 1
+    assert "\n\n" not in chunks[0]["content"]
+    assert chunks[0]["content"] == cleaned
+
+    with_blank_lines = "First paragraph.\n\nSecond paragraph."
+    para_chunks = chunk_markdown_ast(with_blank_lines, chunk_size=1000, chunk_overlap=0)
+    assert len(para_chunks) == 1
+    assert para_chunks[0]["content"] == with_blank_lines

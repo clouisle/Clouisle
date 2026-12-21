@@ -4045,6 +4045,26 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     },
     "username_exists": {"en": "Username already exists", "zh": "用户名已存在"},
     "validation_error": {"en": "Validation error", "zh": "验证错误"},
+    "validation_error_ge": {
+        "en": "Value must be greater than or equal to {limit}",
+        "zh": "值必须大于或等于 {limit}",
+    },
+    "validation_error_gt": {
+        "en": "Value must be greater than {limit}",
+        "zh": "值必须大于 {limit}",
+    },
+    "validation_error_le": {
+        "en": "Value must be less than or equal to {limit}",
+        "zh": "值必须小于或等于 {limit}",
+    },
+    "validation_error_lt": {
+        "en": "Value must be less than {limit}",
+        "zh": "值必须小于 {limit}",
+    },
+    "chunk_overlap_must_be_less_than_chunk_size": {
+        "en": "Chunk overlap must be less than chunk size",
+        "zh": "分块重叠必须小于分块大小",
+    },
     "vector_search_failed": {
         "en": "Knowledge retrieval failed. Please try again.",
         "zh": "知识检索失败，请稍后重试。",

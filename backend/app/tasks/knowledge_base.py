@@ -165,14 +165,20 @@ def _get_generic_processing_error(document: Document, user_locale: str = "en") -
 def _get_embedding_error(
     document: Document, error: Exception, user_locale: str = "en"
 ) -> str:
+    lang = _get_document_error_lang(document, user_locale)
     if isinstance(error, EmbeddingRequestTimeoutError):
-        return t(
-            "request_timeout", lang=_get_document_error_lang(document, user_locale)
-        )
-    return str(error) or t(
-        "unknown_error_generic",
-        lang=_get_document_error_lang(document, user_locale),
-    )
+        return t("request_timeout", lang=lang)
+    from app.llm.errors import InsufficientQuotaError
+
+    if isinstance(error, InsufficientQuotaError):
+        return t("model_quota_exceeded", lang=lang)
+    raw = str(error).strip()
+    if raw:
+        # Collapse multi-line HTTP client errors (e.g. httpx2 HTTPStatusError) to
+        # their summary line so serialize_knowledge_base_error keeps the cause
+        # instead of falling back to "unknown_error".
+        return raw.splitlines()[0].strip()
+    return t("unknown_error_generic", lang=lang)
 
 
 def _get_chunk_error(
