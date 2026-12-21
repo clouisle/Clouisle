@@ -65,12 +65,15 @@ mock.module('./(platform)/app/kb/_components/kb-dialog', () => ({
 
 describe('KB LCOV source coverage', () => {
   test('imports knowledge base API access sources', async () => {
-    const [content, platformApiPage, dashboardApiPage, dashboardApiClient] = await Promise.all([
-      import('../components/knowledge-bases/kb-api-access-content'),
-      import('./(platform)/app/kb/[id]/api/page'),
-      import('./(dashboard)/knowledge-bases/[id]/api/page'),
-      import('./(dashboard)/knowledge-bases/[id]/api/_components/knowledge-base-api-client'),
-    ])
+    // Load these shared modules sequentially: concurrent dynamic imports of
+    // kb-api-access-content (directly and via both API pages) can drop its
+    // coverage entry under `bun test --isolate --coverage`.
+    const content = await import('../components/knowledge-bases/kb-api-access-content')
+    const platformApiPage = await import('./(platform)/app/kb/[id]/api/page')
+    const dashboardApiPage = await import('./(dashboard)/knowledge-bases/[id]/api/page')
+    const dashboardApiClient = await import(
+      './(dashboard)/knowledge-bases/[id]/api/_components/knowledge-base-api-client'
+    )
 
     expect(typeof content.KbApiAccessContent).toBe('function')
     expect(typeof platformApiPage.default).toBe('function')
@@ -79,11 +82,15 @@ describe('KB LCOV source coverage', () => {
   })
 
   test('imports and renders remaining dashboard KB clients', async () => {
-    const [{ KnowledgeBaseDetailClient }, dashboardDocument, dashboardPreview] = await Promise.all([
-      import('./(dashboard)/knowledge-bases/[id]/_components/knowledge-base-detail-client'),
-      import('./(dashboard)/knowledge-bases/[id]/documents/[docId]/_components/document-detail-client'),
-      import('./(dashboard)/knowledge-bases/[id]/documents/preview/_components/documents-preview-client'),
-    ])
+    const { KnowledgeBaseDetailClient } = await import(
+      './(dashboard)/knowledge-bases/[id]/_components/knowledge-base-detail-client'
+    )
+    const dashboardDocument = await import(
+      './(dashboard)/knowledge-bases/[id]/documents/[docId]/_components/document-detail-client'
+    )
+    const dashboardPreview = await import(
+      './(dashboard)/knowledge-bases/[id]/documents/preview/_components/documents-preview-client'
+    )
 
     expect(renderToStaticMarkup(<KnowledgeBaseDetailClient knowledgeBaseId="kb-1" />)).toContain('data-slot="skeleton"')
     expect(renderToStaticMarkup(<dashboardDocument.DocumentDetailClient knowledgeBaseId="kb-1" documentId="doc-1" />)).toContain('data-slot="skeleton"')
@@ -91,12 +98,14 @@ describe('KB LCOV source coverage', () => {
   })
 
   test('imports and renders remaining platform KB page and clients', async () => {
-    const [platformPage, platformDocument, platformPreview, platformShare] = await Promise.all([
-      import('./(platform)/app/kb/[id]/page'),
-      import('./(platform)/app/kb/[id]/documents/[docId]/_components/document-detail-client'),
-      import('./(platform)/app/kb/[id]/documents/preview/_components/documents-preview-client'),
-      import('./(platform)/app/kb/_components/kb-share-dialog'),
-    ])
+    const platformPage = await import('./(platform)/app/kb/[id]/page')
+    const platformDocument = await import(
+      './(platform)/app/kb/[id]/documents/[docId]/_components/document-detail-client'
+    )
+    const platformPreview = await import(
+      './(platform)/app/kb/[id]/documents/preview/_components/documents-preview-client'
+    )
+    const platformShare = await import('./(platform)/app/kb/_components/kb-share-dialog')
     const params = Promise.resolve({ id: 'kb-1' }) as Promise<{ id: string }> & { status: string; value: { id: string } }
     params.status = 'fulfilled'
     params.value = { id: 'kb-1' }
