@@ -39,6 +39,7 @@ export function ColslandTransitionProvider({ children }: { children: React.React
   const timer = React.useRef<ReturnType<typeof setTimeout> | null>(null)
   const departurePath = React.useRef<string | null>(null)
   const isPage = pathname === '/colsland' || pathname.startsWith('/colsland/')
+  const isBotPage = pathname === '/colsland/bot' || pathname.startsWith('/colsland/bot/')
 
   React.useLayoutEffect(() => {
     if (!anchor) return
@@ -95,8 +96,15 @@ export function ColslandTransitionProvider({ children }: { children: React.React
   }, [departing, isPage, pathname, router])
 
   const context = React.useMemo(() => ({ registerAnchor: setAnchor, registerPage: setPageVisible, enter }), [enter])
-  const visible = isPage ? pageVisible || departing : Boolean(anchor) || departing
+  const visible = isBotPage ? false : isPage ? pageVisible || departing : Boolean(anchor) || departing
   const onPage = isPage && pageVisible
+  const handleOrbClick = () => {
+    if (onPage) {
+      router.push('/colsland/bot')
+      return
+    }
+    enter(true)
+  }
 
   return (
     <ColslandTransitionContext.Provider value={context}>
@@ -104,8 +112,8 @@ export function ColslandTransitionProvider({ children }: { children: React.React
       {visible && (
         <div className={cn('colsland-positioner', onPage ? 'colsland-positioner-corner' : 'colsland-positioner-nav', flying && 'colsland-positioner-flying')}
           style={{ '--colsland-x': `${point.x}px`, '--colsland-y': `${point.y}px` } as React.CSSProperties}>
-          <button type="button" data-testid="nav-colsland" aria-label={t('nav.colsland')} aria-current={onPage ? 'page' : undefined}
-            onClick={() => enter(true)} onPointerEnter={() => setFocused(true)} onPointerLeave={() => setFocused(false)}
+          <button type="button" data-testid="nav-colsland" aria-label={onPage ? t('colslandBot.openBot') : t('nav.colsland')} aria-current={onPage ? 'page' : undefined}
+            onClick={handleOrbClick} onPointerEnter={() => setFocused(true)} onPointerLeave={() => setFocused(false)}
             onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}>
             {rippling && <span className="colsland-ripple" data-testid="colsland-ripple" aria-hidden="true" />}
             <ColslandBall focused={focused && !onPage} responseKey={response} />

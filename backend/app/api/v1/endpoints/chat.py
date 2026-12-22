@@ -458,6 +458,17 @@ async def check_agent_chat_access(agent_id: UUID, user: User) -> Agent:
             status_code=404,
         )
 
+    from app.services.colsland_bot import is_colsland_bot_agent
+
+    if is_colsland_bot_agent(agent):
+        if agent.created_by_id != user.id:
+            raise BusinessError(
+                code=ResponseCode.AGENT_ACCESS_DENIED,
+                msg_key="agent_access_denied",
+                status_code=403,
+            )
+        return agent
+
     if agent.visibility == AgentVisibility.PRIVATE:
         if (
             agent.created_by
@@ -470,6 +481,12 @@ async def check_agent_chat_access(agent_id: UUID, user: User) -> Agent:
                 status_code=403,
             )
         if not agent.created_by and not user.is_superuser:
+            if not agent.team_id:
+                raise BusinessError(
+                    code=ResponseCode.AGENT_ACCESS_DENIED,
+                    msg_key="agent_access_denied",
+                    status_code=403,
+                )
             is_member = await TeamMember.filter(
                 team_id=agent.team_id, user_id=user.id
             ).exists()
@@ -480,6 +497,12 @@ async def check_agent_chat_access(agent_id: UUID, user: User) -> Agent:
                     status_code=403,
                 )
     elif not user.is_superuser:
+        if not agent.team_id:
+            raise BusinessError(
+                code=ResponseCode.AGENT_ACCESS_DENIED,
+                msg_key="agent_access_denied",
+                status_code=403,
+            )
         is_member = await TeamMember.filter(
             team_id=agent.team_id, user_id=user.id
         ).exists()
@@ -519,6 +542,17 @@ async def get_public_agent(agent_id: UUID, user: User | None = None) -> Agent:
             status_code=404,
         )
 
+    from app.services.colsland_bot import is_colsland_bot_agent
+
+    if is_colsland_bot_agent(agent):
+        if agent.created_by_id != user.id:
+            raise BusinessError(
+                code=ResponseCode.AGENT_ACCESS_DENIED,
+                msg_key="agent_access_denied",
+                status_code=403,
+            )
+        return agent
+
     if agent.visibility == AgentVisibility.PRIVATE:
         if (
             agent.created_by
@@ -531,6 +565,12 @@ async def get_public_agent(agent_id: UUID, user: User | None = None) -> Agent:
                 status_code=403,
             )
         if not agent.created_by and not user.is_superuser:
+            if not agent.team_id:
+                raise BusinessError(
+                    code=ResponseCode.AGENT_ACCESS_DENIED,
+                    msg_key="agent_access_denied",
+                    status_code=403,
+                )
             is_member = await TeamMember.filter(
                 team_id=agent.team_id, user_id=user.id
             ).exists()
@@ -541,6 +581,12 @@ async def get_public_agent(agent_id: UUID, user: User | None = None) -> Agent:
                     status_code=403,
                 )
     elif not user.is_superuser:
+        if not agent.team_id:
+            raise BusinessError(
+                code=ResponseCode.AGENT_ACCESS_DENIED,
+                msg_key="agent_access_denied",
+                status_code=403,
+            )
         is_member = await TeamMember.filter(
             team_id=agent.team_id, user_id=user.id
         ).exists()
@@ -583,6 +629,22 @@ async def get_or_create_conversation(
             )
         return conversation
 
+    # Personal Colsland Bot behaves like a single continuous IM thread.
+    from app.services.colsland_bot import is_colsland_bot_agent
+
+    if api_key is None and is_colsland_bot_agent(agent):
+        existing_conversation = (
+            await Conversation.filter(
+                agent_id=agent.id,
+                user=user,
+                api_key_id__isnull=True,
+            )
+            .order_by("-updated_at")
+            .first()
+        )
+        if existing_conversation is not None:
+            return existing_conversation
+
     # Create new conversation
     conversation = await Conversation.create(
         agent=agent,
@@ -597,9 +659,14 @@ async def get_or_create_conversation(
     )
 
     # Update team stats
-    await Team.filter(id=agent.team.id).update(
-        total_conversations=F("total_conversations") + 1
-    )
+    team_id = getattr(agent, "team_id", None)
+    if team_id is None:
+        team = getattr(agent, "team", None)
+        team_id = getattr(team, "id", None)
+    if team_id:
+        await Team.filter(id=team_id).update(
+            total_conversations=F("total_conversations") + 1
+        )
 
     return conversation
 
@@ -631,10 +698,15 @@ async def update_message_stats(agent: Agent, token_usage: dict | None = None):
     )
 
     # Update team stats atomically
-    await Team.filter(id=agent.team.id).update(
-        total_messages=F("total_messages") + 1,
-        total_tokens=F("total_tokens") + total_tokens,
-    )
+    team_id = getattr(agent, "team_id", None)
+    if team_id is None:
+        team = getattr(agent, "team", None)
+        team_id = getattr(team, "id", None)
+    if team_id:
+        await Team.filter(id=team_id).update(
+            total_messages=F("total_messages") + 1,
+            total_tokens=F("total_tokens") + total_tokens,
+        )
 
 
 async def build_round_steps_map(
@@ -1238,7 +1310,7 @@ Examples of when to search:
             from app.services.skill import SkillService
 
             skill_id = config.get("skill_id")
-            if skill_id:
+            if skill_id and agent.team_id:
                 try:
                     skill = await SkillService.get_skill_for_team(
                         skill_id,
@@ -1446,7 +1518,7 @@ async def get_tool_display_names(
             from app.services.skill import SkillService
 
             skill_id = config.get("skill_id")
-            if skill_id:
+            if skill_id and agent.team_id:
                 try:
                     skill = await SkillService.get_skill_for_team(
                         skill_id,
@@ -1513,6 +1585,17 @@ async def get_public_agent_info(
             avatar_url=agent.created_by.avatar_url,
         )
 
+    from app.llm.errors import ModelDisabledError, ModelNotFoundError
+    from app.services.colsland_bot import is_colsland_bot_agent
+
+    if is_colsland_bot_agent(agent):
+        try:
+            capabilities = await get_model_capabilities(agent)
+        except (BusinessError, ModelNotFoundError, ModelDisabledError):
+            capabilities = {"input_modalities": ["text"]}
+    else:
+        capabilities = await get_model_capabilities(agent)
+
     return success(
         data=AgentPublicOut(
             id=agent.id,
@@ -1523,9 +1606,7 @@ async def get_public_agent_info(
             opening_message=agent.opening_message,
             suggested_questions=agent.suggested_questions or [],
             powered_by_text=agent.powered_by_text,
-            input_modalities=sorted(
-                (await get_model_capabilities(agent)).get("input_modalities", ["text"])
-            ),
+            input_modalities=sorted(capabilities.get("input_modalities", ["text"])),
             variables=agent.variables or [],
             enable_attachments=agent.enable_attachments,
             attachment_config=agent.attachment_config,

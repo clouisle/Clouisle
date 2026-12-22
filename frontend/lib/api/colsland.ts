@@ -30,6 +30,27 @@ export interface ProjectCustomProperty {
   value: string | string[] | null
 }
 
+export interface ColslandBot {
+  id: string
+  agent_id: string
+  conversation_id?: string | null
+  name: string
+  description?: string | null
+  system_prompt?: string | null
+  opening_message?: string | null
+  icon?: string | null
+  avatar_url?: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface ColslandBotUpdateInput {
+  name?: string
+  description?: string | null
+  system_prompt?: string | null
+  opening_message?: string | null
+}
+
 export interface Project {
   id: string
   team: TeamBrief
@@ -968,5 +989,13 @@ export const colslandApi = {
     return api.delete<{ document_id: string }>(
       `${base}/${projectId}/trash/documents/${documentId}`,
     )
+  },
+
+  getBot() {
+    return api.get<ColslandBot>('/colsland/bot')
+  },
+
+  updateBot(input: ColslandBotUpdateInput) {
+    return api.patch<ColslandBot>('/colsland/bot', input)
   },
 }

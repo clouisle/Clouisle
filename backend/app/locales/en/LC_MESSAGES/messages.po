@@ -4760,3 +4760,15 @@ msgstr "The generated video could not be added to this project."
 msgid "video_generation_pending_expired"
 msgstr "Video generation timed out before it finished."
 
+msgid "colsland_bot_default_name"
+msgstr "Colsland Bot"
+
+msgid "colsland_bot_default_description"
+msgstr "Personal assistant for your Colsland workspace"
+
+msgid "cannot_delete_colsland_bot"
+msgstr "Colsland Bot cannot be deleted"
+
+msgid "cannot_modify_colsland_bot"
+msgstr "Colsland Bot cannot be modified or duplicated here"
+

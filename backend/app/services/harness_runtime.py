@@ -203,6 +203,8 @@ class AgentLoopContext:
     tool_concurrency: Callable[[str], str] | None = None
     team_chat_stream: Callable[..., AsyncIterator[ChatStreamChunk]] | None = None
     team_chat: Callable[..., Any] | None = None
+    system_chat_stream: Callable[..., AsyncIterator[ChatStreamChunk]] | None = None
+    system_chat: Callable[..., Any] | None = None
     record_stream_usage: Callable[..., Any] | None = None
     calculate_usage: Callable[..., tuple[int, int, int, int, int]] | None = None
     send_heartbeat_if_needed: Callable[..., Any] | None = None
@@ -570,19 +572,32 @@ class ClouisleModelAdapter:
 
     async def _stream(self, request: ModelRequest) -> AsyncIterator[ModelChunk]:
         ctx = self.context
-        if ctx.team_chat_stream is None:
+        assert ctx.agent is not None
+        is_team_less = ctx.agent.team_id is None
+        if is_team_less:
+            if ctx.system_chat_stream is None:
+                return
+        elif ctx.team_chat_stream is None:
             # A run without a streaming provider produces no turn; the
             # non-stream fallback then resolves it exactly like before.
             return
-        assert ctx.agent is not None
         stream = None
         try:
-            stream = ctx.team_chat_stream(
-                team_id=str(ctx.agent.team_id),
-                messages=self._messages(request),
-                model_id=ctx.model_id,
-                tools=self._tools(request),
-            )
+            if is_team_less:
+                assert ctx.system_chat_stream is not None
+                stream = ctx.system_chat_stream(
+                    messages=self._messages(request),
+                    model_id=ctx.model_id,
+                    tools=self._tools(request),
+                )
+            else:
+                assert ctx.team_chat_stream is not None
+                stream = ctx.team_chat_stream(
+                    team_id=str(ctx.agent.team_id),
+                    messages=self._messages(request),
+                    model_id=ctx.model_id,
+                    tools=self._tools(request),
+                )
             timed = iter_with_idle_timeout(
                 stream,
                 timeout_seconds=ctx.idle_timeout,
@@ -632,16 +647,29 @@ class ClouisleModelAdapter:
 
     async def complete(self, request: ModelRequest) -> ModelReply:
         ctx = self.context
-        if ctx.team_chat is None:
-            return ModelReply()
         assert ctx.agent is not None
+        is_team_less = ctx.agent.team_id is None
+        if is_team_less:
+            if ctx.system_chat is None:
+                return ModelReply()
+        elif ctx.team_chat is None:
+            return ModelReply()
         try:
-            response: ChatResponse = await ctx.team_chat(
-                team_id=str(ctx.agent.team_id),
-                messages=self._messages(request),
-                model_id=ctx.model_id,
-                tools=self._tools(request),
-            )
+            if is_team_less:
+                assert ctx.system_chat is not None
+                response: ChatResponse = await ctx.system_chat(
+                    messages=self._messages(request),
+                    model_id=ctx.model_id,
+                    tools=self._tools(request),
+                )
+            else:
+                assert ctx.team_chat is not None
+                response = await ctx.team_chat(
+                    team_id=str(ctx.agent.team_id),
+                    messages=self._messages(request),
+                    model_id=ctx.model_id,
+                    tools=self._tools(request),
+                )
         except ContextLengthError as exc:
             if _is_provider_context_overflow(exc):
                 raise ContextOverflowError(str(exc), retryable=True) from exc
@@ -1803,7 +1831,19 @@ class _ProductHost:
                 provider=ctx.model_provider,
                 model_id=ctx.model_id,
                 streaming=bool(
-                    ctx.streaming and ctx.team_chat_stream is not None and not fallback
+                    ctx.streaming
+                    and not fallback
+                    and (
+                        (
+                            ctx.agent is not None
+                            and ctx.agent.team_id is None
+                            and ctx.system_chat_stream is not None
+                        )
+                        or (
+                            (ctx.agent is None or ctx.agent.team_id is not None)
+                            and ctx.team_chat_stream is not None
+                        )
+                    )
                 ),
                 messages=provider_view,
                 tools=[app_tool_definition(spec) for spec in tools] or ctx.tools,
@@ -1904,7 +1944,11 @@ class _ProductHost:
 
     async def record_stream_usage(self, input_tokens: int, output_tokens: int) -> None:
         ctx = self.context
-        if ctx.record_stream_usage is None or ctx.agent is None:
+        if (
+            ctx.record_stream_usage is None
+            or ctx.agent is None
+            or ctx.agent.team_id is None
+        ):
             return
         await ctx.record_stream_usage(
             team_id=str(ctx.agent.team_id),

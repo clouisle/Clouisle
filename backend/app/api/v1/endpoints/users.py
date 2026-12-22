@@ -349,6 +349,9 @@ async def delete_account(
         metadata={"self_deletion": True},
     )
 
+    from app.services.colsland_bot import delete_user_colsland_bot
+
+    await delete_user_colsland_bot(current_user.id)
     await current_user.delete()
 
     return success(msg_key="account_deleted")

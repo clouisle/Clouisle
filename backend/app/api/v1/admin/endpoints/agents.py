@@ -97,7 +97,7 @@ async def list_agents(
     creator: list[str] | None = Query(None),
     current_user: User = Depends(deps.PermissionChecker("admin:app:read")),
 ) -> Any:
-    query = Agent.all()
+    query = Agent.filter(is_colsland_bot=False)
 
     if search:
         query = query.filter(
@@ -133,9 +133,9 @@ async def get_agent_filter_options(
     current_user: User = Depends(deps.PermissionChecker("admin:app:read")),
 ) -> Any:
     teams = await Team.all().order_by("name")
-    creator_values_raw = await Agent.filter(created_by_id__isnull=False).values_list(
-        "created_by__username", flat=True
-    )
+    creator_values_raw = await Agent.filter(
+        is_colsland_bot=False, created_by_id__isnull=False
+    ).values_list("created_by__username", flat=True)
     creator_values = sorted({cast(str, value) for value in creator_values_raw if value})
     return success(
         data={
@@ -305,6 +305,14 @@ async def get_agent(
     current_user: User = Depends(deps.PermissionChecker("admin:app:read")),
 ) -> Any:
     agent = await _get_agent(agent_id, detail=True)
+    from app.services.colsland_bot import is_colsland_bot_agent
+
+    if is_colsland_bot_agent(agent):
+        raise BusinessError(
+            code=ResponseCode.AGENT_NOT_FOUND,
+            msg_key="agent_not_found",
+            status_code=404,
+        )
     return success(data=await build_agent_out(agent))
 
 
@@ -316,6 +324,9 @@ async def update_agent(
     current_user: User = Depends(deps.PermissionChecker("admin:app:update")),
 ) -> Any:
     agent = await _get_agent(agent_id, detail=True)
+    from app.services.colsland_bot import assert_not_colsland_bot_agent
+
+    assert_not_colsland_bot_agent(agent, deleting=False)
     audit_before = AuditLogService.snapshot(agent, "agent")
 
     if agent_in.name is not None and agent_in.name != agent.name:
@@ -398,9 +409,10 @@ async def update_agent(
         from app.services.skill import SkillService
 
         tools_config = [tool.model_dump() for tool in agent_in.tools_config]
-        await SkillService.validate_agent_skill_configs(
-            agent, tools_config, agent.team_id
-        )
+        if agent.team_id is not None:
+            await SkillService.validate_agent_skill_configs(
+                agent, tools_config, agent.team_id
+            )
         agent.tools_config = tools_config
         updated_fields.append("tools_config")
 
@@ -568,6 +580,9 @@ async def publish_agent(
     current_user: User = Depends(deps.PermissionChecker("admin:app:publish")),
 ) -> Any:
     agent = await _get_agent(agent_id, detail=True)
+    from app.services.colsland_bot import assert_not_colsland_bot_agent
+
+    assert_not_colsland_bot_agent(agent, deleting=False)
     audit_before = AuditLogService.snapshot(agent, "agent")
     agent.status = AgentStatus.PUBLISHED
     await agent.save()
@@ -609,6 +624,9 @@ async def unpublish_agent(
     current_user: User = Depends(deps.PermissionChecker("admin:app:publish")),
 ) -> Any:
     agent = await _get_agent(agent_id, detail=True)
+    from app.services.colsland_bot import assert_not_colsland_bot_agent
+
+    assert_not_colsland_bot_agent(agent, deleting=False)
     audit_before = AuditLogService.snapshot(agent, "agent")
     agent.status = AgentStatus.DRAFT
     await agent.save()
@@ -650,6 +668,9 @@ async def duplicate_agent(
     current_user: User = Depends(deps.PermissionChecker("admin:app:duplicate")),
 ) -> Any:
     agent = await _get_agent(agent_id)
+    from app.services.colsland_bot import assert_not_colsland_bot_agent
+
+    assert_not_colsland_bot_agent(agent, deleting=False)
     new_agent = await Agent.create(
         name=f"{agent.name} (Copy)",
         description=agent.description,
@@ -731,6 +752,9 @@ async def delete_agent(
     current_user: User = Depends(deps.PermissionChecker("admin:app:delete")),
 ) -> Any:
     agent = await _get_agent(agent_id)
+    from app.services.colsland_bot import assert_not_colsland_bot_agent
+
+    assert_not_colsland_bot_agent(agent, deleting=True)
     audit_before = AuditLogService.snapshot(agent, "agent")
     await AuditLogService.log(
         user=current_user,

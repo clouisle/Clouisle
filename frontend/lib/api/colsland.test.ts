@@ -30,6 +30,49 @@ describe('colslandApi requests', () => {
     expect(remove).toHaveBeenCalledWith('/colsland/projects/project-1', { confirm_name: 'Renamed' })
   })
 
+  it('loads the current user colsland bot', async () => {
+    const get = spyOn(api, 'get').mockResolvedValue({
+      id: 'bot-1',
+      agent_id: 'agent-1',
+      name: 'Colsland Bot',
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-01T00:00:00Z',
+    })
+
+    const result = await colslandApi.getBot()
+
+    expect(get).toHaveBeenCalledWith('/colsland/bot')
+    expect(result.agent_id).toBe('agent-1')
+  })
+
+  it('updates the current user colsland bot customization', async () => {
+    const patch = spyOn(api, 'patch').mockResolvedValue({
+      id: 'bot-1',
+      agent_id: 'agent-1',
+      name: 'Shiying',
+      description: 'Personal helper',
+      system_prompt: 'Be concise',
+      opening_message: 'Hello!',
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-02T00:00:00Z',
+    })
+
+    const result = await colslandApi.updateBot({
+      name: 'Shiying',
+      description: 'Personal helper',
+      system_prompt: 'Be concise',
+      opening_message: 'Hello!',
+    })
+
+    expect(patch).toHaveBeenCalledWith('/colsland/bot', {
+      name: 'Shiying',
+      description: 'Personal helper',
+      system_prompt: 'Be concise',
+      opening_message: 'Hello!',
+    })
+    expect(result.name).toBe('Shiying')
+  })
+
   it('uploads assets as multipart form data into the selected folder', async () => {
     const post = spyOn(api, 'post').mockResolvedValue({})
     const file = new File(['content'], 'brief.pdf', { type: 'application/pdf' })

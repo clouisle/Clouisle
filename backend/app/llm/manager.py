@@ -369,6 +369,32 @@ class ModelManager:
         """
         return await self._get_team_model(team_id, model_id, ModelType.CHAT)
 
+    async def resolve_system_chat_model(self, model_id: str | None = None) -> Model:
+        """Resolve an enabled chat model for team-less agents (Colsland Bot).
+
+        Prefers an explicitly configured model ID, then the global default chat
+        model, and finally the first enabled chat model by sort order/name.
+        """
+        if model_id:
+            return await self._get_model_config(model_id, ModelType.CHAT)
+
+        model = await Model.filter(
+            model_type=ModelType.CHAT, is_enabled=True, is_default=True
+        ).first()
+        if model is None:
+            model = (
+                await Model.filter(model_type=ModelType.CHAT, is_enabled=True)
+                .order_by("sort_order", "name")
+                .first()
+            )
+        if model is None:
+            raise ModelNotFoundError(
+                message="No enabled chat model found",
+                model=None,
+            )
+        await self._ensure_model_endpoint_allowed(model)
+        return model
+
     async def resolve_team_model(
         self, team_id: str, model_id: str
     ) -> tuple[Model, TeamModel]:

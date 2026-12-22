@@ -821,6 +821,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Cannot delete the default team",
         "zh": "不能删除默认团队",
     },
+    "cannot_delete_colsland_bot": {
+        "en": "Colsland Bot cannot be deleted",
+        "zh": "协屿 Bot 不可删除",
+    },
     "cannot_delete_superuser": {
         "en": "Superusers cannot be deleted",
         "zh": "超级管理员不能被删除",
@@ -844,6 +848,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "cannot_modify_system_role": {
         "en": "System roles cannot be modified",
         "zh": "系统角色不能被修改",
+    },
+    "cannot_modify_colsland_bot": {
+        "en": "Colsland Bot cannot be modified or duplicated here",
+        "zh": "协屿 Bot 不可在此修改、发布或复制",
     },
     "cannot_modify_system_role_permissions": {
         "en": "System role permissions cannot be modified",
@@ -1015,6 +1023,14 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "code_tool_execution_failed": {
         "en": "Code tool execution failed",
         "zh": "代码工具执行失败",
+    },
+    "colsland_bot_default_description": {
+        "en": "Personal assistant for your Colsland workspace",
+        "zh": "协屿工作区专属个人助手",
+    },
+    "colsland_bot_default_name": {
+        "en": "Colsland Bot",
+        "zh": "协屿 Bot",
     },
     "context_budget_exceeded": {
         "en": "The required context exceeds the model's capacity. Shorten your message or attachments, reduce enabled tools, or choose a model with a larger context window.",

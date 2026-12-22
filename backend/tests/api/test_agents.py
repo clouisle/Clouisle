@@ -294,6 +294,7 @@ async def test_list_agents_applies_scope_filters_and_batches_models(monkeypatch)
         ),
     )
     monkeypatch.setattr(agents.Agent, "all", lambda: query)
+    monkeypatch.setattr(agents.Agent, "filter", lambda **_kwargs: query)
     monkeypatch.setattr(agents.TeamMember, "filter", lambda **_kwargs: memberships)
     memberships.values_list = lambda *_args, **_kwargs: memberships
     monkeypatch.setattr(
@@ -797,6 +798,7 @@ async def test_agent_list_fallback_model_and_team_scopes(monkeypatch):
         ),
     )
     monkeypatch.setattr(agents.Agent, "all", lambda: query)
+    monkeypatch.setattr(agents.Agent, "filter", lambda **_kwargs: query)
     monkeypatch.setattr(
         agents.TeamModel,
         "filter",

@@ -1126,3 +1126,29 @@ class ProjectDocumentAgentRead(models.Model):
     class Meta:
         table = "project_document_agent_reads"
         indexes = (("task", "created_at"),)
+
+
+class ColslandBot(models.Model):
+    """1:1 binding between a user and their personal Colsland Bot agent."""
+
+    id = fields.UUIDField(primary_key=True, default=uuid4)
+
+    user: fields.OneToOneRelation["User"] = fields.OneToOneField(
+        "models.User",
+        related_name="colsland_bot",
+        on_delete=fields.CASCADE,
+    )
+    user_id: UUID  # type: ignore[assignment]
+
+    agent: fields.OneToOneRelation["Agent"] = fields.OneToOneField(
+        "models.Agent",
+        related_name="colsland_bot",
+        on_delete=fields.RESTRICT,
+    )
+    agent_id: UUID  # type: ignore[assignment]
+
+    created_at = fields.DatetimeField(auto_now_add=True)
+    updated_at = fields.DatetimeField(auto_now=True)
+
+    class Meta:
+        table = "colsland_bots"

@@ -1274,4 +1274,38 @@ describe('PublicChatPage', () => {
     expect(rendered).toContain('First steer instruction')
     expect(rendered).toContain('+2')
   })
+
+  test('supports explicit agentId, basePath, and backHref for Colsland Bot reuse', async () => {
+    getConversations.mockResolvedValueOnce({
+      items: [{ id: 'conv-bot-1', title: 'Bot chat' }],
+      total: 1,
+    })
+    act(() => {
+      renderer = create(
+        <MemoryRouter initialEntries={['/colsland/bot']}>
+          <Routes>
+            <Route
+              path="/colsland/bot"
+              element={
+                <PublicChatPage
+                  agentId="agent-bot-1"
+                  basePath="/colsland/bot"
+                  backHref="/colsland"
+                  backLabel="Back to Colsland"
+                />
+              }
+            />
+          </Routes>
+        </MemoryRouter>,
+      )
+    })
+    await flush()
+
+    expect(getPublicAgent).toHaveBeenCalledWith('agent-bot-1')
+    expect(renderer!.root.findAllByType('a').some((link) => link.props.href === '/colsland')).toBe(true)
+
+    const chatItem = renderer!.root.findAllByType('div').find((node) => nodeText(node).includes('Bot chat') && node.props.onClick)!
+    await act(async () => chatItem.props.onClick())
+    expect(push).toHaveBeenCalledWith('/colsland/bot?conversation=conv-bot-1', { scroll: false })
+  })
 })

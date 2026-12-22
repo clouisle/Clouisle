@@ -94,6 +94,17 @@ async def check_agent_access(
             status_code=404,
         )
 
+    from app.services.colsland_bot import is_colsland_bot_agent
+
+    if is_colsland_bot_agent(agent):
+        if agent.created_by_id != user.id:
+            raise BusinessError(
+                code=ResponseCode.AGENT_ACCESS_DENIED,
+                msg_key="agent_access_denied",
+                status_code=403,
+            )
+        return agent
+
     if user.is_superuser:
         return agent
 
@@ -102,6 +113,12 @@ async def check_agent_access(
         if is_owner:
             return agent
         if not agent.created_by:
+            if agent.team is None:
+                raise BusinessError(
+                    code=ResponseCode.AGENT_ACCESS_DENIED,
+                    msg_key="agent_access_denied",
+                    status_code=403,
+                )
             await check_team_access(agent.team.id, user)
             if require_write:
                 await check_team_access(agent.team.id, user, require_admin=True)
@@ -112,6 +129,12 @@ async def check_agent_access(
             status_code=403,
         )
 
+    if agent.team is None:
+        raise BusinessError(
+            code=ResponseCode.AGENT_ACCESS_DENIED,
+            msg_key="agent_access_denied",
+            status_code=403,
+        )
     await check_team_access(agent.team.id, user)
     if require_write and not is_owner:
         await check_team_access(agent.team.id, user, require_admin=True)
@@ -202,7 +225,9 @@ async def build_agent_out(agent: Agent) -> dict:
         "description": agent.description,
         "icon": agent.icon,
         "avatar_url": agent.avatar_url,
-        "team": TeamInfo.model_validate(agent.team).model_dump(),
+        "team": TeamInfo.model_validate(agent.team).model_dump()
+        if agent.team
+        else None,
         "model_id": str(agent.model_id) if agent.model_id else None,
         "model": model_info.model_dump() if model_info else None,
         "system_prompt": agent.system_prompt,
@@ -298,7 +323,9 @@ async def build_agent_list_out(
         "description": agent.description,
         "icon": agent.icon,
         "avatar_url": agent.avatar_url,
-        "team": TeamInfo.model_validate(agent.team).model_dump(),
+        "team": TeamInfo.model_validate(agent.team).model_dump()
+        if agent.team
+        else None,
         "model": model_info.model_dump() if model_info else None,
         "status": agent.status.value
         if hasattr(agent.status, "value")
@@ -338,7 +365,7 @@ async def list_agents(
     If team_id is provided, list agents for that team.
     Otherwise, list all agents the user has access to.
     """
-    query = Agent.all()
+    query = Agent.filter(is_colsland_bot=False)
 
     if team_id:
         await check_team_access(team_id, current_user)
@@ -586,6 +613,14 @@ async def get_agent(
 ) -> Any:
     """Get agent by ID."""
     agent = await check_agent_access(agent_id, current_user)
+    from app.services.colsland_bot import is_colsland_bot_agent
+
+    if is_colsland_bot_agent(agent):
+        raise BusinessError(
+            code=ResponseCode.AGENT_NOT_FOUND,
+            msg_key="agent_not_found",
+            status_code=404,
+        )
     agent_data = await build_agent_out(agent)
     return success(data=agent_data)
 
@@ -599,7 +634,26 @@ async def update_agent(
     current_user: User = Depends(deps.get_current_active_user),
 ) -> Any:
     """Update an agent."""
+    from app.services.colsland_bot import (
+        assert_not_colsland_bot_agent,
+        is_colsland_bot_agent,
+    )
+
     agent = await check_agent_access(agent_id, current_user, require_write=True)
+    if is_colsland_bot_agent(agent):
+        if agent.created_by_id != current_user.id and not current_user.is_superuser:
+            raise BusinessError(
+                code=ResponseCode.AGENT_ACCESS_DENIED,
+                msg_key="agent_access_denied",
+                status_code=403,
+            )
+        assert_not_colsland_bot_agent(agent, deleting=False)
+    if agent.team is None or agent.team_id is None:
+        raise BusinessError(
+            code=ResponseCode.AGENT_ACCESS_DENIED,
+            msg_key="agent_access_denied",
+            status_code=403,
+        )
     audit_before = AuditLogService.snapshot(agent, "agent")
     await check_team_permission(agent.team.id, current_user, "agent:update")
 
@@ -845,7 +899,20 @@ async def delete_agent(
     current_user: User = Depends(deps.PermissionChecker("agent:delete")),
 ) -> Any:
     """Delete an agent and all its conversations."""
+    from app.services.colsland_bot import (
+        assert_not_colsland_bot_agent,
+        is_colsland_bot_agent,
+    )
+
     agent = await check_agent_access(agent_id, current_user, require_write=True)
+    if is_colsland_bot_agent(agent):
+        if agent.created_by_id != current_user.id and not current_user.is_superuser:
+            raise BusinessError(
+                code=ResponseCode.AGENT_ACCESS_DENIED,
+                msg_key="agent_access_denied",
+                status_code=403,
+            )
+        assert_not_colsland_bot_agent(agent, deleting=True)
     audit_before = AuditLogService.snapshot(agent, "agent")
 
     # 记录审计日志（在删除前）
@@ -878,7 +945,20 @@ async def publish_agent(
     current_user: User = Depends(deps.PermissionChecker("agent:publish")),
 ) -> Any:
     """Publish an agent."""
+    from app.services.colsland_bot import (
+        assert_not_colsland_bot_agent,
+        is_colsland_bot_agent,
+    )
+
     agent = await check_agent_access(agent_id, current_user, require_write=True)
+    if is_colsland_bot_agent(agent):
+        if agent.created_by_id != current_user.id and not current_user.is_superuser:
+            raise BusinessError(
+                code=ResponseCode.AGENT_ACCESS_DENIED,
+                msg_key="agent_access_denied",
+                status_code=403,
+            )
+        assert_not_colsland_bot_agent(agent, deleting=False)
     audit_before = AuditLogService.snapshot(agent, "agent")
 
     agent.status = AgentStatus.PUBLISHED
@@ -924,7 +1004,20 @@ async def unpublish_agent(
     current_user: User = Depends(deps.PermissionChecker("agent:publish")),
 ) -> Any:
     """Unpublish an agent."""
+    from app.services.colsland_bot import (
+        assert_not_colsland_bot_agent,
+        is_colsland_bot_agent,
+    )
+
     agent = await check_agent_access(agent_id, current_user, require_write=True)
+    if is_colsland_bot_agent(agent):
+        if agent.created_by_id != current_user.id and not current_user.is_superuser:
+            raise BusinessError(
+                code=ResponseCode.AGENT_ACCESS_DENIED,
+                msg_key="agent_access_denied",
+                status_code=403,
+            )
+        assert_not_colsland_bot_agent(agent, deleting=False)
     audit_before = AuditLogService.snapshot(agent, "agent")
 
     agent.status = AgentStatus.DRAFT
@@ -970,7 +1063,26 @@ async def duplicate_agent(
     current_user: User = Depends(deps.get_current_active_user),
 ) -> Any:
     """Duplicate an agent."""
+    from app.services.colsland_bot import (
+        assert_not_colsland_bot_agent,
+        is_colsland_bot_agent,
+    )
+
     agent = await check_agent_access(agent_id, current_user)
+    if is_colsland_bot_agent(agent):
+        if agent.created_by_id != current_user.id and not current_user.is_superuser:
+            raise BusinessError(
+                code=ResponseCode.AGENT_ACCESS_DENIED,
+                msg_key="agent_access_denied",
+                status_code=403,
+            )
+        assert_not_colsland_bot_agent(agent, deleting=False)
+    if agent.team is None or agent.team_id is None:
+        raise BusinessError(
+            code=ResponseCode.AGENT_ACCESS_DENIED,
+            msg_key="agent_access_denied",
+            status_code=403,
+        )
     await check_team_permission(agent.team.id, current_user, "agent:create")
 
     from app.services.tool_connections import ToolConnectionService

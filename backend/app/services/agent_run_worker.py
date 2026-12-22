@@ -1054,6 +1054,8 @@ async def _rebuild_context(
         execute_tool_call=execute_tool_call,
         team_chat_stream=model_manager.team_chat_stream,
         team_chat=model_manager.team_chat,
+        system_chat_stream=model_manager.chat_stream,
+        system_chat=model_manager.chat,
         record_stream_usage=None,
         calculate_usage=_calculate_model_usage,
         count_tool_definition_tokens=count_tool_definition_tokens,
