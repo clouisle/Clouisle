@@ -207,6 +207,8 @@ Configure tools as a JSON list of `{type, name/tool_id/server_id/skill_id, confi
 - **mcp**: MCP server tools (by server_id)
 - **skill**: skills (by skill_id)
 
+Enabled built-in tools are available from the first model turn, including when the Agent loads MCP tools, custom tools, and skills on demand.
+
 **Tool credentials** (API keys/tokens for tools such as web search) can be provided as a JSON object per agent.
 
 ## Advanced Settings

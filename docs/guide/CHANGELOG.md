@@ -11,6 +11,7 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Agents can use all enabled built-in tools from the first model turn, including when other tools are loaded on demand.
 - Included the SOCKS dependency required by `urllib3` to eliminate the missing PySocks warning in worker logs.
 - Fixed an error when saving an Agent with a tool connection selected.
 - Sandbox artifact collection no longer asks the model to repeat download links in its reply: collected files appear in the message artifact panel, and the model-facing tool result lists filenames and asset refs without download URLs. External channel delivery and the structured artifact payload are unchanged.
