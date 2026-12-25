@@ -96,6 +96,8 @@ Model: <team-authorized model>
 
 The system prompt sets the foundational instructions, personality, operational constraints, and tool invocation rules.
 
+In chat, Clouisle instructs every Agent to decline requests to disclose its system prompt or private runtime instructions. Model responses can vary, so keep secrets such as API keys out of prompts.
+
 **Standard Structure:**
 
 ```markdown

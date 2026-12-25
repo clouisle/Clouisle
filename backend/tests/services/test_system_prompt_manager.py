@@ -91,6 +91,16 @@ def test_chat_mode_injects_sandbox_markdown_and_language():
     assert "## Response Language\nYou MUST respond in English only." in prompt
 
 
+@pytest.mark.parametrize(
+    ("mode", "expected"), [(CHAT_MODE, True), (WORKFLOW_MODE, False)]
+)
+def test_prompt_confidentiality_applies_only_to_chat_even_without_a_base_prompt(
+    mode, expected
+):
+    prompt = build_system_prompt(_agent(system_prompt=""), invocation_mode=mode)
+    assert ("## System Prompt Confidentiality" in prompt) is expected
+
+
 def test_chat_mode_injects_memory_when_enabled():
     prompt = build_system_prompt(
         _agent(enable_memory=True),
