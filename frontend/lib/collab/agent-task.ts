@@ -13,8 +13,9 @@ import { Check, Copy, Ellipsis, FileInput, MessageCircle, MessageSquarePlus, Tex
 import { ContextMenu, ContextMenuContent, ContextMenuGroup, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 
-import { colslandApi, type DocumentAgentTask } from '@/lib/api/colsland'
+import { colslandApi, type DocumentAgentTask, type DocumentAgentTaskArtifact } from '@/lib/api/colsland'
 import { ApiError } from '@/lib/api/client'
+import { getFilePreviewMode } from '@/components/file-preview/file-preview-types'
 import { AgentTaskArtifacts } from './agent-task-artifacts'
 import { AgentTaskPendingVideos } from './agent-task-pending-videos'
 import { agentTaskDeleteDecision } from './agent-task-actions'
@@ -504,16 +505,40 @@ export function AgentTaskView({
     )
   }
 
+  const artifactToBlock = (artifact: DocumentAgentTaskArtifact): Record<string, unknown> => {
+    const mode = getFilePreviewMode({
+      filename: artifact.name,
+      mimeType: artifact.content_type,
+    })
+    const type =
+      mode === 'image' || mode === 'video' || mode === 'audio' ? mode : 'file'
+    return {
+      type,
+      props: {
+        url: '',
+        name: artifact.name,
+        assetId: artifact.asset_id,
+      },
+    }
+  }
+
   const insertAsText = () => {
-    if (!resultText || !editor || !editable) return
+    const hasText = resultText.trim().length > 0
+    if ((!hasText && artifacts.length === 0) || !editor || !editable) return
     try {
       // Use BlockNote's Markdown parser so headings, lists, tables and code
       // blocks keep their structure instead of degrading to plain paragraphs,
-      // while converting Markdown formulas into real math nodes.
-      const blocks = parseMarkdownBlocksWithMath(
-        markdown => editor.tryParseMarkdownToBlocks(markdown),
-        resultText,
-      )
+      // while converting Markdown formulas into real math nodes and appending
+      // generated artifacts as real media/file blocks.
+      const blocks: unknown[] = hasText
+        ? parseMarkdownBlocksWithMath(
+            markdown => editor.tryParseMarkdownToBlocks(markdown),
+            resultText,
+          )
+        : []
+      for (const artifact of artifacts) {
+        blocks.push(artifactToBlock(artifact))
+      }
       if (blocks.length === 0) throw new Error('empty markdown')
       editor.insertBlocks(blocks, blockId, 'after')
     } catch {
@@ -751,7 +776,9 @@ export function AgentTaskView({
 
     if (task.status === 'completed' && resultText) {
       actions.push({ label: copied ? labels.copied : labels.copy, icon: copied ? Check : Copy, run: copy, keepOpen: true })
-      if (editable) actions.push({ label: labels.insertAsText, icon: FileInput, run: insertAsText })
+    }
+    if (task.status === 'completed' && editable && (resultText.trim().length > 0 || artifacts.length > 0)) {
+      actions.push({ label: labels.insertAsText, icon: FileInput, run: insertAsText })
     }
     if ((task.can_view_chat && task.conversation_id) || task.status === 'completed') {
       actions.push({

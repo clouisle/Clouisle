@@ -255,6 +255,20 @@ export type PlatformMessages = {
       agentMentionRunContinue: string
       agentMentionSwitchToNew: string
       agentMentionSwitchToContinue: string
+      agentComposerStartOnSend: string
+      agentComposerContinueDesc: string
+      agentComposerContinueQuoted: string
+      agentComposerNewChatDesc: string
+      agentComposerMultiContinueLabel: string
+      agentComposerMultiContinueAllDesc: string
+      agentComposerMultiContinuePartialDesc: string
+      agentComposerMultiNewLabel: string
+      agentComposerMultiNewDesc: string
+      agentComposerAgentsMore: string
+      agentComposerSend: string
+      agentComposerModeLabel: string
+      agentRunStartedMulti: string
+      agentRunPartialFailed: string
       agentMentionInsertFailed: string
       agentTaskTitle: string
       agentTaskAgentFallback: string

@@ -66,12 +66,10 @@ import { randomUuid } from '@/lib/collab/local-transaction'
 import {
   AGENT_MENTION_LABEL_MAX_LENGTH,
   AGENT_MENTION_TYPE,
-  agentMentionModeToggleRequest,
-  agentMentionRunRequest,
-  getAgentMentionLabels,
   setAgentMentionLabels,
   type AgentMentionRunRequest,
 } from '@/lib/collab/agent-mention'
+import { AgentComposerBar } from './agent-composer-bar'
 import {
   ensureAgentTaskLoaded,
   isActiveAgentTask,
@@ -1307,178 +1305,257 @@ export function RichEditor({
     }
   }, [projectId])
 
-  const forceNewMentionIdsRef = React.useRef<Set<string>>(new Set())
-  const decorateMentionsRef = React.useRef<(() => void) | null>(null)
+  interface PrecedingParentMatch {
+    taskId: string
+    blockId: string
+    instruction: string
+  }
+  type DocTreeBlock = {
+    id?: string
+    type?: string
+    props?: { taskId?: unknown }
+    content?: unknown
+    children?: DocTreeBlock[]
+  }
+  const [activeDraftBlockId, setActiveDraftBlockId] = React.useState<string | null>(null)
+  const [activeDraftParents, setActiveDraftParents] = React.useState<Map<string, PrecedingParentMatch>>(
+    () => new Map(),
+  )
+  const [composerSubmitting, setComposerSubmitting] = React.useState(false)
+  const [composerPos, setComposerPos] = React.useState<{
+    top: number
+    left: number
+    width: number
+  } | null>(null)
+  const [draftCheckVersion, setDraftCheckVersion] = React.useState(0)
 
-  const findPrecedingParentTaskId = React.useCallback(
-    async (blockId: string, agentId: string): Promise<string | undefined> => {
-      if (!projectId) return undefined
-      type SiblingBlock = {
-        id?: string
-        type?: string
-        props?: { taskId?: unknown }
-        content?: unknown
-        children?: SiblingBlock[]
-      }
-      const isEmptyParagraph = (block: SiblingBlock): boolean => {
-        if (block.type !== 'paragraph') return false
-        if (!Array.isArray(block.content)) return true
-        return block.content.every(item => {
-          if (typeof item === 'string') return item.trim() === ''
-          if (
-            typeof item === 'object' &&
-            item !== null &&
-            'type' in item &&
-            item.type === 'text' &&
-            'text' in item
-          ) {
-            return String(item.text ?? '').trim() === ''
-          }
-          return false
-        })
-      }
-      const findPrevSibling = (blocks: SiblingBlock[]): SiblingBlock | null => {
+  // Locate a block and its outermost enclosing conversation thread root (if any).
+  // A block is inside a thread when an ancestor contains at least one `agentTask` child.
+  const findThreadContext = React.useCallback(
+    (
+      blockId: string,
+    ): {
+      root: DocTreeBlock | null
+      siblings: DocTreeBlock[]
+      index: number
+    } | null => {
+      const hasDirectAgentTask = (node: DocTreeBlock): boolean =>
+        Array.isArray(node.children) && node.children.some(child => child.type === 'agentTask')
+      const walk = (
+        blocks: DocTreeBlock[],
+        ancestors: DocTreeBlock[],
+      ): { root: DocTreeBlock | null; siblings: DocTreeBlock[]; index: number } | null => {
         for (let i = 0; i < blocks.length; i += 1) {
           const current = blocks[i]
           if (current.id === blockId) {
-            for (let j = i - 1; j >= 0; j -= 1) {
-              const previous = blocks[j]
-              if (!isEmptyParagraph(previous)) {
-                return previous.children?.findLast(child => child.type === 'agentTask') ?? previous
-              }
-            }
-            return null
+            const root = ancestors.find(hasDirectAgentTask) ?? null
+            return { root, siblings: blocks, index: i }
           }
           if (Array.isArray(current.children) && current.children.length > 0) {
-            const nested = findPrevSibling(current.children)
-            if (nested !== null) return nested
+            const found = walk(current.children, [...ancestors, current])
+            if (found) return found
           }
         }
         return null
       }
-      const prev = findPrevSibling(editor.document as unknown as SiblingBlock[])
-      const prevTaskId =
-        prev?.type === 'agentTask' && typeof prev.props?.taskId === 'string'
-          ? prev.props.taskId.trim()
-          : ''
-      if (!prevTaskId) return undefined
-      const prevTask = await ensureAgentTaskLoaded(projectId, documentId, prevTaskId)
-      if (
-        prevTask &&
-        prevTask.agent_id === agentId &&
-        !isActiveAgentTask(prevTask.status)
-      ) {
-        return prevTask.id
-      }
-      return undefined
+      return walk(editor.document as unknown as DocTreeBlock[], [])
     },
-    [editor, projectId, documentId],
+    [editor],
   )
 
-  // Agent mentions store only identity; hydrate logos for existing and remote
-  // nodes from the current project list without changing collaborative state.
-  React.useEffect(() => {
-    const root = editor.domElement
-    if (!root) return
-    const byId = new Map(projectAgents.map(agent => [agent.agent_id, agent]))
-    let timer: number | undefined
-    let disposed = false
-    const decorate = () => {
-      timer = undefined
-      if (disposed) return
-      const mentionLabels = getAgentMentionLabels()
-      for (const chip of root.querySelectorAll<HTMLElement>('.colsland-agent-mention[data-agent-id]')) {
-        const avatar = chip.querySelector<HTMLElement>('.colsland-agent-mention-avatar')
-        if (avatar) {
-          const agent = byId.get(chip.dataset.agentId ?? '')
-          const icon = (agent?.icon || agent?.avatar_url || '').trim()
-          const isImage = /^(https?:\/\/|\/)/i.test(icon)
-          const image = avatar.querySelector('img')
-          if (isImage) {
-            if (image?.getAttribute('src') !== icon && avatar.dataset.failedIcon !== icon) {
-              const next = document.createElement('img')
-              next.src = icon
-              next.alt = ''
-              next.addEventListener('error', () => {
-                avatar.dataset.failedIcon = icon
-                next.remove()
-                avatar.textContent = (Array.from((chip.dataset.label || '').trim())[0] ?? '?').toUpperCase()
-              }, { once: true })
-              avatar.replaceChildren(next)
+  const inspectDraftAgentBlock = React.useCallback(
+    (
+      blockId: string | null,
+    ): {
+      blockId: string
+      mentions: AgentMentionRunRequest[]
+      instruction: string
+      hasInstruction: boolean
+    } | null => {
+      if (!blockId) return null
+      const block = editor.getBlock(blockId) as
+        | {
+            id?: string
+            content?: unknown
+            children?: Array<{ type?: string }>
+          }
+        | undefined
+      if (!block) return null
+      // Nested reply (outermost thread root or legacy nested follow-up)
+      if (Array.isArray(block.children) && block.children.some(child => child.type === 'agentTask')) {
+        return null
+      }
+      // Flat reply inside an existing thread (immediately following sibling is an agentTask)
+      const ctx = findThreadContext(blockId)
+      if (ctx?.root) {
+        for (let j = ctx.index + 1; j < ctx.siblings.length; j += 1) {
+          const next = ctx.siblings[j]
+          if (next.type === 'agentTask') return null
+          if (next.type === 'paragraph') {
+            const empty =
+              !Array.isArray(next.content) ||
+              next.content.every(item => {
+                if (typeof item === 'string') return item.trim() === ''
+                if (typeof item === 'object' && item !== null && 'type' in item && item.type === 'text' && 'text' in item) {
+                  return String(item.text ?? '').trim() === ''
+                }
+                return false
+              })
+            if (empty) continue
+          }
+          break
+        }
+      }
+      if (!Array.isArray(block.content)) return null
+      const mentions: AgentMentionRunRequest[] = []
+      const seenAgentIds = new Set<string>()
+      let instruction = ''
+      let startedText = false
+      for (const item of block.content) {
+        if (!item || typeof item !== 'object') continue
+        const entry = item as {
+          type?: string
+          text?: string
+          content?: Array<{ text?: string }>
+          props?: { agentId?: unknown; mentionId?: unknown; label?: unknown }
+        }
+        if (entry.type === AGENT_MENTION_TYPE) {
+          const agentId = typeof entry.props?.agentId === 'string' ? entry.props.agentId.trim() : ''
+          const mentionId = typeof entry.props?.mentionId === 'string' ? entry.props.mentionId.trim() : ''
+          const label = typeof entry.props?.label === 'string' ? entry.props.label.trim() : ''
+          if (agentId && mentionId) {
+            if (!seenAgentIds.has(agentId)) {
+              seenAgentIds.add(agentId)
+              mentions.push({ agentId, mentionId, label: label || agentId })
+            }
+            if (startedText) {
+              instruction += `@${label || agentId}`
+            }
+          }
+        } else if (entry.type === 'text' && typeof entry.text === 'string') {
+          if (!startedText) {
+            const trimmedStart = entry.text.replace(/^\s+/, '')
+            if (trimmedStart.length > 0) {
+              startedText = true
+              instruction += trimmedStart
             }
           } else {
-            delete avatar.dataset.failedIcon
-            const text = icon || (Array.from((chip.dataset.label || '').trim())[0] ?? '?').toUpperCase()
-            if (image || avatar.textContent !== text) avatar.textContent = text
+            instruction += entry.text
+          }
+        } else if (entry.type === 'link' && Array.isArray(entry.content)) {
+          const linkText = entry.content.map(text => text.text ?? '').join('')
+          if (linkText.length > 0) {
+            if (!startedText) {
+              const trimmedStart = linkText.replace(/^\s+/, '')
+              if (trimmedStart.length > 0) {
+                startedText = true
+                instruction += trimmedStart
+              }
+            } else {
+              instruction += linkText
+            }
           }
         }
+      }
+      if (mentions.length === 0) return null
+      const trimmedInstruction = instruction.trim()
+      return {
+        blockId,
+        mentions,
+        instruction: trimmedInstruction,
+        hasInstruction: trimmedInstruction.length > 0,
+      }
+    },
+    [editor, findThreadContext],
+  )
 
-        const runBtn = chip.querySelector<HTMLElement>('[data-agent-mention-run]')
-        const blockId = chip
-          .closest<HTMLElement>('[data-node-type="blockContainer"]')
-          ?.getAttribute('data-id')
-        const agentId = chip.dataset.agentId?.trim() ?? ''
-        const mentionId = chip.dataset.agentMentionId?.trim() ?? ''
-        if (!runBtn || !blockId || !agentId || !mentionId) continue
+  const activeDraft = React.useMemo(() => {
+    void draftCheckVersion
+    if (!editable || historyOpen || !activeDraftBlockId) return null
+    return inspectDraftAgentBlock(activeDraftBlockId)
+  }, [editable, historyOpen, activeDraftBlockId, draftCheckVersion, inspectDraftAgentBlock])
 
-        void findPrecedingParentTaskId(blockId, agentId).then(parentTaskId => {
-          if (disposed || !chip.isConnected) return
-          const existingToggle = chip.querySelector<HTMLButtonElement>('[data-agent-mention-toggle]')
-          if (!parentTaskId) {
-            delete chip.dataset.agentMentionMode
-            runBtn.classList.remove('is-continue')
-            if (runBtn.textContent !== mentionLabels.run) {
-              runBtn.textContent = mentionLabels.run
-            }
-            existingToggle?.remove()
+  const activeDraftRef = React.useRef(activeDraft)
+  activeDraftRef.current = activeDraft
+
+  const activeDraftTargets = React.useMemo(() => {
+    if (!activeDraft) return []
+    const byId = new Map(projectAgents.map(agent => [agent.agent_id, agent]))
+    return activeDraft.mentions.map(mention => {
+      const meta = byId.get(mention.agentId)
+      return {
+        agentId: mention.agentId,
+        name: meta?.name || mention.label,
+        icon: meta?.icon || meta?.avatar_url || undefined,
+      }
+    })
+  }, [activeDraft, projectAgents])
+
+  const activeDraftMode: 'continue' | 'new' =
+    activeDraft && activeDraftParents.size > 0 ? 'continue' : 'new'
+
+  // Indentation level is the single source of truth for conversation threads:
+  // - Outermost block (no thread root) => always a new conversation.
+  // - Inside a thread root => continues each agent's latest completed task
+  //   within that thread that appears before this block.
+  const findPrecedingParentTasks = React.useCallback(
+    async (
+      blockId: string,
+      agentIds: readonly string[],
+    ): Promise<Map<string, PrecedingParentMatch>> => {
+      const matches = new Map<string, PrecedingParentMatch>()
+      if (!projectId || agentIds.length === 0) return matches
+      const wanted = new Set(agentIds.filter(Boolean))
+      if (wanted.size === 0) return matches
+      const ctx = findThreadContext(blockId)
+      if (!ctx?.root || !Array.isArray(ctx.root.children)) return matches
+      const candidates: DocTreeBlock[] = []
+      let reachedCurrent = false
+      const collectBefore = (nodes: DocTreeBlock[]) => {
+        for (const node of nodes) {
+          if (reachedCurrent) return
+          if (node.id === blockId) {
+            reachedCurrent = true
             return
           }
-          const isContinue = !forceNewMentionIdsRef.current.has(mentionId)
-          chip.dataset.agentMentionMode = isContinue ? 'continue' : 'new'
-          runBtn.classList.toggle('is-continue', isContinue)
-          const nextRunText = isContinue
-            ? (mentionLabels.runContinue ?? mentionLabels.run)
-            : mentionLabels.run
-          if (runBtn.textContent !== nextRunText) runBtn.textContent = nextRunText
-
-          const toggleBtn = existingToggle ?? document.createElement('button')
-          if (!existingToggle) {
-            toggleBtn.type = 'button'
-            toggleBtn.className = 'colsland-agent-mention-mode-toggle'
-            toggleBtn.dataset.agentMentionToggle = 'true'
-            toggleBtn.contentEditable = 'false'
-            toggleBtn.addEventListener('mousedown', event => event.preventDefault())
-            chip.append(toggleBtn)
+          if (node.type === 'agentTask') {
+            candidates.push(node)
           }
-          const toggleText = isContinue
-            ? (mentionLabels.switchToNew ?? 'New chat')
-            : (mentionLabels.switchToContinue ?? 'Continue previous')
-          if (toggleBtn.textContent !== toggleText) toggleBtn.textContent = toggleText
-          toggleBtn.title = toggleText
-        })
+          if (Array.isArray(node.children) && node.children.length > 0) {
+            collectBefore(node.children)
+          }
+        }
       }
-    }
-    decorateMentionsRef.current = decorate
-    const observer = new MutationObserver(() => {
-      if (timer === undefined) timer = window.setTimeout(decorate, 200)
-    })
-    decorate()
-    observer.observe(root, { childList: true, subtree: true })
-    return () => {
-      disposed = true
-      decorateMentionsRef.current = null
-      observer.disconnect()
-      if (timer !== undefined) window.clearTimeout(timer)
-    }
-  }, [editor, projectAgents, findPrecedingParentTaskId, t])
+      collectBefore(ctx.root.children)
+      candidates.reverse()
+      for (const candidate of candidates) {
+        if (matches.size === wanted.size) break
+        const candidateTaskId =
+          typeof candidate.props?.taskId === 'string' ? candidate.props.taskId.trim() : ''
+        const candidateBlockId = typeof candidate.id === 'string' ? candidate.id : ''
+        if (!candidateTaskId || !candidateBlockId) continue
+        const task = await ensureAgentTaskLoaded(projectId, documentId, candidateTaskId)
+        if (
+          task &&
+          wanted.has(task.agent_id) &&
+          !matches.has(task.agent_id) &&
+          !isActiveAgentTask(task.status)
+        ) {
+          matches.set(task.agent_id, {
+            taskId: task.id,
+            blockId: candidateBlockId,
+            instruction: (task.instruction ?? '').trim(),
+          })
+        }
+      }
+      return matches
+    },
+    [projectId, documentId, findThreadContext],
+  )
 
   React.useEffect(() => {
     setAgentMentionLabels({
-      run: t('agentMentionRun'),
       badge: t('agentMentionBadge'),
-      runContinue: t('agentMentionRunContinue'),
-      switchToNew: t('agentMentionSwitchToNew'),
-      switchToContinue: t('agentMentionSwitchToContinue'),
     })
   }, [t])
 
@@ -1710,75 +1787,6 @@ export function RichEditor({
       toast.error(t('mentionCardSendFailed'))
     }
   }, [mentionCard, currentUserId, t])
-
-  // Chips are plain DOM created by the Yjs inline spec, so hydrate their real
-  // avatars after the roster loads and after remote updates re-render them.
-  React.useEffect(() => {
-    if (!projectId) return
-    let cancelled = false
-    let avatarByUserId = new Map<string, string>()
-    let observer: MutationObserver | null = null
-    let timer: number | null = null
-
-    const decorate = () => {
-      timer = null
-      const root = editor.domElement
-      if (!root) return
-      for (const chip of root.querySelectorAll<HTMLElement>(
-        '.colsland-mention[data-user-id]',
-      )) {
-        const avatar =
-          chip.querySelector<HTMLElement>('.colsland-mention-chip-avatar')
-        if (!avatar) continue
-        const url = avatarByUserId.get(chip.dataset.userId ?? '') ?? ''
-        const existing = avatar.querySelector('img')
-        if (url) {
-          if (existing) {
-            if (existing.getAttribute('src') !== url) {
-              existing.setAttribute('src', url)
-            }
-            continue
-          }
-          const image = document.createElement('img')
-          image.src = url
-          image.alt = ''
-          avatar.textContent = ''
-          avatar.append(image)
-        } else if (existing) {
-          existing.remove()
-          const label = (chip.dataset.label || chip.textContent || '').replace(
-            /^@/,
-            '',
-          )
-          avatar.textContent = (Array.from(label.trim())[0] ?? '?').toUpperCase()
-        }
-      }
-    }
-    const schedule = () => {
-      if (timer !== null) return
-      timer = window.setTimeout(decorate, 200)
-    }
-
-    void loadMembers()
-      .then(members => {
-        if (cancelled) return
-        avatarByUserId = new Map(
-          members.map(member => [member.user_id, member.avatar_url ?? '']),
-        )
-        decorate()
-        const root = editor.domElement
-        if (!root) return
-        observer = new MutationObserver(schedule)
-        observer.observe(root, { childList: true, subtree: true })
-      })
-      .catch(() => undefined)
-
-    return () => {
-      cancelled = true
-      if (timer !== null) window.clearTimeout(timer)
-      observer?.disconnect()
-    }
-  }, [editor, loadMembers, projectId])
 
   const mentionCardTeamRole = mentionCard
     ? teamRoles.get(mentionCard.userId)
@@ -2022,10 +2030,11 @@ export function RichEditor({
         return
       }
       if (item.kind === 'agent') {
-        // Selecting an agent only inserts a reference. No task is created
-        // here; the Run button next to the chip is the explicit action.
+        // Selecting an agent inserts a clean reference chip and opens the
+        // bottom composer bar so the user can choose mode and send.
         handleMentionMenuClose()
         const agentId = item.agentId ?? item.id
+        const currentBlockId = editor.getTextCursorPosition().block.id
         try {
           editor.insertInlineContent([
             {
@@ -2043,6 +2052,8 @@ export function RichEditor({
         }
         queueMicrotask(() => {
           if (!mountedRef.current) return
+          setActiveDraftBlockId(currentBlockId)
+          setDraftCheckVersion(v => v + 1)
           onChange?.(editor.document as Record<string, unknown>[])
           editor.focus()
         })
@@ -2165,31 +2176,57 @@ export function RichEditor({
   )
 
   /**
-   * Insert the answer block with a normal editor write. The result block only
-   * carries the task id; the block itself renders the server's task projection.
+   * Insert one or more answer blocks with a single editor write. Result blocks
+   * carry only task ids; each block renders the server's task projection.
    */
-  const insertAgentTaskBlock = React.useCallback(
-    (taskId: string, resultBlockId: string, anchorBlockId: string | null): boolean => {
-      if (documentHasBlockId(resultBlockId) || documentHasAgentTask(taskId)) {
-        return false
-      }
+  const insertAgentTaskBlocks = React.useCallback(
+    (
+      items: ReadonlyArray<{ taskId: string; resultBlockId: string }>,
+      anchorBlockId: string | null,
+    ): boolean => {
+      const seenTasks = new Set<string>()
+      const seenBlockIds = new Set<string>()
+      const toInsert = items.filter(item => {
+        if (
+          seenTasks.has(item.taskId) ||
+          seenBlockIds.has(item.resultBlockId) ||
+          documentHasBlockId(item.resultBlockId) ||
+          documentHasAgentTask(item.taskId)
+        ) {
+          return false
+        }
+        seenTasks.add(item.taskId)
+        seenBlockIds.add(item.resultBlockId)
+        return true
+      })
+      if (toInsert.length === 0) return false
+      const newBlocks = toInsert.map(item => ({
+        id: item.resultBlockId,
+        type: 'agentTask',
+        props: { taskId: item.taskId },
+      }))
       const anchor = anchorBlockId ? editor.getBlock(anchorBlockId) : undefined
+      const insideThread = Boolean(anchorBlockId && findThreadContext(anchorBlockId)?.root)
       try {
-        if (anchor) {
+        if (anchor && insideThread) {
+          // Inside an existing conversation thread, keep follow-up replies flat
+          // right after their prompt block to avoid staircase nesting.
+          editor.insertBlocks(newBlocks as never, anchor, 'after')
+        } else if (anchor) {
           editor.updateBlock(anchor, {
             ...(anchor.type === 'paragraph' ? { type: 'toggleListItem' }
               : anchor.type === 'heading' ? { props: { isToggleable: true } } : {}),
-            children: [...anchor.children, { id: resultBlockId, type: 'agentTask', props: { taskId } }],
+            children: [...anchor.children, ...newBlocks],
           } as never)
         } else if (editor.document.length) {
           editor.insertBlocks(
-            [{ id: resultBlockId, type: 'agentTask', props: { taskId } }] as never,
+            newBlocks as never,
             editor.document.at(-1)!,
             'after',
           )
         } else {
           editor.insertBlocks(
-            [{ id: resultBlockId, type: 'agentTask', props: { taskId } }] as never,
+            newBlocks as never,
             undefined as never,
             'before',
           )
@@ -2199,76 +2236,110 @@ export function RichEditor({
       }
       return true
     },
-    [editor, documentHasAgentTask, documentHasBlockId],
+    [editor, documentHasAgentTask, documentHasBlockId, findThreadContext],
   )
 
   const agentRunPendingRef = React.useRef(false)
-  const submitAgentRun = React.useCallback(async (target: AgentMentionRunRequest & { blockId: string }) => {
-    if (!projectId || agentRunPendingRef.current || !editable || historyOpen) return
-    const block = editor.getBlock(target.blockId)
-    const content = block?.content
-    const instruction = Array.isArray(content)
-      ? content.map(item => {
-          if (item.type === 'text') return item.text
-          if (item.type === 'link') return item.content.map(text => text.text).join('')
-          return ''
-        }).join('').trim()
-      : ''
-    if (!instruction) {
-      toast.error(t('agentRunInstructionRequired'))
-      return
-    }
-    agentRunPendingRef.current = true
-    const resultBlockId = newAgentResultBlockId(documentBlockIds())
-    try {
-      const parentTaskId = forceNewMentionIdsRef.current.has(target.mentionId)
-        ? undefined
-        : await findPrecedingParentTaskId(target.blockId, target.agentId)
-      const created = await colslandApi.createDocumentAgentTask(
-        projectId,
-        documentId,
-        {
-          agent_id: target.agentId,
-          block_id: target.blockId,
-          mention_id: target.mentionId,
-          instruction,
-          anchor_block_id: target.blockId,
-          result_block_id: resultBlockId,
-          ...(parentTaskId ? { parent_task_id: parentTaskId } : {}),
-        },
-      )
-      const resultBlockIdForTask = created.result_block_id || resultBlockId
-      if (insertAgentTaskBlock(created.task_id, resultBlockIdForTask, target.blockId)) {
-        onChange?.(editor.document as Record<string, unknown>[])
-        editor.focus()
+  const submitAgentRun = React.useCallback(
+    async (draft: { blockId: string; mentions: AgentMentionRunRequest[] }) => {
+      if (!projectId || agentRunPendingRef.current || !editable || historyOpen) return
+      const fresh = inspectDraftAgentBlock(draft.blockId)
+      if (!fresh || !fresh.hasInstruction || fresh.mentions.length === 0) {
+        toast.error(t('agentRunInstructionRequired'))
+        return
       }
-      toast.success(t('agentRunStarted'))
-    } catch (error) {
-      if (error instanceof ApiError && error.code === 6724) {
-        toast.error(t('agentTaskParentRunning'))
-      } else if (
-        error instanceof ApiError &&
-        [6201, 6701, 6702, 6705, 6706, 6716, 6725].includes(error.code)
-      ) {
-        toast.error(t('agentRunDenied'))
-      } else {
-        toast.error(t('agentRunFailed'))
+      agentRunPendingRef.current = true
+      setComposerSubmitting(true)
+      try {
+        const parents = await findPrecedingParentTasks(
+          draft.blockId,
+          fresh.mentions.map(mention => mention.agentId),
+        )
+        const usedIds = new Set(documentBlockIds())
+        const requests = fresh.mentions.map(mention => {
+          const resultBlockId = newAgentResultBlockId(usedIds)
+          usedIds.add(resultBlockId)
+          const parentTaskId = parents.get(mention.agentId)?.taskId
+          return { mention, resultBlockId, parentTaskId }
+        })
+        const settled = await Promise.allSettled(
+          requests.map(({ mention, resultBlockId, parentTaskId }) =>
+            colslandApi
+              .createDocumentAgentTask(projectId, documentId, {
+                agent_id: mention.agentId,
+                block_id: draft.blockId,
+                mention_id: mention.mentionId,
+                instruction: fresh.instruction,
+                anchor_block_id: draft.blockId,
+                result_block_id: resultBlockId,
+                ...(parentTaskId ? { parent_task_id: parentTaskId } : {}),
+              })
+              .then(created => ({
+                taskId: created.task_id,
+                resultBlockId: created.result_block_id || resultBlockId,
+              })),
+          ),
+        )
+        const succeeded: Array<{ taskId: string; resultBlockId: string }> = []
+        const errors: unknown[] = []
+        for (const outcome of settled) {
+          if (outcome.status === 'fulfilled') {
+            succeeded.push(outcome.value)
+          } else {
+            errors.push(outcome.reason)
+          }
+        }
+        if (succeeded.length > 0) {
+          if (insertAgentTaskBlocks(succeeded, draft.blockId)) {
+            setActiveDraftBlockId(prev => (prev === draft.blockId ? null : prev))
+            setDraftCheckVersion(v => v + 1)
+            onChange?.(editor.document as Record<string, unknown>[])
+            editor.focus()
+          }
+          if (errors.length > 0) {
+            toast.error(
+              t('agentRunPartialFailed', {
+                succeeded: succeeded.length,
+                failed: errors.length,
+              }),
+            )
+          } else if (succeeded.length > 1) {
+            toast.success(t('agentRunStartedMulti', { count: succeeded.length }))
+          } else {
+            toast.success(t('agentRunStarted'))
+          }
+        } else {
+          const error = errors[0]
+          if (error instanceof ApiError && error.code === 6724) {
+            toast.error(t('agentTaskParentRunning'))
+          } else if (
+            error instanceof ApiError &&
+            [6201, 6701, 6702, 6705, 6706, 6716, 6725].includes(error.code)
+          ) {
+            toast.error(t('agentRunDenied'))
+          } else {
+            toast.error(t('agentRunFailed'))
+          }
+        }
+      } finally {
+        agentRunPendingRef.current = false
+        setComposerSubmitting(false)
       }
-    } finally {
-      agentRunPendingRef.current = false
-    }
-  }, [
-    projectId,
-    documentId,
-    editable,
-    historyOpen,
-    documentBlockIds,
-    findPrecedingParentTaskId,
-    insertAgentTaskBlock,
-    editor,
-    onChange,
-    t,
-  ])
+    },
+    [
+      projectId,
+      documentId,
+      editable,
+      historyOpen,
+      inspectDraftAgentBlock,
+      documentBlockIds,
+      findPrecedingParentTasks,
+      insertAgentTaskBlocks,
+      editor,
+      onChange,
+      t,
+    ],
+  )
 
   React.useEffect(() => {
     const onFollowUp = (event: Event) => {
@@ -2310,6 +2381,8 @@ export function RichEditor({
           targetBlock,
           'after',
         )
+        setActiveDraftBlockId(newBlockId)
+        setDraftCheckVersion(v => v + 1)
         onChange?.(editor.document as Record<string, unknown>[])
         editor.setTextCursorPosition(newBlockId, 'end')
         editor.focus()
@@ -2321,43 +2394,211 @@ export function RichEditor({
     return () => window.removeEventListener('colsland-agent-task-followup', onFollowUp)
   }, [editor, editable, historyOpen, documentBlockIds, onChange, t])
 
+  // Resolve whether the active draft block can continue preceding task(s).
+  const activeDraftId = activeDraft?.blockId
+  const activeDraftAgentIdsKey = activeDraft?.mentions.map(mention => mention.agentId).join(',') ?? ''
+  React.useEffect(() => {
+    if (!activeDraftId || !activeDraftAgentIdsKey || !projectId) {
+      setActiveDraftParents(new Map())
+      return
+    }
+    let cancelled = false
+    const agentIds = activeDraftAgentIdsKey.split(',').filter(Boolean)
+    void findPrecedingParentTasks(activeDraftId, agentIds).then(parents => {
+      if (!cancelled) setActiveDraftParents(parents)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [activeDraftId, activeDraftAgentIdsKey, projectId, findPrecedingParentTasks, draftCheckVersion])
+
+  // Subtle left accent on the exact preceding reply block(s) being continued.
   React.useEffect(() => {
     const root = editor.domElement
-    if (!root) return
+    if (
+      !root ||
+      !activeDraftId ||
+      !editable ||
+      historyOpen ||
+      activeDraftMode !== 'continue' ||
+      activeDraftParents.size === 0
+    ) {
+      return
+    }
+    const touched: HTMLElement[] = []
+    const seen = new Set<string>()
+    for (const parent of activeDraftParents.values()) {
+      if (seen.has(parent.blockId)) continue
+      seen.add(parent.blockId)
+      const el = root.querySelector<HTMLElement>(
+        `[data-node-type="blockContainer"][data-id="${CSS.escape(parent.blockId)}"]`,
+      )
+      if (el) {
+        el.dataset.agentComposerParent = 'true'
+        touched.push(el)
+      }
+    }
+    return () => {
+      for (const el of touched) {
+        delete el.dataset.agentComposerParent
+      }
+    }
+  }, [editor, activeDraftId, editable, historyOpen, activeDraftMode, activeDraftParents])
+
+  // Track cursor selection and clicks so the composer bar attaches to the
+  // active draft @agent block and hides once the user moves away.
+  React.useEffect(() => {
+    if (!editable || historyOpen) {
+      setActiveDraftBlockId(null)
+      return
+    }
+    const syncFromCursor = () => {
+      try {
+        const blockId = editor.getTextCursorPosition().block.id
+        if (inspectDraftAgentBlock(blockId)) {
+          setActiveDraftBlockId(blockId)
+          setDraftCheckVersion(v => v + 1)
+        } else {
+          setActiveDraftBlockId(null)
+        }
+      } catch {
+        // Ignore transient selection states during mount/teardown.
+      }
+    }
+    const unsubscribeSelection = editor.onSelectionChange(syncFromCursor)
+    const root = editor.domElement
     const onClick = (event: MouseEvent) => {
-      const toggle = agentMentionModeToggleRequest(event.target)
-      if (toggle) {
-        if (!editable || historyOpen) return
+      const target = event.target as HTMLElement | null
+      if (!target || target.closest('[data-agent-composer-bar]')) return
+      const blockEl = target.closest<HTMLElement>('[data-node-type="blockContainer"]')
+      const blockId = blockEl?.getAttribute('data-id') ?? null
+      if (blockId && inspectDraftAgentBlock(blockId)) {
+        setActiveDraftBlockId(blockId)
+        setDraftCheckVersion(v => v + 1)
+      }
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Enter' || event.altKey) return
+      // Shift+Enter on a selected agentTask reply creates a follow-up prompt below it.
+      if (event.shiftKey && !event.metaKey && !event.ctrlKey) {
+        if (!projectId || mentionPendingRef.current) return
+        let selectedBlock: { id?: string; type?: string; props?: { taskId?: unknown } } | undefined
+        try {
+          selectedBlock = editor.getTextCursorPosition().block as typeof selectedBlock
+        } catch {
+          selectedBlock = undefined
+        }
+        if (selectedBlock?.type !== 'agentTask') {
+          const selectedEl = root?.querySelector<HTMLElement>(
+            '.ProseMirror-selectednode[data-node-type="blockContainer"], .ProseMirror-selectednode',
+          )
+          const containerId = selectedEl
+            ?.closest<HTMLElement>('[data-node-type="blockContainer"]')
+            ?.getAttribute('data-id')
+          if (containerId) {
+            selectedBlock = editor.getBlock(containerId) as typeof selectedBlock
+          }
+        }
+        const taskId =
+          selectedBlock?.type === 'agentTask' && typeof selectedBlock.props?.taskId === 'string'
+            ? selectedBlock.props.taskId.trim()
+            : ''
+        const blockId = selectedBlock?.id
+        if (!taskId || !blockId) return
         event.preventDefault()
         event.stopPropagation()
-        if (forceNewMentionIdsRef.current.has(toggle.mentionId)) {
-          forceNewMentionIdsRef.current.delete(toggle.mentionId)
-        } else {
-          forceNewMentionIdsRef.current.add(toggle.mentionId)
-        }
-        decorateMentionsRef.current?.()
+        void ensureAgentTaskLoaded(projectId, documentId, taskId).then(task => {
+          if (!mountedRef.current || !task || isActiveAgentTask(task.status)) return
+          window.dispatchEvent(
+            new CustomEvent('colsland-agent-task-followup', {
+              detail: {
+                blockId,
+                agentId: task.agent_id,
+                agentName: task.agent_name || t('agentTaskAgentFallback'),
+              },
+            }),
+          )
+        })
         return
       }
-      const request = agentMentionRunRequest(event.target)
-      if (!request || !editable || historyOpen || mentionPendingRef.current) return
-      event.preventDefault()
-      event.stopPropagation()
+      if (!(event.metaKey || event.ctrlKey) || event.shiftKey) {
+        return
+      }
+      const draft = activeDraftRef.current
+      if (!draft || !draft.hasInstruction || agentRunPendingRef.current || mentionPendingRef.current) {
+        return
+      }
       if (!projectId) {
         toast.error(t('agentRunUnavailable'))
         return
       }
-      const blockId = (event.target as HTMLElement | null)
-        ?.closest<HTMLElement>('[data-node-type="blockContainer"]')
-        ?.getAttribute('data-id')
-      if (!blockId || !editor.getBlock(blockId)) {
-        toast.error(t('agentRunFailed'))
-        return
-      }
-      void submitAgentRun({ ...request, blockId })
+      event.preventDefault()
+      event.stopPropagation()
+      void submitAgentRun(draft)
     }
-    root.addEventListener('click', onClick, true)
-    return () => root.removeEventListener('click', onClick, true)
-  }, [editor, editable, historyOpen, projectId, submitAgentRun, t])
+    root?.addEventListener('click', onClick, true)
+    root?.addEventListener('keydown', onKeyDown, true)
+    return () => {
+      unsubscribeSelection()
+      root?.removeEventListener('click', onClick, true)
+      root?.removeEventListener('keydown', onKeyDown, true)
+    }
+  }, [editor, editable, historyOpen, projectId, documentId, inspectDraftAgentBlock, submitAgentRun, t])
+
+  // Apply transient card styling attribute and position the footer bar inside
+  // the reserved bottom padding of the active draft block (no Yjs mutation,
+  // zero overlap with blocks below).
+  React.useEffect(() => {
+    const root = editor.domElement
+    const wrapper = dropRef.current
+    const blockId = activeDraft?.blockId
+    if (!root || !wrapper || !blockId) {
+      setComposerPos(null)
+      return
+    }
+    const blockEl = root.querySelector<HTMLElement>(
+      `[data-node-type="blockContainer"][data-id="${CSS.escape(blockId)}"]`,
+    )
+    if (!blockEl) {
+      setComposerPos(null)
+      return
+    }
+    blockEl.dataset.agentComposerActive = 'true'
+    const isCoarse =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(any-pointer: coarse)').matches
+    const barHeight = isCoarse ? 52 : 44
+    let rafId = 0
+    const measure = () => {
+      if (!blockEl.isConnected || !wrapper.isConnected) return
+      const blockRect = blockEl.getBoundingClientRect()
+      const wrapperRect = wrapper.getBoundingClientRect()
+      setComposerPos({
+        top: Math.max(0, blockRect.bottom - wrapperRect.top - barHeight - 2),
+        left: blockRect.left - wrapperRect.left + 8,
+        width: Math.max(0, blockRect.width - 16),
+      })
+    }
+    const scheduleMeasure = () => {
+      if (rafId) cancelAnimationFrame(rafId)
+      rafId = requestAnimationFrame(measure)
+    }
+    measure()
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleMeasure) : null
+    resizeObserver?.observe(blockEl)
+    resizeObserver?.observe(wrapper)
+    window.addEventListener('resize', scheduleMeasure)
+    window.addEventListener('scroll', scheduleMeasure, true)
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId)
+      delete blockEl.dataset.agentComposerActive
+      resizeObserver?.disconnect()
+      window.removeEventListener('resize', scheduleMeasure)
+      window.removeEventListener('scroll', scheduleMeasure, true)
+    }
+  }, [editor, activeDraft?.blockId, draftCheckVersion])
 
 
   const MentionSuggestionMenu = React.useMemo(() => {
@@ -3062,6 +3303,7 @@ export function RichEditor({
                 // has not confirmed; it is re-emitted after the ACK (or the
                 // rollback) settles.
                 if (mentionPendingRef.current) return
+                setDraftCheckVersion(v => v + 1)
                 onChange?.(editor.document as Record<string, unknown>[])
               }}
             >
@@ -3084,6 +3326,65 @@ export function RichEditor({
               <SideMenuController sideMenu={SideMenuWithActions} />
             </BlockNoteView>
           </div>
+          {activeDraft && editable && !historyOpen && activeDraftTargets.length > 0 && (() => {
+            const sep = locale === 'zh' ? '、' : ', '
+            const isMulti = activeDraftTargets.length > 1
+            const hasParent = activeDraftParents.size > 0
+            const targetsLabel =
+              activeDraftTargets.length === 1
+                ? activeDraftTargets[0].name
+                : activeDraftTargets.length === 2
+                  ? activeDraftTargets.map(target => target.name).join(sep)
+                  : t('agentComposerAgentsMore', {
+                      names: activeDraftTargets.slice(0, 2).map(target => target.name).join(sep),
+                      count: activeDraftTargets.length,
+                    })
+            let modeText: string
+            if (!hasParent) {
+              modeText = t('agentComposerStartOnSend')
+            } else if (isMulti) {
+              const continuedNames = activeDraftTargets
+                .filter(target => activeDraftParents.has(target.agentId))
+                .map(target => target.name)
+              const freshNames = activeDraftTargets
+                .filter(target => !activeDraftParents.has(target.agentId))
+                .map(target => target.name)
+              modeText =
+                freshNames.length === 0
+                  ? t('agentComposerMultiContinueAllDesc', { names: continuedNames.join(sep) })
+                  : t('agentComposerMultiContinuePartialDesc', {
+                      continued: continuedNames.join(sep),
+                      fresh: freshNames.join(sep),
+                    })
+            } else {
+              const parentInstruction = activeDraftParents.get(activeDraftTargets[0].agentId)?.instruction ?? ''
+              const normalized = parentInstruction.replace(/\s+/g, ' ').trim()
+              const chars = Array.from(normalized)
+              const preview = chars.length > 24 ? `${chars.slice(0, 24).join('')}…` : normalized
+              modeText = preview
+                ? t('agentComposerContinueQuoted', { preview })
+                : t('agentComposerContinueDesc')
+            }
+            return (
+              <AgentComposerBar
+                targets={activeDraftTargets}
+                targetsLabel={targetsLabel}
+                modeText={modeText}
+                isContinue={hasParent}
+                canSend={activeDraft.hasInstruction && Boolean(projectId) && !mentionPending}
+                submitting={composerSubmitting}
+                position={composerPos}
+                sendLabel={t('agentComposerSend')}
+                onSend={() => {
+                  if (!projectId) {
+                    toast.error(t('agentRunUnavailable'))
+                    return
+                  }
+                  void submitAgentRun(activeDraft)
+                }}
+              />
+            )
+          })()}
           {mentionCard &&
             createPortal(
               <div

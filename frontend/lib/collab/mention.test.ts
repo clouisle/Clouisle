@@ -453,14 +453,14 @@ describe('mention node state and rendering', () => {
     const rendered = renderMention()
     const dom = rendered.dom
 
-    expect(dom.textContent).toContain('A@Ada')
+    expect(dom.textContent).toContain('@Ada')
     expect(dom.querySelector('.colsland-mention-label')?.textContent).toBe('@Ada')
     expect(dom.dataset.mentionState).toBe('pending')
     expect(dom.querySelector('.colsland-mention-status')?.textContent).toBe(
       'Awaiting confirmation',
     )
     expect(dom.getAttribute('aria-label')).toBe('@Ada Awaiting confirmation')
-    expect(dom.querySelector('.colsland-mention-chip-avatar')?.textContent).toBe('A')
+    expect(dom.querySelector('.colsland-mention-chip-avatar')).toBeNull()
 
     // A second pending update replaces the existing badge instead of stacking.
     setMentionState(MENTION_ID, 'pending')
@@ -486,9 +486,7 @@ describe('mention node state and rendering', () => {
     expect(rendered.dom.querySelector('.colsland-mention-label')?.textContent).toBe(
       `@${RECIPIENT_ID}`,
     )
-    expect(rendered.dom.querySelector('.colsland-mention-chip-avatar')?.textContent).toBe(
-      RECIPIENT_ID[0].toUpperCase(),
-    )
+    expect(rendered.dom.querySelector('.colsland-mention-chip-avatar')).toBeNull()
     rendered.destroy()
   })
 
