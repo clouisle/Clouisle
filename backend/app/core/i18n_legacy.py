@@ -498,8 +498,8 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     },
     "builtin_tool_artifact": {"en": "Create Download Link", "zh": "生成下载链接"},
     "builtin_tool_artifact_description": {
-        "en": "Collect existing files or directories from /workspace and return fresh Markdown download links plus preview metadata. Call this only after verifying final user-facing files. If write, edit, or bash changes a collected file, call artifact again because earlier URLs are stale snapshots. Include the newest returned Markdown links in the final response body. Relative paths are interpreted from /workspace.",
-        "zh": "收集 /workspace 中已验证的最终文件，返回最新下载链接和预览信息。如果 write、edit 或 bash 修改了已收集的文件，必须再次调用 artifact；旧链接是过期快照。最终回答只使用最新链接。",
+        "en": "Collect final user-facing files or directories from /workspace for the interface artifact panel and return fresh download links plus preview metadata. Call this only after verifying final user-facing files. If write, edit, or bash changes a collected file, call artifact again because earlier URLs are stale snapshots. The interface displays collected artifacts automatically; do not include Markdown links, HTML links, or download URLs for collected files in the final response. Relative paths are interpreted from /workspace.",
+        "zh": "收集 /workspace 中已验证的最终交付文件或目录，供界面产物面板展示，并返回最新下载链接和预览信息。仅在验证完成且文件面向最终用户时调用。如果 write、edit 或 bash 修改了已收集的文件，必须再次调用 artifact；旧链接是过期快照。界面会自动展示已收集的产物，最终回答不要包含这些已收集文件的 Markdown 链接、HTML 链接或下载 URL。相对路径从 /workspace 解析。",
     },
     "builtin_tool_artifact_param_max_size_mb_description": {
         "en": "Maximum allowed size in MB for each collected artifact. Defaults to 10.",

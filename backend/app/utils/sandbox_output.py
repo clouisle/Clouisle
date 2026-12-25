@@ -173,11 +173,7 @@ def _artifact(payload: dict[str, Any]) -> str:
         if not isinstance(item, dict):
             continue
         filename = item.get("filename") or item.get("path") or "file"
-        details = []
-        if item.get("url"):
-            details.append(f"[{filename}]({item['url']})")
-        else:
-            details.append(filename)
+        details = [filename]
         if item.get("asset_ref"):
             details.append(f"ref={item['asset_ref']}")
         if isinstance(item.get("size"), int):

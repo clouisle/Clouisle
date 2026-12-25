@@ -132,12 +132,16 @@ def test_sandbox_renderers_keep_write_edit_read_concise():
     )
 
 
-def test_artifact_renderer_keeps_links_refs_and_errors():
+def test_artifact_renderer_keeps_refs_and_errors():
     rendered = render_sandbox_output(
         "artifact",
         {
             "success": False,
-            "instruction": "Use these Markdown links in your final answer.",
+            "instruction": (
+                "The interface displays collected artifacts automatically in the "
+                "artifact panel. Do not include Markdown links, HTML links, or download "
+                "URLs for collected files in your final answer."
+            ),
             "artifacts": [
                 {
                     "filename": "report.docx",
@@ -151,12 +155,10 @@ def test_artifact_renderer_keeps_links_refs_and_errors():
         },
     )
 
-    assert (
-        "- [report.docx](/files/report.docx) · ref=a1b2 · 10 bytes · application/docx"
-        in rendered
-    )
+    assert "- report.docx · ref=a1b2 · 10 bytes · application/docx" in rendered
+    assert "/files/report.docx" not in rendered
     assert "Error: one path was missing" in rendered
-    assert "Use these Markdown links in your final answer." in rendered
+    assert "Do not include Markdown links, HTML links, or download URLs" in rendered
 
 
 @pytest.mark.anyio

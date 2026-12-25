@@ -721,8 +721,8 @@ msgstr "生成下载链接"
 
 msgid "builtin_tool_artifact_description"
 msgstr ""
-"收集 /workspace 中已验证的最终文件，返回最新下载链接和预览信息。如果 write、edit 或 bash 修改了已收集的文件，必须再次调用 "
-"artifact；旧链接是过期快照。最终回答只使用最新链接。"
+"收集 /workspace 中已验证的最终交付文件或目录，供界面产物面板展示，并返回最新下载链接和预览信息。仅在验证完成且文件面向最终用户时调用。如果 write、edit 或 bash 修改了已收集的文件，必须再次调用 "
+"artifact；旧链接是过期快照。界面会自动展示已收集的产物，最终回答不要包含这些已收集文件的 Markdown 链接、HTML 链接或下载 URL。相对路径从 /workspace 解析。"
 
 msgid "builtin_tool_bash"
 msgstr "执行命令"

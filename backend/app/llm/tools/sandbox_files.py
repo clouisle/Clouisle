@@ -1048,14 +1048,14 @@ class SandboxArtifactTool:
         error: str | None = None,
     ) -> ToolExecutionResult:
         files = files or []
-        markdown_links = [
-            f"[{file['filename']}]({file['url']})"
-            for file in files
-            if isinstance(file.get("url"), str) and file["url"]
+        downloadable = [
+            file for file in files if isinstance(file.get("url"), str) and file["url"]
         ]
         result_instruction = (
-            "Use these Markdown links in your final answer."
-            if markdown_links
+            "The interface displays collected artifacts automatically in the "
+            "artifact panel. Do not include Markdown links, HTML links, or download "
+            "URLs for collected files in your final answer."
+            if downloadable
             else "No downloadable links are available for these artifacts."
         )
         if any(file.get("asset_ref") for file in files):
@@ -1065,9 +1065,12 @@ class SandboxArtifactTool:
             )
         display_result = {
             "success": success,
-            "result": f"Generated {len(markdown_links)} downloadable link(s) for the assistant response.",
+            "result": (
+                f"Collected {len(downloadable)} downloadable file(s) for the "
+                "artifact panel."
+            ),
             "instruction": result_instruction,
-            "count": len(markdown_links),
+            "count": len(downloadable),
             "artifacts": files,
             "error": error,
         }
@@ -1421,15 +1424,17 @@ def register_sandbox_file_tools() -> None:
         name="artifact",
         description=(
             "Collect final user-facing deliverable files or directories from /workspace "
-            "and return fresh Markdown download links and preview metadata. Call this "
-            "ONLY for final deliverables intended for the user after verification is "
-            "complete. Do NOT call artifact for intermediate visual self-checks (such as "
-            "rendered PPT/PDF preview images); when view_asset is enabled, use "
-            "view_asset(path=...) directly to inspect sandbox images or PDFs without "
-            "exposing them as deliverables. If "
-            "write, edit, or bash changes a collected file, call artifact again because "
-            "earlier URLs are stale snapshots. Include the newest Markdown links in the "
-            "final response body. Relative paths are from /workspace."
+            "for the interface artifact panel and return fresh download links and "
+            "preview metadata. Call this ONLY for final deliverables intended for the "
+            "user after verification is complete. Do NOT call artifact for intermediate "
+            "visual self-checks (such as rendered PPT/PDF preview images); when "
+            "view_asset is enabled, use view_asset(path=...) directly to inspect "
+            "sandbox images or PDFs without exposing them as deliverables. If write, "
+            "edit, or bash changes a collected file, call artifact again because "
+            "earlier collections are stale snapshots. The interface displays collected "
+            "artifacts automatically, so do NOT include Markdown links, HTML links, or "
+            "download URLs for collected files in the final response. Relative paths "
+            "are from /workspace."
         ),
         parameters=[
             ToolParameter(

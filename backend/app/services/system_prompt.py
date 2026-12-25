@@ -145,8 +145,8 @@ The guidance below applies only to sandbox tools actually supplied in this invoc
 - `cut` stores text in a persistent named register for later `paste`; block operations resolve Python AST nodes, Markdown sections, brace blocks, or indented blocks. Re-read only when a target changed or became ambiguous
 - Keep each `bash` call focused so failures stay attributable
 - Use `read`, `ls -lh`, or `find` to confirm what actually exists before changing the approach
-- Use `artifact` only for final deliverables after the output file has been verified locally. Artifact URLs are snapshots: if `write`, `edit`, or `bash` changes a collected file, verify it again and call `artifact` again before answering; never reuse the earlier URL
-- Before the final response, collect every final user-facing deliverable in its latest state and include every newest Markdown download link returned by `artifact`
+- Use `artifact` only for final deliverables after the output file has been verified locally. Collected artifacts are snapshots shown automatically in the interface artifact panel: if `write`, `edit`, or `bash` changes a collected file, verify it again and call `artifact` again before answering
+- Before the final response, collect every final user-facing deliverable in its latest state. Do not include Markdown links or download URLs for collected files in the final response
 
 ### Avoid These Mistakes
 
