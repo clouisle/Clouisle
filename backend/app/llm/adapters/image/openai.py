@@ -82,7 +82,7 @@ class OpenAIImageAdapter(BaseImageAdapter):
         async with httpx2.AsyncClient(timeout=self._get_request_timeout()) as client:
             try:
                 response = await client.post(
-                    self._build_url("/images/generations"),
+                    self._build_url("/v1/images/generations"),
                     json=payload,
                     headers=headers,
                 )
@@ -100,9 +100,15 @@ class OpenAIImageAdapter(BaseImageAdapter):
                         model=self.model_id,
                     )
                 elif response.status_code == 400:
-                    error_data = response.json()
-                    error_msg = error_data.get("error", {}).get(
-                        "message", t("bad_request")
+                    try:
+                        error_data = response.json()
+                    except ValueError:
+                        error_data = None
+                    error_msg = (
+                        error_data.get("error", {}).get("message", t("bad_request"))
+                        if isinstance(error_data, dict)
+                        and isinstance(error_data.get("error"), dict)
+                        else (response.text.strip()[:200] or t("bad_request"))
                     )
                     if (
                         "content_policy" in error_msg.lower()
@@ -126,7 +132,34 @@ class OpenAIImageAdapter(BaseImageAdapter):
                         model=self.model_id,
                     )
 
-                data = response.json()
+                try:
+                    data = response.json()
+                except ValueError as e:
+                    content_type = response.headers.get("content-type", "unknown")
+                    body_preview = response.text.strip()[:200]
+                    detail = (
+                        f"body={body_preview!r}" if body_preview else "empty body"
+                    )
+                    raise ProviderError(
+                        message=(
+                            f"Image API returned non-JSON response "
+                            f"(status={response.status_code}, "
+                            f"content-type={content_type}, {detail})"
+                        ),
+                        status_code=response.status_code,
+                        provider=self.provider,
+                        model=self.model_id,
+                    ) from e
+                if not isinstance(data, dict):
+                    raise ProviderError(
+                        message=(
+                            f"Image API returned unexpected JSON payload "
+                            f"(status={response.status_code}, type={type(data).__name__})"
+                        ),
+                        status_code=response.status_code,
+                        provider=self.provider,
+                        model=self.model_id,
+                    )
                 images = []
 
                 for item in data.get("data", []):
