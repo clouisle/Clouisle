@@ -1052,6 +1052,16 @@ describe('PublicChatPage', () => {
       ;(chatContainerProps.onSelectImageReference as (image: typeof imageReference) => void)(imageReference)
       ;(chatContainerProps.onSelectImageReference as (image: typeof imageReference) => void)(imageReference)
     })
+    expect(chatInputProps.imageReferences).toEqual([imageReference])
+
+    act(() => {
+      ;(chatInputProps.onRemoveImageReference as (assetRef: string) => void)('generated-image')
+    })
+    expect(chatInputProps.imageReferences).toEqual([])
+
+    act(() => {
+      ;(chatContainerProps.onSelectImageReference as (image: typeof imageReference) => void)(imageReference)
+    })
     await act(async () => {
       await (chatInputProps.onSubmit as (message: string) => Promise<void>)('describe image')
     })

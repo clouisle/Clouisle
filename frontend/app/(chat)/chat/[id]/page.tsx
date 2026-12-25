@@ -940,6 +940,10 @@ function AgentChat({
         maxFiles={agent.attachment_config?.max_files}
         files={files}
         onFilesChange={setFiles}
+        imageReferences={selectedImageRefs.flatMap((item) => item.asset_ref ? [{ asset_ref: item.asset_ref, url: item.url }] : [])}
+        onRemoveImageReference={(assetRef) => {
+          setSelectedImageRefs((current) => current.filter((item) => item.asset_ref !== assetRef))
+        }}
         isUploading={isUploading}
       />
     </>
