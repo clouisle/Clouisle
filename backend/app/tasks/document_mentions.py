@@ -576,7 +576,6 @@ async def _deliver_due_mention_events(limit: int | None = None) -> dict[str, int
 @celery_app.task(
     name="tasks.deliver_document_mention_notifications",
     ignore_result=True,
-    queue="default",
 )
 def deliver_document_mention_notifications_task() -> dict[str, int]:
     """Deliver due document mention events (Celery beat task)."""
