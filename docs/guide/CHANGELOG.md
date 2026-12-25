@@ -11,6 +11,7 @@ versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Fixed an error when saving an Agent with a tool connection selected.
 - Sandbox artifact collection no longer asks the model to repeat download links in its reply: collected files appear in the message artifact panel, and the model-facing tool result lists filenames and asset refs without download URLs. External channel delivery and the structured artifact payload are unchanged.
 - Conversations in the message center no longer show the "earliest message" divider notice on initial load when there is no earlier history; the date divider is also omitted before the first message. The earliest-message notice appears only after the user loads earlier history, and date dividers only appear between messages from different days.
 - Fixed single newlines being collapsed by Markdown in message center and standalone-page chat messages: single line breaks in text messages, system notices, and team notification card bodies now render as hard breaks, while line breaks inside code blocks and inline code stay untouched.

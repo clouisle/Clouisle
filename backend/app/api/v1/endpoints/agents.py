@@ -510,9 +510,10 @@ async def create_agent(
 
     from app.services.skill import SkillService
 
+    tools_config = [tool.model_dump(mode="json") for tool in agent_in.tools_config]
     await SkillService.validate_agent_skill_configs(
         None,
-        [t.model_dump() for t in agent_in.tools_config],
+        tools_config,
         agent_in.team_id,
     )
     from app.services.tool_connections import ToolConnectionService
@@ -520,7 +521,7 @@ async def create_agent(
     await ToolConnectionService.assert_tools_config_bindings_allowed(
         actor=current_user,
         team_id=agent_in.team_id,
-        tools_config=[t.model_dump() for t in agent_in.tools_config],
+        tools_config=tools_config,
     )
 
     # Create agent
@@ -538,7 +539,7 @@ async def create_agent(
         hide_reasoning=agent_in.hide_reasoning,
         enable_citations=agent_in.enable_citations,
         hide_artifact_list=agent_in.hide_artifact_list,
-        tools_config=[t.model_dump() for t in agent_in.tools_config],
+        tools_config=tools_config,
         enable_attachments=agent_in.enable_attachments,
         attachment_config=agent_in.attachment_config.model_dump()
         if agent_in.attachment_config
@@ -744,7 +745,7 @@ async def update_agent(
     if agent_in.tools_config is not None:
         from app.services.skill import SkillService
 
-        tools_config = [t.model_dump() for t in agent_in.tools_config]
+        tools_config = [tool.model_dump(mode="json") for tool in agent_in.tools_config]
         await SkillService.validate_agent_skill_configs(
             agent, tools_config, agent.team_id
         )
