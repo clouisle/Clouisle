@@ -783,6 +783,7 @@ async def test_upload_asset_with_and_without_folder(monkeypatch):
             project_id=ctx.project.id,
             file=_FakeUpload(b"image-bytes"),
             folder_id=folder.id,
+            document_id=None,
             current_user=user,
         )
         assert uploaded["data"]["folder_id"] == folder.id
@@ -796,6 +797,7 @@ async def test_upload_asset_with_and_without_folder(monkeypatch):
             project_id=ctx.project.id,
             file=_FakeUpload(b"image-bytes", filename="root.png"),
             folder_id=None,
+            document_id=None,
             current_user=user,
         )
         assert root_upload["data"]["folder_id"] is None
@@ -818,6 +820,7 @@ async def test_upload_asset_rejects_missing_folder_and_oversize(monkeypatch):
                 project_id=ctx.project.id,
                 file=_FakeUpload(b"x"),
                 folder_id=uuid4(),
+                document_id=None,
                 current_user=user,
             )
         assert missing_folder.value.code == ResponseCode.PROJECT_FOLDER_NOT_FOUND
@@ -828,6 +831,7 @@ async def test_upload_asset_rejects_missing_folder_and_oversize(monkeypatch):
                 project_id=ctx.project.id,
                 file=_FakeUpload(b"x" * (assets_endpoint.MAX_PROJECT_ASSET_SIZE + 1)),
                 folder_id=None,
+                document_id=None,
                 current_user=user,
             )
         assert oversize.value.code == ResponseCode.VALIDATION_ERROR

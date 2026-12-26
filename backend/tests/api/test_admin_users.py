@@ -516,6 +516,10 @@ async def test_update_user_save_failure_skips_audit(fake_request, admin):
     with (
         patch.object(users.User, "filter", return_value=_Query(target)),
         patch.object(users.AuditLogService, "log", audit),
+        patch(
+            "app.services.colsland_bot.delete_user_colsland_bot",
+            AsyncMock(),
+        ),
         pytest.raises(RuntimeError, match="db down"),
     ):
         await users.update_user(
@@ -554,6 +558,10 @@ async def test_delete_user_audits_and_deletes(fake_request, admin):
     with (
         patch.object(users.User, "filter", return_value=_Query(target)),
         patch.object(users.AuditLogService, "log", audit),
+        patch(
+            "app.services.colsland_bot.delete_user_colsland_bot",
+            AsyncMock(),
+        ),
         patch.object(
             users,
             "serialize_user_with_sso",
@@ -575,6 +583,10 @@ async def test_delete_failure_propagates_after_audit(fake_request, admin):
     with (
         patch.object(users.User, "filter", return_value=_Query(target)),
         patch.object(users.AuditLogService, "log", audit),
+        patch(
+            "app.services.colsland_bot.delete_user_colsland_bot",
+            AsyncMock(),
+        ),
         pytest.raises(RuntimeError, match="db down"),
     ):
         await users.delete_user(fake_request, target.id, current_user=admin)

@@ -116,7 +116,7 @@ async def test_list_and_filter_options_cover_all_filters_and_model_mapping(admin
     team = SimpleNamespace(id=uuid4(), name="Team")
 
     with (
-        patch.object(agents.Agent, "all", return_value=query),
+        patch.object(agents.Agent, "filter", return_value=query),
         patch.object(agents.TeamModel, "filter", return_value=_Query([team_model])),
         patch.object(
             agents, "build_agent_list_out", AsyncMock(return_value={"id": item.id})
