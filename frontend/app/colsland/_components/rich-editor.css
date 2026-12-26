@@ -636,6 +636,112 @@
   object-fit: cover;
 }
 
+/* Hide BlockNote's "Empty toggle. Click to add a block." placeholder row. */
+.colsland-rich-editor .bn-toggle-add-block-button {
+  display: none;
+}
+
+/* Hide the heading collapse arrow when a heading is empty (BlockNote appends
+   `.bn-toggle-add-block-button` inside `.bn-toggle-frame` whenever children
+   length is 0 and expanded). As soon as a child block exists (e.g. via Tab),
+   BlockNote removes that button and the collapse arrow appears immediately. */
+.colsland-rich-editor .bn-toggle-frame:has([data-content-type="heading"]):has(> .bn-toggle-add-block-button) > .bn-toggle-button {
+  width: 0;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+/* Compact single-line layout for the "/" slash menu (matches reference style). */
+.bn-mantine .bn-suggestion-menu:not(.colsland-mention-menu) {
+  gap: 1px;
+  width: max-content;
+  min-width: 156px;
+  max-width: min(280px, calc(100vw - 1.5rem));
+  padding: 6px;
+  text-align: left;
+}
+
+.bn-mantine .bn-suggestion-menu:not(.colsland-mention-menu) .bn-suggestion-menu-label {
+  padding: 6px 10px 4px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: left;
+  color: var(--foreground);
+}
+
+.bn-mantine .bn-suggestion-menu:not(.colsland-mention-menu) .bn-suggestion-menu-label:not(:first-child) {
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border, rgb(0 0 0 / 0.08));
+}
+
+.bn-mantine .bn-suggestion-menu:not(.colsland-mention-menu) .bn-suggestion-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.bn-mantine .bn-suggestion-menu:not(.colsland-mention-menu) .bn-mt-suggestion-menu-item-section[data-position="left"] {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  background: transparent;
+  color: var(--muted-foreground);
+}
+
+.bn-mantine .bn-suggestion-menu:not(.colsland-mention-menu) .bn-mt-suggestion-menu-item-section[data-position="left"] svg {
+  width: 16px;
+  height: 16px;
+}
+
+.bn-mantine .bn-suggestion-menu:not(.colsland-mention-menu) .bn-suggestion-menu-item[aria-selected="true"] .bn-mt-suggestion-menu-item-section[data-position="left"],
+.bn-mantine .bn-suggestion-menu:not(.colsland-mention-menu) .bn-suggestion-menu-item:hover .bn-mt-suggestion-menu-item-section[data-position="left"] {
+  color: var(--primary);
+}
+
+.bn-mantine .bn-suggestion-menu:not(.colsland-mention-menu) .bn-mt-suggestion-menu-item-body {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 0;
+  text-align: left;
+}
+
+.bn-mantine .bn-suggestion-menu:not(.colsland-mention-menu) .bn-mt-suggestion-menu-item-title {
+  font-size: 13.5px;
+  font-weight: 400;
+  line-height: 20px;
+  text-align: left;
+  color: var(--foreground);
+}
+
+.bn-mantine .bn-suggestion-menu:not(.colsland-mention-menu) .bn-mt-suggestion-menu-item-subtitle,
+.bn-mantine .bn-suggestion-menu:not(.colsland-mention-menu) .bn-mt-suggestion-menu-item-section[data-position="right"] {
+  display: none;
+}
+
+.bn-mantine .bn-suggestion-menu:not(.colsland-mention-menu) .bn-suggestion-menu-item[aria-selected="true"],
+.bn-mantine .bn-suggestion-menu:not(.colsland-mention-menu) .bn-suggestion-menu-item:hover {
+  background-color: var(--accent, rgb(0 0 0 / 0.05));
+}
+
 /* Compact layout for single-line @ mention candidates (no subtitles). */
 .bn-mantine .bn-suggestion-menu.colsland-mention-menu {
   gap: 1px;

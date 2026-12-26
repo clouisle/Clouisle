@@ -112,6 +112,8 @@ export type CommonMessages = {
       zoomLevel: string
       zoom: string
       fitToView: string
+      lightBackground: string
+      darkBackground: string
       fitPage: string
       fitWidth: string
       automatic: string

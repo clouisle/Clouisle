@@ -567,6 +567,15 @@ async def run_bootstrap_steps() -> None:
     from app.core.web_search_migration import migrate_site_web_search
 
     await migrate_site_web_search()
+    from app.core.project_asset_source_migration import (
+        migrate_project_asset_source_schema,
+    )
+
+    await _run_required_migration(
+        "project_assets source ownership",
+        migrate_project_asset_source_schema,
+        requires=("project_assets", "project_documents", "project_document_media"),
+    )
     await initialize_integrations()
     # Both helpers return explicitly when their table or dialect does not
     # apply; once they decide to act, a DDL failure is a migration failure.

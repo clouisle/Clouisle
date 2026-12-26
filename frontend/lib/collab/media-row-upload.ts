@@ -45,12 +45,13 @@ export async function insertMediaRowFromFiles(
   editor: BlockNoteEditor,
   files: File[],
   target: TargetBlock,
+  documentId?: string | null,
 ): Promise<void> {
   const context = getMediaContext()
   if (!context?.canEdit || !context.projectId || files.length === 0) return
 
   const results = await Promise.allSettled(
-    files.map(file => uploadProjectAsset(context.projectId, file)),
+    files.map(file => uploadProjectAsset(context.projectId, file, documentId)),
   )
   const items: MediaRowItem[] = []
   const errors: unknown[] = []

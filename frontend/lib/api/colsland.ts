@@ -151,6 +151,8 @@ export interface ProjectAsset {
   id: string
   asset_id: string
   folder_id?: string | null
+  source?: 'project' | 'document'
+  source_document_id?: string | null
   url: string
   original_name: string
   content_type: string
@@ -165,6 +167,8 @@ export interface ProjectDocumentSummary {
   folder_id?: string | null
   title: string
   revision: number
+  asset_count?: number
+  assets?: ProjectAsset[]
   created_by?: UserBrief | null
   updated_by?: UserBrief | null
   created_at: string
@@ -587,11 +591,12 @@ export const colslandApi = {
     projectId: string,
     file: File,
     folderId?: string | null,
-    options: { silent?: boolean } = {},
+    options: { silent?: boolean; documentId?: string | null } = {},
   ) {
     const formData = new FormData()
     formData.append('file', file)
     if (folderId) formData.append('folder_id', folderId)
+    if (options.documentId) formData.append('document_id', options.documentId)
     return api.post<ProjectAsset>(`${base}/${projectId}/assets`, formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
       silent: options.silent,

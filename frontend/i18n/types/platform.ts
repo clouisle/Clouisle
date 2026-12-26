@@ -204,6 +204,12 @@ export type PlatformMessages = {
       blockTypeEmbed: string
       blockTypeMath: string
       blockTypeDefault: string
+      deleteBlockWithFileTitle: string
+      deleteBlockWithFileDescription: string
+      deleteBlockWithFileSharedDescription: string
+      deleteBlockOnly: string
+      deleteBlockAndFile: string
+      deleteBlockCancel: string
       colorText: string
       colorBackground: string
       colorCustom: string

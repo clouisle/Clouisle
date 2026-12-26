@@ -135,17 +135,26 @@ test('supports contain mode and pointer drag panning', () => {
   const button = (label: string) => container.querySelector(`button[aria-label="${label}"]`) as HTMLButtonElement
 
   act(() => button('Fit to view').click())
-  expect(scaleOf(content)).toBeLessThanOrEqual(0.5)
+  expect(scaleOf(content)).toBe(1)
 
+  // Zoom in past 1x so content can be dragged freely in any direction.
   act(() => {
-    const down = new window.MouseEvent('pointerdown', { clientX: 100, clientY: 100, bubbles: true })
-    const move = new window.MouseEvent('pointermove', { clientX: 150, clientY: 120, bubbles: true })
-    const up = new window.MouseEvent('pointerup', { bubbles: true })
-    viewport.dispatchEvent(down)
-    viewport.dispatchEvent(move)
-    viewport.dispatchEvent(up)
+    button('Zoom in').click()
+    button('Zoom in').click()
+    button('Zoom in').click()
+    button('Zoom in').click()
+    button('Zoom in').click()
   })
-  expect(content.style.transform).toBeDefined()
+  expect(scaleOf(content)).toBeGreaterThan(1)
+  act(() => {
+    viewport.dispatchEvent(new window.MouseEvent('pointerdown', { clientX: 200, clientY: 200, button: 0, bubbles: true }))
+    viewport.dispatchEvent(new window.MouseEvent('pointermove', { clientX: 120, clientY: 140, bubbles: true }))
+    viewport.dispatchEvent(new window.MouseEvent('pointerup', { clientX: 120, clientY: 140, bubbles: true }))
+  })
+  const match = content.style.transform.match(/translate\(([^,]+)px,\s*([^)]+)px\)/)
+  expect(match).not.toBeNull()
+  expect(Number(match![1])).toBe(-80)
+  expect(Number(match![2])).toBe(-60)
 })
 
 test('handles wheel and pinch zoom events', async () => {

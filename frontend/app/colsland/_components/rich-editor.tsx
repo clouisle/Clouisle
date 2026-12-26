@@ -96,10 +96,20 @@ import {
   type BlockAlign,
 } from '@/lib/collab/media-view'
 import {
+  notifyMediaUploaded,
   setMediaUploadListener,
   uploadErrorMessage,
   uploadProjectMedia,
 } from '@/lib/collab/media-upload'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { toast } from 'sonner'
 import {
   AlignCenter,
@@ -551,6 +561,21 @@ interface ColorPaletteProps {
  * the rules registered by `registerInlineColor`.
  */
 const ALIGNABLE_MEDIA_TYPES = new Set(['image', 'video', 'audio', 'embed'])
+const MEDIA_ASSET_BLOCK_TYPES = new Set(['image', 'video', 'audio', 'file'])
+
+function extractBlockAsset(
+  block: { type?: string; props?: Record<string, unknown> } | undefined,
+): { assetId: string; name: string } | null {
+  if (!block?.type || !MEDIA_ASSET_BLOCK_TYPES.has(block.type) || !block.props) {
+    return null
+  }
+  const assetId = typeof block.props.assetId === 'string' ? block.props.assetId.trim() : ''
+  if (!assetId) return null
+  const name = typeof block.props.name === 'string' && block.props.name.trim()
+    ? block.props.name.trim()
+    : block.type
+  return { assetId, name }
+}
 
 const BLOCK_TYPE_LABEL_KEYS: Record<string, string> = {
   paragraph: 'blockTypeParagraph',
@@ -1071,7 +1096,7 @@ export function RichEditor({
     if (!projectId || !editable) return undefined
     return async (file: File) => {
       try {
-        const update = await uploadProjectMedia(projectId, file)
+        const update = await uploadProjectMedia(projectId, file, documentId)
         onAssetUploaded?.()
         return update
       } catch (error) {
@@ -1311,7 +1336,22 @@ export function RichEditor({
         )
       },
     }
-    return [embed, ...getDefaultReactSlashMenuItems(editor)]
+    // Keep one clean set of Heading 1/2/3 entries that automatically support
+    // collapsing whenever they have nested child blocks (no duplicate "Toggle
+    // heading" feature blocks in the slash menu).
+    const defaults = getDefaultReactSlashMenuItems(editor)
+      .filter(item => {
+        const key = (item as { key?: string }).key ?? ''
+        if (key === 'heading' || key === 'heading_2' || key === 'heading_3') {
+          return false
+        }
+        return !/^(?:一级标题|二级标题|三级标题|Heading\s+[123])$/i.test(item.title)
+      })
+      .map(item => {
+        const cleaned = item.title.replace(/^(?:可折叠(?:的)?|Toggle\s+)/i, '')
+        return cleaned === item.title ? item : { ...item, title: cleaned }
+      })
+    return [embed, ...defaults]
   }, [editor, t])
 
   // The side (drag-handle) menu has no block prop; track the last block the
@@ -1397,6 +1437,78 @@ export function RichEditor({
     [t],
   )
 
+  const [pendingMediaDelete, setPendingMediaDelete] = React.useState<{
+    blockIds: string[]
+    assetId: string
+    name: string
+    otherDocumentCount: number
+  } | null>(null)
+  const [mediaDeleteBusy, setMediaDeleteBusy] = React.useState(false)
+
+  const requestDeleteBlocks = React.useCallback(
+    (targets: Block<typeof editor.schema.blockSchema, typeof editor.schema.inlineContentSchema, typeof editor.schema.styleSchema>[]) => {
+      if (targets.length === 0) return
+      if (targets.length === 1 && projectId) {
+        const asset = extractBlockAsset(
+          targets[0] as { type?: string; props?: Record<string, unknown> },
+        )
+        if (asset) {
+          const targetId = targets[0].id
+          void (async () => {
+            let otherDocumentCount = 0
+            try {
+              const usage = await colslandApi.getAssetUsage(projectId, asset.assetId)
+              otherDocumentCount = (usage?.documents ?? []).filter(
+                doc => doc.id !== documentId,
+              ).length
+            } catch {
+              otherDocumentCount = 0
+            }
+            setPendingMediaDelete({
+              blockIds: [targetId],
+              assetId: asset.assetId,
+              name: asset.name,
+              otherDocumentCount,
+            })
+          })()
+          return
+        }
+      }
+      manualUndoRef.current?.stopCapturing()
+      editor.removeBlocks(targets)
+      editor.focus()
+    },
+    [documentId, editor, projectId],
+  )
+
+  const confirmDeleteBlock = React.useCallback(
+    async (alsoDeleteFile: boolean) => {
+      if (!pendingMediaDelete) return
+      const { blockIds, assetId } = pendingMediaDelete
+      const targets = blockIds
+        .map(id => editor.getBlock(id))
+        .filter((item): item is NonNullable<typeof item> => Boolean(item))
+      setMediaDeleteBusy(true)
+      try {
+        if (targets.length > 0) {
+          manualUndoRef.current?.stopCapturing()
+          editor.removeBlocks(targets)
+        }
+        if (alsoDeleteFile && projectId) {
+          await colslandApi.deleteAsset(projectId, assetId)
+          notifyMediaUploaded()
+        }
+        setPendingMediaDelete(null)
+        editor.focus()
+      } catch (error) {
+        toast.error(uploadErrorMessage(error, t('deleteBlock')))
+      } finally {
+        setMediaDeleteBusy(false)
+      }
+    },
+    [editor, pendingMediaDelete, projectId, t],
+  )
+
   const SideMenuWithActions = React.useMemo(() => {
     const CustomDragHandleMenu = () => {
       const blockId = hoveredBlockIdRef.current
@@ -1420,13 +1532,12 @@ export function RichEditor({
         if (!blockId) return
         const target = editor.getBlock(blockId)
         if (!target) return
-        manualUndoRef.current?.stopCapturing()
         const selected = editor.getSelection()?.blocks
         const targets =
           selected && selected.some(item => item.id === target.id)
             ? selected
             : [target]
-        editor.removeBlocks(targets)
+        requestDeleteBlocks(targets)
       }
       const deleteLabel = dragLabels?.delete_menuitem ?? t('deleteBlock')
       return (
@@ -1536,7 +1647,7 @@ export function RichEditor({
       </SideMenu>
     )
     return Menu
-  }, [alignLabels, applyBlockAlign, duplicateBlock, editor, resetBlockFormatting, t])
+  }, [alignLabels, applyBlockAlign, duplicateBlock, editor, requestDeleteBlocks, resetBlockFormatting, t])
 
   React.useEffect(() => {
     editorRef.current = editor
@@ -3338,11 +3449,9 @@ export function RichEditor({
       // The DOM id can be stale if another client removed the block first.
       const block = editor.getBlock(blockId)
       if (!block) return
-      // BlockNote keeps the document valid when the last block is removed.
-      editor.removeBlocks([block])
-      editor.focus()
+      requestDeleteBlocks([block])
     },
-    [editor],
+    [editor, requestDeleteBlocks],
   )
 
   const editEmbed = React.useCallback(
@@ -3423,7 +3532,7 @@ export function RichEditor({
       if (files.length < 2 && target?.type !== 'mediaRow') return
       event.preventDefault()
       event.stopPropagation()
-      void insertMediaRowFromFiles(editor, files, target)
+      void insertMediaRowFromFiles(editor, files, target, documentId)
     }
 
     const onPaste = (event: ClipboardEvent) => {
@@ -3439,6 +3548,7 @@ export function RichEditor({
           editor,
           files,
           editor.getTextCursorPosition().block as unknown as TargetBlock,
+          documentId,
         )
         return
       }
@@ -4086,6 +4196,64 @@ export function RichEditor({
             </>
           )}
       </ContextMenuContent>
+      <Dialog
+        open={Boolean(pendingMediaDelete)}
+        onOpenChange={open => {
+          if (!open && !mediaDeleteBusy) setPendingMediaDelete(null)
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{t('deleteBlockWithFileTitle')}</DialogTitle>
+            <DialogDescription>
+              {pendingMediaDelete
+                ? pendingMediaDelete.otherDocumentCount > 0
+                  ? t('deleteBlockWithFileSharedDescription', {
+                      name: pendingMediaDelete.name,
+                      count: pendingMediaDelete.otherDocumentCount,
+                    })
+                  : t('deleteBlockWithFileDescription', {
+                      name: pendingMediaDelete.name,
+                    })
+                : null}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="grid grid-cols-1 gap-2 sm:flex sm:flex-row sm:items-center sm:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              size="default"
+              className="h-9 min-w-24 whitespace-nowrap bg-clip-border px-4 shadow-none cursor-pointer"
+              disabled={mediaDeleteBusy}
+              onClick={() => setPendingMediaDelete(null)}
+            >
+              {t('deleteBlockCancel')}
+            </Button>
+            <Button
+              type="button"
+              variant={pendingMediaDelete?.otherDocumentCount ? 'destructive' : 'secondary'}
+              size="default"
+              className="h-9 min-w-24 whitespace-nowrap bg-clip-border px-4 cursor-pointer"
+              disabled={mediaDeleteBusy}
+              onClick={() => void confirmDeleteBlock(false)}
+            >
+              {t('deleteBlockOnly')}
+            </Button>
+            {pendingMediaDelete && pendingMediaDelete.otherDocumentCount === 0 && (
+              <Button
+                type="button"
+                variant="destructive"
+                size="default"
+                className="h-9 min-w-24 whitespace-nowrap bg-clip-border px-4 cursor-pointer"
+                disabled={mediaDeleteBusy}
+                onClick={() => void confirmDeleteBlock(true)}
+              >
+                {t('deleteBlockAndFile')}
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </ContextMenu>
   )
 }

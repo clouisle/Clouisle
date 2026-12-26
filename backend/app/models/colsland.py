@@ -228,6 +228,17 @@ class ProjectAsset(models.Model):
     )
     added_by_id: UUID | None  # type: ignore[assignment]
 
+    source = fields.CharField(max_length=20, default="project")
+    source_document: fields.ForeignKeyRelation["ProjectDocument"] | None = (
+        fields.ForeignKeyField(
+            "models.ProjectDocument",
+            related_name="attached_assets",
+            on_delete=fields.SET_NULL,
+            null=True,
+        )
+    )
+    source_document_id: UUID | None  # type: ignore[assignment]
+
     created_at = fields.DatetimeField(auto_now_add=True)
     deleted_at = fields.DatetimeField(null=True)
     deleted_by: fields.ForeignKeyRelation["User"] | None = fields.ForeignKeyField(
@@ -241,7 +252,10 @@ class ProjectAsset(models.Model):
     class Meta:
         table = "project_assets"
         unique_together = (("project", "asset"),)
-        indexes = (("project", "folder", "created_at"),)
+        indexes = (
+            ("project", "folder", "created_at"),
+            ("project", "source_document", "created_at"),
+        )
 
 
 class ProjectDocument(models.Model):

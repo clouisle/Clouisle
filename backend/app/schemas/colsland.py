@@ -235,6 +235,8 @@ class ProjectAssetOut(BaseModel):
     id: UUID
     asset_id: UUID
     folder_id: Optional[UUID] = None
+    source: str = "project"
+    source_document_id: Optional[UUID] = None
     url: str
     original_name: str
     content_type: str
