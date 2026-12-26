@@ -745,3 +745,133 @@ def test_blocks_from_json_and_yjs_cover_tables_checklists_embeds_links_mentions_
     assert yjs_by_id["y-tbl"] == "| Col1 | Col2 |\n| Val1 | Val2 |"
     assert yjs_by_id["y-emb"] == "Spec (https://example.com/spec)"
     assert yjs_by_id["y-p"] == "here (https://example.com) @Reviewer"
+
+
+def test_document_agent_formatting_edge_branches():
+    # _format_link: empty URL and empty text
+    assert document_agent._format_link("text", "") == "text"
+    assert (
+        document_agent._format_link("", "https://example.com") == "https://example.com"
+    )
+    assert (
+        document_agent._format_link("label", "https://example.com")
+        == "label (https://example.com)"
+    )
+
+    # _xml_text_value: object without callable diff falls back to str()
+    class _Plain:
+        def __str__(self) -> str:
+            return "plain"
+
+    assert document_agent._xml_text_value(_Plain()) == "plain"
+
+    # _node_text: non-xml value returns empty string
+    assert document_agent._node_text("raw") == ""
+
+    # _format_block_text edge branches
+    assert (
+        document_agent._format_block_text("checkListItem", {"checked": False}, "Item")
+        == "[ ] Item"
+    )
+    assert (
+        document_agent._format_block_text("embed", {"url": "https://a.test"}, "")
+        == "https://a.test"
+    )
+    assert (
+        document_agent._format_block_text("embed", {"title": "Only title"}, "")
+        == "Only title"
+    )
+    assert (
+        document_agent._format_block_text(
+            "image", {"name": "a.png", "caption": "Cap"}, ""
+        )
+        == "a.png — Cap"
+    )
+    assert document_agent._format_block_text("image", {"caption": "Cap"}, "") == "Cap"
+    assert document_agent._format_block_text("image", {"name": "a.png"}, "") == "a.png"
+
+    # _yjs_table_markdown ignores non-row / non-cell / unknown elements
+    doc = Doc()
+    frag = doc.get(document_agent.DOCUMENT_FRAGMENT, type=XmlFragment)
+    tbl = XmlElement("table")
+    frag.children.append(tbl)
+    tbl.children.append(XmlText("ignored"))
+    tbl.children.append(XmlElement("other"))
+    row = XmlElement("tableRow")
+    tbl.children.append(row)
+    row.children.append(XmlText("ignored-cell"))
+    row.children.append(XmlElement("badTag"))
+    assert document_agent._yjs_table_markdown(tbl) == ""
+
+    # _json_table_markdown ignores invalid rows / cells and handles dict cell content
+    assert document_agent._json_table_markdown({"rows": "nope"}) == ""
+    assert (
+        document_agent._json_table_markdown(
+            {
+                "rows": [
+                    "bad-row",
+                    {"cells": "bad-cells"},
+                    {
+                        "cells": [
+                            {"content": [{"type": "text", "text": "A|B"}]},
+                            "Plain",
+                            [{"type": "text", "text": "List"}],
+                        ]
+                    },
+                    {"cells": []},
+                ]
+            }
+        )
+        == "| A\\|B | Plain | List |"
+    )
+
+    # _json_block_text handles non-dict items
+    assert (
+        document_agent._json_block_text(["skip", {"type": "text", "text": "ok"}])
+        == "ok"
+    )
+
+    # blocks_from_yjs edge branches: non-element child, non-blockContainer, missing id,
+    # empty container, non-numeric level, and nested blockGroup
+    y_doc = Doc()
+    y_frag = y_doc.get(document_agent.DOCUMENT_FRAGMENT, type=XmlFragment)
+    y_frag.children.append(XmlText("noise"))
+    y_frag.children.append(XmlElement("stray"))
+    y_frag.children.append(XmlElement("blockContainer"))
+    empty_c = XmlElement("blockContainer", attributes={"id": "empty"})
+    y_frag.children.append(empty_c)
+    bad_lvl_c = XmlElement("blockContainer", attributes={"id": "bad-lvl"})
+    y_frag.children.append(bad_lvl_c)
+    bad_lvl_p = XmlElement("heading", attributes={"level": "not-an-int"})
+    bad_lvl_c.children.append(bad_lvl_p)
+    bad_lvl_p.children.append(XmlText("Title"))
+    grp = XmlElement("blockGroup")
+    y_frag.children.append(grp)
+    inner_c = XmlElement("blockContainer", attributes={"id": "in-grp"})
+    grp.children.append(inner_c)
+    inner_p = XmlElement("paragraph")
+    inner_c.children.append(inner_p)
+    inner_p.children.append(XmlText("Nested"))
+    extracted = {b["id"]: b for b in document_agent.blocks_from_yjs(y_doc.get_update())}
+    assert extracted["bad-lvl"]["level"] is None
+    assert extracted["in-grp"]["text"] == "Nested"
+
+    # serialize_reading / latest_updated_at / state_contains_agent_task
+    ts = now_utc()
+    fake_task = SimpleNamespace(
+        read_calls=2, read_blocks=3, read_chars=40, read_truncated=True, updated_at=ts
+    )
+    assert document_agent.serialize_reading(fake_task) == {
+        "calls": 2,
+        "blocks": 3,
+        "chars": 40,
+        "truncated": True,
+    }
+    assert document_agent.latest_updated_at(fake_task) == ts
+
+    task_doc = Doc()
+    t_frag = task_doc.get(document_agent.DOCUMENT_FRAGMENT, type=XmlFragment)
+    t_frag.children.append(XmlText("skip"))
+    t_id = str(uuid4())
+    t_frag.children.append(XmlElement("blockContainer", attributes={"taskId": t_id}))
+    assert document_agent.state_contains_agent_task(task_doc.get_update(), t_id) is True
