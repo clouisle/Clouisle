@@ -58,6 +58,7 @@ async def test_runtime_schema_reports_the_missing_tables():
             "project_document_agent_pending_videos",
             "todos",
             "todo_status_events",
+            "colsland_bots",
         )
     )
     assert "users" in str(error.value)
@@ -212,6 +213,40 @@ async def test_failed_migration_does_not_record_revision_and_retries(monkeypatch
             == runtime_schema.SCHEMA_REVISION
         )
         assert calls == 2
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_higher_revision_with_missing_table_bootstraps_without_downgrading(
+    monkeypatch,
+):
+    await Tortoise.init(db_url="sqlite://:memory:", modules={"models": ["app.models"]})
+    await Tortoise.generate_schemas()
+    conn = Tortoise.get_connection("default")
+    await conn.execute_query("DROP TABLE colsland_bots")
+    higher_revision = runtime_schema.SCHEMA_REVISION + 1
+    await conn.execute_query(
+        "CREATE TABLE IF NOT EXISTS clouisle_schema_revision "
+        "(id INTEGER PRIMARY KEY, revision INTEGER NOT NULL)"
+    )
+    await conn.execute_query(
+        "INSERT INTO clouisle_schema_revision (id, revision) "
+        f"VALUES (1, {higher_revision})"
+    )
+    calls = 0
+
+    async def migrate() -> None:
+        nonlocal calls
+        calls += 1
+        await Tortoise.generate_schemas()
+
+    monkeypatch.setattr(db_bootstrap, "run_bootstrap_steps", migrate)
+    try:
+        await ensure_runtime_schema()
+        assert calls == 1
+        assert await runtime_schema.missing_required_tables() == []
+        assert await runtime_schema.current_schema_revision() == higher_revision
     finally:
         await Tortoise.close_connections()
 

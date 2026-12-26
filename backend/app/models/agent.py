@@ -51,14 +51,21 @@ class Agent(models.Model):
 
     id = fields.UUIDField(primary_key=True)
 
-    # Team association for data isolation
-    team: fields.ForeignKeyRelation["Team"] = fields.ForeignKeyField(
+    # Team association for data isolation (nullable for personal Colsland Bot agents)
+    team: fields.ForeignKeyRelation["Team"] | None = fields.ForeignKeyField(
         "models.Team",
         related_name="agents",
         on_delete=fields.CASCADE,
-        description="Team that owns this agent",
+        null=True,
+        description="Team that owns this agent (null for personal Colsland Bot)",
     )
-    team_id: fields.Field[str]  # type: ignore[assignment]
+    team_id: UUID | None  # type: ignore[assignment]
+
+    # Personal Colsland Bot flag (1:1 per user, hidden from regular agent lists)
+    is_colsland_bot = fields.BooleanField(
+        default=False,
+        description="Personal Colsland Bot managed 1:1 per user",
+    )
 
     # Basic info
     name = fields.CharField(max_length=100, description="Agent name")
@@ -218,6 +225,7 @@ class Agent(models.Model):
         null=True,
         description="Creator",
     )
+    created_by_id: UUID | None  # type: ignore[assignment]
     created_at = fields.DatetimeField(auto_now_add=True)
     updated_at = fields.DatetimeField(auto_now=True)
 

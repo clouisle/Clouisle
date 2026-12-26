@@ -48,6 +48,14 @@ mock.module('@/components/ui/tooltip', () => ({
   TooltipTrigger: ({ render }: { render?: React.ReactNode }) => render ?? null,
   TooltipContent: () => null,
 }))
+mock.module('@/components/im/message-center-launcher', () => ({
+  MessageCenterLauncher: ({ variant }: { variant?: string }) =>
+    React.createElement('button', {
+      'data-testid': 'message-center-launcher',
+      'data-variant': variant,
+      'aria-label': 'messages',
+    }),
+}))
 mock.module('./project-settings-sheet', () => ({
   ProjectSettingsSheet: ({ open }: { open: boolean }) =>
     open ? React.createElement('div', { 'data-settings-open': 'true' }, 'settings') : null,
@@ -139,7 +147,6 @@ describe('ProjectInfoPanel', () => {
     const link = document.querySelector('a[href="/colsland"]')!
     expect(link).not.toBeNull()
     expect(link.getAttribute('aria-label')).toBe('allProjects')
-    expect(link.getAttribute('title')).toBe('allProjects')
 
     expect(document.querySelector('h2')?.textContent).toBe('Apollo')
     expect(document.body.textContent).toContain('Platform')
@@ -160,9 +167,16 @@ describe('ProjectInfoPanel', () => {
       expect(term.parentElement?.querySelector('dd')?.textContent).toBe(value)
     }
 
+    const messageLauncher = document.querySelector<HTMLButtonElement>(
+      '[data-testid="message-center-launcher"]',
+    )!
+    expect(messageLauncher).not.toBeNull()
+    expect(messageLauncher.getAttribute('data-variant')).toBe('ghost')
+
     const settings = document.querySelector<HTMLButtonElement>(
       '[aria-label="projectSettings"]',
     )!
+    expect(messageLauncher.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(settings.disabled).toBe(false)
     expect(document.querySelector('[data-settings-open]')).toBeNull()
     act(() => settings.click())

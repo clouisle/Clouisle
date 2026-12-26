@@ -137,7 +137,7 @@ export const SourceContent = memo(function SourceContent({ sources, onOpenCodePr
             }
           }}
           aria-expanded={isOpen}
-          className="flex items-center gap-1 text-sm text-primary hover:text-primary/80 transition-colors"
+          className="flex items-center gap-1 text-sm text-primary hover:text-primary/80 transition-colors cursor-pointer"
         >
           <span>{t('usedSources', { count: uniqueSourceCount })}</span>
           <ChevronDown

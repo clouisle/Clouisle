@@ -82,8 +82,12 @@ def test_artifact_result_serializes_download_payload_and_error_output():
 
     assert result.display_result == {
         "success": False,
-        "result": "Generated 1 downloadable link(s) for the assistant response.",
-        "instruction": "Use these Markdown links in your final answer.",
+        "result": "Collected 1 downloadable file(s) for the artifact panel.",
+        "instruction": (
+            "The interface displays collected artifacts automatically in the "
+            "artifact panel. Do not include Markdown links, HTML links, or download "
+            "URLs for collected files in your final answer."
+        ),
         "count": 1,
         "artifacts": [
             {
@@ -98,9 +102,11 @@ def test_artifact_result_serializes_download_payload_and_error_output():
     }
     assert result.llm_result.splitlines() == [
         "Collected 1 file(s).",
-        "- [数据.csv](/files/data.csv) · 2 bytes · text/csv",
+        "- 数据.csv · 2 bytes · text/csv",
         "Error: missing file",
-        "Use these Markdown links in your final answer.",
+        "The interface displays collected artifacts automatically in the artifact panel. "
+        "Do not include Markdown links, HTML links, or download URLs for collected "
+        "files in your final answer.",
     ]
 
 

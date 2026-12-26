@@ -348,7 +348,7 @@ async def test_get_or_create_conversation_covers_lookup_create_and_stats(monkeyp
         api_key_id=None,
     )
     agent_filter.assert_called_once_with(id=current_agent.id)
-    team_filter.assert_called_once_with(id=current_agent.team.id)
+    team_filter.assert_called_once_with(id=current_agent.team_id)
 
 
 @pytest.mark.anyio

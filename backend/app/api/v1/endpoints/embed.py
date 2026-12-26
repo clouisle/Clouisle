@@ -156,7 +156,7 @@ async def _get_embed_agent(agent_id: UUID, api_key: APIKey, request: Request) ->
     agent = (
         await Agent.filter(id=agent_id).prefetch_related("team", "created_by").first()
     )
-    if not agent:
+    if not agent or getattr(agent, "is_colsland_bot", False):
         raise BusinessError(
             code=ResponseCode.AGENT_NOT_FOUND,
             msg_key="agent_not_found",

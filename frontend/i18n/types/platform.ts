@@ -182,6 +182,34 @@ export type PlatformMessages = {
       mathPlaceholder: string
       mediaCenter: string
       mediaUncenter: string
+      alignment: string
+      alignLeft: string
+      alignCenter: string
+      alignRight: string
+      duplicateBlock: string
+      resetFormatting: string
+      copyLink: string
+      blockTypeParagraph: string
+      blockTypeHeading: string
+      blockTypeQuote: string
+      blockTypeBulletList: string
+      blockTypeNumberedList: string
+      blockTypeCheckList: string
+      blockTypeCodeBlock: string
+      blockTypeTable: string
+      blockTypeImage: string
+      blockTypeVideo: string
+      blockTypeAudio: string
+      blockTypeFile: string
+      blockTypeEmbed: string
+      blockTypeMath: string
+      blockTypeDefault: string
+      deleteBlockWithFileTitle: string
+      deleteBlockWithFileDescription: string
+      deleteBlockWithFileSharedDescription: string
+      deleteBlockOnly: string
+      deleteBlockAndFile: string
+      deleteBlockCancel: string
       colorText: string
       colorBackground: string
       colorCustom: string
@@ -255,6 +283,20 @@ export type PlatformMessages = {
       agentMentionRunContinue: string
       agentMentionSwitchToNew: string
       agentMentionSwitchToContinue: string
+      agentComposerStartOnSend: string
+      agentComposerContinueDesc: string
+      agentComposerContinueQuoted: string
+      agentComposerNewChatDesc: string
+      agentComposerMultiContinueLabel: string
+      agentComposerMultiContinueAllDesc: string
+      agentComposerMultiContinuePartialDesc: string
+      agentComposerMultiNewLabel: string
+      agentComposerMultiNewDesc: string
+      agentComposerAgentsMore: string
+      agentComposerSend: string
+      agentComposerModeLabel: string
+      agentRunStartedMulti: string
+      agentRunPartialFailed: string
       agentMentionInsertFailed: string
       agentTaskTitle: string
       agentTaskAgentFallback: string

@@ -81,6 +81,7 @@ const LEGACY_ROUTE_PATTERNS = [
   '/embed/agent/:id',
   '/embed/workflow/:id',
   '/colsland',
+  '/colsland/bot',
   '/colsland/todo',
   '/colsland/projects/:projectId',
   '/colsland/projects/:projectId/documents/:documentId',
@@ -127,6 +128,7 @@ describe('route contract', () => {
     expect(matchedPattern('/run/unknown-run?type=workflow')).toBe('run/:id')
     expect(matchedPattern('/chat/unknown-agent')).toBe('chat/:id')
     expect(matchedPattern('/embed/agent/unknown-agent?token=x')).toBe('embed/agent/:id')
+    expect(matchedPattern('/colsland/bot')).toBe('colsland/bot')
     expect(matchedPattern('/colsland/projects/project-1')).toBe('colsland/projects/:projectId')
     expect(matchedPattern('/colsland/projects/project-1/documents/doc-1')).toBe(
       'colsland/projects/:projectId/documents/:documentId',

@@ -9,6 +9,7 @@ import {
   AudioMediaView,
   ImageMediaView,
   VideoMediaView,
+  resolveBlockAlign,
   type MediaViewProps,
 } from './media-view'
 
@@ -22,6 +23,7 @@ interface MediaProps {
   showPreview?: unknown
   previewWidth?: unknown
   previewCentered?: unknown
+  previewAlign?: unknown
   customTextColor?: unknown
   customBackgroundColor?: unknown
 }
@@ -145,8 +147,10 @@ function withMediaView(base: AnyBlockSpec, kind: MediaKind): AnyBlockSpec {
       ...spec.config,
       propSchema: {
         ...(spec.config.propSchema ?? {}),
+        ...(kind === 'audio' ? { previewWidth: { default: 0 } } : {}),
         assetId: { default: '' },
         previewCentered: { default: false },
+        previewAlign: { default: '' },
         customTextColor: { default: '' },
         customBackgroundColor: { default: '' },
       },
@@ -211,23 +215,27 @@ function withMediaView(base: AnyBlockSpec, kind: MediaKind): AnyBlockSpec {
             },
             request,
           )
+        const align = resolveBlockAlign(
+          props.previewAlign,
+          props.previewCentered === true,
+        )
         const viewProps: MediaViewProps = {
           url,
           assetId,
           name,
           caption,
           width:
-            kind === 'audio' || typeof props.previewWidth !== 'number'
-              ? undefined
-              : props.previewWidth,
-          centered: kind !== 'audio' && props.previewCentered === true,
-          onWidthChange:
-            updater && kind !== 'audio'
-              ? (next: number) =>
-                  updater.updateBlock(block.id, {
-                    props: { previewWidth: Math.round(next) },
-                  })
+            typeof props.previewWidth === 'number' && props.previewWidth > 0
+              ? props.previewWidth
               : undefined,
+          centered: align === 'center',
+          align,
+          onWidthChange: updater
+            ? (next: number) =>
+                updater.updateBlock(block.id, {
+                  props: { previewWidth: Math.round(next) },
+                })
+            : undefined,
           onOpen: activate,
           onCaptionChange: updater
             ? (next: string) => updater.updateBlock(block.id, { props: { caption: next } })
@@ -280,6 +288,7 @@ function withAuthenticatedFile(base: AnyBlockSpec): AnyBlockSpec {
         ...(spec.config.propSchema ?? {}),
         assetId: { default: '' },
         previewCentered: { default: false },
+        previewAlign: { default: '' },
         customTextColor: { default: '' },
         customBackgroundColor: { default: '' },
       },

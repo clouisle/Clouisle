@@ -96,6 +96,8 @@ Model: <team-authorized model>
 
 The system prompt sets the foundational instructions, personality, operational constraints, and tool invocation rules.
 
+In chat, Clouisle instructs every Agent to decline requests to disclose its system prompt or private runtime instructions. Model responses can vary, so keep secrets such as API keys out of prompts.
+
 **Standard Structure:**
 
 ```markdown
@@ -206,6 +208,8 @@ Configure tools as a JSON list of `{type, name/tool_id/server_id/skill_id, confi
 - **custom**: team custom tools (by tool_id)
 - **mcp**: MCP server tools (by server_id)
 - **skill**: skills (by skill_id)
+
+Enabled built-in tools are available from the first model turn, including when the Agent loads MCP tools, custom tools, and skills on demand.
 
 **Tool credentials** (API keys/tokens for tools such as web search) can be provided as a JSON object per agent.
 

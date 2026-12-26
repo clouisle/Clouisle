@@ -71,6 +71,9 @@ import { toast } from 'sonner'
 
 export interface PublicChatPageProps {
   agentId?: string
+  basePath?: string
+  backHref?: string
+  backLabel?: string
   adapter?: ChatPageAdapter
   embedMode?: boolean
   mode?: 'fullscreen' | 'bubble'
@@ -95,12 +98,15 @@ function showUploadValidationError(error: unknown, tCommon: ReturnType<typeof us
 
 export default function PublicChatPage(props: PublicChatPageProps) {
   const { id } = useParams<{ id: string }>()
-  const agentId = props.embedMode ? props.agentId : id
+  const agentId = props.agentId ?? id
   return <AgentChat key={agentId} {...props} agentId={agentId} />
 }
 
 function AgentChat({
   agentId,
+  basePath,
+  backHref,
+  backLabel,
   adapter = defaultChatAdapter,
   embedMode = false,
   mode = 'fullscreen',
@@ -245,10 +251,11 @@ function AgentChat({
       }
 
       const query = nextParams.toString()
-      const newUrl = query ? `/chat/${agentId}?${query}` : `/chat/${agentId}`
+      const targetBasePath = basePath || `/chat/${agentId}`
+      const newUrl = query ? `${targetBasePath}?${query}` : targetBasePath
       router[mode](newUrl, { scroll: false })
     },
-    [agentId, conversationParam, searchParams, embedMode, router]
+    [agentId, basePath, conversationParam, searchParams, embedMode, router]
   )
 
   // Use chat hook
@@ -822,7 +829,7 @@ function AgentChat({
           </div>
           <h1 className="text-2xl font-medium text-foreground mb-3">{t('loginRequired')}</h1>
           <p className="text-muted-foreground mb-8">{t('loginHint')}</p>
-          <Link href={agentId ? `/login?redirect=/chat/${agentId}` : '/login'}>
+          <Link href={basePath ? `/login?redirect=${basePath}` : agentId ? `/login?redirect=/chat/${agentId}` : '/login'}>
             <Button className="rounded-full px-8 py-2">
               {t('login')}
             </Button>
@@ -844,10 +851,10 @@ function AgentChat({
           <Button
             variant="ghost"
             className="mt-4"
-            onClick={() => router.push('/')}
+            onClick={() => router.push(backHref || '/')}
           >
             <ArrowLeft className="mr-2 h-4 w-4" />
-            {t('backToHome')}
+            {backLabel || t('backToHome')}
           </Button>
         )}
       </div>
@@ -933,6 +940,10 @@ function AgentChat({
         maxFiles={agent.attachment_config?.max_files}
         files={files}
         onFilesChange={setFiles}
+        imageReferences={selectedImageRefs.flatMap((item) => item.asset_ref ? [{ asset_ref: item.asset_ref, url: item.url }] : [])}
+        onRemoveImageReference={(assetRef) => {
+          setSelectedImageRefs((current) => current.filter((item) => item.asset_ref !== assetRef))
+        }}
         isUploading={isUploading}
       />
     </>
@@ -973,7 +984,24 @@ function AgentChat({
         {sidebarOpen && (
           <>
             {/* Sidebar Header */}
-            <div className="flex items-center justify-between p-3 h-14">
+            <div className="flex items-center justify-between gap-1 p-3 h-14">
+              <div className="flex min-w-0 items-center gap-1">
+              {!embedMode && backHref && (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Link
+                        href={backHref}
+                        aria-label={backLabel || t('backToHome')}
+                        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                      </Link>
+                    }
+                  />
+                  <TooltipContent>{backLabel || t('backToHome')}</TooltipContent>
+                </Tooltip>
+              )}
               {/* Agent Info */}
               <Tooltip>
                 <TooltipTrigger
@@ -1005,6 +1033,7 @@ function AgentChat({
                 </TooltipTrigger>
                 <TooltipContent>{t('newChat')}</TooltipContent>
               </Tooltip>
+              </div>
 
               {/* New Chat Button */}
               {allowNew && (
@@ -1120,6 +1149,22 @@ function AgentChat({
               placed before the sidebar toggle */}
           {!(showHistory && sidebarOpen) && (
             <>
+              {!embedMode && backHref && (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Link
+                        href={backHref}
+                        aria-label={backLabel || t('backToHome')}
+                        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-input bg-background/80 text-foreground shadow-sm backdrop-blur-sm transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                      </Link>
+                    }
+                  />
+                  <TooltipContent>{backLabel || t('backToHome')}</TooltipContent>
+                </Tooltip>
+              )}
               {displayIcon ? (
                 isIconUrl ? (
                   <div className="relative h-6 w-6 shrink-0 overflow-hidden">

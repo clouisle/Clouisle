@@ -17,6 +17,12 @@ import {
 } from 'lucide-react';
 import { GENERAL_UPLOAD_MAX_FILE_SIZE_BYTES } from '@/lib/constants';
 import { cn } from '@/lib/utils';
+import { AuthenticatedImage } from './authenticated-media';
+
+export interface ChatInputImageReference {
+  asset_ref: string;
+  url: string;
+}
 
 export interface ChatInputFile {
   id: string;
@@ -68,6 +74,10 @@ interface ChatInputProps {
   files?: ChatInputFile[];
   /** Callback to update files (for upload progress tracking) */
   onFilesChange?: (files: ChatInputFile[]) => void;
+  /** Selected generated images to include as reference inputs */
+  imageReferences?: ChatInputImageReference[];
+  /** Callback to remove a selected reference image */
+  onRemoveImageReference?: (assetRef: string) => void;
 }
 
 // Document extensions supported by file upload
@@ -118,6 +128,8 @@ export function ChatInput({
   isUploading = false,
   files: controlledFiles,
   onFilesChange,
+  imageReferences = [],
+  onRemoveImageReference,
 }: ChatInputProps) {
   const t = useTranslations('chat.input');
   const [internalValue, setInternalValue] = useState('');
@@ -164,9 +176,9 @@ export function ChatInput({
 
   const handleSubmit = useCallback(() => {
     const trimmedValue = value.trim();
-    if (!trimmedValue && files.length === 0) return;
+    if (!trimmedValue && files.length === 0 && imageReferences.length === 0) return;
     if (disabled || isUploading) return;
-    if (attachmentsDisabledDuringRun && files.length > 0) {
+    if (attachmentsDisabledDuringRun && (files.length > 0 || imageReferences.length > 0)) {
       setFileError(t('attachmentsDisabledDuringRun'));
       return;
     }
@@ -183,14 +195,14 @@ export function ChatInput({
     files.forEach((file) => {
       if (file.previewUrl) URL.revokeObjectURL(file.previewUrl);
     });
-  }, [attachmentsDisabledDuringRun, value, files, disabled, isUploading, onSubmit, onChange, onFilesChange, t]);
+  }, [attachmentsDisabledDuringRun, value, files, imageReferences.length, disabled, isUploading, onSubmit, onChange, onFilesChange, t]);
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     // Ignore Enter during IME composition (e.g., Chinese input)
     if (e.key === 'Enter' && !e.shiftKey && !isComposing) {
       e.preventDefault();
       // 如果正在运行或流式输出且当前输入为空，按回车若有 onStop 则停止运行
-      if ((isLoading || isStreaming) && !value.trim() && files.length === 0) {
+      if ((isLoading || isStreaming) && !value.trim() && files.length === 0 && imageReferences.length === 0) {
         onStop?.();
         return;
       }
@@ -380,7 +392,7 @@ export function ChatInput({
 
   const isRunning = isLoading || isStreaming;
   const showStop = isRunning && Boolean(onStop);
-  const canSubmit = (value.trim().length > 0 || files.length > 0)
+  const canSubmit = (value.trim().length > 0 || files.length > 0 || imageReferences.length > 0)
     && !disabled
     && !isUploading;
   // Show attachment button if either vision or file upload is enabled
@@ -430,11 +442,20 @@ export function ChatInput({
         isDragging && 'opacity-50'
       )}>
         {/* File Attachments Preview */}
-        {files.length > 0 && (
+        {(files.length > 0 || imageReferences.length > 0) && (
           <div className="space-y-1.5 px-2.5 pt-2">
             {/* Image Previews - Grid layout */}
-            {imageFiles.length > 0 && (
+            {(imageFiles.length > 0 || imageReferences.length > 0) && (
               <div className="flex flex-wrap gap-2">
+                {imageReferences.map((ref) => (
+                  <ReferenceImagePreview
+                    key={ref.asset_ref}
+                    reference={ref}
+                    alt={t('referenceImage')}
+                    removeLabel={t('removeReferenceImage')}
+                    onRemove={onRemoveImageReference}
+                  />
+                ))}
                 {imageFiles.map((file) => (
                   <ImagePreview key={file.id} file={file} onRemove={removeFile} />
                 ))}
@@ -629,6 +650,37 @@ function ImagePreview({ file, onRemove }: FilePreviewProps) {
           type="button"
           onClick={() => onRemove(file.id)}
           className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-destructive text-destructive-foreground flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+        >
+          <X className="h-3 w-3" />
+        </button>
+      )}
+    </div>
+  );
+}
+
+interface ReferenceImagePreviewProps {
+  reference: ChatInputImageReference;
+  alt: string;
+  removeLabel: string;
+  onRemove?: (assetRef: string) => void;
+}
+
+function ReferenceImagePreview({ reference, alt, removeLabel, onRemove }: ReferenceImagePreviewProps) {
+  return (
+    <div className="relative group" data-testid="reference-image-preview">
+      <div className="w-16 h-16 rounded-lg overflow-hidden border relative">
+        <AuthenticatedImage
+          src={reference.url}
+          alt={alt}
+          className="w-full h-full object-cover"
+        />
+      </div>
+      {onRemove && (
+        <button
+          type="button"
+          aria-label={removeLabel}
+          onClick={() => onRemove(reference.asset_ref)}
+          className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-destructive text-destructive-foreground flex items-center justify-center opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer"
         >
           <X className="h-3 w-3" />
         </button>

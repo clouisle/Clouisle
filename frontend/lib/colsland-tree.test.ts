@@ -91,4 +91,20 @@ describe('colsland file tree helpers', () => {
     ])
     expect(findFolderPath([top], null)).toEqual([])
   })
+
+  test('resolves assets nested under root and folder documents', () => {
+    const rootDoc = { ...document('doc-root', null), assets: [asset('root-link', 'root-asset')] }
+    const nestedDoc = { ...document('doc-nested', 'design'), assets: [asset('nested-link', 'nested-asset')] }
+    const tree: FileTree = {
+      folders: [folder('design', [], [nestedDoc])],
+      root: { assets: [], documents: [rootDoc] },
+      total_assets: 2,
+      total_documents: 2,
+    }
+
+    expect(findProjectAsset(tree, 'root-link')?.id).toBe('root-link')
+    expect(findProjectAsset(tree, 'root-asset')?.id).toBe('root-link')
+    expect(findProjectAsset(tree, 'nested-link')?.id).toBe('nested-link')
+    expect(findProjectAsset(tree, 'nested-asset')?.id).toBe('nested-link')
+  })
 })

@@ -157,6 +157,7 @@ async def run_bootstrap_steps() -> None:
         init_colsland_history_fields,
         init_colsland_todo_optional_assignee,
         init_colsland_todo_personal_scope,
+        init_colsland_bot_fields,
         init_im_rich_media_columns,
         init_agent_run_fields,
         init_observability_run_error_index,
@@ -215,6 +216,11 @@ async def run_bootstrap_steps() -> None:
     await required(
         "agent tools_credentials migration",
         init_agent_tools_credentials,
+        requires=("agents",),
+    )
+    await required(
+        "Colsland bot agent fields migration",
+        init_colsland_bot_fields,
         requires=("agents",),
     )
     await required(
@@ -561,6 +567,15 @@ async def run_bootstrap_steps() -> None:
     from app.core.web_search_migration import migrate_site_web_search
 
     await migrate_site_web_search()
+    from app.core.project_asset_source_migration import (
+        migrate_project_asset_source_schema,
+    )
+
+    await _run_required_migration(
+        "project_assets source ownership",
+        migrate_project_asset_source_schema,
+        requires=("project_assets", "project_documents", "project_document_media"),
+    )
     await initialize_integrations()
     # Both helpers return explicitly when their table or dialect does not
     # apply; once they decide to act, a DDL failure is a migration failure.

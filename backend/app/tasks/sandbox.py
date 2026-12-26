@@ -129,7 +129,7 @@ async def _failure(
     return result
 
 
-@shared_task(bind=True, max_retries=0, ignore_result=True, queue="sandbox")
+@shared_task(bind=True, max_retries=0, ignore_result=True)
 def run_sandbox_job_task(self, job_payload: dict) -> dict:
     async def _run() -> dict:
         job_id = job_payload["job_id"]
@@ -375,7 +375,7 @@ async def prepare_workspace(
         return {"job_id": job_id, "success": result.success}
 
 
-@shared_task(bind=True, max_retries=0, ignore_result=True, queue="sandbox")
+@shared_task(bind=True, max_retries=0, ignore_result=True)
 def prepare_sandbox_workspace_task(
     self,
     session_id: str,
@@ -401,7 +401,7 @@ def prepare_sandbox_workspace_task(
     )
 
 
-@shared_task(bind=True, max_retries=0, ignore_result=True, queue="sandbox")
+@shared_task(bind=True, max_retries=0, ignore_result=True)
 def cleanup_sandbox_session_task(
     self,
     session_id: str,
@@ -525,7 +525,7 @@ async def checkpoint_session(
         return {"job_id": job_id, "success": result.success}
 
 
-@shared_task(bind=True, max_retries=0, ignore_result=True, queue="sandbox")
+@shared_task(bind=True, max_retries=0, ignore_result=True)
 def checkpoint_sandbox_session_task(
     self,
     session_id: str,
@@ -539,7 +539,7 @@ def checkpoint_sandbox_session_task(
     )
 
 
-@shared_task(bind=True, max_retries=0, ignore_result=True, queue="sandbox")
+@shared_task(bind=True, max_retries=0, ignore_result=True)
 def evict_sandbox_session_task(
     self,
     session_id: str,
@@ -588,9 +588,7 @@ def evict_sandbox_session_task(
     return _get_worker_loop().run_until_complete(_run())
 
 
-@shared_task(
-    name="tasks.cleanup_expired_sandbox_sessions", ignore_result=True, queue="sandbox"
-)
+@shared_task(name="tasks.cleanup_expired_sandbox_sessions", ignore_result=True)
 def cleanup_expired_sandbox_sessions_task() -> dict:
     async def _run() -> dict:
         return {

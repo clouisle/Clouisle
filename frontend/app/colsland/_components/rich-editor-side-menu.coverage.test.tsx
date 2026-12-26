@@ -105,8 +105,21 @@ test('side menu palettes media colours and centers the block', async () => {
   const reset = [...document.querySelectorAll<HTMLButtonElement>('.colsland-color-palette button')]
     .find(item => item.textContent?.trim() === 'Default')!
   await act(async () => { reset.click() })
-  const center = buttons().find(item => item.textContent?.trim() === 'Center block')
-  if (center) await act(async () => { center.click() })
+  const alignToggle = buttons().find(item => item.textContent?.trim() === 'Alignment')
+  expect(alignToggle).toBeDefined()
+  await act(async () => { alignToggle!.click() })
+  const center = buttons().find(item => item.getAttribute('aria-label') === 'Align center')
+  expect(center).toBeDefined()
+  await act(async () => { center!.click() })
+  const right = buttons().find(item => item.getAttribute('aria-label') === 'Align right')
+  await act(async () => { right!.click() })
+  const left = buttons().find(item => item.getAttribute('aria-label') === 'Align left')
+  await act(async () => { left!.click() })
+  expect(host.querySelector('[data-testid="drag-menu"]')?.textContent).toContain('Image')
+  const duplicate = buttons().find(item => item.textContent?.trim() === 'Duplicate')
+  expect(duplicate).toBeDefined()
+  await act(async () => { duplicate!.click() })
+  expect(host.querySelectorAll('[data-node-type="blockContainer"]')).toHaveLength(3)
 })
 
 test('drag handle opens, drags and deletes the hovered block', async () => {
@@ -124,7 +137,7 @@ test('drag handle opens, drags and deletes the hovered block', async () => {
   expect(sideMenuControls.blockDragEnd).toHaveBeenCalled()
   await rerender(host)
   const remove = [...document.querySelectorAll<HTMLButtonElement>('[data-testid="drag-menu"] button')]
-    .find(item => item.textContent?.trim() === 'Delete')
+    .find(item => item.textContent?.includes('Delete'))
   expect(remove).toBeDefined()
   await act(async () => { remove!.click() })
   expect(host.querySelector('[data-node-type="blockContainer"][data-id="image-1"]')).toBeNull()

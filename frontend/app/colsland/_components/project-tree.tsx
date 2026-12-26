@@ -82,6 +82,7 @@ export function ProjectTree() {
   } = useWorkspace()
 
   const [expanded, setExpanded] = React.useState<Set<string>>(new Set())
+  const [expandedDocs, setExpandedDocs] = React.useState<Set<string>>(new Set())
   const [folderDialogOpen, setFolderDialogOpen] = React.useState(false)
   const [documentDialogOpen, setDocumentDialogOpen] = React.useState(false)
   const [trashOpen, setTrashOpen] = React.useState(false)
@@ -336,41 +337,78 @@ export function ProjectTree() {
 
   const renderDocument = (document: ProjectDocumentSummary, depth: number) => {
     const active = !activeAssetId && activeDocumentId === document.id
+    const attachedAssets = document.assets ?? []
+    const hasAssets = attachedAssets.length > 0
+    const isExpanded = expandedDocs.has(document.id)
+    const toggleDoc = () => {
+      setExpandedDocs(current => {
+        const next = new Set(current)
+        if (next.has(document.id)) next.delete(document.id)
+        else next.add(document.id)
+        return next
+      })
+    }
     return (
-      <li
-        key={`document-${document.id}`}
-        draggable={canEdit}
-        onDragStart={() => {
-          window.__colslandDraggedDocument = document.id
-          window.__colslandDraggedFolder = undefined
-          window.__colslandDraggedAsset = undefined
-        }}
-        className={`group/row flex cursor-pointer items-center gap-1 rounded-lg pr-1 ${active ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/50'}`}
-        style={{ paddingLeft: `${depth * 14 + 22}px` }}
-      >
-        <button
-          type="button"
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 py-1.5 text-left"
-          onClick={() => {
-            if (isMobile) setOpenMobile(false)
-            router.push(`/colsland/projects/${projectId}/documents/${document.id}`)
+      <React.Fragment key={`document-${document.id}`}>
+        <li
+          draggable={canEdit}
+          onDragStart={() => {
+            window.__colslandDraggedDocument = document.id
+            window.__colslandDraggedFolder = undefined
+            window.__colslandDraggedAsset = undefined
           }}
+          className={`group/row flex cursor-pointer items-center gap-1 rounded-lg pr-1 ${active ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/50'}`}
+          style={{ paddingLeft: `${depth * 14 + (hasAssets ? 6 : 22)}px` }}
         >
-          <FileText className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <span className="truncate text-xs">{document.title || t('untitled')}</span>
-        </button>
-        {canEdit && (
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={t('deleteDocument')}
-            className="text-destructive opacity-0 transition group-hover/row:opacity-100 focus-visible:opacity-100 hover:bg-destructive/10 hover:text-destructive"
-            onClick={() => void deleteDocument(document)}
+          {hasAssets && (
+            <button
+              type="button"
+              aria-label={isExpanded ? 'Collapse' : 'Expand'}
+              aria-expanded={isExpanded}
+              className="inline-flex size-4 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-accent"
+              onClick={event => {
+                event.stopPropagation()
+                toggleDoc()
+              }}
+            >
+              {isExpanded ? (
+                <ChevronDown className="size-3" aria-hidden="true" />
+              ) : (
+                <ChevronRight className="size-3" aria-hidden="true" />
+              )}
+            </button>
+          )}
+          <button
+            type="button"
+            className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 py-1.5 text-left"
+            onClick={() => {
+              if (isMobile) setOpenMobile(false)
+              router.push(`/colsland/projects/${projectId}/documents/${document.id}`)
+            }}
           >
-            <Trash2 className="size-3" aria-hidden="true" />
-          </Button>
+            <FileText className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <span className="truncate text-xs">{document.title || t('untitled')}</span>
+          </button>
+          {canEdit && (
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={t('deleteDocument')}
+              className="text-destructive opacity-0 transition group-hover/row:opacity-100 focus-visible:opacity-100 hover:bg-destructive/10 hover:text-destructive"
+              onClick={() => void deleteDocument(document)}
+            >
+              <Trash2 className="size-3" aria-hidden="true" />
+            </Button>
+          )}
+        </li>
+        {hasAssets && isExpanded && (
+          <li className="list-none">
+            <ul className="space-y-0.5">
+              {attachedAssets.map(asset => renderAsset(asset, depth + 1))}
+            </ul>
+          </li>
         )}
-      </li>
+      </React.Fragment>
     )
   }
 

@@ -96,7 +96,13 @@ async def test_dashboard_stats_summarizes_activity_and_empty_tokens(monkeypatch)
         ("KnowledgeBase", 7),
         ("Message", 13),
     ):
-        filter_results = ({"count": 3},) if name == "User" else ()
+        filter_results = (
+            ({"count": 3},)
+            if name == "User"
+            else ({"count": count},)
+            if name == "Agent"
+            else ()
+        )
         model(
             monkeypatch,
             name,
@@ -240,7 +246,7 @@ async def test_top_agents_defaults_invalid_metric_and_keeps_all_system_scope(
             id=uuid4(), name="B", icon=None, conversation_count=0, team=None
         ),
     ]
-    calls = model(monkeypatch, "Agent", all_results=({"result": agents},))
+    calls = model(monkeypatch, "Agent", filter_results=({"result": agents},))
     monkeypatch.setattr(dashboard, "t", lambda key: f"translated:{key}")
 
     response = await dashboard.get_top_agents(
@@ -267,6 +273,7 @@ async def test_top_agents_defaults_invalid_metric_and_keeps_all_system_scope(
         },
     ]
     assert calls == [
+        ("model_filter", (), {"is_colsland_bot": False}),
         ("prefetch_related", ("team",), {}),
         ("order_by", ("-conversation_count",), {}),
         ("limit", (2,), {}),
@@ -479,7 +486,10 @@ def _sqlite_dashboard_database(monkeypatch):
     database.executescript(
         """
         CREATE TABLE users (id TEXT, created_at TEXT);
-        CREATE TABLE agents (id TEXT, name TEXT, icon TEXT, team_id TEXT);
+        CREATE TABLE agents (
+            id TEXT, name TEXT, icon TEXT, team_id TEXT,
+            is_colsland_bot BOOLEAN DEFAULT 0
+        );
         CREATE TABLE teams (
             id TEXT, name TEXT, is_deleted BOOLEAN, total_tokens INTEGER,
             total_conversations INTEGER, total_messages INTEGER
@@ -901,7 +911,7 @@ async def test_bounded_rankings_execute_aggregate_sql_over_event_rows(monkeypatc
         ],
     )
     database.executemany(
-        "INSERT INTO agents VALUES (?, ?, ?, ?)",
+        "INSERT INTO agents (id, name, icon, team_id) VALUES (?, ?, ?, ?)",
         [
             ("active", "active", None, "team-active"),
             ("stale", "stale", None, "team-stale"),

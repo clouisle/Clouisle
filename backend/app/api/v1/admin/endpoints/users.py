@@ -607,6 +607,9 @@ async def delete_user(
         changes={"before": audit_before},
     )
 
+    from app.services.colsland_bot import delete_user_colsland_bot
+
+    await delete_user_colsland_bot(user.id)
     await user.delete()
     return success(data=await serialize_user_with_sso(user), msg_key="user_deleted")
 

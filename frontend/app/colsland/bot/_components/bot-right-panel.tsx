@@ -1,0 +1,462 @@
+'use client'
+
+import * as React from 'react'
+import { useLocale, useTranslations } from '@/lib/i18n'
+import {
+  AudioLines,
+  Download,
+  Eye,
+  FileText,
+  Loader2,
+  MessageSquareText,
+  ScrollText,
+  Smile,
+  StickyNote,
+  Wrench,
+  type LucideIcon,
+} from 'lucide-react'
+import { SummaryIcon } from './summary-icon'
+import { toast } from 'sonner'
+import { colslandApi, type ColslandBot } from '@/lib/api'
+import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Textarea } from '@/components/ui/textarea'
+import { FileTypeIcon } from '@/components/file-type-icon'
+import { ColslandBall, type ColslandOrbState } from '@/components/layout/colsland-ball'
+import {
+  downloadAuthenticatedAsset,
+  useAuthenticatedAssetToken,
+} from '@/components/chat/authenticated-asset'
+import { isArtifactPreviewable } from '@/components/chat/artifact-utils'
+import type { ChatMessage, ChatPreviewPayload } from '@/components/chat/types'
+import {
+  extractBotActivities,
+  extractBotFiles,
+  getFileBadgeFormat,
+  groupItemsByDate,
+  isAudioFile,
+  type BotActivityItem,
+} from '../_lib/bot-bubbles'
+
+type RightPanelTab = 'activity' | 'files' | 'customize'
+type CustomizeField = 'name' | 'description' | 'system_prompt' | 'opening_message'
+
+export interface BotRightPanelProps {
+  bot: ColslandBot
+  botDisplayName: string
+  orbState: ColslandOrbState
+  messages: ChatMessage[]
+  onClose: () => void
+  orbRef?: React.Ref<HTMLDivElement>
+  onBotUpdated: (updated: ColslandBot) => void
+  onOpenPreview: (payload: ChatPreviewPayload) => void
+}
+
+function ActivityIcon({ kind }: { kind: BotActivityItem['kind'] }) {
+  if (kind === 'audio') {
+    return <AudioLines className="size-4.5" aria-hidden="true" />
+  }
+  if (kind === 'file') {
+    return <FileText className="size-4.5" aria-hidden="true" />
+  }
+  return <Wrench className="size-4.5" aria-hidden="true" />
+}
+
+export function BotRightPanel({
+  bot,
+  botDisplayName,
+  orbState,
+  messages,
+  onClose,
+  orbRef,
+  onBotUpdated,
+  onOpenPreview,
+}: BotRightPanelProps) {
+  const t = useTranslations('platform.colslandBot')
+  const locale = useLocale()
+  const assetToken = useAuthenticatedAssetToken()
+  const [activeTab, setActiveTab] = React.useState<RightPanelTab>('activity')
+
+  const [editingField, setEditingField] = React.useState<CustomizeField | null>(null)
+  const [draft, setDraft] = React.useState('')
+  const [saving, setSaving] = React.useState(false)
+
+  const customizeFields: Array<{
+    id: CustomizeField
+    label: string
+    placeholder: string
+    icon: LucideIcon
+    multiline: boolean
+    max: number
+  }> = [
+    { id: 'name', label: t('customizeName'), placeholder: t('customizeNamePlaceholder'), icon: Smile, multiline: false, max: 100 },
+    { id: 'description', label: t('customizeDescription'), placeholder: t('customizeDescriptionPlaceholder'), icon: StickyNote, multiline: true, max: 500 },
+    { id: 'system_prompt', label: t('customizeSystemPrompt'), placeholder: t('customizeSystemPromptPlaceholder'), icon: ScrollText, multiline: true, max: 10000 },
+    { id: 'opening_message', label: t('customizeOpeningMessage'), placeholder: t('customizeOpeningMessagePlaceholder'), icon: MessageSquareText, multiline: true, max: 2000 },
+  ]
+  const activeField = customizeFields.find((field) => field.id === editingField) ?? null
+
+  const fieldValue = (field: CustomizeField): string =>
+    field === 'name' ? bot.name : (bot[field] ?? '')
+
+  const openEditor = (field: CustomizeField) => {
+    setDraft(fieldValue(field))
+    setEditingField(field)
+  }
+
+  const activities = React.useMemo(() => extractBotActivities(messages), [messages])
+  const activityGroups = React.useMemo(
+    () =>
+      groupItemsByDate(activities, {
+        locale,
+        todayLabel: t('activityToday'),
+        yesterdayLabel: t('activityYesterday'),
+        fallbackLabel: t('activityRecent'),
+      }),
+    [activities, locale, t],
+  )
+  const fileItems = React.useMemo(() => extractBotFiles(messages), [messages])
+
+  const handleSave = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!editingField || saving) return
+    const trimmed = draft.trim()
+    if (editingField === 'name' && !trimmed) return
+
+    setSaving(true)
+    try {
+      const updated = await colslandApi.updateBot({
+        [editingField]: editingField === 'name' ? trimmed : trimmed || null,
+      })
+      onBotUpdated(updated)
+      setEditingField(null)
+      toast.success(t('customizeSaved'))
+    } catch {
+      toast.error(t('customizeSaveFailed'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleDownload = async (url: string, filename: string) => {
+    try {
+      await downloadAuthenticatedAsset(url, filename, assetToken)
+    } catch {
+      toast.error(t('loadFailed'))
+    }
+  }
+
+  const statusLabel = (status: BotActivityItem['status']) => {
+    if (status === 'running') return t('activityStatusRunning')
+    if (status === 'failed') return t('activityStatusFailed')
+    return t('activityStatusCompleted')
+  }
+
+  return (
+    <div
+      data-testid="bot-right-panel"
+      className="flex h-full min-h-0 flex-col bg-background"
+    >
+      {/* Top collapse control */}
+      <div className="flex h-12 shrink-0 items-center justify-end px-5">
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button
+                type="button"
+                data-testid="bot-panel-close"
+                aria-label={t('closePanel')}
+                aria-pressed
+                onClick={onClose}
+                className="inline-flex size-7 items-center justify-center rounded-full bg-muted text-foreground transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <SummaryIcon className="size-4" />
+              </button>
+            }
+          />
+          <TooltipContent>{t('closePanel')}</TooltipContent>
+        </Tooltip>
+      </div>
+
+      {/* Centered Bot identity hero */}
+      <div className="flex shrink-0 flex-col items-center px-5 pb-8 pt-1">
+        <div ref={orbRef} className="flex size-[68px] items-center justify-center">
+          <div className="relative size-[52px] scale-[1.25]">
+            <ColslandBall state={orbState} />
+          </div>
+        </div>
+        <h2
+          data-testid="bot-panel-name"
+          className="mt-2 max-w-full truncate text-2xl font-semibold tracking-tight text-foreground"
+        >
+          {botDisplayName}
+        </h2>
+      </div>
+
+      <Tabs
+        value={activeTab}
+        onValueChange={(value) => setActiveTab(value as RightPanelTab)}
+        className="flex min-h-0 flex-1 flex-col gap-0"
+      >
+        <div className="shrink-0 px-5 pb-4 pt-2">
+          <TabsList className="grid w-full grid-cols-3">
+            <TabsTrigger value="activity" data-testid="bot-tab-activity">
+              {t('tabActivity')}
+            </TabsTrigger>
+            <TabsTrigger value="files" data-testid="bot-tab-files">
+              {t('tabFiles')}
+            </TabsTrigger>
+            <TabsTrigger value="customize" data-testid="bot-tab-customize">
+              {t('tabCustomize')}
+            </TabsTrigger>
+          </TabsList>
+        </div>
+
+        <TabsContent
+          value="activity"
+          data-testid="bot-tabpanel-activity"
+          className="min-h-0 flex-1 overflow-y-auto px-5 pb-6 pt-2"
+        >
+          {activityGroups.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-14 text-center">
+              <p className="text-sm font-medium text-foreground">{t('activityEmpty')}</p>
+              <p className="mt-1.5 max-w-[240px] text-xs leading-relaxed text-muted-foreground">
+                {t('activityEmptyHint')}
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-6">
+              {activityGroups.map((group) => (
+                <section key={group.key}>
+                  <h3 className="mb-3 text-[13px] font-medium text-muted-foreground">
+                    {group.label}
+                  </h3>
+                  <div className="space-y-4">
+                    {group.items.map((item) => (
+                      <div key={item.id} className="flex items-start gap-3">
+                        <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-[#f2f2f3] text-foreground/80 dark:bg-muted">
+                          <ActivityIcon kind={item.kind} />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <p className="truncate text-[15px] font-semibold leading-snug text-foreground">
+                              {item.title}
+                            </p>
+                            {item.status === 'running' && (
+                              <Loader2
+                                className="size-3.5 shrink-0 animate-spin text-muted-foreground"
+                                aria-hidden="true"
+                              />
+                            )}
+                          </div>
+                          <p
+                            className={cn(
+                              'mt-0.5 line-clamp-2 text-[14px] leading-relaxed',
+                              item.status === 'failed'
+                                ? 'text-destructive'
+                                : 'text-muted-foreground',
+                            )}
+                          >
+                            {statusLabel(item.status)}
+                            {item.summary ? ` · ${item.summary}` : ''}
+                          </p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              ))}
+            </div>
+          )}
+        </TabsContent>
+
+        <TabsContent
+          value="files"
+          data-testid="bot-tabpanel-files"
+          className="min-h-0 flex-1 overflow-y-auto px-5 pb-6 pt-2"
+        >
+          {fileItems.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-14 text-center">
+              <p className="text-sm font-medium text-foreground">{t('filesEmpty')}</p>
+              <p className="mt-1.5 max-w-[240px] text-xs leading-relaxed text-muted-foreground">
+                {t('filesEmptyHint')}
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {fileItems.map((item) => {
+                const { file } = item
+                const audio = isAudioFile(file.filename, file.mimeType)
+                const format = getFileBadgeFormat(file.filename, file.mimeType)
+                const previewable = Boolean(file.url && isArtifactPreviewable(file))
+                return (
+                  <div
+                    key={item.id}
+                    data-testid="bot-panel-file-row"
+                    className="flex items-center gap-3 rounded-2xl bg-[#f7f7f8] px-3 py-2.5 transition-colors hover:bg-[#f2f2f3] dark:bg-muted/60 dark:hover:bg-muted"
+                  >
+                    <div
+                      className={cn(
+                        'flex size-11 shrink-0 items-center justify-center rounded-xl bg-background shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:shadow-none',
+                        audio && 'text-[#7c5cff]',
+                      )}
+                    >
+                      {audio ? (
+                        <AudioLines className="size-5" aria-hidden="true" />
+                      ) : (
+                        <FileTypeIcon filename={file.filename} mimeType={file.mimeType} />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[15px] font-medium leading-tight text-foreground">
+                        {file.filename}
+                      </p>
+                      <p className="mt-0.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                        {format}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-0.5">
+                      {previewable && (
+                        <button
+                          type="button"
+                          aria-label={`${t('preview')}: ${file.filename}`}
+                          onClick={() =>
+                            onOpenPreview({
+                              id: file.url || file.filename,
+                              kind: 'artifact',
+                              file,
+                            })
+                          }
+                          className="inline-flex size-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <Eye className="size-4" aria-hidden="true" />
+                        </button>
+                      )}
+                      {file.url && (
+                        <button
+                          type="button"
+                          aria-label={`${t('download')}: ${file.filename}`}
+                          onClick={() => void handleDownload(file.url!, file.filename)}
+                          className="inline-flex size-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <Download className="size-4" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </TabsContent>
+
+        <TabsContent
+          value="customize"
+          data-testid="bot-tabpanel-customize"
+          className="min-h-0 flex-1 overflow-y-auto px-5 pb-6 pt-1"
+        >
+          <ul className="divide-y-0">
+            {customizeFields.map((field) => {
+              const value = fieldValue(field.id).trim()
+              const Icon = field.icon
+              return (
+                <li key={field.id}>
+                  <button
+                    type="button"
+                    data-testid={`bot-customize-row-${field.id}`}
+                    onClick={() => openEditor(field.id)}
+                    className="flex w-full items-center gap-3 rounded-xl px-1 py-3 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Icon className="size-[18px] shrink-0 text-foreground/80" aria-hidden="true" />
+                    <span className="text-[15px] font-medium text-foreground">{field.label}</span>
+                    <span
+                      className={cn(
+                        'ml-auto min-w-0 max-w-[50%] truncate text-[14px]',
+                        value ? 'text-muted-foreground' : 'text-muted-foreground/60',
+                      )}
+                    >
+                      {value || t('customizeNotSet')}
+                    </span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </TabsContent>
+      </Tabs>
+
+      <Dialog
+        open={editingField !== null}
+        onOpenChange={(open) => {
+          if (!open && !saving) setEditingField(null)
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          {activeField && (
+            <form onSubmit={(event) => void handleSave(event)} className="space-y-4">
+              <DialogHeader>
+                <DialogTitle>{activeField.label}</DialogTitle>
+              </DialogHeader>
+              {activeField.multiline ? (
+                <Textarea
+                  id="bot-customize-input"
+                  data-testid="bot-customize-input"
+                  autoFocus
+                  value={draft}
+                  onChange={(event) => setDraft(event.target.value)}
+                  placeholder={activeField.placeholder}
+                  rows={activeField.id === 'system_prompt' ? 8 : 4}
+                  maxLength={activeField.max}
+                  className="resize-none"
+                />
+              ) : (
+                <Input
+                  id="bot-customize-input"
+                  data-testid="bot-customize-input"
+                  autoFocus
+                  value={draft}
+                  onChange={(event) => setDraft(event.target.value)}
+                  placeholder={activeField.placeholder}
+                  maxLength={activeField.max}
+                  required
+                />
+              )}
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={saving}
+                  onClick={() => setEditingField(null)}
+                >
+                  {t('cancel')}
+                </Button>
+                <Button
+                  type="submit"
+                  data-testid="bot-customize-save"
+                  disabled={
+                    saving ||
+                    draft.trim() === fieldValue(activeField.id).trim() ||
+                    (activeField.id === 'name' && !draft.trim())
+                  }
+                >
+                  {saving && <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />}
+                  {saving ? t('saving') : t('save')}
+                </Button>
+              </DialogFooter>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}

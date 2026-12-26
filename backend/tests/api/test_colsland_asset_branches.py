@@ -783,6 +783,7 @@ async def test_upload_asset_with_and_without_folder(monkeypatch):
             project_id=ctx.project.id,
             file=_FakeUpload(b"image-bytes"),
             folder_id=folder.id,
+            document_id=None,
             current_user=user,
         )
         assert uploaded["data"]["folder_id"] == folder.id
@@ -796,6 +797,7 @@ async def test_upload_asset_with_and_without_folder(monkeypatch):
             project_id=ctx.project.id,
             file=_FakeUpload(b"image-bytes", filename="root.png"),
             folder_id=None,
+            document_id=None,
             current_user=user,
         )
         assert root_upload["data"]["folder_id"] is None
@@ -818,6 +820,7 @@ async def test_upload_asset_rejects_missing_folder_and_oversize(monkeypatch):
                 project_id=ctx.project.id,
                 file=_FakeUpload(b"x"),
                 folder_id=uuid4(),
+                document_id=None,
                 current_user=user,
             )
         assert missing_folder.value.code == ResponseCode.PROJECT_FOLDER_NOT_FOUND
@@ -828,6 +831,7 @@ async def test_upload_asset_rejects_missing_folder_and_oversize(monkeypatch):
                 project_id=ctx.project.id,
                 file=_FakeUpload(b"x" * (assets_endpoint.MAX_PROJECT_ASSET_SIZE + 1)),
                 folder_id=None,
+                document_id=None,
                 current_user=user,
             )
         assert oversize.value.code == ResponseCode.VALIDATION_ERROR
@@ -2343,5 +2347,53 @@ async def test_purge_trashed_folder_deletes_whole_tree(monkeypatch):
                 current_user=user,
             )
         assert missing.value.code == ResponseCode.PROJECT_FOLDER_NOT_FOUND
+    finally:
+        await Tortoise.close_connections()
+
+
+async def test_upload_asset_with_document_id_nests_under_document_in_tree(monkeypatch):
+    await _start_db()
+    try:
+        ctx = await _project_fixture()
+        _patch_endpoint(monkeypatch, ctx.project)
+        await _install_upload_stubs(monkeypatch)
+        user = SimpleNamespace(id=ctx.user.id)
+        doc = await ProjectDocument.create(
+            project_id=ctx.project.id,
+            title="Owning doc",
+        )
+
+        with pytest.raises(BusinessError) as missing_doc:
+            await assets_endpoint.upload_asset(
+                request=None,
+                project_id=ctx.project.id,
+                file=_FakeUpload(b"img"),
+                folder_id=None,
+                document_id=uuid4(),
+                current_user=user,
+            )
+        assert missing_doc.value.code == ResponseCode.NOT_FOUND
+
+        uploaded = await assets_endpoint.upload_asset(
+            request=None,
+            project_id=ctx.project.id,
+            file=_FakeUpload(b"doc-img", filename="inline.png"),
+            folder_id=None,
+            document_id=doc.id,
+            current_user=user,
+        )
+        assert uploaded["data"]["source"] == "document"
+        assert uploaded["data"]["source_document_id"] == doc.id
+
+        tree = await assets_endpoint.get_file_tree(
+            project_id=ctx.project.id,
+            current_user=user,
+        )
+        assert tree["data"]["root"]["assets"] == []
+        doc_entry = next(
+            d for d in tree["data"]["root"]["documents"] if d["id"] == doc.id
+        )
+        assert doc_entry["asset_count"] == 1
+        assert doc_entry["assets"][0]["id"] == uploaded["data"]["id"]
     finally:
         await Tortoise.close_connections()

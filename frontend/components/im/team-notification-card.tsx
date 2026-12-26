@@ -1,18 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import {
-  Bell,
-  Check,
-  ChevronsUpDown,
-  FileText,
-  ShieldCheck,
-  Sparkles,
-  UserMinus,
-  UserPlus,
-  Users,
-  type LucideIcon,
-} from 'lucide-react'
+import { Check, Users } from 'lucide-react'
 import { Streamdown } from 'streamdown'
 import { toast } from 'sonner'
 import { useOptionalTeam } from '@/contexts/team-context'
@@ -23,48 +12,111 @@ import {
   type TeamNoticeContext,
 } from '@/lib/im/message-presentation'
 import { remarkLineBreaks } from '@/lib/im/remark-line-breaks'
+import { Button } from '@/components/ui/button'
+import {
+  HoverCard,
+  HoverCardContent,
+  HoverCardTrigger,
+} from '@/components/ui/hover-card'
+import { MentionMemberChip } from '@/components/im/mention-member-chip'
 import { cn } from '@/lib/utils'
 
 const TEAM_NOTICE_REMARK_PLUGINS = [remarkLineBreaks]
 
-const EVENT_ICON_BY_TYPE: Record<string, LucideIcon> = {
-  'team.member_added': UserPlus,
-  'team.member_removed': UserMinus,
-  'team.role_changed': ShieldCheck,
-  'team.ownership_transferred': ShieldCheck,
-  'team.model_granted': Sparkles,
-  'team.model_revoked': Sparkles,
-  'agent.published': Sparkles,
-  'agent.unpublished': Sparkles,
-  'workflow.run_success': Sparkles,
-  'workflow.run_failed': Sparkles,
-  'kb.doc_indexed': FileText,
-  'kb.doc_failed': FileText,
-}
-
-function eventIcon(notificationType: unknown): LucideIcon {
-  if (typeof notificationType !== 'string') return Bell
-  if (EVENT_ICON_BY_TYPE[notificationType]) {
-    return EVENT_ICON_BY_TYPE[notificationType]
-  }
-  if (notificationType.startsWith('team.')) return Users
-  return Bell
-}
-
 interface TeamNotificationCardProps {
   message: ImMessage
   context: TeamNoticeContext
+  currentUserId?: string
+}
+
+function recordValue(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  return value as Record<string, unknown>
+}
+
+function stringField(record: Record<string, unknown> | null, key: string): string {
+  const value = record?.[key]
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+function extractMentionUser(data: Record<string, unknown> | null) {
+  if (!data) return null
+  const candidates = [
+    {
+      id: stringField(data, 'target_user_id'),
+      name: stringField(data, 'target_username'),
+      avatar: stringField(data, 'target_avatar_url'),
+    },
+    {
+      id: stringField(data, 'added_user_id'),
+      name: stringField(data, 'added_username'),
+      avatar: stringField(data, 'added_avatar_url'),
+    },
+    {
+      id: stringField(data, 'removed_user_id'),
+      name: stringField(data, 'removed_username'),
+      avatar: stringField(data, 'removed_avatar_url'),
+    },
+    {
+      id: stringField(data, 'actor_id'),
+      name: stringField(data, 'actor_username'),
+      avatar: stringField(data, 'actor_avatar_url'),
+    },
+    {
+      id: stringField(data, 'user_id'),
+      name: stringField(data, 'username'),
+      avatar: stringField(data, 'avatar_url'),
+    },
+  ]
+  return candidates.find((c) => c.id && c.name) ?? null
+}
+
+function localizeRoles(
+  body: string,
+  t: (key: string) => string,
+): string {
+  return body
+    .replace(/\*\*owner\*\*/g, `**${t('roleOwner')}**`)
+    .replace(/\*\*admin\*\*/g, `**${t('roleAdmin')}**`)
+    .replace(/\*\*member\*\*/g, `**${t('roleMember')}**`)
+    .replace(/`owner`/g, `\`${t('roleOwner')}\``)
+    .replace(/`admin`/g, `\`${t('roleAdmin')}\``)
+    .replace(/`member`/g, `\`${t('roleMember')}\``)
+}
+
+function headerTone(notifType: string): string {
+  if (
+    notifType.endsWith('.failed') ||
+    notifType === 'team.member_removed' ||
+    notifType === 'team.model_revoked' ||
+    notifType === 'agent.unpublished'
+  ) {
+    return 'border-amber-500/15 bg-amber-500/[0.08] text-amber-800 dark:border-amber-500/25 dark:bg-amber-500/15 dark:text-amber-300'
+  }
+  if (
+    notifType === 'workflow.run_success' ||
+    notifType === 'kb.doc_indexed' ||
+    notifType === 'agent.published'
+  ) {
+    return 'border-emerald-500/15 bg-emerald-500/[0.08] text-emerald-700 dark:border-emerald-500/25 dark:bg-emerald-500/15 dark:text-emerald-300'
+  }
+  return 'border-primary/15 bg-primary/[0.07] text-primary'
 }
 
 export function TeamNotificationCard({
   message,
   context,
+  currentUserId,
 }: TeamNotificationCardProps) {
   const t = useTranslations('notifications.im')
   const teamContext = useOptionalTeam()
   const { title, body } = teamNoticeText(message, context.teamName)
-  const payload = message.payload ?? {}
-  const Icon = eventIcon(payload.type)
+  const payload = recordValue(message.payload)
+  const data = recordValue(payload?.data)
+  const notifType = stringField(payload, 'type')
+  const mentionUser = extractMentionUser(data)
+  const displayBody = body ? localizeRoles(body, t) : ''
+
   const team = teamContext?.teams.find((item) => item.id === context.teamId)
   const isCurrentTeam = Boolean(
     team && teamContext?.currentTeam?.id === team.id
@@ -78,77 +130,109 @@ export function TeamNotificationCard({
     toast.success(t('teamNoticeSwitched', { team: team.name }))
   }
 
-  const teamPill = (
-    <>
-      <Users className="size-3.5 shrink-0" aria-hidden="true" />
-      <span className="max-w-52 truncate">{context.teamName}</span>
-      {isCurrentTeam ? (
-        <Check className="size-3.5 shrink-0" aria-hidden="true" />
-      ) : canSwitch ? (
-        <ChevronsUpDown className="size-3.5 shrink-0 opacity-60" aria-hidden="true" />
-      ) : null}
-    </>
-  )
-  const pillClassName =
-    'inline-flex max-w-full items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-medium'
-
   return (
     <div
       data-testid="im-team-notification"
-      className="w-full max-w-2xl overflow-hidden rounded-xl border bg-card shadow-xs"
+      className="w-fit min-w-72 max-w-2xl overflow-hidden rounded-md border bg-card shadow-xs"
     >
-      <div className="flex items-start gap-3 p-4">
-        <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-          <Icon className="size-4.5" aria-hidden="true" />
-        </div>
-        <div className="min-w-0 flex-1 space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
-            {canSwitch ? (
-              <button
-                type="button"
-                data-testid="team-notice-switch"
+      {/* Feishu-style compact header band: title only */}
+      <div className={cn('border-b px-4 py-2', headerTone(notifType))}>
+        {title ? (
+          <h4 className="truncate text-xs font-semibold text-foreground">
+            {title}
+          </h4>
+        ) : (
+          <span className="text-xs font-semibold opacity-90">
+            {t('teamNoticeLabel')}
+          </span>
+        )}
+      </div>
+
+      <div className="space-y-2 px-4 py-3">
+        {mentionUser ? (
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <MentionMemberChip
+              userId={mentionUser.id}
+              name={mentionUser.name}
+              avatarUrl={mentionUser.avatar || null}
+              teamId={context.teamId || undefined}
+              teamName={context.teamName}
+              currentUserId={currentUserId}
+            />
+          </div>
+        ) : null}
+        {displayBody ? (
+          <div className="prose prose-xs max-w-none break-words text-xs leading-relaxed text-foreground/90 dark:prose-invert [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
+            <Streamdown remarkPlugins={TEAM_NOTICE_REMARK_PLUGINS}>
+              {displayBody}
+            </Streamdown>
+          </div>
+        ) : null}
+      </div>
+
+      {/* Subtle footer attribution with hoverable team card */}
+      <div className="flex items-center gap-1 border-t px-4 py-2 text-[11px] text-muted-foreground">
+        <span>{t('teamNoticeFrom')}</span>
+        <HoverCard>
+          <HoverCardTrigger
+            delay={140}
+            closeDelay={120}
+            render={
+              <span
+                data-testid="team-notice-team-trigger"
                 className={cn(
-                  pillClassName,
-                  'cursor-pointer border-primary/20 bg-primary/[0.06] text-primary transition-colors hover:bg-primary/10'
+                  'inline-flex max-w-52 items-center gap-1 rounded-md border bg-muted px-1.5 py-0.5 text-[11px] font-medium transition-colors',
+                  canSwitch
+                    ? 'cursor-pointer text-foreground hover:bg-accent'
+                    : 'cursor-default text-foreground/80'
                 )}
+              >
+                <Users className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span className="truncate">{context.teamName}</span>
+              </span>
+            }
+          />
+          <HoverCardContent
+            align="start"
+            className="w-60 space-y-3 p-3 text-left text-foreground"
+          >
+            <div className="flex items-start gap-2.5">
+              <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                <Users className="size-4" aria-hidden="true" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-semibold">
+                  {context.teamName}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {isCurrentTeam
+                    ? t('teamNoticeCurrentTeam')
+                    : team
+                      ? t('teamNoticeSwitchTeam', { team: context.teamName })
+                      : t('teamNoticeTeamUnavailable')}
+                </p>
+              </div>
+            </div>
+            {canSwitch ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="w-full"
+                data-testid="team-notice-switch"
                 title={t('teamNoticeSwitchTeam', { team: context.teamName })}
-                aria-label={t('teamNoticeSwitchTeam', { team: context.teamName })}
                 onClick={handleSwitchTeam}
               >
-                {teamPill}
-              </button>
-            ) : (
-              <span
-                className={cn(
-                  pillClassName,
-                  'border-border bg-muted/60 text-muted-foreground'
-                )}
-                title={
-                  team
-                    ? t('teamNoticeCurrentTeam')
-                    : t('teamNoticeTeamUnavailable')
-                }
-              >
-                {teamPill}
-              </span>
-            )}
-            <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-              {t('teamNoticeLabel')}
-            </span>
-          </div>
-          {title ? (
-            <h4 className="text-sm font-semibold leading-snug text-foreground">
-              {title}
-            </h4>
-          ) : null}
-          {body ? (
-            <div className="prose prose-xs max-w-none text-xs leading-relaxed text-foreground/90 dark:prose-invert [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
-              <Streamdown remarkPlugins={TEAM_NOTICE_REMARK_PLUGINS}>
-                {body}
-              </Streamdown>
-            </div>
-          ) : null}
-        </div>
+                {t('systemNoticeSwitchAction')}
+              </Button>
+            ) : isCurrentTeam ? (
+              <div className="flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400">
+                <Check className="size-3.5" aria-hidden="true" />
+                {t('teamNoticeCurrentTeam')}
+              </div>
+            ) : null}
+          </HoverCardContent>
+        </HoverCard>
       </div>
     </div>
   )

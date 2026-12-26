@@ -302,6 +302,8 @@ def get_code_message(code: int, lang: Optional[str] = None) -> str:
         ResponseCode.USER_ALREADY_ACTIVE: "user_already_active",
         ResponseCode.USER_ALREADY_INACTIVE: "user_already_inactive",
         ResponseCode.CANNOT_DEACTIVATE_SUPERUSER: "cannot_deactivate_superuser",
+        ResponseCode.CANNOT_DELETE_COLSLAND_BOT: "cannot_delete_colsland_bot",
+        ResponseCode.CANNOT_MODIFY_COLSLAND_BOT: "cannot_modify_colsland_bot",
         # 登录安全错误 (5300-5399)
         ResponseCode.ACCOUNT_LOCKED: "account_locked",
         ResponseCode.TOO_MANY_LOGIN_ATTEMPTS: "account_locked_after_attempts",

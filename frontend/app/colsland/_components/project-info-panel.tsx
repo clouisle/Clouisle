@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useSidebar } from '@/components/ui/sidebar'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { MessageCenterLauncher } from '@/components/im/message-center-launcher'
 import { ProjectSettingsSheet } from './project-settings-sheet'
 import { useWorkspace } from './workspace-context'
 
@@ -28,6 +29,7 @@ export function ProjectInfoPanel() {
             <Skeleton className="h-3 w-20" />
           </div>
           <div className="ml-auto flex shrink-0 items-center gap-0.5">
+            <Skeleton className="size-8 rounded-md" />
             <Skeleton className="size-8 rounded-md" />
             <Skeleton className="size-8 rounded-md" />
           </div>
@@ -52,25 +54,31 @@ export function ProjectInfoPanel() {
     <>
       <div className="shrink-0 space-y-3 border-b p-3">
         <div className="flex items-start gap-2">
-          <Link
-            href="/colsland"
-            aria-label={t('allProjects')}
-            title={t('allProjects')}
-            className="group/logo relative grid size-8 shrink-0 place-items-center rounded-lg border bg-background transition hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          >
-            <Avatar className="size-full rounded-[inherit] transition after:hidden group-hover/logo:opacity-0 group-focus-visible/logo:opacity-0">
-              {project.icon && /^(https?:\/\/|\/)/i.test(project.icon) && (
-                <AvatarImage src={project.icon} alt="" className="rounded-[inherit] object-cover" />
-              )}
-              <AvatarFallback className="rounded-[inherit] bg-transparent">
-                <FolderKanban className="size-4 text-muted-foreground" aria-hidden="true" />
-              </AvatarFallback>
-            </Avatar>
-            <ArrowLeft
-              className="absolute size-4 text-muted-foreground opacity-0 transition group-hover/logo:opacity-100 group-focus-visible/logo:opacity-100"
-              aria-hidden="true"
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Link
+                  href="/colsland"
+                  aria-label={t('allProjects')}
+                  className="group/logo relative grid size-8 shrink-0 place-items-center rounded-lg border bg-background transition hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                >
+                  <Avatar className="size-full rounded-[inherit] transition after:hidden group-hover/logo:opacity-0 group-focus-visible/logo:opacity-0">
+                    {project.icon && /^(https?:\/\/|\/)/i.test(project.icon) && (
+                      <AvatarImage src={project.icon} alt="" className="rounded-[inherit] object-cover" />
+                    )}
+                    <AvatarFallback className="rounded-[inherit] bg-transparent">
+                      <FolderKanban className="size-4 text-muted-foreground" aria-hidden="true" />
+                    </AvatarFallback>
+                  </Avatar>
+                  <ArrowLeft
+                    className="absolute size-4 text-muted-foreground opacity-0 transition group-hover/logo:opacity-100 group-focus-visible/logo:opacity-100"
+                    aria-hidden="true"
+                  />
+                </Link>
+              }
             />
-          </Link>
+            <TooltipContent>{t('allProjects')}</TooltipContent>
+          </Tooltip>
           <div className="min-w-0">
             <h2 className="truncate text-sm font-semibold" title={project.name}>
               {project.name}
@@ -80,16 +88,25 @@ export function ProjectInfoPanel() {
             </p>
           </div>
           <div className="ml-auto flex shrink-0 items-center gap-0.5">
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={t('projectSettings')}
-              title={t('projectSettings')}
-              disabled={!canManage}
-              onClick={() => setSettingsOpen(true)}
-            >
-              <Settings2 className="size-4" aria-hidden="true" />
-            </Button>
+            <MessageCenterLauncher variant="ghost" />
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <span className={canManage ? 'inline-flex' : 'inline-flex cursor-not-allowed'}>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={t('projectSettings')}
+                      disabled={!canManage}
+                      onClick={() => setSettingsOpen(true)}
+                    >
+                      <Settings2 className="size-4" aria-hidden="true" />
+                    </Button>
+                  </span>
+                }
+              />
+              <TooltipContent>{t('projectSettings')}</TooltipContent>
+            </Tooltip>
             <Tooltip>
               <TooltipTrigger
                 render={

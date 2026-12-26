@@ -22,6 +22,7 @@ from uuid import UUID
 from pycrdt import Doc, XmlElement, XmlFragment, XmlText
 
 from app.collab.mentions import DOCUMENT_FRAGMENT, MENTION_TAG
+from app.collab.schema import AGENT_MENTION_TAG
 from app.models.colsland import (
     ProjectDocument,
     ProjectDocumentAgentRead,
@@ -102,14 +103,21 @@ DOCUMENT_TOOL_DEFINITIONS: list[dict[str, Any]] = [
         "function": {
             "name": DOCUMENT_OUTLINE_TOOL,
             "description": (
-                "List the block structure (id, type, nesting depth, short preview) "
-                "of the document snapshot. Completed agent results and media "
-                "summaries are included; comments and other documents are not. "
-                "Use document_attach_block to add a needed file or image."
+                "List the block structure (id, type, indentation depth, short preview) "
+                "of the document snapshot as compact text. Completed agent results and "
+                "media summaries are included; comments and other documents are not. "
+                "Use offset to paginate when truncated. Use document_attach_block to "
+                "add a needed file or image."
             ),
             "parameters": {
                 "type": "object",
-                "properties": {},
+                "properties": {
+                    "offset": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "Zero-based block index to resume from when truncated.",
+                    }
+                },
                 "required": [],
             },
         },
@@ -121,7 +129,7 @@ DOCUMENT_TOOL_DEFINITIONS: list[dict[str, Any]] = [
             "description": (
                 "Search the document snapshot for a literal keyword and return "
                 "matching block ids with short context. Prefer this over reading "
-                "the whole document."
+                "the whole document. Use offset to paginate when truncated."
             ),
             "parameters": {
                 "type": "object",
@@ -129,7 +137,12 @@ DOCUMENT_TOOL_DEFINITIONS: list[dict[str, Any]] = [
                     "query": {
                         "type": "string",
                         "description": "Literal text to search for.",
-                    }
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "Zero-based match index to resume from when truncated.",
+                    },
                 },
                 "required": ["query"],
             },
@@ -162,7 +175,8 @@ DOCUMENT_TOOL_DEFINITIONS: list[dict[str, Any]] = [
             "name": DOCUMENT_READ_SECTION_TOOL,
             "description": (
                 "Read a heading block and the following blocks up to the next "
-                "heading of the same or a higher level."
+                "heading of the same or a higher level. Use offset to continue "
+                "reading when truncated."
             ),
             "parameters": {
                 "type": "object",
@@ -170,7 +184,12 @@ DOCUMENT_TOOL_DEFINITIONS: list[dict[str, Any]] = [
                     "block_id": {
                         "type": "string",
                         "description": "Heading block id from document_outline.",
-                    }
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "Zero-based block offset inside the section to resume from.",
+                    },
                 },
                 "required": ["block_id"],
             },
@@ -240,13 +259,43 @@ def set_document_context(context: DocumentAgentContext | None) -> None:
     _context.set(context)
 
 
+def _format_link(text: str, href: Any) -> str:
+    url = str(href or "").strip()
+    if not url:
+        return text
+    if not text:
+        return url
+    return f"{text} ({url})"
+
+
+def _xml_text_value(node: XmlText) -> str:
+    diff = getattr(node, "diff", None)
+    if not callable(diff):
+        return str(node)
+    parts: list[str] = []
+    for chunk, attrs in diff():
+        text = str(chunk)
+        link = attrs.get("link") if isinstance(attrs, dict) else None
+        href = link.get("href") if isinstance(link, dict) else None
+        parts.append(_format_link(text, href) if href else text)
+    return "".join(parts)
+
+
 def _node_text(node: Any) -> str:
     if isinstance(node, XmlText):
-        return str(node)
+        return _xml_text_value(node)
     if isinstance(node, XmlElement):
         if node.tag == MENTION_TAG:
             label = node.attributes.get("label") or ""
             return f"@{label}" if label else "@"
+        if node.tag == AGENT_MENTION_TAG:
+            label = (
+                node.attributes.get("label") or node.attributes.get("agentName") or ""
+            )
+            return f"@{label}" if label else "@"
+        if node.tag == "link":
+            inner = "".join(_node_text(child) for child in node.children)
+            return _format_link(inner, node.attributes.get("href"))
         if node.tag in {"mathInline", "mathBlock"}:
             latex = node.attributes.get("latex") or ""
             delimiter = "$$" if node.tag == "mathBlock" else "$"
@@ -257,6 +306,47 @@ def _node_text(node: Any) -> str:
     if isinstance(node, XmlFragment):
         return "".join(_node_text(child) for child in node.children)
     return ""
+
+
+def _yjs_table_markdown(table_node: XmlElement) -> str:
+    rows: list[str] = []
+    for child in table_node.children:
+        if not isinstance(child, XmlElement) or child.tag != "tableRow":
+            continue
+        cells: list[str] = []
+        for cell in child.children:
+            if not isinstance(cell, XmlElement):
+                continue
+            if cell.tag not in {"tableCell", "tableHeader"}:
+                continue
+            text = " ".join(_node_text(cell).split()).replace("|", "\\|")
+            cells.append(text)
+        if cells:
+            rows.append("| " + " | ".join(cells) + " |")
+    return "\n".join(rows)
+
+
+def _format_block_text(block_type: str, props: dict[str, Any], raw_text: str) -> str:
+    cleaned = raw_text.strip()
+    if block_type == "checkListItem":
+        checked = props.get("checked") in (True, "true")
+        prefix = "[x] " if checked else "[ ] "
+        return f"{prefix}{cleaned}".rstrip()
+    if block_type == "mathBlock":
+        return f"$${props.get('latex') or ''}$$"
+    if block_type == "embed":
+        url = str(props.get("url") or "").strip()
+        title = str(props.get("title") or "").strip()
+        if title and url:
+            return f"{title} ({url})"
+        return url or title or cleaned
+    if block_type in {"image", "video", "audio", "file"}:
+        name = str(props.get("name") or "").strip()
+        caption = str(props.get("caption") or "").strip()
+        if name and caption:
+            return f"{name} — {caption}"
+        return caption or name or cleaned
+    return cleaned
 
 
 def _first_content_element(container: XmlElement) -> XmlElement | None:
@@ -405,20 +495,26 @@ def blocks_from_yjs(
                 level = int(level_raw) if level_raw is not None else None
             except (TypeError, ValueError):
                 level = None
+            attrs = dict(content.attributes)
+            raw_text = (
+                _yjs_table_markdown(content)
+                if content.tag == "table"
+                else _node_text(content)
+            )
             _append_block(
                 blocks,
                 block_id=block_id,
                 block_type=content.tag,
-                text=_node_text(content).strip(),
+                text=_format_block_text(content.tag, attrs, raw_text),
                 depth=depth,
                 parent_id=parent_id,
                 level=level,
                 task_id=(
-                    content.attributes.get("taskId")
+                    attrs.get("taskId")
                     if include_agent_tasks and content.tag == DOCUMENT_AGENT_BLOCK_TYPE
                     else None
                 ),
-                media=_block_media(content.tag, content.attributes),
+                media=_block_media(content.tag, attrs),
             )
             group = _child_group(child)
             if group is not None:
@@ -428,19 +524,54 @@ def blocks_from_yjs(
     return blocks
 
 
+def _json_table_markdown(content: dict[str, Any]) -> str:
+    raw_rows = content.get("rows")
+    if not isinstance(raw_rows, list):
+        return ""
+    lines: list[str] = []
+    for row in raw_rows:
+        if not isinstance(row, dict):
+            continue
+        raw_cells = row.get("cells")
+        if not isinstance(raw_cells, list):
+            continue
+        cells: list[str] = []
+        for cell in raw_cells:
+            if isinstance(cell, dict) and "content" in cell:
+                cell_text = _json_block_text(cell.get("content"))
+            elif isinstance(cell, str):
+                cell_text = cell
+            else:
+                cell_text = _json_block_text(cell)
+            cells.append(" ".join(cell_text.split()).replace("|", "\\|"))
+        if cells:
+            lines.append("| " + " | ".join(cells) + " |")
+    return "\n".join(lines)
+
+
 def _json_block_text(content: Any) -> str:
+    if isinstance(content, dict) and content.get("type") == "tableContent":
+        return _json_table_markdown(content)
     parts: list[str] = []
     if isinstance(content, list):
         for item in content:
             if not isinstance(item, dict):
                 continue
-            if item.get("type") == "text":
+            item_type = item.get("type")
+            if item_type == "text":
                 parts.append(str(item.get("text") or ""))
-            elif item.get("type") == "mention":
+            elif item_type == "link":
+                inner = _json_block_text(item.get("content"))
+                parts.append(_format_link(inner, item.get("href")))
+            elif item_type == "mention":
                 props = item.get("props") if isinstance(item.get("props"), dict) else {}
                 label = props.get("label") or props.get("userId") or ""
                 parts.append(f"@{label}" if label else "@")
-            elif item.get("type") == "mathInline":
+            elif item_type == AGENT_MENTION_TAG:
+                props = item.get("props") if isinstance(item.get("props"), dict) else {}
+                label = props.get("label") or props.get("agentName") or ""
+                parts.append(f"@{label}" if label else "@")
+            elif item_type == "mathInline":
                 props = item.get("props") if isinstance(item.get("props"), dict) else {}
                 parts.append(f"${props.get('latex') or ''}$")
     return "".join(parts)
@@ -468,10 +599,8 @@ def blocks_from_json(
                 blocks,
                 block_id=block_id,
                 block_type=block_type,
-                text=(
-                    f"$${props.get('latex') or ''}$$"
-                    if block_type == "mathBlock"
-                    else _json_block_text(item.get("content")).strip()
+                text=_format_block_text(
+                    block_type, props, _json_block_text(item.get("content"))
                 ),
                 depth=depth,
                 parent_id=parent_id,
@@ -793,19 +922,57 @@ async def _record_read(
     )
 
 
+def _parse_offset(arguments: dict[str, Any]) -> int:
+    raw = arguments.get("offset")
+    if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 0:
+        return raw
+    return 0
+
+
+def _short_type(block_type: Any, level: Any = None) -> str:
+    if block_type == "heading" and isinstance(level, int):
+        return f"h{level}"
+    if block_type == "paragraph":
+        return "p"
+    return str(block_type or "block")
+
+
+def _format_media_tags(media: list[dict[str, Any]]) -> str:
+    if not media:
+        return ""
+    tags: list[str] = []
+    for item in media:
+        idx = item.get("index", 0)
+        kind = item.get("kind", "file")
+        name = item.get("name")
+        if name:
+            tags.append(f"[media#{idx} {kind}: {name}]")
+        else:
+            tags.append(f"[media#{idx} {kind}]")
+    return " " + " ".join(tags)
+
+
+def _format_outline_line(row: dict[str, Any]) -> str:
+    indent = "  " * max(0, int(row.get("depth") or 0))
+    label = _short_type(row.get("type"), row.get("level"))
+    preview = str(row.get("preview") or "")
+    media = _format_media_tags(row.get("media") or [])
+    body = f": {preview}" if preview else ""
+    return f"{indent}- [{row['id']}] {label}{body}{media}"
+
+
+def _error_text(reason: str, detail: str | None = None) -> str:
+    return f"error: {reason} ({detail})" if detail else f"error: {reason}"
+
+
 def _budget_error(context: DocumentAgentContext, reason: str) -> str:
     context.read_truncated = True
-    return _serialize(
-        {
-            "error": reason,
-            "budget": {
-                "calls": context.read_calls,
-                "max_calls": MAX_CALLS,
-                "chars": context.read_chars,
-                "max_chars": MAX_TOTAL_CHARS,
-            },
-            "notice": "Reading stopped by the document read budget; do not claim the document was read completely.",
-        }
+    return (
+        f"error: {reason} "
+        f"(calls={context.read_calls}/{MAX_CALLS}, "
+        f"chars={context.read_chars}/{MAX_TOTAL_CHARS}) — "
+        "Reading stopped by the document read budget; "
+        "do not claim the document was read completely."
     )
 
 
@@ -813,9 +980,9 @@ async def execute_document_tool(tool_name: str, arguments: dict[str, Any]) -> st
     """Execute one read-only document tool inside the task snapshot scope."""
     context = current_document_context()
     if context is None:
-        return _serialize({"error": "document_context_unavailable"})
+        return _error_text("document_context_unavailable")
     if tool_name not in DOCUMENT_TOOL_NAMES:
-        return _serialize({"error": "unknown_tool"})
+        return _error_text("unknown_tool")
     if not isinstance(arguments, dict):
         arguments = {}
 
@@ -824,14 +991,14 @@ async def execute_document_tool(tool_name: str, arguments: dict[str, Any]) -> st
     try:
         await _reauthorize(context)
     except DocumentAccessRevoked:
-        return _serialize({"error": "document_access_revoked"})
+        return _error_text("document_access_revoked")
     except Exception:
         logger.warning(
             "Document tool reauthorization failed for task %s",
             context.task_id,
             exc_info=True,
         )
-        return _serialize({"error": "document_access_unavailable"})
+        return _error_text("document_access_unavailable")
 
     if tool_name == DOCUMENT_ATTACH_TOOL:
         from app.services.document_agent_assets import attach_snapshot_block_assets
@@ -844,7 +1011,7 @@ async def execute_document_tool(tool_name: str, arguments: dict[str, Any]) -> st
             or type(index) is not int
             or index < 0
         ):
-            return _serialize({"error": "validation_error"})
+            return _error_text("validation_error")
         result = await attach_snapshot_block_assets(
             task_id=context.task_id, block_id=block_id, index=index
         )
@@ -859,7 +1026,7 @@ async def execute_document_tool(tool_name: str, arguments: dict[str, Any]) -> st
         return output
 
     if tool_name == DOCUMENT_OUTLINE_TOOL:
-        return await _outline(context)
+        return await _outline(context, arguments)
     if tool_name == DOCUMENT_SEARCH_TOOL:
         return await _search(context, arguments)
     if tool_name == DOCUMENT_READ_BLOCK_TOOL:
@@ -886,29 +1053,41 @@ def _outline_blocks(context: DocumentAgentContext) -> list[dict[str, Any]]:
     return rows
 
 
-async def _outline(context: DocumentAgentContext) -> str:
+async def _outline(
+    context: DocumentAgentContext, arguments: dict[str, Any] | None = None
+) -> str:
     rows = _outline_blocks(context)
-    limit = MAX_RESULTS
-    selected = rows[:limit]
-    payload: dict[str, Any] = {
-        "title": context.title,
-        "snapshot_update_id": context.snapshot_update_id,
-        "total_blocks": len(rows),
-        "blocks": selected,
-        "truncated": len(rows) > limit,
-    }
-    text = _serialize(payload)
-    while len(text) > MAX_CALL_CHARS and selected:
-        selected = selected[:-1]
-        payload["blocks"] = selected
-        payload["truncated"] = True
-        text = _serialize(payload)
+    offset = _parse_offset(arguments or {})
+    total = len(rows)
+    header = (
+        f"# {context.title or 'Untitled'} "
+        f"(total={total}, offset={offset}, snapshot={context.snapshot_update_id})"
+    )
+    window = rows[offset : offset + MAX_RESULTS]
+    lines = [header]
+    used = len(header)
+    emitted = 0
+    truncated = offset + len(window) < total
+    for row in window:
+        line = _format_outline_line(row)
+        footer_reserve = 48
+        if emitted > 0 and used + 1 + len(line) + footer_reserve > MAX_CALL_CHARS:
+            truncated = True
+            break
+        lines.append(line)
+        used += 1 + len(line)
+        emitted += 1
+    if truncated:
+        lines.append(f"(truncated; next offset={offset + emitted})")
+    text = "\n".join(lines)
+    if len(text) > MAX_CALL_CHARS:
+        text = text[:MAX_CALL_CHARS]
     await _record_read(
         context,
         tool_name=DOCUMENT_OUTLINE_TOOL,
         block_ids=[],
         chars=len(text),
-        truncated=bool(payload["truncated"]),
+        truncated=truncated,
     )
     return text
 
@@ -916,7 +1095,8 @@ async def _outline(context: DocumentAgentContext) -> str:
 async def _search(context: DocumentAgentContext, arguments: dict[str, Any]) -> str:
     query = str(arguments.get("query") or "").strip()
     if not query:
-        return _serialize({"error": "validation_error", "field": "query"})
+        return _error_text("validation_error", "field=query")
+    offset = _parse_offset(arguments)
     needle = query.casefold()
     matches: list[dict[str, Any]] = []
     for block in context.blocks:
@@ -927,28 +1107,45 @@ async def _search(context: DocumentAgentContext, arguments: dict[str, Any]) -> s
             {
                 "id": block["id"],
                 "type": block.get("type"),
+                "level": block.get("level"),
                 "preview": _preview(text),
+                "media": _media_summaries(block),
             }
         )
-    selected = matches[:MAX_RESULTS]
-    payload: dict[str, Any] = {
-        "query": query,
-        "total_matches": len(matches),
-        "matches": selected,
-        "truncated": len(matches) > MAX_RESULTS,
-    }
-    text = _serialize(payload)
-    while len(text) > MAX_CALL_CHARS and selected:
-        selected = selected[:-1]
-        payload["matches"] = selected
-        payload["truncated"] = True
-        text = _serialize(payload)
+    total = len(matches)
+    window = matches[offset : offset + MAX_RESULTS]
+    header = f'search "{query}" (total={total}, offset={offset})'
+    lines = [header]
+    used = len(header)
+    selected: list[dict[str, Any]] = []
+    truncated = offset + len(window) < total
+    for row in window:
+        label = _short_type(row.get("type"), row.get("level"))
+        preview = str(row.get("preview") or "")
+        media = _format_media_tags(row.get("media") or [])
+        line = (
+            f"- [{row['id']}] {label}: {preview}{media}"
+            if preview
+            else f"- [{row['id']}] {label}{media}"
+        )
+        footer_reserve = 48
+        if selected and used + 1 + len(line) + footer_reserve > MAX_CALL_CHARS:
+            truncated = True
+            break
+        lines.append(line)
+        selected.append(row)
+        used += 1 + len(line)
+    if truncated:
+        lines.append(f"(truncated; next offset={offset + len(selected)})")
+    text = "\n".join(lines)
+    if len(text) > MAX_CALL_CHARS:
+        text = text[:MAX_CALL_CHARS]
     await _record_read(
         context,
         tool_name=DOCUMENT_SEARCH_TOOL,
         block_ids=[str(item["id"]) for item in selected],
         chars=len(text),
-        truncated=bool(payload["truncated"]),
+        truncated=truncated,
     )
     return text
 
@@ -957,41 +1154,41 @@ async def _read_block(context: DocumentAgentContext, arguments: dict[str, Any]) 
     block_id = str(arguments.get("block_id") or "")
     block = context._by_id.get(block_id)
     if block is None:
-        return _serialize({"error": "block_not_found", "block_id": block_id})
-    text = str(block.get("text") or "")[:MAX_CALL_CHARS]
-    payload: dict[str, Any] = {
-        "id": block["id"],
-        "type": block.get("type"),
-        "depth": block.get("depth", 0),
-        "level": block.get("level"),
-        "text": text,
-        "truncated": len(str(block.get("text") or "")) > MAX_CALL_CHARS,
-    }
-    media = _media_summaries(block)
-    if media:
-        payload["media"] = media
+        return _error_text("block_not_found", f"block_id={block_id}")
+    raw_text = str(block.get("text") or "")
+    truncated = len(raw_text) > MAX_CALL_CHARS
+    text = raw_text[:MAX_CALL_CHARS]
+    label = _short_type(block.get("type"), block.get("level"))
+    depth = block.get("depth", 0)
+    media = _format_media_tags(_media_summaries(block))
+    lines = [f"[{block['id']}] {label} (depth={depth}){media}"]
+    if text:
+        lines.append(text)
     if arguments.get("include_children"):
-        children: list[dict[str, Any]] = []
+        children: list[str] = []
         for child in context.blocks:
             if child.get("parent_id") != block_id:
                 continue
-            row: dict[str, Any] = {
-                "id": child["id"],
-                "type": child.get("type"),
-                "preview": _preview(str(child.get("text") or "")),
-            }
-            child_media = _media_summaries(child)
-            if child_media:
-                row["media"] = child_media
-            children.append(row)
-        payload["children"] = children[:MAX_RESULTS]
-    result = _serialize(payload)
+            child_label = _short_type(child.get("type"), child.get("level"))
+            child_preview = _preview(str(child.get("text") or ""))
+            child_media = _format_media_tags(_media_summaries(child))
+            body = f": {child_preview}" if child_preview else ""
+            children.append(f"- [{child['id']}] {child_label}{body}{child_media}")
+            if len(children) >= MAX_RESULTS:
+                truncated = True
+                break
+        if children:
+            lines.append("children:")
+            lines.extend(children)
+    if truncated:
+        lines.append("(truncated)")
+    result = "\n".join(lines)
     await _record_read(
         context,
         tool_name=DOCUMENT_READ_BLOCK_TOOL,
         block_ids=[block_id],
         chars=len(result),
-        truncated=bool(payload["truncated"]),
+        truncated=truncated,
     )
     return result
 
@@ -1002,7 +1199,7 @@ async def _read_section(
     block_id = str(arguments.get("block_id") or "")
     heading = context._by_id.get(block_id)
     if heading is None:
-        return _serialize({"error": "block_not_found", "block_id": block_id})
+        return _error_text("block_not_found", f"block_id={block_id}")
     level = heading.get("level") if isinstance(heading.get("level"), int) else 1
     start = next(
         (
@@ -1013,41 +1210,53 @@ async def _read_section(
         None,
     )
     if start is None:
-        return _serialize({"error": "block_not_found", "block_id": block_id})
-    selected: list[dict[str, Any]] = []
-    used = 0
-    truncated = False
+        return _error_text("block_not_found", f"block_id={block_id}")
+    section_blocks: list[dict[str, Any]] = []
     for block in context.blocks[start:]:
         if block is not heading and isinstance(block.get("level"), int):
             if block["level"] <= level:
                 break
+        section_blocks.append(block)
+
+    offset = _parse_offset(arguments)
+    header = f"section [{block_id}] (total={len(section_blocks)}, offset={offset})"
+    lines = [header]
+    selected_ids: list[str] = []
+    used = len(header)
+    truncated = False
+    for idx, block in enumerate(section_blocks[offset:]):
         full_text = str(block.get("text") or "")
-        row: dict[str, Any] = {
-            "id": block["id"],
-            "type": block.get("type"),
-            "text": full_text[:MAX_BLOCK_CHARS],
-        }
-        media = _media_summaries(block)
-        if media:
-            row["media"] = media
+        label = _short_type(block.get("type"), block.get("level"))
+        media = _format_media_tags(_media_summaries(block))
+        clipped = full_text[:MAX_BLOCK_CHARS]
         if len(full_text) > MAX_BLOCK_CHARS:
             truncated = True
-        size = len(_serialize(row))
-        if used + size > MAX_CALL_CHARS or len(selected) >= MAX_RESULTS * 4:
+            clipped += "…"
+        entry = (
+            f"[{block['id']}] {label}: {clipped}{media}"
+            if clipped
+            else f"[{block['id']}] {label}{media}"
+        )
+        footer_reserve = 48
+        if (
+            used + 1 + len(entry) + footer_reserve > MAX_CALL_CHARS
+            or len(selected_ids) >= MAX_RESULTS * 4
+        ):
             truncated = True
+            next_offset = offset + idx
+            lines.append(f"(truncated; next offset={next_offset})")
             break
-        selected.append(row)
-        used += size
-    payload = {
-        "section_block_id": block_id,
-        "blocks": selected,
-        "truncated": truncated,
-    }
-    result = _serialize(payload)
+        lines.append(entry)
+        selected_ids.append(str(block["id"]))
+        used += 1 + len(entry)
+    else:
+        if truncated:
+            lines.append("(truncated)")
+    result = "\n".join(lines)
     await _record_read(
         context,
         tool_name=DOCUMENT_READ_SECTION_TOOL,
-        block_ids=[str(item["id"]) for item in selected],
+        block_ids=selected_ids,
         chars=len(result),
         truncated=truncated,
     )

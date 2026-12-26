@@ -193,9 +193,23 @@ async def get_file_tree(
         .order_by("-updated_at")
     )
 
+    active_document_ids = {document.id for document in documents}
+    doc_assets_by_doc: dict[UUID, list[ProjectAsset]] = {}
     assets_by_folder: dict[UUID | None, list[ProjectAsset]] = {}
     for link in assets:
+        source_doc_id = link.source_document_id
+        if source_doc_id is not None and source_doc_id in active_document_ids:
+            doc_assets_by_doc.setdefault(source_doc_id, []).append(link)
+            continue
         assets_by_folder.setdefault(link.folder_id, []).append(link)
+
+    def _serialize_tree_document(document: ProjectDocument) -> dict[str, Any]:
+        summary = serialize_document_summary(document)
+        doc_assets = doc_assets_by_doc.get(document.id, [])
+        summary["asset_count"] = len(doc_assets)
+        summary["assets"] = [serialize_asset(link) for link in doc_assets]
+        return summary
+
     documents_by_folder: dict[UUID | None, list[ProjectDocument]] = {}
     for document in documents:
         documents_by_folder.setdefault(document.folder_id, []).append(document)
@@ -212,7 +226,7 @@ async def get_file_tree(
             "document_count": len(folder_documents),
             "assets": [serialize_asset(link) for link in folder_assets],
             "documents": [
-                serialize_document_summary(document) for document in folder_documents
+                _serialize_tree_document(document) for document in folder_documents
             ],
             "children": [],
         }
@@ -234,7 +248,7 @@ async def get_file_tree(
                     serialize_asset(link) for link in assets_by_folder.get(None, [])
                 ],
                 "documents": [
-                    serialize_document_summary(document)
+                    _serialize_tree_document(document)
                     for document in documents_by_folder.get(None, [])
                 ],
             },
@@ -596,7 +610,11 @@ async def list_assets(
     current_user: User = Depends(deps.PermissionChecker("project:read")),
 ) -> Any:
     await check_project_access(project_id, current_user)
-    query = ProjectAsset.filter(project_id=project_id, deleted_at__isnull=True)
+    query = ProjectAsset.filter(
+        project_id=project_id,
+        deleted_at__isnull=True,
+        source_document_id__isnull=True,
+    )
     if folder_id is None:
         query = query.filter(folder_id__isnull=True)
     else:
@@ -646,6 +664,7 @@ async def _create_project_asset(
     content: bytes,
     content_type: str,
     filename: str,
+    source_document_id: UUID | None = None,
     provenance: dict[str, Any] | None = None,
 ) -> ProjectAsset:
     _validate_upload_size(content, max_size=MAX_PROJECT_ASSET_SIZE)
@@ -666,6 +685,9 @@ async def _create_project_asset(
         provenance={
             "project_id": str(project.id),
             "folder_id": str(folder_id) if folder_id else None,
+            "source_document_id": (
+                str(source_document_id) if source_document_id else None
+            ),
             **(provenance or {}),
         },
     )
@@ -680,6 +702,8 @@ async def _create_project_asset(
         folder_id=folder_id,
         asset_id=asset.id,
         added_by_id=user.id,
+        source="document" if source_document_id else "project",
+        source_document_id=source_document_id,
     )
     return await (
         ProjectAsset.filter(id=link.id).prefetch_related("asset", "added_by").first()
@@ -693,12 +717,25 @@ async def upload_asset(
     project_id: UUID,
     file: UploadFile = File(...),
     folder_id: UUID | None = Form(None),
+    document_id: UUID | None = Form(None),
     current_user: User = Depends(deps.PermissionChecker("project:update")),
 ) -> Any:
     access = await check_project_access(project_id, current_user, write=True)
     project = access.project
     if folder_id is not None:
         await _load_folder(project_id, folder_id)
+    if document_id is not None:
+        document = await ProjectDocument.filter(
+            id=document_id,
+            project_id=project_id,
+            deleted_at__isnull=True,
+        ).first()
+        if document is None:
+            raise BusinessError(
+                code=ResponseCode.NOT_FOUND,
+                msg_key="document_not_found",
+                status_code=404,
+            )
 
     content = await file.read()
     content_type = _validate_allowed_content_type(
@@ -713,6 +750,7 @@ async def upload_asset(
         content=content,
         content_type=content_type,
         filename=file.filename or "upload",
+        source_document_id=document_id,
     )
     asset = link.asset
     await AuditLogService.log(
@@ -727,6 +765,7 @@ async def upload_asset(
         metadata={
             "project_id": str(project.id),
             "folder_id": str(folder_id) if folder_id else None,
+            "source_document_id": str(document_id) if document_id else None,
             "content_type": content_type,
             "size": asset.size,
         },

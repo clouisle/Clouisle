@@ -30,6 +30,27 @@ export interface ProjectCustomProperty {
   value: string | string[] | null
 }
 
+export interface ColslandBot {
+  id: string
+  agent_id: string
+  conversation_id?: string | null
+  name: string
+  description?: string | null
+  system_prompt?: string | null
+  opening_message?: string | null
+  icon?: string | null
+  avatar_url?: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface ColslandBotUpdateInput {
+  name?: string
+  description?: string | null
+  system_prompt?: string | null
+  opening_message?: string | null
+}
+
 export interface Project {
   id: string
   team: TeamBrief
@@ -130,6 +151,8 @@ export interface ProjectAsset {
   id: string
   asset_id: string
   folder_id?: string | null
+  source?: 'project' | 'document'
+  source_document_id?: string | null
   url: string
   original_name: string
   content_type: string
@@ -144,6 +167,8 @@ export interface ProjectDocumentSummary {
   folder_id?: string | null
   title: string
   revision: number
+  asset_count?: number
+  assets?: ProjectAsset[]
   created_by?: UserBrief | null
   updated_by?: UserBrief | null
   created_at: string
@@ -566,11 +591,12 @@ export const colslandApi = {
     projectId: string,
     file: File,
     folderId?: string | null,
-    options: { silent?: boolean } = {},
+    options: { silent?: boolean; documentId?: string | null } = {},
   ) {
     const formData = new FormData()
     formData.append('file', file)
     if (folderId) formData.append('folder_id', folderId)
+    if (options.documentId) formData.append('document_id', options.documentId)
     return api.post<ProjectAsset>(`${base}/${projectId}/assets`, formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
       silent: options.silent,
@@ -968,5 +994,13 @@ export const colslandApi = {
     return api.delete<{ document_id: string }>(
       `${base}/${projectId}/trash/documents/${documentId}`,
     )
+  },
+
+  getBot() {
+    return api.get<ColslandBot>('/colsland/bot')
+  },
+
+  updateBot(input: ColslandBotUpdateInput) {
+    return api.patch<ColslandBot>('/colsland/bot', input)
   },
 }

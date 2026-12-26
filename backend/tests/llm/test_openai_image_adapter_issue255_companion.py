@@ -62,6 +62,9 @@ def test_constructor_validation_and_url_normalization():
         "https://images.invalid/v1/images/generations"
     )
     assert instance._build_url("health") == "https://images.invalid/v1/health"
+    assert adapter(base_url="https://images.invalid")._build_url(
+        "/v1/images/generations"
+    ) == ("https://images.invalid/v1/images/generations")
     assert adapter(provider="openai").base_url == "https://api.openai.com/v1"
 
 
@@ -204,7 +207,32 @@ def test_generate_posts_payload_and_parses_response_formats():
             "Safety rejection",
         ),
         (httpx2.Response(400, json={"error": {}}), InvalidRequestError, None),
+        (
+            httpx2.Response(400, text="plain bad request"),
+            InvalidRequestError,
+            "plain bad request",
+        ),
+        (httpx2.Response(400, content=b""), InvalidRequestError, None),
         (httpx2.Response(503, text="offline"), ProviderError, "Image API error"),
+        (
+            httpx2.Response(200, content=b""),
+            ProviderError,
+            "non-JSON response.*empty body",
+        ),
+        (
+            httpx2.Response(
+                200,
+                text="<html>bad gateway</html>",
+                headers={"content-type": "text/html"},
+            ),
+            ProviderError,
+            "non-JSON response.*content-type=text/html",
+        ),
+        (
+            httpx2.Response(200, json=["not-a-dict"]),
+            ProviderError,
+            "unexpected JSON payload",
+        ),
     ],
 )
 def test_generate_translates_http_errors(response, error_type, message):

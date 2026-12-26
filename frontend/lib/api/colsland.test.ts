@@ -30,17 +30,58 @@ describe('colslandApi requests', () => {
     expect(remove).toHaveBeenCalledWith('/colsland/projects/project-1', { confirm_name: 'Renamed' })
   })
 
+  it('loads the current user colsland bot', async () => {
+    const get = spyOn(api, 'get').mockResolvedValue({
+      id: 'bot-1',
+      agent_id: 'agent-1',
+      name: 'Colsland Bot',
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-01T00:00:00Z',
+    })
+
+    const result = await colslandApi.getBot()
+
+    expect(get).toHaveBeenCalledWith('/colsland/bot')
+    expect(result.agent_id).toBe('agent-1')
+  })
+
+  it('updates the current user colsland bot customization', async () => {
+    const patch = spyOn(api, 'patch').mockResolvedValue({
+      id: 'bot-1',
+      agent_id: 'agent-1',
+      name: 'Shiying',
+      description: 'Personal helper',
+      system_prompt: 'Be concise',
+      opening_message: 'Hello!',
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-02T00:00:00Z',
+    })
+
+    const result = await colslandApi.updateBot({
+      name: 'Shiying',
+      description: 'Personal helper',
+      system_prompt: 'Be concise',
+      opening_message: 'Hello!',
+    })
+
+    expect(patch).toHaveBeenCalledWith('/colsland/bot', {
+      name: 'Shiying',
+      description: 'Personal helper',
+      system_prompt: 'Be concise',
+      opening_message: 'Hello!',
+    })
+    expect(result.name).toBe('Shiying')
+  })
+
   it('uploads assets as multipart form data into the selected folder', async () => {
     const post = spyOn(api, 'post').mockResolvedValue({})
     const file = new File(['content'], 'brief.pdf', { type: 'application/pdf' })
 
     await colslandApi.uploadAsset('project-1', file, 'folder-1')
 
-    expect(post).toHaveBeenCalledWith(
-      '/colsland/projects/project-1/assets',
-      expect.any(FormData),
-      { headers: { 'Content-Type': 'multipart/form-data' } },
-    )
+    expect(post).toHaveBeenCalledWith('/colsland/projects/project-1/assets', expect.any(FormData), {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    })
     const formData = post.mock.calls[0]?.[1] as FormData
     expect(formData.get('folder_id')).toBe('folder-1')
     expect((formData.get('file') as File).name).toBe('brief.pdf')
@@ -63,9 +104,7 @@ describe('colslandApi requests', () => {
       { title: 'Draft', content, revision: 4 },
       { silent: true },
     )
-    expect(post).toHaveBeenCalledWith(
-      '/colsland/projects/project-1/documents/document-1/restore',
-    )
+    expect(post).toHaveBeenCalledWith('/colsland/projects/project-1/documents/document-1/restore')
   })
 
   it('requests a collaboration ticket with the math schema capability', async () => {
@@ -109,10 +148,9 @@ describe('colslandApi requests', () => {
       title: '',
       folder_id: 'folder-1',
     })
-    expect(patch).toHaveBeenCalledWith(
-      '/colsland/projects/project-1/documents/document-1/move',
-      { folder_id: null },
-    )
+    expect(patch).toHaveBeenCalledWith('/colsland/projects/project-1/documents/document-1/move', {
+      folder_id: null,
+    })
   })
 
   it('permanently deletes trashed folders, documents and assets', async () => {
@@ -122,15 +160,9 @@ describe('colslandApi requests', () => {
     await colslandApi.purgeTrashDocument('project-1', 'document-1')
     await colslandApi.purgeTrashAsset('project-1', 'asset-1')
 
-    expect(remove).toHaveBeenCalledWith(
-      '/colsland/projects/project-1/trash/folders/folder-1',
-    )
-    expect(remove).toHaveBeenCalledWith(
-      '/colsland/projects/project-1/trash/documents/document-1',
-    )
-    expect(remove).toHaveBeenCalledWith(
-      '/colsland/projects/project-1/trash/assets/asset-1',
-    )
+    expect(remove).toHaveBeenCalledWith('/colsland/projects/project-1/trash/folders/folder-1')
+    expect(remove).toHaveBeenCalledWith('/colsland/projects/project-1/trash/documents/document-1')
+    expect(remove).toHaveBeenCalledWith('/colsland/projects/project-1/trash/assets/asset-1')
   })
 
   it('loads and restores trashed folders and assets', async () => {
@@ -142,12 +174,8 @@ describe('colslandApi requests', () => {
     await colslandApi.restoreAsset('project-1', 'asset-1')
 
     expect(get).toHaveBeenCalledWith('/colsland/projects/project-1/trash')
-    expect(post).toHaveBeenCalledWith(
-      '/colsland/projects/project-1/folders/folder-1/restore',
-    )
-    expect(post).toHaveBeenCalledWith(
-      '/colsland/projects/project-1/assets/asset-1/restore',
-    )
+    expect(post).toHaveBeenCalledWith('/colsland/projects/project-1/folders/folder-1/restore')
+    expect(post).toHaveBeenCalledWith('/colsland/projects/project-1/assets/asset-1/restore')
   })
 
   it('pages user edit sessions with a pinned snapshot', async () => {
@@ -188,19 +216,17 @@ describe('colslandApi requests', () => {
     const body = {
       data: { group_id: 'group-1', ended_at: '2026-01-02T10:00:00Z', ended_update_id: 42 },
     }
-    const fetchSpy = mock(async () =>
-      new Response(JSON.stringify(body), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      }))
+    const fetchSpy = mock(
+      async () =>
+        new Response(JSON.stringify(body), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    )
     const originalFetch = globalThis.fetch
     globalThis.fetch = fetchSpy as unknown as typeof fetch
     try {
-      const result = await colslandApi.endDocumentEditSession(
-        'project-1',
-        'document-1',
-        'group-1',
-      )
+      const result = await colslandApi.endDocumentEditSession('project-1', 'document-1', 'group-1')
 
       expect(fetchSpy).toHaveBeenCalledWith(
         'http://api.test/api/v1/colsland/projects/project-1/documents/document-1/history/sessions/group-1/end',
@@ -253,18 +279,122 @@ describe('colslandApi requests', () => {
     await colslandApi.moveAsset('project-1', 'asset-1', 'folder-2')
     await colslandApi.deleteFolder('project-1', 'folder-2', true)
 
-    expect(patch).toHaveBeenCalledWith(
-      '/colsland/projects/project-1/folders/folder-1',
-      { parent_id: null },
-    )
-    expect(patch).toHaveBeenCalledWith(
-      '/colsland/projects/project-1/assets/asset-1',
-      { folder_id: 'folder-2' },
-    )
+    expect(patch).toHaveBeenCalledWith('/colsland/projects/project-1/folders/folder-1', {
+      parent_id: null,
+    })
+    expect(patch).toHaveBeenCalledWith('/colsland/projects/project-1/assets/asset-1', {
+      folder_id: 'folder-2',
+    })
     expect(remove).toHaveBeenCalledWith(
       '/colsland/projects/project-1/folders/folder-2',
       undefined,
       { params: { recursive: true } },
     )
+  })
+
+  it('covers remaining project, member, agent, folder, asset, and document endpoints', async () => {
+    const get = spyOn(api, 'get').mockResolvedValue({})
+    const post = spyOn(api, 'post').mockResolvedValue({})
+    const patch = spyOn(api, 'patch').mockResolvedValue({})
+    const put = spyOn(api, 'put').mockResolvedValue({})
+    const remove = spyOn(api, 'delete').mockResolvedValue({})
+
+    await colslandApi.getProject('p1')
+    await colslandApi.listMembers('p1')
+    await colslandApi.addMembers('p1', ['u1'], 'viewer')
+    await colslandApi.updateMemberRole('p1', 'u1', 'editor')
+    await colslandApi.removeMember('p1', 'u1')
+    await colslandApi.listAgents('p1')
+    await colslandApi.listAvailableAgents('p1', 'bot')
+    await colslandApi.addAgents('p1', ['a1'])
+    await colslandApi.removeAgent('p1', 'a1')
+    await colslandApi.getFileTree('p1')
+    await colslandApi.getTrash('p1')
+    await colslandApi.listFolders('p1', 'f1')
+    await colslandApi.createFolder('p1', 'Docs', 'f1')
+    await colslandApi.listAssets('p1', { folder_id: 'f1', keyword: 'a' })
+    await colslandApi.deleteAsset('p1', 'asset-1')
+    await colslandApi.getAssetMediaUrl('p1', 'asset-1')
+    await colslandApi.getAssetUsage('p1', 'asset-1')
+    await colslandApi.importAssetFromUrl('p1', 'https://example.com/a.png')
+    await colslandApi.listDocuments('p1', { trash: false })
+    await colslandApi.createDocument('p1', { title: 'Note', folder_id: 'f1' })
+    await colslandApi.getDocument('p1', 'd1')
+    await colslandApi.searchDocumentMentionCandidates('p1', 'd1', 'al', 'c1')
+    await colslandApi.signalDocumentMention('p1', 'd1', 'm1', 'activity')
+    await colslandApi.saveDocumentSnapshot('p1', 'd1', [{ type: 'paragraph' }])
+    await colslandApi.createDocumentTicket('p1', 'd1')
+    await colslandApi.createDocumentAgentTask('p1', 'd1', { prompt: 'hi' } as never)
+    await colslandApi.listDocumentAgentTasks('p1', 'd1')
+    await colslandApi.getDocumentAgentTask('p1', 'd1', 't1')
+    await colslandApi.cancelDocumentAgentTask('p1', 'd1', 't1')
+    await colslandApi.releaseDocumentTicket('p1', 'd1')
+    await colslandApi.listDocumentHistory('p1', 'd1', { limit: 10 })
+    await colslandApi.listDocumentHistorySessions('p1', 'd1', { limit: 5 })
+    await colslandApi.listDocumentHistoryUpdates('p1', 'd1', { after_id: 1 })
+    await colslandApi.listDocumentCheckpoints('p1', 'd1', { limit: 5 })
+    await colslandApi.listDocumentVersionMarkers('p1', 'd1')
+    await colslandApi.createDocumentVersionMarker('p1', 'd1', { name: 'v1' })
+    await colslandApi.renameDocumentVersionMarker('p1', 'd1', 'mk1', 'v2')
+    await colslandApi.deleteDocumentVersionMarker('p1', 'd1', 'mk1')
+    await colslandApi.resolveDocumentHistoryTarget('p1', 'd1', 12)
+    await colslandApi.recordDocumentRestore('p1', 'd1', { through_update_id: 12 })
+    await colslandApi.deleteDocument('p1', 'd1')
+    await colslandApi.moveDocument('p1', 'd1', 'f1')
+    await colslandApi.restoreFolder('p1', 'f1')
+    await colslandApi.restoreAsset('p1', 'asset-1')
+    await colslandApi.purgeTrashFolder('p1', 'f1')
+    await colslandApi.purgeTrashAsset('p1', 'asset-1')
+    await colslandApi.purgeTrashDocument('p1', 'd1')
+
+    expect(get).toHaveBeenCalled()
+    expect(post).toHaveBeenCalled()
+    expect(patch).toHaveBeenCalled()
+    expect(put).toHaveBeenCalled()
+    expect(remove).toHaveBeenCalled()
+  })
+
+  it('passes documentId when uploading an in-document asset and loads history state', async () => {
+    const post = spyOn(api, 'post').mockResolvedValue({})
+    const file = new File(['abc'], 'note.png', { type: 'image/png' })
+    await colslandApi.uploadAsset('p1', file, null, { documentId: 'd1', silent: true })
+    const formData = post.mock.calls[0]?.[1] as FormData
+    expect(formData.get('document_id')).toBe('d1')
+
+    spyOn(api, 'getBaseUrl').mockReturnValue('http://api.test/api/v1')
+    spyOn(api, 'getAuthHeaders').mockReturnValue({ Authorization: 'Bearer token' })
+    const originalFetch = globalThis.fetch
+    globalThis.fetch = mock(
+      async () =>
+        new Response(new Uint8Array([1, 2, 3]), {
+          status: 200,
+          headers: { 'X-History-Update-Id': '42' },
+        }),
+    ) as unknown as typeof fetch
+    try {
+      const state = await colslandApi.getDocumentHistoryState('p1', 'd1', 42)
+      expect(state.updateId).toBe(42)
+      expect(Array.from(state.bytes)).toEqual([1, 2, 3])
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
+
+  it('throws ApiError when history state request fails', async () => {
+    spyOn(api, 'getBaseUrl').mockReturnValue('http://api.test/api/v1')
+    spyOn(api, 'getAuthHeaders').mockReturnValue({ Authorization: 'Bearer token' })
+    const originalFetch = globalThis.fetch
+    globalThis.fetch = mock(
+      async () =>
+        new Response('', {
+          status: 500,
+          statusText: 'boom',
+        }),
+    ) as unknown as typeof fetch
+    try {
+      await expect(colslandApi.getDocumentHistoryState('p1', 'd1')).rejects.toThrow('boom')
+    } finally {
+      globalThis.fetch = originalFetch
+    }
   })
 })

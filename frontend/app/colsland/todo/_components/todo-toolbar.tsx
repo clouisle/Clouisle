@@ -34,6 +34,7 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import {
   Select,
   SelectContent,
@@ -406,18 +407,23 @@ export function TodoToolbar({
             aria-label={t('viewLabel')}
           >
             {VIEW_OPTIONS.map(({ value, icon: Icon }) => (
-              <Button
-                key={value}
-                type="button"
-                variant={preferences.view === value ? 'secondary' : 'ghost'}
-                size="icon-sm"
-                aria-label={t(`view.${value}`)}
-                aria-pressed={preferences.view === value}
-                title={t(`view.${value}`)}
-                onClick={() => onPreferencesChange({ view: value })}
-              >
-                <Icon className="size-4" aria-hidden="true" />
-              </Button>
+              <Tooltip key={value}>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant={preferences.view === value ? 'secondary' : 'ghost'}
+                      size="icon-sm"
+                      aria-label={t(`view.${value}`)}
+                      aria-pressed={preferences.view === value}
+                      onClick={() => onPreferencesChange({ view: value })}
+                    >
+                      <Icon className="size-4" aria-hidden="true" />
+                    </Button>
+                  }
+                />
+                <TooltipContent>{t(`view.${value}`)}</TooltipContent>
+              </Tooltip>
             ))}
           </div>
 

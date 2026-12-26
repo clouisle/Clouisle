@@ -235,6 +235,8 @@ class ProjectAssetOut(BaseModel):
     id: UUID
     asset_id: UUID
     folder_id: Optional[UUID] = None
+    source: str = "project"
+    source_document_id: Optional[UUID] = None
     url: str
     original_name: str
     content_type: str
@@ -617,3 +619,43 @@ class TodoStatusHistoryOut(BaseModel):
     status: str
     actor_name: str
     created_at: datetime
+
+
+class ColslandBotOut(BaseModel):
+    """Current user's managed 1:1 Colsland Bot metadata."""
+
+    id: UUID
+    agent_id: UUID
+    conversation_id: Optional[UUID] = None
+    name: str
+    description: Optional[str] = None
+    system_prompt: Optional[str] = None
+    opening_message: Optional[str] = None
+    icon: Optional[str] = None
+    avatar_url: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ColslandBotUpdate(BaseModel):
+    """Owner-editable customization fields for the current user's Colsland Bot."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: Optional[str] = Field(default=None, min_length=1, max_length=100)
+    description: Optional[str] = Field(default=None, max_length=500)
+    system_prompt: Optional[str] = Field(default=None, max_length=10000)
+    opening_message: Optional[str] = Field(default=None, max_length=2000)
+
+    @model_validator(mode="after")
+    def normalize_fields(self) -> "ColslandBotUpdate":
+        if "name" in self.model_fields_set:
+            if self.name is None or not self.name.strip():
+                raise ValueError("Bot name must not be blank")
+            self.name = self.name.strip()
+        for field_name in ("description", "system_prompt", "opening_message"):
+            if field_name in self.model_fields_set:
+                value = getattr(self, field_name)
+                if isinstance(value, str):
+                    setattr(self, field_name, value.strip() or None)
+        return self

@@ -35,7 +35,11 @@ async def linked_user(integration: Integration, user: User) -> bool:
 async def available_agents(user: User) -> list[Agent]:
     from app.services.feishu_agent_runtime import _authorized_agent
 
-    query = Agent.filter(status=AgentStatus.PUBLISHED, team__is_deleted=False)
+    query = Agent.filter(
+        status=AgentStatus.PUBLISHED,
+        is_colsland_bot=False,
+        team__is_deleted=False,
+    )
     if not user.is_superuser:
         memberships = await TeamMember.filter(user_id=user.id).values_list(
             "team_id", flat=True

@@ -49,6 +49,20 @@
   margin-inline: auto;
 }
 
+.colsland-align-left {
+  margin-left: 0;
+  margin-right: auto;
+}
+
+.colsland-align-center {
+  margin-inline: auto;
+}
+
+.colsland-align-right {
+  margin-left: auto;
+  margin-right: 0;
+}
+
 /* Horizontal drag handle on the right edge; shown on hover/focus. */
 .colsland-media-resize {
   position: absolute;
@@ -469,13 +483,29 @@
 }
 
 
-/* Asset preview: the view owns the panel area instead of a fixed block size. */
-.colsland-media-preview-image img {
-  max-width: none;
+/* Asset preview: user-toggleable light / soft-dark background on the viewport. */
+.colsland-media-preview-image .colsland-media-image-frame {
+  display: flex;
+  height: 100%;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  cursor: default;
+  border-radius: 0;
 }
 
-.colsland-media-preview-image .colsland-media-image-frame {
-  cursor: default;
+.colsland-media-preview-image img {
+  max-height: 100%;
+  max-width: 100%;
+  object-fit: contain;
+}
+
+.colsland-preview-bg-light [data-preview-zoom-scroll-area] {
+  background-color: #ffffff;
+}
+
+.colsland-preview-bg-dark [data-preview-zoom-scroll-area] {
+  background-color: #27272a;
 }
 
 .colsland-media-preview-video.colsland-media-video {

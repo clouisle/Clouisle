@@ -1447,6 +1447,35 @@ async def create_document_agent_task(
                 prev_msg = await Message.get_or_none(id=parent_run.canonical_message_id)
                 if prev_msg is not None and isinstance(prev_msg.content, str):
                     previous_result = prev_msg.content
+            # Walk up the thread so A -> B -> A reuses A's existing conversation
+            # in this thread instead of fragmenting into a third one, while still
+            # injecting B's public Q/A above and keeping conversations isolated.
+            visited_task_ids: set[UUID] = {parent_task.id}
+            ancestor_id = parent_task.parent_task_id
+            for _ in range(50):
+                if ancestor_id is None or ancestor_id in visited_task_ids:
+                    break
+                visited_task_ids.add(ancestor_id)
+                ancestor = await ProjectDocumentAgentTask.filter(
+                    id=ancestor_id,
+                    document_id=document.id,
+                    project_id=project_id,
+                    agent_id=agent.id,
+                ).first()
+                if ancestor is None:
+                    break
+                if (
+                    ancestor.initiator_id == current_user.id
+                    and ancestor.conversation_id is not None
+                    and await Conversation.filter(
+                        id=ancestor.conversation_id,
+                        agent_id=agent.id,
+                        user_id=current_user.id,
+                    ).exists()
+                ):
+                    reuse_conversation_id = ancestor.conversation_id
+                    break
+                ancestor_id = ancestor.parent_task_id
 
     state: bytes | None = None
     update_id: int | None = None

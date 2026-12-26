@@ -37,6 +37,9 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from app.llm.tools import tool_registry
+from app.llm.tools.memory_tools import get_memory_tools
+
 logger = logging.getLogger(__name__)
 
 DISCOVER_TOOLS_TOOL = "discover_tools"
@@ -53,12 +56,12 @@ DISCOVERY_TOOL_DISPLAY_NAMES: dict[str, str] = {
     UNLOAD_TOOLS_TOOL: "Unload Tools",
 }
 
-#: Keep configured interaction, retrieval, asset, and sandbox primitives visible.
-#: All other authorized tools remain discoverable in large catalogs.
+#: Core Agent capabilities, including tools injected outside the registry.
 CORE_TOOL_NAMES: frozenset[str] = frozenset(
     {
         "ask_user",
         "knowledge_search",
+        "search_knowledge_base",
         "read_tool_result",
         "list_assets",
         "inspect_asset",
@@ -73,8 +76,7 @@ CORE_TOOL_NAMES: frozenset[str] = frozenset(
     }
 )
 
-#: Discovery engages only when at least this many non-core tools exist, or the
-#: serialized schema footprint exceeds ``DEFAULT_SCHEMA_TOKEN_BUDGET``.
+#: For catalogs with discoverable tools, tier when either threshold is exceeded.
 DEFAULT_MIN_DISCOVERABLE_TOOLS = 20
 DEFAULT_SCHEMA_TOKEN_BUDGET = 4096
 DEFAULT_SEARCH_LIMIT = 8
@@ -784,20 +786,27 @@ async def build_tool_discovery(
         for name in denied:
             entries.pop(name, None)
 
+    always_visible_names = CORE_TOOL_NAMES.union(
+        (tool.name for tool in tool_registry.get_all_tools()),
+        (tool.name for tool in tool_registry.get_sandbox_tool_infos()),
+        (tool["name"] for tool in get_memory_tools()),
+    )
     discoverable = [
-        entry for name, entry in entries.items() if name not in CORE_TOOL_NAMES
+        entry for name, entry in entries.items() if name not in always_visible_names
     ]
     # A denied custom tool must never be exposed even if hiding it would drop
     # the catalog below the normal activation threshold: enter discovery mode
     # so the visible list is built from the filtered catalog.
-    if (
-        not denied
-        and len(discoverable) <= min_discoverable
-        and estimate_tool_schema_tokens(tools) <= schema_token_budget
+    if not denied and (
+        not discoverable
+        or (
+            len(discoverable) <= min_discoverable
+            and estimate_tool_schema_tokens(tools) <= schema_token_budget
+        )
     ):
         return None
 
-    core_names = tuple(name for name in entries if name in CORE_TOOL_NAMES)
+    core_names = tuple(name for name in entries if name in always_visible_names)
     resolved_factory = factory or (lambda schema: schema)
     meta_schemas = [
         _meta_tool_schema(len(discoverable), _source_count(discoverable)),

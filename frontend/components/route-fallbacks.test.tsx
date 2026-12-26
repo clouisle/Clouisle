@@ -30,7 +30,9 @@ test('route error fallback renders the load failure and retry control', () => {
     expect(renderer.root.findByType('h1').children).toEqual(['loadFailed'])
     expect(error).toHaveBeenCalled()
 
-    expect(renderer.root.findByType('button').children).toEqual(['retry'])
+    const buttons = renderer.root.findAllByType('button')
+    expect(buttons.some((btn) => btn.children.includes('retry'))).toBe(true)
+    expect(buttons.some((btn) => btn.children.includes('goHome'))).toBe(true)
   } finally {
     console.error = originalError
   }

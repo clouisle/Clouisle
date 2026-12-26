@@ -122,6 +122,7 @@ async def _available_agents(
         team_id=project.team_id,
         status=AgentStatus.PUBLISHED,
         visibility__in=AVAILABLE_AGENT_VISIBILITIES,
+        is_colsland_bot=False,
     ).exclude(id__in=Subquery(linked_agent_ids))
     if keyword:
         query = query.filter(
@@ -215,6 +216,7 @@ async def create_project(
             team_id=team.id,
             status=AgentStatus.PUBLISHED,
             visibility__in=AVAILABLE_AGENT_VISIBILITIES,
+            is_colsland_bot=False,
         )
     else:
         requested_agent_ids = list(dict.fromkeys(project_in.agent_ids))
@@ -223,6 +225,7 @@ async def create_project(
             team_id=team.id,
             status=AgentStatus.PUBLISHED,
             visibility__in=AVAILABLE_AGENT_VISIBILITIES,
+            is_colsland_bot=False,
         )
         if len(agents) != len(requested_agent_ids):
             raise BusinessError(
@@ -653,6 +656,7 @@ async def add_project_agents(
         team_id=project.team_id,
         status=AgentStatus.PUBLISHED,
         visibility__in=AVAILABLE_AGENT_VISIBILITIES,
+        is_colsland_bot=False,
     )
     if len(agents) != len(agent_ids):
         raise BusinessError(

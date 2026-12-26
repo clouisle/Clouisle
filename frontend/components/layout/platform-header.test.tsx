@@ -255,9 +255,14 @@ describe('PlatformHeader', () => {
     await act(async () => renderer.update(<TestShell />))
     expect(document.querySelector('[data-testid="nav-colsland"]')).toBe(orb)
     expect(orb?.parentElement?.className).toContain('colsland-positioner-corner')
+    await act(async () => renderer.root.findByProps({ 'data-testid': 'nav-colsland' }).props.onClick())
+    expect(push).toHaveBeenCalledWith('/colsland/bot')
+    pathname = '/colsland/bot'
+    await act(async () => renderer.update(<TestShell />))
+    expect(document.querySelector('[data-testid="nav-colsland"]')).toBeNull()
     pathname = '/app/apps'
     await act(async () => renderer.update(<TestShell />))
-    expect(orb?.parentElement?.className).toContain('colsland-positioner-nav')
+    expect(document.querySelector('[data-testid="nav-colsland"]')?.parentElement?.className).toContain('colsland-positioner-nav')
   })
 
   test('skips ripple for reduced motion and direct page visits', async () => {
