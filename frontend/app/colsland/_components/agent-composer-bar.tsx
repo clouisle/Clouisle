@@ -2,6 +2,7 @@
 
 import * as React from 'react'
 import { ArrowUp, Loader2 } from 'lucide-react'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
 export interface AgentComposerTarget {
   agentId: string
@@ -135,22 +136,30 @@ export function AgentComposerBar({
           {modeText}
         </span>
       </div>
-      <button
-        type="button"
-        className="colsland-agent-composer-send"
-        data-agent-composer-send="true"
-        disabled={!canSend || submitting}
-        aria-label={`${sendLabel} (${shortcutHint})`}
-        title={`${sendLabel} (${shortcutHint})`}
-        onMouseDown={event => event.preventDefault()}
-        onClick={onSend}
-      >
-        {submitting ? (
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-        ) : (
-          <ArrowUp className="h-4 w-4" aria-hidden="true" />
-        )}
-      </button>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <span className={!canSend || submitting ? 'inline-flex cursor-not-allowed' : 'inline-flex'}>
+              <button
+                type="button"
+                className="colsland-agent-composer-send"
+                data-agent-composer-send="true"
+                disabled={!canSend || submitting}
+                aria-label={`${sendLabel} (${shortcutHint})`}
+                onMouseDown={event => event.preventDefault()}
+                onClick={onSend}
+              >
+                {submitting ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <ArrowUp className="h-4 w-4" aria-hidden="true" />
+                )}
+              </button>
+            </span>
+          }
+        />
+        <TooltipContent>{`${sendLabel} (${shortcutHint})`}</TooltipContent>
+      </Tooltip>
     </div>
   )
 }

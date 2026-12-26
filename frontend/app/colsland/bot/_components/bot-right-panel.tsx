@@ -20,6 +20,7 @@ import { toast } from 'sonner'
 import { colslandApi, type ColslandBot } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import {
   Dialog,
   DialogContent,
@@ -168,17 +169,23 @@ export function BotRightPanel({
     >
       {/* Top collapse control */}
       <div className="flex h-12 shrink-0 items-center justify-end px-5">
-        <button
-          type="button"
-          data-testid="bot-panel-close"
-          aria-label={t('closePanel')}
-          title={t('closePanel')}
-          aria-pressed
-          onClick={onClose}
-          className="inline-flex size-7 items-center justify-center rounded-full bg-muted text-foreground transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <SummaryIcon className="size-4" />
-        </button>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button
+                type="button"
+                data-testid="bot-panel-close"
+                aria-label={t('closePanel')}
+                aria-pressed
+                onClick={onClose}
+                className="inline-flex size-7 items-center justify-center rounded-full bg-muted text-foreground transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <SummaryIcon className="size-4" />
+              </button>
+            }
+          />
+          <TooltipContent>{t('closePanel')}</TooltipContent>
+        </Tooltip>
       </div>
 
       {/* Centered Bot identity hero */}

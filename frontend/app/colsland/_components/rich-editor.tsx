@@ -2,6 +2,7 @@
 
 import * as React from 'react'
 import { createPortal } from 'react-dom'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useLocale, useTranslations } from '@/lib/i18n'
 import { useTheme } from '@/lib/theme'
 import type { Block, BlockNoteEditor, PartialBlock } from '@blocknote/core'
@@ -628,37 +629,48 @@ function ColorPaletteItem({ editor, block, labels, onBeforeChange }: ColorPalett
               </div>
               <div className="flex flex-wrap items-center gap-1">
                 {section.presets.map(color => (
-                  <button
-                    key={color}
-                    type="button"
-                    aria-label={color}
-                    title={color}
-                    className={`size-5 rounded border border-border ${
-                      section.value === color ? 'ring-2 ring-primary ring-offset-1' : ''
-                    }`}
-                    style={{ backgroundColor: color }}
-                    onMouseDown={event => event.preventDefault()}
-                    onClick={() => setColor(section.key, color)}
-                  />
+                  <Tooltip key={color}>
+                    <TooltipTrigger
+                      render={
+                        <button
+                          type="button"
+                          aria-label={color}
+                          className={`size-5 rounded border border-border ${
+                            section.value === color ? 'ring-2 ring-primary ring-offset-1' : ''
+                          }`}
+                          style={{ backgroundColor: color }}
+                          onMouseDown={event => event.preventDefault()}
+                          onClick={() => setColor(section.key, color)}
+                        />
+                      }
+                    />
+                    <TooltipContent>{color}</TooltipContent>
+                  </Tooltip>
                 ))}
-                <label
-                  className="relative inline-flex size-5 cursor-pointer items-center justify-center rounded border border-dashed border-border text-xs text-muted-foreground"
-                  title={labels.custom}
-                >
-                  +
-                  <input
-                    type="color"
-                    value={HEX_COLOR.test(section.value) ? section.value : section.fallback}
-                    aria-label={labels.custom}
-                    className="absolute inset-0 cursor-pointer opacity-0"
-                    onChange={event => {
-                      setColor(section.key, event.target.value)
-                      // The native picker takes focus; hand it back so the
-                      // keyboard shortcuts target the document again.
-                      editor.focus()
-                    }}
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <label
+                        className="relative inline-flex size-5 cursor-pointer items-center justify-center rounded border border-dashed border-border text-xs text-muted-foreground"
+                      >
+                        +
+                        <input
+                          type="color"
+                          value={HEX_COLOR.test(section.value) ? section.value : section.fallback}
+                          aria-label={labels.custom}
+                          className="absolute inset-0 cursor-pointer opacity-0"
+                          onChange={event => {
+                            setColor(section.key, event.target.value)
+                            // The native picker takes focus; hand it back so the
+                            // keyboard shortcuts target the document again.
+                            editor.focus()
+                          }}
+                        />
+                      </label>
+                    }
                   />
-                </label>
+                  <TooltipContent>{labels.custom}</TooltipContent>
+                </Tooltip>
                 <button
                   type="button"
                   className="ml-1 text-xs text-muted-foreground underline underline-offset-2"

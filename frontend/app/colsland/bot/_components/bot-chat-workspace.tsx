@@ -35,6 +35,7 @@ import { RunInteractionPanel } from '@/components/chat/run-interaction-panel'
 import { CodePreviewCanvas } from '@/components/chat/code-preview-canvas'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import {
   Dialog,
   DialogContent,
@@ -534,17 +535,23 @@ export function BotChatWorkspace() {
                   </DropdownMenu>
 
                   {!rightPanelOpen && (
-                    <button
-                      type="button"
-                      data-testid="bot-panel-open"
-                      aria-label={t('openPanel')}
-                      title={t('openPanel')}
-                      aria-expanded={false}
-                      onClick={openPanel}
-                      className="inline-flex size-7 items-center justify-center rounded-full text-foreground/70 transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <SummaryIcon className="size-4" />
-                    </button>
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={
+                          <button
+                            type="button"
+                            data-testid="bot-panel-open"
+                            aria-label={t('openPanel')}
+                            aria-expanded={false}
+                            onClick={openPanel}
+                            className="inline-flex size-7 items-center justify-center rounded-full text-foreground/70 transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            <SummaryIcon className="size-4" />
+                          </button>
+                        }
+                      />
+                      <TooltipContent>{t('openPanel')}</TooltipContent>
+                    </Tooltip>
                   )}
                 </div>
               </header>
