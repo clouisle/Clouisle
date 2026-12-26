@@ -3,8 +3,6 @@
 import * as React from 'react'
 import { useLocale, useTranslations } from '@/lib/i18n'
 import {
-  Bell,
-  FileText,
   Image as ImageIcon,
   Loader2,
   Paperclip,
@@ -38,7 +36,11 @@ import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { MentionMemberChip } from '@/components/im/mention-member-chip'
+import { SystemNotificationCard } from '@/components/im/system-notification-card'
 import { TeamNotificationCard } from '@/components/im/team-notification-card'
+import { DefaultSiteIcon } from '@/components/default-site-icon'
+import { useSiteSettings } from '@/contexts/site-settings-context'
+import Image from '@/lib/image'
 import { cn } from '@/lib/utils'
 
 const MESSAGE_REMARK_PLUGINS = [remarkLineBreaks]
@@ -134,7 +136,7 @@ function AttachmentBubble({ attachment }: { attachment: ImAttachment }) {
   return (
     <button
       type="button"
-      className="flex w-full max-w-[320px] cursor-pointer items-start gap-3 rounded-xl bg-[#EEEEF0] p-3 text-left transition-colors hover:bg-[#E4E4E8] dark:bg-muted/50 dark:hover:bg-muted"
+      className="flex w-full max-w-[320px] cursor-pointer items-start gap-3 rounded-md bg-[#EEEEF0] p-3 text-left transition-colors hover:bg-[#E4E4E8] dark:bg-muted/50 dark:hover:bg-muted"
       title={t('download')}
       onClick={() => void downloadAuthenticatedAsset(attachment.url, attachment.filename)}
     >
@@ -261,12 +263,12 @@ const MessageRow = React.memo(function MessageRow({
       {showDateDivider && (
         <div
           data-testid="im-date-divider"
-          className="relative my-4 flex select-none items-center justify-center"
+          className="relative my-3 flex select-none items-center justify-center"
         >
           <div className="absolute inset-0 flex items-center">
-            <span className="w-full border-t border-border/50" />
+            <span className="w-full border-t border-border/40" />
           </div>
-          <span className="relative rounded-full border border-border/40 bg-background px-3 py-0.5 text-[11px] font-medium text-muted-foreground/80 shadow-2xs">
+          <span className="relative bg-background px-3 text-[11px] font-medium text-muted-foreground/70">
             {formatDateDivider(currentDate, locale)}
           </span>
         </div>
@@ -305,13 +307,14 @@ const MessageRow = React.memo(function MessageRow({
         {mentionInfo ? (
           <div
             data-testid="im-document-mention"
-            className="w-full max-w-2xl space-y-3 rounded-xl border bg-card p-4 shadow-xs"
+            className="w-full max-w-2xl overflow-hidden rounded-md border bg-card shadow-xs"
           >
-            <div className="flex items-center gap-2 text-xs font-semibold text-primary">
-              <FileText className="size-4" aria-hidden="true" />
-              {t('documentMentionTitle')}
+            <div className="border-b border-primary/15 bg-primary/[0.07] px-4 py-2 text-primary">
+              <span className="text-xs font-semibold">
+                {t('documentMentionTitle')}
+              </span>
             </div>
-            <div className="space-y-2 text-sm">
+            <div className="space-y-2 px-4 py-3 text-sm">
               <div className="flex flex-wrap items-center gap-1.5">
                 {mentionInfo.actorId && mentionInfo.actorName ? (
                   <MentionMemberChip
@@ -352,14 +355,14 @@ const MessageRow = React.memo(function MessageRow({
                   <p className="text-xs text-muted-foreground">
                     {t('documentMentionContent')}
                   </p>
-                  <blockquote className="mt-1 rounded-md border-l-2 bg-muted/40 px-3 py-2 text-xs leading-relaxed text-foreground/90">
+                  <blockquote className="mt-1 rounded-r-md border-l-2 border-border bg-muted/40 px-3 py-2 text-xs leading-relaxed text-foreground/90">
                     “{mentionInfo.excerpt}”
                   </blockquote>
                 </div>
               ) : null}
             </div>
             {onOpenDocumentMention && (
-              <div className="border-t pt-2">
+              <div className="flex justify-start border-t px-4 py-2.5">
                 <Button
                   variant="outline"
                   size="sm"
@@ -373,17 +376,18 @@ const MessageRow = React.memo(function MessageRow({
         ) : mentionTarget ? (
           <div
             data-testid="im-document-mention"
-            className="w-full max-w-2xl space-y-3 rounded-xl border bg-card p-4 shadow-xs"
+            className="w-full max-w-2xl overflow-hidden rounded-md border bg-card shadow-xs"
           >
-            <div className="flex items-center gap-2 text-xs font-semibold text-primary">
-              <FileText className="size-4" aria-hidden="true" />
-              {t('documentMentionTitle')}
+            <div className="border-b border-primary/15 bg-primary/[0.07] px-4 py-2 text-primary">
+              <span className="text-xs font-semibold">
+                {t('documentMentionTitle')}
+              </span>
             </div>
-            <div className="prose prose-xs max-w-none text-xs dark:prose-invert [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
+            <div className="prose prose-xs max-w-none px-4 py-3 text-xs dark:prose-invert [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
               <Streamdown remarkPlugins={MESSAGE_REMARK_PLUGINS}>{msg.content}</Streamdown>
             </div>
             {onOpenDocumentMention && (
-              <div className="border-t pt-2">
+              <div className="flex justify-start border-t px-4 py-2.5">
                 <Button
                   variant="outline"
                   size="sm"
@@ -395,14 +399,20 @@ const MessageRow = React.memo(function MessageRow({
             )}
           </div>
         ) : teamCardContext ? (
-          <TeamNotificationCard message={msg} context={teamCardContext} />
+          <TeamNotificationCard
+            message={msg}
+            context={teamCardContext}
+            currentUserId={currentUserId}
+          />
         ) : actionCardType === 'tool_approval' && toolExecutionId ? (
-          <div className="w-full max-w-2xl space-y-3 rounded-xl border bg-card p-4 shadow-xs">
+          <div className="w-full max-w-2xl overflow-hidden rounded-md border bg-card shadow-xs">
             <div
               className={cn(
-                'flex items-center gap-2 text-xs font-semibold',
+                'flex items-center gap-2 border-b px-4 py-2 text-xs font-semibold',
                 // A resolved card is a record, not a call to action.
-                approvalResolution ? 'text-muted-foreground' : 'text-primary'
+                approvalResolution
+                  ? 'border-border bg-muted/40 text-muted-foreground'
+                  : 'border-amber-500/15 bg-amber-500/[0.08] text-amber-800 dark:border-amber-500/25 dark:bg-amber-500/15 dark:text-amber-300'
               )}
             >
               {approvalResolution ? (
@@ -415,30 +425,33 @@ const MessageRow = React.memo(function MessageRow({
                 : t('approvalCardTitle')}
             </div>
             {approvalResolution ? (
-              <>
+              <div className="space-y-3 px-4 py-3">
                 <ToolApprovalActions
                   executionId={String(toolExecutionId)}
                   resolution={approvalResolution}
                   subject={pauseData?.tool_name as string | undefined}
                 />
-                {openRun}
-              </>
+                {openRun ? (
+                  <div className="flex justify-start border-t pt-2.5">
+                    {openRun}
+                  </div>
+                ) : null}
+              </div>
             ) : (
               <>
-                <div className="prose prose-xs max-w-none text-xs dark:prose-invert [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
+                <div className="prose prose-xs max-w-none px-4 py-3 text-xs dark:prose-invert [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
                   <Streamdown remarkPlugins={MESSAGE_REMARK_PLUGINS}>{msg.content}</Streamdown>
                 </div>
                 <div
                   className={cn(
-                    'border-t pt-2',
+                    'border-t px-4 py-2.5',
                     // A preview needs the full card width; without one the link
                     // and the buttons share a row.
                     approvalPreview
                       ? 'space-y-3'
-                      : 'flex flex-wrap items-center justify-between gap-3'
+                      : 'flex flex-wrap items-center justify-start gap-3'
                   )}
                 >
-                  {openRun}
                   {approvalPreview && typeof approvalRequestId === 'string' && (
                     <ToolApprovalActions
                       executionId={String(toolExecutionId)}
@@ -447,6 +460,11 @@ const MessageRow = React.memo(function MessageRow({
                       onResolved={() => onToolApprovalResolved(msg)}
                     />
                   )}
+                  {openRun ? (
+                    <div className={approvalPreview ? 'flex justify-start' : undefined}>
+                      {openRun}
+                    </div>
+                  ) : null}
                 </div>
               </>
             )}
@@ -455,15 +473,15 @@ const MessageRow = React.memo(function MessageRow({
         pauseReqId &&
         workflowId &&
         runId ? (
-          <div className="w-full max-w-2xl space-y-3 rounded-xl border bg-card p-4 shadow-xs">
-            <div className="flex items-center gap-2 text-xs font-semibold text-primary">
+          <div className="w-full max-w-2xl overflow-hidden rounded-md border bg-card shadow-xs">
+            <div className="flex items-center gap-2 border-b border-amber-500/15 bg-amber-500/[0.08] px-4 py-2 text-xs font-semibold text-amber-800 dark:border-amber-500/25 dark:bg-amber-500/15 dark:text-amber-300">
               <ShieldAlert className="size-4" />
               {t('approvalCardTitle')}
             </div>
-            <div className="prose prose-xs max-w-none text-xs dark:prose-invert [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
+            <div className="prose prose-xs max-w-none px-4 py-3 text-xs dark:prose-invert [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
               <Streamdown remarkPlugins={MESSAGE_REMARK_PLUGINS}>{msg.content}</Streamdown>
             </div>
-            <div className="border-t pt-2">
+            <div className="border-t px-4 py-2.5 empty:hidden">
               <PauseRequestActions
                 workflowId={String(workflowId)}
                 runId={String(runId)}
@@ -475,18 +493,17 @@ const MessageRow = React.memo(function MessageRow({
           </div>
         ) : presentation.kind === 'attachment' && msg.attachment ? (
           <AttachmentBubble attachment={msg.attachment} />
+        ) : isSystem ? (
+          <SystemNotificationCard message={msg} highlighted={isTarget} />
         ) : (
           <div
             className={cn(
-              'prose prose-sm relative max-w-none break-words rounded-lg px-3 py-2 text-sm leading-relaxed transition-all duration-300 dark:prose-invert [&>*:first-child]:mt-0 [&>*:last-child]:mb-0',
+              'prose prose-sm relative max-w-none break-words rounded-md px-3 py-2 text-sm leading-relaxed transition-all duration-300 dark:prose-invert [&>*:first-child]:mt-0 [&>*:last-child]:mb-0',
               isTarget && 'ring-2 ring-primary ring-offset-2 shadow-lg animate-pulse',
-              !isSystem && "before:absolute before:top-3 before:size-2.5 before:rotate-45 before:content-['']",
+              "before:absolute before:top-3 before:size-2.5 before:rotate-45 before:content-['']",
               isMe
-                ? 'bg-[#95ec95] text-[#171717] before:-right-1 prose-headings:text-inherit prose-p:text-inherit prose-strong:text-inherit prose-a:text-inherit prose-code:text-inherit dark:bg-emerald-800 dark:text-white dark:prose-invert'
-                : isSystem
-                  ? 'border bg-muted/70 text-foreground'
-                  : 'bg-[#e9e9eb] text-foreground before:-left-1 before:bg-[#e9e9eb] dark:bg-muted dark:before:bg-muted',
-              isMe && 'before:bg-[#95ec95] dark:before:bg-emerald-800'
+                ? 'bg-[#95ec95] text-[#171717] before:-right-1 prose-headings:text-inherit prose-p:text-inherit prose-strong:text-inherit prose-a:text-inherit prose-code:text-inherit dark:bg-emerald-800 dark:text-white dark:prose-invert before:bg-[#95ec95] dark:before:bg-emerald-800'
+                : 'bg-[#f4f4f5] text-foreground before:-left-1 before:bg-[#f4f4f5] dark:bg-muted dark:before:bg-muted'
             )}
           >
             <Streamdown remarkPlugins={MESSAGE_REMARK_PLUGINS}>{msg.content}</Streamdown>
@@ -538,6 +555,7 @@ export function ChatWindow({
 }: ChatWindowProps) {
   const locale = useLocale()
   const t = useTranslations('notifications.im')
+  const { settings: siteSettings } = useSiteSettings()
   const [messages, setMessages] = React.useState<ImMessage[]>([])
   const [loading, setLoading] = React.useState(false)
   const [loadingMore, setLoadingMore] = React.useState(false)
@@ -1033,7 +1051,7 @@ export function ChatWindow({
   }
 
   const headerTitle = isSystem
-    ? t('systemNotifications')
+    ? siteSettings.site_name || t('systemNotifications')
     : conversation.peer?.full_name || conversation.peer?.username || t('unknownUser')
 
   return (
@@ -1042,8 +1060,24 @@ export function ChatWindow({
       <div className="flex h-14 shrink-0 items-center justify-between px-4 border-b">
         <div className="flex items-center gap-3 overflow-hidden">
           {isSystem ? (
-            <div className="flex size-9 items-center justify-center rounded-full bg-primary/10 text-primary shrink-0">
-              <Bell className="size-4.5" />
+            <div
+              className={cn(
+                'flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-md',
+                siteSettings.site_icon ? 'bg-primary text-primary-foreground' : 'bg-transparent'
+              )}
+            >
+              {siteSettings.site_icon ? (
+                <Image
+                  src={siteSettings.site_icon}
+                  alt={headerTitle}
+                  width={36}
+                  height={36}
+                  className="size-full object-cover"
+                  unoptimized
+                />
+              ) : (
+                <DefaultSiteIcon width={36} height={36} className="size-full" />
+              )}
             </div>
           ) : (
             <Avatar className="size-9 shrink-0">
@@ -1056,7 +1090,7 @@ export function ChatWindow({
             </Avatar>
           )}
           <div className="flex flex-col overflow-hidden">
-            <span className="font-semibold text-sm truncate">{headerTitle}</span>
+            <span className="font-bold text-sm truncate">{headerTitle}</span>
             <span className="text-muted-foreground text-xs truncate">
               {isSystem ? t('systemNoticeBadge') : `@${conversation.peer?.username}`}
             </span>
@@ -1139,9 +1173,11 @@ export function ChatWindow({
 
       {/* 底部输入框 */}
       {isReadOnly ? (
-        <div className="p-3 border-t bg-muted/20 text-center text-xs text-muted-foreground">
-          {isSystem ? t('systemNoticeReadOnly') : t('directChatReadOnly')}
-        </div>
+        isSystem ? null : (
+          <div className="p-3 border-t bg-muted/20 text-center text-xs text-muted-foreground">
+            {t('directChatReadOnly')}
+          </div>
+        )
       ) : (
         <div className="px-3 pb-3 pt-1.5">
           <div className="rounded-lg border border-input bg-background px-3 py-1.5 transition-colors focus-within:border-ring focus-within:ring-1 focus-within:ring-ring/30">

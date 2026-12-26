@@ -107,6 +107,7 @@ export function MessageCenterDialog({
               initialConversationId={initialConversationId}
               onInitialConversationHandled={onInitialConversationHandled}
               onSelectedConversationChange={setActiveConversationId}
+              onRequestClose={() => onOpenChange(false)}
             />
           )}
         </div>

@@ -33,6 +33,20 @@ mock.module('@/components/ui/dialog', () => ({
   DialogHeader: element,
   DialogTitle: element,
 }))
+mock.module('@/components/ui/hover-card', () => ({
+  HoverCard: ({ children }: React.PropsWithChildren) => <>{children}</>,
+  HoverCardTrigger: ({ render }: { render?: React.ReactNode }) => render ?? null,
+  HoverCardContent: element,
+}))
+mock.module('@/contexts/site-settings-context', () => ({
+  useSiteSettings: () => ({
+    settings: { site_name: 'Clouisle', site_icon: '' },
+    isLoading: false,
+  }),
+}))
+mock.module('@/components/default-site-icon', () => ({
+  DefaultSiteIcon: () => <span data-testid="default-site-icon" />,
+}))
 mock.module('streamdown', () => ({
   Streamdown: ({
     children,
@@ -1163,7 +1177,7 @@ test('MessageCenterContent loads conversations, applies live events and search j
   })
 
   // 系统通知会话默认选中
-  expect(nodeText(renderer.root)).toContain('systemNotifications')
+  expect(nodeText(renderer.root)).toContain('Clouisle')
   expect(imApi.listConversations).toHaveBeenCalled()
 
   // The stream has no replay: reconnect reloads the current conversation.
