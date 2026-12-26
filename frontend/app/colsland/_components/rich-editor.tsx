@@ -92,6 +92,10 @@ import {
 import { markdownTextFromRange, rangeContainsMath } from '@/lib/collab/math-copy'
 import { revokeAllMediaUrls, setMediaContext } from '@/lib/collab/media'
 import {
+  resolveBlockAlign,
+  type BlockAlign,
+} from '@/lib/collab/media-view'
+import {
   setMediaUploadListener,
   uploadErrorMessage,
   uploadProjectMedia,
@@ -99,10 +103,14 @@ import {
 import { toast } from 'sonner'
 import {
   AlignCenter,
+  AlignLeft,
+  AlignRight,
   Bold,
+  Check,
   ChevronDown,
   ClipboardPaste,
   Copy,
+  CopyPlus,
   Download,
   ExternalLink,
   Eye,
@@ -111,6 +119,7 @@ import {
   Italic,
   Palette,
   Pencil,
+  RotateCcw,
   SquareDashedMousePointer,
   Strikethrough,
   Trash2,
@@ -125,7 +134,13 @@ import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
+  ContextMenuRadioGroup,
+  ContextMenuRadioItem,
   ContextMenuSeparator,
+  ContextMenuShortcut,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu'
 import { requestMediaOpen } from '@/lib/collab/media-preview'
@@ -535,6 +550,206 @@ interface ColorPaletteProps {
  * BlockNote's `textColor`/`backgroundColor` props. Hex values render through
  * the rules registered by `registerInlineColor`.
  */
+const ALIGNABLE_MEDIA_TYPES = new Set(['image', 'video', 'audio', 'embed'])
+
+const BLOCK_TYPE_LABEL_KEYS: Record<string, string> = {
+  paragraph: 'blockTypeParagraph',
+  heading: 'blockTypeHeading',
+  quote: 'blockTypeQuote',
+  bulletListItem: 'blockTypeBulletList',
+  numberedListItem: 'blockTypeNumberedList',
+  checkListItem: 'blockTypeCheckList',
+  codeBlock: 'blockTypeCodeBlock',
+  table: 'blockTypeTable',
+  image: 'blockTypeImage',
+  video: 'blockTypeVideo',
+  audio: 'blockTypeAudio',
+  file: 'blockTypeFile',
+  embed: 'blockTypeEmbed',
+  mathBlock: 'blockTypeMath',
+}
+
+function hasResettableFormatting(
+  block: { type?: string; props?: Record<string, unknown> } | undefined,
+): boolean {
+  const props = block?.props
+  if (!props) return false
+  if (typeof props.textColor === 'string' && props.textColor && props.textColor !== 'default') return true
+  if (typeof props.backgroundColor === 'string' && props.backgroundColor && props.backgroundColor !== 'default') return true
+  if (typeof props.customTextColor === 'string' && props.customTextColor) return true
+  if (typeof props.customBackgroundColor === 'string' && props.customBackgroundColor) return true
+  if (props.previewCentered === true) return true
+  if (props.previewAlign === 'center' || props.previewAlign === 'right') return true
+  if (props.textAlignment === 'center' || props.textAlignment === 'right' || props.textAlignment === 'justify') return true
+  return false
+}
+
+function extractBlockCopyText(
+  block: { content?: unknown; props?: Record<string, unknown> } | undefined,
+): string {
+  if (!block) return ''
+  if (Array.isArray(block.content)) {
+    const joined = block.content
+      .map(item => {
+        if (typeof item === 'object' && item !== null && 'text' in item) {
+          return typeof item.text === 'string' ? item.text : ''
+        }
+        return ''
+      })
+      .join('')
+      .trim()
+    if (joined) return joined
+  }
+  const url = block.props?.url
+  if (typeof url === 'string' && url.trim()) return url.trim()
+  return ''
+}
+
+function getBlockAlign(
+  block: { type?: string; props?: Record<string, unknown> } | undefined,
+): { kind: 'media' | 'text'; value: BlockAlign } | null {
+  if (!block?.props) return null
+  if (block.type && ALIGNABLE_MEDIA_TYPES.has(block.type)) {
+    return {
+      kind: 'media',
+      value: resolveBlockAlign(
+        block.props.previewAlign,
+        block.props.previewCentered === true,
+      ),
+    }
+  }
+  if ('textAlignment' in block.props) {
+    const raw = block.props.textAlignment
+    const value: BlockAlign =
+      raw === 'center' || raw === 'right' ? raw : 'left'
+    return { kind: 'text', value }
+  }
+  return null
+}
+
+function AlignmentRow({
+  value,
+  labels,
+  onSelect,
+}: {
+  value: BlockAlign
+  labels: { title: string; left: string; center: string; right: string }
+  onSelect: (next: BlockAlign) => void
+}) {
+  const [open, setOpen] = React.useState(false)
+  const TriggerIcon =
+    value === 'center' ? AlignCenter : value === 'right' ? AlignRight : AlignLeft
+  const options: { key: BlockAlign; label: string; Icon: typeof AlignLeft }[] = [
+    { key: 'left', label: labels.left, Icon: AlignLeft },
+    { key: 'center', label: labels.center, Icon: AlignCenter },
+    { key: 'right', label: labels.right, Icon: AlignRight },
+  ]
+  return (
+    <div className="colsland-alignment-row" role="group" aria-label={labels.title}>
+      <button
+        type="button"
+        className="flex w-full cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm text-popover-foreground outline-hidden select-none hover:bg-accent hover:text-accent-foreground"
+        aria-expanded={open}
+        onMouseDown={event => event.preventDefault()}
+        onClick={event => {
+          event.preventDefault()
+          event.stopPropagation()
+          setOpen(current => !current)
+        }}
+      >
+        <TriggerIcon
+          aria-hidden="true"
+          className="size-4 shrink-0 text-muted-foreground"
+        />
+        <span className="flex-1">{labels.title}</span>
+        <ChevronDown
+          aria-hidden="true"
+          className={`size-4 text-muted-foreground transition-transform ${
+            open ? 'rotate-180' : ''
+          }`}
+        />
+      </button>
+      {open && (
+        <div
+          className="space-y-0.5 px-2 pb-1.5 pt-0.5"
+          onPointerDown={event => event.stopPropagation()}
+          onClick={event => event.stopPropagation()}
+        >
+          {options.map(({ key, label, Icon }) => (
+            <button
+              key={key}
+              type="button"
+              aria-label={label}
+              aria-pressed={value === key}
+              className={`flex w-full cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-hidden select-none transition-colors ${
+                value === key
+                  ? 'bg-accent font-medium text-accent-foreground'
+                  : 'text-popover-foreground hover:bg-accent hover:text-accent-foreground'
+              }`}
+              onMouseDown={event => event.preventDefault()}
+              onClick={event => {
+                event.preventDefault()
+                event.stopPropagation()
+                onSelect(key)
+              }}
+            >
+              <Icon className="size-4 shrink-0" aria-hidden="true" />
+              <span className="flex-1 text-left">{label}</span>
+              {value === key && (
+                <Check className="size-4 shrink-0" aria-hidden="true" />
+              )}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function ContextAlignmentSubmenu({
+  value,
+  labels,
+  onSelect,
+}: {
+  value: BlockAlign
+  labels: { title: string; left: string; center: string; right: string }
+  onSelect: (next: BlockAlign) => void
+}) {
+  const TriggerIcon =
+    value === 'center' ? AlignCenter : value === 'right' ? AlignRight : AlignLeft
+  return (
+    <ContextMenuSub>
+      <ContextMenuSubTrigger className="gap-2">
+        <TriggerIcon aria-hidden="true" />
+        {labels.title}
+      </ContextMenuSubTrigger>
+      <ContextMenuSubContent>
+        <ContextMenuRadioGroup
+          value={value}
+          onValueChange={next => {
+            if (next === 'left' || next === 'center' || next === 'right') {
+              onSelect(next)
+            }
+          }}
+        >
+          <ContextMenuRadioItem value="left" className="gap-2">
+            <AlignLeft className="size-4" aria-hidden="true" />
+            {labels.left}
+          </ContextMenuRadioItem>
+          <ContextMenuRadioItem value="center" className="gap-2">
+            <AlignCenter className="size-4" aria-hidden="true" />
+            {labels.center}
+          </ContextMenuRadioItem>
+          <ContextMenuRadioItem value="right" className="gap-2">
+            <AlignRight className="size-4" aria-hidden="true" />
+            {labels.right}
+          </ContextMenuRadioItem>
+        </ContextMenuRadioGroup>
+      </ContextMenuSubContent>
+    </ContextMenuSub>
+  )
+}
+
 function ColorPaletteItem({ editor, block, labels, onBeforeChange }: ColorPaletteProps) {
   const [open, setOpen] = React.useState(false)
   const props = block.props as Record<string, unknown>
@@ -594,7 +809,7 @@ function ColorPaletteItem({ editor, block, labels, onBeforeChange }: ColorPalett
     <div>
       <button
         type="button"
-        className="flex h-[30px] w-full items-center rounded px-3 text-left text-xs hover:bg-accent"
+        className="flex w-full cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm text-popover-foreground outline-hidden select-none hover:bg-accent hover:text-accent-foreground"
         // Keep the editor focused: the menu is portaled outside the editor,
         // so focus here would swallow undo/copy shortcuts.
         onMouseDown={event => event.preventDefault()}
@@ -606,19 +821,19 @@ function ColorPaletteItem({ editor, block, labels, onBeforeChange }: ColorPalett
       >
         <Palette
           aria-hidden="true"
-          className="me-2 size-4 shrink-0 text-muted-foreground"
+          className="size-4 shrink-0 text-muted-foreground"
         />
         <span className="flex-1">{labels.title}</span>
         <ChevronDown
           aria-hidden="true"
-          className={`size-3.5 text-muted-foreground transition-transform ${
+          className={`size-4 text-muted-foreground transition-transform ${
             open ? 'rotate-180' : ''
           }`}
         />
       </button>
       {open && (
         <div
-          className="colsland-color-palette space-y-2 px-3 pb-2 pt-1"
+          className="colsland-color-palette space-y-2 px-2 pb-2 pt-1"
           onPointerDown={event => event.stopPropagation()}
           onClick={event => event.stopPropagation()}
         >
@@ -787,7 +1002,7 @@ function SideMenuDragHandle({ dragHandleMenu }: SideMenuProps) {
           onDragStart={event => sideMenu.blockDragStart(event, blockId)}
           onDragEnd={sideMenu.blockDragEnd}
           className="bn-button"
-          icon={<GripVertical size={22} data-test="dragHandle" />}
+          icon={<GripVertical size={15} data-test="dragHandle" />}
         />
       </Components.Generic.Menu.Trigger>
       <Menu />
@@ -1103,54 +1318,122 @@ export function RichEditor({
   // pointer was over so its items can act on that block.
   const hoveredBlockIdRef = React.useRef<string | null>(null)
 
+  const applyBlockAlign = React.useCallback(
+    (blockId: string | null | undefined, next: BlockAlign) => {
+      if (!blockId) return
+      const target = editor.getBlock(blockId)
+      const info = getBlockAlign(
+        target as { type?: string; props?: Record<string, unknown> } | undefined,
+      )
+      if (!info) return
+      manualUndoRef.current?.stopCapturing()
+      if (info.kind === 'media') {
+        editor.updateBlock(blockId, {
+          props: {
+            previewAlign: next,
+            previewCentered: next === 'center',
+          } as never,
+        })
+      } else {
+        editor.updateBlock(blockId, {
+          props: { textAlignment: next } as never,
+        })
+      }
+      editor.focus()
+    },
+    [editor],
+  )
+
+  const resetBlockFormatting = React.useCallback(
+    (blockId: string | null | undefined) => {
+      if (!blockId) return
+      const target = editor.getBlock(blockId) as
+        | { type?: string; props?: Record<string, unknown> }
+        | undefined
+      if (!target?.props) return
+      const nextProps: Record<string, unknown> = {}
+      if ('textColor' in target.props) nextProps.textColor = 'default'
+      if ('backgroundColor' in target.props) nextProps.backgroundColor = 'default'
+      if ('customTextColor' in target.props) nextProps.customTextColor = ''
+      if ('customBackgroundColor' in target.props) nextProps.customBackgroundColor = ''
+      if ('textAlignment' in target.props) nextProps.textAlignment = 'left'
+      if ('previewAlign' in target.props) nextProps.previewAlign = 'left'
+      if ('previewCentered' in target.props) nextProps.previewCentered = false
+      if (Object.keys(nextProps).length === 0) return
+      manualUndoRef.current?.stopCapturing()
+      editor.updateBlock(blockId, { props: nextProps as never })
+      editor.focus()
+    },
+    [editor],
+  )
+
+  const duplicateBlock = React.useCallback(
+    (blockId: string | null | undefined) => {
+      if (!blockId) return
+      const target = editor.getBlock(blockId)
+      if (!target) return
+      manualUndoRef.current?.stopCapturing()
+      const clone: PartialBlock<typeof editor.schema.blockSchema, typeof editor.schema.inlineContentSchema, typeof editor.schema.styleSchema> = {
+        type: target.type,
+        props: { ...(target.props as Record<string, unknown>) } as never,
+        ...(target.content !== undefined ? { content: target.content as never } : {}),
+        ...(target.children && target.children.length > 0
+          ? { children: target.children as never }
+          : {}),
+      }
+      editor.insertBlocks([clone as never], target, 'after')
+      editor.focus()
+    },
+    [editor],
+  )
+
+  const alignLabels = React.useMemo(
+    () => ({
+      title: t('alignment'),
+      left: t('alignLeft'),
+      center: t('alignCenter'),
+      right: t('alignRight'),
+    }),
+    [t],
+  )
+
   const SideMenuWithActions = React.useMemo(() => {
     const CustomDragHandleMenu = () => {
-      const components = useComponentsContext()
       const blockId = hoveredBlockIdRef.current
       const block = blockId ? editor.getBlock(blockId) : undefined
-      const isMedia = block?.type === 'image' || block?.type === 'video'
-      const centered = Boolean(
-        (block?.props as Record<string, unknown> | undefined)?.previewCentered,
-      )
+      const blockLike = block as
+        | { type?: string; content?: unknown; props?: Record<string, unknown> }
+        | undefined
+      const alignInfo = getBlockAlign(blockLike)
+      const canReset = hasResettableFormatting(blockLike)
+      const blockTypeKey = block?.type
+        ? BLOCK_TYPE_LABEL_KEYS[block.type] ?? 'blockTypeDefault'
+        : 'blockTypeDefault'
+      const blockTypeLabel = t(blockTypeKey as never)
       const dragLabels = editor.dictionary?.drag_handle
-      const MenuItem = components?.Generic.Menu.Item
-      const toggleCentered = () => {
-        if (!blockId || !isMedia) return
-        manualUndoRef.current?.stopCapturing()
-        editor.updateBlock(blockId, {
-          props: { previewCentered: !centered } as never,
-        })
+      const copyTextValue = extractBlockCopyText(blockLike)
+      const copyBlockContent = () => {
+        if (!copyTextValue) return
+        void navigator.clipboard?.writeText(copyTextValue).catch(() => undefined)
       }
       const removeBlock = () => {
         if (!blockId) return
-        const block = editor.getBlock(blockId)
-        if (!block) return
+        const target = editor.getBlock(blockId)
+        if (!target) return
         manualUndoRef.current?.stopCapturing()
         const selected = editor.getSelection()?.blocks
         const targets =
-          selected && selected.some(item => item.id === block.id)
+          selected && selected.some(item => item.id === target.id)
             ? selected
-            : [block]
+            : [target]
         editor.removeBlocks(targets)
       }
       const deleteLabel = dragLabels?.delete_menuitem ?? t('deleteBlock')
       return (
         <DragHandleMenu>
-          {MenuItem ? (
-            <MenuItem icon={<Trash2 size={16} />} onClick={removeBlock}>
-              {deleteLabel}
-            </MenuItem>
-          ) : (
-            deleteLabel
-          )}
-          {isMedia && MenuItem && (
-            <MenuItem
-              icon={<AlignCenter size={16} />}
-              onClick={toggleCentered}
-            >
-              {centered ? t('mediaUncenter') : t('mediaCenter')}
-            </MenuItem>
-          )}
+          <div className="px-2 py-1.5 text-xs font-medium text-muted-foreground">
+            {blockTypeLabel}
+          </div>
           {block && (
             <ColorPaletteItem
               editor={editor}
@@ -1165,6 +1448,84 @@ export function RichEditor({
               }}
             />
           )}
+          {alignInfo && blockId && (
+            <AlignmentRow
+              value={alignInfo.value}
+              labels={alignLabels}
+              onSelect={next => applyBlockAlign(blockId, next)}
+            />
+          )}
+          {canReset && blockId && (
+            <button
+              type="button"
+              className="flex w-full cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm text-popover-foreground outline-hidden select-none hover:bg-accent hover:text-accent-foreground"
+              onMouseDown={event => event.preventDefault()}
+              onClick={event => {
+                event.preventDefault()
+                event.stopPropagation()
+                resetBlockFormatting(blockId)
+              }}
+            >
+              <RotateCcw
+                aria-hidden="true"
+                className="size-4 shrink-0 text-muted-foreground"
+              />
+              <span className="flex-1">{t('resetFormatting')}</span>
+            </button>
+          )}
+          <div className="-mx-1 my-1 h-px bg-border" role="separator" />
+          {blockId && (
+            <button
+              type="button"
+              className="flex w-full cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm text-popover-foreground outline-hidden select-none hover:bg-accent hover:text-accent-foreground"
+              onMouseDown={event => event.preventDefault()}
+              onClick={event => {
+                event.preventDefault()
+                event.stopPropagation()
+                duplicateBlock(blockId)
+              }}
+            >
+              <CopyPlus
+                aria-hidden="true"
+                className="size-4 shrink-0 text-muted-foreground"
+              />
+              <span className="flex-1">{t('duplicateBlock')}</span>
+            </button>
+          )}
+          {copyTextValue && (
+            <button
+              type="button"
+              className="flex w-full cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm text-popover-foreground outline-hidden select-none hover:bg-accent hover:text-accent-foreground"
+              onMouseDown={event => event.preventDefault()}
+              onClick={event => {
+                event.preventDefault()
+                event.stopPropagation()
+                copyBlockContent()
+              }}
+            >
+              <Copy
+                aria-hidden="true"
+                className="size-4 shrink-0 text-muted-foreground"
+              />
+              <span className="flex-1">{t('copyText')}</span>
+              <span className="ml-auto text-xs tracking-widest text-muted-foreground">
+                ⌘C
+              </span>
+            </button>
+          )}
+          <div className="-mx-1 my-1 h-px bg-border" role="separator" />
+          <button
+            type="button"
+            className="flex w-full cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm text-destructive outline-hidden select-none hover:bg-destructive/10 focus:bg-destructive/10 dark:hover:bg-destructive/20"
+            onMouseDown={event => event.preventDefault()}
+            onClick={removeBlock}
+          >
+            <Trash2 aria-hidden="true" className="size-4 shrink-0" />
+            <span className="flex-1">{deleteLabel}</span>
+            <span className="ml-auto text-xs tracking-widest text-muted-foreground">
+              Del
+            </span>
+          </button>
         </DragHandleMenu>
       )
     }
@@ -1175,7 +1536,7 @@ export function RichEditor({
       </SideMenu>
     )
     return Menu
-  }, [editor, t])
+  }, [alignLabels, applyBlockAlign, duplicateBlock, editor, resetBlockFormatting, t])
 
   React.useEffect(() => {
     editorRef.current = editor
@@ -3428,7 +3789,7 @@ export function RichEditor({
           onClose={closeHistory}
         />
       )}
-      <ContextMenuContent className="min-w-44">
+      <ContextMenuContent className="min-w-48">
           {contextMenu.kind === 'math' && contextMenu.math && (
             <>
               {canEditDocument && (
@@ -3440,6 +3801,7 @@ export function RichEditor({
               <ContextMenuItem onClick={copyMath}>
                 <Copy aria-hidden="true" />
                 {t('mathCopy')}
+                <ContextMenuShortcut>⌘C</ContextMenuShortcut>
               </ContextMenuItem>
               {canEditDocument && (
                 <>
@@ -3452,6 +3814,7 @@ export function RichEditor({
                     {contextMenu.math.type === MATH_BLOCK_TYPE
                       ? t('deleteBlock')
                       : t('deleteText')}
+                    <ContextMenuShortcut>Del</ContextMenuShortcut>
                   </ContextMenuItem>
                 </>
               )}
@@ -3459,6 +3822,37 @@ export function RichEditor({
           )}
           {contextMenu.kind === 'embed' && (
             <>
+              {canEditDocument && contextMenu.blockId && (() => {
+                const blockLike = editor.getBlock(contextMenu.blockId) as
+                  | { type?: string; props?: Record<string, unknown> }
+                  | undefined
+                const info = getBlockAlign(blockLike)
+                const canReset = hasResettableFormatting(blockLike)
+                return info || canReset ? (
+                  <>
+                    {info && (
+                      <ContextAlignmentSubmenu
+                        value={info.value}
+                        labels={alignLabels}
+                        onSelect={next => applyBlockAlign(contextMenu.blockId, next)}
+                      />
+                    )}
+                    {canReset && (
+                      <ContextMenuItem onClick={() => resetBlockFormatting(contextMenu.blockId)}>
+                        <RotateCcw aria-hidden="true" />
+                        {t('resetFormatting')}
+                      </ContextMenuItem>
+                    )}
+                    <ContextMenuSeparator />
+                  </>
+                ) : null
+              })()}
+              {canEditDocument && contextMenu.blockId && (
+                <ContextMenuItem onClick={() => editEmbed(contextMenu.blockId)}>
+                  <Pencil aria-hidden="true" />
+                  {t('editLink')}
+                </ContextMenuItem>
+              )}
               <ContextMenuItem
                 onClick={() => {
                   if (!contextMenu.embedUrl) return
@@ -3468,10 +3862,16 @@ export function RichEditor({
                 <ExternalLink aria-hidden="true" />
                 {t('openLink')}
               </ContextMenuItem>
-              {canEditDocument && contextMenu.blockId && (
-                <ContextMenuItem onClick={() => editEmbed(contextMenu.blockId)}>
-                  <Pencil aria-hidden="true" />
-                  {t('editLink')}
+              {contextMenu.embedUrl && (
+                <ContextMenuItem
+                  onClick={() => {
+                    void navigator.clipboard
+                      ?.writeText(contextMenu.embedUrl)
+                      .catch(() => undefined)
+                  }}
+                >
+                  <Copy aria-hidden="true" />
+                  {t('copyLink')}
                 </ContextMenuItem>
               )}
               {canEditDocument && contextMenu.blockId && (
@@ -3483,6 +3883,7 @@ export function RichEditor({
                   >
                     <Trash2 aria-hidden="true" />
                     {t('deleteBlock')}
+                    <ContextMenuShortcut>Del</ContextMenuShortcut>
                   </ContextMenuItem>
                 </>
               )}
@@ -3490,6 +3891,31 @@ export function RichEditor({
           )}
           {contextMenu.kind === 'media' && contextMenu.media && (
             <>
+              {canEditDocument && contextMenu.blockId && (() => {
+                const blockLike = editor.getBlock(contextMenu.blockId) as
+                  | { type?: string; props?: Record<string, unknown> }
+                  | undefined
+                const info = getBlockAlign(blockLike)
+                const canReset = hasResettableFormatting(blockLike)
+                return info || canReset ? (
+                  <>
+                    {info && (
+                      <ContextAlignmentSubmenu
+                        value={info.value}
+                        labels={alignLabels}
+                        onSelect={next => applyBlockAlign(contextMenu.blockId, next)}
+                      />
+                    )}
+                    {canReset && (
+                      <ContextMenuItem onClick={() => resetBlockFormatting(contextMenu.blockId)}>
+                        <RotateCcw aria-hidden="true" />
+                        {t('resetFormatting')}
+                      </ContextMenuItem>
+                    )}
+                    <ContextMenuSeparator />
+                  </>
+                ) : null
+              })()}
               <ContextMenuItem
                 onClick={() => {
                   if (contextMenu.media) requestMediaOpen(contextMenu.media)
@@ -3510,64 +3936,81 @@ export function RichEditor({
                 <Download aria-hidden="true" />
                 {t('download')}
               </ContextMenuItem>
+              {(contextMenu.rowItem || (canEditDocument && contextMenu.blockId)) && (
+                <ContextMenuSeparator />
+              )}
               {contextMenu.rowItem && (
-                <>
-                  <ContextMenuSeparator />
-                  <ContextMenuItem
-                    variant="destructive"
-                    onClick={() => {
-                      contextMenu.rowItem
-                        ?.querySelector<HTMLElement>(
-                          '.colsland-media-row-remove',
-                        )
-                        ?.click()
-                    }}
-                  >
-                    <Trash2 aria-hidden="true" />
-                    {t('removeFromRow')}
-                  </ContextMenuItem>
-                </>
+                <ContextMenuItem
+                  variant="destructive"
+                  onClick={() => {
+                    contextMenu.rowItem
+                      ?.querySelector<HTMLElement>(
+                        '.colsland-media-row-remove',
+                      )
+                      ?.click()
+                  }}
+                >
+                  <Trash2 aria-hidden="true" />
+                  {t('removeFromRow')}
+                </ContextMenuItem>
               )}
               {canEditDocument && contextMenu.blockId && (
-                <>
-                  <ContextMenuSeparator />
-                  <ContextMenuItem
-                    variant="destructive"
-                    onClick={() => deleteContextBlock(contextMenu.blockId)}
-                  >
-                    <Trash2 aria-hidden="true" />
-                    {t('deleteBlock')}
-                  </ContextMenuItem>
-                </>
+                <ContextMenuItem
+                  variant="destructive"
+                  onClick={() => deleteContextBlock(contextMenu.blockId)}
+                >
+                  <Trash2 aria-hidden="true" />
+                  {t('deleteBlock')}
+                  <ContextMenuShortcut>Del</ContextMenuShortcut>
+                </ContextMenuItem>
               )}
             </>
           )}
           {contextMenu.kind === 'text' && (
             <>
-              <ContextMenuItem onClick={copyText}>
-                <Copy aria-hidden="true" />
-                {t('copyText')}
-              </ContextMenuItem>
-              <ContextMenuItem onClick={() => void pasteText()}>
-                <ClipboardPaste aria-hidden="true" />
-                {t('pasteText')}
-              </ContextMenuItem>
-              <ContextMenuSeparator />
               <ContextMenuItem onClick={() => applyStyle({ bold: true })}>
                 <Bold aria-hidden="true" />
                 {t('boldText')}
+                <ContextMenuShortcut>⌘B</ContextMenuShortcut>
               </ContextMenuItem>
               <ContextMenuItem onClick={() => applyStyle({ italic: true })}>
                 <Italic aria-hidden="true" />
                 {t('italicText')}
+                <ContextMenuShortcut>⌘I</ContextMenuShortcut>
               </ContextMenuItem>
               <ContextMenuItem onClick={() => applyStyle({ underline: true })}>
                 <Underline aria-hidden="true" />
                 {t('underlineText')}
+                <ContextMenuShortcut>⌘U</ContextMenuShortcut>
               </ContextMenuItem>
               <ContextMenuItem onClick={() => applyStyle({ strike: true })}>
                 <Strikethrough aria-hidden="true" />
                 {t('strikethroughText')}
+              </ContextMenuItem>
+              {canEditDocument && contextMenu.blockId && (() => {
+                const info = getBlockAlign(
+                  editor.getBlock(contextMenu.blockId) as
+                    | { type?: string; props?: Record<string, unknown> }
+                    | undefined,
+                )
+                return info ? (
+                  <ContextAlignmentSubmenu
+                    value={info.value}
+                    labels={alignLabels}
+                    onSelect={next => applyBlockAlign(contextMenu.blockId, next)}
+                  />
+                ) : null
+              })()}
+              <ContextMenuSeparator />
+              <ContextMenuItem onClick={copyText}>
+                <Copy aria-hidden="true" />
+                {t('copyText')}
+                <ContextMenuShortcut>⌘C</ContextMenuShortcut>
+              </ContextMenuItem>
+              <ContextMenuItem onClick={() => void pasteText()}>
+                <ClipboardPaste aria-hidden="true" />
+                {t('pasteText')}
+                <ContextMenuShortcut>⌘V</ContextMenuShortcut>
               </ContextMenuItem>
               {canEditDocument && contextMenu.canDeleteText && (
                 <>
@@ -3578,6 +4021,7 @@ export function RichEditor({
                   >
                     <Trash2 aria-hidden="true" />
                     {t('deleteText')}
+                    <ContextMenuShortcut>Del</ContextMenuShortcut>
                   </ContextMenuItem>
                 </>
               )}
@@ -3585,14 +4029,47 @@ export function RichEditor({
           )}
           {contextMenu.kind === 'general' && (
             <>
+              {canEditDocument && contextMenu.blockId && (() => {
+                const blockLike = editor.getBlock(contextMenu.blockId) as
+                  | { type?: string; props?: Record<string, unknown> }
+                  | undefined
+                const info = getBlockAlign(blockLike)
+                const canReset = hasResettableFormatting(blockLike)
+                return info || canReset ? (
+                  <>
+                    {info && (
+                      <ContextAlignmentSubmenu
+                        value={info.value}
+                        labels={alignLabels}
+                        onSelect={next => applyBlockAlign(contextMenu.blockId, next)}
+                      />
+                    )}
+                    {canReset && (
+                      <ContextMenuItem onClick={() => resetBlockFormatting(contextMenu.blockId)}>
+                        <RotateCcw aria-hidden="true" />
+                        {t('resetFormatting')}
+                      </ContextMenuItem>
+                    )}
+                    <ContextMenuSeparator />
+                  </>
+                ) : null
+              })()}
               <ContextMenuItem onClick={() => void pasteText()}>
                 <ClipboardPaste aria-hidden="true" />
                 {t('pasteText')}
+                <ContextMenuShortcut>⌘V</ContextMenuShortcut>
               </ContextMenuItem>
               <ContextMenuItem onClick={selectAllText}>
                 <SquareDashedMousePointer aria-hidden="true" />
                 {t('selectAllText')}
+                <ContextMenuShortcut>⌘A</ContextMenuShortcut>
               </ContextMenuItem>
+              {canEditDocument && contextMenu.blockId && (
+                <ContextMenuItem onClick={() => duplicateBlock(contextMenu.blockId)}>
+                  <CopyPlus aria-hidden="true" />
+                  {t('duplicateBlock')}
+                </ContextMenuItem>
+              )}
               {canEditDocument && contextMenu.blockId && (
                 <>
                   <ContextMenuSeparator />
@@ -3602,6 +4079,7 @@ export function RichEditor({
                   >
                     <Trash2 aria-hidden="true" />
                     {t('deleteBlock')}
+                    <ContextMenuShortcut>Del</ContextMenuShortcut>
                   </ContextMenuItem>
                 </>
               )}

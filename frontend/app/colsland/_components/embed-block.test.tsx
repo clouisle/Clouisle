@@ -377,3 +377,61 @@ test('editing an existing embed focuses the URL field', async () => {
     mounted.close()
   }
 })
+
+test('embed block supports resizing width/height and alignment classes', async () => {
+  const mounted = mountEditor()
+  try {
+    mounted.editor.insertBlocks(
+      [
+        {
+          type: 'embed',
+          props: {
+            url: 'https://example.com/page',
+            previewWidth: 480,
+            previewHeight: 320,
+            previewAlign: 'right',
+          },
+        },
+      ] as never,
+      mounted.editor.document[0],
+      'after',
+    )
+    await settle()
+    const root = mounted.host.querySelector<HTMLElement>('.colsland-embed-root')!
+    expect(root.style.width).toBe('480px')
+    expect(root.classList.contains('colsland-align-right')).toBe(true)
+
+    const widthHandle = mounted.host.querySelector<HTMLElement>('.colsland-embed-resize-x')!
+    widthHandle.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 500 }))
+    widthHandle.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 420 }))
+    widthHandle.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 420 }))
+    await settle(50)
+    const resizedBlock = mounted.editor.document.find(block => block.type === 'embed')
+    expect((resizedBlock?.props as Record<string, unknown>)?.previewWidth).toBe(400)
+
+    mounted.host.querySelector<HTMLButtonElement>('.colsland-embed-button')!.click()
+    await settle()
+    const frameWrap = mounted.host.querySelector<HTMLElement>('.colsland-embed-frame-wrap')!
+    expect(frameWrap.style.height).toBe('320px')
+    expect(frameWrap.classList.contains('colsland-embed-frame-sized')).toBe(true)
+
+    const heightHandle = mounted.host.querySelector<HTMLElement>('.colsland-embed-resize-y')!
+    heightHandle.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientY: 400 }))
+    heightHandle.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientY: 460 }))
+    heightHandle.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientY: 460 }))
+    await settle(50)
+    const heightUpdated = mounted.editor.document.find(block => block.type === 'embed')
+    expect((heightUpdated?.props as Record<string, unknown>)?.previewHeight).toBe(380)
+
+    const cornerHandle = mounted.host.querySelector<HTMLElement>('.colsland-embed-resize-corner')!
+    cornerHandle.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 400, clientY: 400 }))
+    cornerHandle.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 450, clientY: 440 }))
+    cornerHandle.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 450, clientY: 440 }))
+    await settle(50)
+    const cornerUpdated = mounted.editor.document.find(block => block.type === 'embed')
+    expect((cornerUpdated?.props as Record<string, unknown>)?.previewWidth).toBe(450)
+    expect((cornerUpdated?.props as Record<string, unknown>)?.previewHeight).toBe(420)
+  } finally {
+    mounted.close()
+  }
+})

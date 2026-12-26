@@ -182,6 +182,28 @@ export type PlatformMessages = {
       mathPlaceholder: string
       mediaCenter: string
       mediaUncenter: string
+      alignment: string
+      alignLeft: string
+      alignCenter: string
+      alignRight: string
+      duplicateBlock: string
+      resetFormatting: string
+      copyLink: string
+      blockTypeParagraph: string
+      blockTypeHeading: string
+      blockTypeQuote: string
+      blockTypeBulletList: string
+      blockTypeNumberedList: string
+      blockTypeCheckList: string
+      blockTypeCodeBlock: string
+      blockTypeTable: string
+      blockTypeImage: string
+      blockTypeVideo: string
+      blockTypeAudio: string
+      blockTypeFile: string
+      blockTypeEmbed: string
+      blockTypeMath: string
+      blockTypeDefault: string
       colorText: string
       colorBackground: string
       colorCustom: string

@@ -108,10 +108,99 @@
   margin-block: 4px;
 }
 
-/* Menus opened at the block handle must stay inside narrow viewports. */
-.bn-mantine .bn-menu-dropdown {
+/* Block handle buttons (+ and drag grip): softer muted gray, slightly smaller
+   footprint, smooth enter/exit transitions, and an extended left-gutter hover
+   area covering the handle and the vertical span beneath it. */
+.bn-mantine .bn-side-menu {
+  gap: 2px;
+  padding-right: 4px;
+  transition: opacity 160ms ease, transform 160ms ease;
+  animation: colsland-side-menu-in 160ms ease-out;
+}
+
+@keyframes colsland-side-menu-in {
+  from {
+    opacity: 0;
+    transform: translateX(-3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.bn-mantine .bn-side-menu .bn-button,
+.bn-mantine .bn-side-menu button,
+.bn-side-menu button {
+  width: 22px;
+  height: 22px;
+  min-width: 22px;
+  min-height: 22px;
+  padding: 2px;
+  border-radius: var(--radius-sm, 0.25rem);
+  color: color-mix(in srgb, var(--muted-foreground) 65%, transparent);
+  background-color: transparent;
+  cursor: pointer;
+  transition: color 140ms ease, background-color 140ms ease, opacity 160ms ease;
+}
+
+.bn-mantine .bn-side-menu .bn-button svg,
+.bn-mantine .bn-side-menu button svg,
+.bn-side-menu button svg {
+  width: 15px !important;
+  height: 15px !important;
+}
+
+.bn-mantine .bn-side-menu .bn-button:hover,
+.bn-mantine .bn-side-menu button:hover,
+.bn-side-menu button:hover {
+  color: var(--foreground);
+  background-color: var(--accent);
+}
+
+.colsland-rich-editor .bn-block-outer {
+  position: relative;
+}
+
+.colsland-rich-editor .bn-block-outer::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -52px;
+  width: 52px;
+  pointer-events: auto;
+}
+
+/* Menus opened at the block handle match the right-click ContextMenu tokens
+   and stay inside narrow viewports. */
+.bn-mantine .bn-menu-dropdown,
+.bn-mantine .bn-drag-handle-menu {
+  min-width: 12rem;
   max-width: calc(100vw - 1rem);
+  padding: 0.25rem;
+  border: 0;
+  border-radius: var(--radius-md, 0.375rem);
+  background-color: var(--popover, var(--background, #fff));
+  color: var(--popover-foreground, var(--foreground, #111827));
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--foreground, #111827) 10%, transparent),
+    0 4px 6px -1px rgb(0 0 0 / 0.1),
+    0 2px 4px -2px rgb(0 0 0 / 0.1);
   box-sizing: border-box;
+}
+
+.bn-mantine .bn-drag-handle-menu .mantine-Menu-item {
+  border-radius: var(--radius-sm, 0.25rem);
+  padding: 0.375rem 0.5rem;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  color: var(--popover-foreground, var(--foreground, #111827));
+}
+
+.bn-mantine .bn-drag-handle-menu .mantine-Menu-item:hover {
+  background-color: var(--accent);
+  color: var(--accent-foreground);
 }
 
 /* BlockNote portals menus outside the editor element. Each color section has
