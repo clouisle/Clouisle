@@ -207,7 +207,11 @@ def test_generate_posts_payload_and_parses_response_formats():
             "Safety rejection",
         ),
         (httpx2.Response(400, json={"error": {}}), InvalidRequestError, None),
-        (httpx2.Response(400, text="plain bad request"), InvalidRequestError, "plain bad request"),
+        (
+            httpx2.Response(400, text="plain bad request"),
+            InvalidRequestError,
+            "plain bad request",
+        ),
         (httpx2.Response(400, content=b""), InvalidRequestError, None),
         (httpx2.Response(503, text="offline"), ProviderError, "Image API error"),
         (

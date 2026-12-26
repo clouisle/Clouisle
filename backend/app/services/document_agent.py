@@ -290,9 +290,7 @@ def _node_text(node: Any) -> str:
             return f"@{label}" if label else "@"
         if node.tag == AGENT_MENTION_TAG:
             label = (
-                node.attributes.get("label")
-                or node.attributes.get("agentName")
-                or ""
+                node.attributes.get("label") or node.attributes.get("agentName") or ""
             )
             return f"@{label}" if label else "@"
         if node.tag == "link":
@@ -1125,7 +1123,11 @@ async def _search(context: DocumentAgentContext, arguments: dict[str, Any]) -> s
         label = _short_type(row.get("type"), row.get("level"))
         preview = str(row.get("preview") or "")
         media = _format_media_tags(row.get("media") or [])
-        line = f"- [{row['id']}] {label}: {preview}{media}" if preview else f"- [{row['id']}] {label}{media}"
+        line = (
+            f"- [{row['id']}] {label}: {preview}{media}"
+            if preview
+            else f"- [{row['id']}] {label}{media}"
+        )
         footer_reserve = 48
         if selected and used + 1 + len(line) + footer_reserve > MAX_CALL_CHARS:
             truncated = True
@@ -1230,7 +1232,11 @@ async def _read_section(
         if len(full_text) > MAX_BLOCK_CHARS:
             truncated = True
             clipped += "…"
-        entry = f"[{block['id']}] {label}: {clipped}{media}" if clipped else f"[{block['id']}] {label}{media}"
+        entry = (
+            f"[{block['id']}] {label}: {clipped}{media}"
+            if clipped
+            else f"[{block['id']}] {label}{media}"
+        )
         footer_reserve = 48
         if (
             used + 1 + len(entry) + footer_reserve > MAX_CALL_CHARS

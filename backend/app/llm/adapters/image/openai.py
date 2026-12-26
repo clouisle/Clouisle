@@ -137,9 +137,7 @@ class OpenAIImageAdapter(BaseImageAdapter):
                 except ValueError as e:
                     content_type = response.headers.get("content-type", "unknown")
                     body_preview = response.text.strip()[:200]
-                    detail = (
-                        f"body={body_preview!r}" if body_preview else "empty body"
-                    )
+                    detail = f"body={body_preview!r}" if body_preview else "empty body"
                     raise ProviderError(
                         message=(
                             f"Image API returned non-JSON response "

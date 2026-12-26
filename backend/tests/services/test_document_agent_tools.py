@@ -660,8 +660,18 @@ def test_blocks_from_json_and_yjs_cover_tables_checklists_embeds_links_mentions_
                 "content": {
                     "type": "tableContent",
                     "rows": [
-                        {"cells": [[{"type": "text", "text": "Name"}], [{"type": "text", "text": "Role"}]]},
-                        {"cells": ["Alice", {"content": [{"type": "text", "text": "PM"}]}]},
+                        {
+                            "cells": [
+                                [{"type": "text", "text": "Name"}],
+                                [{"type": "text", "text": "Role"}],
+                            ]
+                        },
+                        {
+                            "cells": [
+                                "Alice",
+                                {"content": [{"type": "text", "text": "PM"}]},
+                            ]
+                        },
                     ],
                 },
             },
@@ -728,7 +738,9 @@ def test_blocks_from_json_and_yjs_cover_tables_checklists_embeds_links_mentions_
     p.children.append(XmlText(" "))
     _add(p, "agentMention", {"label": "Reviewer"})
 
-    yjs_by_id = {b["id"]: b["text"] for b in document_agent.blocks_from_yjs(doc.get_update())}
+    yjs_by_id = {
+        b["id"]: b["text"] for b in document_agent.blocks_from_yjs(doc.get_update())
+    }
     assert yjs_by_id["y-todo"] == "[x] Done"
     assert yjs_by_id["y-tbl"] == "| Col1 | Col2 |\n| Val1 | Val2 |"
     assert yjs_by_id["y-emb"] == "Spec (https://example.com/spec)"

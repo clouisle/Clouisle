@@ -49,6 +49,12 @@ mock.module('@/components/ui/context-menu', () => {
       </button>
     ),
     ContextMenuSeparator: () => <hr />,
+    ContextMenuShortcut: passthrough('span'),
+    ContextMenuSub: passthrough('div'),
+    ContextMenuSubTrigger: passthrough('div'),
+    ContextMenuSubContent: passthrough('div'),
+    ContextMenuRadioGroup: passthrough('div'),
+    ContextMenuRadioItem: passthrough('div'),
   }
 })
 
@@ -126,7 +132,7 @@ async function openMenu(target: Element) {
 
 function menuButton(label: string): HTMLButtonElement {
   const found = menuButtons().find(
-    button => button.textContent?.trim() === label,
+    button => button.textContent?.startsWith(label),
   )
   if (!found) {
     throw new Error(
@@ -253,8 +259,8 @@ test('context menu edits, copies and deletes formula nodes', async () => {
   await openMenu(inline)
   expect(menuButtons().map(button => button.textContent)).toEqual([
     'Edit formula',
-    'Copy formula',
-    'Delete',
+    'Copy formula⌘C',
+    'DeleteDel',
   ])
   await act(async () => {
     menuButton('Copy formula').click()
@@ -271,8 +277,8 @@ test('context menu edits, copies and deletes formula nodes', async () => {
   await openMenu(block)
   expect(menuButtons().map(button => button.textContent)).toEqual([
     'Edit formula',
-    'Copy formula',
-    'Delete block',
+    'Copy formula⌘C',
+    'Delete blockDel',
   ])
   await act(async () => {
     menuButton('Edit formula').click()
@@ -359,7 +365,7 @@ test('read-only editors show formulas but hide editing and deleting', async () =
   ).toBe('true')
   await openMenu(block)
   expect(menuButtons().map(button => button.textContent)).toEqual([
-    'Copy formula',
+    'Copy formula⌘C',
   ])
   await act(async () => {
     menuButton('Copy formula').click()

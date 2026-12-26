@@ -209,6 +209,7 @@ async def get_file_tree(
         summary["asset_count"] = len(doc_assets)
         summary["assets"] = [serialize_asset(link) for link in doc_assets]
         return summary
+
     documents_by_folder: dict[UUID | None, list[ProjectDocument]] = {}
     for document in documents:
         documents_by_folder.setdefault(document.folder_id, []).append(document)
