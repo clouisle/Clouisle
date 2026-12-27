@@ -53,6 +53,15 @@ msgstr "Configured agent model is unavailable"
 msgid "agent_not_found"
 msgstr "Agent not found"
 
+msgid "agent_run_not_found"
+msgstr "Agent run not found"
+
+msgid "orchestration_waiting_workflow_hint"
+msgstr "This workflow run is waiting for human approval or input. Open run_url to approve, reject, or submit inputs."
+
+msgid "orchestration_waiting_agent_hint"
+msgstr "This agent run is waiting for user answer or tool approval. Open run_url in the conversation UI to respond."
+
 msgid "agent_not_published"
 msgstr "Agent is not published"
 
@@ -3212,6 +3221,33 @@ msgstr "Restore From Trash"
 
 msgid "tool_colsland_add_project_asset"
 msgstr "Upload Project Asset"
+
+msgid "tool_platform_list_workflows"
+msgstr "List Workflows"
+
+msgid "tool_platform_get_workflow"
+msgstr "Get Workflow Details"
+
+msgid "tool_platform_run_workflow"
+msgstr "Run Workflow"
+
+msgid "tool_platform_get_workflow_run"
+msgstr "Get Workflow Run"
+
+msgid "tool_platform_cancel_workflow_run"
+msgstr "Cancel Workflow Run"
+
+msgid "tool_platform_list_agents"
+msgstr "List Agents"
+
+msgid "tool_platform_call_agent"
+msgstr "Call Agent"
+
+msgid "tool_platform_get_agent_run"
+msgstr "Get Agent Run"
+
+msgid "tool_platform_cancel_agent_run"
+msgstr "Cancel Agent Run"
 
 msgid "tool_name_exists"
 msgstr "Tool with this name already exists"

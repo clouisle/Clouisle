@@ -52,6 +52,15 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "zh": "该智能体名称已存在",
     },
     "agent_not_found": {"en": "Agent not found", "zh": "智能体未找到"},
+    "agent_run_not_found": {"en": "Agent run not found", "zh": "智能体运行记录未找到"},
+    "orchestration_waiting_workflow_hint": {
+        "en": "This workflow run is waiting for human approval or input. Open run_url to approve, reject, or submit inputs.",
+        "zh": "该工作流运行正在等待人工审批或输入，请打开 run_url 在界面中批准、驳回或提交输入。",
+    },
+    "orchestration_waiting_agent_hint": {
+        "en": "This agent run is waiting for user answer or tool approval. Open run_url in the conversation UI to respond.",
+        "zh": "该智能体运行正在等待用户回答或工具审批，请打开 run_url 在对话界面中处理。",
+    },
     "agent_not_published": {"en": "Agent is not published", "zh": "智能体未发布"},
     "agent_published": {"en": "Agent published successfully", "zh": "智能体发布成功"},
     "agent_run_auth_error": {
@@ -3887,6 +3896,15 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "tool_colsland_list_trash": {"en": "View Project Trash", "zh": "查看项目回收站"},
     "tool_colsland_restore_from_trash": {"en": "Restore From Trash", "zh": "从回收站恢复"},
     "tool_colsland_add_project_asset": {"en": "Upload Project Asset", "zh": "上传项目文件"},
+    "tool_platform_list_workflows": {"en": "List Workflows", "zh": "列出工作流"},
+    "tool_platform_get_workflow": {"en": "Get Workflow Details", "zh": "查看工作流详情"},
+    "tool_platform_run_workflow": {"en": "Run Workflow", "zh": "运行工作流"},
+    "tool_platform_get_workflow_run": {"en": "Get Workflow Run", "zh": "查询工作流运行"},
+    "tool_platform_cancel_workflow_run": {"en": "Cancel Workflow Run", "zh": "取消工作流运行"},
+    "tool_platform_list_agents": {"en": "List Agents", "zh": "列出智能体"},
+    "tool_platform_call_agent": {"en": "Call Agent", "zh": "调用智能体"},
+    "tool_platform_get_agent_run": {"en": "Get Agent Run", "zh": "查询智能体运行"},
+    "tool_platform_cancel_agent_run": {"en": "Cancel Agent Run", "zh": "取消智能体运行"},
     "tool_knowledge_search": {"en": "Knowledge Search", "zh": "知识库搜索"},
     "tool_name_ambiguous": {
         "en": "Multiple tools share this name; pass team_id to disambiguate",

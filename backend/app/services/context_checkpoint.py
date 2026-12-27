@@ -68,6 +68,11 @@ TIME_BASED_CLEARABLE_TOOLS = frozenset(
         "colsland_search_documents",
         "colsland_list_document_history",
         "colsland_list_trash",
+        "platform_list_workflows",
+        "platform_get_workflow",
+        "platform_get_workflow_run",
+        "platform_list_agents",
+        "platform_get_agent_run",
     }
 )
 DEFAULT_TIME_BASED_MICROCOMPACT_GAP_MINUTES = 60

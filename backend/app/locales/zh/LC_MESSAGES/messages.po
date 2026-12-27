@@ -53,6 +53,15 @@ msgstr "配置的智能体模型不可用"
 msgid "agent_not_found"
 msgstr "智能体未找到"
 
+msgid "agent_run_not_found"
+msgstr "智能体运行记录未找到"
+
+msgid "orchestration_waiting_workflow_hint"
+msgstr "该工作流运行正在等待人工审批或输入，请打开 run_url 在界面中批准、驳回或提交输入。"
+
+msgid "orchestration_waiting_agent_hint"
+msgstr "该智能体运行正在等待用户回答或工具审批，请打开 run_url 在对话界面中处理。"
+
 msgid "agent_not_published"
 msgstr "智能体未发布"
 
@@ -3046,6 +3055,33 @@ msgstr "从回收站恢复"
 
 msgid "tool_colsland_add_project_asset"
 msgstr "上传项目文件"
+
+msgid "tool_platform_list_workflows"
+msgstr "列出工作流"
+
+msgid "tool_platform_get_workflow"
+msgstr "查看工作流详情"
+
+msgid "tool_platform_run_workflow"
+msgstr "运行工作流"
+
+msgid "tool_platform_get_workflow_run"
+msgstr "查询工作流运行"
+
+msgid "tool_platform_cancel_workflow_run"
+msgstr "取消工作流运行"
+
+msgid "tool_platform_list_agents"
+msgstr "列出智能体"
+
+msgid "tool_platform_call_agent"
+msgstr "调用智能体"
+
+msgid "tool_platform_get_agent_run"
+msgstr "查询智能体运行"
+
+msgid "tool_platform_cancel_agent_run"
+msgstr "取消智能体运行"
 
 msgid "tool_name_exists"
 msgstr "该工具名称已存在"
