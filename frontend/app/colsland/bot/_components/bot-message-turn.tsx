@@ -180,8 +180,12 @@ function BotBubbleMarkdown({
   isStreaming: boolean
 }) {
   return (
-    <div className="prose prose-sm max-w-none break-words text-[15px] leading-[1.6] text-foreground dark:prose-invert [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_p]:my-1.5 [&_pre]:overflow-x-auto [&_pre]:rounded-xl">
+    <div className="break-words text-[15px] leading-[1.6] text-foreground [&_p]:my-1.5 [&_pre]:overflow-x-auto [&_pre]:rounded-xl">
       <Streamdown
+        className={cn(
+          'space-y-2 [&_h1]:text-[17px] [&_h2]:text-base [&_:is(h3,h4,h5,h6)]:text-[15px]',
+          '[&_:is(h1,h2,h3,h4,h5,h6)]:mt-0 [&_:is(h1,h2,h3,h4,h5,h6)]:leading-snug',
+        )}
         isAnimating={isStreaming}
         plugins={isStreaming ? streamingBotStreamdownPlugins : botStreamdownPlugins}
         rehypePlugins={BOT_REHYPE_PLUGINS}
