@@ -393,4 +393,32 @@ describe('ChatInput', () => {
     expect(onSubmit).not.toHaveBeenCalled()
   })
 
+  test('renders selected reference images, allows removing them, and enables submit', () => {
+    const onSubmit = mock(() => undefined)
+    const onRemoveImageReference = mock(() => undefined)
+    const tree = renderChatInput({
+      value: '',
+      imageReferences: [{ asset_ref: 'ref-1', url: 'https://files.example.test/ref-1.png' }],
+      onRemoveImageReference,
+      onSubmit,
+    })
+
+    expect(tree.root.findByProps({ 'data-testid': 'reference-image-preview' })).toBeTruthy()
+    const removeButton = buttons(tree).find((button) => button.props['aria-label'] === 'removeReferenceImage')
+    expect(removeButton).toBeTruthy()
+
+    const sendButton = buttons(tree).find((button) => button.props['aria-label'] === 'send')
+    expect(sendButton?.props.disabled).toBe(false)
+
+    act(() => {
+      removeButton?.props.onClick()
+    })
+    expect(onRemoveImageReference).toHaveBeenCalledWith('ref-1')
+
+    act(() => {
+      sendButton?.props.onClick()
+    })
+    expect(onSubmit).toHaveBeenCalledWith('', undefined)
+  })
+
 })

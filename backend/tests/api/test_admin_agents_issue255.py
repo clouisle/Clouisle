@@ -132,6 +132,7 @@ async def test_list_agents_applies_all_filters_and_serializes(monkeypatch):
     item = agent()
     query = Query([item], count=1)
     monkeypatch.setattr(agents.Agent, "all", lambda: query)
+    monkeypatch.setattr(agents.Agent, "filter", lambda **_kwargs: query)
     monkeypatch.setattr(agents, "_get_model_info_map", AsyncMock(return_value={}))
     monkeypatch.setattr(
         agents, "build_agent_list_out", AsyncMock(return_value={"id": str(item.id)})

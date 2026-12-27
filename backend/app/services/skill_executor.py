@@ -258,8 +258,10 @@ class SkillExecutor:
                     "When writing Python or Node scripts, prefer relative output paths such as "
                     "output/report.docx or derive paths from the working directory instead of "
                     "hardcoding /workspace/... inside the script. Verify the final paths with bash "
-                    "commands such as ls/find/file, then call the artifact tool to generate Markdown "
-                    "download links. Include those Markdown links directly in your final answer."
+                    "commands such as ls/find/file, then call the artifact tool to "
+                    "publish them; the interface artifact panel displays collected files "
+                    "automatically, so do not include Markdown links or download URLs "
+                    "for them in your final answer."
                 ),
                 "status": "loaded",
             },

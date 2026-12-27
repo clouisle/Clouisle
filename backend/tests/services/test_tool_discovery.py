@@ -6,6 +6,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from app.llm.tools import tool_registry
+from app.llm.tools.builtin import register_all_builtin_tools
 from app.llm.types import ToolDefinition
 from app.services.tool_discovery import (
     DISCOVER_TOOLS_TOOL,
@@ -86,18 +88,51 @@ async def test_large_catalog_keeps_core_and_adds_discovery_tools():
 
 
 @pytest.mark.asyncio
-async def test_only_configured_sandbox_tools_are_visible_in_large_catalog():
+async def test_large_catalog_keeps_only_configured_builtin_tools_visible():
+    register_all_builtin_tools()
     tools = [
         *_mcp_catalog(30),
-        _schema("bash", "Run commands in the sandbox"),
-        _schema("read", "Read a sandbox file"),
+        *tool_registry.to_openai_tools(["web_search", "generate_image"]),
+        *tool_registry.to_openai_sandbox_tools(["bash", "read", "artifact"]),
+        _schema("search_memory"),
+        _schema("search_knowledge_base"),
+        _schema("custom_acme_search"),
+        _schema("skill_report"),
     ]
     state = await build_tool_discovery(tools)
     assert state is not None
     visible = {tool["function"]["name"] for tool in state.tools_for_turn()}
-    assert {"bash", "read"} <= visible
-    assert "edit" not in visible and "write" not in visible
-    assert not any(name.startswith("mcp_") for name in visible)
+    assert visible == {
+        DISCOVER_TOOLS_TOOL,
+        LOAD_TOOLS_TOOL,
+        UNLOAD_TOOLS_TOOL,
+        "ask_user",
+        "knowledge_search",
+        "read_tool_result",
+        "list_assets",
+        "web_search",
+        "generate_image",
+        "bash",
+        "read",
+        "artifact",
+        "search_memory",
+        "search_knowledge_base",
+    }
+    found = json.loads(await state.execute(DISCOVER_TOOLS_TOOL, {"query": "artifact"}))
+    assert found["tools"] == []
+    unloaded = json.loads(
+        await state.execute(UNLOAD_TOOLS_TOOL, {"names": ["web_search", "artifact"]})
+    )
+    assert unloaded["always_visible"] == ["web_search", "artifact"]
+    assert unloaded["unloaded"] == []
+
+
+@pytest.mark.asyncio
+async def test_builtin_only_catalog_does_not_enable_discovery_over_schema_budget():
+    register_all_builtin_tools()
+    tools = tool_registry.to_openai_tools(["web_search"])
+    assert estimate_tool_schema_tokens(tools) > 1
+    assert await build_tool_discovery(tools, schema_token_budget=1) is None
 
 
 @pytest.mark.asyncio

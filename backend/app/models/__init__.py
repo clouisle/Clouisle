@@ -161,6 +161,7 @@ from .im import (
     ImMessageType,
 )
 from .colsland import (
+    ColslandBot,
     Project,
     ProjectAgent,
     ProjectAsset,
@@ -328,6 +329,7 @@ __all__ = [
     "ImMessage",
     "ImMessageStatus",
     "ImMessageType",
+    "ColslandBot",
     "Project",
     "ProjectMember",
     "ProjectMemberRole",

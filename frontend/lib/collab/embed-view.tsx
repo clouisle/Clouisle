@@ -6,6 +6,7 @@ import { createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ExternalLink, Globe, Pencil, Play } from 'lucide-react'
 
+import { resolveBlockAlign, type BlockAlign } from './media-view'
 import './embed-view.css'
 
 /**
@@ -23,6 +24,9 @@ const LABELS = {
     apply: 'Embed',
     invalid: 'Only http(s) links can be embedded.',
     blocked: 'This site may refuse to be embedded.',
+    resize: 'Resize',
+    resizeWidth: 'Resize width',
+    resizeHeight: 'Resize height',
   },
   zh: {
     load: '加载页面',
@@ -33,6 +37,9 @@ const LABELS = {
     apply: '嵌入',
     invalid: '仅支持 http(s) 链接。',
     blocked: '该网站可能不允许被嵌入。',
+    resize: '调整大小',
+    resizeWidth: '调整宽度',
+    resizeHeight: '调整高度',
   },
 } as const
 
@@ -172,28 +179,154 @@ function hostLabel(raw: string): string {
   }
 }
 
+const MIN_EMBED_WIDTH = 240
+const MIN_EMBED_HEIGHT = 180
+
+type ResizeAxis = 'x' | 'y' | 'xy'
+
+/**
+ * Track which embed blocks the reader has explicitly loaded during this page
+ * session so resizing or aligning an open iframe never collapses it back to the
+ * facade when BlockNote re-renders the node view.
+ */
+const loadedEmbedUrls = new Map<string, string>()
+
 export interface EmbedViewProps {
   url: string
   title?: string
+  width?: number
+  height?: number
+  align?: BlockAlign
+  centered?: boolean
+  initialLoaded?: boolean
+  onLoadedChange?: (loaded: boolean) => void
   editable?: boolean
   onChange?: (next: { url: string; title: string }) => void
+  onSizeChange?: (next: { width?: number; height?: number }) => void
 }
 
-export function EmbedView({ url, title, editable = false, onChange }: EmbedViewProps) {
+export function EmbedView({
+  url,
+  title,
+  width,
+  height,
+  align,
+  centered = false,
+  initialLoaded = false,
+  onLoadedChange,
+  editable = false,
+  onChange,
+  onSizeChange,
+}: EmbedViewProps) {
   const inputRef = React.useRef<HTMLInputElement | null>(null)
+  const frameWrapRef = React.useRef<HTMLDivElement | null>(null)
   const [draft, setDraft] = React.useState(url)
   const [editing, setEditing] = React.useState(!url)
-  const [loaded, setLoaded] = React.useState(false)
+  const [loaded, setLoaded] = React.useState(initialLoaded)
   const [invalid, setInvalid] = React.useState(false)
+  const [committedWidth, setCommittedWidth] = React.useState<number | undefined>(
+    width && width > 0 ? width : undefined,
+  )
+  const [committedHeight, setCommittedHeight] = React.useState<number | undefined>(
+    height && height > 0 ? height : undefined,
+  )
+  const [draftSize, setDraftSize] = React.useState<{ width?: number; height?: number } | null>(null)
+  const dragRef = React.useRef<{
+    axis: ResizeAxis
+    startX: number
+    startY: number
+    startWidth: number
+    startHeight: number
+    nextWidth?: number
+    nextHeight?: number
+  } | null>(null)
 
   const source = resolveEmbedUrl(url)
+  const resolvedAlign = resolveBlockAlign(align, centered)
+  const appliedWidth = draftSize?.width ?? committedWidth
+  const appliedHeight = draftSize?.height ?? committedHeight
+  const resizing = draftSize !== null
 
+  const previousUrlRef = React.useRef(url)
   React.useEffect(() => {
+    if (previousUrlRef.current === url) return
+    previousUrlRef.current = url
     setDraft(url)
     setEditing(!url)
     setLoaded(false)
+    onLoadedChange?.(false)
     setInvalid(false)
-  }, [url])
+  }, [onLoadedChange, url])
+
+  React.useEffect(() => {
+    setCommittedWidth(width && width > 0 ? width : undefined)
+  }, [width])
+
+  React.useEffect(() => {
+    setCommittedHeight(height && height > 0 ? height : undefined)
+  }, [height])
+
+  const beginResize =
+    (axis: ResizeAxis) => (event: React.PointerEvent<HTMLSpanElement>) => {
+      if (!editable || !onSizeChange) return
+      const rootRect = rootRef.current?.getBoundingClientRect()
+      const frameRect = frameWrapRef.current?.getBoundingClientRect()
+      const startWidth = appliedWidth ?? rootRect?.width ?? MIN_EMBED_WIDTH
+      const startHeight = appliedHeight ?? frameRect?.height ?? MIN_EMBED_HEIGHT
+      dragRef.current = {
+        axis,
+        startX: event.clientX,
+        startY: event.clientY,
+        startWidth,
+        startHeight,
+      }
+      setDraftSize({
+        width: axis === 'y' ? committedWidth : Math.round(startWidth),
+        height: axis === 'x' ? committedHeight : Math.round(startHeight),
+      })
+      event.currentTarget.setPointerCapture?.(event.pointerId)
+      event.preventDefault()
+      event.stopPropagation()
+    }
+
+  const moveResize = (event: React.PointerEvent<HTMLSpanElement>) => {
+    const drag = dragRef.current
+    if (!drag) return
+    const nextWidth =
+      drag.axis === 'x' || drag.axis === 'xy'
+        ? Math.max(MIN_EMBED_WIDTH, Math.round(drag.startWidth + event.clientX - drag.startX))
+        : drag.nextWidth
+    const nextHeight =
+      drag.axis === 'y' || drag.axis === 'xy'
+        ? Math.max(MIN_EMBED_HEIGHT, Math.round(drag.startHeight + event.clientY - drag.startY))
+        : drag.nextHeight
+    drag.nextWidth = nextWidth
+    drag.nextHeight = nextHeight
+    setDraftSize({
+      width: drag.axis === 'y' ? committedWidth : nextWidth,
+      height: drag.axis === 'x' ? committedHeight : nextHeight,
+    })
+  }
+
+  const endResize = () => {
+    const drag = dragRef.current
+    if (drag && onSizeChange) {
+      const payload: { width?: number; height?: number } = {}
+      if ((drag.axis === 'x' || drag.axis === 'xy') && drag.nextWidth != null) {
+        setCommittedWidth(drag.nextWidth)
+        payload.width = drag.nextWidth
+      }
+      if ((drag.axis === 'y' || drag.axis === 'xy') && drag.nextHeight != null) {
+        setCommittedHeight(drag.nextHeight)
+        payload.height = drag.nextHeight
+      }
+      if (payload.width !== undefined || payload.height !== undefined) {
+        onSizeChange(payload)
+      }
+    }
+    dragRef.current = null
+    setDraftSize(null)
+  }
 
   // ProseMirror handles clicks inside a node view on mouseup and calls
   // view.focus(), which blurs the control the browser just focused. Keep the
@@ -281,7 +414,11 @@ export function EmbedView({ url, title, editable = false, onChange }: EmbedViewP
   )
 
   const frameSurface = (
-      <div className="colsland-embed-frame-wrap">
+      <div
+        className={`colsland-embed-frame-wrap ${appliedHeight ? 'colsland-embed-frame-sized' : ''}`}
+        ref={frameWrapRef}
+        style={appliedHeight ? { height: `${appliedHeight}px` } : undefined}
+      >
         <iframe
           className="colsland-embed-frame"
           src={source ?? ''}
@@ -292,6 +429,29 @@ export function EmbedView({ url, title, editable = false, onChange }: EmbedViewP
           allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
           allowFullScreen
         />
+        {editable && onSizeChange && (
+          <>
+            <span
+              role="separator"
+              aria-orientation="horizontal"
+              aria-label={embedLabel('resizeHeight')}
+              className="colsland-embed-resize-y"
+              onPointerDown={beginResize('y')}
+              onPointerMove={moveResize}
+              onPointerUp={endResize}
+              onPointerCancel={endResize}
+            />
+            <span
+              role="separator"
+              aria-label={embedLabel('resize')}
+              className="colsland-embed-resize-corner"
+              onPointerDown={beginResize('xy')}
+              onPointerMove={moveResize}
+              onPointerUp={endResize}
+              onPointerCancel={endResize}
+            />
+          </>
+        )}
       </div>
   )
 
@@ -328,7 +488,10 @@ export function EmbedView({ url, title, editable = false, onChange }: EmbedViewP
       <button
         type="button"
         className="colsland-embed-button"
-        onClick={() => setLoaded(true)}
+        onClick={() => {
+          setLoaded(true)
+          onLoadedChange?.(true)
+        }}
       >
         <Play aria-hidden="true" />
         {embedLabel('load')}
@@ -337,8 +500,24 @@ export function EmbedView({ url, title, editable = false, onChange }: EmbedViewP
   )
 
   return (
-    <div className="colsland-embed-root" ref={rootRef}>
+    <div
+      className={`colsland-embed-root colsland-align-${resolvedAlign} ${resizing ? 'colsland-embed-resizing' : ''}`}
+      ref={rootRef}
+      style={appliedWidth ? { width: `${appliedWidth}px` } : undefined}
+    >
       {editing || !source ? editorSurface : loaded ? frameSurface : cardSurface}
+      {editable && onSizeChange && !editing && source && (
+        <span
+          role="separator"
+          aria-orientation="vertical"
+          aria-label={embedLabel('resizeWidth')}
+          className="colsland-embed-resize-x"
+          onPointerDown={beginResize('x')}
+          onPointerMove={moveResize}
+          onPointerUp={endResize}
+          onPointerCancel={endResize}
+        />
+      )}
     </div>
   )
 }
@@ -394,6 +573,18 @@ const embedImplementation = {
     let current = {
       url: typeof block.props.url === 'string' ? block.props.url : '',
       title: typeof block.props.title === 'string' ? block.props.title : '',
+      width:
+        typeof block.props.previewWidth === 'number' && block.props.previewWidth > 0
+          ? block.props.previewWidth
+          : undefined,
+      height:
+        typeof block.props.previewHeight === 'number' && block.props.previewHeight > 0
+          ? block.props.previewHeight
+          : undefined,
+      align: resolveBlockAlign(
+        block.props.previewAlign,
+        block.props.previewCentered === true,
+      ),
     }
     const renderView = () => {
       // The editor context menu resolves the embed source from the block DOM.
@@ -401,16 +592,43 @@ const embedImplementation = {
       else dom.removeAttribute('data-url')
       root.render(
         createElement(EmbedView, {
-          ...current,
+          url: current.url,
+          title: current.title,
+          width: current.width,
+          height: current.height,
+          align: current.align,
+          centered: current.align === 'center',
+          initialLoaded: Boolean(
+            current.url && loadedEmbedUrls.get(block.id) === current.url,
+          ),
+          onLoadedChange: nextLoaded => {
+            if (nextLoaded && current.url) loadedEmbedUrls.set(block.id, current.url)
+            else loadedEmbedUrls.delete(block.id)
+          },
           editable: Boolean(updater && updater.isEditable !== false),
           onChange: updater
             ? next => {
-                current = next
+                current = { ...current, ...next }
                 updater.updateBlock(block.id, { props: next })
                 renderView()
                 // Committing replaces the URL field; return focus to the editor
                 // so document shortcuts (undo/redo) keep working.
                 updater.focus?.()
+              }
+            : undefined,
+          onSizeChange: updater
+            ? next => {
+                const props: Record<string, unknown> = {}
+                if (next.width !== undefined) {
+                  current = { ...current, width: next.width }
+                  props.previewWidth = Math.round(next.width)
+                }
+                if (next.height !== undefined) {
+                  current = { ...current, height: next.height }
+                  props.previewHeight = Math.round(next.height)
+                }
+                updater.updateBlock(block.id, { props })
+                renderView()
               }
             : undefined,
         }),
@@ -435,6 +653,10 @@ export const embedBlockSpec = createBlockSpec(
     propSchema: {
       url: { default: '' },
       title: { default: '' },
+      previewWidth: { default: 0 },
+      previewHeight: { default: 0 },
+      previewCentered: { default: false },
+      previewAlign: { default: '' },
       customTextColor: { default: '' },
       customBackgroundColor: { default: '' },
     },

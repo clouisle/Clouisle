@@ -188,6 +188,17 @@ export interface MediaSourceProps {
   src?: string
 }
 
+export type BlockAlign = 'left' | 'center' | 'right'
+
+/** Normalize persisted alignment across media and embed blocks. */
+export function resolveBlockAlign(
+  align: unknown,
+  centered?: boolean,
+): BlockAlign {
+  if (align === 'left' || align === 'center' || align === 'right') return align
+  return centered ? 'center' : 'left'
+}
+
 export interface MediaViewProps extends MediaSourceProps {
   caption?: string
   /** Persisted display width in pixels; omitted keeps the natural/full width. */
@@ -195,6 +206,8 @@ export interface MediaViewProps extends MediaSourceProps {
   onWidthChange?: (width: number) => void
   /** Persisted alignment: only a centered block is horizontally centered. */
   centered?: boolean
+  /** Persisted horizontal alignment (`left` / `center` / `right`). */
+  align?: BlockAlign
   onOpen?: () => void
   onCaptionChange?: (caption: string) => void
   /** `none` skips the metadata request until the viewer presses play. */
@@ -246,12 +259,14 @@ interface ResizeHandleProps {
 }
 
 /** Horizontal drag on the right edge; the width is committed on pointer up. */
-function useResizeWidth(
+export function useResizeWidth(
   width: number | undefined,
   onWidthChange?: (width: number) => void,
-): { applied?: number; handle: ResizeHandleProps | null } {
+  minWidth: number = MIN_MEDIA_WIDTH,
+): { applied?: number; resizing: boolean; handle: ResizeHandleProps | null } {
   const [committed, setCommitted] = React.useState<number | undefined>(width)
   const [draft, setDraft] = React.useState<number | null>(null)
+  const [resizing, setResizing] = React.useState(false)
   const start = React.useRef<{ x: number; width: number } | null>(null)
   const draftRef = React.useRef<number | null>(null)
 
@@ -260,14 +275,15 @@ function useResizeWidth(
   }, [width])
 
   if (!onWidthChange) {
-    return { applied: committed ?? width, handle: null }
+    return { applied: committed ?? width, resizing: false, handle: null }
   }
 
   const begin = (event: React.PointerEvent<HTMLSpanElement>) => {
     const parent = event.currentTarget.parentElement
-    const initial = committed ?? parent?.getBoundingClientRect().width ?? MIN_MEDIA_WIDTH
+    const initial = committed ?? parent?.getBoundingClientRect().width ?? minWidth
     start.current = { x: event.clientX, width: initial }
     setDraft(initial)
+    setResizing(true)
     draftRef.current = initial
     event.currentTarget.setPointerCapture?.(event.pointerId)
     event.preventDefault()
@@ -276,7 +292,7 @@ function useResizeWidth(
   const move = (event: React.PointerEvent<HTMLSpanElement>) => {
     if (!start.current) return
     const next = Math.max(
-      MIN_MEDIA_WIDTH,
+      minWidth,
       Math.round(start.current.width + event.clientX - start.current.x),
     )
     setDraft(next)
@@ -290,10 +306,12 @@ function useResizeWidth(
     start.current = null
     draftRef.current = null
     setDraft(null)
+    setResizing(false)
   }
 
   return {
     applied: draft ?? committed ?? width,
+    resizing,
     handle: {
       onPointerDown: begin,
       onPointerMove: move,
@@ -313,6 +331,7 @@ export function ImageMediaView({
   width,
   onWidthChange,
   centered = false,
+  align,
   caption,
   onOpen,
   onCaptionChange,
@@ -320,11 +339,12 @@ export function ImageMediaView({
   const readOnly = useMediaReadOnly()
   const source = useMediaSource(url, assetId, src)
   const resize = useResizeWidth(width, readOnly ? undefined : onWidthChange)
+  const resolvedAlign = resolveBlockAlign(align, centered)
   const label = caption || name
   const open = () => onOpen?.()
   return (
     <div
-      className={`colsland-media-view colsland-media-image ${resize.applied && centered ? 'colsland-media-sized' : ''} ${className ?? ''}`}
+      className={`colsland-media-view colsland-media-image ${resize.applied && resolvedAlign === 'center' ? 'colsland-media-sized' : ''} colsland-align-${resolvedAlign} ${className ?? ''}`}
       style={resize.applied ? { width: `${resize.applied}px` } : undefined}
     >
       {source.status === 'ready' ? (
@@ -575,6 +595,7 @@ export function VideoMediaView({
   width,
   onWidthChange,
   centered = false,
+  align,
   caption,
   onOpen,
   onCaptionChange,
@@ -584,6 +605,7 @@ export function VideoMediaView({
   const resolvedPreload = preload ?? (readOnly ? 'none' : 'metadata')
   const source = useMediaSource(url, assetId, src)
   const resize = useResizeWidth(width, readOnly ? undefined : onWidthChange)
+  const resolvedAlign = resolveBlockAlign(align, centered)
   const [state, setState] = React.useState<PlaybackState>(INITIAL_PLAYBACK)
   // MP4 containers can carry audio only; until metadata arrives the shape is
   // unknown, so the black video surface is shown only once a picture exists.
@@ -650,7 +672,7 @@ export function VideoMediaView({
   // two previews share one layout, not a lookalike.
   return (
     <div
-      className={`colsland-media-view ${audioOnly ? 'colsland-media-audio' : 'colsland-media-video'} ${!audioOnly && resize.applied && centered ? 'colsland-media-sized' : ''} ${className ?? ''}`}
+      className={`colsland-media-view ${audioOnly ? 'colsland-media-audio' : 'colsland-media-video'} ${!audioOnly && resize.applied && resolvedAlign === 'center' ? 'colsland-media-sized' : ''} colsland-align-${resolvedAlign} ${className ?? ''}`}
       style={!audioOnly && resize.applied ? { width: `${resize.applied}px` } : undefined}
     >
       <div className="colsland-media-surface" ref={frameRef}>
@@ -740,6 +762,10 @@ export function AudioMediaView({
   name,
   className,
   src,
+  width,
+  onWidthChange,
+  centered = false,
+  align,
   caption,
   onOpen,
   onCaptionChange,
@@ -748,6 +774,8 @@ export function AudioMediaView({
   const readOnly = useMediaReadOnly()
   const resolvedPreload = preload ?? (readOnly ? 'none' : 'metadata')
   const source = useMediaSource(url, assetId, src)
+  const resize = useResizeWidth(width, readOnly ? undefined : onWidthChange, 220)
+  const resolvedAlign = resolveBlockAlign(align, centered)
   const [state, setState] = React.useState<PlaybackState>(INITIAL_PLAYBACK)
   const mediaRef = React.useRef<HTMLAudioElement | null>(null)
   const playback: PlaybackActions = {
@@ -777,7 +805,10 @@ export function AudioMediaView({
   }
   const sync = (media: HTMLAudioElement) => setState(playbackState(media))
   return (
-    <div className={`colsland-media-view colsland-media-audio ${className ?? ''}`}>
+    <div
+      className={`colsland-media-view colsland-media-audio ${resize.applied && resolvedAlign === 'center' ? 'colsland-media-sized' : ''} colsland-align-${resolvedAlign} ${className ?? ''}`}
+      style={resize.applied ? { width: `${resize.applied}px` } : undefined}
+    >
       <div className="colsland-media-surface">
         {source.status === 'ready' ? (
           <>
@@ -810,6 +841,15 @@ export function AudioMediaView({
           mediaNote(source.status)
         )}
       </div>
+      {resize.handle && (
+        <span
+          role="separator"
+          aria-orientation="vertical"
+          aria-label={controlLabel('resize')}
+          className="colsland-media-resize"
+          {...resize.handle}
+        />
+      )}
       <Caption value={caption} onChange={onCaptionChange} />
     </div>
   )

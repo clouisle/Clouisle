@@ -157,6 +157,7 @@ async def run_bootstrap_steps() -> None:
         init_colsland_history_fields,
         init_colsland_todo_optional_assignee,
         init_colsland_todo_personal_scope,
+        init_colsland_bot_fields,
         init_im_rich_media_columns,
         init_agent_run_fields,
         init_observability_run_error_index,
@@ -215,6 +216,11 @@ async def run_bootstrap_steps() -> None:
     await required(
         "agent tools_credentials migration",
         init_agent_tools_credentials,
+        requires=("agents",),
+    )
+    await required(
+        "Colsland bot agent fields migration",
+        init_colsland_bot_fields,
         requires=("agents",),
     )
     await required(
@@ -420,6 +426,19 @@ async def run_bootstrap_steps() -> None:
     from app.core.execution_history_migration import migrate_execution_history_schema
 
     await migrate_execution_history_schema()
+
+    # Existing project_assets tables need source_document_id before Tortoise
+    # creates the index declared in ProjectAsset.Meta.indexes. Fresh databases
+    # defer this pass until after schema generation.
+    from app.core.project_asset_source_migration import (
+        migrate_project_asset_source_schema,
+    )
+
+    await required(
+        "project_assets source ownership",
+        migrate_project_asset_source_schema,
+        requires=("project_assets", "project_documents", "project_document_media"),
+    )
 
     # Generate schemas
     await Tortoise.generate_schemas()

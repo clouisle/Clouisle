@@ -379,6 +379,8 @@ export {
   type ProjectDocumentHistoryUpdatePage,
   type UserBrief,
   type TeamBrief,
+  type ColslandBot,
+  type ColslandBotUpdateInput,
 } from './colsland'
 export {
   colslandTodoApi,

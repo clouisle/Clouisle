@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 # Increment whenever adding a schema or data migration to run_bootstrap_steps.
 # Revisions are monotonic across releases; never reuse or decrease a revision.
-SCHEMA_REVISION = 20
+SCHEMA_REVISION = 23
 
 # Representative tables from each schema era. Absence means the database was
 # never bootstrapped or a release added a table that has not been created yet.
@@ -29,6 +29,7 @@ REQUIRED_TABLES = (
     "project_document_agent_pending_videos",
     "todos",
     "todo_status_events",
+    "colsland_bots",
 )
 
 
@@ -139,11 +140,7 @@ async def ensure_runtime_schema() -> None:
     those indexes.
     """
     revision = await current_schema_revision()
-    if revision is not None and revision > SCHEMA_REVISION:
-        await validate_runtime_schema()
-        await _repair_performance_indexes()
-        return
-    if revision == SCHEMA_REVISION:
+    if revision is not None and revision >= SCHEMA_REVISION:
         if not await missing_required_tables():
             await _repair_performance_indexes()
             return
@@ -152,10 +149,7 @@ async def ensure_runtime_schema() -> None:
 
     async with bootstrap_lock():
         revision = await current_schema_revision()
-        if revision is not None and revision > SCHEMA_REVISION:
-            await validate_runtime_schema()
-            return
-        if revision == SCHEMA_REVISION:
+        if revision is not None and revision >= SCHEMA_REVISION:
             if not await missing_required_tables():
                 return
         logger.info("Applying startup schema revision %s", SCHEMA_REVISION)

@@ -38,7 +38,9 @@ async def available_agents(user) -> list[Agent]:
     """Stable numbering shared by personal settings and WeChat commands."""
     output = []
     async for candidate in (
-        Agent.filter(status=AgentStatus.PUBLISHED).only("id").order_by("name", "id")
+        Agent.filter(status=AgentStatus.PUBLISHED, is_colsland_bot=False)
+        .only("id")
+        .order_by("name", "id")
     ):
         try:
             output.append(await authorized_agent(candidate.id, user))

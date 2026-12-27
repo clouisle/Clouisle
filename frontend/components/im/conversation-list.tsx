@@ -2,8 +2,11 @@
 
 import * as React from 'react'
 import { useTranslations } from '@/lib/i18n'
-import { Bell, CirclePlusIcon, MessageSquareText, SearchIcon } from 'lucide-react'
+import { CirclePlusIcon, MessageSquareText, SearchIcon } from 'lucide-react'
+import { useSiteSettings } from '@/contexts/site-settings-context'
+import { DefaultSiteIcon } from '@/components/default-site-icon'
 import { imApi, type ImConversation, type ImSearchResult } from '@/lib/api'
+import Image from '@/lib/image'
 import { Button } from '@/components/ui/button'
 import {
   InputGroup,
@@ -65,6 +68,30 @@ export function ConversationList({
   onSearchChange,
 }: ConversationListProps) {
   const t = useTranslations('notifications.im')
+  const { settings: siteSettings } = useSiteSettings()
+  const systemTitle = siteSettings.site_name || t('systemNotifications')
+  const renderSystemAvatar = (sizeClass: string, px: number) => (
+    <div
+      className={cn(
+        'flex shrink-0 items-center justify-center overflow-hidden rounded-md',
+        sizeClass,
+        siteSettings.site_icon ? 'bg-primary text-primary-foreground' : 'bg-transparent'
+      )}
+    >
+      {siteSettings.site_icon ? (
+        <Image
+          src={siteSettings.site_icon}
+          alt={systemTitle}
+          width={px}
+          height={px}
+          className="size-full object-cover"
+          unoptimized
+        />
+      ) : (
+        <DefaultSiteIcon width={px} height={px} className="size-full" />
+      )}
+    </div>
+  )
   const [matchedMessages, setMatchedMessages] = React.useState<ImSearchResult[]>([])
   const [searchingMessages, setSearchingMessages] = React.useState(false)
 
@@ -104,7 +131,7 @@ export function ConversationList({
     const q = search.trim().toLowerCase()
     if (!q) return true
     if (conv.type === 'system') {
-      return t('systemNotifications').toLowerCase().includes(q)
+      return systemTitle.toLowerCase().includes(q)
     }
     if (conv.peer) {
       return (
@@ -156,7 +183,7 @@ export function ConversationList({
                   const isSelected = conv.id === selectedId
                   const isSystem = conv.type === 'system'
                   const title = isSystem
-                    ? t('systemNotifications')
+                    ? systemTitle
                     : conv.peer?.full_name || conv.peer?.username || t('unknownUser')
                   const subtitle = stripMarkdown(conv.last_message_content) || t('noMessagesYet')
                   const timeLabel = formatRelativeTime(conv.last_message_at || conv.created_at)
@@ -174,9 +201,7 @@ export function ConversationList({
                       )}
                     >
                       {isSystem ? (
-                        <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
-                          <Bell className="size-4.5" />
-                        </div>
+                        renderSystemAvatar('size-9', 36)
                       ) : (
                         <Avatar className="size-9 shrink-0">
                           {conv.peer?.avatar_url && <AvatarImage src={conv.peer.avatar_url} />}
@@ -187,7 +212,7 @@ export function ConversationList({
                       )}
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between gap-1">
-                          <span className="truncate text-sm font-semibold">{title}</span>
+                          <span className="truncate text-sm font-bold">{title}</span>
                           {timeLabel && (
                             <span className="shrink-0 text-[11px] text-muted-foreground font-normal">
                               {timeLabel}
@@ -226,7 +251,7 @@ export function ConversationList({
                 {matchedMessages.map((item) => {
                   const isSystem = item.conversation_type === 'system'
                   const title = isSystem
-                    ? t('systemNotifications')
+                    ? systemTitle
                     : item.peer?.full_name || item.peer?.username || t('unknownUser')
                   const timeLabel = formatRelativeTime(item.created_at)
 
@@ -268,7 +293,7 @@ export function ConversationList({
             const isSelected = conv.id === selectedId
             const isSystem = conv.type === 'system'
             const title = isSystem
-              ? t('systemNotifications')
+              ? systemTitle
               : conv.peer?.full_name || conv.peer?.username || t('unknownUser')
             const subtitle = stripMarkdown(conv.last_message_content) || t('noMessagesYet')
             const timeLabel = formatRelativeTime(conv.last_message_at || conv.created_at)
@@ -287,9 +312,7 @@ export function ConversationList({
               >
                 {/* 头像 */}
                 {isSystem ? (
-                  <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
-                    <Bell className="size-5" />
-                  </div>
+                  renderSystemAvatar('size-10', 40)
                 ) : (
                   <Avatar className="size-10 shrink-0">
                     {conv.peer?.avatar_url && <AvatarImage src={conv.peer.avatar_url} />}
@@ -302,7 +325,7 @@ export function ConversationList({
                 {/* 文本内容与未读 */}
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-1">
-                    <span className="truncate text-sm font-semibold">{title}</span>
+                    <span className="truncate text-sm font-bold">{title}</span>
                     {timeLabel && (
                       <span className="shrink-0 text-[11px] text-muted-foreground font-normal">
                         {timeLabel}

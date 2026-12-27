@@ -650,21 +650,29 @@ export function TodoDetailSheet({
                       }
                     }}
                   >
-                    <PopoverTrigger
-                      render={
-                        <Button
-                          type="button"
-                          size="icon-sm"
-                          variant="ghost"
-                          className="size-6"
-                          aria-label={t('newSubtask')}
-                          title={t('newSubtask')}
-                          disabled={attachingSubtask}
-                        />
-                      }
-                    >
-                      <Plus className="size-3.5" aria-hidden="true" />
-                    </PopoverTrigger>
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={
+                          <span className={attachingSubtask ? 'inline-flex cursor-not-allowed' : 'inline-flex'}>
+                            <PopoverTrigger
+                              render={
+                                <Button
+                                  type="button"
+                                  size="icon-sm"
+                                  variant="ghost"
+                                  className="size-6"
+                                  aria-label={t('newSubtask')}
+                                  disabled={attachingSubtask}
+                                />
+                              }
+                            >
+                              <Plus className="size-3.5" aria-hidden="true" />
+                            </PopoverTrigger>
+                          </span>
+                        }
+                      />
+                      <TooltipContent>{t('newSubtask')}</TooltipContent>
+                    </Tooltip>
                     <PopoverContent align="start" className="w-80 max-w-[calc(100vw-2rem)] p-0">
                       <div className="border-b p-2">
                         <Input

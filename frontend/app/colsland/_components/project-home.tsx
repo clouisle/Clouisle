@@ -5,7 +5,7 @@ import Link from '@/lib/link'
 import Image from '@/lib/image'
 import { useRouter } from '@/lib/navigation'
 import { useTranslations } from '@/lib/i18n'
-import { ClipboardList, FileText, FolderKanban, Plus } from 'lucide-react'
+import { Bot, ClipboardList, FileText, FolderKanban, Plus } from 'lucide-react'
 import { useTeam } from '@/contexts/team-context'
 import { useOptionalColslandTransition } from '@/components/layout/colsland-transition'
 import { colslandApi, type Project } from '@/lib/api'
@@ -37,6 +37,7 @@ import { ColslandProjectCardSkeleton } from './route-loading'
 export function ProjectHome() {
   const t = useTranslations('platform.colslandWorkspace')
   const todoT = useTranslations('platform.colslandTodo')
+  const botT = useTranslations('platform.colslandBot')
   const router = useRouter()
   const transition = useOptionalColslandTransition()
   const { teams, currentTeam, setCurrentTeam, isLoading: teamsLoading } = useTeam()
@@ -115,6 +116,10 @@ export function ProjectHome() {
             <p className="mt-2 max-w-2xl text-sm text-muted-foreground">{t('homeSubtitle')}</p>
           </div>
           <div className="flex items-center gap-2">
+            <Button variant="outline" render={<Link href="/colsland/bot" />} nativeButton={false}>
+              <Bot className="mr-2 size-4" aria-hidden="true" />
+              {botT('entry')}
+            </Button>
             <Button variant="outline" render={<Link href="/colsland/todo" />} nativeButton={false}>
               <ClipboardList className="mr-2 size-4" aria-hidden="true" />
               {todoT('title')}

@@ -226,11 +226,11 @@ async def test_tools_serve_snapshot_and_enforce_budget(monkeypatch):
         set_document_context(context)
         try:
             outline = await execute_document_tool("document_outline", {})
-            assert '"total_blocks": 4' in outline
+            assert "total=4" in outline
             assert "agentTask" not in outline
 
             found = await execute_document_tool("document_search", {"query": "gamma"})
-            assert '"total_matches": 1' in found
+            assert "total=1" in found
 
             block = await execute_document_tool(
                 "document_read_block", {"block_id": "p1"}
@@ -267,7 +267,6 @@ async def test_tools_serve_snapshot_and_enforce_budget(monkeypatch):
 
 @pytest.mark.anyio
 async def test_tools_expose_media_summaries_without_resource_identity(monkeypatch):
-    import json
 
     project, document, user, task, run_id, conversation = await _setup()
     try:
@@ -297,27 +296,22 @@ async def test_tools_expose_media_summaries_without_resource_identity(monkeypatc
         set_document_context(context)
         try:
             outline_text = await execute_document_tool("document_outline", {})
-            outline = json.loads(outline_text)
-            row = next(row for row in outline["blocks"] if row["id"] == "img")
-            assert row["media"] == [{"index": 0, "kind": "image", "name": "a.png"}]
+            assert "[img] image" in outline_text
+            assert "[media#0 image: a.png]" in outline_text
             assert "asset-secret" not in outline_text
             assert "/api/v1/upload/files" not in outline_text
 
             block_text = await execute_document_tool(
                 "document_read_block", {"block_id": "img"}
             )
-            block = json.loads(block_text)
-            assert block["media"] == [{"index": 0, "kind": "image", "name": "a.png"}]
+            assert "[media#0 image: a.png]" in block_text
             assert "asset-secret" not in block_text
             assert "/api/v1/upload/files" not in block_text
 
             section_text = await execute_document_tool(
                 "document_read_section", {"block_id": "img"}
             )
-            section = json.loads(section_text)
-            assert section["blocks"][0]["media"] == [
-                {"index": 0, "kind": "image", "name": "a.png"}
-            ]
+            assert "[media#0 image: a.png]" in section_text
             assert "asset-secret" not in section_text
             assert "/api/v1/upload/files" not in section_text
         finally:
@@ -334,7 +328,7 @@ async def test_tools_report_revoked_access(monkeypatch):
         set_document_context(_context(task, run_id))
         try:
             assert await execute_document_tool("document_outline", {}) == (
-                '{"error": "document_access_revoked"}'
+                "error: document_access_revoked"
             )
         finally:
             set_document_context(None)
@@ -378,9 +372,9 @@ async def test_tools_cover_group_walk_search_and_truncation(monkeypatch):
             payload = await execute_document_tool(
                 "document_read_block", {"block_id": "long", "include_children": True}
             )
-            assert '"truncated": true' in payload
+            assert "(truncated)" in payload
 
-            # A section larger than one call is truncated explicitly.
+            # A section larger than one call is truncated explicitly with next offset.
             with_section = _context(task, run_id)
             # Insert inside the h1 section: before the same-level h2 heading.
             with_section.blocks[2:2] = [
@@ -399,10 +393,16 @@ async def test_tools_cover_group_walk_search_and_truncation(monkeypatch):
             section = await execute_document_tool(
                 "document_read_section", {"block_id": "h1"}
             )
-            assert '"truncated": true' in section
+            assert "truncated; next offset=" in section
 
             outline = await execute_document_tool("document_outline", {})
-            assert '"truncated": true' in outline
+            assert "truncated; next offset=" in outline
+            # Resuming with offset reaches the remaining blocks cleanly.
+            next_outline = await execute_document_tool(
+                "document_outline", {"offset": 40}
+            )
+            assert "offset=40" in next_outline
+            assert "c39" in next_outline or "h2" in next_outline
         finally:
             set_document_context(None)
     finally:
@@ -517,7 +517,6 @@ def test_build_task_message_without_nearby_content():
 async def test_completed_agent_results_are_readable_only_in_their_document(
     source, monkeypatch
 ):
-    import json
 
     from app.models.agent import Message, MessageRole
     from app.models.agent_run import AgentRun, AgentRunMode, AgentRunStatus
@@ -609,14 +608,12 @@ async def test_completed_agent_results_are_readable_only_in_their_document(
         context._by_id = {block["id"]: block for block in snapshot}
         set_document_context(context)
         try:
-            outline = json.loads(await execute_document_tool("document_outline", {}))
-            result = json.loads(
-                await execute_document_tool(
-                    "document_read_block", {"block_id": "result"}
-                )
+            outline = await execute_document_tool("document_outline", {})
+            result = await execute_document_tool(
+                "document_read_block", {"block_id": "result"}
             )
-            assert outline["blocks"][0]["id"] == "result"
-            assert "Previous answer" in result["text"]
+            assert "[result]" in outline
+            assert "Previous answer" in result
         finally:
             set_document_context(None)
         await AgentRun.filter(id=run.id).update(status=AgentRunStatus.RUNNING)
@@ -640,3 +637,241 @@ def test_document_tool_display_names_cover_every_snapshot_tool():
     assert chinese[document_agent.DOCUMENT_OUTLINE_TOOL] == "文档大纲"
     assert english[document_agent.DOCUMENT_ATTACH_TOOL] == "Attach document asset"
     assert chinese[document_agent.DOCUMENT_ATTACH_TOOL] == "添加文档资源"
+
+
+def test_blocks_from_json_and_yjs_cover_tables_checklists_embeds_links_mentions_and_media():
+    json_blocks = document_agent.blocks_from_json(
+        [
+            {
+                "id": "todo-done",
+                "type": "checkListItem",
+                "props": {"checked": True},
+                "content": [{"type": "text", "text": "Ship fix"}],
+            },
+            {
+                "id": "todo-open",
+                "type": "checkListItem",
+                "props": {"checked": False},
+                "content": [{"type": "text", "text": "Write docs"}],
+            },
+            {
+                "id": "tbl",
+                "type": "table",
+                "content": {
+                    "type": "tableContent",
+                    "rows": [
+                        {
+                            "cells": [
+                                [{"type": "text", "text": "Name"}],
+                                [{"type": "text", "text": "Role"}],
+                            ]
+                        },
+                        {
+                            "cells": [
+                                "Alice",
+                                {"content": [{"type": "text", "text": "PM"}]},
+                            ]
+                        },
+                    ],
+                },
+            },
+            {
+                "id": "emb",
+                "type": "embed",
+                "props": {"title": "Docs", "url": "https://example.com/docs"},
+            },
+            {
+                "id": "vid",
+                "type": "video",
+                "props": {"name": "demo.mp4", "caption": "Walkthrough"},
+            },
+            {
+                "id": "ln",
+                "type": "paragraph",
+                "content": [
+                    {"type": "text", "text": "See "},
+                    {
+                        "type": "link",
+                        "href": "https://example.com",
+                        "content": [{"type": "text", "text": "site"}],
+                    },
+                    {"type": "text", "text": " with "},
+                    {"type": "agentMention", "props": {"label": "WriterBot"}},
+                ],
+            },
+        ]
+    )
+    by_id = {b["id"]: b["text"] for b in json_blocks}
+    assert by_id["todo-done"] == "[x] Ship fix"
+    assert by_id["todo-open"] == "[ ] Write docs"
+    assert by_id["tbl"] == "| Name | Role |\n| Alice | PM |"
+    assert by_id["emb"] == "Docs (https://example.com/docs)"
+    assert by_id["vid"] == "demo.mp4 — Walkthrough"
+    assert by_id["ln"] == "See site (https://example.com) with @WriterBot"
+
+    # Yjs path parity (attach top-down: pycrdt integrates nodes on append)
+    def _add(parent, tag: str, attrs: dict | None = None) -> XmlElement:
+        node = XmlElement(tag, attributes=attrs or {})
+        parent.children.append(node)
+        return node
+
+    doc = Doc()
+    frag = doc.get(document_agent.DOCUMENT_FRAGMENT, type=XmlFragment)
+    c_todo = _add(frag, "blockContainer", {"id": "y-todo"})
+    _add(c_todo, "checkListItem", {"checked": "true"}).children.append(XmlText("Done"))
+
+    c_tbl = _add(frag, "blockContainer", {"id": "y-tbl"})
+    tbl = _add(c_tbl, "table")
+    r1 = _add(tbl, "tableRow")
+    _add(r1, "tableHeader").children.append(XmlText("Col1"))
+    _add(r1, "tableHeader").children.append(XmlText("Col2"))
+    r2 = _add(tbl, "tableRow")
+    _add(r2, "tableCell").children.append(XmlText("Val1"))
+    _add(r2, "tableCell").children.append(XmlText("Val2"))
+
+    c_emb = _add(frag, "blockContainer", {"id": "y-emb"})
+    _add(c_emb, "embed", {"title": "Spec", "url": "https://example.com/spec"})
+
+    c_p = _add(frag, "blockContainer", {"id": "y-p"})
+    p = _add(c_p, "paragraph")
+    _add(p, "link", {"href": "https://example.com"}).children.append(XmlText("here"))
+    p.children.append(XmlText(" "))
+    _add(p, "agentMention", {"label": "Reviewer"})
+
+    yjs_by_id = {
+        b["id"]: b["text"] for b in document_agent.blocks_from_yjs(doc.get_update())
+    }
+    assert yjs_by_id["y-todo"] == "[x] Done"
+    assert yjs_by_id["y-tbl"] == "| Col1 | Col2 |\n| Val1 | Val2 |"
+    assert yjs_by_id["y-emb"] == "Spec (https://example.com/spec)"
+    assert yjs_by_id["y-p"] == "here (https://example.com) @Reviewer"
+
+
+def test_document_agent_formatting_edge_branches():
+    # _format_link: empty URL and empty text
+    assert document_agent._format_link("text", "") == "text"
+    assert (
+        document_agent._format_link("", "https://example.com") == "https://example.com"
+    )
+    assert (
+        document_agent._format_link("label", "https://example.com")
+        == "label (https://example.com)"
+    )
+
+    # _xml_text_value: object without callable diff falls back to str()
+    class _Plain:
+        def __str__(self) -> str:
+            return "plain"
+
+    assert document_agent._xml_text_value(_Plain()) == "plain"
+
+    # _node_text: non-xml value returns empty string
+    assert document_agent._node_text("raw") == ""
+
+    # _format_block_text edge branches
+    assert (
+        document_agent._format_block_text("checkListItem", {"checked": False}, "Item")
+        == "[ ] Item"
+    )
+    assert (
+        document_agent._format_block_text("embed", {"url": "https://a.test"}, "")
+        == "https://a.test"
+    )
+    assert (
+        document_agent._format_block_text("embed", {"title": "Only title"}, "")
+        == "Only title"
+    )
+    assert (
+        document_agent._format_block_text(
+            "image", {"name": "a.png", "caption": "Cap"}, ""
+        )
+        == "a.png — Cap"
+    )
+    assert document_agent._format_block_text("image", {"caption": "Cap"}, "") == "Cap"
+    assert document_agent._format_block_text("image", {"name": "a.png"}, "") == "a.png"
+
+    # _yjs_table_markdown ignores non-row / non-cell / unknown elements
+    doc = Doc()
+    frag = doc.get(document_agent.DOCUMENT_FRAGMENT, type=XmlFragment)
+    tbl = XmlElement("table")
+    frag.children.append(tbl)
+    tbl.children.append(XmlText("ignored"))
+    tbl.children.append(XmlElement("other"))
+    row = XmlElement("tableRow")
+    tbl.children.append(row)
+    row.children.append(XmlText("ignored-cell"))
+    row.children.append(XmlElement("badTag"))
+    assert document_agent._yjs_table_markdown(tbl) == ""
+
+    # _json_table_markdown ignores invalid rows / cells and handles dict cell content
+    assert document_agent._json_table_markdown({"rows": "nope"}) == ""
+    assert (
+        document_agent._json_table_markdown(
+            {
+                "rows": [
+                    "bad-row",
+                    {"cells": "bad-cells"},
+                    {
+                        "cells": [
+                            {"content": [{"type": "text", "text": "A|B"}]},
+                            "Plain",
+                            [{"type": "text", "text": "List"}],
+                        ]
+                    },
+                    {"cells": []},
+                ]
+            }
+        )
+        == "| A\\|B | Plain | List |"
+    )
+
+    # _json_block_text handles non-dict items
+    assert (
+        document_agent._json_block_text(["skip", {"type": "text", "text": "ok"}])
+        == "ok"
+    )
+
+    # blocks_from_yjs edge branches: non-element child, non-blockContainer, missing id,
+    # empty container, non-numeric level, and nested blockGroup
+    y_doc = Doc()
+    y_frag = y_doc.get(document_agent.DOCUMENT_FRAGMENT, type=XmlFragment)
+    y_frag.children.append(XmlText("noise"))
+    y_frag.children.append(XmlElement("stray"))
+    y_frag.children.append(XmlElement("blockContainer"))
+    empty_c = XmlElement("blockContainer", attributes={"id": "empty"})
+    y_frag.children.append(empty_c)
+    bad_lvl_c = XmlElement("blockContainer", attributes={"id": "bad-lvl"})
+    y_frag.children.append(bad_lvl_c)
+    bad_lvl_p = XmlElement("heading", attributes={"level": "not-an-int"})
+    bad_lvl_c.children.append(bad_lvl_p)
+    bad_lvl_p.children.append(XmlText("Title"))
+    grp = XmlElement("blockGroup")
+    y_frag.children.append(grp)
+    inner_c = XmlElement("blockContainer", attributes={"id": "in-grp"})
+    grp.children.append(inner_c)
+    inner_p = XmlElement("paragraph")
+    inner_c.children.append(inner_p)
+    inner_p.children.append(XmlText("Nested"))
+    extracted = {b["id"]: b for b in document_agent.blocks_from_yjs(y_doc.get_update())}
+    assert extracted["bad-lvl"]["level"] is None
+    assert extracted["in-grp"]["text"] == "Nested"
+
+    # serialize_reading / latest_updated_at / state_contains_agent_task
+    ts = now_utc()
+    fake_task = SimpleNamespace(
+        read_calls=2, read_blocks=3, read_chars=40, read_truncated=True, updated_at=ts
+    )
+    assert document_agent.serialize_reading(fake_task) == {
+        "calls": 2,
+        "blocks": 3,
+        "chars": 40,
+        "truncated": True,
+    }
+    assert document_agent.latest_updated_at(fake_task) == ts
+
+    task_doc = Doc()
+    t_frag = task_doc.get(document_agent.DOCUMENT_FRAGMENT, type=XmlFragment)
+    t_frag.children.append(XmlText("skip"))
+    t_id = str(uuid4())
+    t_frag.children.append(XmlElement("blockContainer", attributes={"taskId": t_id}))
+    assert document_agent.state_contains_agent_task(task_doc.get_update(), t_id) is True

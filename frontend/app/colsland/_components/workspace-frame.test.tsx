@@ -36,10 +36,6 @@ mock.module('@/lib/link', () => ({
 mock.module('@/components/layout/colsland-transition', () => ({
   useOptionalColslandTransition: () => transition,
 }))
-mock.module('@/components/im/message-center-launcher', () => ({
-  MessageCenterLauncher: () =>
-    React.createElement('div', { 'data-testid': 'message-center' }),
-}))
 mock.module('@/components/ui/sidebar', () => ({
   SidebarProvider: ({
     children,
@@ -170,7 +166,7 @@ test('renders the sidebar frame and registers the page with transitions', () => 
     document.querySelector('[data-testid="sidebar"] [data-testid="tree"]'),
   ).not.toBeNull()
   expect(document.querySelector('[data-testid="sidebar-rail"]')).not.toBeNull()
-  expect(document.querySelector('[data-testid="message-center"]')).not.toBeNull()
+  expect(document.querySelector('[data-testid="message-center"]')).toBeNull()
   expect(document.querySelector('[data-testid="frame-child"]')?.parentElement?.className).toBe(
     'h-full min-h-0',
   )

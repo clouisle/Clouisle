@@ -72,14 +72,16 @@ async function openCard(userId: string) {
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
 }
 
-test('hydrates member avatars and shows each role on the profile card', async () => {
+test('renders user mention chips without avatars and shows each role on the profile card', async () => {
   const list = spyOn(colslandApi, 'listMembers').mockResolvedValue(members as never)
   const host = await mount()
   try {
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, 250)) })
-    expect(chip('u-owner').querySelector('img')?.getAttribute('src')).toBe('/api/v1/upload/olga.png')
-    // No avatar URL falls back to the first letter of the name.
-    expect(chip('u-editor').querySelector('.colsland-mention-chip-avatar')?.textContent).toBe('E')
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) })
+    expect(chip('u-owner').querySelector('img')).toBeNull()
+    expect(chip('u-owner').querySelector('.colsland-mention-chip-avatar')).toBeNull()
+    expect(chip('u-editor').querySelector('.colsland-mention-chip-avatar')).toBeNull()
+    expect(chip('u-owner').textContent).toBe('@Olga')
+    expect(chip('u-editor').textContent).toBe('@Ed')
 
     await openCard('u-owner')
     expect(card()?.textContent).toContain('Olga')
@@ -104,24 +106,11 @@ test('hydrates member avatars and shows each role on the profile card', async ()
   }
 })
 
-test('refreshes hydrated avatars and clears a card whose chip vanished', async () => {
+test('clears a card whose chip vanished', async () => {
   const list = spyOn(colslandApi, 'listMembers').mockResolvedValue(members as never)
   await mount()
   try {
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, 250)) })
-    const ownerAvatar = chip('u-owner').querySelector('.colsland-mention-chip-avatar')!
-    ownerAvatar.querySelector('img')!.setAttribute('src', '/stale.png')
-    chip('u-owner').append(document.createElement('span'))
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, 250)) })
-    expect(ownerAvatar.querySelector('img')?.getAttribute('src')).toBe('/api/v1/upload/olga.png')
-
-    const editorAvatar = chip('u-editor').querySelector('.colsland-mention-chip-avatar')!
-    editorAvatar.append(document.createElement('img'))
-    chip('u-editor').append(document.createElement('span'))
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, 250)) })
-    expect(editorAvatar.querySelector('img')).toBeNull()
-    expect(editorAvatar.textContent).toBe('E')
-
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) })
     await openCard('u-owner')
     chip('u-owner').remove()
     await act(async () => { window.dispatchEvent(new Event('scroll')); await new Promise(resolve => setTimeout(resolve, 0)) })

@@ -65,6 +65,27 @@ mock.module('@/lib/utils/message-converter', () => ({
       { type: 'text', text: 'Hi' },
       { type: 'image', url: '/api/v1/upload/files/agent-attachments/2026/09/image.png' },
       { type: 'file', url: 'https://example.test/file.txt' },
+      {
+        type: 'tool-result',
+        toolCallId: 'call-1',
+        toolName: 'artifact',
+        output: {
+          success: true,
+          artifacts: [
+            {
+              path: '/workspace/report.csv',
+              filename: 'report.csv',
+              url: '/api/v1/upload/files/sandbox-artifacts/2026/09/report.csv',
+              content_type: 'text/csv',
+            },
+            { path: '/workspace/external.txt', filename: 'external.txt', url: 'https://example.test/external.txt' },
+          ],
+        },
+      },
+      {
+        type: 'media-result',
+        output: { kind: 'media.image', images: [{ image: { url: '/api/v1/upload/files/sandbox-artifacts/2026/09/chart.png' } }] },
+      },
     ],
   })),
 }))
@@ -607,6 +628,27 @@ describe('platform agent logs page', () => {
       { type: 'text', text: 'Hi' },
       { type: 'image', url: '/api/v1/upload/files/agent-attachments/2026/09/image.png?log_conversation_id=conversation-1' },
       { type: 'file', url: 'https://example.test/file.txt' },
+      {
+        type: 'tool-result',
+        toolCallId: 'call-1',
+        toolName: 'artifact',
+        output: {
+          success: true,
+          artifacts: [
+            {
+              path: '/workspace/report.csv',
+              filename: 'report.csv',
+              url: '/api/v1/upload/files/sandbox-artifacts/2026/09/report.csv?log_conversation_id=conversation-1',
+              content_type: 'text/csv',
+            },
+            { path: '/workspace/external.txt', filename: 'external.txt', url: 'https://example.test/external.txt' },
+          ],
+        },
+      },
+      {
+        type: 'media-result',
+        output: { kind: 'media.image', images: [{ image: { url: '/api/v1/upload/files/sandbox-artifacts/2026/09/chart.png?log_conversation_id=conversation-1' } }] },
+      },
     ])
   })
 

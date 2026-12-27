@@ -294,6 +294,7 @@ async def test_list_agents_applies_scope_filters_and_batches_models(monkeypatch)
         ),
     )
     monkeypatch.setattr(agents.Agent, "all", lambda: query)
+    monkeypatch.setattr(agents.Agent, "filter", lambda **_kwargs: query)
     monkeypatch.setattr(agents.TeamMember, "filter", lambda **_kwargs: memberships)
     memberships.values_list = lambda *_args, **_kwargs: memberships
     monkeypatch.setattr(
@@ -416,11 +417,20 @@ async def test_create_agent_persists_config_and_knowledge_binding(monkeypatch):
 @pytest.mark.anyio
 async def test_update_agent_updates_config_tools_and_kb(monkeypatch):
     item = agent()
+    connection_id = uuid4()
+    current_user = user()
     payload = AgentUpdate(
         name="Updated",
         description="New",
         max_iterations=8,
-        tools_config=[{"type": "builtin", "name": "clock"}],
+        tools_config=[
+            {
+                "type": "builtin",
+                "name": "postgresql_query",
+                "connection_mode": "team",
+                "connection_id": str(connection_id),
+            }
+        ],
         enable_attachments=True,
         attachment_config={"max_files": 2},
         enable_user_input_request=True,
@@ -449,13 +459,27 @@ async def test_update_agent_updates_config_tools_and_kb(monkeypatch):
     monkeypatch.setattr(
         "app.services.skill.SkillService.validate_agent_skill_configs", AsyncMock()
     )
+    assert_binding_allowed = AsyncMock()
+    monkeypatch.setattr(
+        "app.services.tool_connections.ToolConnectionService.assert_binding_allowed",
+        assert_binding_allowed,
+    )
+    tools_field = agents.Agent._meta.fields_map["tools_config"]
+    item.save.side_effect = lambda: tools_field.to_db_value(item.tools_config, item)
 
     result = await agents.update_agent(
-        request=request(), agent_id=item.id, agent_in=payload, current_user=user()
+        request=request(), agent_id=item.id, agent_in=payload, current_user=current_user
     )
 
     assert result["data"]["name"] == "Updated"
-    assert item.tools_config[0]["name"] == "clock"
+    assert item.tools_config[0]["connection_id"] == str(connection_id)
+    assert_binding_allowed.assert_awaited_once_with(
+        actor=current_user,
+        team_id=item.team_id,
+        connection_id=connection_id,
+        tool_id=None,
+        builtin_tool_key="postgresql_query",
+    )
     assert item.embed_config == {"allowed_domains": ["example.test"]}
     assert item.enable_user_input_request is True
     assert any(call[0] == "delete" for call in kb_query.calls)
@@ -797,6 +821,7 @@ async def test_agent_list_fallback_model_and_team_scopes(monkeypatch):
         ),
     )
     monkeypatch.setattr(agents.Agent, "all", lambda: query)
+    monkeypatch.setattr(agents.Agent, "filter", lambda **_kwargs: query)
     monkeypatch.setattr(
         agents.TeamModel,
         "filter",

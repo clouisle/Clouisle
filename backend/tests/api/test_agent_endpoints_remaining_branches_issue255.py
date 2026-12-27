@@ -155,7 +155,7 @@ async def test_user_agent_list_superuser_without_filters_skips_model_batch(monke
     query = Query([target], count=1)
     build = AsyncMock(return_value={"id": target.id})
     model_filter = Mock()
-    monkeypatch.setattr(user_agents.Agent, "all", Mock(return_value=query))
+    monkeypatch.setattr(user_agents.Agent, "filter", Mock(return_value=query))
     monkeypatch.setattr(user_agents.TeamModel, "filter", model_filter)
     monkeypatch.setattr(user_agents, "build_agent_list_out", build)
 
@@ -243,7 +243,7 @@ async def test_admin_get_agent_prefetches_detail_and_rejects_missing(monkeypatch
 @pytest.mark.asyncio
 async def test_admin_agent_list_skips_all_optional_filters(monkeypatch):
     query = Query([], count=0)
-    monkeypatch.setattr(admin_agents.Agent, "all", Mock(return_value=query))
+    monkeypatch.setattr(admin_agents.Agent, "filter", Mock(return_value=query))
     monkeypatch.setattr(admin_agents, "_get_model_info_map", AsyncMock(return_value={}))
 
     await admin_agents.list_agents(

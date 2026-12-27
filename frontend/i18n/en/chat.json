@@ -151,7 +151,9 @@
       "maxFilesReached": "Maximum {max} files allowed",
       "dropFiles": "Drop files here",
       "steeringQueued": "Steering sent to the active run",
-      "attachmentsDisabledDuringRun": "Attachments are disabled while the agent is running"
+      "attachmentsDisabledDuringRun": "Attachments are disabled while the agent is running",
+      "referenceImage": "Reference image",
+      "removeReferenceImage": "Remove reference image"
     },
     "message": {
       "copy": "Copy",

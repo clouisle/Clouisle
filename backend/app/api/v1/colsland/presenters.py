@@ -171,6 +171,8 @@ def serialize_asset(link: ProjectAsset) -> dict[str, Any]:
         "id": link.id,
         "asset_id": asset.id,
         "folder_id": link.folder_id,
+        "source": getattr(link, "source", "project") or "project",
+        "source_document_id": getattr(link, "source_document_id", None),
         "url": asset_url(asset.storage_key),
         "original_name": asset.display_filename or asset.original_filename,
         "content_type": asset.content_type,

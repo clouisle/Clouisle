@@ -6,7 +6,7 @@ import pytest
 
 from app.api.v1.admin.endpoints import agents
 from app.models.agent import AgentStatus, AgentVisibility, RAGMode
-from app.schemas.agent import AgentCreate, AgentUpdate
+from app.schemas.agent import AgentCreate, AgentUpdate, ToolConfig
 from app.schemas.response import BusinessError, ResponseCode
 
 
@@ -116,7 +116,7 @@ async def test_list_and_filter_options_cover_all_filters_and_model_mapping(admin
     team = SimpleNamespace(id=uuid4(), name="Team")
 
     with (
-        patch.object(agents.Agent, "all", return_value=query),
+        patch.object(agents.Agent, "filter", return_value=query),
         patch.object(agents.TeamModel, "filter", return_value=_Query([team_model])),
         patch.object(
             agents, "build_agent_list_out", AsyncMock(return_value={"id": item.id})
@@ -212,6 +212,7 @@ async def test_create_agent_rejects_invalid_boundaries(admin, stage, expected_co
 async def test_update_agent_applies_optional_fields_and_replaces_knowledge_bases(admin):
     item = _agent()
     model_id = uuid4()
+    connection_id = uuid4()
     kb_config = SimpleNamespace(
         knowledge_base_id=uuid4(),
         retrieval_top_k=7,
@@ -233,7 +234,14 @@ async def test_update_agent_applies_optional_fields_and_replaces_knowledge_bases
         suggested_questions=["Why?"],
         visibility="private",
         model_id=model_id,
-        tools_config=[SimpleNamespace(model_dump=lambda: {"type": "builtin"})],
+        tools_config=[
+            ToolConfig(
+                type="builtin",
+                name="postgresql_query",
+                connection_mode="team",
+                connection_id=connection_id,
+            )
+        ],
         enable_attachments=True,
         enable_user_input_request=True,
         attachment_config={"parser": None},
@@ -284,6 +292,7 @@ async def test_update_agent_applies_optional_fields_and_replaces_knowledge_bases
         )
 
     assert response["data"] == {"id": item.id}
+    assert item.tools_config[0]["connection_id"] == str(connection_id)
     assert item.attachment_config == {"parser": None}
     assert item.rag_mode == RAGMode.OFF
     assert item.variables == [{"name": "topic"}]

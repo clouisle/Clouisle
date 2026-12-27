@@ -464,8 +464,8 @@ test('renders document chrome, remembers it and edits the title', async () => {
   expect(collaboration.synced).toBe(true)
 
   act(() => {
-    document
-      .querySelector<HTMLButtonElement>('button[title="editDocumentTitle"]')!
+    Array.from(document.querySelectorAll('button'))
+      .find(button => button.textContent === 'Spec')!
       .click()
   })
   const input = document.querySelector<HTMLInputElement>(
@@ -491,7 +491,10 @@ test('renders document chrome, remembers it and edits the title', async () => {
   expect(document.body.textContent).toContain('Renamed')
 
   act(() => {
-    document.querySelector<HTMLButtonElement>('button[title="editDocumentTitle"]')!.click()
+    const titleButton = Array.from(document.querySelectorAll('button')).find(
+      button => button.textContent === 'Renamed',
+    )!
+    titleButton.click()
   })
   const enterInput = document.querySelector<HTMLInputElement>(
     'input[aria-label="documentTitle"]',
@@ -530,7 +533,9 @@ test('renders read-only chrome and connection status variants', async () => {
   expect(document.body.textContent).toContain('readOnly')
   expect(document.body.textContent).toContain('collabOffline')
   expect(
-    document.querySelector<HTMLButtonElement>('button[title="Spec"]')?.disabled,
+    Array.from(document.querySelectorAll('button')).find(
+      button => button.textContent === 'Spec',
+    )?.disabled,
   ).toBe(true)
   expect(richEditorProps.editable).toBe(false)
 

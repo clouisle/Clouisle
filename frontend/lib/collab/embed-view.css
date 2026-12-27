@@ -2,6 +2,72 @@
   width: 100%;
 }
 
+.colsland-embed-root {
+  position: relative;
+  width: 100%;
+  max-width: 100%;
+}
+
+.colsland-embed-resizing .colsland-embed-frame {
+  pointer-events: none;
+}
+
+.colsland-embed-resize-x {
+  position: absolute;
+  top: 50%;
+  right: -5px;
+  z-index: 2;
+  width: 10px;
+  height: 36px;
+  border-radius: 6px;
+  background: var(--border);
+  cursor: ew-resize;
+  opacity: 0.35;
+  transform: translateY(-50%);
+  transition: opacity 120ms ease;
+}
+
+.colsland-embed-resize-y {
+  position: absolute;
+  bottom: -5px;
+  left: 50%;
+  z-index: 2;
+  width: 36px;
+  height: 10px;
+  border-radius: 6px;
+  background: var(--border);
+  cursor: ns-resize;
+  opacity: 0.35;
+  transform: translateX(-50%);
+  transition: opacity 120ms ease;
+}
+
+.colsland-embed-resize-corner {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  z-index: 3;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  background: var(--border);
+  cursor: nwse-resize;
+  opacity: 0.35;
+  transition: opacity 120ms ease;
+}
+
+.colsland-embed-root:hover .colsland-embed-resize-x,
+.colsland-embed-root:hover .colsland-embed-resize-y,
+.colsland-embed-root:hover .colsland-embed-resize-corner,
+.colsland-embed-resize-x:active,
+.colsland-embed-resize-y:active,
+.colsland-embed-resize-corner:active,
+.colsland-embed-resize-x:focus-visible,
+.colsland-embed-resize-y:focus-visible,
+.colsland-embed-resize-corner:focus-visible {
+  opacity: 1;
+}
+
 .colsland-embed-card {
   display: flex;
   align-items: center;
@@ -149,6 +215,10 @@
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--muted);
+}
+
+.colsland-embed-frame-sized {
+  aspect-ratio: auto;
 }
 
 .colsland-embed-frame {

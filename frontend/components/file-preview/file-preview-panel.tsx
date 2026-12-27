@@ -6,7 +6,8 @@ import type { IframeHTMLAttributes } from 'react'
 import dynamic from '@/lib/dynamic'
 import { useTheme } from '@/lib/theme'
 import { useTranslations } from '@/lib/i18n'
-import { AlertTriangle, Download, Expand, Loader2, ShieldAlert, ZoomIn, ZoomOut, X } from 'lucide-react'
+import { AlertTriangle, Download, Expand, Loader2, Moon, ShieldAlert, Sun, ZoomIn, ZoomOut, X } from 'lucide-react'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { Streamdown } from 'streamdown'
 import {
   createViewerLabels,
@@ -280,6 +281,7 @@ export function FilePreviewPanel({
   const [status, setStatus] = React.useState<PreviewStatus>(mode === 'unsupported' ? 'unsupported' : 'loading')
   const [blob, setBlob] = React.useState<Blob | null>(null)
   const [previewUrl, setPreviewUrl] = React.useState<string | null>(null)
+  const [imageBg, setImageBg] = React.useState<'light' | 'dark' | null>(null)
   const [textContent, setTextContent] = React.useState('')
   const htmlPreviewIframeRef = React.useRef<HTMLIFrameElement>(null)
 
@@ -492,7 +494,7 @@ export function FilePreviewPanel({
         assetId=""
         name={file.filename}
         src={previewUrl}
-        className="colsland-media-preview-image block max-w-none p-6"
+        className="colsland-media-preview-image h-full w-full items-center justify-center"
       />
     )
   } else if (mode === 'video' && previewUrl) {
@@ -584,13 +586,53 @@ export function FilePreviewPanel({
   } else {
     body = <pre className="h-full overflow-auto p-4 text-sm"><code>{textContent}</code></pre>
   }
+  React.useEffect(() => {
+    setImageBg(null)
+  }, [file.url, file.filename])
+
+  const effectiveImageBg: 'light' | 'dark' =
+    imageBg ??
+    (typeof document !== 'undefined' && document.documentElement.classList.contains('dark')
+      ? 'dark'
+      : 'light')
+
   const zoomFitMode = status === 'ready' ? getZoomFitMode(mode) : null
+  const previewViewportClass =
+    mode === 'image' && imageBg ? `colsland-preview-bg-${imageBg}` : undefined
+  const previewBgLabel =
+    effectiveImageBg === 'dark'
+      ? tViewer('lightBackground')
+      : tViewer('darkBackground')
+  const previewToolbarExtra =
+    mode === 'image' ? (
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <button
+              type="button"
+              className="inline-flex size-8 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+              aria-label={previewBgLabel}
+              onClick={() => setImageBg(effectiveImageBg === 'dark' ? 'light' : 'dark')}
+            >
+              {effectiveImageBg === 'dark' ? (
+                <Sun className="size-4" aria-hidden="true" />
+              ) : (
+                <Moon className="size-4" aria-hidden="true" />
+              )}
+            </button>
+          }
+        />
+        <TooltipContent>{previewBgLabel}</TooltipContent>
+      </Tooltip>
+    ) : null
   const previewBody = (
     <ViewerI18nProvider labels={viewerLabels}>
       {zoomFitMode ? (
         <PreviewZoomViewport
           fitKey={`${mode}:${file.url || file.filename}`}
           fitMode={zoomFitMode}
+          className={previewViewportClass}
+          toolbarExtra={previewToolbarExtra}
           labels={{
             zoomIn: labels?.zoomIn ?? viewerLabels.zoomIn,
             zoomOut: labels?.zoomOut ?? viewerLabels.zoomOut,

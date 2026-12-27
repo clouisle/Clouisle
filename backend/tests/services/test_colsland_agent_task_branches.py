@@ -517,7 +517,7 @@ async def test_execute_tool_guards_and_trimming_branches(db, monkeypatch):
     try:
         # Non-dict arguments degrade to an empty mapping.
         outline = await document_agent.execute_document_tool("document_outline", None)
-        assert '"total_blocks": 4' in outline
+        assert "total=4" in outline
 
         # Outline payload over the per-call cap is trimmed explicitly.
         big = _context(world)
@@ -527,15 +527,9 @@ async def test_execute_tool_guards_and_trimming_branches(db, monkeypatch):
         big._by_id = {}
         big.__post_init__()
         document_agent.set_document_context(big)
-        trimmed = json.loads(
-            await document_agent.execute_document_tool("document_outline", {})
-        )
-        assert trimmed["truncated"] is True
-        assert len(trimmed["blocks"]) < 90
-        assert (
-            len(await document_agent.execute_document_tool("document_outline", {}))
-            <= document_agent.MAX_CALL_CHARS
-        )
+        trimmed = await document_agent.execute_document_tool("document_outline", {})
+        assert "truncated; next offset=" in trimmed
+        assert len(trimmed) <= document_agent.MAX_CALL_CHARS
 
         # Search payload is trimmed the same way.
         searches = _context(world)
@@ -546,20 +540,11 @@ async def test_execute_tool_guards_and_trimming_branches(db, monkeypatch):
         searches._by_id = {}
         searches.__post_init__()
         document_agent.set_document_context(searches)
-        search = json.loads(
-            await document_agent.execute_document_tool(
-                "document_search", {"query": "needle"}
-            )
+        search = await document_agent.execute_document_tool(
+            "document_search", {"query": "needle"}
         )
-        assert search["truncated"] is True
-        assert (
-            len(
-                await document_agent.execute_document_tool(
-                    "document_search", {"query": "needle"}
-                )
-            )
-            <= document_agent.MAX_CALL_CHARS
-        )
+        assert "truncated; next offset=" in search
+        assert len(search) <= document_agent.MAX_CALL_CHARS
     finally:
         document_agent.set_document_context(None)
 
@@ -586,14 +571,12 @@ async def test_read_block_and_section_edge_branches(db, monkeypatch):
     context.__post_init__()
     document_agent.set_document_context(context)
     try:
-        payload = json.loads(
-            await document_agent.execute_document_tool(
-                "document_read_block", {"block_id": "parent", "include_children": True}
-            )
+        payload = await document_agent.execute_document_tool(
+            "document_read_block", {"block_id": "parent", "include_children": True}
         )
-        assert [row["id"] for row in payload["children"]] == ["child", "plain"]
-        assert payload["children"][0]["media"] == [{"index": 0, "kind": "image"}]
-        assert "media" not in payload["children"][1]
+        assert "- [child] p: Child [media#0 image]" in payload
+        assert "- [plain] p: Plain child" in payload
+        assert "[other]" not in payload
 
         # A block id absent from both the index and the list.
         context._by_id["ghost"] = {"id": "ghost", "type": "heading", "level": 1}
@@ -607,14 +590,15 @@ async def test_read_block_and_section_edge_branches(db, monkeypatch):
         )
         assert "block_not_found" in missing
 
-        section = json.loads(
-            await document_agent.execute_document_tool(
-                "document_read_section", {"block_id": "h1"}
-            )
+        section = await document_agent.execute_document_tool(
+            "document_read_section", {"block_id": "h1"}
         )
         # The long block is truncated and the same-level heading ends the section.
-        assert section["truncated"] is True
-        assert [row["id"] for row in section["blocks"]] == ["h1", "long", "sub"]
+        assert "(truncated)" in section
+        assert "[h1] h1: Heading" in section
+        assert "[long]" in section
+        assert "[sub] h2: Sub" in section
+        assert "[h2]" not in section
     finally:
         document_agent.set_document_context(None)
 

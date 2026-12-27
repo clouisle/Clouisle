@@ -154,6 +154,8 @@ export type ChatMessages = {
       dropFiles: string
       steeringQueued: string
       attachmentsDisabledDuringRun: string
+      referenceImage: string
+      removeReferenceImage: string
     }
     message: {
       copy: string

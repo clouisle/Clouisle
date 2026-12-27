@@ -23,6 +23,7 @@ import {
 } from '@/lib/collab/media-preview'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { RichEditor } from './rich-editor'
 import { PresenceBar } from './presence-bar'
 import { ColslandDocumentLoading } from './route-loading'
@@ -592,30 +593,44 @@ export function DocumentEditor({ documentId }: { documentId: string }) {
             className="h-7 w-[min(60vw,22rem)] rounded-md border bg-background px-1.5 text-xs shadow-none"
           />
         ) : (
-          <button
-            type="button"
-            disabled={!editable}
-            onClick={() => setEditingTitle(true)}
-            title={editable ? t('editDocumentTitle') : title || t('untitled')}
-            className="max-w-[min(60vw,28rem)] truncate rounded px-1 py-0.5 text-left transition-colors enabled:hover:bg-accent enabled:hover:text-accent-foreground"
-          >
-            {title || t('untitled')}
-          </button>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <span className={editable ? 'inline-flex min-w-0' : 'inline-flex min-w-0 cursor-not-allowed'}>
+                  <button
+                    type="button"
+                    disabled={!editable}
+                    onClick={() => setEditingTitle(true)}
+                    className="max-w-[min(60vw,28rem)] truncate rounded px-1 py-0.5 text-left transition-colors enabled:hover:bg-accent enabled:hover:text-accent-foreground"
+                  >
+                    {title || t('untitled')}
+                  </button>
+                </span>
+              }
+            />
+            <TooltipContent>{editable ? t('editDocumentTitle') : title || t('untitled')}</TooltipContent>
+          </Tooltip>
         )}
         {!editable && (
           <span className="rounded-full border px-2 py-0.5">{t('readOnly')}</span>
         )}
         <span className="ml-auto inline-flex items-center gap-2.5">
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-label={t('history')}
-            title={t('history')}
-            onClick={() => historyActionRef.current?.()}
-          >
-            <History className="mr-1 size-3.5" aria-hidden="true" />
-            {t('history')}
-          </Button>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label={t('history')}
+                  onClick={() => historyActionRef.current?.()}
+                >
+                  <History className="mr-1 size-3.5" aria-hidden="true" />
+                  {t('history')}
+                </Button>
+              }
+            />
+            <TooltipContent>{t('history')}</TooltipContent>
+          </Tooltip>
           <PresenceBar
             users={collab.users}
             members={project?.members}

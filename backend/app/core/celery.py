@@ -125,6 +125,8 @@ celery_app.conf.task_routes = {
     "tasks.cleanup_expired_sandbox_sessions": {"queue": "sandbox"},
     "tasks.sweep_lost_agent_runs": {"queue": "default"},
     "tasks.deliver_document_mention_notifications": {"queue": "default"},
+    "tasks.cleanup_orphan_im_assets": {"queue": "default"},
+    "tasks.fanout_global_notification": {"queue": "default"},
     "tasks.recover_pending_document_videos": {"queue": "default"},
     "tasks.expire_tool_approvals": {"queue": "default"},
     "tasks.archive_old_audit_logs": {"queue": "default"},

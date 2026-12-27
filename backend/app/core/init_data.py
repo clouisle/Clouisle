@@ -2113,6 +2113,44 @@ async def init_colsland_todo_optional_assignee() -> None:
     logger.info("Colsland todo optional assignee initialization complete")
 
 
+async def init_colsland_bot_fields() -> None:
+    """Allow team-less Colsland Bot agents and add the marker column.
+
+    Existing agent rows stay team-bound with ``is_colsland_bot = FALSE``.
+    Dropping NOT NULL on ``agents.team_id`` and adding ``is_colsland_bot`` are
+    both idempotent so restarts and concurrent bootstraps are safe.
+    """
+    conn = Tortoise.get_connection("default")
+    dialect = getattr(getattr(conn, "capabilities", None), "dialect", "")
+    if dialect != "postgres":
+        logger.info(
+            "Skipping Colsland bot agent fields migration for non-PostgreSQL database"
+        )
+        return
+    await execute_startup_migration_query(
+        conn,
+        """
+        ALTER TABLE agents
+            ALTER COLUMN team_id DROP NOT NULL
+        """,
+    )
+    await execute_startup_migration_query(
+        conn,
+        """
+        ALTER TABLE agents
+            ADD COLUMN IF NOT EXISTS is_colsland_bot BOOLEAN NOT NULL DEFAULT FALSE
+        """,
+    )
+    await execute_startup_migration_query(
+        conn,
+        """
+        CREATE INDEX IF NOT EXISTS idx_agents_is_colsland_bot
+            ON agents (is_colsland_bot)
+        """,
+    )
+    logger.info("Colsland bot agent fields initialization complete")
+
+
 async def init_colsland_mention_event_fields() -> None:
     """Backfill additive schema for the document mention delivery queue.
 

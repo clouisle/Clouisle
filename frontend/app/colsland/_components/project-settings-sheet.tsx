@@ -32,6 +32,7 @@ import { cn, formatDate } from '@/lib/utils'
 import { dueDateOnly, localDateString } from '../todo/_lib/todo-utils'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { Calendar } from '@/components/ui/calendar'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import {
@@ -675,22 +676,30 @@ export function ProjectSettingsSheet({
                   <div className="flex items-center justify-between">
                     <p className="text-xs font-medium text-muted-foreground">{t('propertiesTitle')}</p>
                     {canManage && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        data-add-trigger="property"
-                        aria-label={t('addProperty')}
-                        title={t('addProperty')}
-                        className="size-7 text-muted-foreground hover:text-foreground"
-                        disabled={isBusy || propertyLimitReached}
-                        onClick={() => {
-                          resetPropertyForm()
-                          setAddPropertyOpen(true)
-                        }}
-                      >
-                        <Plus className="size-3.5" aria-hidden="true" />
-                      </Button>
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <span className={isBusy || propertyLimitReached ? 'inline-flex cursor-not-allowed' : 'inline-flex'}>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                data-add-trigger="property"
+                                aria-label={t('addProperty')}
+                                className="size-7 text-muted-foreground hover:text-foreground"
+                                disabled={isBusy || propertyLimitReached}
+                                onClick={() => {
+                                  resetPropertyForm()
+                                  setAddPropertyOpen(true)
+                                }}
+                              >
+                                <Plus className="size-3.5" aria-hidden="true" />
+                              </Button>
+                            </span>
+                          }
+                        />
+                        <TooltipContent>{t('addProperty')}</TooltipContent>
+                      </Tooltip>
                     )}
                   </div>
                   {canManage && propertyLimitReached && (
@@ -823,23 +832,31 @@ export function ProjectSettingsSheet({
                   />
                 </div>
                 {canManage && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    data-add-trigger="member"
-                    aria-label={t('addMember')}
-                    title={t('addMember')}
-                    className="size-9 shrink-0"
-                    disabled={isBusy}
-                    onClick={() => {
-                      setMemberSearch('')
-                      setSelectedUserIds([])
-                      setAddMemberOpen(true)
-                    }}
-                  >
-                    <UserPlus className="size-4" aria-hidden="true" />
-                  </Button>
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <span className={isBusy ? 'inline-flex shrink-0 cursor-not-allowed' : 'inline-flex shrink-0'}>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            data-add-trigger="member"
+                            aria-label={t('addMember')}
+                            className="size-9 shrink-0"
+                            disabled={isBusy}
+                            onClick={() => {
+                              setMemberSearch('')
+                              setSelectedUserIds([])
+                              setAddMemberOpen(true)
+                            }}
+                          >
+                            <UserPlus className="size-4" aria-hidden="true" />
+                          </Button>
+                        </span>
+                      }
+                    />
+                    <TooltipContent>{t('addMember')}</TooltipContent>
+                  </Tooltip>
                 )}
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto px-6 py-2">
@@ -936,23 +953,31 @@ export function ProjectSettingsSheet({
                   />
                 </div>
                 {canManage && availableAgents.length > 0 && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    data-add-trigger="agent"
-                    aria-label={t('addAgent')}
-                    title={t('addAgent')}
-                    className="size-9 shrink-0"
-                    disabled={isBusy}
-                    onClick={() => {
-                      setSelectedAgentIds([])
-                      setAgentSearch('')
-                      setAddAgentOpen(true)
-                    }}
-                  >
-                    <Plus className="size-4" aria-hidden="true" />
-                  </Button>
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <span className={isBusy ? 'inline-flex shrink-0 cursor-not-allowed' : 'inline-flex shrink-0'}>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            data-add-trigger="agent"
+                            aria-label={t('addAgent')}
+                            className="size-9 shrink-0"
+                            disabled={isBusy}
+                            onClick={() => {
+                              setSelectedAgentIds([])
+                              setAgentSearch('')
+                              setAddAgentOpen(true)
+                            }}
+                          >
+                            <Plus className="size-4" aria-hidden="true" />
+                          </Button>
+                        </span>
+                      }
+                    />
+                    <TooltipContent>{t('addAgent')}</TooltipContent>
+                  </Tooltip>
                 )}
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto px-6 py-2">

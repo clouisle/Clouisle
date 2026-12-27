@@ -272,7 +272,11 @@ async def promote_document_run_asset(
     from app.models.user import User
     from app.schemas.response import BusinessError
 
-    initiator = await User.get_or_none(id=task.initiator_id)
+    initiator = (
+        await User.filter(id=task.initiator_id)
+        .prefetch_related("roles__permissions")
+        .first()
+    )
     if initiator is None or not initiator.is_active:
         raise DocumentOutputPromotionError("document initiator is unavailable")
     try:

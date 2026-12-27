@@ -82,8 +82,12 @@ def test_artifact_result_serializes_download_payload_and_error_output():
 
     assert result.display_result == {
         "success": False,
-        "result": "Generated 1 downloadable link(s) for the assistant response.",
-        "instruction": "Use these Markdown links in your final answer.",
+        "result": "Collected 1 downloadable file(s) for the artifact panel.",
+        "instruction": (
+            "The interface displays collected artifacts automatically in the "
+            "artifact panel. Do not include Markdown links, HTML links, or download "
+            "URLs for collected files in your final answer."
+        ),
         "count": 1,
         "artifacts": [
             {
@@ -98,10 +102,61 @@ def test_artifact_result_serializes_download_payload_and_error_output():
     }
     assert result.llm_result.splitlines() == [
         "Collected 1 file(s).",
-        "- [数据.csv](/files/data.csv) · 2 bytes · text/csv",
+        "- 数据.csv · 2 bytes · text/csv",
         "Error: missing file",
-        "Use these Markdown links in your final answer.",
+        "The interface displays collected artifacts automatically in the artifact panel. "
+        "Do not include Markdown links, HTML links, or download URLs for collected "
+        "files in your final answer.",
     ]
+
+
+@pytest.mark.anyio
+async def test_artifact_result_includes_links_when_surface_hidden(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    assert await SandboxArtifactTool()._should_include_artifact_links() is False
+
+    tool = SandboxArtifactTool(agent_id="agent-hidden")
+
+    class _FakeQuery:
+        def only(self, *_args):
+            return self
+
+        async def first(self):
+            return SimpleNamespace(hide_artifact_list=True, hide_tool_calls=True)
+
+    import app.models.agent as agent_models
+
+    monkeypatch.setattr(
+        agent_models.Agent, "filter", MagicMock(return_value=_FakeQuery())
+    )
+    assert await tool._should_include_artifact_links() is True
+
+    monkeypatch.setattr(
+        agent_models.Agent, "filter", MagicMock(side_effect=RuntimeError("db down"))
+    )
+    assert await tool._should_include_artifact_links() is False
+
+    result = tool._result(
+        success=True,
+        include_links=True,
+        files=[
+            {
+                "path": "/workspace/report.pdf",
+                "filename": "report.pdf",
+                "url": "/files/report.pdf",
+                "size": 12,
+                "content_type": "application/pdf",
+            }
+        ],
+    )
+    assert "include_links" not in result.display_result
+    assert (
+        result.display_result["instruction"]
+        == "Use these Markdown links in your final answer."
+    )
+    assert "[report.pdf](/files/report.pdf)" in result.llm_result
 
 
 def test_artifact_result_handles_legacy_payload_without_download_url():

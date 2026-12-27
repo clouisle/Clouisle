@@ -25,6 +25,12 @@ mock.module('@/components/ui/context-menu', () => {
       <button type="button" onClick={onClick}>{children}</button>
     ),
     ContextMenuSeparator: () => <hr />,
+    ContextMenuShortcut: passthrough('span'),
+    ContextMenuSub: passthrough('div'),
+    ContextMenuSubTrigger: passthrough('div'),
+    ContextMenuSubContent: passthrough('div'),
+    ContextMenuRadioGroup: passthrough('div'),
+    ContextMenuRadioItem: passthrough('div'),
   }
 })
 
@@ -78,7 +84,7 @@ async function openMenu(target: Element) {
 }
 
 function button(label: string): HTMLButtonElement {
-  const found = menuButtons().find(item => item.textContent?.trim() === label)
+  const found = menuButtons().find(item => item.textContent?.startsWith(label))
   if (!found) throw new Error(`menu item ${label} missing: ${menuButtons().map(item => item.textContent).join(',')}`)
   return found
 }
@@ -92,7 +98,9 @@ test('general context menu pastes, selects all and deletes a block', async () =>
   const block = host.querySelector<HTMLElement>('[data-node-type="blockContainer"]')!
   await act(async () => { block.dispatchEvent(new PointerEvent('pointermove', { bubbles: true })) })
   await openMenu(block)
-  expect(menuButtons().map(item => item.textContent)).toEqual(['Paste', 'Select all', 'Delete block'])
+  expect(menuButtons().map(item => item.textContent)).toEqual([
+    'Paste⌘V', 'Select all⌘A', 'Duplicate', 'Delete blockDel',
+  ])
   await act(async () => { button('Paste').click(); await new Promise(resolve => setTimeout(resolve, 0)) })
   expect(readText).toHaveBeenCalledTimes(1)
   expect(host.textContent).toContain('pasted words')
@@ -116,7 +124,7 @@ test('text context menu copies, styles and deletes the selection', async () => {
   selection.addRange(range)
   await openMenu(textNode.parentElement!)
   expect(menuButtons().map(item => item.textContent)).toEqual([
-    'Copy', 'Paste', 'Bold', 'Italic', 'Underline', 'Strikethrough', 'Delete',
+    'Bold⌘B', 'Italic⌘I', 'Underline⌘U', 'Strikethrough', 'Copy⌘C', 'Paste⌘V', 'DeleteDel',
   ])
   await act(async () => { button('Copy').click(); await new Promise(resolve => setTimeout(resolve, 0)) })
   expect(writeText).toHaveBeenCalledWith('select me')
@@ -141,7 +149,7 @@ test('media row context menu opens, removes from row and deletes', async () => {
   const item = host.querySelector<HTMLElement>('[data-media-row-item="true"]')!
   await openMenu(item)
   expect(menuButtons().map(buttonEl => buttonEl.textContent)).toEqual([
-    'View file', 'Download', 'Delete', 'Delete block',
+    'View file', 'Download', 'Delete', 'Delete blockDel',
   ])
   await act(async () => { button('View file').click(); await new Promise(resolve => setTimeout(resolve, 0)) })
   const fetchMock = mock(async () => new Response(new Blob(['x']), { status: 200 }))
@@ -162,7 +170,9 @@ test('embed context menu opens the link, edits and deletes the block', async () 
   })
   const embed = host.querySelector<HTMLElement>('[data-content-type="embed"]')!
   await openMenu(embed)
-  expect(menuButtons().map(buttonEl => buttonEl.textContent)).toEqual(['Open in new tab', 'Change link', 'Delete block'])
+  expect(menuButtons().map(buttonEl => buttonEl.textContent)).toEqual([
+    'Change link', 'Open in new tab', 'Copy link', 'Delete blockDel',
+  ])
   await act(async () => { button('Open in new tab').click() })
   expect(open).toHaveBeenCalledWith('https://example.com/watch', '_blank', 'noopener,noreferrer')
   console.log('embed ids', [...host.querySelectorAll('[data-node-type="blockContainer"]')].map(e => e.getAttribute('data-id')), 'root', !!host.querySelector('.colsland-embed-root'))
@@ -178,5 +188,5 @@ test('embed context menu opens the link, edits and deletes the block', async () 
 test('read-only editors hide every destructive and edit entry', async () => {
   const host = await mount({ content: [{ id: 'block-1', type: 'paragraph', content: 'hello' }], editable: false })
   await openMenu(host.querySelector('[data-node-type="blockContainer"]')!)
-  expect(menuButtons().map(item => item.textContent)).toEqual(['Paste', 'Select all'])
+  expect(menuButtons().map(item => item.textContent)).toEqual(['Paste⌘V', 'Select all⌘A'])
 })

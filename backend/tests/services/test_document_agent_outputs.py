@@ -722,3 +722,37 @@ async def test_task_result_exposes_artifacts_with_empty_text(
         assert set(artifacts[0]) == {"asset_id", "name", "content_type", "size"}
         assert artifacts[0]["name"] == "cat.png"
         assert artifacts[0]["content_type"] == "image/png"
+
+
+@pytest.mark.anyio
+async def test_non_superuser_initiator_prefetches_roles_for_promotion(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+):
+    from app.models.user import Permission, Role, TeamMember
+
+    async with _database(), _storage(monkeypatch, tmp_path) as storage:
+        world = await _world()
+        perm = await Permission.create(code="*", scope="global", description="all")
+        role = await Role.create(name=f"r_{uuid4().hex[:6]}", description="editor")
+        await role.permissions.add(perm)
+        member = await User.create(
+            username=f"m_{uuid4().hex[:8]}",
+            email=f"m_{uuid4().hex[:8]}@example.com",
+            hashed_password="x",
+            is_active=True,
+            is_superuser=False,
+        )
+        await member.roles.add(role)
+        await TeamMember.create(team=world.team, user=member, role="owner")
+        await ProjectDocumentAgentTask.filter(id=world.task.id).update(
+            initiator_id=member.id
+        )
+        await AgentRun.filter(id=world.run.id).update(user_id=member.id)
+        await Conversation.filter(id=world.conversation.id).update(user_id=member.id)
+        origin = await _origin_asset(world)
+        await storage.save(origin.storage_key, b"generated-image-bytes")
+
+        artifact = await promote_document_run_asset(origin, run_id=world.run.id)
+
+        assert artifact is not None
+        assert str(artifact.task_id) == str(world.task.id)

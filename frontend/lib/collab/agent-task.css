@@ -5,18 +5,27 @@
 .colsland-agent-task {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 4px 0;
-  background: var(--background);
+  margin-block: 4px 6px;
+  border: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--card, var(--background));
   font-size: 13px;
 }
 
+.bn-root[data-color-scheme="dark"] .colsland-agent-task {
+  border-color: color-mix(in srgb, var(--border) 75%, transparent);
+  background: color-mix(in srgb, var(--card, var(--background)) 96%, white 4%);
+}
 
 .colsland-agent-task-head {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 4px 8px;
+  gap: 6px 8px;
+  padding: 8px 14px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+  background: color-mix(in srgb, var(--muted) 45%, transparent);
 }
 
 .colsland-agent-task-agent {
@@ -24,7 +33,10 @@
   min-width: 0;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 500;
+  color: var(--foreground);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 .colsland-agent-task-status {
@@ -37,6 +49,8 @@
   padding: 1px 8px;
   color: var(--muted-foreground);
   font-size: 11px;
+  font-weight: 500;
+  line-height: 18px;
 }
 
 .colsland-agent-task-status.is-active {
@@ -45,8 +59,13 @@
 }
 
 .colsland-agent-task-status.is-completed {
-  background: color-mix(in srgb, var(--primary) 10%, transparent);
-  color: var(--primary);
+  background: color-mix(in srgb, #10b981 12%, transparent);
+  color: #059669;
+}
+
+.bn-root[data-color-scheme="dark"] .colsland-agent-task-status.is-completed {
+  background: color-mix(in srgb, #10b981 18%, transparent);
+  color: #34d399;
 }
 
 .colsland-agent-task-status.is-failed {
@@ -89,22 +108,25 @@
 }
 
 .colsland-agent-task-initiator.is-clickable:hover {
+  color: var(--foreground);
   text-decoration: underline;
 }
 
 .colsland-agent-task-continued {
   display: inline-flex;
   align-items: center;
+  border: 1px solid color-mix(in srgb, var(--border) 90%, transparent);
   border-radius: 999px;
-  background: color-mix(in srgb, var(--primary) 10%, transparent);
-  padding: 0 6px;
-  color: var(--primary);
-  font-size: 10px;
+  background: var(--background);
+  padding: 0 7px;
+  color: var(--muted-foreground);
+  font-size: 11px;
   font-weight: 500;
-  line-height: 16px;
+  line-height: 18px;
 }
 
 .colsland-agent-task-muted {
+  padding: 10px 14px;
   color: var(--muted-foreground);
   font-size: 12px;
 }
@@ -112,12 +134,14 @@
 .colsland-agent-task-section {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 8px;
+  padding: 12px 14px;
 }
 
 .colsland-agent-task-result {
   white-space: pre-wrap;
-  line-height: 1.6;
+  font-size: 13.5px;
+  line-height: 1.65;
   -webkit-user-select: text;
   user-select: text;
   -webkit-user-drag: none;
@@ -126,6 +150,7 @@
 }
 
 .colsland-agent-task-error {
+  padding: 10px 14px;
   color: var(--destructive);
 }
 
@@ -134,7 +159,7 @@
 }
 
 [data-agent-task-menu='true'] .colsland-agent-task-head {
-  padding-inline-end: 32px;
+  padding-inline-end: 44px;
 }
 
 .colsland-agent-task-menu-button,
@@ -150,28 +175,32 @@
 
 .colsland-agent-task-menu-button {
   position: absolute;
-  inset-block-start: 0;
-  inset-inline-end: 0;
+  inset-block-start: 6px;
+  inset-inline-end: 8px;
   display: inline-flex;
   min-width: 28px;
   min-height: 28px;
   align-items: center;
   justify-content: center;
   gap: 4px;
-  border-radius: 4px;
+  border-radius: 6px;
+  color: var(--muted-foreground);
 }
 
 .colsland-agent-task-menu-button:hover {
   background: var(--accent);
+  color: var(--foreground);
 }
 
 @media (any-pointer: coarse) {
   [data-agent-task-menu='true'] .colsland-agent-task-head {
     min-block-size: 44px;
-    padding-inline-end: 48px;
+    padding-inline-end: 52px;
   }
 
   .colsland-agent-task-menu-button {
+    inset-block-start: 2px;
+    inset-inline-end: 4px;
     min-width: 44px;
     min-height: 44px;
   }
@@ -191,19 +220,22 @@
   font-size: 12px;
 }
 
-/* Inline agent reference */
+/* Inline agent reference — kept clean without embedded avatars or buttons */
 .colsland-agent-mention {
   --agent-mention-color: var(--bn-colors-highlights-purple-text, #6940a5);
   --agent-mention-background: var(--bn-colors-highlights-purple-background, #f0e8fa);
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  border-radius: 6px;
+  margin-inline: 1px 3px;
+  border-radius: 5px;
   background: var(--agent-mention-background);
   padding: 0 4px;
   color: var(--agent-mention-color);
+  font-size: 0.92em;
+  line-height: 1.35;
   white-space: nowrap;
   vertical-align: baseline;
+  cursor: pointer;
 }
 
 .bn-root[data-color-scheme="dark"] .colsland-agent-mention {
@@ -211,70 +243,218 @@
   --agent-mention-background: #4c1d75;
 }
 
-.colsland-agent-mention-avatar {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 14px;
-  height: 14px;
-  border-radius: 999px;
-  font-size: 9px;
-  line-height: 1;
+.colsland-agent-mention-label {
+  font-weight: 500;
 }
 
-.colsland-agent-mention-avatar img {
+/* Active draft @agent block styled as a clean composer card (zero Yjs mutation) */
+[data-node-type="blockContainer"][data-agent-composer-active="true"] {
+  position: relative;
+  margin-block: 6px 8px;
+  border: 1px solid color-mix(in srgb, var(--border) 90%, transparent);
+  border-radius: 14px;
+  background: var(--card, var(--background));
+  padding: 10px 12px 54px;
+  box-shadow: 0 2px 12px color-mix(in srgb, var(--foreground) 6%, transparent);
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+[data-node-type="blockContainer"][data-agent-composer-active="true"]:focus-within {
+  border-color: color-mix(in srgb, var(--primary) 40%, var(--border));
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--foreground) 8%, transparent);
+}
+
+.bn-root[data-color-scheme="dark"] [data-node-type="blockContainer"][data-agent-composer-active="true"] {
+  border-color: color-mix(in srgb, var(--border) 80%, transparent);
+  background: color-mix(in srgb, var(--card, var(--background)) 96%, white 4%);
+}
+
+/* Subtle accent on the exact preceding reply block(s) being continued */
+[data-node-type="blockContainer"][data-agent-composer-parent="true"] {
+  border-inline-start: 2px solid color-mix(in srgb, var(--primary) 55%, transparent);
+  padding-inline-start: 10px;
+  border-radius: 2px;
+  transition: border-color 140ms ease, padding-inline-start 140ms ease;
+}
+
+/* Bottom composer footer bar anchored inside the reserved space of the active card */
+.colsland-agent-composer-bar {
+  position: absolute;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 40px;
+  padding: 7px 6px 5px 4px;
+  border-top: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+  pointer-events: auto;
+}
+
+.colsland-agent-composer-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+
+.colsland-agent-composer-avatars {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+}
+
+.colsland-agent-composer-avatar {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+  color: var(--primary);
+  font-size: 11px;
+  font-weight: 600;
+  overflow: visible;
+}
+
+.colsland-agent-composer-avatar.is-stacked {
+  margin-left: -6px;
+  box-shadow: 0 0 0 1.5px var(--card, var(--background));
+}
+
+.colsland-agent-composer-avatar.is-overflow {
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-size: 9.5px;
+}
+
+.colsland-agent-composer-avatar img {
   width: 100%;
   height: 100%;
   border-radius: inherit;
   object-fit: cover;
 }
 
-.colsland-agent-mention-label {
+.colsland-agent-composer-dot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  border: 1.5px solid var(--card, var(--background));
+  background: #10b981;
+}
+
+.colsland-agent-composer-name {
+  overflow: hidden;
+  max-width: 180px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  color: var(--foreground);
+}
+
+.colsland-agent-composer-sep {
+  flex-shrink: 0;
+  color: color-mix(in srgb, var(--muted-foreground) 65%, transparent);
+}
+
+.colsland-agent-composer-mode-text {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted-foreground);
+  font-size: 12.5px;
+}
+
+.colsland-agent-composer-mode-text.is-continue {
+  color: var(--foreground);
+}
+
+.colsland-agent-composer-mode-btn {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 3px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  padding: 3px 6px;
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 12.5px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.colsland-agent-composer-mode-btn:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--foreground);
+}
+
+.colsland-agent-composer-mode-btn.is-continue {
+  color: var(--foreground);
   font-weight: 500;
 }
 
-.colsland-agent-mention-run {
-  margin-left: 2px;
+.colsland-agent-composer-send {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
   border: 0;
-  border-radius: 4px;
-  background: var(--agent-mention-color);
-  padding: 0 5px;
-  color: var(--agent-mention-background);
-  font: inherit;
-  font-size: 10px;
-  line-height: 16px;
+  border-radius: 999px;
+  background: var(--foreground);
+  color: var(--background);
   cursor: pointer;
+  transition: opacity 120ms ease, transform 120ms ease;
 }
 
-.colsland-agent-mention-run:hover {
-  filter: brightness(1.05);
+.colsland-agent-composer-send:hover:not(:disabled) {
+  opacity: 0.88;
 }
 
-.colsland-agent-mention-run.is-continue {
-  background: color-mix(in srgb, var(--agent-mention-color) 85%, #059669);
+.colsland-agent-composer-send:active:not(:disabled) {
+  transform: scale(0.95);
 }
 
-.colsland-agent-mention-mode-toggle {
-  margin-left: 1px;
-  border: 1px solid color-mix(in srgb, var(--agent-mention-color) 30%, transparent);
-  border-radius: 4px;
-  background: transparent;
-  padding: 0 4px;
-  color: var(--agent-mention-color);
-  font: inherit;
-  font-size: 10px;
-  line-height: 14px;
-  cursor: pointer;
+.colsland-agent-composer-send:disabled {
+  opacity: 0.32;
+  cursor: not-allowed;
 }
 
-.colsland-agent-mention-mode-toggle:hover {
-  background: color-mix(in srgb, var(--agent-mention-color) 12%, transparent);
+@media (any-pointer: coarse) {
+  [data-node-type="blockContainer"][data-agent-composer-active="true"] {
+    padding-bottom: 58px;
+  }
+
+  .colsland-agent-composer-bar {
+    min-height: 44px;
+  }
+
+  .colsland-agent-composer-mode-btn {
+    min-height: 44px;
+    padding-inline: 10px;
+  }
+
+  .colsland-agent-composer-send {
+    width: 44px;
+    height: 44px;
+  }
 }
 
-/* History previews and read-only documents never offer Run or destructive
-   actions. The editor sets this attribute on its root. */
-[data-colsland-readonly='true'] .colsland-agent-mention-run,
-[data-colsland-readonly='true'] .colsland-agent-mention-mode-toggle {
+/* History previews and read-only documents never offer destructive actions. */
+[data-colsland-readonly='true'] .colsland-agent-composer-bar {
   display: none;
 }
 

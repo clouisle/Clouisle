@@ -690,7 +690,7 @@ async def test_artifact_tool_rejects_empty_paths():
     assert isinstance(result, ToolExecutionResult)
     assert result.display_result == {
         "success": False,
-        "result": "Generated 0 downloadable link(s) for the assistant response.",
+        "result": "Collected 0 downloadable file(s) for the artifact panel.",
         "instruction": "No downloadable links are available for these artifacts.",
         "count": 0,
         "artifacts": [],
@@ -700,7 +700,7 @@ async def test_artifact_tool_rejects_empty_paths():
 
 
 @pytest.mark.anyio
-async def test_artifact_tool_collects_paths_as_markdown_links():
+async def test_artifact_tool_collects_paths_for_artifact_panel():
     tool = SandboxArtifactTool(
         session_id="session-1", agent_id="agent-1", team_id="team-1"
     )
@@ -752,8 +752,8 @@ async def test_artifact_tool_collects_paths_as_markdown_links():
     assert result.display_result["count"] == 1
     assert result.llm_result.splitlines() == [
         "Collected 1 file(s).",
-        "- [report.docx](/api/v1/upload/files/sandbox-artifacts/2026/05/report.docx) · ref=a1b2 · 123 bytes · application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        "Use these Markdown links in your final answer. To inspect, read, parse, or reuse a collected file, pass its asset_ref to the matching Asset tool.",
+        "- report.docx · ref=a1b2 · 123 bytes · application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "The interface displays collected artifacts automatically in the artifact panel. Do not include Markdown links, HTML links, or download URLs for collected files in your final answer. To inspect, read, parse, or reuse a collected file, pass its asset_ref to the matching Asset tool.",
     ]
     job = mock_submit.await_args.args[0]
     assert job.cwd == "/workspace"

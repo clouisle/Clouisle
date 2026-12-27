@@ -150,7 +150,7 @@ def _context(
     max_iterations=4,
 ):
     return AgentLoopContext(
-        agent=SimpleNamespace(id=uuid4(), team_id=None),
+        agent=SimpleNamespace(id=uuid4(), team_id=uuid4()),
         conversation=SimpleNamespace(id=uuid4()),
         user=SimpleNamespace(id=uuid4()),
         model_id="model-uuid",

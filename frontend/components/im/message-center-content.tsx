@@ -18,6 +18,8 @@ export interface MessageCenterContentProps {
   onInitialConversationHandled?: () => void
   /** Notifies parent (e.g. modal wrapper) when the active conversation changes. */
   onSelectedConversationChange?: (conversationId: string | null) => void
+  /** Notifies parent (e.g. modal wrapper) to close after navigating from a card. */
+  onRequestClose?: () => void
 }
 
 export function MessageCenterContent({
@@ -28,6 +30,7 @@ export function MessageCenterContent({
   initialConversationId = null,
   onInitialConversationHandled,
   onSelectedConversationChange,
+  onRequestClose,
 }: MessageCenterContentProps) {
   const router = useRouter()
 
@@ -204,11 +207,12 @@ export function MessageCenterContent({
   // 打开被 @ 的文档：只使用结构化校验过的 id，绝不消费 payload.link_url
   const handleOpenDocumentMention = React.useCallback(
     (target: DocumentMentionTarget) => {
+      onRequestClose?.()
       router.push(
         `/colsland/projects/${target.projectId}/documents/${target.documentId}?mention=${target.mentionId}`,
       )
     },
-    [router]
+    [onRequestClose, router]
   )
 
   return (

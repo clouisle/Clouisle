@@ -22,8 +22,12 @@ export function notifyMediaUploaded(): void {
 export async function uploadProjectAsset(
   projectId: string,
   file: File,
+  documentId?: string | null,
 ): Promise<ProjectAsset> {
-  return colslandApi.uploadAsset(projectId, file, undefined, { silent: true })
+  return colslandApi.uploadAsset(projectId, file, undefined, {
+    silent: true,
+    documentId,
+  })
 }
 
 /**
@@ -35,8 +39,9 @@ export async function uploadProjectAsset(
 export async function uploadProjectMedia(
   projectId: string,
   file: File,
+  documentId?: string | null,
 ): Promise<MediaBlockUpdate> {
-  const asset = await uploadProjectAsset(projectId, file)
+  const asset = await uploadProjectAsset(projectId, file, documentId)
   return {
     props: {
       url: asset.url,

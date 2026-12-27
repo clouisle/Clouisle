@@ -106,7 +106,7 @@ async def test_loop_records_exact_model_input_for_a_tool_call(database):
     agent_round.persist_tool_result = persist_result
     try:
         context = AgentLoopContext(
-            agent=SimpleNamespace(id=uuid4(), team_id=None),
+            agent=SimpleNamespace(id=uuid4(), team_id=uuid4()),
             conversation=SimpleNamespace(id=uuid4()),
             user=SimpleNamespace(id=uuid4()),
             model_id="m",

@@ -27,6 +27,18 @@ mock.module('streamdown', () => ({
     <div data-testid="streamdown">{children}</div>
   ),
 }))
+mock.module('@/components/ui/hover-card', () => ({
+  HoverCard: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  HoverCardTrigger: ({ render }: { render?: React.ReactNode }) => render ?? null,
+  HoverCardContent: ({ children }: { children: React.ReactNode }) => (
+    <div data-testid="hover-card-content">{children}</div>
+  ),
+}))
+mock.module('@/components/im/mention-member-chip', () => ({
+  MentionMemberChip: ({ name }: { name: string }) => (
+    <span data-testid="mention-member-chip">{name}</span>
+  ),
+}))
 mock.module('@/contexts/team-context', () => ({
   useOptionalTeam: () => ({
     teams: [

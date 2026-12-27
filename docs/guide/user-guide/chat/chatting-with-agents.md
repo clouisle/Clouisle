@@ -183,6 +183,7 @@ When an agent or sandbox code execution generates output files (spreadsheets, ch
 - **Interactive previews**: Images open in the lightbox; PDF, DOCX, PPTX, XLSX/CSV, Markdown, HTML, text, audio, video, and Mermaid files use the shared preview panel when their type is supported.
 - **Document controls**: DOCX previews provide thumbnails, page navigation, fit-to-width, and zoom controls. Spreadsheet previews provide sheet tabs and zoom controls without a second in-viewer download action.
 - **Direct download**: Artifact rows and the preview header expose download actions, subject to the authenticated user's or API key's asset permissions.
+- **No duplicate links**: The artifact list appears automatically below the assistant message, so the reply only needs to refer to collected files by name instead of pasting Markdown download links.
 
 #### 4. Protected assets and preview failures
 

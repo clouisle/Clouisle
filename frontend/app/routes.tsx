@@ -10,6 +10,7 @@ import ChatLayout from '@/app/(chat)/layout'
 import EmbedLayout from '@/app/(embed)/layout'
 import NotFound from '@/app/not-found'
 import { RouteErrorFallback } from '@/components/route-error-fallback'
+import { FullPageLoader } from '@/components/full-page-loader'
 import ColslandLayout from '@/app/colsland/layout'
 import {
   ColslandHomeLoading,
@@ -98,6 +99,7 @@ const EmbedAgentPage = React.lazy(() => import('@/app/(embed)/embed/agent/[id]/p
 const EmbedWorkflowPage = React.lazy(() => import('@/app/(embed)/embed/workflow/[id]/page'))
 
 const ColslandPage = React.lazy(() => import('@/app/colsland/page'))
+const ColslandBotPage = React.lazy(() => import('@/app/colsland/bot/page'))
 const ColslandTodoPage = React.lazy(() => import('@/app/colsland/todo/page'))
 const ColslandProjectLayout = React.lazy(
   () => import('@/app/colsland/projects/[projectId]/layout'),
@@ -252,6 +254,14 @@ const routeConfig = [
             element: (
               <React.Suspense fallback={<ColslandHomeLoading />}>
                 <ColslandPage />
+              </React.Suspense>
+            ),
+          },
+          {
+            path: 'colsland/bot',
+            element: (
+              <React.Suspense fallback={<FullPageLoader />}>
+                <ColslandBotPage />
               </React.Suspense>
             ),
           },

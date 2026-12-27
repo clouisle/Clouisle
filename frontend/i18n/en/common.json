@@ -103,6 +103,8 @@
       "zoomLevel": "Zoom level",
       "zoom": "Zoom",
       "fitToView": "Fit to view",
+      "lightBackground": "Light background",
+      "darkBackground": "Dark background",
       "fitPage": "Fit page",
       "fitWidth": "Fit width",
       "automatic": "Automatic",

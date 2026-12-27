@@ -94,6 +94,15 @@ def test_configures_celery_with_and_without_redis_password(monkeypatch):
     reclaim = app.conf.beat_schedule["cleanup-orphan-im-assets"]
     assert reclaim["task"] == "tasks.cleanup_orphan_im_assets"
     assert reclaim["options"] == {"queue": "default"}
+    assert app.conf.task_routes["tasks.cleanup_orphan_im_assets"] == {
+        "queue": "default"
+    }
+    assert app.conf.task_routes["tasks.fanout_global_notification"] == {
+        "queue": "default"
+    }
+    assert app.conf.task_routes["tasks.deliver_document_mention_notifications"] == {
+        "queue": "default"
+    }
 
     with_password, _ = _load_celery_module(monkeypatch, password="password")
     assert with_password.REDIS_URL == "redis://:password@redis.test:6380"

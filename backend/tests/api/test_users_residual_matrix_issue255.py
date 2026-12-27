@@ -419,6 +419,9 @@ async def test_delete_account_audits_before_deleting(monkeypatch):
     audit = AsyncMock(side_effect=lambda **_kwargs: events.append("audit"))
     current_user.delete = AsyncMock(side_effect=lambda: events.append("delete"))
     monkeypatch.setattr(users.AuditLogService, "log", audit)
+    monkeypatch.setattr(
+        "app.services.colsland_bot.delete_user_colsland_bot", AsyncMock()
+    )
 
     result = await users.delete_account(
         request=request(),

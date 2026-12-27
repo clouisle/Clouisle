@@ -376,6 +376,40 @@ async def test_create_document_agent_task_follow_up_reuses_and_forks(monkeypatch
         assert "Initial instruction" in captured[-1]["message"]
         assert "Initial result" in captured[-1]["message"]
 
+        # 2b. A -> B -> A: owner resumes own ancestor conversation and gets B's Q/A context
+        collab_task = await ProjectDocumentAgentTask.get(id=res_collab["data"].task_id)
+        collab_conv = await Conversation.create(agent=agent, user=collaborator)
+        collab_run = await AgentRun.create(
+            agent_id=agent.id,
+            conversation_id=collab_conv.id,
+            user_id=collaborator.id,
+            mode=AgentRunMode.SEND,
+            status=AgentRunStatus.COMPLETED,
+        )
+        collab_task.state = "submitted"
+        collab_task.conversation_id = collab_conv.id
+        collab_task.run_id = collab_run.id
+        collab_task.result_text = "Translated result"
+        await collab_task.save()
+        res_owner_again = await documents.create_document_agent_task(
+            project_id=project.id,
+            document_id=doc.id,
+            task_in=ProjectDocumentAgentTaskCreate(
+                agent_id=agent.id,
+                result_block_id="result-3b",
+                mention_id=uuid4(),
+                instruction="Polish the translation",
+                anchor_block_id="anchor-3b",
+                parent_task_id=res_collab["data"].task_id,
+            ),
+            current_user=owner,
+        )
+        assert res_owner_again["data"].conversation_id == conv.id
+        assert captured[-1]["conversation_id"] == conv.id
+        assert "[Previous turn context]" in captured[-1]["message"]
+        assert "Translate to English" in captured[-1]["message"]
+        assert "Translated result" in captured[-1]["message"]
+
         # 3. Missing parent_task_id -> 404
         with pytest.raises(BusinessError) as missing_exc:
             await documents.create_document_agent_task(

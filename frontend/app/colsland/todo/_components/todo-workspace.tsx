@@ -5,6 +5,7 @@ import Link from '@/lib/link'
 import { usePathname, useRouter, useSearchParams } from '@/lib/navigation'
 import { useTranslations } from '@/lib/i18n'
 import { ArrowLeft, ListTodo, Plus, RefreshCw } from 'lucide-react'
+import { useOptionalColslandTransition } from '@/components/layout/colsland-transition'
 
 import {
   TODO_STATUSES,
@@ -57,6 +58,7 @@ function scopeKeyOf(filters: TodoFilters): string {
 
 export function TodoWorkspace() {
   const t = useTranslations('platform.colslandTodo')
+  const transition = useOptionalColslandTransition()
   const router = useRouter()
   const pathname = usePathname()
   const searchParams = useSearchParams()
@@ -88,6 +90,12 @@ export function TodoWorkspace() {
   const requestIdRef = React.useRef(0)
   const activeScopeRef = React.useRef(currentScopeKey)
   activeScopeRef.current = currentScopeKey
+
+  React.useEffect(() => {
+    if (!transition) return
+    transition.registerPage(true)
+    return () => transition.registerPage(false)
+  }, [transition])
 
   React.useEffect(() => {
     let active = true

@@ -3,6 +3,7 @@
 import * as React from 'react'
 import { CircleMinus, CirclePlus, Expand } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import {
   Select,
   SelectContent,
@@ -31,6 +32,7 @@ export interface PreviewZoomViewportProps {
   minZoom?: number
   maxZoom?: number
   zoomStep?: number
+  toolbarExtra?: React.ReactNode
 }
 
 const FIT_PADDING = 48
@@ -66,15 +68,19 @@ export function PreviewZoomViewport({
   minZoom = DEFAULT_MIN_ZOOM,
   maxZoom = DEFAULT_MAX_ZOOM,
   zoomStep = DEFAULT_ZOOM_STEP,
+  toolbarExtra,
 }: PreviewZoomViewportProps) {
   const [zoom, setZoom] = React.useState(1)
   const [zoomMode, setZoomMode] = React.useState<'fit' | number>('fit')
   const [pan, setPan] = React.useState<Pan>({ x: 0, y: 0 })
   const [isDragging, setIsDragging] = React.useState(false)
+  const [isReady, setIsReady] = React.useState(fitMode === 'native' || fitMode === 'contain')
+  const isReadyRef = React.useRef(fitMode === 'native' || fitMode === 'contain')
   const viewportRef = React.useRef<HTMLDivElement>(null)
   const contentRef = React.useRef<HTMLDivElement>(null)
   const zoomRef = React.useRef(1)
   const panRef = React.useRef<Pan>({ x: 0, y: 0 })
+  const isDraggingRef = React.useRef(false)
   const gestureStartZoomRef = React.useRef(1)
   const dragStartRef = React.useRef({ x: 0, y: 0, panX: 0, panY: 0 })
   const fitTimerRef = React.useRef<number | null>(null)
@@ -101,6 +107,9 @@ export function PreviewZoomViewport({
 
   const getPanForZoom = React.useCallback((requestedPan: Pan, targetZoom: number, baseSize?: Size | null): Pan => {
     if (fitMode === 'native') return { x: 0, y: 0 }
+    if (fitMode === 'contain') {
+      return targetZoom <= 1 ? { x: 0, y: 0 } : requestedPan
+    }
 
     const viewport = viewportRef.current
     const size = baseSize ?? getBaseContentSize()
@@ -140,13 +149,15 @@ export function PreviewZoomViewport({
     const content = contentRef.current
     if (!viewport || !content) return
 
-    if (fitMode === 'native') {
+    if (fitMode === 'native' || fitMode === 'contain') {
       hasUserAdjustedRef.current = false
       setZoomMode('fit')
       zoomRef.current = 1
       setZoom(1)
       setPanValue({ x: 0, y: 0 })
       setIsDragging(false)
+      isReadyRef.current = true
+      setIsReady(true)
       return
     }
 
@@ -174,36 +185,64 @@ export function PreviewZoomViewport({
     setZoom(clampedZoom)
     setPanValue(getPanForZoom({ x: 0, y: 0 }, clampedZoom, baseSize))
     setIsDragging(false)
+    isReadyRef.current = true
+    setIsReady(true)
   }, [fitMode, getBaseContentSize, getPanForZoom, minZoom, maxZoom, setPanValue])
 
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     hasUserAdjustedRef.current = false
     setZoomMode('fit')
     zoomRef.current = 1
     setZoom(1)
     setPanValue({ x: 0, y: 0 })
     setIsDragging(false)
-  }, [fitKey, setPanValue])
+    const ready = fitMode === 'native' || fitMode === 'contain'
+    isReadyRef.current = ready
+    setIsReady(ready)
+  }, [fitKey, fitMode, setPanValue])
 
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
+    if (fitMode === 'contain') return
     const viewport = viewportRef.current
     const content = contentRef.current
     if (!viewport || !content) return
+
+    const hasPendingImage = (root: HTMLElement) => {
+      const images = root.querySelectorAll('img')
+      for (const img of images) {
+        if (!img.complete || img.naturalWidth === 0) return true
+      }
+      return false
+    }
+
+    const fitNow = () => {
+      if (fitMode !== 'native' && hasPendingImage(content)) return
+      applyFitToView()
+    }
 
     const scheduleFit = () => {
       if (fitTimerRef.current !== null) {
         window.clearTimeout(fitTimerRef.current)
       }
+      if (!isReadyRef.current) {
+        fitNow()
+        return
+      }
       fitTimerRef.current = window.setTimeout(() => {
         fitTimerRef.current = null
-        applyFitToView()
+        fitNow()
       }, FIT_DEBOUNCE_MS)
     }
 
     if (typeof ResizeObserver === 'undefined') {
-      applyFitToView()
+      fitNow()
       return
     }
+
+    const onImageLoad = () => {
+      if (!hasUserAdjustedRef.current) fitNow()
+    }
+    content.addEventListener('load', onImageLoad, true)
 
     const resizeObserver = new ResizeObserver(() => {
       if (hasUserAdjustedRef.current) {
@@ -219,6 +258,7 @@ export function PreviewZoomViewport({
     scheduleFit()
 
     return () => {
+      content.removeEventListener('load', onImageLoad, true)
       if (fitTimerRef.current !== null) {
         window.clearTimeout(fitTimerRef.current)
         fitTimerRef.current = null
@@ -281,56 +321,63 @@ export function PreviewZoomViewport({
     if (!contentRef.current) return
     panRef.current = pan
     zoomRef.current = zoom
-    contentRef.current.style.transformOrigin = 'top left'
+    contentRef.current.style.transformOrigin = fitMode === 'contain' ? 'center center' : 'top left'
     applyTransform(contentRef.current, pan, zoom)
-  }, [pan, zoom])
+  }, [fitMode, pan, zoom])
 
   const handlePointerDown = React.useCallback((event: React.PointerEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement | null
     if (target?.closest('button, a, input, select, textarea, [role="button"], [data-no-drag]')) {
       return
     }
+    if (event.pointerType === 'mouse' && event.button !== 0) return
+    event.preventDefault()
     dragStartRef.current = {
       x: event.clientX,
       y: event.clientY,
       panX: panRef.current.x,
       panY: panRef.current.y,
     }
+    isDraggingRef.current = true
     setIsDragging(true)
     event.currentTarget.setPointerCapture?.(event.pointerId)
     if (contentRef.current) contentRef.current.style.transition = 'none'
   }, [])
 
   const handlePointerMove = React.useCallback((event: React.PointerEvent<HTMLDivElement>) => {
-    if (!isDragging || !contentRef.current) return
+    if (!isDraggingRef.current || !contentRef.current) return
 
     const requestedPan = {
       x: dragStartRef.current.panX + event.clientX - dragStartRef.current.x,
       y: dragStartRef.current.panY + event.clientY - dragStartRef.current.y,
     }
     const nextPan = getPanForZoom(requestedPan, zoomRef.current)
+    panRef.current = nextPan
     applyTransform(contentRef.current, nextPan, zoomRef.current)
-  }, [getPanForZoom, isDragging])
+  }, [getPanForZoom])
 
   const handlePointerUp = React.useCallback((event: React.PointerEvent<HTMLDivElement>) => {
-    if (!isDragging) return
+    if (!isDraggingRef.current) return
 
     const requestedPan = {
       x: dragStartRef.current.panX + event.clientX - dragStartRef.current.x,
       y: dragStartRef.current.panY + event.clientY - dragStartRef.current.y,
     }
     const nextPan = getPanForZoom(requestedPan, zoomRef.current)
+    isDraggingRef.current = false
     setPanValue(nextPan)
     setIsDragging(false)
     hasUserAdjustedRef.current = true
     event.currentTarget.releasePointerCapture?.(event.pointerId)
     if (contentRef.current) contentRef.current.style.transition = ''
-  }, [getPanForZoom, isDragging, setPanValue])
+  }, [getPanForZoom, setPanValue])
 
-  const contentClass = [
-    fitMode === 'native' ? 'h-full w-full' : 'w-max',
-    'origin-top-left will-change-transform',
-    !isDragging && 'transition-transform',
+    const contentClass = [
+    fitMode === 'native' || fitMode === 'contain' ? 'h-full w-full' : 'w-max',
+    fitMode === 'contain'
+      ? 'flex items-center justify-center origin-center will-change-transform'
+      : 'origin-top-left will-change-transform',
+    !isReady && 'opacity-0 pointer-events-none',
     contentClassName,
   ].filter(Boolean).join(' ')
   const roundedZoom = Math.round(zoom * 100)
@@ -344,20 +391,27 @@ export function PreviewZoomViewport({
         data-slot="file-preview-zoom-controls"
         className="flex min-h-12 items-center justify-end gap-1 border-b bg-background px-3 py-2"
       >
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          title={labels.zoomOut}
-          aria-label={labels.zoomOut}
-          disabled={zoom <= minZoom}
-          onClick={() => {
-            hasUserAdjustedRef.current = true
-            setZoomValue(zoomRef.current - zoomStep)
-          }}
-        >
-          <CircleMinus className="size-4" aria-hidden="true" />
-        </Button>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="cursor-pointer"
+                aria-label={labels.zoomOut}
+                disabled={zoom <= minZoom}
+                onClick={() => {
+                  hasUserAdjustedRef.current = true
+                  setZoomValue(zoomRef.current - zoomStep)
+                }}
+              >
+                <CircleMinus className="size-4" aria-hidden="true" />
+              </Button>
+            }
+          />
+          <TooltipContent>{labels.zoomOut}</TooltipContent>
+        </Tooltip>
         <Select
           value={zoomMode === 'fit' ? 'fit' : String(roundedZoom)}
           onValueChange={value => {
@@ -387,46 +441,83 @@ export function PreviewZoomViewport({
             ))}
           </SelectContent>
         </Select>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          title={labels.zoomIn}
-          aria-label={labels.zoomIn}
-          disabled={zoom >= maxZoom}
-          onClick={() => {
-            hasUserAdjustedRef.current = true
-            setZoomValue(zoomRef.current + zoomStep)
-          }}
-        >
-          <CirclePlus className="size-4" aria-hidden="true" />
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          title={labels.fitToView}
-          aria-label={labels.fitToView}
-          onClick={applyFitToView}
-        >
-          <Expand className="size-4" aria-hidden="true" />
-        </Button>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="cursor-pointer"
+                aria-label={labels.zoomIn}
+                disabled={zoom >= maxZoom}
+                onClick={() => {
+                  hasUserAdjustedRef.current = true
+                  setZoomValue(zoomRef.current + zoomStep)
+                }}
+              >
+                <CirclePlus className="size-4" aria-hidden="true" />
+              </Button>
+            }
+          />
+          <TooltipContent>{labels.zoomIn}</TooltipContent>
+        </Tooltip>
+        {toolbarExtra}
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="cursor-pointer"
+                aria-label={labels.fitToView}
+                onClick={applyFitToView}
+              >
+                <Expand className="size-4" aria-hidden="true" />
+              </Button>
+            }
+          />
+          <TooltipContent>{labels.fitToView}</TooltipContent>
+        </Tooltip>
       </div>
       <div className="relative min-h-0 flex-1">
         <div
           ref={viewportRef}
-          className={`flex h-full min-h-0 items-start justify-start overflow-auto p-6 select-none ${isDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
+          className={`flex h-full min-h-0 p-6 select-none ${
+            fitMode === 'contain'
+              ? 'items-center justify-center overflow-hidden'
+              : 'items-start justify-start overflow-auto'
+          } ${
+            fitMode === 'contain' && zoom <= 1
+              ? 'cursor-default'
+              : isDragging
+                ? 'cursor-grabbing'
+                : 'cursor-grab'
+          }`}
           data-preview-zoom-scroll-area
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
+          onDoubleClick={() => {
+            if (fitMode !== 'contain') return
+            hasUserAdjustedRef.current = true
+            if (zoomRef.current > 1) {
+              applyFitToView()
+            } else {
+              setZoomValue(2)
+            }
+          }}
         >
           <div
             ref={contentRef}
             className={contentClass}
             data-preview-zoom-content
-            style={{ transformOrigin: 'top left', transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}
+            style={{
+              transformOrigin: fitMode === 'contain' ? 'center center' : 'top left',
+              transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+            }}
           >
             {children}
           </div>

@@ -868,6 +868,78 @@ describe('agent task actions and block spec', () => {
     }
   })
 
+  test('inserts generated artifacts alongside markdown text into the document', async () => {
+    const taskWithArtifacts: DocumentAgentTask = {
+      ...completedTask,
+      id: 'task-insert-artifacts',
+      result: {
+        text: 'Generated assets:',
+        format: 'markdown',
+        artifacts: [
+          { asset_id: 'asset-img', name: 'cat.png', content_type: 'image/png', size: 120 },
+          { asset_id: 'asset-vid', name: 'clip.mp4', content_type: 'video/mp4', size: 240 },
+          { asset_id: 'asset-aud', name: 'voice.mp3', content_type: 'audio/mpeg', size: 360 },
+          { asset_id: 'asset-pdf', name: 'report.pdf', content_type: 'application/pdf', size: 480 },
+        ],
+      },
+    }
+    getTask.mockResolvedValue(taskWithArtifacts)
+    const textBlock = { type: 'paragraph', content: 'Generated assets:' }
+    const insertBlocks = mock(() => undefined)
+    const tryParse = mock(() => [textBlock])
+    fakeEditor.insertBlocks = insertBlocks
+    fakeEditor.tryParseMarkdownToBlocks = tryParse
+    try {
+      renderView(taskWithArtifacts.id)
+      await waitForText('Generated assets:')
+      await clickAction('Insert into document')
+      expect(tryParse).toHaveBeenCalledWith('Generated assets:')
+      expect(insertBlocks).toHaveBeenCalledWith(
+        [
+          textBlock,
+          { type: 'image', props: { url: '', name: 'cat.png', assetId: 'asset-img' } },
+          { type: 'video', props: { url: '', name: 'clip.mp4', assetId: 'asset-vid' } },
+          { type: 'audio', props: { url: '', name: 'voice.mp3', assetId: 'asset-aud' } },
+          { type: 'file', props: { url: '', name: 'report.pdf', assetId: 'asset-pdf' } },
+        ],
+        'result-block',
+        'after',
+      )
+    } finally {
+      fakeEditor.insertBlocks = () => undefined
+      fakeEditor.tryParseMarkdownToBlocks = () => []
+    }
+  })
+
+  test('allows inserting an artifact-only result without text copy action', async () => {
+    const artifactOnlyTask: DocumentAgentTask = {
+      ...completedTask,
+      id: 'task-insert-artifact-only',
+      result: {
+        text: '',
+        format: 'markdown',
+        artifacts: [
+          { asset_id: 'asset-only', name: 'poster.png', content_type: 'image/png', size: 120 },
+        ],
+      },
+    }
+    getTask.mockResolvedValue(artifactOnlyTask)
+    const insertBlocks = mock(() => undefined)
+    fakeEditor.insertBlocks = insertBlocks
+    try {
+      renderView(artifactOnlyTask.id)
+      await waitForText('Completed')
+      await clickAction('Insert into document')
+      expect(insertBlocks).toHaveBeenCalledWith(
+        [{ type: 'image', props: { url: '', name: 'poster.png', assetId: 'asset-only' } }],
+        'result-block',
+        'after',
+      )
+    } finally {
+      fakeEditor.insertBlocks = () => undefined
+    }
+  })
+
   test('cancels a running task after an explicit confirmation', async () => {
     getTask.mockResolvedValue({ ...completedTask, id: 'task-cancel', status: 'running', result: null, can_manage: true })
     const original = colslandApi.cancelDocumentAgentTask

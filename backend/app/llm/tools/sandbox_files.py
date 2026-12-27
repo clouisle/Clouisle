@@ -1005,7 +1005,13 @@ class SandboxArtifactTool:
                 }
                 for artifact in getattr(result, "artifacts", [])
             ]
-            return self._result(success=result.success, files=files, error=result.error)
+            include_links = await self._should_include_artifact_links()
+            return self._result(
+                success=result.success,
+                files=files,
+                error=result.error,
+                include_links=include_links,
+            )
         except Exception as exc:
             return self._result(success=False, error=str(exc))
 
@@ -1040,40 +1046,80 @@ class SandboxArtifactTool:
             )
         return specs
 
+    async def _should_include_artifact_links(self) -> bool:
+        if not self.agent_id:
+            return False
+        try:
+            from app.models.agent import Agent
+
+            agent = (
+                await Agent.filter(id=self.agent_id)
+                .only("hide_artifact_list", "hide_tool_calls")
+                .first()
+            )
+        except Exception:
+            return False
+        return bool(
+            agent
+            and getattr(agent, "hide_artifact_list", False)
+            and getattr(agent, "hide_tool_calls", False)
+        )
+
     def _result(
         self,
         *,
         success: bool,
         files: list[dict[str, Any]] | None = None,
         error: str | None = None,
+        include_links: bool = False,
     ) -> ToolExecutionResult:
         files = files or []
-        markdown_links = [
-            f"[{file['filename']}]({file['url']})"
-            for file in files
-            if isinstance(file.get("url"), str) and file["url"]
+        downloadable = [
+            file for file in files if isinstance(file.get("url"), str) and file["url"]
         ]
-        result_instruction = (
-            "Use these Markdown links in your final answer."
-            if markdown_links
-            else "No downloadable links are available for these artifacts."
-        )
+        if downloadable:
+            result_instruction = (
+                "Use these Markdown links in your final answer."
+                if include_links
+                else (
+                    "The interface displays collected artifacts automatically in the "
+                    "artifact panel. Do not include Markdown links, HTML links, or download "
+                    "URLs for collected files in your final answer."
+                )
+            )
+        else:
+            result_instruction = (
+                "No downloadable links are available for these artifacts."
+            )
         if any(file.get("asset_ref") for file in files):
             result_instruction += (
                 " To inspect, read, parse, or reuse a collected file, pass its "
                 "asset_ref to the matching Asset tool."
             )
+        summary_text = (
+            f"Generated {len(downloadable)} downloadable link(s) for the assistant response."
+            if include_links
+            else (
+                f"Collected {len(downloadable)} downloadable file(s) for the "
+                "artifact panel."
+            )
+        )
         display_result = {
             "success": success,
-            "result": f"Generated {len(markdown_links)} downloadable link(s) for the assistant response.",
+            "result": summary_text,
             "instruction": result_instruction,
-            "count": len(markdown_links),
+            "count": len(downloadable),
             "artifacts": files,
             "error": error,
         }
+        render_payload = (
+            {**display_result, "include_links": True}
+            if include_links
+            else display_result
+        )
         return ToolExecutionResult(
             display_result=display_result,
-            llm_result=render_sandbox_output("artifact", display_result),
+            llm_result=render_sandbox_output("artifact", render_payload),
         )
 
 
@@ -1421,15 +1467,18 @@ def register_sandbox_file_tools() -> None:
         name="artifact",
         description=(
             "Collect final user-facing deliverable files or directories from /workspace "
-            "and return fresh Markdown download links and preview metadata. Call this "
-            "ONLY for final deliverables intended for the user after verification is "
-            "complete. Do NOT call artifact for intermediate visual self-checks (such as "
-            "rendered PPT/PDF preview images); when view_asset is enabled, use "
-            "view_asset(path=...) directly to inspect sandbox images or PDFs without "
-            "exposing them as deliverables. If "
-            "write, edit, or bash changes a collected file, call artifact again because "
-            "earlier URLs are stale snapshots. Include the newest Markdown links in the "
-            "final response body. Relative paths are from /workspace."
+            "for the interface artifact panel and return fresh download links and "
+            "preview metadata. Call this ONLY for final deliverables intended for the "
+            "user after verification is complete. Do NOT call artifact for intermediate "
+            "visual self-checks (such as rendered PPT/PDF preview images); when "
+            "view_asset is enabled, use view_asset(path=...) directly to inspect "
+            "sandbox images or PDFs without exposing them as deliverables. If write, "
+            "edit, or bash changes a collected file, call artifact again because "
+            "earlier collections are stale snapshots. When the interface artifact "
+            "panel is visible, do NOT include Markdown links, HTML links, or "
+            "download URLs for collected files in the final response; when both the "
+            "artifact panel and tool outputs are hidden, follow the system prompt and "
+            "include the returned Markdown links. Relative paths are from /workspace."
         ),
         parameters=[
             ToolParameter(

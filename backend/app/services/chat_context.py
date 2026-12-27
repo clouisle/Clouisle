@@ -1938,24 +1938,33 @@ async def _summarize_context(
         try:
             from app.llm import model_manager
 
-            response = await asyncio.wait_for(
-                model_manager.team_chat(
+            summary_messages = [
+                Message(
+                    role=MessageRole.SYSTEM,
+                    content=SUMMARY_SYSTEM_INSTRUCTION,
+                ),
+                Message(
+                    role=MessageRole.USER,
+                    content=(
+                        "Conversation transcript:\n\n"
+                        f"{transcript}\n\nWrite the summary now."
+                    ),
+                ),
+            ]
+            summary_coro = (
+                model_manager.chat(
+                    model_id=model_id,
+                    messages=summary_messages,
+                )
+                if agent.team_id is None
+                else model_manager.team_chat(
                     team_id=str(agent.team_id),
                     model_id=model_id,
-                    messages=[
-                        Message(
-                            role=MessageRole.SYSTEM,
-                            content=SUMMARY_SYSTEM_INSTRUCTION,
-                        ),
-                        Message(
-                            role=MessageRole.USER,
-                            content=(
-                                "Conversation transcript:\n\n"
-                                f"{transcript}\n\nWrite the summary now."
-                            ),
-                        ),
-                    ],
-                ),
+                    messages=summary_messages,
+                )
+            )
+            response = await asyncio.wait_for(
+                summary_coro,
                 timeout=timeout_seconds,
             )
             cleaned_summary = format_compact_summary((response.content or "").strip())

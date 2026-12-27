@@ -21,7 +21,7 @@ class ChatModelResolution:
     """Resolved chat model metadata shared by context preparation and calls."""
 
     model: Model
-    team_model: TeamModel
+    team_model: TeamModel | None
     model_id: str
     tokenizer_model_id: str
     provider: str
@@ -47,15 +47,19 @@ async def resolve_agent_chat_model(agent: Agent) -> ChatModelResolution:
                 code=ResponseCode.MODEL_NOT_FOUND,
                 msg_key="model_not_found",
             )
-        if not getattr(agent, "team_id", None):
+        if getattr(agent, "team_id", None):
+            model, team_model = await model_manager.resolve_team_chat_model(
+                team_id=str(agent.team_id),
+                model_id=None,
+            )
+        elif getattr(agent, "is_colsland_bot", False):
+            model = await model_manager.resolve_system_chat_model(model_id=None)
+            team_model = None
+        else:
             raise BusinessError(
                 code=ResponseCode.MODEL_NOT_FOUND,
                 msg_key="model_not_found",
             )
-        model, team_model = await model_manager.resolve_team_chat_model(
-            team_id=str(agent.team_id),
-            model_id=None,
-        )
     else:
         if not getattr(team_model, "is_enabled", True):
             raise BusinessError(

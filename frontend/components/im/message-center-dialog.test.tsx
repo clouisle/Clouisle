@@ -26,13 +26,23 @@ mock.module('@/components/ui/dialog', () => ({
 mock.module('./message-center-content', () => ({
   MessageCenterContent: ({
     onSelectedConversationChange,
+    onRequestClose,
   }: {
     onSelectedConversationChange?: (id: string | null) => void
+    onRequestClose?: () => void
   }) => {
     React.useEffect(() => {
       onSelectedConversationChange?.('conv-42')
     }, [onSelectedConversationChange])
-    return <div data-testid="mock-message-center-content" />
+    return (
+      <div data-testid="mock-message-center-content">
+        <button
+          type="button"
+          data-testid="mock-request-close"
+          onClick={() => onRequestClose?.()}
+        />
+      </div>
+    )
   },
 }))
 
@@ -64,4 +74,10 @@ test('opens fullscreen with active conversation and closes the modal', async () 
     renderer.root.findByProps({ 'data-testid': 'message-center-close-button' }).props.onClick()
   })
   expect(onOpenChange).toHaveBeenCalledTimes(2)
+
+  await act(async () => {
+    renderer.root.findByProps({ 'data-testid': 'mock-request-close' }).props.onClick()
+  })
+  expect(onOpenChange).toHaveBeenCalledTimes(3)
+  expect(onOpenChange).toHaveBeenLastCalledWith(false)
 })

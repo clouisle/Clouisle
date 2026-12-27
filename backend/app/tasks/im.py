@@ -136,9 +136,7 @@ async def _cleanup_orphan_im_assets(
     return result
 
 
-@celery_app.task(
-    name="tasks.cleanup_orphan_im_assets", ignore_result=True, queue="default"
-)
+@celery_app.task(name="tasks.cleanup_orphan_im_assets", ignore_result=True)
 def cleanup_orphan_im_assets_task() -> dict:
     """回收未被消息引用的 IM 附件资产（Celery 定时任务）。"""
     loop = _get_event_loop()
@@ -208,9 +206,7 @@ async def _fanout_global_notification(notification_id: UUID) -> dict:
     return result
 
 
-@celery_app.task(
-    name="tasks.fanout_global_notification", ignore_result=True, queue="default"
-)
+@celery_app.task(name="tasks.fanout_global_notification", ignore_result=True)
 def fanout_global_notification_task(notification_id: str) -> dict:
     """把 GLOBAL 通知扇出到所有活跃用户（Celery 任务）。"""
     loop = _get_event_loop()

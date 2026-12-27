@@ -37,6 +37,11 @@ mock.module('@/components/ui/dialog', () => ({
   DialogHeader: element,
   DialogTitle: element,
 }))
+mock.module('@/components/ui/tooltip', () => ({
+  Tooltip: ({ children }: React.PropsWithChildren) => <>{children}</>,
+  TooltipTrigger: ({ render }: { render?: React.ReactNode }) => render ?? null,
+  TooltipContent: ({ children }: React.PropsWithChildren) => <span>{children}</span>,
+}))
 mock.module('@/contexts/team-context', () => ({
   useTeam: () => ({ currentTeam: { id: 'team-1', name: 'Team' } }),
 }))
@@ -80,4 +85,15 @@ test('launcher waits for the user, shows unread count and opens the modal', asyn
   expect(imApi.listConversations).toHaveBeenCalled()
   expect(renderer.root.findByProps({ 'data-testid': 'message-center-dialog' }).props.open).toBe(true)
   expect(routerPush).not.toHaveBeenCalledWith('/app/messages')
+})
+
+test('launcher supports ghost variant for inline toolbars', async () => {
+  let renderer!: ReactTestRenderer
+  await act(async () => {
+    renderer = create(<MessageCenterLauncher variant="ghost" />)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
+
+  const button = renderer.root.findByProps({ 'aria-label': 'title' })
+  expect(button.props.className).toBe('relative')
 })

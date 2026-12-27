@@ -72,7 +72,7 @@ async def _bounded_usage_rankings(
         owner_join = ""
         owner_table = "agents"
         owner_joins = "LEFT JOIN teams owner_team ON owner_team.id = entity.team_id"
-        owner_filter = ""
+        owner_filter = "WHERE entity.is_colsland_bot = FALSE"
     elif owner == "team":
         owner_id = "a.team_id"
         owner_join = "JOIN agents a ON a.id = c.agent_id"
@@ -175,7 +175,7 @@ async def get_dashboard_stats(
     # Basic counts
     total_users = await User.all().count()
     total_teams = await Team.all().count()
-    total_agents = await Agent.all().count()
+    total_agents = await Agent.filter(is_colsland_bot=False).count()
     total_workflows = await Workflow.all().count()
     total_knowledge_bases = await KnowledgeBase.all().count()
     total_conversations = await Conversation.all().count()
@@ -499,7 +499,10 @@ async def get_top_agents(
         )
 
     agents = (
-        await Agent.all().prefetch_related("team").order_by(f"-{metric}").limit(limit)
+        await Agent.filter(is_colsland_bot=False)
+        .prefetch_related("team")
+        .order_by(f"-{metric}")
+        .limit(limit)
     )
     return success(
         data=[

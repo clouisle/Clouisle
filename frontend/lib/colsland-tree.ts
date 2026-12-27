@@ -32,11 +32,18 @@ export function findFolderPath(
 
 export function flattenAssets(tree: FileTree | null): ProjectAsset[] {
   if (!tree) return []
+  const fromDocuments = (documents: ProjectDocumentSummary[]): ProjectAsset[] =>
+    documents.flatMap(document => document.assets ?? [])
   const collect = (node: FileTreeNode): ProjectAsset[] => [
     ...node.assets,
+    ...fromDocuments(node.documents),
     ...node.children.flatMap(collect),
   ]
-  return [...tree.root.assets, ...tree.folders.flatMap(collect)]
+  return [
+    ...tree.root.assets,
+    ...fromDocuments(tree.root.documents),
+    ...tree.folders.flatMap(collect),
+  ]
 }
 
 export function findProjectAsset(

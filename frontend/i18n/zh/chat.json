@@ -7,7 +7,7 @@
       "generating": "生成回复",
       "compressingContext": "压缩上下文",
       "compactingToolResults": "正在压缩工具结果",
-      "discoverTools": "发现工具",
+      "discoverTools": "查找工具",
       "loadTools": "加载工具",
       "unloadTools": "卸载工具",
       "condensingContext": "正在精简上下文",
@@ -151,7 +151,9 @@
       "maxFilesReached": "最多只能上传 {max} 个文件",
       "dropFiles": "拖放文件到此处",
       "steeringQueued": "已发送指令到进行中的任务",
-      "attachmentsDisabledDuringRun": "Agent 运行期间无法上传附件"
+      "attachmentsDisabledDuringRun": "Agent 运行期间无法上传附件",
+      "referenceImage": "参考图",
+      "removeReferenceImage": "移除参考图"
     },
     "message": {
       "copy": "复制",
