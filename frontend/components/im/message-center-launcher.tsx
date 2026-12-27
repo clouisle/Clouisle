@@ -10,9 +10,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { MessageCenterDialog } from './message-center-dialog'
 
 /**
- * Message-center entry for layouts without `PlatformHeader`
- * (the workflow editor and Colsland). Keeps the same unread + SSE behavior as
- * the header and opens the shared modal message center (with a fullscreen action).
+ * Message-center entry for Colsland projects. Keeps the same unread and SSE
+ * behavior as `PlatformHeader` and opens the shared message center dialog.
  */
 export function MessageCenterLauncher({
   variant = 'floating',
