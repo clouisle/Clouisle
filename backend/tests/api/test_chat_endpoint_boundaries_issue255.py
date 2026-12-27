@@ -352,6 +352,74 @@ async def test_get_or_create_conversation_covers_lookup_create_and_stats(monkeyp
 
 
 @pytest.mark.anyio
+async def test_get_or_create_conversation_serializes_colsland_bot(monkeypatch):
+    from contextlib import asynccontextmanager
+    from app.models import colsland as colsland_models
+
+    current_user = user()
+    bot_agent = agent(is_colsland_bot=True)
+    lock_events = []
+
+    class FakeTxQuery(Query):
+        def select_for_update(self):
+            lock_events.append("select_for_update")
+            return self
+
+        def using_db(self, conn):
+            lock_events.append(("using_db", conn))
+            return self
+
+    @asynccontextmanager
+    async def fake_tx():
+        lock_events.append("enter_tx")
+        yield "tx-conn"
+        lock_events.append("exit_tx")
+
+    monkeypatch.setattr(chat_module, "in_transaction", fake_tx)
+    monkeypatch.setattr(
+        colsland_models.ColslandBot,
+        "filter",
+        lambda **kwargs: FakeTxQuery(SimpleNamespace(id=uuid4())),
+    )
+
+    existing = SimpleNamespace(id=uuid4())
+    monkeypatch.setattr(
+        chat_module.Conversation, "filter", lambda **kwargs: FakeTxQuery(existing)
+    )
+    assert (
+        await chat_module.get_or_create_conversation(bot_agent, current_user, None, {})
+        is existing
+    )
+    assert "enter_tx" in lock_events
+    assert "select_for_update" in lock_events
+    assert ("using_db", "tx-conn") in lock_events
+
+    lock_events.clear()
+    created = SimpleNamespace(id=uuid4())
+    create = AsyncMock(return_value=created)
+    monkeypatch.setattr(
+        chat_module.Conversation, "filter", lambda **kwargs: FakeTxQuery(None)
+    )
+    monkeypatch.setattr(chat_module.Conversation, "create", create)
+    monkeypatch.setattr(chat_module.Agent, "filter", lambda **kwargs: Query())
+    monkeypatch.setattr(chat_module.Team, "filter", lambda **kwargs: Query())
+    assert (
+        await chat_module.get_or_create_conversation(
+            bot_agent, current_user, None, {"k": "v"}
+        )
+        is created
+    )
+    create.assert_awaited_once_with(
+        agent=bot_agent,
+        user=current_user,
+        variables={"k": "v"},
+        api_key_id=None,
+        using_db="tx-conn",
+    )
+    assert "exit_tx" in lock_events
+
+
+@pytest.mark.anyio
 async def test_get_or_create_conversation_rejects_unowned_id(monkeypatch):
     monkeypatch.setattr(
         chat_module.Conversation, "filter", lambda **kwargs: Query(None)

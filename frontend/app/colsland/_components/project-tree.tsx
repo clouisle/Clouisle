@@ -363,7 +363,7 @@ export function ProjectTree() {
           {hasAssets && (
             <button
               type="button"
-              aria-label={isExpanded ? 'Collapse' : 'Expand'}
+              aria-label={isExpanded ? t('collapse') : t('expand')}
               aria-expanded={isExpanded}
               className="inline-flex size-4 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-accent"
               onClick={event => {

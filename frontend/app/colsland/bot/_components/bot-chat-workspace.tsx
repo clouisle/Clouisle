@@ -510,7 +510,7 @@ export function BotChatWorkspace() {
                   <DropdownMenu>
                     <DropdownMenuTrigger
                       aria-label={t('moreActions')}
-                      className="inline-flex size-7 items-center justify-center rounded-full text-foreground/70 transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="inline-flex size-11 items-center justify-center rounded-full text-foreground/70 transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:size-7"
                     >
                       <MoreHorizontal className="size-4" aria-hidden="true" />
                     </DropdownMenuTrigger>
@@ -544,7 +544,7 @@ export function BotChatWorkspace() {
                             aria-label={t('openPanel')}
                             aria-expanded={false}
                             onClick={openPanel}
-                            className="inline-flex size-7 items-center justify-center rounded-full text-foreground/70 transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            className="inline-flex size-11 items-center justify-center rounded-full text-foreground/70 transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:size-7"
                           >
                             <SummaryIcon className="size-4" />
                           </button>

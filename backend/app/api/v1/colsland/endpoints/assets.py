@@ -900,12 +900,25 @@ async def move_asset(
         )
     if asset_in.folder_id is not None:
         await _load_folder(project_id, asset_in.folder_id)
-    await ProjectAsset.filter(id=link.id).update(folder_id=asset_in.folder_id)
+    update_fields: dict[str, Any] = {"folder_id": asset_in.folder_id}
+    previous_source_document_id = link.source_document_id
+    if previous_source_document_id is not None:
+        # An explicit folder move promotes a document-scoped attachment to a
+        # project asset so the refreshed tree reflects the chosen folder.
+        update_fields["source"] = "project"
+        update_fields["source_document_id"] = None
+    await ProjectAsset.filter(id=link.id).update(**update_fields)
     link = (
         await ProjectAsset.filter(id=link.id)
         .prefetch_related("asset", "added_by")
         .first()
     )
+    metadata: dict[str, Any] = {
+        "project_id": str(project.id),
+        "folder_id": str(asset_in.folder_id) if asset_in.folder_id else None,
+    }
+    if previous_source_document_id is not None:
+        metadata["previous_source_document_id"] = str(previous_source_document_id)
     await AuditLogService.log(
         user=current_user,
         action="move_project_asset",
@@ -915,10 +928,7 @@ async def move_asset(
         operation="update",
         status="success",
         request=request,
-        metadata={
-            "project_id": str(project.id),
-            "folder_id": str(asset_in.folder_id) if asset_in.folder_id else None,
-        },
+        metadata=metadata,
     )
     return success(data=serialize_asset(link))
 
@@ -933,12 +943,15 @@ async def delete_asset(
 ) -> Any:
     access = await check_project_access(project_id, current_user, write=True)
     project = access.project
+    # Accept either the project-asset link id or the underlying asset id;
+    # editor media blocks store `asset.asset_id` in `props.assetId` (matching
+    # media-url and usage endpoints).
     link = (
         await ProjectAsset.filter(
             project_id=project_id,
-            id=asset_id,
             deleted_at__isnull=True,
         )
+        .filter(Q(id=asset_id) | Q(asset_id=asset_id))
         .prefetch_related("asset")
         .first()
     )

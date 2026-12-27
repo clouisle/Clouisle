@@ -119,6 +119,8 @@ export type PlatformMessages = {
       restoreDocument: string
       deleteDocument: string
       untitled: string
+      expand: string
+      collapse: string
       previewTitle: string
       loadingPreview: string
       previewFailed: string

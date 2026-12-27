@@ -117,6 +117,8 @@
       "restoreDocument": "Restore document",
       "deleteDocument": "Delete document",
       "untitled": "Untitled",
+      "expand": "Expand",
+      "collapse": "Collapse",
       "previewTitle": "File preview",
       "loadingPreview": "Loading preview…",
       "previewFailed": "Preview could not be loaded.",

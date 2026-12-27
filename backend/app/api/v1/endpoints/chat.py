@@ -633,25 +633,44 @@ async def get_or_create_conversation(
     from app.services.colsland_bot import is_colsland_bot_agent
 
     if api_key is None and is_colsland_bot_agent(agent):
-        existing_conversation = (
-            await Conversation.filter(
-                agent_id=agent.id,
-                user=user,
-                api_key_id__isnull=True,
-            )
-            .order_by("-updated_at")
-            .first()
-        )
-        if existing_conversation is not None:
-            return existing_conversation
+        from app.models.colsland import ColslandBot
 
-    # Create new conversation
-    conversation = await Conversation.create(
-        agent=agent,
-        user=user,
-        variables=variables,
-        api_key_id=getattr(api_key, "id", None),
-    )
+        async with in_transaction() as conn:
+            # Lock the user's 1:1 ColslandBot row so concurrent first sends
+            # cannot create duplicate Bot conversation threads.
+            await (
+                ColslandBot.filter(agent_id=agent.id, user_id=user.id)
+                .using_db(conn)
+                .select_for_update()
+                .first()
+            )
+            existing_conversation = (
+                await Conversation.filter(
+                    agent_id=agent.id,
+                    user=user,
+                    api_key_id__isnull=True,
+                )
+                .using_db(conn)
+                .order_by("-updated_at")
+                .first()
+            )
+            if existing_conversation is not None:
+                return existing_conversation
+            conversation = await Conversation.create(
+                agent=agent,
+                user=user,
+                variables=variables,
+                api_key_id=None,
+                using_db=conn,
+            )
+    else:
+        # Create new conversation
+        conversation = await Conversation.create(
+            agent=agent,
+            user=user,
+            variables=variables,
+            api_key_id=getattr(api_key, "id", None),
+        )
 
     # Update agent stats atomically to prevent race conditions
     await Agent.filter(id=agent.id).update(

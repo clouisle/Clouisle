@@ -2395,5 +2395,40 @@ async def test_upload_asset_with_document_id_nests_under_document_in_tree(monkey
         )
         assert doc_entry["asset_count"] == 1
         assert doc_entry["assets"][0]["id"] == uploaded["data"]["id"]
+
+        # Moving an attached asset explicitly into a folder clears document ownership
+        folder = await _folder(ctx.project, "Promoted")
+        moved = await assets_endpoint.move_asset(
+            request=None,
+            project_id=ctx.project.id,
+            asset_id=uploaded["data"]["id"],
+            asset_in=assets_endpoint.ProjectAssetMove(folder_id=folder.id),
+            current_user=user,
+        )
+        assert moved["data"]["folder_id"] == folder.id
+        assert moved["data"]["source"] == "project"
+        assert moved["data"]["source_document_id"] is None
+
+        tree_after_move = await assets_endpoint.get_file_tree(
+            project_id=ctx.project.id,
+            current_user=user,
+        )
+        doc_after_move = next(
+            d for d in tree_after_move["data"]["root"]["documents"] if d["id"] == doc.id
+        )
+        assert doc_after_move["asset_count"] == 0
+        folder_node = next(
+            f for f in tree_after_move["data"]["folders"] if f["id"] == folder.id
+        )
+        assert [a["id"] for a in folder_node["assets"]] == [uploaded["data"]["id"]]
+
+        # Deleting by underlying asset_id (as stored by editor media blocks) succeeds
+        deleted = await assets_endpoint.delete_asset(
+            request=None,
+            project_id=ctx.project.id,
+            asset_id=uploaded["data"]["asset_id"],
+            current_user=user,
+        )
+        assert deleted["data"]["asset_id"] == str(uploaded["data"]["asset_id"])
     finally:
         await Tortoise.close_connections()
