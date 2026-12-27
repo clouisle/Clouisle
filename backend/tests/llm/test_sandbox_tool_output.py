@@ -160,6 +160,26 @@ def test_artifact_renderer_keeps_refs_and_errors():
     assert "Error: one path was missing" in rendered
     assert "Do not include Markdown links, HTML links, or download URLs" in rendered
 
+    rendered_with_links = render_sandbox_output(
+        "artifact",
+        {
+            "include_links": True,
+            "instruction": "Use these Markdown links in your final answer.",
+            "artifacts": [
+                {
+                    "filename": "report.docx",
+                    "url": "/files/report.docx",
+                    "size": 10,
+                    "content_type": "application/docx",
+                }
+            ],
+        },
+    )
+    assert (
+        "- [report.docx](/files/report.docx) · 10 bytes · application/docx"
+        in rendered_with_links
+    )
+
 
 @pytest.mark.anyio
 async def test_launcher_persists_complete_log_beyond_capture_limit(tmp_path):

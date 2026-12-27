@@ -117,7 +117,7 @@ export function BotComposer({
               aria-label={t('attachFiles')}
               disabled={disabled || isUploading}
               onClick={() => fileInputRef.current?.click()}
-              className="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
+              className="inline-flex size-11 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 md:size-8"
             >
               <Plus className="size-5" aria-hidden="true" />
             </button>
@@ -154,7 +154,7 @@ export function BotComposer({
             data-testid="bot-stop-button"
             aria-label={t('stop')}
             onClick={onStop}
-            className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-foreground text-background transition-transform hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-foreground text-background transition-transform hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:size-8"
           >
             <Square className="size-3.5 fill-current" aria-hidden="true" />
           </button>
@@ -166,7 +166,7 @@ export function BotComposer({
             disabled={!canSend}
             onClick={triggerSubmit}
             className={cn(
-              'inline-flex size-8 shrink-0 items-center justify-center rounded-full text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              'inline-flex size-11 shrink-0 items-center justify-center rounded-full text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:size-8',
               canSend
                 ? 'bg-[#22a7f2] hover:bg-[#1995db] active:scale-95'
                 : 'cursor-not-allowed bg-[#a6daf9] dark:bg-[#22a7f2]/35',

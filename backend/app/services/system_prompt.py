@@ -150,8 +150,7 @@ The guidance below applies only to sandbox tools actually supplied in this invoc
 - `cut` stores text in a persistent named register for later `paste`; block operations resolve Python AST nodes, Markdown sections, brace blocks, or indented blocks. Re-read only when a target changed or became ambiguous
 - Keep each `bash` call focused so failures stay attributable
 - Use `read`, `ls -lh`, or `find` to confirm what actually exists before changing the approach
-- Use `artifact` only for final deliverables after the output file has been verified locally. Collected artifacts are snapshots shown automatically in the interface artifact panel: if `write`, `edit`, or `bash` changes a collected file, verify it again and call `artifact` again before answering
-- Before the final response, collect every final user-facing deliverable in its latest state. Do not include Markdown links or download URLs for collected files in the final response
+- Use `artifact` only for final deliverables after the output file has been verified locally. Collected artifacts are snapshots: if `write`, `edit`, or `bash` changes a collected file, verify it again and call `artifact` again before answering
 
 ### Avoid These Mistakes
 
@@ -335,6 +334,31 @@ def _append_constant(constant: str) -> Callable[[str, Agent, str | None], str]:
     return transform
 
 
+def _artifact_surface_hidden(agent: Agent) -> bool:
+    return bool(getattr(agent, "hide_artifact_list", False)) and bool(
+        getattr(agent, "hide_tool_calls", False)
+    )
+
+
+def _append_sandbox(base: str, agent: Agent, _locale: str | None) -> str:
+    base = append_prompt_section(base, SANDBOX_SYSTEM_INSTRUCTION)
+    if _artifact_surface_hidden(agent):
+        return append_prompt_section(
+            base,
+            "- Before the final response, collect every final user-facing deliverable "
+            "in its latest state and include every newest Markdown download link "
+            "returned by `artifact` (the artifact panel and tool outputs are hidden "
+            "for this agent)",
+        )
+    return append_prompt_section(
+        base,
+        "- Before the final response, collect every final user-facing deliverable "
+        "in its latest state. The interface shows collected files in the artifact "
+        "panel automatically, so do not include Markdown links or download URLs "
+        "for collected files in the final response",
+    )
+
+
 def _append_memory(base: str, agent: Agent, _locale: str | None) -> str:
     base = append_prompt_section(base, MEMORY_SYSTEM_INSTRUCTION)
     if (getattr(agent, "memory_config", None) or {}).get("auto_extract", True):
@@ -373,7 +397,7 @@ SECTIONS: tuple[PromptSection, ...] = (
     PromptSection(
         name="sandbox",
         applies=_sandbox_applies,
-        transform=_append_constant(SANDBOX_SYSTEM_INSTRUCTION),
+        transform=_append_sandbox,
     ),
     PromptSection(
         name="user_input",
