@@ -3420,6 +3420,21 @@ msgstr "Publish Workflow"
 msgid "tool_platform_delete_workflow"
 msgstr "Delete Workflow"
 
+msgid "tool_approval_rejected"
+msgstr "Tool execution was rejected by an approver."
+
+msgid "tool_approval_expired"
+msgstr "Tool execution approval expired before it could run."
+
+msgid "tool_approval_revoked"
+msgstr "Tool execution was revoked before it could run."
+
+msgid "tool_approval_cancelled"
+msgstr "Tool execution was cancelled before it could run."
+
+msgid "tool_approval_policy_denied"
+msgstr "Tool execution was denied by policy."
+
 msgid "tool_name_exists"
 msgstr "Tool with this name already exists"
 

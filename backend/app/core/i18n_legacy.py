@@ -3962,6 +3962,26 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "tool_platform_update_workflow_node": {"en": "Update Workflow Node", "zh": "更新工作流节点"},
     "tool_platform_publish_workflow": {"en": "Publish Workflow", "zh": "发布工作流"},
     "tool_platform_delete_workflow": {"en": "Delete Workflow", "zh": "删除工作流"},
+    "tool_approval_rejected": {
+        "en": "Tool execution was rejected by an approver.",
+        "zh": "工具执行已被审批人拒绝。",
+    },
+    "tool_approval_expired": {
+        "en": "Tool execution approval expired before it could run.",
+        "zh": "工具执行审批已过期，未能执行。",
+    },
+    "tool_approval_revoked": {
+        "en": "Tool execution was revoked before it could run.",
+        "zh": "工具执行在运行前已被撤销。",
+    },
+    "tool_approval_cancelled": {
+        "en": "Tool execution was cancelled before it could run.",
+        "zh": "工具执行在运行前已被取消。",
+    },
+    "tool_approval_policy_denied": {
+        "en": "Tool execution was denied by policy.",
+        "zh": "工具执行被安全策略拒绝。",
+    },
     "tool_knowledge_search": {"en": "Knowledge Search", "zh": "知识库搜索"},
     "tool_name_ambiguous": {
         "en": "Multiple tools share this name; pass team_id to disambiguate",

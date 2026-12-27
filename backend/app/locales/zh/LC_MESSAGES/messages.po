@@ -3254,6 +3254,21 @@ msgstr "发布工作流"
 msgid "tool_platform_delete_workflow"
 msgstr "删除工作流"
 
+msgid "tool_approval_rejected"
+msgstr "工具执行已被审批人拒绝。"
+
+msgid "tool_approval_expired"
+msgstr "工具执行审批已过期，未能执行。"
+
+msgid "tool_approval_revoked"
+msgstr "工具执行在运行前已被撤销。"
+
+msgid "tool_approval_cancelled"
+msgstr "工具执行在运行前已被取消。"
+
+msgid "tool_approval_policy_denied"
+msgstr "工具执行被安全策略拒绝。"
+
 msgid "tool_name_exists"
 msgstr "该工具名称已存在"
 
