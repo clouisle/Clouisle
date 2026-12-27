@@ -3348,6 +3348,39 @@ msgstr "Reindex KB Document"
 msgid "tool_platform_delete_kb_document"
 msgstr "Delete KB Document"
 
+msgid "tool_platform_list_tools_and_skills"
+msgstr "List Tools & Skills"
+
+msgid "tool_platform_get_tool"
+msgstr "Get Tool Details"
+
+msgid "tool_platform_create_custom_tool"
+msgstr "Create Custom Tool"
+
+msgid "tool_platform_update_custom_tool"
+msgstr "Update Custom Tool"
+
+msgid "tool_platform_toggle_tool"
+msgstr "Toggle Tool"
+
+msgid "tool_platform_delete_tool"
+msgstr "Delete Custom Tool"
+
+msgid "tool_platform_get_skill"
+msgstr "Get Skill Details"
+
+msgid "tool_platform_create_skill"
+msgstr "Create Skill"
+
+msgid "tool_platform_update_skill"
+msgstr "Update Skill"
+
+msgid "tool_platform_toggle_skill"
+msgstr "Toggle Skill"
+
+msgid "tool_platform_delete_skill"
+msgstr "Delete Skill"
+
 msgid "tool_name_exists"
 msgstr "Tool with this name already exists"
 

@@ -3182,6 +3182,39 @@ msgstr "重建文档索引"
 msgid "tool_platform_delete_kb_document"
 msgstr "删除知识库文档"
 
+msgid "tool_platform_list_tools_and_skills"
+msgstr "列出工具与技能"
+
+msgid "tool_platform_get_tool"
+msgstr "查看工具详情"
+
+msgid "tool_platform_create_custom_tool"
+msgstr "创建自定义工具"
+
+msgid "tool_platform_update_custom_tool"
+msgstr "更新自定义工具"
+
+msgid "tool_platform_toggle_tool"
+msgstr "启停工具"
+
+msgid "tool_platform_delete_tool"
+msgstr "删除自定义工具"
+
+msgid "tool_platform_get_skill"
+msgstr "查看技能详情"
+
+msgid "tool_platform_create_skill"
+msgstr "创建技能"
+
+msgid "tool_platform_update_skill"
+msgstr "更新技能"
+
+msgid "tool_platform_toggle_skill"
+msgstr "启停技能"
+
+msgid "tool_platform_delete_skill"
+msgstr "删除技能"
+
 msgid "tool_name_exists"
 msgstr "该工具名称已存在"
 
