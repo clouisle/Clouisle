@@ -78,6 +78,12 @@ TIME_BASED_CLEARABLE_TOOLS = frozenset(
         "platform_list_team_models",
         "platform_list_api_keys",
         "platform_list_pending_approvals",
+        "admin_get_dashboard_summary",
+        "admin_query_audit_logs",
+        "admin_list_users",
+        "admin_list_roles",
+        "admin_list_models",
+        "admin_get_site_settings",
     }
 )
 DEFAULT_TIME_BASED_MICROCOMPACT_GAP_MINUTES = 60

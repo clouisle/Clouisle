@@ -3110,6 +3110,51 @@ msgstr "更新项目"
 msgid "tool_colsland_delete_project"
 msgstr "删除项目"
 
+msgid "tool_platform_update_team"
+msgstr "更新团队"
+
+msgid "tool_platform_add_team_member"
+msgstr "添加团队成员"
+
+msgid "tool_platform_update_team_member_role"
+msgstr "变更成员角色"
+
+msgid "tool_platform_remove_team_member"
+msgstr "移出团队成员"
+
+msgid "tool_admin_get_dashboard_summary"
+msgstr "平台总览统计"
+
+msgid "tool_admin_query_audit_logs"
+msgstr "查询审计日志"
+
+msgid "tool_admin_list_users"
+msgstr "查询用户列表"
+
+msgid "tool_admin_list_roles"
+msgstr "查看角色权限"
+
+msgid "tool_admin_list_models"
+msgstr "查看全局模型"
+
+msgid "tool_admin_get_site_settings"
+msgstr "查看站点配置"
+
+msgid "tool_admin_update_user_status"
+msgstr "变更用户状态"
+
+msgid "tool_admin_create_team"
+msgstr "管理员创建团队"
+
+msgid "tool_admin_delete_team"
+msgstr "管理员删除团队"
+
+msgid "tool_admin_toggle_model"
+msgstr "启停全局模型"
+
+msgid "tool_admin_update_site_settings"
+msgstr "修改站点配置"
+
 msgid "tool_name_exists"
 msgstr "该工具名称已存在"
 

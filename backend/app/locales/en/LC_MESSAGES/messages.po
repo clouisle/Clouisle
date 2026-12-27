@@ -3276,6 +3276,51 @@ msgstr "Update Project"
 msgid "tool_colsland_delete_project"
 msgstr "Delete Project"
 
+msgid "tool_platform_update_team"
+msgstr "Update Team"
+
+msgid "tool_platform_add_team_member"
+msgstr "Add Team Member"
+
+msgid "tool_platform_update_team_member_role"
+msgstr "Update Team Member Role"
+
+msgid "tool_platform_remove_team_member"
+msgstr "Remove Team Member"
+
+msgid "tool_admin_get_dashboard_summary"
+msgstr "Admin Dashboard Summary"
+
+msgid "tool_admin_query_audit_logs"
+msgstr "Query Audit Logs"
+
+msgid "tool_admin_list_users"
+msgstr "List Users"
+
+msgid "tool_admin_list_roles"
+msgstr "List Roles"
+
+msgid "tool_admin_list_models"
+msgstr "List Global Models"
+
+msgid "tool_admin_get_site_settings"
+msgstr "Get Site Settings"
+
+msgid "tool_admin_update_user_status"
+msgstr "Update User Status"
+
+msgid "tool_admin_create_team"
+msgstr "Admin Create Team"
+
+msgid "tool_admin_delete_team"
+msgstr "Admin Delete Team"
+
+msgid "tool_admin_toggle_model"
+msgstr "Toggle Global Model"
+
+msgid "tool_admin_update_site_settings"
+msgstr "Update Site Settings"
+
 msgid "tool_name_exists"
 msgstr "Tool with this name already exists"
 
