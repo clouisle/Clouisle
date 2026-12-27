@@ -250,6 +250,10 @@ async def submit_chat_run(
         )
     round_id = uuid4()
     user_branch_parent_id = await get_next_user_branch_parent_id(conversation)
+    history_override = [
+        message.model_dump(mode="json", exclude_none=True)
+        for message in (chat_in.history_override or [])
+    ]
 
     async with _message_asset_transaction(bool(message_assets or workflow_assets)):
         if workflow_assets:
@@ -273,16 +277,14 @@ async def submit_chat_run(
             chat_in.images.extend(imported_images)
             chat_in.file_urls.extend(imported_files)
             message_assets.extend(imported_links)
+        images = [image.model_dump(mode="json") for image in chat_in.images]
+        file_urls = [file.model_dump(mode="json") for file in chat_in.file_urls]
         user_msg = await Message.create(
             conversation=conversation,
             role=MessageRole.USER,
             content=chat_in.message,
-            images=[img.model_dump() for img in chat_in.images]
-            if chat_in.images
-            else None,
-            file_urls=[f.model_dump() for f in chat_in.file_urls]
-            if chat_in.file_urls
-            else None,
+            images=images or None,
+            file_urls=file_urls or None,
             rag_context=rag_contexts,
             branch_parent_id=user_branch_parent_id,
             round_id=round_id,
@@ -338,17 +340,10 @@ async def submit_chat_run(
         round_id=round_id,
         run_id=run.id,
         message=chat_in.message,
-        images=[image.model_dump() for image in chat_in.images],
-        file_urls=[file.model_dump() for file in chat_in.file_urls],
-        legacy_files=[file.model_dump() for file in chat_in.files],
-        history_override=(
-            [
-                message.model_dump(exclude_none=True)
-                for message in chat_in.history_override
-            ]
-            if chat_in.history_override
-            else None
-        ),
+        images=images,
+        file_urls=file_urls,
+        legacy_files=[file.model_dump(mode="json") for file in chat_in.files],
+        history_override=history_override or None,
         variables=chat_in.variables,
         branch_parent_id=user_branch_parent_id,
         locale=effective_locale,

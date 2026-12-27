@@ -1,11 +1,4 @@
-"""Web chat submission contract tests against an isolated real ORM.
-
-Covers the two web regressions that matter after the shared extraction:
-
-- a multi-turn conversation continues the existing conversation instead of
-  creating a new one per turn,
-- an API key without access to the agent creates no run at all.
-"""
+"""Web chat submission contract tests against an isolated real ORM."""
 
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -17,6 +10,13 @@ from tortoise.context import TortoiseContext
 
 from app.models.agent import Agent, AgentStatus, AgentVisibility, Conversation, Message
 from app.models.agent_run import AgentRun, AgentRunMode, AgentRunStatus
+from app.models.asset import (
+    Asset,
+    AssetScopeRef,
+    AssetScopeType,
+    AssetSource,
+    MessageAsset,
+)
 from app.models.user import Team, User
 from app.schemas.agent import ChatRequest
 from app.services import agent_submission
@@ -97,6 +97,86 @@ async def test_multi_turn_continues_the_same_conversation(world):
         await Message.filter(conversation_id=first.conversation_id, role="user").count()
         == 2
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("field", "filename", "mime_type"),
+    [("images", "photo.png", "image/png"), ("file_urls", "report.txt", "text/plain")],
+)
+async def test_submission_persists_attachment_ids_in_message_and_payload(
+    world, field, filename, mime_type
+):
+    asset = await Asset.create(
+        team=world.team,
+        created_by=world.user,
+        storage_key=f"agent-attachments/{filename}",
+        original_filename=filename,
+        display_filename=filename,
+        content_type=mime_type,
+        size=12,
+        checksum="a" * 64,
+        source=AssetSource.UPLOAD,
+    )
+    request = ChatRequest.model_validate(
+        {
+            "message": "",
+            field: [
+                {
+                    "asset_id": str(asset.id),
+                    "url": f"/api/v1/upload/files/{asset.storage_key}",
+                    "filename": filename,
+                    "mime_type": mime_type,
+                    "size": asset.size,
+                }
+            ],
+        }
+    )
+
+    submission = await agent_submission.submit_chat_run(
+        world.agent.id, request, (world.user, None)
+    )
+
+    message = await Message.get(id=submission.user_message_id)
+    run = await AgentRun.get(id=submission.run_id)
+    binding = await AssetScopeRef.get(
+        scope_type=AssetScopeType.CONVERSATION,
+        scope_id=submission.conversation_id,
+        asset_id=asset.id,
+    )
+    attachments = getattr(message, field)
+    assert attachments[0]["asset_id"] == str(asset.id)
+    assert attachments[0]["asset_ref"] == binding.ref
+    assert await MessageAsset.filter(
+        message_id=message.id, asset_id=asset.id, role="attachment"
+    ).exists()
+    assert run.worker_payload is not None
+    assert run.worker_payload[field] == attachments
+    assert world.published[0][1][field] == attachments
+
+
+@pytest.mark.asyncio
+async def test_submission_persists_history_round_ids_in_payload(world):
+    round_id = str(uuid4())
+    request = ChatRequest.model_validate(
+        {
+            "message": "follow-up",
+            "history_override": [
+                {"role": "assistant", "content": "prior reply", "round_id": round_id}
+            ],
+        }
+    )
+
+    submission = await agent_submission.submit_chat_run(
+        world.agent.id, request, (world.user, None)
+    )
+
+    run = await AgentRun.get(id=submission.run_id)
+    assert run.worker_payload is not None
+    history = run.worker_payload["history_override"]
+    assert history[0]["round_id"] == round_id
+    assert "reasoning_content" not in history[0]
+    assert world.published[0][1]["history_override"] == history
 
 
 @pytest.mark.asyncio
