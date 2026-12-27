@@ -3215,6 +3215,45 @@ msgstr "启停技能"
 msgid "tool_platform_delete_skill"
 msgstr "删除技能"
 
+msgid "tool_platform_get_agent"
+msgstr "查看智能体详情"
+
+msgid "tool_platform_create_agent"
+msgstr "创建智能体"
+
+msgid "tool_platform_update_agent"
+msgstr "更新智能体"
+
+msgid "tool_platform_duplicate_agent"
+msgstr "复制智能体"
+
+msgid "tool_platform_publish_agent"
+msgstr "发布智能体"
+
+msgid "tool_platform_unpublish_agent"
+msgstr "下架智能体"
+
+msgid "tool_platform_delete_agent"
+msgstr "删除智能体"
+
+msgid "tool_platform_inspect_workflow_nodes"
+msgstr "检查工作流节点"
+
+msgid "tool_platform_create_workflow"
+msgstr "创建工作流"
+
+msgid "tool_platform_update_workflow_meta"
+msgstr "更新工作流信息"
+
+msgid "tool_platform_update_workflow_node"
+msgstr "更新工作流节点"
+
+msgid "tool_platform_publish_workflow"
+msgstr "发布工作流"
+
+msgid "tool_platform_delete_workflow"
+msgstr "删除工作流"
+
 msgid "tool_name_exists"
 msgstr "该工具名称已存在"
 

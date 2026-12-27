@@ -3381,6 +3381,45 @@ msgstr "Toggle Skill"
 msgid "tool_platform_delete_skill"
 msgstr "Delete Skill"
 
+msgid "tool_platform_get_agent"
+msgstr "Get Agent Details"
+
+msgid "tool_platform_create_agent"
+msgstr "Create Agent"
+
+msgid "tool_platform_update_agent"
+msgstr "Update Agent"
+
+msgid "tool_platform_duplicate_agent"
+msgstr "Duplicate Agent"
+
+msgid "tool_platform_publish_agent"
+msgstr "Publish Agent"
+
+msgid "tool_platform_unpublish_agent"
+msgstr "Unpublish Agent"
+
+msgid "tool_platform_delete_agent"
+msgstr "Delete Agent"
+
+msgid "tool_platform_inspect_workflow_nodes"
+msgstr "Inspect Workflow Nodes"
+
+msgid "tool_platform_create_workflow"
+msgstr "Create Workflow"
+
+msgid "tool_platform_update_workflow_meta"
+msgstr "Update Workflow Meta"
+
+msgid "tool_platform_update_workflow_node"
+msgstr "Update Workflow Node"
+
+msgid "tool_platform_publish_workflow"
+msgstr "Publish Workflow"
+
+msgid "tool_platform_delete_workflow"
+msgstr "Delete Workflow"
+
 msgid "tool_name_exists"
 msgstr "Tool with this name already exists"
 

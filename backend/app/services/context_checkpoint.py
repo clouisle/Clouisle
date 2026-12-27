@@ -89,6 +89,8 @@ TIME_BASED_CLEARABLE_TOOLS = frozenset(
         "platform_list_tools_and_skills",
         "platform_get_tool",
         "platform_get_skill",
+        "platform_get_agent",
+        "platform_inspect_workflow_nodes",
     }
 )
 DEFAULT_TIME_BASED_MICROCOMPACT_GAP_MINUTES = 60

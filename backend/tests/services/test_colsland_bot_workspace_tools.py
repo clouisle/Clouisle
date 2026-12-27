@@ -110,7 +110,7 @@ async def test_platform_tool_registry_rbac_discovery_and_error_handling():
         _, admin_bot = await ensure_colsland_bot(admin)
 
         registered = get_registered_platform_tools()
-        assert len(registered) == 74
+        assert len(registered) == 87
         assert is_colsland_bot_platform_tool("colsland_list_todos") is True
         assert is_colsland_bot_platform_tool("unknown_tool") is False
         assert get_colsland_bot_platform_tool_group("colsland_list_todos") == "Colsland"
