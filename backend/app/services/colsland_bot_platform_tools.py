@@ -99,6 +99,7 @@ def _ensure_platform_tools_registered() -> None:
     _DOMAIN_PACKS_LOADED = True
     import app.services.colsland_bot_account_tools  # noqa: F401
     import app.services.colsland_bot_admin_tools  # noqa: F401
+    import app.services.colsland_bot_kb_manage_tools  # noqa: F401
     import app.services.colsland_bot_orchestration_tools  # noqa: F401
     import app.services.colsland_bot_team_tools  # noqa: F401
     import app.services.colsland_bot_workspace_tools  # noqa: F401

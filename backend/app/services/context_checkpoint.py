@@ -84,6 +84,8 @@ TIME_BASED_CLEARABLE_TOOLS = frozenset(
         "admin_list_roles",
         "admin_list_models",
         "admin_get_site_settings",
+        "platform_get_kb",
+        "platform_list_kb_documents",
     }
 )
 DEFAULT_TIME_BASED_MICROCOMPACT_GAP_MINUTES = 60

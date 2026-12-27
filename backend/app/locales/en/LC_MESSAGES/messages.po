@@ -3321,6 +3321,33 @@ msgstr "Toggle Global Model"
 msgid "tool_admin_update_site_settings"
 msgstr "Update Site Settings"
 
+msgid "tool_platform_get_kb"
+msgstr "Get Knowledge Base"
+
+msgid "tool_platform_create_kb"
+msgstr "Create Knowledge Base"
+
+msgid "tool_platform_update_kb"
+msgstr "Update Knowledge Base"
+
+msgid "tool_platform_delete_kb"
+msgstr "Delete Knowledge Base"
+
+msgid "tool_platform_share_kb"
+msgstr "Share Knowledge Base"
+
+msgid "tool_platform_list_kb_documents"
+msgstr "List KB Documents"
+
+msgid "tool_platform_add_kb_document"
+msgstr "Add KB Document"
+
+msgid "tool_platform_reindex_kb_document"
+msgstr "Reindex KB Document"
+
+msgid "tool_platform_delete_kb_document"
+msgstr "Delete KB Document"
+
 msgid "tool_name_exists"
 msgstr "Tool with this name already exists"
 

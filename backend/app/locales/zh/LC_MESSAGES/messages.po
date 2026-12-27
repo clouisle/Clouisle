@@ -3155,6 +3155,33 @@ msgstr "启停全局模型"
 msgid "tool_admin_update_site_settings"
 msgstr "修改站点配置"
 
+msgid "tool_platform_get_kb"
+msgstr "查看知识库详情"
+
+msgid "tool_platform_create_kb"
+msgstr "创建知识库"
+
+msgid "tool_platform_update_kb"
+msgstr "更新知识库"
+
+msgid "tool_platform_delete_kb"
+msgstr "删除知识库"
+
+msgid "tool_platform_share_kb"
+msgstr "共享知识库"
+
+msgid "tool_platform_list_kb_documents"
+msgstr "列出知识库文档"
+
+msgid "tool_platform_add_kb_document"
+msgstr "添加知识库文档"
+
+msgid "tool_platform_reindex_kb_document"
+msgstr "重建文档索引"
+
+msgid "tool_platform_delete_kb_document"
+msgstr "删除知识库文档"
+
 msgid "tool_name_exists"
 msgstr "该工具名称已存在"
 
