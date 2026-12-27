@@ -158,6 +158,8 @@
     "message": {
       "copy": "Copy",
       "copied": "Copied",
+      "expandUserMessage": "Show full message",
+      "collapseUserMessage": "Show less",
       "loadOlderMessages": "Load {count} older messages",
       "userMessageScaleTick": "User message {ordinal}",
       "scrollToStart": "Scroll to start",

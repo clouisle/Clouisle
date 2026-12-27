@@ -28,6 +28,7 @@ import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { FileTypeIcon } from '@/components/file-type-icon'
 import { AuthenticatedImage, AuthenticatedVideo } from '@/components/chat/authenticated-media'
+import { UserMessageText } from '@/components/chat/user-message-text'
 import { downloadAuthenticatedAsset, useAuthenticatedAssetToken } from '@/components/chat/authenticated-asset'
 import { isArtifactPreviewable } from '@/components/chat/artifact-utils'
 import { getImageAssetUrl, getVideoAssetUrl } from '@/lib/utils/tool-result'
@@ -419,9 +420,9 @@ export function BotMessageTurn({
           cleanText.trim() && (
             <div
               data-testid="bot-user-bubble"
-              className="max-w-[85%] whitespace-pre-wrap break-words rounded-[22px] rounded-br-[6px] bg-[#22a7f2] px-4 py-2 text-[15px] leading-[1.55] text-white dark:bg-[#1993dc] sm:max-w-[75%]"
+              className="min-w-0 max-w-[85%] rounded-[22px] rounded-br-[6px] bg-[#22a7f2] px-4 py-2 text-[15px] leading-[1.55] text-white dark:bg-[#1993dc] sm:max-w-[75%]"
             >
-              {cleanText}
+              <UserMessageText text={cleanText} />
             </div>
           )
         )}
