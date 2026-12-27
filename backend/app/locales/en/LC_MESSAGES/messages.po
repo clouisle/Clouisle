@@ -3249,6 +3249,33 @@ msgstr "Get Agent Run"
 msgid "tool_platform_cancel_agent_run"
 msgstr "Cancel Agent Run"
 
+msgid "tool_platform_list_teams"
+msgstr "List Teams"
+
+msgid "tool_platform_get_team"
+msgstr "Get Team"
+
+msgid "tool_platform_list_team_models"
+msgstr "List Team Models"
+
+msgid "tool_platform_list_api_keys"
+msgstr "List API Keys"
+
+msgid "tool_platform_revoke_api_key"
+msgstr "Revoke API Key"
+
+msgid "tool_platform_list_pending_approvals"
+msgstr "List Pending Approvals"
+
+msgid "tool_colsland_create_project"
+msgstr "Create Project"
+
+msgid "tool_colsland_update_project"
+msgstr "Update Project"
+
+msgid "tool_colsland_delete_project"
+msgstr "Delete Project"
+
 msgid "tool_name_exists"
 msgstr "Tool with this name already exists"
 

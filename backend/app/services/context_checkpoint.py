@@ -73,6 +73,11 @@ TIME_BASED_CLEARABLE_TOOLS = frozenset(
         "platform_get_workflow_run",
         "platform_list_agents",
         "platform_get_agent_run",
+        "platform_list_teams",
+        "platform_get_team",
+        "platform_list_team_models",
+        "platform_list_api_keys",
+        "platform_list_pending_approvals",
     }
 )
 DEFAULT_TIME_BASED_MICROCOMPACT_GAP_MINUTES = 60

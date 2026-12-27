@@ -3083,6 +3083,33 @@ msgstr "查询智能体运行"
 msgid "tool_platform_cancel_agent_run"
 msgstr "取消智能体运行"
 
+msgid "tool_platform_list_teams"
+msgstr "列出团队"
+
+msgid "tool_platform_get_team"
+msgstr "查看团队详情"
+
+msgid "tool_platform_list_team_models"
+msgstr "列出团队可用模型"
+
+msgid "tool_platform_list_api_keys"
+msgstr "列出 API 密钥"
+
+msgid "tool_platform_revoke_api_key"
+msgstr "吊销 API 密钥"
+
+msgid "tool_platform_list_pending_approvals"
+msgstr "查看待处理审批"
+
+msgid "tool_colsland_create_project"
+msgstr "创建项目"
+
+msgid "tool_colsland_update_project"
+msgstr "更新项目"
+
+msgid "tool_colsland_delete_project"
+msgstr "删除项目"
+
 msgid "tool_name_exists"
 msgstr "该工具名称已存在"
 

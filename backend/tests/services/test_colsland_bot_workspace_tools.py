@@ -110,7 +110,7 @@ async def test_platform_tool_registry_rbac_discovery_and_error_handling():
         _, admin_bot = await ensure_colsland_bot(admin)
 
         registered = get_registered_platform_tools()
-        assert len(registered) == 30
+        assert len(registered) == 39
         assert is_colsland_bot_platform_tool("colsland_list_todos") is True
         assert is_colsland_bot_platform_tool("unknown_tool") is False
         assert get_colsland_bot_platform_tool_group("colsland_list_todos") == "Colsland"
@@ -148,6 +148,9 @@ async def test_platform_tool_registry_rbac_discovery_and_error_handling():
             "colsland_update_todo",
             "colsland_batch_update_todos",
             "colsland_delete_todo",
+            "platform_list_teams",
+            "platform_list_team_models",
+            "platform_list_pending_approvals",
         }
 
         reader_names = {
@@ -2171,5 +2174,219 @@ async def test_colsland_bot_project_asset_upload_and_media_blocks():
         assert img_block["mime"] == "image/png"
         assert tbl_block["type"] == "table"
         assert tbl_block["header_row"] is True
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_project_lifecycle_create_update_and_delete_approval():
+    await _init_db()
+    try:
+        from app.models.agent import Agent, AgentStatus, AgentVisibility
+        from app.models.colsland import ProjectAgent
+
+        alice = await _create_user(
+            "alice",
+            permissions=(
+                "project:create",
+                "project:read",
+                "project:update",
+                "project:delete",
+            ),
+        )
+        bob = await _create_user("bob", permissions=("project:read",))
+        outsider = await _create_user("outsider")
+        _, alice_bot = await ensure_colsland_bot(alice)
+
+        team = await Team.create(
+            id=uuid4(), name="Proj Team", description="", owner=alice
+        )
+        await TeamMember.create(id=uuid4(), team=team, user=alice, role="owner")
+        await TeamMember.create(id=uuid4(), team=team, user=bob, role="member")
+
+        team_agent = await Agent.create(
+            id=uuid4(),
+            team=team,
+            name="Team Agent",
+            status=AgentStatus.PUBLISHED,
+            visibility=AgentVisibility.TEAM,
+            created_by=alice,
+            is_colsland_bot=False,
+        )
+
+        # Invalid member not in team raises validation/business error.
+        bad_member = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "colsland_create_project",
+                {
+                    "team_id": str(team.id),
+                    "name": "Bad Member Proj",
+                    "member_ids": [str(outsider.id)],
+                },
+                agent=alice_bot,
+                user=alice,
+            )
+        )
+        assert "error" in bad_member
+
+        # Unavailable agent id fails closed.
+        bad_agent = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "colsland_create_project",
+                {
+                    "team_id": str(team.id),
+                    "name": "Bad Agent Proj",
+                    "agent_ids": [str(uuid4())],
+                },
+                agent=alice_bot,
+                user=alice,
+            )
+        )
+        assert "error" in bad_agent
+
+        # Create project with explicit member & auto-attached team agents.
+        created = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "colsland_create_project",
+                {
+                    "team_id": str(team.id),
+                    "name": "Launch Alpha",
+                    "description": "Initial desc",
+                    "icon": "🚀",
+                    "member_ids": [str(bob.id), str(alice.id)],
+                },
+                agent=alice_bot,
+                user=alice,
+            )
+        )
+        assert created["success"] is True
+        project_id = created["project"]["id"]
+        assert await ProjectAgent.filter(
+            project_id=project_id, agent_id=team_agent.id
+        ).exists()
+        assert await ProjectMember.filter(project_id=project_id).count() == 2
+
+        # Create project with explicit agent_ids=[team_agent.id].
+        created_explicit = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "colsland_create_project",
+                {
+                    "team_id": str(team.id),
+                    "name": "Explicit Agents",
+                    "agent_ids": [str(team_agent.id)],
+                },
+                agent=alice_bot,
+                user=alice,
+            )
+        )
+        assert created_explicit["success"] is True
+
+        # Update project metadata and custom properties.
+        project_row = await Project.get(id=project_id)
+        updated = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "colsland_update_project",
+                {
+                    "project_id": project_id,
+                    "name": "Launch Beta",
+                    "description": "Updated desc",
+                    "icon": "✨",
+                    "custom_properties": [
+                        {
+                            "id": "p1",
+                            "key": "Stage",
+                            "type": "tags",
+                            "value": ["alpha", "beta"],
+                        }
+                    ],
+                    "expected_updated_at": project_row.updated_at.isoformat(),
+                },
+                agent=alice_bot,
+                user=alice,
+            )
+        )
+        assert updated["success"] is True
+        assert set(updated["changed"]) == {
+            "name",
+            "description",
+            "icon",
+            "custom_properties",
+        }
+        assert updated["project"]["name"] == "Launch Beta"
+
+        # Stale expected_updated_at raises conflict (409).
+        conflict = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "colsland_update_project",
+                {
+                    "project_id": project_id,
+                    "name": "Stale Write",
+                    "expected_updated_at": project_row.updated_at.isoformat(),
+                },
+                agent=alice_bot,
+                user=alice,
+            )
+        )
+        assert "error" in conflict
+
+        # No-op update succeeds cleanly.
+        noop = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "colsland_update_project",
+                {"project_id": project_id},
+                agent=alice_bot,
+                user=alice,
+            )
+        )
+        assert noop["success"] is True
+        assert noop["changed"] == []
+
+        # Delete project pauses for native approval, then soft-deletes on resume.
+        identity = RuntimeToolIdentity(
+            run_kind="agent",
+            run_id=uuid4(),
+            tool_call_id="call_del_proj_1",
+            entrypoint="agent_chat",
+            interactive=True,
+        )
+        with tool_identity_scope(identity):
+            paused = await execute_colsland_bot_platform_tool(
+                "colsland_delete_project",
+                {"project_id": project_id},
+                agent=alice_bot,
+                user=alice,
+            )
+        assert isinstance(paused, ToolInteractionRequest)
+        execution_id = paused.arguments["execution_id"]
+        req_row = await ToolApprovalRequest.filter(
+            execution_id=execution_id,
+            status=ApprovalRequestStatus.PENDING,
+        ).first()
+        assert req_row is not None
+        await tool_approvals.decide_approval(
+            req_row.id,
+            alice,
+            decision=ApprovalVote.APPROVE,
+            reason="delete ok",
+            idempotency_key="approve-del-proj-1",
+        )
+        with tool_identity_scope(identity):
+            deleted = json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "colsland_delete_project",
+                    {},
+                    agent=alice_bot,
+                    user=alice,
+                )
+            )
+        assert deleted["success"] is True
+        assert deleted["project_id"] == project_id
+        assert await Project.get_or_none(id=project_id) is None
+
+        audit = await AuditLog.filter(
+            action="delete_project", resource_id=project_id
+        ).first()
+        assert audit is not None
+        assert "before" in (audit.changes or {})
     finally:
         await Tortoise.close_connections()
