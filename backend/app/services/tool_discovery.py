@@ -136,19 +136,68 @@ def _short_description(value: Any) -> str:
     return text[: _DESCRIPTION_LIMIT - 1].rstrip() + "…"
 
 
-def _parameter_names(parameters: Any) -> list[str]:
+def _parameter_metadata(
+    parameters: Any,
+) -> tuple[list[str], list[str], dict[str, str]]:
+    """Extract ordered parameter names, required names, and compact type map."""
     if not isinstance(parameters, Mapping):
-        return []
+        return [], [], {}
     properties = parameters.get("properties")
     if not isinstance(properties, Mapping):
-        return []
-    required = parameters.get("required")
+        return [], [], {}
+    raw_required = parameters.get("required")
     required_names = (
-        [str(item) for item in required] if isinstance(required, (list, tuple)) else []
+        [str(item) for item in raw_required if str(item) in properties]
+        if isinstance(raw_required, (list, tuple))
+        else []
     )
-    ordered = [name for name in required_names if name in properties]
+    ordered = list(required_names)
     ordered.extend(str(name) for name in properties if str(name) not in ordered)
+    param_types: dict[str, str] = {}
+    for name in ordered:
+        prop = properties.get(name)
+        if not isinstance(prop, Mapping):
+            continue
+        raw_type = prop.get("type")
+        if isinstance(raw_type, list):
+            param_types[name] = "|".join(str(item) for item in raw_type)
+        elif raw_type:
+            param_types[name] = str(raw_type)
+    return ordered, required_names, param_types
+
+
+def _parameter_names(parameters: Any) -> list[str]:
+    ordered, _, _ = _parameter_metadata(parameters)
     return ordered
+
+
+def _build_search_description(
+    name: str,
+    raw_description: str,
+    localized_labels: Mapping[str, str] | None = None,
+) -> str:
+    """Combine normalized description with optional bilingual display labels."""
+    parts = [raw_description] if raw_description else []
+    if localized_labels:
+        label = localized_labels.get(name)
+        if label:
+            parts.append(label)
+    return " ".join(parts)
+
+
+def _platform_bilingual_labels() -> dict[str, str]:
+    from app.services.colsland_bot_platform_tools import (
+        get_colsland_bot_platform_display_names,
+    )
+
+    en_names = get_colsland_bot_platform_display_names("en")
+    zh_names = get_colsland_bot_platform_display_names("zh")
+    labels: dict[str, str] = {}
+    for name in set(en_names) | set(zh_names):
+        parts = [p for p in (en_names.get(name), zh_names.get(name)) if p]
+        if parts:
+            labels[name] = " ".join(dict.fromkeys(parts))
+    return labels
 
 
 def _source_label(name: str) -> str:
@@ -226,15 +275,22 @@ class ToolCatalogEntry:
     required_parameters: list[str]
     raw: Any
     order: int
+    mandatory_parameters: list[str] = field(default_factory=list)
+    parameter_types: dict[str, str] = field(default_factory=dict)
 
     def compact(self, *, loaded: bool) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "name": self.name,
             "group": self.group,
             "description": self.description,
             "parameters": self.required_parameters,
             "loaded": loaded,
         }
+        if self.mandatory_parameters:
+            payload["required"] = self.mandatory_parameters
+        if self.parameter_types:
+            payload["param_types"] = self.parameter_types
+        return payload
 
 
 DEFAULT_LAZY_AUTO_LOAD_LIMIT = 8
@@ -465,12 +521,17 @@ class ToolDiscoveryState:
             search_description = " ".join(
                 str(function.get("description") or "").split()
             )
+            ordered_params, mandatory_params, param_types = _parameter_metadata(
+                function.get("parameters")
+            )
             self.catalog[name] = ToolCatalogEntry(
                 name=name,
                 description=_short_description(search_description),
                 search_description=search_description,
                 group=_source_label(name),
-                required_parameters=_parameter_names(function.get("parameters")),
+                required_parameters=ordered_params,
+                mandatory_parameters=mandatory_params,
+                parameter_types=param_types,
                 raw=factory(schema),
                 order=next_order,
             )
@@ -868,6 +929,7 @@ async def build_tool_discovery(
     if not enabled or not tools:
         return None
 
+    bilingual_labels = _platform_bilingual_labels()
     entries: dict[str, ToolCatalogEntry] = {}
     for order, tool in enumerate(tools):
         name = _function_name(tool)
@@ -881,15 +943,23 @@ async def build_tool_discovery(
             )
             return None
         function = _function_dict(tool)
-        search_description = " ".join(str(function.get("description") or "").split())
-        description = _short_description(search_description)
+        raw_description = " ".join(str(function.get("description") or "").split())
+        description = _short_description(raw_description)
+        search_description = _build_search_description(
+            name, raw_description, bilingual_labels
+        )
         group = _source_label(name)
+        ordered_params, mandatory_params, param_types = _parameter_metadata(
+            function.get("parameters")
+        )
         entries[name] = ToolCatalogEntry(
             name=name,
             description=description,
             search_description=search_description,
             group=group,
-            required_parameters=_parameter_names(function.get("parameters")),
+            required_parameters=ordered_params,
+            mandatory_parameters=mandatory_params,
+            parameter_types=param_types,
             raw=tool,
             order=order,
         )
