@@ -158,6 +158,7 @@ async def run_bootstrap_steps() -> None:
         init_colsland_todo_optional_assignee,
         init_colsland_todo_personal_scope,
         init_colsland_bot_fields,
+        enable_colsland_bot_memory_and_attachments,
         init_im_rich_media_columns,
         init_agent_run_fields,
         init_observability_run_error_index,
@@ -221,6 +222,11 @@ async def run_bootstrap_steps() -> None:
     await required(
         "Colsland bot agent fields migration",
         init_colsland_bot_fields,
+        requires=("agents",),
+    )
+    await required(
+        "Colsland bot memory and attachments backfill",
+        enable_colsland_bot_memory_and_attachments,
         requires=("agents",),
     )
     await required(

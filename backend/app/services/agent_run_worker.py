@@ -1270,16 +1270,47 @@ async def _build_tool_discovery_state(
     from app.llm.types import ToolDefinition
     from app.services.tool_discovery import build_tool_discovery
 
+    loaded_names = payload.get("discovered_tools")
+    run_id = payload.get("run_id")
+    conversation_id = payload.get("conversation_id")
+    is_fresh_turn = not any(
+        payload.get(key)
+        for key in (
+            "resume_tool_approval",
+            "resume_tool_result",
+            "history_override",
+            "iteration_offset",
+        )
+    )
+    if loaded_names is None and is_fresh_turn and run_id and conversation_id:
+        try:
+            prior_runs = (
+                await AgentRun.filter(conversation_id=UUID(str(conversation_id)))
+                .exclude(id=UUID(str(run_id)))
+                .order_by("-created_at")
+                .limit(5)
+            )
+            for prior in prior_runs:
+                prior_tools = (prior.worker_payload or {}).get("discovered_tools")
+                if isinstance(prior_tools, list) and prior_tools:
+                    loaded_names = prior_tools
+                    break
+        except Exception:
+            logger.debug(
+                "Could not load prior discovered tools for conversation %s",
+                conversation_id,
+                exc_info=True,
+            )
+
     discovery = await build_tool_discovery(
         tools,
-        loaded_names=payload.get("discovered_tools"),
+        loaded_names=loaded_names,
         factory=ToolDefinition.model_validate,
         agent=agent,
         user_id=user_id,
     )
     if discovery is None:
         return None
-    run_id = payload.get("run_id")
     if run_id:
 
         async def _remember_loaded(names: list[str]) -> None:

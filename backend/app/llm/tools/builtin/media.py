@@ -534,7 +534,10 @@ async def generate_image(
     """Generate images through the unified model manager."""
     resolved_model_ref: str | None = None
     try:
-        if agent and not getattr(agent, "enable_image_generation", False):
+        if agent and not (
+            getattr(agent, "enable_image_generation", False)
+            or getattr(agent, "is_colsland_bot", False)
+        ):
             raise BusinessError(msg_key="image_generation_not_enabled_for_agent")
 
         config = _get_agent_module_config(agent, "image_generation_config")
@@ -658,7 +661,10 @@ async def generate_video(
     poll_timeout_s = 120
 
     try:
-        if agent and not getattr(agent, "enable_video_generation", False):
+        if agent and not (
+            getattr(agent, "enable_video_generation", False)
+            or getattr(agent, "is_colsland_bot", False)
+        ):
             raise BusinessError(msg_key="video_generation_not_enabled_for_agent")
 
         config = _get_agent_module_config(agent, "video_generation_config")

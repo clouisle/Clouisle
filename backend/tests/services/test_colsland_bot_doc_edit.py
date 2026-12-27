@@ -1,0 +1,571 @@
+from __future__ import annotations
+
+from unittest.mock import AsyncMock, patch
+from uuid import uuid4
+
+import pytest
+from pycrdt import Doc, XmlElement, XmlFragment
+
+from app.collab.bus import UPDATE_PREFIX, channel_for
+from app.collab.mentions import DOCUMENT_FRAGMENT
+from app.schemas.response import BusinessError
+from app.services.colsland_bot_doc_edit import (
+    apply_operations_to_json,
+    apply_operations_to_yjs,
+    broadcast_yjs_update,
+    build_json_blocks,
+    extract_block_metadata_from_json,
+    extract_block_metadata_from_yjs,
+    extract_referenced_asset_ids,
+    normalize_block_inputs,
+)
+from app.services.document_agent import blocks_from_json, blocks_from_yjs
+
+
+def test_normalize_and_build_json_blocks_all_types_and_errors():
+    specs = normalize_block_inputs(
+        blocks=[
+            "plain string block",
+            {"type": "heading", "level": 2, "text": "Title"},
+            {"type": "bulletListItem", "text": "Bullet"},
+            {"type": "numberedListItem", "text": "Numbered"},
+            {"type": "checkListItem", "checked": True, "text": "Check"},
+            {"type": "codeBlock", "language": "python", "text": "x = 1"},
+            {"type": "quote", "text": None},
+        ],
+        paragraphs=["First paragraph"],
+    )
+    assert len(specs) == 8
+    built = build_json_blocks(specs)
+    assert built[0]["type"] == "paragraph"
+    assert built[1]["type"] == "paragraph"
+    assert built[2]["props"]["level"] == 2
+    assert built[5]["props"]["checked"] is True
+    assert built[6]["props"] == {"language": "python"}
+    assert built[7]["content"] == []
+
+    # Validation failures.
+    for kwargs in (
+        {"paragraphs": "not-a-list"},
+        {"blocks": "not-a-list"},
+        {"blocks": [123]},
+        {"blocks": [{"type": "unknown", "text": "x"}]},
+        {"blocks": [{"type": "paragraph", "text": 42}]},
+        {"blocks": [{"type": "heading", "level": 4, "text": "x"}]},
+        {"blocks": [{"type": "heading", "level": True, "text": "x"}]},
+        {"blocks": [{"type": "checkListItem", "checked": "yes", "text": "x"}]},
+        {"blocks": [{"type": "codeBlock", "language": 99, "text": "x"}]},
+    ):
+        with pytest.raises(BusinessError):
+            normalize_block_inputs(**kwargs)
+
+    # Codeblock None language normalizes to empty string.
+    code_specs = normalize_block_inputs(
+        blocks=[{"type": "codeBlock", "language": None, "text": "hi"}]
+    )
+    assert code_specs[0].language == ""
+
+
+def test_apply_operations_to_json_full_lifecycle_and_nested_blocks():
+    initial = [
+        {
+            "id": "b1",
+            "type": "paragraph",
+            "props": {},
+            "content": [{"type": "text", "text": "Root 1", "styles": {}}],
+            "children": [
+                {
+                    "id": "c1",
+                    "type": "paragraph",
+                    "props": {},
+                    "content": "Child text",
+                    "children": [],
+                },
+                {
+                    "id": "c2",
+                    "type": "paragraph",
+                    "props": {},
+                    "content": ["Plain string child"],
+                    "children": [],
+                },
+                "non-dict-ignored",
+            ],
+        },
+        {
+            "id": "b2",
+            "type": "heading",
+            "props": {"level": 1},
+            "content": [{"type": "text", "text": "Head", "styles": {}}],
+            "children": [],
+        },
+    ]
+
+    updated, applied = apply_operations_to_json(
+        initial,
+        [
+            {"op": "insert_after", "target_block_id": "__start__", "paragraphs": ["Top"]},
+            {"op": "insert_after", "target_block_id": "c1", "blocks": [{"type": "quote", "text": "After c1"}]},
+            {"op": "update_block", "block_id": "c1", "text": "Child updated"},
+            {"op": "update_block", "block_id": "c2", "type": "checkListItem", "checked": True},
+            {"op": "update_block", "block_id": "b2", "level": 3, "text": None},
+            {"op": "append", "blocks": [{"type": "codeBlock", "language": "ts", "text": "const a = 1"}]},
+            {"op": "delete_blocks", "block_ids": ["c2"]},
+        ],
+    )
+    assert applied == 7
+    assert updated[0]["content"][0]["text"] == "Top"
+    assert updated[1]["children"][0]["content"][0]["text"] == "Child updated"
+    assert updated[1]["children"][1]["type"] == "quote"
+    assert updated[2]["props"]["level"] == 3
+    assert updated[2]["content"] == []
+    assert updated[-1]["type"] == "codeBlock"
+
+    # Non-list content in existing block handled cleanly.
+    weird, _ = apply_operations_to_json(
+        [{"id": "w1", "type": "paragraph", "props": {}, "content": None, "children": []}],
+        [{"op": "update_block", "block_id": "w1", "type": "codeBlock"}],
+    )
+    assert weird[0]["type"] == "codeBlock"
+
+    # replace_all works including clearing to empty.
+    replaced, count = apply_operations_to_json(
+        updated, [{"op": "replace_all", "paragraphs": ["Fresh"]}]
+    )
+    assert count == 1
+    assert len(replaced) == 1
+    assert replaced[0]["content"][0]["text"] == "Fresh"
+
+    # Error branches.
+    bad_cases = [
+        [],
+        "not-a-list",
+        ["not-a-dict"],
+        [{"op": "bogus"}],
+        [{"op": "append", "blocks": []}],
+        [{"op": "insert_after", "target_block_id": "", "paragraphs": ["x"]}],
+        [{"op": "insert_after", "target_block_id": "missing", "paragraphs": ["x"]}],
+        [{"op": "update_block", "block_id": "", "text": "x"}],
+        [{"op": "update_block", "block_id": "missing", "text": "x"}],
+        [{"op": "update_block", "block_id": "b1", "type": "invalid"}],
+        [{"op": "update_block", "block_id": "b1", "text": 123}],
+        [{"op": "delete_blocks", "block_ids": []}],
+        [{"op": "delete_blocks", "block_ids": ["   "]}],
+        [{"op": "delete_blocks", "block_ids": ["missing"]}],
+    ]
+    for ops in bad_cases:
+        with pytest.raises(BusinessError):
+            apply_operations_to_json(initial, ops)  # type: ignore[arg-type]
+
+
+def test_apply_operations_to_yjs_full_lifecycle_and_errors():
+    # Build initial Yjs state with a nested blockGroup and an empty container.
+    delta_init, total_init, ops_init = apply_operations_to_yjs(
+        b"",
+        [
+            {
+                "op": "append",
+                "blocks": [
+                    {"type": "heading", "level": 2, "text": "H2"},
+                    {"type": "paragraph", "text": "Body"},
+                    {"type": "checkListItem", "checked": False, "text": "Todo"},
+                    {"type": "codeBlock", "language": "sql", "text": "SELECT 1"},
+                ],
+            }
+        ],
+    )
+    assert total_init == 4
+    assert ops_init == 1
+    parsed = blocks_from_yjs(delta_init)
+    assert [b["type"] for b in parsed] == [
+        "heading",
+        "paragraph",
+        "checkListItem",
+        "codeBlock",
+    ]
+    h_id, p_id, chk_id, code_id = [b["id"] for b in parsed]
+
+    # Add a nested child and an empty contentless container to verify recursion & fallback.
+    doc = Doc()
+    doc.apply_update(delta_init)
+    root = doc.get(DOCUMENT_FRAGMENT, type=XmlFragment)
+    with doc.transaction():
+        group = root.children[0]
+        p_container = group.children[1]
+        nested_group = XmlElement("blockGroup")
+        p_container.children.append(nested_group)
+        nested_block = XmlElement("blockContainer", attributes={"id": "nested-1"})
+        nested_group.children.append(nested_block)
+        nested_p = XmlElement("paragraph")
+        nested_block.children.append(nested_p)
+        empty_container = XmlElement("blockContainer", attributes={"id": "empty-1"})
+        group.children.append(empty_container)
+        bad_heading = XmlElement("blockContainer", attributes={"id": "bad-h"})
+        group.children.append(bad_heading)
+        bad_h_el = XmlElement("heading", attributes={"level": "NaN"})
+        bad_heading.children.append(bad_h_el)
+    seeded = doc.get_update()
+
+    delta_edit, total_edit, ops_edit = apply_operations_to_yjs(
+        seeded,
+        [
+            {"op": "insert_after", "target_block_id": "__start__", "paragraphs": ["Top"]},
+            {"op": "insert_after", "target_block_id": "nested-1", "paragraphs": ["Nested 2"]},
+            {"op": "update_block", "block_id": h_id, "text": "H2 edited"},
+            {"op": "update_block", "block_id": chk_id, "checked": True},
+            {"op": "update_block", "block_id": code_id, "text": "SELECT 2"},
+            {"op": "update_block", "block_id": "empty-1", "text": "Filled"},
+            {"op": "update_block", "block_id": "bad-h", "text": "Fixed level"},
+            {"op": "update_block", "block_id": p_id, "text": None},
+            {"op": "delete_blocks", "block_ids": ["nested-1"]},
+        ],
+    )
+    assert ops_edit == 9
+    doc.apply_update(delta_edit)
+    after = blocks_from_yjs(doc.get_update())
+    assert total_edit == len(after)
+    by_id = {b["id"]: b for b in after}
+    assert after[0]["text"] == "Top"
+    assert by_id[h_id]["text"] == "H2 edited"
+    assert by_id[h_id]["level"] == 2
+    assert by_id[chk_id]["text"] == "[x] Todo"
+    assert by_id[code_id]["text"] == "SELECT 2"
+    assert by_id["empty-1"]["text"] == "Filled"
+    assert by_id["bad-h"]["level"] == 1
+    assert "nested-1" not in by_id
+
+    # replace_all replaces all top-level blocks cleanly.
+    delta_rep, total_rep, _ = apply_operations_to_yjs(
+        doc.get_update(),
+        [{"op": "replace_all", "blocks": [{"type": "quote", "text": "Only one"}]}],
+    )
+    assert total_rep == 1
+    doc.apply_update(delta_rep)
+    final = blocks_from_yjs(doc.get_update())
+    assert len(final) == 1
+    assert final[0]["text"] == "Only one"
+
+    # Error branches.
+    for ops in (
+        [{"op": "insert_after", "target_block_id": "", "paragraphs": ["x"]}],
+        [{"op": "insert_after", "target_block_id": "missing", "paragraphs": ["x"]}],
+        [{"op": "update_block", "block_id": "", "text": "x"}],
+        [{"op": "update_block", "block_id": "missing", "text": "x"}],
+        [{"op": "update_block", "block_id": h_id, "type": "invalid"}],
+        [{"op": "update_block", "block_id": h_id, "text": 123}],
+        [{"op": "delete_blocks", "block_ids": ["missing"]}],
+    ):
+        with pytest.raises(BusinessError):
+            apply_operations_to_yjs(seeded, ops)
+
+
+@pytest.mark.anyio
+async def test_broadcast_yjs_update_success_and_error_resilience():
+    doc_id = uuid4()
+    delta = b"\x01\x02\x03"
+
+    fake_client = AsyncMock()
+    with patch(
+        "app.services.colsland_bot_doc_edit.redis.Redis",
+        return_value=fake_client,
+    ):
+        assert await broadcast_yjs_update(doc_id, delta) is True
+        fake_client.publish.assert_awaited_once()
+        channel, payload = fake_client.publish.call_args.args
+        assert channel == channel_for(doc_id)
+        assert payload[16:17] == UPDATE_PREFIX
+        assert payload[17:] == delta
+        fake_client.aclose.assert_awaited_once()
+
+    failing_client = AsyncMock()
+    failing_client.publish.side_effect = ConnectionError("redis down")
+    with patch(
+        "app.services.colsland_bot_doc_edit.redis.Redis",
+        return_value=failing_client,
+    ):
+        assert await broadcast_yjs_update(doc_id, delta) is False
+        failing_client.aclose.assert_awaited_once()
+
+
+def test_insert_before_unknown_fields_partial_replace_and_embed_blocks():
+    # JSON: embed block, insert_before (block id & __end__), partial find/replace, strict unknown fields.
+    base_specs = normalize_block_inputs(
+        blocks=[
+            {"type": "heading", "level": 1, "text": "《梅花引·荆溪阻雪》——宋代·蒋捷"},
+            {"type": "paragraph", "text": "白鸥问我泊孤舟，是身留，是心留。"},
+            {"type": "embed", "url": "https://baike.baidu.com/item/梅花引", "title": "百度百科"},
+        ]
+    )
+    blocks = build_json_blocks(base_specs)
+    assert blocks[2]["type"] == "embed"
+    assert "content" not in blocks[2]
+    assert blocks[2]["props"]["url"] == "https://baike.baidu.com/item/梅花引"
+    h_id, p_id, e_id = [b["id"] for b in blocks]
+
+    updated, count = apply_operations_to_json(
+        blocks,
+        [
+            {"op": "insert_before", "target_block_id": p_id, "paragraphs": ["宋代·蒋捷"]},
+            {"op": "insert_before", "target_block_id": "__end__", "paragraphs": ["注脚"]},
+            {"op": "update_block", "block_id": h_id, "find": "——宋代·蒋捷", "replace": ""},
+            {"op": "update_block", "block_id": p_id, "find": "留", "replace": "游", "replace_all_matches": True},
+            {"op": "update_block", "block_id": e_id, "title": "梅花引词条"},
+        ],
+    )
+    assert count == 5
+    # Existing block IDs preserved!
+    assert updated[0]["id"] == h_id
+    assert updated[0]["content"][0]["text"] == "《梅花引·荆溪阻雪》"
+    assert updated[1]["content"][0]["text"] == "宋代·蒋捷"
+    assert updated[2]["id"] == p_id
+    assert updated[2]["content"][0]["text"] == "白鸥问我泊孤舟，是身游，是心游。"
+    assert updated[3]["id"] == e_id
+    assert updated[3]["props"]["title"] == "梅花引词条"
+    assert updated[4]["content"][0]["text"] == "注脚"
+
+    # Yjs: insert_before, find/replace, and embed round-trip.
+    delta_init, total_init, _ = apply_operations_to_yjs(
+        b"",
+        [
+            {
+                "op": "append",
+                "blocks": [
+                    {"type": "heading", "level": 1, "text": "《梅花引》——宋代·蒋捷"},
+                    {"type": "paragraph", "text": "正文"},
+                    {"type": "embed", "url": "https://example.com/wiki", "title": "百科"},
+                ],
+            }
+        ],
+    )
+    assert total_init == 3
+    parsed = blocks_from_yjs(delta_init)
+    yh_id, yp_id, ye_id = [b["id"] for b in parsed]
+    delta_edit, total_edit, _ = apply_operations_to_yjs(
+        delta_init,
+        [
+            {"op": "insert_before", "target_block_id": yp_id, "paragraphs": ["作者：蒋捷"]},
+            {"op": "insert_before", "target_block_id": "__end__", "paragraphs": ["尾注"]},
+            {"op": "update_block", "block_id": yh_id, "find": "——宋代·蒋捷", "replace": ""},
+            {"op": "update_block", "block_id": ye_id, "title": "新标题"},
+        ],
+    )
+    doc = Doc()
+    doc.apply_update(delta_init)
+    doc.apply_update(delta_edit)
+    after = blocks_from_yjs(doc.get_update())
+    assert total_edit == 5
+    assert after[0]["id"] == yh_id
+    assert after[0]["text"] == "《梅花引》"
+    assert after[1]["text"] == "作者：蒋捷"
+    assert after[2]["id"] == yp_id
+    assert after[3]["id"] == ye_id
+    assert after[3]["type"] == "embed"
+    assert after[3]["text"] == "新标题 (https://example.com/wiki)"
+    assert after[4]["text"] == "尾注"
+
+    # Strict unknown fields & validation error details.
+    with pytest.raises(BusinessError) as exc_info:
+        apply_operations_to_json(
+            blocks,
+            [{"op": "append", "after_block_id": h_id, "paragraphs": ["wrong"]}],
+        )
+    assert exc_info.value.data["unknown_fields"] == ["after_block_id"]
+    assert "allowed_fields" in exc_info.value.data
+
+    for bad_op in (
+        [{"op": "update_block", "block_id": h_id, "text": "x", "find": "y"}],
+        [{"op": "update_block", "block_id": h_id, "replace": "y"}],
+        [{"op": "update_block", "block_id": h_id, "replace_all_matches": True}],
+        [{"op": "update_block", "block_id": h_id, "find": ""}],
+        [{"op": "update_block", "block_id": h_id, "find": "《", "replace": 123}],
+        [{"op": "update_block", "block_id": h_id, "find": "《", "replace_all_matches": "yes"}],
+        [{"op": "update_block", "block_id": h_id, "find": "不存在的词"}],
+        [{"op": "insert_before", "target_block_id": "missing", "paragraphs": ["x"]}],
+    ):
+        with pytest.raises(BusinessError):
+            apply_operations_to_json(blocks, bad_op)
+
+    for bad_block in (
+        {"type": "embed", "url": "javascript:alert(1)"},
+        {"type": "embed", "url": ""},
+        {"type": "embed", "url": "https://example.com", "title": 123},
+        {"type": "paragraph", "text": "x", "extra_field": True},
+    ):
+        with pytest.raises(BusinessError):
+            normalize_block_inputs(blocks=[bad_block])
+
+    # Yjs insert_before missing target + embed None title.
+    assert normalize_block_inputs(blocks=[{"type": "embed", "url": "https://example.com", "title": None}])[0].title == ""
+    with pytest.raises(BusinessError):
+        apply_operations_to_yjs(
+            delta_init,
+            [{"op": "insert_before", "target_block_id": "missing", "paragraphs": ["x"]}],
+        )
+
+
+def test_media_and_table_blocks_json_and_yjs_round_trip():
+    resolved = {
+        "a-img": {
+            "asset_id": "11111111-1111-1111-1111-111111111111",
+            "url": "/api/v1/media/signed-img.png",
+            "name": "diagram.png",
+            "mime": "image/png",
+        },
+        "a-file": {
+            "asset_id": "22222222-2222-2222-2222-222222222222",
+            "url": "/api/v1/media/signed-doc.pdf",
+            "name": "report.pdf",
+            "mime": "application/pdf",
+        },
+    }
+    raw_blocks = [
+        {"type": "image", "asset_id": "a-img", "caption": "架构图"},
+        {"type": "file", "asset_id": "a-file", "name": "季度报告.pdf"},
+        {
+            "type": "table",
+            "rows": [["指标", "数值"], ["收入", "100"], ["成本"]],
+            "header_row": True,
+        },
+    ]
+    assert extract_referenced_asset_ids(
+        blocks=raw_blocks,
+        operations=[{"op": "update_block", "block_id": "b1", "asset_id": "a-img"}, {"op": "append", "blocks": [{"type": "video", "asset_id": "a-vid"}]}],
+    ) == ["a-img", "a-file", "a-vid"]
+
+    specs = normalize_block_inputs(blocks=raw_blocks, resolved_assets=resolved)
+    json_blocks = build_json_blocks(specs)
+    assert "content" not in json_blocks[0]
+    assert json_blocks[0]["props"]["assetId"] == resolved["a-img"]["asset_id"]
+    assert json_blocks[0]["props"]["caption"] == "架构图"
+    assert json_blocks[1]["props"]["name"] == "季度报告.pdf"
+    assert json_blocks[2]["content"]["type"] == "tableContent"
+    assert json_blocks[2]["content"]["headerRows"] == 1
+    # Ragged row padded to 2 columns.
+    assert len(json_blocks[2]["content"]["rows"][2]["cells"]) == 2
+
+    parsed_json = blocks_from_json(json_blocks)
+    assert parsed_json[0]["text"] == "diagram.png — 架构图"
+    assert parsed_json[2]["text"] == "| 指标 | 数值 |\n| 收入 | 100 |\n| 成本 |  |"
+
+    # JSON update: caption-only on existing media, replace media asset, update table.
+    img_id, file_id, tbl_id = [b["id"] for b in json_blocks]
+    updated_json, _ = apply_operations_to_json(
+        json_blocks,
+        [
+            {"op": "update_block", "block_id": img_id, "caption": "新图注"},
+            {"op": "update_block", "block_id": file_id, "type": "image", "asset_id": "a-img"},
+            {"op": "update_block", "block_id": tbl_id, "rows": [["A", "B"], ["1", "2"]], "header_row": False},
+        ],
+        resolved_assets=resolved,
+    )
+    assert updated_json[0]["props"]["caption"] == "新图注"
+    assert updated_json[1]["props"]["assetId"] == resolved["a-img"]["asset_id"]
+    assert updated_json[2]["content"]["headerRows"] == 0
+
+    # Yjs round-trip for image, file, and table.
+    delta_init, total_init, _ = apply_operations_to_yjs(
+        b"",
+        [{"op": "append", "blocks": raw_blocks}],
+        resolved_assets=resolved,
+    )
+    assert total_init == 3
+    parsed_yjs = blocks_from_yjs(delta_init)
+    assert parsed_yjs[0]["type"] == "image"
+    assert parsed_yjs[0]["text"] == "diagram.png — 架构图"
+    assert parsed_yjs[1]["text"] == "季度报告.pdf"
+    assert parsed_yjs[2]["type"] == "table"
+    assert parsed_yjs[2]["text"] == "| 指标 | 数值 |\n| 收入 | 100 |\n| 成本 |  |"
+
+    # Verify Yjs table cell colspan/rowspan are numeric (never strings like "1").
+    verify_doc = Doc()
+    verify_doc.apply_update(delta_init)
+    verify_root = verify_doc.get(DOCUMENT_FRAGMENT, type=XmlFragment)
+    verify_table = verify_root.children[0].children[2].children[0]
+    for row_el in verify_table.children:
+        for cell_el in row_el.children:
+            attrs = dict(cell_el.attributes)
+            assert isinstance(attrs["colspan"], (int, float)) and attrs["colspan"] == 1
+            assert isinstance(attrs["rowspan"], (int, float)) and attrs["rowspan"] == 1
+            assert attrs["backgroundColor"] == "default"
+            assert attrs["textColor"] == "default"
+            assert attrs["textAlignment"] == "left"
+
+    yi, yf, yt = [b["id"] for b in parsed_yjs]
+    delta_upd, _, _ = apply_operations_to_yjs(
+        delta_init,
+        [
+            {"op": "update_block", "block_id": yi, "caption": "Yjs图注"},
+            {"op": "update_block", "block_id": yf, "type": "image", "asset_id": "a-img"},
+            {"op": "update_block", "block_id": yt, "rows": [["K", "V"], ["x", "y"]]},
+        ],
+        resolved_assets=resolved,
+    )
+    doc = Doc()
+    doc.apply_update(delta_init)
+    doc.apply_update(delta_upd)
+    after_yjs = blocks_from_yjs(doc.get_update())
+    assert after_yjs[0]["text"] == "diagram.png — Yjs图注"
+    assert after_yjs[1]["type"] == "image"
+    assert after_yjs[2]["text"] == "| K | V |\n| x | y |"
+
+    # Validation errors.
+    for bad in (
+        {"type": "image"},
+        {"type": "image", "asset_id": "missing"},
+        {"type": "image", "asset_id": "a-img", "name": 123},
+        {"type": "image", "asset_id": "a-img", "caption": 123},
+        {"type": "table", "rows": []},
+        {"type": "table", "rows": [[]]},
+        {"type": "table", "rows": [["a"]], "header_row": "yes"},
+    ):
+        with pytest.raises(BusinessError):
+            normalize_block_inputs(blocks=[bad], resolved_assets=resolved)
+
+    with pytest.raises(BusinessError):
+        normalize_block_inputs(blocks=[{"type": "table", "rows": [["a"]] * 201}])
+    with pytest.raises(BusinessError):
+        normalize_block_inputs(blocks=[{"type": "table", "rows": [["a"] * 51]}])
+
+    # Turning a plain paragraph into image without asset_id fails cleanly.
+    p_blocks = build_json_blocks(normalize_block_inputs(paragraphs=["hi"]))
+    with pytest.raises(BusinessError):
+        apply_operations_to_json(
+            p_blocks,
+            [{"op": "update_block", "block_id": p_blocks[0]["id"], "type": "image"}],
+        )
+    p_delta, _, _ = apply_operations_to_yjs(
+        b"", [{"op": "append", "paragraphs": ["hi"]}]
+    )
+    p_yjs_id = blocks_from_yjs(p_delta)[0]["id"]
+    with pytest.raises(BusinessError):
+        apply_operations_to_yjs(
+            p_delta,
+            [{"op": "update_block", "block_id": p_yjs_id, "type": "image"}],
+        )
+
+    # Metadata extraction for JSON & Yjs (embed, checkListItem, codeBlock, media, table, empty state).
+    assert extract_block_metadata_from_yjs(b"") == {}
+    extra_blocks = [
+        {"type": "embed", "url": "https://example.com", "title": "Ref"},
+        {"type": "checkListItem", "checked": True, "text": "Done"},
+        {"type": "codeBlock", "language": "python", "text": "x=1"},
+        {"type": "image", "asset_id": "a-img", "caption": "Cap"},
+        {"type": "table", "rows": [["A", "B"], ["1", "2"]], "header_row": False},
+    ]
+    e_json = build_json_blocks(normalize_block_inputs(blocks=extra_blocks, resolved_assets=resolved))
+    j_meta = extract_block_metadata_from_json(e_json)
+    assert j_meta[e_json[0]["id"]] == {"url": "https://example.com", "title": "Ref"}
+    assert j_meta[e_json[1]["id"]] == {"checked": True}
+    assert j_meta[e_json[2]["id"]] == {"language": "python"}
+    assert j_meta[e_json[3]["id"]]["caption"] == "Cap"
+    assert j_meta[e_json[4]["id"]] == {"header_row": False}
+
+    e_delta, _, _ = apply_operations_to_yjs(
+        b"", [{"op": "append", "blocks": extra_blocks}], resolved_assets=resolved
+    )
+    e_ids = [b["id"] for b in blocks_from_yjs(e_delta)]
+    y_meta = extract_block_metadata_from_yjs(e_delta)
+    assert y_meta[e_ids[0]] == {"url": "https://example.com", "title": "Ref"}
+    assert y_meta[e_ids[1]] == {"checked": True}
+    assert y_meta[e_ids[2]] == {"language": "python"}
+    assert y_meta[e_ids[3]]["caption"] == "Cap"
+    assert y_meta[e_ids[4]] == {"header_row": False}

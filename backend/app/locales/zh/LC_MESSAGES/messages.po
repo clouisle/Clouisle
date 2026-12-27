@@ -2981,6 +2981,72 @@ msgstr "工具执行成功"
 msgid "tool_knowledge_search"
 msgstr "知识库搜索"
 
+msgid "tool_list_knowledge_bases"
+msgstr "查看知识库"
+
+msgid "tool_colsland_list_todos"
+msgstr "查看协屿待办"
+
+msgid "tool_colsland_create_todo"
+msgstr "创建协屿待办"
+
+msgid "tool_colsland_update_todo"
+msgstr "更新协屿待办"
+
+msgid "tool_colsland_batch_update_todos"
+msgstr "批量更新协屿待办"
+
+msgid "tool_colsland_list_projects"
+msgstr "查看协屿项目"
+
+msgid "tool_colsland_list_project_tree"
+msgstr "浏览项目文件"
+
+msgid "tool_colsland_read_document"
+msgstr "阅读协屿文档"
+
+msgid "tool_colsland_search_documents"
+msgstr "搜索协屿文档"
+
+msgid "tool_colsland_create_document"
+msgstr "创建协屿文档"
+
+msgid "tool_colsland_delete_todo"
+msgstr "删除协屿待办"
+
+msgid "tool_colsland_edit_document"
+msgstr "编辑协屿文档"
+
+msgid "tool_colsland_move_document"
+msgstr "移动协屿文档"
+
+msgid "tool_colsland_delete_document"
+msgstr "删除协屿文档"
+
+msgid "tool_colsland_list_document_history"
+msgstr "查看文档历史"
+
+msgid "tool_colsland_create_document_version"
+msgstr "创建文档版本"
+
+msgid "tool_colsland_create_folder"
+msgstr "创建项目文件夹"
+
+msgid "tool_colsland_update_folder"
+msgstr "更新项目文件夹"
+
+msgid "tool_colsland_delete_folder"
+msgstr "删除项目文件夹"
+
+msgid "tool_colsland_list_trash"
+msgstr "查看项目回收站"
+
+msgid "tool_colsland_restore_from_trash"
+msgstr "从回收站恢复"
+
+msgid "tool_colsland_add_project_asset"
+msgstr "上传项目文件"
+
 msgid "tool_name_exists"
 msgstr "该工具名称已存在"
 
@@ -4408,6 +4474,9 @@ msgstr "提及通知尚未持久化"
 
 msgid "project_document_conflict"
 msgstr "文档快照包含无法验证的智能体任务块"
+
+msgid "project_document_version_conflict"
+msgstr "文档已被协作者并发修改，请重新读取后再编辑"
 
 msgid "todo_not_found"
 msgstr "待办未找到"

@@ -68,8 +68,8 @@ async def ensure_colsland_bot(user: User) -> tuple[ColslandBot, Agent]:
                 status=AgentStatus.PUBLISHED,
                 visibility=AgentVisibility.PRIVATE,
                 rag_mode=RAGMode.OFF,
-                enable_attachments=False,
-                enable_memory=False,
+                enable_attachments=True,
+                enable_memory=True,
                 created_by=user,
                 using_db=conn,
             )

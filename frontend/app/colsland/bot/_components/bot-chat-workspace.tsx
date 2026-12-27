@@ -17,6 +17,7 @@ import {
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import {
+  ApiError,
   parseSSEStream,
   colslandApi,
   type ChatFileUrl,
@@ -61,6 +62,7 @@ import { deriveBotOrbState } from '../_lib/bot-bubbles'
 
 export function BotChatWorkspace() {
   const t = useTranslations('platform.colslandBot')
+  const tCommon = useTranslations('common')
   const [bot, setBot] = React.useState<ColslandBot | null>(null)
   const [agent, setAgent] = React.useState<PublicAgent | null>(null)
   const [initialLoading, setInitialLoading] = React.useState(true)
@@ -359,12 +361,41 @@ export function BotChatWorkspace() {
     const images: ChatImageContent[] | undefined = undefined
 
     if (agent && filesToProcess.length > 0) {
+      if (chatLoading || isStreaming) {
+        return
+      }
       setIsUploading(true)
       try {
         const uploaded = await Promise.all(
           filesToProcess.map(async (item) => {
             const category = item.isDocument ? 'documents' : 'files'
-            const result = await defaultChatAdapter.uploadFile(item.file, category, () => {})
+            setFiles((prev) =>
+              prev.map((file) =>
+                file.id === item.id
+                  ? { ...file, isUploading: true, uploadProgress: 0 }
+                  : file,
+              ),
+            )
+            const result = await defaultChatAdapter.uploadFile(
+              item.file,
+              category,
+              (progress) => {
+                setFiles((prev) =>
+                  prev.map((file) =>
+                    file.id === item.id
+                      ? { ...file, isUploading: true, uploadProgress: progress.percent }
+                      : file,
+                  ),
+                )
+              },
+            )
+            setFiles((prev) =>
+              prev.map((file) =>
+                file.id === item.id
+                  ? { ...file, isUploading: false, uploadProgress: 100 }
+                  : file,
+              ),
+            )
             return {
               asset_id: result.asset_id,
               filename: item.name,
@@ -375,9 +406,25 @@ export function BotChatWorkspace() {
           }),
         )
         fileUrls = uploaded
-      } catch {
-        toast.error(t('loadFailed'))
-        setIsUploading(false)
+      } catch (err) {
+        if (err instanceof ApiError && err.code === 1001) {
+          const payload = err.data as { allowed?: string[] } | undefined
+          const allowed = payload?.allowed?.join(', ')
+          toast.error(
+            allowed
+              ? tCommon('invalidFileTypeWithAllowed', { allowed })
+              : tCommon('invalidFileType'),
+          )
+        } else {
+          toast.error(t('loadFailed'))
+        }
+        setFiles((prev) =>
+          prev.map((file) => ({
+            ...file,
+            isUploading: false,
+            uploadProgress: undefined,
+          })),
+        )
         return
       } finally {
         setIsUploading(false)

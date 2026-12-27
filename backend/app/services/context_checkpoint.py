@@ -59,7 +59,15 @@ TIME_BASED_CLEARABLE_TOOLS = frozenset(
         "grep",
         "fetch_webpage",
         "web_search",
+        "list_knowledge_bases",
         "knowledge_search",
+        "colsland_list_todos",
+        "colsland_list_projects",
+        "colsland_list_project_tree",
+        "colsland_read_document",
+        "colsland_search_documents",
+        "colsland_list_document_history",
+        "colsland_list_trash",
     }
 )
 DEFAULT_TIME_BASED_MICROCOMPACT_GAP_MINUTES = 60

@@ -138,7 +138,8 @@ def start_server(
             host=host,
             port=port,
             reload=True,
-            reload_dirs=[BACKEND_DIR],
+            reload_dirs=[os.path.join(BACKEND_DIR, "app")],
+            timeout_graceful_shutdown=3,
         )
     else:
         if workers <= 0:

@@ -36,6 +36,7 @@ _INTERNAL_TOOL_DESCRIPTIONS: dict[str, str] = {
     "search_asset": "Search asset text",
     "materialize_asset": "Materialize an asset for model consumption",
     "view_asset": "View an asset",
+    "list_knowledge_bases": "List accessible knowledge bases",
     "knowledge_search": "Search the agent's knowledge bases",
     "create_memory_entity": "Create a memory entity",
     "create_memory_relation": "Create a memory relation",

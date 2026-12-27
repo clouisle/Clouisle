@@ -1203,8 +1203,32 @@ async def get_agent_tools(
             f"Memory tools enabled: auto_extract={auto_extract}, tools_count={len([t for t in openai_tools if 'memory' in t['function']['name']])}"
         )
 
-    # Add knowledge_search tool only for agentic RAG mode
-    if agent.rag_mode == RAGMode.AGENTIC:
+    # Add knowledge_search tool only for agentic RAG mode (or personal Colsland Bots)
+    from app.services.colsland_bot import is_colsland_bot_agent
+
+    if is_colsland_bot_agent(agent):
+        from app.services.colsland_bot_kb import build_colsland_bot_kb_tools
+        from app.services.colsland_bot_platform_tools import (
+            build_colsland_bot_platform_tools,
+        )
+        from app.services.colsland_bot_tools import (
+            build_colsland_bot_builtin_tools,
+            build_colsland_bot_discoverable_tools,
+        )
+
+        for bot_kb_tool in await build_colsland_bot_kb_tools(agent, user_id=user_id):
+            append_openai_tool(bot_kb_tool)
+        for bot_builtin in await build_colsland_bot_builtin_tools():
+            append_openai_tool(bot_builtin)
+        for bot_discoverable in await build_colsland_bot_discoverable_tools(
+            agent, user_id=user_id
+        ):
+            append_openai_tool(bot_discoverable)
+        for bot_platform_tool in await build_colsland_bot_platform_tools(
+            agent, user_id=user_id
+        ):
+            append_openai_tool(bot_platform_tool)
+    elif agent.rag_mode == RAGMode.AGENTIC:
         kb_associations = await AgentKnowledgeBase.filter(
             agent_id=agent.id
         ).prefetch_related("knowledge_base")
@@ -1468,8 +1492,26 @@ async def get_tool_display_names(
         }
     )
 
-    # Add knowledge_search display name for agentic RAG mode
-    if agent.rag_mode == RAGMode.AGENTIC:
+    # Add knowledge_search display name for agentic RAG mode (or personal Colsland Bots)
+    from app.services.colsland_bot import is_colsland_bot_agent
+
+    if is_colsland_bot_agent(agent):
+        from app.services.colsland_bot_platform_tools import (
+            get_colsland_bot_platform_display_names,
+        )
+        from app.services.colsland_bot_tools import (
+            get_colsland_bot_builtin_display_names,
+        )
+
+        display_names["list_knowledge_bases"] = t(
+            "tool_list_knowledge_bases", lang=user_locale
+        )
+        display_names["knowledge_search"] = t(
+            "tool_knowledge_search", lang=user_locale
+        )
+        display_names.update(get_colsland_bot_builtin_display_names(user_locale))
+        display_names.update(get_colsland_bot_platform_display_names(user_locale))
+    elif agent.rag_mode == RAGMode.AGENTIC:
         kb_associations = await AgentKnowledgeBase.filter(agent_id=agent.id).count()
         if kb_associations > 0:
             display_names["knowledge_search"] = t(

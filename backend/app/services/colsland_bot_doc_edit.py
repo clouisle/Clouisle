@@ -1,0 +1,1263 @@
+"""Rich BlockNote JSON and live Yjs CRDT editing helpers for Colsland Bot."""
+
+from __future__ import annotations
+
+import copy
+import logging
+from dataclasses import dataclass
+from typing import Any
+from urllib.parse import urlparse
+from uuid import UUID, uuid4
+
+import redis.asyncio as redis
+from pycrdt import Doc, XmlElement, XmlFragment, XmlText
+
+from app.collab.bus import UPDATE_PREFIX, channel_for
+from app.collab.mentions import DOCUMENT_FRAGMENT
+from app.core.config import settings
+from app.schemas.response import BusinessError, ResponseCode
+from app.services.document_agent import blocks_from_yjs
+
+logger = logging.getLogger(__name__)
+
+MEDIA_BLOCK_TYPES = frozenset({"image", "file", "video", "audio"})
+SUPPORTED_BLOCK_TYPES = frozenset(
+    {
+        "paragraph",
+        "heading",
+        "bulletListItem",
+        "numberedListItem",
+        "checkListItem",
+        "codeBlock",
+        "quote",
+        "embed",
+        "table",
+        *MEDIA_BLOCK_TYPES,
+    }
+)
+SUPPORTED_OPERATIONS = frozenset(
+    {
+        "append",
+        "insert_after",
+        "insert_before",
+        "update_block",
+        "delete_blocks",
+        "replace_all",
+    }
+)
+_OP_ALLOWED_FIELDS: dict[str, frozenset[str]] = {
+    "append": frozenset({"op", "blocks", "paragraphs"}),
+    "insert_after": frozenset({"op", "target_block_id", "blocks", "paragraphs"}),
+    "insert_before": frozenset({"op", "target_block_id", "blocks", "paragraphs"}),
+    "update_block": frozenset(
+        {
+            "op",
+            "block_id",
+            "text",
+            "find",
+            "replace",
+            "replace_all_matches",
+            "type",
+            "level",
+            "checked",
+            "language",
+            "url",
+            "title",
+            "asset_id",
+            "name",
+            "caption",
+            "mime",
+            "rows",
+            "header_row",
+        }
+    ),
+    "delete_blocks": frozenset({"op", "block_ids"}),
+    "replace_all": frozenset({"op", "blocks", "paragraphs"}),
+}
+_BLOCK_ALLOWED_FIELDS = frozenset(
+    {
+        "type",
+        "text",
+        "level",
+        "checked",
+        "language",
+        "url",
+        "title",
+        "asset_id",
+        "name",
+        "caption",
+        "mime",
+        "rows",
+        "header_row",
+    }
+)
+_DEFAULT_TEXT_PROPS: dict[str, Any] = {
+    "textColor": "default",
+    "backgroundColor": "default",
+    "textAlignment": "left",
+}
+_INSERT_START_SENTINEL = "__start__"
+_INSERT_END_SENTINEL = "__end__"
+_MAX_TABLE_ROWS = 200
+_MAX_TABLE_COLS = 50
+
+
+@dataclass(frozen=True, slots=True)
+class BlockSpec:
+    """Validated, format-agnostic representation of a single BlockNote block."""
+
+    type: str
+    text: str
+    level: int | None = None
+    checked: bool | None = None
+    language: str | None = None
+    url: str | None = None
+    title: str | None = None
+    asset_id: str | None = None
+    name: str | None = None
+    caption: str | None = None
+    mime: str | None = None
+    rows: tuple[tuple[str, ...], ...] | None = None
+    header_row: bool | None = None
+
+
+def _validation_error(
+    field: str, detail: str | None = None, **extra: Any
+) -> BusinessError:
+    data: dict[str, Any] = {"field": field}
+    if detail:
+        data["detail"] = detail
+    data.update(extra)
+    return BusinessError(
+        code=ResponseCode.VALIDATION_ERROR,
+        msg_key="validation_error",
+        data=data,
+    )
+
+
+def _validate_embed_url(raw_url: Any, *, field_name: str) -> str:
+    if not isinstance(raw_url, str) or not raw_url.strip():
+        raise _validation_error(
+            field_name, "embed url must be a non-empty http/https URL"
+        )
+    url = raw_url.strip()
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise _validation_error(
+            field_name, "embed url must start with http:// or https://"
+        )
+    return url
+
+
+def _validate_table_rows(
+    raw_rows: Any, *, field_name: str
+) -> tuple[tuple[str, ...], ...]:
+    if not isinstance(raw_rows, list) or not raw_rows:
+        raise _validation_error(
+            field_name, "table rows must be a non-empty array of row arrays"
+        )
+    if len(raw_rows) > _MAX_TABLE_ROWS:
+        raise _validation_error(
+            field_name, f"table rows exceed maximum of {_MAX_TABLE_ROWS}"
+        )
+    normalized: list[tuple[str, ...]] = []
+    max_cols = 0
+    for row in raw_rows:
+        if not isinstance(row, list) or not row:
+            raise _validation_error(
+                field_name, "each table row must be a non-empty array of cell values"
+            )
+        if len(row) > _MAX_TABLE_COLS:
+            raise _validation_error(
+                field_name, f"table columns exceed maximum of {_MAX_TABLE_COLS}"
+            )
+        cells = tuple("" if cell is None else str(cell) for cell in row)
+        max_cols = max(max_cols, len(cells))
+        normalized.append(cells)
+    # Pad ragged rows so every row renders the same column count cleanly.
+    return tuple(
+        row + ("",) * (max_cols - len(row)) if len(row) < max_cols else row
+        for row in normalized
+    )
+
+
+def _normalize_media_block(
+    raw_type: str,
+    raw: dict[str, Any],
+    *,
+    field_name: str,
+    resolved_assets: dict[str, dict[str, Any]] | None,
+) -> BlockSpec:
+    raw_asset_id = raw.get("asset_id")
+    if not isinstance(raw_asset_id, str) or not raw_asset_id.strip():
+        raise _validation_error(
+            field_name,
+            f"{raw_type} block requires 'asset_id' from colsland_add_project_asset or colsland_list_project_tree",
+        )
+    key = raw_asset_id.strip()
+    meta = (resolved_assets or {}).get(key)
+    if meta is None:
+        raise _validation_error(
+            field_name,
+            f"asset_id '{key}' is not resolved in this project",
+        )
+    raw_name = raw.get("name")
+    if raw_name is None:
+        name = str(meta.get("name") or "")
+    elif isinstance(raw_name, str):
+        name = raw_name.strip() or str(meta.get("name") or "")
+    else:
+        raise _validation_error(field_name, "media name must be a string")
+
+    raw_caption = raw.get("caption", "")
+    if raw_caption is None:
+        caption = ""
+    elif isinstance(raw_caption, str):
+        caption = raw_caption
+    else:
+        raise _validation_error(field_name, "media caption must be a string")
+
+    return BlockSpec(
+        type=raw_type,
+        text="",
+        url=str(meta.get("url") or ""),
+        asset_id=str(meta.get("asset_id") or key),
+        name=name,
+        caption=caption,
+        mime=str(meta.get("mime") or raw.get("mime") or ""),
+    )
+
+
+def _normalize_single_block(
+    raw: Any,
+    *,
+    field_name: str = "blocks",
+    resolved_assets: dict[str, dict[str, Any]] | None = None,
+) -> BlockSpec:
+    if isinstance(raw, str):
+        return BlockSpec(type="paragraph", text=raw)
+    if not isinstance(raw, dict):
+        raise _validation_error(field_name, "each block must be an object or string")
+    unknown = sorted(set(raw.keys()) - _BLOCK_ALLOWED_FIELDS)
+    if unknown:
+        raise _validation_error(
+            field_name,
+            f"unknown block fields: {unknown}",
+            unknown_fields=unknown,
+            allowed_fields=sorted(_BLOCK_ALLOWED_FIELDS),
+        )
+    raw_type = raw.get("type", "paragraph")
+    if not isinstance(raw_type, str) or raw_type not in SUPPORTED_BLOCK_TYPES:
+        raise _validation_error(
+            field_name,
+            f"unsupported block type: {raw_type!r}",
+            allowed_types=sorted(SUPPORTED_BLOCK_TYPES),
+        )
+
+    if raw_type == "embed":
+        url = _validate_embed_url(raw.get("url"), field_name=field_name)
+        raw_title = raw.get("title", "")
+        if raw_title is None:
+            title = ""
+        elif isinstance(raw_title, str):
+            title = raw_title
+        else:
+            raise _validation_error(field_name, "embed title must be a string")
+        return BlockSpec(type="embed", text="", url=url, title=title)
+
+    if raw_type in MEDIA_BLOCK_TYPES:
+        return _normalize_media_block(
+            raw_type, raw, field_name=field_name, resolved_assets=resolved_assets
+        )
+
+    if raw_type == "table":
+        rows = _validate_table_rows(raw.get("rows"), field_name=field_name)
+        raw_header = raw.get("header_row", True)
+        if not isinstance(raw_header, bool):
+            raise _validation_error(field_name, "header_row must be boolean")
+        return BlockSpec(type="table", text="", rows=rows, header_row=raw_header)
+
+    raw_text = raw.get("text", "")
+    if raw_text is None:
+        text = ""
+    elif isinstance(raw_text, str):
+        text = raw_text
+    else:
+        raise _validation_error(field_name, "block text must be a string")
+
+    level: int | None = None
+    checked: bool | None = None
+    language: str | None = None
+
+    if raw_type == "heading":
+        raw_level = raw.get("level", 1)
+        if isinstance(raw_level, bool) or raw_level not in (1, 2, 3):
+            raise _validation_error(field_name, "heading level must be 1, 2, or 3")
+        level = int(raw_level)
+    elif raw_type == "checkListItem":
+        raw_checked = raw.get("checked", False)
+        if not isinstance(raw_checked, bool):
+            raise _validation_error(field_name, "checkListItem checked must be boolean")
+        checked = raw_checked
+    elif raw_type == "codeBlock":
+        raw_language = raw.get("language", "")
+        if raw_language is None:
+            language = ""
+        elif isinstance(raw_language, str):
+            language = raw_language
+        else:
+            raise _validation_error(field_name, "codeBlock language must be a string")
+
+    return BlockSpec(
+        type=raw_type,
+        text=text,
+        level=level,
+        checked=checked,
+        language=language,
+    )
+
+
+def extract_referenced_asset_ids(
+    *,
+    blocks: Any = None,
+    operations: Any = None,
+) -> list[str]:
+    """Collect distinct ``asset_id`` strings referenced by blocks or edit operations."""
+    seen: list[str] = []
+
+    def _visit_block(item: Any) -> None:
+        if not isinstance(item, dict):
+            return
+        raw_id = item.get("asset_id")
+        if isinstance(raw_id, str) and raw_id.strip():
+            value = raw_id.strip()
+            if value not in seen:
+                seen.append(value)
+
+    if isinstance(blocks, list):
+        for item in blocks:
+            _visit_block(item)
+    if isinstance(operations, list):
+        for op_item in operations:
+            if not isinstance(op_item, dict):
+                continue
+            _visit_block(op_item)
+            nested_blocks = op_item.get("blocks")
+            if isinstance(nested_blocks, list):
+                for item in nested_blocks:
+                    _visit_block(item)
+    return seen
+
+
+def normalize_block_inputs(
+    blocks: Any = None,
+    paragraphs: Any = None,
+    *,
+    resolved_assets: dict[str, dict[str, Any]] | None = None,
+) -> list[BlockSpec]:
+    """Validate and merge structured ``blocks`` and plain-text ``paragraphs``."""
+    specs: list[BlockSpec] = []
+    if paragraphs is not None:
+        if not isinstance(paragraphs, list):
+            raise _validation_error("paragraphs", "must be an array of strings")
+        for item in paragraphs:
+            specs.append(BlockSpec(type="paragraph", text=str(item)))
+    if blocks is not None:
+        if not isinstance(blocks, list):
+            raise _validation_error("blocks", "must be an array of block objects")
+        for item in blocks:
+            specs.append(
+                _normalize_single_block(item, resolved_assets=resolved_assets)
+            )
+    return specs
+
+
+def _json_props_for_spec(spec: BlockSpec) -> dict[str, Any]:
+    if spec.type == "embed":
+        return {
+            "url": spec.url or "",
+            "title": spec.title or "",
+            "previewWidth": 0,
+            "previewHeight": 0,
+            "previewCentered": False,
+            "previewAlign": "",
+            "customTextColor": "",
+            "customBackgroundColor": "",
+        }
+    if spec.type in MEDIA_BLOCK_TYPES:
+        return {
+            "backgroundColor": "default",
+            "name": spec.name or "",
+            "url": spec.url or "",
+            "caption": spec.caption or "",
+            "assetId": spec.asset_id or "",
+            "mime": spec.mime or "",
+            "textAlignment": "left",
+        }
+    if spec.type == "table":
+        return {
+            "textColor": "default",
+            "backgroundColor": "default",
+        }
+    if spec.type == "codeBlock":
+        return {"language": spec.language or ""}
+    props = dict(_DEFAULT_TEXT_PROPS)
+    if spec.type == "heading":
+        props["level"] = spec.level if spec.level is not None else 1
+    elif spec.type == "checkListItem":
+        props["checked"] = bool(spec.checked)
+    return props
+
+
+def _build_json_table_content(spec: BlockSpec) -> dict[str, Any]:
+    rows = spec.rows or ()
+    col_count = len(rows[0]) if rows else 0
+    return {
+        "type": "tableContent",
+        "columnWidths": [None] * col_count,
+        "headerRows": 1 if spec.header_row else 0,
+        "rows": [
+            {
+                "cells": [
+                    {
+                        "type": "tableCell",
+                        "content": (
+                            [{"type": "text", "text": cell, "styles": {}}]
+                            if cell
+                            else []
+                        ),
+                        "props": {
+                            "colspan": 1,
+                            "rowspan": 1,
+                            "backgroundColor": "default",
+                            "textColor": "default",
+                            "textAlignment": "left",
+                        },
+                    }
+                    for cell in row
+                ]
+            }
+            for row in rows
+        ],
+    }
+
+
+def build_json_blocks(specs: list[BlockSpec]) -> list[dict[str, Any]]:
+    """Convert validated block specs into BlockNote JSON block dicts."""
+    result: list[dict[str, Any]] = []
+    for spec in specs:
+        block: dict[str, Any] = {
+            "id": str(uuid4()),
+            "type": spec.type,
+            "props": _json_props_for_spec(spec),
+            "children": [],
+        }
+        if spec.type == "table":
+            block["content"] = _build_json_table_content(spec)
+        elif spec.type != "embed" and spec.type not in MEDIA_BLOCK_TYPES:
+            block["content"] = (
+                [{"type": "text", "text": spec.text, "styles": {}}]
+                if spec.text
+                else []
+            )
+        result.append(block)
+    return result
+
+
+def _resolve_updated_text(
+    existing_text: str, op_item: dict[str, Any]
+) -> tuple[bool, str]:
+    """Resolve full replacement (``text``) or partial substitution (``find``/``replace``)."""
+    has_text = "text" in op_item
+    has_find = "find" in op_item
+    has_replace = "replace" in op_item
+    has_all = "replace_all_matches" in op_item
+
+    if has_text and (has_find or has_replace or has_all):
+        raise _validation_error(
+            "operations",
+            "cannot combine 'text' with 'find'/'replace'; use one mode",
+        )
+    if has_replace and not has_find:
+        raise _validation_error("find", "'find' is required when using 'replace'")
+    if has_all and not has_find:
+        raise _validation_error(
+            "find", "'find' is required when using 'replace_all_matches'"
+        )
+    if has_find:
+        needle = op_item["find"]
+        if not isinstance(needle, str) or not needle:
+            raise _validation_error("find", "'find' must be a non-empty string")
+        replacement = op_item.get("replace", "")
+        if replacement is None:
+            replacement = ""
+        elif not isinstance(replacement, str):
+            raise _validation_error("replace", "'replace' must be a string")
+        replace_all_matches = op_item.get("replace_all_matches", False)
+        if not isinstance(replace_all_matches, bool):
+            raise _validation_error("replace_all_matches", "must be a boolean")
+        if needle not in existing_text:
+            raise _validation_error(
+                "find",
+                f"text {needle!r} not found in target block",
+            )
+        if replace_all_matches:
+            return True, existing_text.replace(needle, replacement)
+        return True, existing_text.replace(needle, replacement, 1)
+
+    if has_text:
+        raw = op_item["text"]
+        if raw is None:
+            return True, ""
+        if isinstance(raw, str):
+            return True, raw
+        raise _validation_error("text", "must be a string")
+    return False, existing_text
+
+
+def _extract_json_block_text(block: dict[str, Any]) -> str:
+    content = block.get("content")
+    if isinstance(content, str):
+        return content
+    if not isinstance(content, list):
+        return ""
+    parts: list[str] = []
+    for item in content:
+        if isinstance(item, str):
+            parts.append(item)
+        elif isinstance(item, dict) and isinstance(item.get("text"), str):
+            parts.append(item["text"])
+    return "".join(parts)
+
+
+def _find_json_block_location(
+    blocks: list[dict[str, Any]], target_id: str
+) -> tuple[list[dict[str, Any]], int] | None:
+    for idx, block in enumerate(blocks):
+        if not isinstance(block, dict):
+            continue
+        if str(block.get("id") or "") == target_id:
+            return blocks, idx
+        children = block.get("children")
+        if isinstance(children, list):
+            found = _find_json_block_location(children, target_id)
+            if found is not None:
+                return found
+    return None
+
+
+def _parse_block_id_list(raw: Any) -> list[str]:
+    if not isinstance(raw, list) or not raw:
+        raise _validation_error("block_ids", "must be a non-empty array of block IDs")
+    ids: list[str] = []
+    for item in raw:
+        if not isinstance(item, str) or not item.strip():
+            raise _validation_error(
+                "block_ids", "each block ID must be a non-empty string"
+            )
+        ids.append(item.strip())
+    return ids
+
+
+def _validate_operations(operations: Any) -> list[dict[str, Any]]:
+    if not isinstance(operations, list) or not operations:
+        raise _validation_error(
+            "operations",
+            "must be a non-empty array of operations",
+            allowed_ops=sorted(SUPPORTED_OPERATIONS),
+        )
+    validated: list[dict[str, Any]] = []
+    for op_item in operations:
+        if not isinstance(op_item, dict):
+            raise _validation_error("operations", "each operation must be an object")
+        op_name = op_item.get("op")
+        if not isinstance(op_name, str) or op_name not in SUPPORTED_OPERATIONS:
+            raise _validation_error(
+                "op",
+                f"unsupported op: {op_name!r}",
+                allowed_ops=sorted(SUPPORTED_OPERATIONS),
+            )
+        allowed = _OP_ALLOWED_FIELDS[op_name]
+        unknown = sorted(set(op_item.keys()) - allowed)
+        if unknown:
+            raise _validation_error(
+                "operations",
+                f"unknown fields for op '{op_name}': {unknown}",
+                op=op_name,
+                unknown_fields=unknown,
+                allowed_fields=sorted(allowed),
+            )
+        validated.append(op_item)
+    return validated
+
+
+def _require_non_empty_specs(
+    op_item: dict[str, Any],
+    field_name: str,
+    *,
+    resolved_assets: dict[str, dict[str, Any]] | None = None,
+) -> list[BlockSpec]:
+    specs = normalize_block_inputs(
+        op_item.get("blocks"),
+        op_item.get("paragraphs"),
+        resolved_assets=resolved_assets,
+    )
+    if not specs:
+        raise _validation_error(field_name, "at least one block is required")
+    return specs
+
+
+def _apply_json_update(
+    block: dict[str, Any],
+    op_item: dict[str, Any],
+    *,
+    resolved_assets: dict[str, dict[str, Any]] | None = None,
+) -> None:
+    current_type = str(block.get("type") or "paragraph")
+    new_type = op_item.get("type", current_type)
+    if not isinstance(new_type, str) or new_type not in SUPPORTED_BLOCK_TYPES:
+        raise _validation_error(
+            "type",
+            f"unsupported block type: {new_type!r}",
+            allowed_types=sorted(SUPPORTED_BLOCK_TYPES),
+        )
+
+    existing_props = block.get("props") if isinstance(block.get("props"), dict) else {}
+    if new_type == "embed":
+        spec = _normalize_single_block(
+            {
+                "type": "embed",
+                "url": op_item.get("url", existing_props.get("url", "")),
+                "title": op_item.get("title", existing_props.get("title", "")),
+            },
+            field_name="operations",
+        )
+        block["type"] = "embed"
+        block["props"] = _json_props_for_spec(spec)
+        block.pop("content", None)
+        return
+
+    if new_type in MEDIA_BLOCK_TYPES:
+        if "asset_id" in op_item:
+            spec = _normalize_single_block(
+                {
+                    "type": new_type,
+                    "asset_id": op_item["asset_id"],
+                    "name": op_item.get("name"),
+                    "caption": op_item.get("caption", existing_props.get("caption", "")),
+                    "mime": op_item.get("mime", existing_props.get("mime", "")),
+                },
+                field_name="operations",
+                resolved_assets=resolved_assets,
+            )
+            block["type"] = spec.type
+            block["props"] = _json_props_for_spec(spec)
+            block.pop("content", None)
+            return
+        # Update caption/name metadata on an existing media block without changing asset.
+        existing_asset_id = str(existing_props.get("assetId") or "")
+        existing_url = str(existing_props.get("url") or "")
+        if not existing_url and not existing_asset_id:
+            raise _validation_error(
+                "asset_id",
+                f"{new_type} block requires 'asset_id'",
+            )
+        spec = BlockSpec(
+            type=new_type,
+            text="",
+            url=existing_url,
+            asset_id=existing_asset_id,
+            name=(
+                str(op_item["name"])
+                if op_item.get("name") is not None
+                else str(existing_props.get("name") or "")
+            ),
+            caption=(
+                str(op_item["caption"])
+                if op_item.get("caption") is not None
+                else str(existing_props.get("caption") or "")
+            ),
+            mime=str(op_item.get("mime", existing_props.get("mime") or "")),
+        )
+        block["type"] = spec.type
+        block["props"] = _json_props_for_spec(spec)
+        block.pop("content", None)
+        return
+
+    if new_type == "table":
+        spec = _normalize_single_block(
+            {
+                "type": "table",
+                "rows": op_item.get("rows"),
+                "header_row": op_item.get("header_row", True),
+            },
+            field_name="operations",
+        )
+        block["type"] = "table"
+        block["props"] = _json_props_for_spec(spec)
+        block["content"] = _build_json_table_content(spec)
+        return
+
+    text_changed, effective_text = _resolve_updated_text(
+        _extract_json_block_text(block), op_item
+    )
+    spec_payload: dict[str, Any] = {"type": new_type, "text": effective_text}
+    if new_type == "heading":
+        spec_payload["level"] = op_item.get("level", existing_props.get("level", 1))
+    elif new_type == "checkListItem":
+        spec_payload["checked"] = op_item.get(
+            "checked", existing_props.get("checked", False)
+        )
+    elif new_type == "codeBlock":
+        spec_payload["language"] = op_item.get(
+            "language", existing_props.get("language", "")
+        )
+    spec = _normalize_single_block(spec_payload, field_name="operations")
+
+    block["type"] = spec.type
+    block["props"] = _json_props_for_spec(spec)
+    if text_changed:
+        block["content"] = (
+            [{"type": "text", "text": spec.text, "styles": {}}] if spec.text else []
+        )
+
+
+def apply_operations_to_json(
+    existing_blocks: list[dict[str, Any]] | None,
+    operations: list[dict[str, Any]],
+    *,
+    resolved_assets: dict[str, dict[str, Any]] | None = None,
+) -> tuple[list[dict[str, Any]], int]:
+    """Apply structured edit operations to a BlockNote JSON block list."""
+    ops = _validate_operations(operations)
+    blocks: list[dict[str, Any]] = copy.deepcopy(existing_blocks or [])
+
+    for op_item in ops:
+        op_name = op_item["op"]
+        if op_name == "append":
+            specs = _require_non_empty_specs(
+                op_item, "blocks", resolved_assets=resolved_assets
+            )
+            blocks.extend(build_json_blocks(specs))
+        elif op_name in ("insert_after", "insert_before"):
+            target_id = op_item.get("target_block_id")
+            if not isinstance(target_id, str) or not target_id.strip():
+                raise _validation_error("target_block_id", "must be a non-empty string")
+            target_id = target_id.strip()
+            new_blocks = build_json_blocks(
+                _require_non_empty_specs(
+                    op_item, "blocks", resolved_assets=resolved_assets
+                )
+            )
+            if op_name == "insert_after" and target_id == _INSERT_START_SENTINEL:
+                blocks[0:0] = new_blocks
+            elif op_name == "insert_before" and target_id == _INSERT_END_SENTINEL:
+                blocks.extend(new_blocks)
+            else:
+                location = _find_json_block_location(blocks, target_id)
+                if location is None:
+                    raise _validation_error(
+                        "target_block_id", f"block not found: {target_id}"
+                    )
+                parent_list, index = location
+                insert_at = index + 1 if op_name == "insert_after" else index
+                parent_list[insert_at:insert_at] = new_blocks
+        elif op_name == "update_block":
+            block_id = op_item.get("block_id")
+            if not isinstance(block_id, str) or not block_id.strip():
+                raise _validation_error("block_id", "must be a non-empty string")
+            location = _find_json_block_location(blocks, block_id.strip())
+            if location is None:
+                raise _validation_error("block_id", f"block not found: {block_id}")
+            parent_list, index = location
+            _apply_json_update(
+                parent_list[index], op_item, resolved_assets=resolved_assets
+            )
+        elif op_name == "delete_blocks":
+            block_ids = _parse_block_id_list(op_item.get("block_ids"))
+            for target_id in block_ids:
+                location = _find_json_block_location(blocks, target_id)
+                if location is None:
+                    raise _validation_error(
+                        "block_ids", f"block not found: {target_id}"
+                    )
+                parent_list, index = location
+                del parent_list[index]
+        elif op_name == "replace_all":
+            specs = normalize_block_inputs(
+                op_item.get("blocks"),
+                op_item.get("paragraphs"),
+                resolved_assets=resolved_assets,
+            )
+            blocks = build_json_blocks(specs)
+
+    return blocks, len(ops)
+
+
+# ---------------------------------------------------------------------------
+# Live Yjs CRDT editing & cross-worker Redis broadcast
+# ---------------------------------------------------------------------------
+
+
+def _yjs_attrs_for_spec(spec: BlockSpec) -> dict[str, str]:
+    if spec.type == "embed":
+        return {"url": spec.url or "", "title": spec.title or ""}
+    if spec.type in MEDIA_BLOCK_TYPES:
+        return {
+            "url": spec.url or "",
+            "name": spec.name or "",
+            "caption": spec.caption or "",
+            "assetId": spec.asset_id or "",
+            "mime": spec.mime or "",
+        }
+    if spec.type == "table":
+        return {"textColor": "default", "backgroundColor": "default"}
+    if spec.type == "heading":
+        return {"level": str(spec.level if spec.level is not None else 1)}
+    if spec.type == "checkListItem":
+        return {"checked": "true" if spec.checked else "false"}
+    if spec.type == "codeBlock":
+        return {"language": spec.language or ""}
+    return {}
+
+
+def _populate_yjs_table(table_el: XmlElement, spec: BlockSpec) -> None:
+    rows = spec.rows or ()
+    for row_idx, row in enumerate(rows):
+        row_el = XmlElement("tableRow")
+        table_el.children.append(row_el)
+        cell_tag = "tableHeader" if (spec.header_row and row_idx == 0) else "tableCell"
+        for cell_text in row:
+            # ProseMirror/BlockNote expects numeric colspan/rowspan (never strings
+            # like "1", which cause string concatenation in prosemirror-tables).
+            cell_el = XmlElement(
+                cell_tag,
+                attributes={
+                    "colspan": 1,
+                    "rowspan": 1,
+                    "backgroundColor": "default",
+                    "textColor": "default",
+                    "textAlignment": "left",
+                },
+            )
+            row_el.children.append(cell_el)
+            para_el = XmlElement("tableParagraph")
+            cell_el.children.append(para_el)
+            if cell_text:
+                para_el.children.append(XmlText(cell_text))
+
+
+def _populate_yjs_content(
+    container: XmlElement, spec: BlockSpec, *, index: int | None = None
+) -> None:
+    el = XmlElement(spec.type, attributes=_yjs_attrs_for_spec(spec))
+    if index is None:
+        container.children.append(el)
+    else:
+        container.children.insert(index, el)
+    if spec.type == "table":
+        _populate_yjs_table(el, spec)
+    elif spec.type != "embed" and spec.type not in MEDIA_BLOCK_TYPES and spec.text:
+        el.children.append(XmlText(spec.text))
+
+
+def _insert_yjs_block_container(
+    group: XmlElement,
+    spec: BlockSpec,
+    *,
+    index: int | None = None,
+    block_id: str | None = None,
+) -> XmlElement:
+    container = XmlElement(
+        "blockContainer",
+        attributes={"id": block_id or str(uuid4())},
+    )
+    if index is None:
+        group.children.append(container)
+    else:
+        group.children.insert(index, container)
+    _populate_yjs_content(container, spec)
+    return container
+
+
+def _ensure_root_block_group(root: XmlFragment) -> XmlElement:
+    for child in root.children:
+        if isinstance(child, XmlElement) and child.tag == "blockGroup":
+            return child
+    group = XmlElement("blockGroup")
+    root.children.append(group)
+    return group
+
+
+def _find_yjs_block(
+    group: XmlElement, target_id: str
+) -> tuple[XmlElement, int, XmlElement] | None:
+    for idx, child in enumerate(group.children):
+        if not isinstance(child, XmlElement) or child.tag != "blockContainer":
+            continue
+        if child.attributes.get("id") == target_id:
+            return group, idx, child
+        for nested in child.children:
+            if isinstance(nested, XmlElement) and nested.tag == "blockGroup":
+                found = _find_yjs_block(nested, target_id)
+                if found is not None:
+                    return found
+    return None
+
+
+def _yjs_element_text(el: XmlElement) -> str:
+    return "".join(str(child) for child in el.children if isinstance(child, XmlText))
+
+
+def _find_yjs_content_child(container: XmlElement) -> tuple[int, XmlElement] | None:
+    for idx, child in enumerate(container.children):
+        if isinstance(child, XmlElement) and child.tag != "blockGroup":
+            return idx, child
+    return None
+
+
+def _apply_yjs_update_block(
+    container: XmlElement,
+    op_item: dict[str, Any],
+    *,
+    resolved_assets: dict[str, dict[str, Any]] | None = None,
+) -> None:
+    found = _find_yjs_content_child(container)
+    existing_idx = found[0] if found is not None else 0
+    existing_el = found[1] if found is not None else None
+    current_type = (
+        existing_el.tag
+        if existing_el is not None and existing_el.tag in SUPPORTED_BLOCK_TYPES
+        else "paragraph"
+    )
+    new_type = op_item.get("type", current_type)
+    if not isinstance(new_type, str) or new_type not in SUPPORTED_BLOCK_TYPES:
+        raise _validation_error(
+            "type",
+            f"unsupported block type: {new_type!r}",
+            allowed_types=sorted(SUPPORTED_BLOCK_TYPES),
+        )
+
+    attrs = dict(existing_el.attributes) if existing_el is not None else {}
+    if new_type == "embed":
+        spec = _normalize_single_block(
+            {
+                "type": "embed",
+                "url": op_item.get("url", attrs.get("url", "")),
+                "title": op_item.get("title", attrs.get("title", "")),
+            },
+            field_name="operations",
+        )
+    elif new_type in MEDIA_BLOCK_TYPES:
+        if "asset_id" in op_item:
+            spec = _normalize_single_block(
+                {
+                    "type": new_type,
+                    "asset_id": op_item["asset_id"],
+                    "name": op_item.get("name"),
+                    "caption": op_item.get("caption", attrs.get("caption", "")),
+                    "mime": op_item.get("mime", attrs.get("mime", "")),
+                },
+                field_name="operations",
+                resolved_assets=resolved_assets,
+            )
+        else:
+            existing_asset_id = str(attrs.get("assetId") or "")
+            existing_url = str(attrs.get("url") or "")
+            if not existing_url and not existing_asset_id:
+                raise _validation_error("asset_id", f"{new_type} block requires 'asset_id'")
+            spec = BlockSpec(
+                type=new_type,
+                text="",
+                url=existing_url,
+                asset_id=existing_asset_id,
+                name=(
+                    str(op_item["name"])
+                    if op_item.get("name") is not None
+                    else str(attrs.get("name") or "")
+                ),
+                caption=(
+                    str(op_item["caption"])
+                    if op_item.get("caption") is not None
+                    else str(attrs.get("caption") or "")
+                ),
+                mime=str(op_item.get("mime", attrs.get("mime") or "")),
+            )
+    elif new_type == "table":
+        spec = _normalize_single_block(
+            {
+                "type": "table",
+                "rows": op_item.get("rows"),
+                "header_row": op_item.get("header_row", True),
+            },
+            field_name="operations",
+        )
+    else:
+        existing_text = (
+            _yjs_element_text(existing_el) if existing_el is not None else ""
+        )
+        _text_changed, effective_text = _resolve_updated_text(existing_text, op_item)
+        spec_payload: dict[str, Any] = {"type": new_type, "text": effective_text}
+        if new_type == "heading":
+            raw_level = op_item.get("level")
+            if raw_level is None:
+                try:
+                    raw_level = int(attrs.get("level", "1"))
+                except ValueError:
+                    raw_level = 1
+            spec_payload["level"] = raw_level
+        elif new_type == "checkListItem":
+            raw_checked = op_item.get("checked")
+            if raw_checked is None:
+                raw_checked = attrs.get("checked") == "true"
+            spec_payload["checked"] = raw_checked
+        elif new_type == "codeBlock":
+            spec_payload["language"] = op_item.get(
+                "language", attrs.get("language", "")
+            )
+        spec = _normalize_single_block(spec_payload, field_name="operations")
+
+    if existing_el is not None:
+        del container.children[existing_idx]
+        _populate_yjs_content(container, spec, index=existing_idx)
+    else:
+        _populate_yjs_content(container, spec, index=0)
+
+
+def apply_operations_to_yjs(
+    state: bytes,
+    operations: list[dict[str, Any]],
+    *,
+    resolved_assets: dict[str, dict[str, Any]] | None = None,
+) -> tuple[bytes, int, int]:
+    """Apply structured edit operations to an authoritative Yjs document state.
+
+    Returns ``(delta_bytes, total_blocks, applied_operation_count)``.
+    """
+    ops = _validate_operations(operations)
+    ydoc = Doc()
+    if state:
+        ydoc.apply_update(state)
+    before_sv = ydoc.get_state()
+
+    root = ydoc.get(DOCUMENT_FRAGMENT, type=XmlFragment)
+    with ydoc.transaction():
+        group = _ensure_root_block_group(root)
+        for op_item in ops:
+            op_name = op_item["op"]
+            if op_name == "append":
+                for spec in _require_non_empty_specs(
+                    op_item, "blocks", resolved_assets=resolved_assets
+                ):
+                    _insert_yjs_block_container(group, spec)
+            elif op_name in ("insert_after", "insert_before"):
+                target_id = op_item.get("target_block_id")
+                if not isinstance(target_id, str) or not target_id.strip():
+                    raise _validation_error(
+                        "target_block_id", "must be a non-empty string"
+                    )
+                target_id = target_id.strip()
+                specs = _require_non_empty_specs(
+                    op_item, "blocks", resolved_assets=resolved_assets
+                )
+                if op_name == "insert_after" and target_id == _INSERT_START_SENTINEL:
+                    for offset, spec in enumerate(specs):
+                        _insert_yjs_block_container(group, spec, index=offset)
+                elif op_name == "insert_before" and target_id == _INSERT_END_SENTINEL:
+                    for spec in specs:
+                        _insert_yjs_block_container(group, spec)
+                else:
+                    found = _find_yjs_block(group, target_id)
+                    if found is None:
+                        raise _validation_error(
+                            "target_block_id", f"block not found: {target_id}"
+                        )
+                    parent_group, index, _container = found
+                    base_index = index + 1 if op_name == "insert_after" else index
+                    for offset, spec in enumerate(specs):
+                        _insert_yjs_block_container(
+                            parent_group, spec, index=base_index + offset
+                        )
+            elif op_name == "update_block":
+                block_id = op_item.get("block_id")
+                if not isinstance(block_id, str) or not block_id.strip():
+                    raise _validation_error("block_id", "must be a non-empty string")
+                found = _find_yjs_block(group, block_id.strip())
+                if found is None:
+                    raise _validation_error("block_id", f"block not found: {block_id}")
+                _parent_group, _index, container = found
+                _apply_yjs_update_block(
+                    container, op_item, resolved_assets=resolved_assets
+                )
+            elif op_name == "delete_blocks":
+                block_ids = _parse_block_id_list(op_item.get("block_ids"))
+                for target_id in block_ids:
+                    found = _find_yjs_block(group, target_id)
+                    if found is None:
+                        raise _validation_error(
+                            "block_ids", f"block not found: {target_id}"
+                        )
+                    parent_group, index, _container = found
+                    del parent_group.children[index]
+            elif op_name == "replace_all":
+                specs = normalize_block_inputs(
+                    op_item.get("blocks"),
+                    op_item.get("paragraphs"),
+                    resolved_assets=resolved_assets,
+                )
+                while len(group.children) > 0:
+                    del group.children[0]
+                for spec in specs:
+                    _insert_yjs_block_container(group, spec)
+
+    delta = ydoc.get_update(before_sv)
+    total_blocks = len(blocks_from_yjs(ydoc.get_update(), include_agent_tasks=True))
+    return delta, total_blocks, len(ops)
+
+
+def _metadata_for_type_and_props(
+    block_type: str,
+    props: dict[str, Any],
+    *,
+    header_row: bool | None = None,
+) -> dict[str, Any]:
+    meta: dict[str, Any] = {}
+    if block_type in MEDIA_BLOCK_TYPES:
+        for out_key, in_key in (
+            ("asset_id", "assetId"),
+            ("name", "name"),
+            ("caption", "caption"),
+            ("url", "url"),
+            ("mime", "mime"),
+        ):
+            val = props.get(in_key)
+            if isinstance(val, str) and val != "":
+                meta[out_key] = val
+    elif block_type == "embed":
+        for key in ("url", "title"):
+            val = props.get(key)
+            if isinstance(val, str) and val != "":
+                meta[key] = val
+    elif block_type == "table":
+        if header_row is not None:
+            meta["header_row"] = header_row
+    elif block_type == "checkListItem":
+        raw_checked = props.get("checked")
+        meta["checked"] = raw_checked in (True, "true")
+    elif block_type == "codeBlock":
+        val = props.get("language")
+        if isinstance(val, str) and val != "":
+            meta["language"] = val
+    return meta
+
+
+def extract_block_metadata_from_json(
+    content: list[dict[str, Any]] | None,
+) -> dict[str, dict[str, Any]]:
+    """Return extra readable block fields keyed by block ID for JSON documents."""
+    result: dict[str, dict[str, Any]] = {}
+
+    def walk(items: Any) -> None:
+        if not isinstance(items, list):
+            return
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            block_id = item.get("id")
+            block_type = item.get("type")
+            if isinstance(block_id, str) and isinstance(block_type, str):
+                props = item.get("props") if isinstance(item.get("props"), dict) else {}
+                header_row: bool | None = None
+                if block_type == "table":
+                    body = item.get("content")
+                    if isinstance(body, dict) and isinstance(body.get("headerRows"), int):
+                        header_row = body["headerRows"] > 0
+                meta = _metadata_for_type_and_props(
+                    block_type, props, header_row=header_row
+                )
+                if meta:
+                    result[block_id] = meta
+            walk(item.get("children"))
+
+    walk(content)
+    return result
+
+
+def extract_block_metadata_from_yjs(state: bytes) -> dict[str, dict[str, Any]]:
+    """Return extra readable block fields keyed by block ID for live Yjs documents."""
+    if not state:
+        return {}
+    ydoc = Doc()
+    ydoc.apply_update(state)
+    root = ydoc.get(DOCUMENT_FRAGMENT, type=XmlFragment)
+    result: dict[str, dict[str, Any]] = {}
+
+    def walk_group(node: Any) -> None:
+        if not isinstance(node, (XmlFragment, XmlElement)):
+            return
+        for child in node.children:
+            if not isinstance(child, XmlElement):
+                continue
+            if child.tag == "blockGroup":
+                walk_group(child)
+                continue
+            if child.tag != "blockContainer":
+                continue
+            block_id = child.attributes.get("id")
+            found = _find_yjs_content_child(child)
+            if isinstance(block_id, str) and found is not None:
+                _idx, el = found
+                header_row: bool | None = None
+                if el.tag == "table":
+                    first_row = next(
+                        (
+                            r
+                            for r in el.children
+                            if isinstance(r, XmlElement) and r.tag == "tableRow"
+                        ),
+                        None,
+                    )
+                    if first_row is not None:
+                        header_row = any(
+                            isinstance(c, XmlElement) and c.tag == "tableHeader"
+                            for c in first_row.children
+                        )
+                meta = _metadata_for_type_and_props(
+                    el.tag, dict(el.attributes), header_row=header_row
+                )
+                if meta:
+                    result[block_id] = meta
+            for nested in child.children:
+                if isinstance(nested, XmlElement) and nested.tag == "blockGroup":
+                    walk_group(nested)
+
+    walk_group(root)
+    return result
+
+
+async def broadcast_yjs_update(document_id: UUID, delta: bytes) -> bool:
+    """Publish a binary Yjs delta to Redis collab fan-out channels."""
+    client: redis.Redis | None = None
+    try:
+        client = redis.Redis(
+            host=settings.REDIS_HOST,
+            port=settings.REDIS_PORT,
+            password=settings.REDIS_PASSWORD,
+            decode_responses=False,
+        )
+        payload = uuid4().bytes + UPDATE_PREFIX + delta
+        await client.publish(channel_for(document_id), payload)
+        return True
+    except Exception:
+        logger.warning(
+            "Failed to broadcast Yjs update for document %s",
+            document_id,
+            exc_info=True,
+        )
+        return False
+    finally:
+        if client is not None:
+            try:
+                await client.aclose()
+            except Exception:  # pragma: no cover - best-effort cleanup
+                pass

@@ -238,6 +238,8 @@ def has_sandbox_tools(agent: Agent) -> bool:
     or any skill tool. Both the chat and workflow paths execute these, so the
     sandbox guidance is safe to inject in either mode.
     """
+    if bool(getattr(agent, "is_colsland_bot", False)):
+        return True
     tools_config = getattr(agent, "tools_config", None) or []
     for config in tools_config:
         if config.get("type") == "builtin" and config.get("name") in {
@@ -258,6 +260,8 @@ def has_source_citation_capability(agent: Agent) -> bool:
     rag_mode = getattr(agent, "rag_mode", "off")
     rag_mode_value = getattr(rag_mode, "value", rag_mode)
     if rag_mode_value in {"auto", "agentic"}:
+        return True
+    if bool(getattr(agent, "is_colsland_bot", False)):
         return True
     if bool(getattr(agent, "enable_attachments", False)):
         return True
@@ -311,8 +315,9 @@ def _memory_applies(agent: Agent, mode: str) -> bool:
 def _ask_user_applies(agent: Agent, mode: str) -> bool:
     # The durable chat run is the only path that injects the ask_user tool.
     return (
-        bool(getattr(agent, "enable_user_input_request", False)) and mode == CHAT_MODE
-    )
+        bool(getattr(agent, "enable_user_input_request", False))
+        or bool(getattr(agent, "is_colsland_bot", False))
+    ) and mode == CHAT_MODE
 
 
 def _sandbox_applies(agent: Agent, _mode: str) -> bool:

@@ -504,41 +504,20 @@ async def ensure_team_authorized_model(
 
 async def kb_read_visibility_filter(user: User, team_id: UUID | None = None) -> Q:
     """Build the queryset filter matching check_kb_access read rules."""
-    if user.is_superuser or _kb_access_mode.get() == "admin":
-        if team_id:
-            return Q(team_id=team_id)
-        return Q()
+    from app.services.knowledge_base_access import build_kb_read_visibility_filter
 
-    if team_id:
-        memberships = [team_id]
-    else:
+    admin_mode = _kb_access_mode.get() == "admin"
+    memberships: list[UUID] | None = None
+    if not (getattr(user, "is_superuser", False) or admin_mode) and not team_id:
         memberships = await TeamMember.filter(user=user).values_list(
             "team_id", flat=True
         )
-
-    user_id = getattr(user, "id", None)
-    team_or_public = Q(
-        team_id__in=memberships,
-        visibility__in=[
-            KnowledgeBaseVisibility.TEAM.value,
-            KnowledgeBaseVisibility.PUBLIC.value,
-        ],
+    return await build_kb_read_visibility_filter(
+        user,
+        team_id=team_id,
+        admin_mode=admin_mode,
+        memberships=memberships,
     )
-    private_owner = (
-        Q(
-            team_id__in=memberships if team_id else memberships,
-            created_by_id=user_id,
-            visibility=KnowledgeBaseVisibility.PRIVATE.value,
-        )
-        if user_id
-        else Q(pk__in=[])
-    )
-    legacy_no_creator_private = Q(
-        team_id__in=memberships,
-        created_by_id__isnull=True,
-        visibility=KnowledgeBaseVisibility.PRIVATE.value,
-    )
-    return team_or_public | private_owner | legacy_no_creator_private
 
 
 async def check_kb_access(

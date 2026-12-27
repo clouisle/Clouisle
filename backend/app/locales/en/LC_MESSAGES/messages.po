@@ -3147,6 +3147,72 @@ msgstr "Tool executed successfully"
 msgid "tool_knowledge_search"
 msgstr "Knowledge Search"
 
+msgid "tool_list_knowledge_bases"
+msgstr "List Knowledge Bases"
+
+msgid "tool_colsland_list_todos"
+msgstr "List Colsland Todos"
+
+msgid "tool_colsland_create_todo"
+msgstr "Create Colsland Todo"
+
+msgid "tool_colsland_update_todo"
+msgstr "Update Colsland Todo"
+
+msgid "tool_colsland_batch_update_todos"
+msgstr "Batch Update Todos"
+
+msgid "tool_colsland_list_projects"
+msgstr "List Colsland Projects"
+
+msgid "tool_colsland_list_project_tree"
+msgstr "Browse Project Files"
+
+msgid "tool_colsland_read_document"
+msgstr "Read Colsland Document"
+
+msgid "tool_colsland_search_documents"
+msgstr "Search Colsland Documents"
+
+msgid "tool_colsland_create_document"
+msgstr "Create Colsland Document"
+
+msgid "tool_colsland_delete_todo"
+msgstr "Delete Colsland Todo"
+
+msgid "tool_colsland_edit_document"
+msgstr "Edit Colsland Document"
+
+msgid "tool_colsland_move_document"
+msgstr "Move Colsland Document"
+
+msgid "tool_colsland_delete_document"
+msgstr "Delete Colsland Document"
+
+msgid "tool_colsland_list_document_history"
+msgstr "View Document History"
+
+msgid "tool_colsland_create_document_version"
+msgstr "Create Document Version"
+
+msgid "tool_colsland_create_folder"
+msgstr "Create Project Folder"
+
+msgid "tool_colsland_update_folder"
+msgstr "Update Project Folder"
+
+msgid "tool_colsland_delete_folder"
+msgstr "Delete Project Folder"
+
+msgid "tool_colsland_list_trash"
+msgstr "View Project Trash"
+
+msgid "tool_colsland_restore_from_trash"
+msgstr "Restore From Trash"
+
+msgid "tool_colsland_add_project_asset"
+msgstr "Upload Project Asset"
+
 msgid "tool_name_exists"
 msgstr "Tool with this name already exists"
 
@@ -4737,6 +4803,9 @@ msgstr "Mention notification is not durable yet"
 
 msgid "project_document_conflict"
 msgstr "The document snapshot contains agent task blocks that cannot be verified"
+
+msgid "project_document_version_conflict"
+msgstr "Document was modified concurrently; re-read before editing"
 
 msgid "todo_not_found"
 msgstr "Todo not found"

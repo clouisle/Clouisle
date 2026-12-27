@@ -2151,6 +2151,28 @@ async def init_colsland_bot_fields() -> None:
     logger.info("Colsland bot agent fields initialization complete")
 
 
+async def enable_colsland_bot_memory_and_attachments() -> None:
+    """Turn on long-term memory and attachment uploads for existing Colsland Bots.
+
+    Idempotent across restarts and concurrent startups. Only touches managed
+    personal Bot rows (``is_colsland_bot = TRUE``).
+    """
+    conn = Tortoise.get_connection("default")
+    dialect = getattr(getattr(conn, "capabilities", None), "dialect", "")
+    sql = """
+        UPDATE agents
+        SET enable_memory = TRUE,
+            enable_attachments = TRUE
+        WHERE is_colsland_bot = TRUE
+          AND (enable_memory = FALSE OR enable_attachments = FALSE)
+    """
+    if dialect == "postgres":
+        await execute_startup_migration_query(conn, sql)
+    else:
+        await conn.execute_query(sql)
+    logger.info("Colsland bot memory and attachment backfill complete")
+
+
 async def init_colsland_mention_event_fields() -> None:
     """Backfill additive schema for the document mention delivery queue.
 

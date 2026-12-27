@@ -3,7 +3,7 @@ import React from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { NextIntlClientProvider } from '@/lib/i18n'
 import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
-import { authApi, colslandApi, type User } from '@/lib/api'
+import { ApiError, authApi, colslandApi, type User } from '@/lib/api'
 import platformMessages from '@/i18n/en/platform.json'
 import commonMessages from '@/i18n/en/common.json'
 
@@ -19,6 +19,7 @@ const router = {
 const getAgent = mock()
 const getConversation = mock()
 const deleteConversation = mock()
+const uploadFile = mock()
 const sendMessage = mock()
 const editMessage = mock()
 const regenerate = mock()
@@ -68,7 +69,7 @@ mock.module('@/lib/chat/chat-adapter', () => ({
     getAgent,
     getConversation,
     deleteConversation,
-    uploadFile: mock(),
+    uploadFile,
   },
 }))
 
@@ -179,6 +180,7 @@ beforeEach(() => {
   getAgent.mockReset()
   getConversation.mockReset()
   deleteConversation.mockReset()
+  uploadFile.mockReset()
   sendMessage.mockReset()
   stop.mockReset()
   reset.mockReset()
@@ -514,5 +516,84 @@ describe('Dedicated Colsland Bot messenger page', () => {
     })
     expect(document.querySelector('[data-testid="bot-right-panel"]')).toBeNull()
     expect(document.querySelector('[data-testid="bot-header-trigger"]')?.textContent).toContain('Shiying Pro')
+  })
+
+  test('uploads attachments with progress and handles invalid file type errors', async () => {
+    globalThis.localStorage = storage()
+    globalThis.localStorage.setItem('access_token', 'token')
+    spyOn(authApi, 'getCurrentUser').mockResolvedValue({} as User)
+    spyOn(colslandApi, 'getBot').mockResolvedValue({
+      id: 'bot-1',
+      agent_id: 'agent-bot-1',
+      conversation_id: null,
+      name: 'Colsland Bot',
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-01T00:00:00Z',
+    })
+    getAgent.mockResolvedValue({
+      id: 'agent-bot-1',
+      name: 'Colsland Bot',
+      enable_attachments: true,
+    })
+
+    uploadFile.mockImplementationOnce(
+      async (_file: File, _category: string, onProgress: (p: { percent: number }) => void) => {
+        onProgress({ percent: 50 })
+        return {
+          asset_id: 'asset-1',
+          url: '/api/v1/upload/files/documents/2026/12/notes.pdf',
+        }
+      },
+    )
+
+    await act(async () => {
+      renderer = renderPage()
+      await flush()
+    })
+
+    const file = new File(['hello'], 'notes.pdf', { type: 'application/pdf' })
+    const fileInput = renderer!.root.findByProps({ type: 'file' })
+    await act(async () => {
+      fileInput.props.onChange({ target: { files: [file], value: 'notes.pdf' } })
+      await flush()
+    })
+
+    const sendBtn = renderer!.root.findByProps({ 'data-testid': 'bot-send-button' })
+    await act(async () => {
+      sendBtn.props.onClick()
+      await flush()
+    })
+
+    expect(uploadFile).toHaveBeenCalledTimes(1)
+    expect(uploadFile.mock.calls[0]?.[1]).toBe('documents')
+    expect(sendMessage).toHaveBeenCalledWith(
+      '',
+      undefined,
+      [
+        {
+          asset_id: 'asset-1',
+          filename: 'notes.pdf',
+          url: '/api/v1/upload/files/documents/2026/12/notes.pdf',
+          size: 5,
+          mime_type: 'application/pdf',
+        },
+      ],
+    )
+
+    // Invalid file type (code 1001) surfaces cleanly and keeps the message unsent.
+    sendMessage.mockClear()
+    uploadFile.mockRejectedValueOnce(
+      new ApiError(1001, 'Invalid file type', { allowed: ['.pdf', '.txt'] }),
+    )
+    const badFile = new File(['x'], 'bad.exe', { type: 'application/octet-stream' })
+    await act(async () => {
+      fileInput.props.onChange({ target: { files: [badFile], value: 'bad.exe' } })
+      await flush()
+    })
+    await act(async () => {
+      renderer!.root.findByProps({ 'data-testid': 'bot-send-button' }).props.onClick()
+      await flush()
+    })
+    expect(sendMessage).not.toHaveBeenCalled()
   })
 })
