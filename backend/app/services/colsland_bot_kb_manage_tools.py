@@ -507,7 +507,7 @@ def _share_kb_schema(_user: Any) -> dict[str, Any]:
                     "permission": {
                         "type": "string",
                         "enum": sorted(_VALID_SHARE_PERMISSIONS),
-                        "description": "Permission level when sharing (default read_only).",
+                        "description": "Permission level when sharing. Only valid value: read_only (default read_only).",
                     },
                 },
                 "required": ["kb_id", "target_team_id"],
@@ -905,6 +905,18 @@ async def _exec_reindex_kb_document(
             status_code=404,
         )
     kb_api.ensure_document_is_locally_managed(doc)
+    if kb.embedding_model_id is None:
+        raise BusinessError(
+            code=ResponseCode.VALIDATION_ERROR,
+            msg_key="validation_error",
+            data={
+                "field": "embedding_model_id",
+                "detail": (
+                    "Knowledge base has no embedding_model_id configured; "
+                    "configure an embedding model before indexing documents."
+                ),
+            },
+        )
     audit_before = AuditLogService.snapshot(doc, "document")
 
     if doc.status == DocumentStatus.COMPLETED.value:

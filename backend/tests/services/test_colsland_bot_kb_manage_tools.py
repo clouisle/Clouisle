@@ -422,7 +422,20 @@ async def test_kb_lifecycle_share_documents_and_approvals():
         assert listed["total"] == 1
         assert listed["has_more"] is False
 
-        # Reindex pending & completed docs + missing doc 404.
+        # Reindex fails clearly when KB has no embedding model configured.
+        missing_emb = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_reindex_kb_document",
+                {"kb_id": kb_id, "doc_id": md_doc["id"]},
+                agent=owner_bot,
+                user=owner,
+            )
+        )
+        assert "error" in missing_emb
+        assert missing_emb["field"] == "embedding_model_id"
+
+        # Configure embedding_model_id, then reindex pending & completed docs + missing doc 404.
+        await KnowledgeBase.filter(id=kb_id).update(embedding_model_id=uuid4())
         with patch(
             "app.services.colsland_bot_kb_manage_tools.kb_api._dispatch_document_task",
             new=AsyncMock(return_value=None),

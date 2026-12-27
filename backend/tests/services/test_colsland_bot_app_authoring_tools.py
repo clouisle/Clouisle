@@ -437,6 +437,26 @@ async def test_workflow_authoring_lifecycle_and_validation():
             )
         )["changed"] == []
 
+        # Real (unmocked) ExecutionPlan.from_workflow validates user_input -> answer graphs.
+        real_graph_def = {
+            "nodes": [
+                {"id": "user_input-1", "type": "user_input", "data": {"label": "Start", "config": {}}},
+                {"id": "answer-1", "type": "answer", "data": {"label": "Answer", "config": {}}},
+            ],
+            "edges": [{"id": "e1", "source": "user_input-1", "target": "answer-1"}],
+        }
+        await Workflow.filter(id=wf_id).update(definition=real_graph_def)
+        real_inspected = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "platform_inspect_workflow_nodes",
+                {"workflow_id": wf_id},
+                agent=owner_bot,
+                user=owner,
+            )
+        )
+        assert real_inspected["valid"] is True
+        assert real_inspected["validation_errors"] == []
+
         # Seed a valid start->end graph and test node inspection, clone, node update, publish, delete.
         valid_def = {
             "nodes": [

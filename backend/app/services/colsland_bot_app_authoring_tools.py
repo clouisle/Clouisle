@@ -147,7 +147,7 @@ async def _validate_workflow_definition(
     if not nodes:
         return ["Workflow has no nodes defined."]
     try:
-        plan = ExecutionPlan(definition)
+        plan = ExecutionPlan.from_workflow(definition)
         errors.extend(plan.validate())
     except Exception as exc:
         errors.append(str(exc))
