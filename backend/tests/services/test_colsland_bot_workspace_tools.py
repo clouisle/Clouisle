@@ -110,7 +110,7 @@ async def test_platform_tool_registry_rbac_discovery_and_error_handling():
         _, admin_bot = await ensure_colsland_bot(admin)
 
         registered = get_registered_platform_tools()
-        assert len(registered) == 126
+        assert len(registered) == 152
         assert is_colsland_bot_platform_tool("colsland_list_todos") is True
         assert is_colsland_bot_platform_tool("unknown_tool") is False
         assert get_colsland_bot_platform_tool_group("colsland_list_todos") == "Colsland"
@@ -148,14 +148,22 @@ async def test_platform_tool_registry_rbac_discovery_and_error_handling():
             "colsland_update_todo",
             "colsland_batch_update_todos",
             "colsland_delete_todo",
+            "colsland_list_todo_assignees",
+            "colsland_get_todo",
             "platform_list_teams",
             "platform_list_team_models",
             "platform_list_pending_approvals",
             "platform_list_tools_and_skills",
             "platform_list_conversations",
+            "platform_get_conversation",
             "platform_delete_conversation",
             "platform_list_memories",
             "platform_delete_memory",
+            "platform_list_memory_relations",
+            "platform_delete_memory_relation",
+            "platform_get_me",
+            "platform_update_me",
+            "platform_get_guide",
         }
 
         reader_names = {
@@ -200,7 +208,9 @@ async def test_platform_tool_registry_rbac_discovery_and_error_handling():
         found_zh = json.loads(await state.execute("discover_tools", {"query": "待办"}))
         assert found_zh["tools"]
         assert all(item["group"] == "Colsland" for item in found_zh["tools"])
-        found_doc = json.loads(await state.execute("discover_tools", {"query": "文档"}))
+        found_doc = json.loads(
+            await state.execute("discover_tools", {"query": "文档", "limit": 20})
+        )
         assert any(
             item["name"] == "colsland_read_document" for item in found_doc["tools"]
         )
