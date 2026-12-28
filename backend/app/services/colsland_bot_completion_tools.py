@@ -104,6 +104,16 @@ def _paginate_meta(total: int, offset: int, limit: int, returned: int) -> dict[s
     }
 
 
+def _round_floats(value: Any, ndigits: int = 4) -> Any:
+    if isinstance(value, float):
+        return round(value, ndigits)
+    if isinstance(value, dict):
+        return {k: _round_floats(v, ndigits) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_round_floats(v, ndigits) for v in value]
+    return value
+
+
 def _truncate_text(value: str | None, max_len: int = _MAX_CONTENT_PREVIEW) -> str | None:
     if value is None or len(value) <= max_len:
         return value
@@ -463,7 +473,7 @@ def _list_kb_shares_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "kb_id": {"type": "string", "description": "UUID of the knowledge base."},
+                    "kb_id": {"type": "string", "description": "UUID of the knowledge base (use list_knowledge_bases to find IDs)."},
                     "limit": {"type": "integer", "description": "Max items (1-100, default 50)."},
                     "offset": {"type": "integer", "description": "Zero-based pagination offset (continue with next_offset)."},
                 },
@@ -581,7 +591,7 @@ def _get_kb_document_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "kb_id": {"type": "string", "description": "UUID of the knowledge base."},
+                    "kb_id": {"type": "string", "description": "UUID of the knowledge base (use list_knowledge_bases to find IDs)."},
                     "doc_id": {"type": "string", "description": "UUID of the document."},
                 },
                 "required": ["kb_id", "doc_id"],
@@ -634,7 +644,7 @@ def _get_kb_stats_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "kb_id": {"type": "string", "description": "UUID of the knowledge base."},
+                    "kb_id": {"type": "string", "description": "UUID of the knowledge base (use list_knowledge_bases to find IDs)."},
                 },
                 "required": ["kb_id"],
                 "additionalProperties": False,
@@ -682,6 +692,7 @@ def _get_conversation_schema(_user: Any) -> dict[str, Any]:
                     "conversation_id": {"type": "string", "description": "UUID of your conversation."},
                     "limit": {"type": "integer", "description": "Max messages to return (1-50, default 20)."},
                     "offset": {"type": "integer", "description": "Zero-based pagination offset (continue with next_offset)."},
+                    "max_content_chars": {"type": "integer", "description": "Max chars per message content (100-4000, default 1000)."},
                 },
                 "required": ["conversation_id"],
                 "additionalProperties": False,
@@ -696,6 +707,12 @@ async def _exec_get_conversation(
     conv_id = _parse_uuid(args.get("conversation_id"), field_name="conversation_id")
     limit = _clamp_int(args.get("limit"), default=20, minimum=1, maximum=50)
     offset = _clamp_int(args.get("offset"), default=0, minimum=0, maximum=100_000)
+    max_content_chars = _clamp_int(
+        args.get("max_content_chars"),
+        default=_MAX_CONTENT_PREVIEW,
+        minimum=100,
+        maximum=4000,
+    )
     conv = await Conversation.get_or_none(id=conv_id)
     if conv is None:
         raise BusinessError(
@@ -712,15 +729,17 @@ async def _exec_get_conversation(
     query = Message.filter(conversation_id=conv.id, is_active=True)
     total = await query.count()
     rows = await query.order_by("created_at").offset(offset).limit(limit)
-    messages = [
-        {
+    messages = []
+    for row in rows:
+        item: dict[str, Any] = {
             "id": str(row.id),
             "role": _enum_str(row.role),
-            "content": _truncate_text(row.content),
+            "content": _truncate_text(row.content, max_content_chars),
             "created_at": _iso_or_none(row.created_at),
         }
-        for row in rows
-    ]
+        if row.content is not None and len(row.content) > max_content_chars:
+            item["truncated"] = True
+        messages.append(item)
     return json.dumps(
         {
             "conversation_id": str(conv.id),
@@ -903,6 +922,7 @@ async def _exec_list_memory_relations(
             "target_name": row.target_entity.name if row.target_entity else None,
             "relation_type": _enum_str(row.relation_type),
             "description": row.description,
+            "created_at": _iso_or_none(row.created_at),
             "updated_at": _iso_or_none(row.updated_at),
         }
         for row in rows
@@ -1038,7 +1058,7 @@ async def _exec_get_agent_stats(
         period=period,
         current_user=ctx.user,
     )
-    data = _resp_dict(resp["data"])
+    data = _round_floats(_resp_dict(resp["data"]))
     return json.dumps(
         {"agent_id": str(agent_id), "period": period, **data},
         ensure_ascii=False,

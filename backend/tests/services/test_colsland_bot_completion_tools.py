@@ -405,7 +405,12 @@ async def test_completion_tools_full_lifecycle():
         conv_page = json.loads(
             await execute_colsland_bot_platform_tool(
                 "platform_get_conversation",
-                {"conversation_id": str(conv.id), "limit": 1, "offset": 0},
+                {
+                    "conversation_id": str(conv.id),
+                    "limit": 1,
+                    "offset": 0,
+                    "max_content_chars": 200,
+                },
                 agent=bot,
                 user=admin,
             )
@@ -414,6 +419,8 @@ async def test_completion_tools_full_lifecycle():
         assert conv_page["has_more"] is True
         assert conv_page["next_offset"] == 1
         assert conv_page["messages"][0]["content"].endswith("...")
+        assert conv_page["messages"][0]["truncated"] is True
+        assert len(conv_page["messages"][0]["content"]) == 203
         compact_conv = render_tool_output("platform_get_conversation", conv_page)
         assert "Not finished; next_offset=1" in compact_conv
 
@@ -514,6 +521,7 @@ async def test_completion_tools_full_lifecycle():
         )
         assert rels["total"] == 1
         assert rels["relations"][0]["source_name"] == "Alice"
+        assert rels["relations"][0]["created_at"] is not None
         assert "error" in json.loads(
             await execute_colsland_bot_platform_tool(
                 "platform_delete_memory_relation",
@@ -555,6 +563,7 @@ async def test_completion_tools_full_lifecycle():
                     "data": {
                         "overview": {"total_conversations": 1, "total_messages": 2},
                         "tokens": {"total_tokens": 50},
+                        "health": {"success_rate": 0.5714285714285714, "rates": [0.33333333]},
                     }
                 }
             ),
@@ -569,5 +578,7 @@ async def test_completion_tools_full_lifecycle():
             )
         assert stats["agent_id"] == str(target_agent.id)
         assert stats["overview"]["total_conversations"] == 1
+        assert stats["health"]["success_rate"] == 0.5714
+        assert stats["health"]["rates"] == [0.3333]
     finally:
         await Tortoise.close_connections()
