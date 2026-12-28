@@ -130,7 +130,7 @@ async def test_completion_tools_full_lifecycle():
     await _init_db()
     try:
         all_tools = get_registered_platform_tools()
-        assert len(all_tools) == 151
+        assert len(all_tools) == 152
 
         admin = await _create_user(
             "admin",

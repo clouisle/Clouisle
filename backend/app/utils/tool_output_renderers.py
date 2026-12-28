@@ -860,6 +860,8 @@ def _render_compact_list_section(
 
 def _render_platform_tool_output(payload: dict[str, Any]) -> str:
     """Compact renderer for Colsland Bot platform tools (no nulls, no JSON bloat)."""
+    if isinstance(payload.get("guide"), str):
+        return payload["guide"]
     shared_context = _extract_shared_context(payload)
     if (
         isinstance(payload.get("tools"), dict)

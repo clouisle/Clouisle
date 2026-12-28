@@ -5257,3 +5257,6 @@ msgstr "Get Todo"
 msgid "tool_platform_add_kb_url_document"
 msgstr "Add KB URL Document"
 
+msgid "tool_platform_get_guide"
+msgstr "Get Platform Guide"
+

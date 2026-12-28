@@ -63,6 +63,7 @@ CORE_TOOL_NAMES: frozenset[str] = frozenset(
         "list_knowledge_bases",
         "knowledge_search",
         "search_knowledge_base",
+        "platform_get_guide",
         "read_tool_result",
         "list_assets",
         "inspect_asset",

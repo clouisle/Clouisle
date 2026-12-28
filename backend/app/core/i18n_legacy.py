@@ -4904,4 +4904,5 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
     "tool_colsland_list_todo_assignees": {"en": "List Todo Assignees", "zh": "查询可指派成员"},
     "tool_colsland_get_todo": {"en": "Get Todo", "zh": "查看待办详情"},
     "tool_platform_add_kb_url_document": {"en": "Add KB URL Document", "zh": "添加知识库网页文档"},
+    "tool_platform_get_guide": {"en": "Get Platform Guide", "zh": "查看平台操作指南"},
 }

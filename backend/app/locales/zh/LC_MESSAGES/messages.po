@@ -4928,3 +4928,6 @@ msgstr "查看待办详情"
 msgid "tool_platform_add_kb_url_document"
 msgstr "添加知识库网页文档"
 
+msgid "tool_platform_get_guide"
+msgstr "查看平台操作指南"
+
