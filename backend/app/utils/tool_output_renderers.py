@@ -704,6 +704,188 @@ def _sandbox_output(tool_name: str, payload: dict[str, Any]) -> str | None:
     return render_sandbox_output(tool_name, payload)
 
 
+_PLATFORM_LIST_KEYS = (
+    "items",
+    "todos",
+    "projects",
+    "documents",
+    "folders",
+    "assets",
+    "history",
+    "versions",
+    "trash",
+    "agents",
+    "workflows",
+    "runs",
+    "members",
+    "nodes",
+    "edges",
+    "shares",
+    "blocks",
+    "chunks",
+    "knowledge_bases",
+    "matches",
+    "sessions",
+)
+
+_PLATFORM_ID_ALIASES = (
+    "team_id",
+    "kb_id",
+    "tool_id",
+    "skill_id",
+    "agent_id",
+    "workflow_id",
+    "model_id",
+    "role_id",
+    "user_id",
+    "project_id",
+    "doc_id",
+    "chunk_id",
+)
+
+
+def _prune_compact_value(value: Any) -> Any:
+    """Drop None values and empty dict/list clutter recursively."""
+    if isinstance(value, dict):
+        cleaned: dict[str, Any] = {}
+        primary_id = value.get("id")
+        for key, item in value.items():
+            if item is None:
+                continue
+            if (
+                key in _PLATFORM_ID_ALIASES
+                and primary_id is not None
+                and item == primary_id
+            ):
+                continue
+            pruned = _prune_compact_value(item)
+            if pruned is None or pruned == {} or pruned == []:
+                continue
+            cleaned[key] = pruned
+        return cleaned
+    if isinstance(value, list):
+        return [_prune_compact_value(item) for item in value]
+    return value
+
+
+def _format_compact_scalar(value: Any) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return _field(value)
+
+
+def _format_compact_dict_line(row: dict[str, Any]) -> str:
+    scalars: list[str] = []
+    nested: list[str] = []
+    primary_id = row.get("id")
+    for key, value in row.items():
+        if value is None:
+            continue
+        if key in _PLATFORM_ID_ALIASES and primary_id is not None and value == primary_id:
+            continue
+        if isinstance(value, (dict, list)):
+            pruned = _prune_compact_value(value)
+            if pruned == {} or pruned == []:
+                continue
+            nested.append(f"{key}={json_output(pruned)}")
+        else:
+            scalars.append(f"{key}={_format_compact_scalar(value)}")
+    return " · ".join([*scalars, *nested])
+
+
+def _render_compact_list_section(
+    name: str, section: dict[str, Any]
+) -> list[str]:
+    items = section.get("items")
+    if not isinstance(items, list):
+        return [f"{name}={json_output(_prune_compact_value(section))}"]
+    meta_parts: list[str] = []
+    for meta_key in ("total", "limit"):
+        if section.get(meta_key) is not None:
+            meta_parts.append(f"{meta_key}={section[meta_key]}")
+    if section.get("has_more") is True:
+        meta_parts.append("has_more=true")
+    header = f"{name}: " + " · ".join(meta_parts) if meta_parts else f"{name}:"
+    lines = [header]
+    if not items:
+        lines.append("No results.")
+    else:
+        for index, row in enumerate(items, 1):
+            if isinstance(row, dict):
+                lines.append(f"{index}. {_format_compact_dict_line(row)}")
+            else:
+                lines.append(f"{index}. {_format_compact_scalar(row)}")
+    return lines
+
+
+def _render_platform_tool_output(payload: dict[str, Any]) -> str:
+    """Compact renderer for Colsland Bot platform tools (no nulls, no JSON bloat)."""
+    if (
+        isinstance(payload.get("tools"), dict)
+        and isinstance(payload.get("skills"), dict)
+        and "items" in payload["tools"]
+        and "items" in payload["skills"]
+    ):
+        output: list[str] = []
+        if payload.get("filters_applied"):
+            fa = _prune_compact_value(payload["filters_applied"])
+            if fa:
+                output.append(f"filters={json_output(fa)}")
+        output.extend(_render_compact_list_section("tools", payload["tools"]))
+        output.extend(_render_compact_list_section("skills", payload["skills"]))
+        return "\n".join(filter(None, output))
+
+    list_key = next(
+        (key for key in _PLATFORM_LIST_KEYS if isinstance(payload.get(key), list)),
+        None,
+    )
+    if list_key is None:
+        return _format_compact_dict_line(payload) or json_output(payload)
+
+    rows = payload[list_key]
+    header_parts: list[str] = []
+    nested_lines: list[str] = []
+    primary_id = payload.get("id")
+    skip_meta = {list_key, "has_more", "next_cursor", "eof"}
+    for key, value in payload.items():
+        if key in skip_meta or value is None:
+            continue
+        if key in _PLATFORM_ID_ALIASES and primary_id is not None and value == primary_id:
+            continue
+        if isinstance(value, (dict, list)):
+            pruned = _prune_compact_value(value)
+            if pruned == {} or pruned == []:
+                continue
+            nested_lines.append(f"{key}={json_output(pruned)}")
+        else:
+            header_parts.append(f"{key}={_format_compact_scalar(value)}")
+
+    output = []
+    if header_parts:
+        output.append(" · ".join(header_parts))
+    output.extend(nested_lines)
+    if not rows:
+        output.append(f"{list_key}: No results.")
+    else:
+        for index, row in enumerate(rows, 1):
+            if isinstance(row, dict):
+                output.append(f"{index}. {_format_compact_dict_line(row)}")
+            else:
+                output.append(f"{index}. {_format_compact_scalar(row)}")
+    continuation = format_continuation(payload)
+    if continuation:
+        output.append(continuation)
+    return "\n".join(filter(None, output))
+
+
+def _is_platform_tool_name(tool_name: str | None) -> bool:
+    if not tool_name:
+        return False
+    from app.services.colsland_bot_platform_tools import is_colsland_bot_platform_tool
+
+    return is_colsland_bot_platform_tool(tool_name)
+
+
 def render_tool_output(tool_name: str | None, payload: Any) -> str:
     """Render a known payload without changing its stored/display representation."""
     if not isinstance(payload, dict):
@@ -827,4 +1009,6 @@ def render_tool_output(tool_name: str | None, payload: Any) -> str:
         )
     if tool_name in {"inspect_asset", "materialize_asset"}:
         return _asset_metadata(payload)
+    if _is_platform_tool_name(tool_name):
+        return _render_platform_tool_output(payload)
     return json_output(payload)

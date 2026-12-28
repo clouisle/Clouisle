@@ -68,7 +68,7 @@ from app.services.tool_context import (
     tool_identity_scope,
 )
 from app.utils.tool_output import (
-    KNOWN_OUTPUT_TOOLS,
+    is_known_output_tool,
     ToolExecutionResult,
     get_tool_execution_payloads,
     persistable_model_result,
@@ -1221,7 +1221,7 @@ class ClouisleToolProvider:
                 tool_name=tool_name,
                 display_result=display_result,
                 model_result=llm_result,
-                renderer=tool_name if tool_name in KNOWN_OUTPUT_TOOLS else None,
+                renderer=tool_name if is_known_output_tool(tool_name) else None,
                 conversation_id=ctx.conversation.id,
                 error=metric_error_category if metric_status == "failed" else None,
             )

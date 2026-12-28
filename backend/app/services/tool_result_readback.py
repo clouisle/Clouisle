@@ -33,7 +33,7 @@ from app.services.tool_context import current_tool_identity
 from app.utils.tool_output import (
     ASSET_VIEW_PERSISTED_KIND,
     ASSET_VIEW_PERSISTED_VERSION,
-    KNOWN_OUTPUT_TOOLS,
+    is_known_output_tool,
     persisted_tool_output_parts,
 )
 
@@ -197,7 +197,7 @@ def model_visible_tool_result(content: Any, tool_name: str | None = None) -> str
         marker = payload.get("marker")
         if isinstance(marker, str):
             return marker
-    if tool_name in KNOWN_OUTPUT_TOOLS:
+    if is_known_output_tool(tool_name):
         from app.services.chat_context import summarize_tool_result_for_llm
 
         return summarize_tool_result_for_llm(tool_name, content)
