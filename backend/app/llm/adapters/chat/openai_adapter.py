@@ -4,6 +4,7 @@ OpenAI Chat 适配器
 支持 OpenAI 官方 API，包括 o1/o3 系列的 reasoning 功能。
 """
 
+import re
 import uuid
 from collections.abc import AsyncIterator
 from typing import Any
@@ -24,6 +25,17 @@ from .thinking import ThinkingExtractor
 from .tool_call_accumulator import ToolCallAccumulator
 
 
+def openai_sampling_supported(model_id: str, effort: str | None) -> bool:
+    model = model_id.lower()
+    if re.match(r"^(?:o[134](?:-|$)|gpt-5(?:$|-)|gpt-6(?:[.-]|$))", model):
+        return False
+    if model.startswith("gpt-5."):
+        return effort == "none" or (
+            effort is None and model.startswith(("gpt-5.1", "gpt-5.2", "gpt-5.4"))
+        )
+    return True
+
+
 class OpenAIAdapter(BaseChatAdapter):
     """
     OpenAI Chat 适配器
@@ -33,6 +45,85 @@ class OpenAIAdapter(BaseChatAdapter):
     - 支持 o1/o3 模型的 reasoning_content
     - 标准工具调用格式
     """
+
+    def _reasoning_effort(self, kwargs: dict[str, Any]) -> str | None:
+        thinking = self.get_effective_thinking(**kwargs)
+        model = self.model_id.lower()
+        can_disable = model.startswith(
+            ("gpt-5.1", "gpt-5.2", "gpt-5.4", "gpt-5.5", "gpt-6-luna", "gpt-6.1-terra")
+        ) and not any(word in model for word in ("-codex", "-pro"))
+        disabled = thinking is False or (
+            isinstance(thinking, dict)
+            and (thinking.get("enabled") is False or thinking.get("type") == "disabled")
+        )
+        if disabled:
+            return "none" if can_disable else None
+        nested_effort = (
+            thinking.get("effort") or thinking.get("reasoning_effort")
+            if isinstance(thinking, dict)
+            else None
+        )
+        effort = (
+            kwargs.get("reasoning_effort")
+            or nested_effort
+            or self.get_effective_param("reasoning_effort")
+            or self.extra_body.get("reasoning_effort")
+        )
+        if effort is None and can_disable and thinking:
+            return "medium"
+        return str(effort).strip().lower() if effort is not None else None
+
+    def _sampling_params(self, effort: str | None) -> dict[str, Any]:
+        if not openai_sampling_supported(self.model_id, effort):
+            return {}
+        return {
+            name: value
+            for name, value in (
+                ("temperature", self.temperature),
+                ("top_p", self.top_p),
+            )
+            if value is not None
+        }
+
+    def _chat_request_params(
+        self,
+        messages: list[Message],
+        tools: list[ToolDefinition] | None,
+        kwargs: dict[str, Any],
+    ) -> dict[str, Any]:
+        effort = self._reasoning_effort(kwargs)
+        params = {
+            "model": self.model_id,
+            "messages": self._convert_messages(messages),
+            **self._sampling_params(effort),
+        }
+        if self.max_tokens is not None:
+            params["max_completion_tokens"] = self.max_tokens
+        converted_tools = self.convert_tools(tools)
+        if converted_tools:
+            params["tools"] = converted_tools
+            if kwargs.get("tool_choice") is not None:
+                params["tool_choice"] = kwargs["tool_choice"]
+        if effort is not None:
+            params["reasoning_effort"] = effort
+        if kwargs.get("response_format") is not None:
+            params["response_format"] = kwargs["response_format"]
+        return params
+
+    def _chat_extra_body(self) -> dict[str, Any] | None:
+        extra = self.get_passthrough_body()
+        extra.pop("reasoning_effort", None)
+        return extra or None
+
+    async def _client(self) -> Any:
+        from openai import AsyncOpenAI
+
+        return AsyncOpenAI(
+            api_key=self.api_key,
+            base_url=self.base_url,
+            timeout=self.http_timeout,
+            default_headers=await get_llm_client_headers(),
+        )
 
     def _convert_messages(self, messages: list[Message]) -> list[dict[str, Any]]:
         """转换消息格式为 OpenAI 格式"""
@@ -178,43 +269,11 @@ class OpenAIAdapter(BaseChatAdapter):
         **kwargs: Any,
     ) -> ChatResponse:
         """非流式调用"""
-        from openai import AsyncOpenAI
-
-        client = AsyncOpenAI(
-            api_key=self.api_key,
-            base_url=self.base_url,
-            timeout=self.http_timeout,
-            default_headers=await get_llm_client_headers(),
-        )
-
+        client = await self._client()
         try:
-            openai_messages = self._convert_messages(messages)
-            openai_tools = self.convert_tools(tools)
-
-            request_params: dict[str, Any] = {
-                "model": self.model_id,
-                "messages": openai_messages,
-            }
-
-            if self.temperature is not None:
-                request_params["temperature"] = self.temperature
-            if self.top_p is not None:
-                request_params["top_p"] = self.top_p
-            if self.max_tokens is not None:
-                request_params["max_completion_tokens"] = self.max_tokens
-            if openai_tools:
-                request_params["tools"] = openai_tools
-            # OpenAI o1/o3 reasoning effort (only when thinking is enabled)
-            if self.thinking_enabled and self.reasoning_effort:
-                request_params["reasoning_effort"] = self.reasoning_effort
-
-            # Add response_format if provided in kwargs
-            if "response_format" in kwargs and kwargs["response_format"] is not None:
-                request_params["response_format"] = kwargs["response_format"]
-
             response = await client.chat.completions.create(
-                **request_params,
-                extra_body=self.get_passthrough_body() or None,
+                **self._chat_request_params(messages, tools, kwargs),
+                extra_body=self._chat_extra_body(),
             )
 
             choice = response.choices[0]
@@ -279,48 +338,13 @@ class OpenAIAdapter(BaseChatAdapter):
         **kwargs: Any,
     ) -> AsyncIterator[ChatStreamChunk]:
         """流式调用"""
-        from openai import AsyncOpenAI
-
-        client = AsyncOpenAI(
-            api_key=self.api_key,
-            base_url=self.base_url,
-            timeout=self.http_timeout,
-            default_headers=await get_llm_client_headers(),
-        )
-
+        client = await self._client()
         try:
-            openai_messages = self._convert_messages(messages)
-            openai_tools = self.convert_tools(tools)
-
-            request_params: dict[str, Any] = {
-                "model": self.model_id,
-                "messages": openai_messages,
-                "stream": True,
-            }
-
-            if self.temperature is not None:
-                request_params["temperature"] = self.temperature
-            if self.top_p is not None:
-                request_params["top_p"] = self.top_p
-            if self.max_tokens is not None:
-                request_params["max_completion_tokens"] = self.max_tokens
-            if openai_tools:
-                request_params["tools"] = openai_tools
-            # OpenAI o1/o3 reasoning effort (only when thinking is enabled)
-            if self.thinking_enabled and self.reasoning_effort:
-                request_params["reasoning_effort"] = self.reasoning_effort
-
-            # Add response_format if provided in kwargs
-            if "response_format" in kwargs and kwargs["response_format"] is not None:
-                request_params["response_format"] = kwargs["response_format"]
-
-            # Streaming responses omit usage unless explicitly requested;
-            # it arrives on the terminal chunk as an accumulated snapshot.
-            request_params["stream_options"] = {"include_usage": True}
-
             stream = await client.chat.completions.create(
-                **request_params,
-                extra_body=self.get_passthrough_body() or None,
+                **self._chat_request_params(messages, tools, kwargs),
+                stream=True,
+                stream_options={"include_usage": True},
+                extra_body=self._chat_extra_body(),
             )
 
             response_id = str(uuid.uuid4())

@@ -1235,6 +1235,7 @@ def test_sampling_parameters_are_dropped_while_thinking_is_active():
     legacy = build_adapter(
         temperature=0.2,
         top_p=0.8,
+        anthropic_version="2023-06-01",
         thinking={"enabled": True, "budget_tokens": 2048},
     )
     legacy.model_config.model_id = "claude-haiku-4-5"
@@ -1255,14 +1256,49 @@ def test_sampling_parameters_are_dropped_while_thinking_is_active():
     disabled = build_adapter(
         temperature=0.2, top_p=0.8, thinking={"enabled": False}
     )._request_params([Message(role=MessageRole.USER, content="hi")], None, {})
-    assert disabled["temperature"] == 0.2
-    assert disabled["top_p"] == 0.8
+    assert "temperature" not in disabled
+    assert "top_p" not in disabled
 
     unspecified = build_adapter(temperature=0.2, top_p=0.8)._request_params(
         [Message(role=MessageRole.USER, content="hi")], None, {}
     )
-    assert unspecified["temperature"] == 0.2
-    assert unspecified["top_p"] == 0.8
+    assert "temperature" not in unspecified
+    assert "top_p" not in unspecified
+
+
+@pytest.mark.parametrize(
+    ("model", "thinking", "expected", "effort"),
+    [
+        (
+            "claude-opus-4-8",
+            {"enabled": True, "budget_tokens": 2048},
+            {"type": "adaptive"},
+            None,
+        ),
+        ("claude-sonnet-5-6", False, {"type": "adaptive", "display": "omitted"}, "low"),
+        ("claude-sonnet-5-5", False, {"type": "between_tools"}, None),
+        ("claude-haiku-5-5", False, {"type": "disabled"}, None),
+    ],
+)
+def test_new_claude_models_use_supported_saved_thinking_mode(
+    model, thinking, expected, effort
+):
+    adapter = build_adapter(
+        thinking=thinking,
+        temperature=0.2,
+        top_p=0.8,
+        extra_body={"top_k": 5},
+    )
+    adapter.model_config.model_id = model
+    params = adapter._request_params(
+        [Message(role=MessageRole.USER, content="hi")], None, {}
+    )
+
+    assert params["thinking"] == expected
+    assert params.get("output_config", {}).get("effort") == effort
+    assert "temperature" not in params
+    assert "top_p" not in params
+    assert params["extra_body"] is None
 
 
 def test_json_object_mode_uses_instruction_instead_of_unrestricted_schema():

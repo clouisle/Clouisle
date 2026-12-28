@@ -1,5 +1,8 @@
+import base64
+import io
+import wave
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx2
 import pytest
@@ -26,6 +29,77 @@ class AsyncClient:
 
 def model(model_id: str):
     return SimpleNamespace(api_key="mock-key", base_url=None, model_id=model_id)
+
+
+@pytest.mark.anyio
+async def test_azure_versioned_tts_routes_by_deployment_and_forwards_current_voice():
+    settings = model("gpt-4o-mini-tts")
+    settings.provider = "azure_openai"
+    settings.base_url = "https://example.openai.azure.com"
+    settings.config = {
+        "deployment_name": "prod speech",
+        "api_version": "2025-04-01-preview",
+    }
+    settings.default_params = {"voice": "marin", "instructions": "Speak gently"}
+    client = AsyncClient(SimpleNamespace(status_code=200, content=b"audio"))
+
+    with patch(
+        "app.llm.adapters.audio.openai_tts.httpx2.AsyncClient", return_value=client
+    ):
+        await OpenAITTSAdapter(settings).synthesize(TTSRequest(text="Hello"))
+
+    call = client.post.await_args
+    assert call.args == (
+        "https://example.openai.azure.com/openai/deployments/prod%20speech/audio/speech?api-version=2025-04-01-preview",
+    )
+    assert call.kwargs["headers"]["api-key"] == "mock-key"
+    assert call.kwargs["json"]["voice"] == "marin"
+    assert call.kwargs["json"]["instructions"] == "Speak gently"
+    assert "model" not in call.kwargs["json"]
+
+
+@pytest.mark.anyio
+async def test_openai_realtime_speech_collects_audio_and_wraps_default_wav():
+    connection = MagicMock()
+    connection.session.update = AsyncMock()
+    connection.conversation.item.create = AsyncMock()
+    connection.response.create = AsyncMock()
+    connection.recv = AsyncMock(
+        side_effect=[
+            SimpleNamespace(type="session.updated"),
+            SimpleNamespace(type="response.output_audio.delta", delta="AQIDBA=="),
+            SimpleNamespace(
+                type="response.done", response=SimpleNamespace(status="completed")
+            ),
+        ]
+    )
+    websocket = MagicMock()
+    websocket.__aenter__.return_value = connection
+    client = MagicMock()
+    client.realtime.connect.return_value = websocket
+    client_context = MagicMock()
+    client_context.__aenter__.return_value = client
+
+    model_id = "gpt-realtime-2.1-mini"
+    with patch(
+        "app.llm.adapters.audio.openai_realtime_tts.AsyncOpenAI",
+        return_value=client_context,
+    ):
+        result = await OpenAITTSAdapter(model(model_id)).synthesize(
+            TTSRequest(text="Hello", voice="voice_test", instructions="Speak softly")
+        )
+
+    client.realtime.connect.assert_called_once_with(model=model_id, max_retries=0)
+    session = connection.session.update.await_args.kwargs["session"]
+    assert session["audio"]["output"]["voice"] == {"id": "voice_test"}
+    assert "Speak softly" in session["instructions"]
+    assert connection.conversation.item.create.await_args.kwargs["item"]["content"] == [
+        {"type": "input_text", "text": "Hello"}
+    ]
+    assert result.audio.format == "wav"
+    with wave.open(io.BytesIO(base64.b64decode(result.audio.base64)), "rb") as audio:
+        assert audio.getframerate() == 24000
+        assert audio.readframes(2) == b"\x01\x02\x03\x04"
 
 
 @pytest.mark.anyio
@@ -141,7 +215,7 @@ async def test_stt_posts_audio_options_and_parses_verbose_response():
         "response_format": "verbose_json",
         "language": "en",
         "prompt": "Names",
-        "timestamp_granularities[]": "word,segment",
+        "timestamp_granularities[]": ["word", "segment"],
     }
 
 
@@ -230,3 +304,89 @@ async def test_stt_loads_audio_from_file_and_url(tmp_path):
             )
             == b"url-audio"
         )
+
+
+@pytest.mark.anyio
+async def test_azure_v1_stt_uses_real_file_metadata_and_gpt_transcribe_fields():
+    settings = model("gpt-transcribe")
+    settings.provider = "azure_openai"
+    settings.base_url = "https://example.openai.azure.com/openai/v1/"
+    settings.config = {"deployment_name": "team-transcriber"}
+    response = SimpleNamespace(
+        status_code=200, json=lambda: {"text": "Hello", "languages": ["en", "fr"]}
+    )
+    client = AsyncClient(response)
+    with patch(
+        "app.llm.adapters.audio.openai_stt.httpx2.AsyncClient", return_value=client
+    ):
+        result = await OpenAISTTAdapter(settings).transcribe(
+            STTRequest(
+                audio=AudioContent(base64="YQ==", filename="meeting.wav"),
+                language="en",
+                languages=["en", "fr"],
+                keywords=["Clouisle", "GPT"],
+            )
+        )
+    call = client.post.await_args
+    assert call.args == (
+        "https://example.openai.azure.com/openai/v1/audio/transcriptions",
+    )
+    assert call.kwargs["headers"]["api-key"] == "mock-key"
+    filename, chunk, mime_type = call.kwargs["files"]["file"]
+    assert (filename, chunk) == ("meeting.wav", b"a")
+    assert mime_type in {"audio/wav", "audio/x-wav"}
+    assert call.kwargs["data"] == {
+        "model": "team-transcriber",
+        "response_format": "json",
+        "languages[]": ["en", "fr"],
+        "keywords[]": ["Clouisle", "GPT"],
+    }
+    assert result.languages == ["en", "fr"]
+
+
+@pytest.mark.anyio
+async def test_diarization_keeps_speakers_and_whisper_subtitles_are_plain_text():
+    client = AsyncClient(
+        SimpleNamespace(
+            status_code=200,
+            json=lambda: {
+                "text": "Hello",
+                "segments": [
+                    {
+                        "id": "segment-1",
+                        "speaker": "A",
+                        "start": 0,
+                        "end": 1,
+                        "text": "Hello",
+                    }
+                ],
+            },
+        )
+    )
+    request = STTRequest(
+        audio=AudioContent(base64="YQ=="),
+        response_format="diarized_json",
+        prompt="Should not be sent to diarization",
+    )
+    with patch(
+        "app.llm.adapters.audio.openai_stt.httpx2.AsyncClient", return_value=client
+    ):
+        result = await OpenAISTTAdapter(model("gpt-4o-transcribe-diarize")).transcribe(
+            request
+        )
+    assert result.segments[0].speaker == "A"
+    assert client.post.await_args.kwargs["data"] == {
+        "model": "gpt-4o-transcribe-diarize",
+        "response_format": "diarized_json",
+        "chunking_strategy": "auto",
+    }
+
+    subtitle = "WEBVTT\n\n00:00.000 --> 00:01.000\nHello"
+    client = AsyncClient(SimpleNamespace(status_code=200, text=subtitle))
+    with patch(
+        "app.llm.adapters.audio.openai_stt.httpx2.AsyncClient", return_value=client
+    ):
+        result = await OpenAISTTAdapter(model("whisper-1")).transcribe(
+            STTRequest(audio=AudioContent(base64="YQ=="), response_format="vtt")
+        )
+    assert result.text == subtitle

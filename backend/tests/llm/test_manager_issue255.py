@@ -100,7 +100,11 @@ async def test_get_model_config_rejects_ambiguous_identifier_without_querying():
         (ModelProvider.DEEPSEEK, "DeepSeekAdapter"),
         (ModelProvider.MOONSHOT, "MoonshotAdapter"),
         (ModelProvider.OLLAMA, "OllamaAdapter"),
-        (ModelProvider.XAI, "XAIAdapter"),
+        (ModelProvider.XAI, "create_xai_chat_adapter"),
+        (ModelProvider.OPENAI_RESPONSES, "OpenAIResponsesAdapter"),
+        (ModelProvider.AZURE_OPENAI, "AzureOpenAIAdapter"),
+        (ModelProvider.ZHIPU, "ZhipuAdapter"),
+        (ModelProvider.BAICHUAN, "BaichuanAdapter"),
     ],
 )
 def test_get_chat_adapter_selects_native_provider(provider, adapter_name):
@@ -116,10 +120,7 @@ def test_get_chat_adapter_selects_native_provider(provider, adapter_name):
 @pytest.mark.parametrize(
     ("provider", "hint"),
     [
-        (ModelProvider.AZURE_OPENAI, "azure"),
-        (ModelProvider.ZHIPU, "zhipu"),
         (ModelProvider.QWEN, "qwen"),
-        (ModelProvider.BAICHUAN, "baichuan"),
         (ModelProvider.MINIMAX, "minimax"),
         (ModelProvider.VOLCENGINE, "volcengine"),
         (ModelProvider.SILICONFLOW, "siliconflow"),

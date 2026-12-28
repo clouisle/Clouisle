@@ -35,6 +35,28 @@ def build_client(result):
     )
 
 
+@pytest.mark.parametrize(
+    ("model_id", "options", "effort", "sampling"),
+    [
+        ("gpt-6.3-astra", {"reasoning_effort": "xhigh"}, "xhigh", False),
+        ("gpt-6.3-astra", {}, None, False),
+        ("gpt-5.4", {"thinking": {"enabled": False}}, "none", True),
+        ("gpt-5.4", {"thinking": {"enabled": True}}, "medium", False),
+        ("gpt-5.2", {}, None, True),
+        ("o4-mini", {"thinking": {"type": "disabled"}}, None, False),
+    ],
+)
+def test_chat_reasoning_effort_and_compatible_sampling(
+    model_id, options, effort, sampling
+):
+    adapter = build_adapter(temperature=0.2, top_p=0.8, **options)
+    adapter.model_config.model_id = model_id
+    params = adapter._chat_request_params([], None, {})
+    assert params.get("reasoning_effort") == effort
+    assert ("temperature" in params) is sampling
+    assert ("top_p" in params) is sampling
+
+
 class AsyncChunks:
     def __init__(self, chunks):
         self.chunks = chunks

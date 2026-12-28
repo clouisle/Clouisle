@@ -4,12 +4,13 @@ Moonshot Chat 适配器
 支持 Moonshot (Kimi) API，包括 thinking 功能和 preserved thinking。
 """
 
-import logging
 import uuid
 from collections.abc import AsyncIterator
 from typing import Any
+from urllib.parse import urlsplit
 
 from app.llm.client_headers import get_llm_client_headers
+from app.llm.errors import InvalidRequestError
 from app.llm.types import (
     Message,
     MessageRole,
@@ -24,21 +25,118 @@ from .base import BaseChatAdapter, extract_cached_tokens, usage_from_openai_usag
 from .thinking import ThinkingExtractor
 from .tool_call_accumulator import ToolCallAccumulator
 
-logger = logging.getLogger(__name__)
-
 
 class MoonshotAdapter(BaseChatAdapter):
-    """
-    Moonshot (Kimi) Chat 适配器
-
-    特点：
-    - OpenAI 兼容接口
-    - 支持 thinking 参数：{"type": "enabled"|"disabled", "keep": "all"|null}
-    - 推理模型：kimi-k2.6, kimi-k2.5
-    - reasoning_content 在 delta.reasoning_content 和 message.reasoning_content
-    """
+    """Adapt current Kimi K3 and legacy K2 Chat Completions requests."""
 
     DEFAULT_BASE_URL = "https://api.moonshot.cn/v1"
+    _K3_EFFORTS = {
+        "kimi-k3": {"low", "high", "max"},
+        "kimi-k3.1-pro": {"low", "high", "max"},
+        "kimi-k3.1-pro-highspeed": {"low", "high", "max"},
+        "kimi-k3.2-flash": {"low", "medium", "high", "xhigh", "max"},
+    }
+    _K2_ALWAYS_THINKING = {"kimi-k2.7-code", "kimi-k2.7-code-highspeed"}
+    _FIXED_EXTRA_PARAMS = {"n", "presence_penalty", "frequency_penalty"}
+
+    @property
+    def _uses_official_api(self) -> bool:
+        return urlsplit(self.base_url or self.DEFAULT_BASE_URL).hostname in {
+            "api.moonshot.cn",
+            "api.moonshot.ai",
+        }
+
+    @property
+    def thinking_enabled(self) -> bool:
+        if (
+            self.model_id in self._K3_EFFORTS
+            or self.model_id in self._K2_ALWAYS_THINKING
+        ):
+            return True
+        thinking = self._legacy_thinking()
+        if thinking is not None:
+            return thinking["type"] == "enabled"
+        return self.model_id == "kimi-k2.6" and self._uses_official_api
+
+    def _legacy_thinking(self, **kwargs: Any) -> dict[str, Any] | None:
+        thinking = self.get_effective_thinking(**kwargs)
+        if thinking is None:
+            thinking = self.extra_body.get("thinking")
+        if isinstance(thinking, dict):
+            mode = thinking.get("type")
+            if mode not in ("enabled", "disabled"):
+                mode = "enabled" if thinking.get("enabled", True) else "disabled"
+            result = {"type": mode}
+            if mode == "enabled" and thinking.get("keep") == "all":
+                result["keep"] = "all"
+            return result
+        if isinstance(thinking, bool):
+            return {"type": "enabled" if thinking else "disabled"}
+        if self._uses_official_api:
+            return None
+        return {"type": "disabled"}
+
+    def _request_params(
+        self,
+        messages: list[Message],
+        tools: list[ToolDefinition] | None,
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {
+            "model": self.model_id,
+            "messages": self._convert_messages(messages),
+        }
+        body = self.get_passthrough_body()
+        body.pop("thinking", None)
+        body.pop("reasoning_effort", None)
+
+        k3_efforts = self._K3_EFFORTS.get(self.model_id)
+        k2_always_thinking = self.model_id in self._K2_ALWAYS_THINKING
+        if k3_efforts or (
+            self._uses_official_api
+            and (k2_always_thinking or self.model_id == "kimi-k2.6")
+        ):
+            for key in self._FIXED_EXTRA_PARAMS:
+                body.pop(key, None)
+        else:
+            for key in ("temperature", "top_p"):
+                value = self.get_effective_param(key, **kwargs)
+                if value is not None:
+                    params[key] = float(value)
+
+        if k3_efforts:
+            effort = kwargs.get("reasoning_effort")
+            thinking = kwargs.get("thinking")
+            if effort is None and isinstance(thinking, dict):
+                effort = thinking.get("effort") or thinking.get("reasoning_effort")
+            if effort is None:
+                effort = self.reasoning_effort or self.extra_body.get(
+                    "reasoning_effort"
+                )
+            if isinstance(effort, str):
+                effort = effort.lower().strip()
+                if effort not in k3_efforts:
+                    effort = {
+                        "minimal": "low",
+                        "medium": "high",
+                        "xhigh": "max",
+                        "ultra": "max",
+                    }.get(effort)
+                if effort is not None:
+                    params["reasoning_effort"] = effort
+        elif not k2_always_thinking:
+            thinking = self._legacy_thinking(**kwargs)
+            if thinking is not None:
+                body["thinking"] = thinking
+
+        max_tokens = kwargs.get("max_tokens", self.max_tokens)
+        if max_tokens is not None:
+            params["max_completion_tokens" if k3_efforts else "max_tokens"] = max_tokens
+        if openai_tools := self.convert_tools(tools):
+            params["tools"] = openai_tools
+        if kwargs.get("response_format") is not None:
+            params["response_format"] = kwargs["response_format"]
+        return {**params, "extra_body": body or None}
 
     def _convert_messages(self, messages: list[Message]) -> list[dict[str, Any]]:
         """转换消息格式为 Moonshot 格式"""
@@ -64,14 +162,10 @@ class MoonshotAdapter(BaseChatAdapter):
                         elif part_type == "image" and hasattr(part, "image"):
                             img = part.image
                             if img is not None and img.base64:
-                                img_format = (
-                                    img.format
-                                    if hasattr(img, "format") and img.format
-                                    else "png"
+                                mime_type = getattr(img, "mime_type", None) or (
+                                    f"image/{getattr(img, 'format', None) or 'png'}"
                                 )
-                                data_url = (
-                                    f"data:image/{img_format};base64,{img.base64}"
-                                )
+                                data_url = f"data:{mime_type};base64,{img.base64}"
                                 processed_content.append(
                                     {
                                         "type": "image_url",
@@ -79,9 +173,30 @@ class MoonshotAdapter(BaseChatAdapter):
                                     }
                                 )
                             elif img is not None and img.url:
+                                if (
+                                    self.model_id in self._K3_EFFORTS
+                                    and self._uses_official_api
+                                    and not img.url.startswith("ms://")
+                                ):
+                                    raise InvalidRequestError(
+                                        message="Kimi K3 images require base64 content or a Moonshot file ID"
+                                    )
                                 processed_content.append(
                                     {"type": "image_url", "image_url": {"url": img.url}}
                                 )
+                        elif part_type == "video" and self.model_id in self._K3_EFFORTS:
+                            video = part.video
+                            if (
+                                video is None
+                                or video.asset_ref
+                                or not (video.url or "").startswith("ms://")
+                            ):
+                                raise InvalidRequestError(
+                                    message="Kimi K3 video input requires a Moonshot file ID"
+                                )
+                            processed_content.append(
+                                {"type": "video_url", "video_url": {"url": video.url}}
+                            )
                     elif isinstance(part, dict):
                         processed_content.append(part)
                 content = processed_content if processed_content else ""
@@ -136,35 +251,8 @@ class MoonshotAdapter(BaseChatAdapter):
         )
 
         try:
-            moonshot_messages = self._convert_messages(messages)
-            openai_tools = self.convert_tools(tools)
-
-            request_params: dict[str, Any] = {
-                "model": self.model_id,
-                "messages": moonshot_messages,
-            }
-
-            if self.temperature is not None:
-                request_params["temperature"] = self.temperature
-            if self.top_p is not None:
-                request_params["top_p"] = self.top_p
-            if self.max_tokens is not None:
-                request_params["max_tokens"] = self.max_tokens
-            if openai_tools:
-                request_params["tools"] = openai_tools
-
-            # Moonshot 明确传递 thinking 参数
-            thinking = self.get_effective_thinking()
-            if self.thinking_enabled:
-                request_params["thinking"] = (
-                    thinking if isinstance(thinking, dict) else {"type": "enabled"}
-                )
-            else:
-                request_params["thinking"] = {"type": "disabled"}
-
             response = await client.chat.completions.create(
-                **request_params,
-                extra_body=self.get_passthrough_body() or None,
+                **self._request_params(messages, tools, **kwargs)
             )
 
             choice = response.choices[0]
@@ -239,36 +327,9 @@ class MoonshotAdapter(BaseChatAdapter):
         )
 
         try:
-            moonshot_messages = self._convert_messages(messages)
-            openai_tools = self.convert_tools(tools)
-
-            request_params: dict[str, Any] = {
-                "model": self.model_id,
-                "messages": moonshot_messages,
-                "stream": True,
-            }
-
-            if self.temperature is not None:
-                request_params["temperature"] = self.temperature
-            if self.top_p is not None:
-                request_params["top_p"] = self.top_p
-            if self.max_tokens is not None:
-                request_params["max_tokens"] = self.max_tokens
-            if openai_tools:
-                request_params["tools"] = openai_tools
-
-            # Moonshot 明确传递 thinking 参数
-            thinking = self.get_effective_thinking()
-            if self.thinking_enabled:
-                request_params["thinking"] = (
-                    thinking if isinstance(thinking, dict) else {"type": "enabled"}
-                )
-            else:
-                request_params["thinking"] = {"type": "disabled"}
-
             stream = await client.chat.completions.create(
-                **request_params,
-                extra_body=self.get_passthrough_body() or None,
+                **self._request_params(messages, tools, **kwargs),
+                stream=True,
             )
 
             response_id = str(uuid.uuid4())

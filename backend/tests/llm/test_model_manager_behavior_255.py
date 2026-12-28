@@ -100,7 +100,7 @@ async def test_get_model_config_rejects_invalid_and_missing_identifiers(
     [
         (ModelProvider.OPENAI, "OpenAIAdapter", None),
         (ModelProvider.ANTHROPIC, "AnthropicAdapter", None),
-        (ModelProvider.AZURE_OPENAI, "OpenAICompatibleAdapter", "azure"),
+        (ModelProvider.AZURE_OPENAI, "AzureOpenAIAdapter", None),
         (ModelProvider.CUSTOM, "OpenAICompatibleAdapter", "custom"),
         ("unregistered", "OpenAICompatibleAdapter", None),
     ],
@@ -120,7 +120,12 @@ def test_get_chat_adapter_selects_native_compatible_or_fallback_provider(
 
         return factory
 
-    for name in ("OpenAIAdapter", "AnthropicAdapter", "OpenAICompatibleAdapter"):
+    for name in (
+        "OpenAIAdapter",
+        "AnthropicAdapter",
+        "AzureOpenAIAdapter",
+        "OpenAICompatibleAdapter",
+    ):
         monkeypatch.setattr(manager_module, name, adapter_factory(name))
 
     config = SimpleNamespace(provider=provider)
@@ -252,10 +257,10 @@ async def test_get_model_config_supports_uuid_and_enabled_default(
         (ModelProvider.DEEPSEEK, "DeepSeekAdapter", None),
         (ModelProvider.MOONSHOT, "MoonshotAdapter", None),
         (ModelProvider.OLLAMA, "OllamaAdapter", None),
-        (ModelProvider.XAI, "XAIAdapter", None),
-        (ModelProvider.ZHIPU, "OpenAICompatibleAdapter", "zhipu"),
+        (ModelProvider.XAI, "create_xai_chat_adapter", None),
+        (ModelProvider.ZHIPU, "ZhipuAdapter", None),
         (ModelProvider.QWEN, "OpenAICompatibleAdapter", "qwen"),
-        (ModelProvider.BAICHUAN, "OpenAICompatibleAdapter", "baichuan"),
+        (ModelProvider.BAICHUAN, "BaichuanAdapter", None),
         (ModelProvider.MINIMAX, "OpenAICompatibleAdapter", "minimax"),
         (ModelProvider.VOLCENGINE, "OpenAICompatibleAdapter", "volcengine"),
         (ModelProvider.SILICONFLOW, "OpenAICompatibleAdapter", "siliconflow"),

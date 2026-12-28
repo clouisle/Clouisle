@@ -40,6 +40,7 @@ class TTSRequest(BaseModel):
     voice: str | None = Field(default=None, description="声音名称")
     speed: float = Field(default=1.0, ge=0.25, le=4.0, description="语速")
     format: str = Field(default="mp3", description="输出格式")
+    instructions: str | None = Field(default=None, description="语音表达指令")
 
 
 class TTSResponse(BaseModel):
@@ -88,6 +89,8 @@ class STTRequest(BaseModel):
     timestamp_granularities: list[str] | None = Field(
         default=None, description="时间戳粒度 ['word', 'segment']"
     )
+    languages: list[str] | None = Field(default=None, description="候选语言")
+    keywords: list[str] | None = Field(default=None, description="关键词提示")
 
 
 class TranscriptionSegment(BaseModel):
@@ -97,6 +100,7 @@ class TranscriptionSegment(BaseModel):
     start: float = Field(..., description="开始时间(秒)")
     end: float = Field(..., description="结束时间(秒)")
     text: str = Field(..., description="文本内容")
+    speaker: str | None = Field(default=None, description="说话人标识")
 
 
 class TranscriptionWord(BaseModel):
@@ -112,6 +116,7 @@ class STTResponse(BaseModel):
 
     text: str = Field(..., description="识别文本")
     language: str | None = Field(default=None, description="检测到的语言")
+    languages: list[str] | None = Field(default=None, description="检测到的语言列表")
     duration: float | None = Field(default=None, description="音频时长(秒)")
     segments: list[TranscriptionSegment] | None = Field(
         default=None, description="时间戳片段"

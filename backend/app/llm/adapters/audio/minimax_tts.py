@@ -106,7 +106,13 @@ class MiniMaxTTSAdapter(BaseTTSAdapter):
             "voice_setting": voice_setting,
             "audio_setting": audio_setting,
         }
-        for key in {"language_boost", "aigc_watermark"}:
+        for key in (
+            "language_boost",
+            "aigc_watermark",
+            "pronunciation_dict",
+            "text_normalization_mode",
+            "voice_modify",
+        ):
             value = self._value(key)
             if value is not None:
                 payload[key] = value

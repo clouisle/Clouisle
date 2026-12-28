@@ -122,7 +122,7 @@ PROVIDER_DEFAULTS: dict[ModelProvider, dict[str, str | None]] = {
     },
     ModelProvider.MINIMAX: {
         "name": "MiniMax",
-        "base_url": "https://api.minimax.chat/v1",
+        "base_url": "https://api.minimax.cn/v1",
         "icon": "minimax",
     },
     ModelProvider.VOLCENGINE: {
@@ -137,7 +137,7 @@ PROVIDER_DEFAULTS: dict[ModelProvider, dict[str, str | None]] = {
     },
     ModelProvider.XAI: {
         "name": "xAI (Grok)",
-        "base_url": "https://api.x.ai/v1",
+        "base_url": "https://api.grok.com/v1",
         "icon": "xai",
     },
     ModelProvider.MISTRAL: {
@@ -157,7 +157,7 @@ PROVIDER_DEFAULTS: dict[ModelProvider, dict[str, str | None]] = {
     },
     ModelProvider.PIKA: {
         "name": "Pika",
-        "base_url": "https://api.pika.art/v1",
+        "base_url": "https://api.dev.pika.art/v1",
         "icon": "pika",
     },
     ModelProvider.LUMA: {
@@ -167,7 +167,7 @@ PROVIDER_DEFAULTS: dict[ModelProvider, dict[str, str | None]] = {
     },
     ModelProvider.KLING: {
         "name": "Kling",
-        "base_url": "https://api.klingai.com",
+        "base_url": "https://api-singapore.klingai.com",
         "icon": "kling",
     },
     ModelProvider.STABILITY: {
@@ -194,6 +194,10 @@ PROVIDER_DEFAULTS: dict[ModelProvider, dict[str, str | None]] = {
 
 MODEL_TYPE_PROVIDER_DEFAULT_BASE_URLS: dict[tuple[ModelProvider, ModelType], str] = {
     (
+        ModelProvider.QWEN,
+        ModelType.TEXT_TO_VIDEO,
+    ): "https://dashscope.aliyuncs.com/api/v1",
+    (
         ModelProvider.VOLCENGINE,
         ModelType.TTS,
     ): "https://openspeech.bytedance.com/api/v3/tts/unidirectional/sse",
@@ -212,6 +216,7 @@ def get_effective_model_base_url(
     provider: ModelProvider | str,
     model_type: ModelType | str | None,
     base_url: str | None,
+    model_id: str | None = None,
 ) -> str | None:
     """Resolve the endpoint that the runtime adapter will actually use."""
     if base_url and base_url.strip():
@@ -228,6 +233,39 @@ def get_effective_model_base_url(
         except ValueError:
             model_type_enum = None
         if model_type_enum is not None:
+            identifier = (model_id or "").strip().lower()
+            if (
+                provider_enum == ModelProvider.PIKA
+                and model_type_enum == ModelType.TEXT_TO_VIDEO
+                and identifier.startswith(("pika-v1", "pika-1."))
+            ):
+                return "https://api.pika.art/v1"
+            if (
+                provider_enum == ModelProvider.VOLCENGINE
+                and model_type_enum == ModelType.TTS
+                and identifier == "doubao-seed-tts-3.0"
+            ):
+                return "https://voice.cn-beijing.volces.com/api/v3/text-to-speech/{voice_id}/streaming"
+            if (
+                provider_enum == ModelProvider.VOLCENGINE
+                and model_type_enum == ModelType.AUDIO_GENERATION
+                and identifier.startswith("doubao-seed-audio-1-5")
+            ):
+                return "https://ark.cn-beijing.volces.com/api/v3/contents/generations"
+            if (
+                provider_enum == ModelProvider.LUMA
+                and model_type_enum
+                in {ModelType.TEXT_TO_IMAGE, ModelType.TEXT_TO_VIDEO}
+                and identifier in {"uni-1", "uni-1-max", "ray-3.2"}
+            ):
+                return "https://agents.lumalabs.ai/v1"
+            if (
+                provider_enum == ModelProvider.MINIMAX
+                and model_type_enum == ModelType.TEXT_TO_VIDEO
+                and identifier
+                in {"minimax-h3", "minimax-h3-highspeed", "minimax-h3-lite"}
+            ):
+                return "https://api.minimax.io/v2"
             endpoint = MODEL_TYPE_PROVIDER_DEFAULT_BASE_URLS.get(
                 (provider_enum, model_type_enum)
             )
@@ -336,6 +374,7 @@ class Model(models.Model):
             self.provider,
             self.model_type,
             self.base_url,
+            self.model_id,
         )
 
 

@@ -7,6 +7,7 @@ from __future__ import annotations
 import base64
 import mimetypes
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from app.core.i18n import t
 from app.llm.errors import InvalidRequestError
@@ -49,7 +50,7 @@ def infer_format(value: str | None, default: str) -> str:
     if not value:
         return default
 
-    suffix = Path(value).suffix.lower().lstrip(".")
+    suffix = Path(urlsplit(value).path).suffix.lower().lstrip(".")
     if suffix:
         return suffix
     return default

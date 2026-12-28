@@ -44,6 +44,7 @@ name = "openai"
 
 [model.config]
 model = "gpt-4.1-mini"
+# reasoning_effort = "high"  # For models that support this Chat Completions setting.
 
 [context]
 name = "budgeted"

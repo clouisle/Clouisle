@@ -83,7 +83,7 @@ def test_payload_options_reference_image_and_validation():
     with pytest.raises(InvalidRequestError, match="text-to-video"):
         adapter("gen4_turbo")._build_request(VideoGenerationRequest(prompt="Text"))
     with pytest.raises(InvalidRequestError, match="image-to-video"):
-        adapter()._build_request(
+        adapter("veo3")._build_request(
             VideoGenerationRequest(
                 prompt="Image", start_image=ImageContent(base64="cmVm")
             )
@@ -115,8 +115,8 @@ async def test_generate_success_missing_id_and_status_responses():
 
     throttled = await runway.get_status("throttled")
     blocked = await runway.get_status("blocked")
-    assert throttled.status == TaskStatus.FAILED
-    assert throttled.error == "quota"
+    assert throttled.status == TaskStatus.PENDING
+    assert throttled.error is None
     assert blocked.error == "blocked"
 
 

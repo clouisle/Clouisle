@@ -189,10 +189,10 @@ def test_converts_raw_parts_and_empty_multimodal_content():
 @pytest.mark.parametrize(
     ("thinking", "expected"),
     [
-        (None, {"type": "disabled"}),
+        (None, {"type": "enabled"}),
         (True, {"type": "enabled"}),
         ({"enabled": True, "effort": "high"}, {"type": "enabled"}),
-        ({"type": "enabled", "effort": "max"}, {"type": "enabled", "effort": "max"}),
+        ({"type": "enabled", "effort": "max"}, {"type": "enabled"}),
     ],
 )
 def test_builds_reasoning_passthrough_body(thinking, expected):
@@ -207,6 +207,8 @@ def test_builds_reasoning_passthrough_body(thinking, expected):
         ("stop", FinishReason.STOP),
         ("length", FinishReason.LENGTH),
         ("content_filter", FinishReason.CONTENT_FILTER),
+        ("insufficient_system_resource", FinishReason.ERROR),
+        ("aborted", FinishReason.ERROR),
     ],
 )
 def test_chat_builds_request_and_maps_plain_finish_reasons(sdk_finish_reason, expected):
@@ -237,6 +239,8 @@ def test_chat_builds_request_and_maps_plain_finish_reasons(sdk_finish_reason, ex
         )
 
     assert result.finish_reason == expected
+    if expected == FinishReason.ERROR:
+        assert result.stop_details.raw == sdk_finish_reason
     assert result.usage.total_tokens == 0
     request = create.await_args.kwargs
     assert request["temperature"] == 0.2

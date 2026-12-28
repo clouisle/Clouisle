@@ -31,6 +31,7 @@ _ASPECT_RATIO_TO_SIZE: dict[str, str] = {
 
 
 _SILICONFLOW_IMAGE_TO_VIDEO_MODEL_MARKERS = ("i2v", "image-to-video")
+_MINIMAX_H3_MODEL = "minimaxai/minimax-h3"
 
 
 class SiliconFlowVideoAdapter(BaseVideoAdapter):
@@ -79,25 +80,34 @@ class SiliconFlowVideoAdapter(BaseVideoAdapter):
             ),
         }
 
-        image_size = _ASPECT_RATIO_TO_SIZE.get(
-            request.aspect_ratio or "16:9", "1280x720"
-        )
-        payload["image_size"] = image_size
+        is_h3 = self.model_id.lower() == _MINIMAX_H3_MODEL
+        if is_h3:
+            payload["duration"] = int(round(request.duration))
+            if request.start_image is None:
+                payload["ratio"] = request.aspect_ratio
+        else:
+            payload["image_size"] = _ASPECT_RATIO_TO_SIZE.get(
+                request.aspect_ratio or "16:9", "1280x720"
+            )
 
         if request.seed is not None:
             payload["seed"] = request.seed
 
         if request.start_image is not None:
-            self._ensure_image_to_video_model()
-            payload["image"] = image_content_to_data_uri(
+            if not is_h3:
+                self._ensure_image_to_video_model()
+            reference = image_content_to_data_uri(
                 request.start_image,
                 provider="siliconflow",
                 model=self.model_id,
                 field_name="start_image",
             )
+            if is_h3:
+                payload["images"] = [{"url": reference, "role": "first_frame"}]
+            else:
+                payload["image"] = reference
 
-        if request.extra_params:
-            payload.update(request.extra_params)
+        payload.update(request.extra_params or {})
 
         return payload
 

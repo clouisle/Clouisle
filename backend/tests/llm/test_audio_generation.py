@@ -243,10 +243,51 @@ def test_seed_audio_builds_documented_reference_payload():
     assert payload == {
         "model": "seed-audio-1.0",
         "text_prompt": "Use @音频1 as a reference",
-        "audio_config": {"format": "ogg_opus", "sample_rate": 24000},
+        "audio_config": {"format": "ogg_opus", "sample_rate": 48000},
         "references": [{"audio_data": "YQ=="}],
     }
     assert audio_format == "ogg_opus"
+
+
+@pytest.mark.anyio
+async def test_seed_audio_15_uses_synchronous_ark_generation():
+    adapter = VolcengineAudioGenerationAdapter(
+        build_volcengine_model("doubao-seed-audio-1-5-261128")
+    )
+    endpoint = "https://ark.cn-beijing.volces.com/api/v3/contents/generations"
+    response = httpx2.Response(
+        200,
+        request=httpx2.Request("POST", endpoint),
+        json={
+            "content": {"audios": [{"url": "https://example.test/generated.wav"}]},
+            "usage": {"duration_ms": 1250},
+        },
+    )
+    client = AsyncMock()
+    client.__aenter__.return_value = client
+    client.post.return_value = response
+    with patch("httpx2.AsyncClient", return_value=client):
+        result = await adapter.generate(
+            AudioGenerationRequest(
+                prompt="Read the test text",
+                audio_references=[AudioContent(base64="YQ==", format="wav")],
+            )
+        )
+
+    assert result.audio.url == "https://example.test/generated.wav"
+    assert result.audio.duration == 1.25
+    assert client.post.await_args.args == (endpoint,)
+    assert (
+        client.post.await_args.kwargs["headers"]["Authorization"] == "Bearer test-key"
+    )
+    assert client.post.await_args.kwargs["json"]["content"] == [
+        {"type": "text", "text": "Read the test text"},
+        {
+            "type": "audio_url",
+            "audio_url": {"url": "data:audio/wav;base64,YQ=="},
+            "role": "reference_audio",
+        },
+    ]
 
 
 def test_seed_audio_rejects_mixed_image_and_audio_references():
@@ -286,7 +327,9 @@ def test_seed_audio_payload_uses_default_params_before_config_and_runtime_format
 
 def test_seed_audio_rejects_invalid_model_format_and_sample_rate():
     adapter = VolcengineAudioGenerationAdapter(build_volcengine_model("other"))
-    with pytest.raises(InvalidRequestError, match="requires seed-audio-1.0"):
+    with pytest.raises(
+        InvalidRequestError, match="Unsupported Volcengine Seed Audio model"
+    ):
         adapter._build_payload(AudioGenerationRequest(prompt="Ocean"))
 
     adapter = VolcengineAudioGenerationAdapter(

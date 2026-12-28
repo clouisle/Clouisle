@@ -41,6 +41,9 @@ logger = logging.getLogger(__name__)
 
 MISSING_EXTRA = "Install clouisle-harness[openai] to use the openai model adapter"
 DEFAULT_TIMEOUT_SECONDS = 120.0
+REASONING_EFFORTS = frozenset(
+    {"none", "minimal", "low", "medium", "high", "xhigh", "max"}
+)
 
 _OVERFLOW_MARKERS = (
     "context_length_exceeded",
@@ -250,13 +253,17 @@ class OpenAIModelAdapter(ModelAdapter):
         api_key: str | None = None,
         base_url: str | None = None,
         timeout: float | None = None,
+        reasoning_effort: str | None = None,
     ) -> None:
+        if reasoning_effort is not None and reasoning_effort not in REASONING_EFFORTS:
+            raise ConfigurationError("invalid OpenAI Chat Completions reasoning effort")
         try:
             import openai
         except ImportError as exc:  # pragma: no cover - exercised by bare install
             raise ConfigurationError(MISSING_EXTRA) from exc
         self._openai = openai
         self.model = model
+        self.reasoning_effort = reasoning_effort
         resolved_timeout = DEFAULT_TIMEOUT_SECONDS if timeout is None else timeout
         # ``max_retries=0`` keeps a timeout or a failure visible to the caller
         # instead of being retried behind its back.
@@ -285,6 +292,8 @@ class OpenAIModelAdapter(ModelAdapter):
             kwargs["tools"] = tools
         if request.max_output_tokens is not None:
             kwargs["max_completion_tokens"] = request.max_output_tokens
+        if self.reasoning_effort is not None:
+            kwargs["reasoning_effort"] = self.reasoning_effort
         if stream:
             kwargs["stream"] = True
             kwargs["stream_options"] = {"include_usage": True}

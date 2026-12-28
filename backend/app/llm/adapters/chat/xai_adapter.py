@@ -8,6 +8,7 @@ xAI Grok Chat 适配器
 import uuid
 from collections.abc import AsyncIterator
 from typing import Any
+from urllib.parse import urlsplit
 
 from app.llm.client_headers import get_llm_client_headers
 from app.llm.types import (
@@ -21,8 +22,71 @@ from app.llm.types import (
 )
 
 from .base import BaseChatAdapter, extract_cached_tokens, usage_from_openai_usage
+from .openai_responses_adapter import OpenAIResponsesAdapter
 from .thinking import ThinkingExtractor
 from .tool_call_accumulator import ToolCallAccumulator
+
+
+_GROK_RESPONSES_MODELS = (
+    "grok-4.3",
+    "grok-4.5",
+    "grok-4.6",
+    "grok-4.7",
+    "grok-4.20-multi-agent",
+)
+
+
+def create_xai_chat_adapter(model_config: Any) -> BaseChatAdapter:
+    adapter = XAIAdapter(model_config)
+    api = adapter.get_effective_param("chat_api")
+    endpoint = urlsplit(adapter.base_url or adapter.DEFAULT_BASE_URL)
+    hostname = endpoint.hostname or ""
+    official = hostname in {"api.x.ai", "api.grok.com"} or hostname.endswith(
+        ".api.grok.com"
+    )
+    if api == "responses" or (
+        api is None
+        and official
+        and adapter.model_id.lower().startswith(_GROK_RESPONSES_MODELS)
+    ):
+        return XAIResponsesAdapter(model_config)
+    return adapter
+
+
+class XAIResponsesAdapter(OpenAIResponsesAdapter):
+    DEFAULT_BASE_URL = "https://api.grok.com/v1"
+
+    @property
+    def base_url(self) -> str:
+        return super().base_url or self.DEFAULT_BASE_URL
+
+    @property
+    def model_uses_reasoning_timeout(self) -> bool:
+        return (
+            self.model_id.lower().startswith(_GROK_RESPONSES_MODELS)
+            or super().model_uses_reasoning_timeout
+        )
+
+    def _response_reasoning(self, kwargs: dict[str, Any]) -> dict[str, Any]:
+        reasoning = super()._response_reasoning(kwargs)
+        model = self.model_id.lower()
+        thinking = self.get_effective_thinking(**kwargs)
+        if thinking is False or (
+            isinstance(thinking, dict)
+            and (thinking.get("enabled") is False or thinking.get("type") == "disabled")
+        ):
+            reasoning["effort"] = "none" if model.startswith("grok-4.3") else "low"
+        effort = reasoning.get("effort")
+        if model.startswith("grok-4.3") and effort in {"high", "xhigh", "max"}:
+            effort = "medium"
+        elif model.startswith(_GROK_RESPONSES_MODELS) and effort in {"none", "minimal"}:
+            if effort != "none" or not model.startswith("grok-4.3"):
+                effort = "low"
+        elif model.startswith(_GROK_RESPONSES_MODELS) and effort == "max":
+            effort = "high" if model.startswith("grok-4.5") else "xhigh"
+
+        # Grok supplies readable reasoning summaries automatically on supported models.
+        return {"effort": effort} if effort is not None else {}
 
 
 class XAIAdapter(BaseChatAdapter):
@@ -35,7 +99,7 @@ class XAIAdapter(BaseChatAdapter):
     - 标准工具调用格式
     """
 
-    DEFAULT_BASE_URL = "https://api.x.ai/v1"
+    DEFAULT_BASE_URL = "https://api.grok.com/v1"
 
     @property
     def reasoning_effort(self) -> str | None:

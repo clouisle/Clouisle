@@ -1,15 +1,20 @@
 """
-OpenAI DALL-E 图像生成适配器
+OpenAI and Azure OpenAI image generation and editing.
 """
 
-import logging
 from typing import Any
+
+import base64
 
 import httpx2
 
 from app.core.i18n import t
+from app.llm.adapters.azure_media import azure_media_endpoint
 from app.llm.client_headers import get_llm_client_headers
-from app.llm.adapters.media_utils import append_prompt_directives
+from app.llm.adapters.media_utils import (
+    append_prompt_directives,
+    image_content_to_data_uri,
+)
 from app.llm.errors import (
     AuthenticationError,
     ContentFilterError,
@@ -25,18 +30,20 @@ from app.llm.types import (
     ImageGenerationResponse,
 )
 from .base import BaseImageAdapter
-
-logger = logging.getLogger(__name__)
+from .openai_options import openai_image_size, supports_openai_custom_image_size
 
 _OPENAI_IMAGE_DEFAULT_PARAM_KEYS = {
     "background",
+    "complexity",
+    "moderation",
     "output_format",
     "output_compression",
+    "size",
 }
 
 
 class OpenAIImageAdapter(BaseImageAdapter):
-    """OpenAI DALL-E 图像生成适配器"""
+    """OpenAI image API with compatibility for custom endpoints."""
 
     def __init__(self, model_config: Model):
         self.model_config = model_config
@@ -71,20 +78,49 @@ class OpenAIImageAdapter(BaseImageAdapter):
             ImageGenerationResponse: 生成结果
         """
         payload = self._build_payload(request)
-
-        headers = await get_llm_client_headers(
-            {
-                "Authorization": f"Bearer {self.api_key}",
-                "Content-Type": "application/json",
-            }
+        edit = bool(
+            request.images and self._is_gpt_image_model() and self.provider != "custom"
         )
+        operation = "images/edits" if edit else "images/generations"
+        deployment = None
+        if self.provider == "azure_openai":
+            url, deployment = azure_media_endpoint(self.model_config, operation)
+            if deployment:
+                payload["model"] = deployment
+            else:
+                payload.pop("model")
+            auth = {"api-key": str(self.api_key)}
+        else:
+            url = self._build_url(f"/v1/{operation}")
+            auth = {"Authorization": f"Bearer {self.api_key}"}
+        headers = await get_llm_client_headers(
+            {**auth, "Content-Type": "application/json"}
+        )
+        request_body: dict[str, Any] = {"json": payload}
+        if edit:
+            images = [
+                image_content_to_data_uri(
+                    image,
+                    provider=self.provider,
+                    model=self.model_id,
+                    field_name=f"images[{index}]",
+                )
+                for index, image in enumerate(request.images or [])
+            ]
+            if supports_openai_custom_image_size(self.model_id):
+                payload.pop("input_fidelity", None)
+            if self.provider == "azure_openai" and not deployment:
+                request_body = self._azure_legacy_edit_body(payload, images)
+                headers.pop("Content-Type")
+            else:
+                payload["images"] = [{"image_url": image} for image in images]
 
         async with httpx2.AsyncClient(timeout=self._get_request_timeout()) as client:
             try:
                 response = await client.post(
-                    self._build_url("/v1/images/generations"),
-                    json=payload,
+                    url,
                     headers=headers,
+                    **request_body,
                 )
 
                 if response.status_code == 401:
@@ -165,6 +201,11 @@ class OpenAIImageAdapter(BaseImageAdapter):
                         image=ImageContent(
                             url=item.get("url"),
                             base64=item.get("b64_json") or item.get("base64"),
+                            format=str(
+                                data.get("output_format")
+                                or payload.get("output_format")
+                                or "png"
+                            ),
                         ),
                         revised_prompt=item.get("revised_prompt"),
                     )
@@ -197,6 +238,9 @@ class OpenAIImageAdapter(BaseImageAdapter):
     def _build_payload(self, request: ImageGenerationRequest) -> dict[str, Any]:
         prompt = append_prompt_directives(
             request.prompt,
+            f"Style: {request.style}"
+            if request.style and not self._is_dalle_model()
+            else None,
             f"Avoid: {request.negative_prompt}" if request.negative_prompt else None,
         )
         payload: dict[str, Any] = {
@@ -237,9 +281,13 @@ class OpenAIImageAdapter(BaseImageAdapter):
                 request,
                 include_keys=_OPENAI_IMAGE_DEFAULT_PARAM_KEYS,
             )
+            if self._request_field_was_explicitly_set(
+                request, "width"
+            ) or self._request_field_was_explicitly_set(request, "height"):
+                provider_params.pop("size", None)
             payload.update(provider_params)
 
-        if request.seed is not None:
+        if request.seed is not None and self.provider == "custom":
             payload["seed"] = request.seed
 
         passthrough_extra_params = dict(request.extra_params or {})
@@ -250,11 +298,44 @@ class OpenAIImageAdapter(BaseImageAdapter):
         }:
             passthrough_extra_params.pop(managed_key, None)
         payload.update(passthrough_extra_params)
-
+        if self._is_gpt_image_model() and self.provider != "custom":
+            payload.pop("response_format", None)
         return payload
+
+    def _azure_legacy_edit_body(
+        self, payload: dict[str, Any], images: list[str]
+    ) -> dict[str, Any]:
+        files = []
+        for index, image in enumerate(images):
+            if not image.startswith("data:image/") or ";base64," not in image:
+                raise InvalidRequestError(
+                    message="Azure OpenAI deployment image edits require an uploaded or inline image",
+                    field=f"images[{index}]",
+                    provider=self.provider,
+                    model=self.model_id,
+                )
+            mime_type, encoded = image[5:].split(";base64,", 1)
+            extension = mime_type.removeprefix("image/")
+            files.append(
+                (
+                    "image[]" if len(images) > 1 else "image",
+                    (
+                        f"image-{index}.{extension}",
+                        base64.b64decode(encoded),
+                        mime_type,
+                    ),
+                )
+            )
+        return {"data": payload, "files": files}
 
     def _is_dalle_model(self) -> bool:
         return self.model_id in {"dall-e-3", "dall-e-2"}
+
+    def _is_gpt_image_model(self) -> bool:
+        return (
+            self.model_id.startswith("gpt-image")
+            or self.model_id == "chatgpt-image-latest"
+        )
 
     def _get_size(self, width: int, height: int) -> str:
         """将宽高转换为 DALL-E / GPT Image 支持的尺寸"""
@@ -265,12 +346,8 @@ class OpenAIImageAdapter(BaseImageAdapter):
                 return "1024x1792"
             return "1024x1024"
 
-        if self.model_id.startswith("gpt-image"):
-            if width > height:
-                return "1536x1024"
-            if height > width:
-                return "1024x1536"
-            return "1024x1024"
+        if self._is_gpt_image_model():
+            return openai_image_size(width, height, self.model_id)
 
         if width <= 256 or height <= 256:
             return "256x256"

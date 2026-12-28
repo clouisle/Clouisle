@@ -5,6 +5,7 @@ Google Gemini image-generation adapter.
 from __future__ import annotations
 
 import base64
+import math
 import mimetypes
 from pathlib import Path
 from typing import Any
@@ -29,12 +30,15 @@ _GOOGLE_IMAGE_ASPECT_RATIOS: dict[str, float] = {
     "21:9": 21 / 9,
     "16:9": 16 / 9,
     "4:3": 4 / 3,
+    "5:4": 5 / 4,
+    "4:5": 4 / 5,
     "3:2": 3 / 2,
     "1:1": 1.0,
     "2:3": 2 / 3,
     "3:4": 3 / 4,
     "9:16": 9 / 16,
 }
+_GOOGLE_WIDE_ASPECT_RATIOS = {"1:4": 1 / 4, "4:1": 4, "1:8": 1 / 8, "8:1": 8}
 _GOOGLE_IMAGE_CONFIG_KEYS = {
     "aspect_ratio",
     "image_size",
@@ -43,6 +47,8 @@ _GOOGLE_IMAGE_CONFIG_KEYS = {
     "image_output_options",
     "output_mime_type",
     "output_compression_quality",
+    "background",
+    "task",
 }
 _GOOGLE_REFERENCE_IMAGE_KEYS = {"image", "images", "reference_images"}
 
@@ -55,6 +61,8 @@ class GoogleImageAdapter(BaseImageAdapter):
         self.api_key = model_config.api_key
         self.base_url = model_config.base_url
         self.model_id = model_config.model_id
+        self.model_name = self.model_id.lower().removeprefix("models/")
+        self.config = getattr(model_config, "config", None) or {}
         self.provider = (
             model_config.provider.value
             if hasattr(model_config.provider, "value")
@@ -68,10 +76,15 @@ class GoogleImageAdapter(BaseImageAdapter):
         from google.genai import types
 
         headers = await get_llm_client_headers()
+        base_url = self.base_url.rstrip("/") if self.base_url else None
+        api_version = self.config.get("api_version")
+        if base_url and base_url.endswith(("/v1", "/v1alpha", "/v1beta")):
+            base_url, api_version = base_url.rsplit("/", 1)
         client_kwargs: dict[str, Any] = {
             "api_key": self.api_key,
             "http_options": types.HttpOptions(
-                base_url=self.base_url,
+                base_url=base_url,
+                api_version=api_version,
                 timeout=int(self._get_request_timeout() * 1000),
                 headers=headers,
             ),
@@ -192,12 +205,33 @@ class GoogleImageAdapter(BaseImageAdapter):
             }
 
         for key, value in overrides.items():
-            if key in {"response_modalities", "image_config"}:
+            if key in {
+                "response_modalities",
+                "image_config",
+                "max_output_tokens",
+                "thinking_level",
+            }:
                 continue
             if key in _GOOGLE_IMAGE_CONFIG_KEYS:
                 config.setdefault("image_config", {})[key] = value
             else:
                 config[key] = value
+        if level := overrides.get("thinking_level"):
+            config["thinking_config"] = {
+                **config.get("thinking_config", {}),
+                "thinking_level": str(level).upper(),
+            }
+
+        image_size = config.get("image_config", {}).get("image_size")
+        if self.model_name.startswith(
+            "gemini-3.1-flash-lite-image"
+        ) and image_size not in (None, "1K"):
+            raise InvalidRequestError(
+                message="Gemini 3.1 Flash Lite Image supports only 1K images",
+                field="image_size",
+                provider=self.provider,
+                model=self.model_id,
+            )
 
         return config
 
@@ -237,16 +271,26 @@ class GoogleImageAdapter(BaseImageAdapter):
         return image_config
 
     def _supports_image_size(self) -> bool:
-        model_id = self.model_id.lower()
-        return model_id.startswith("gemini-3")
+        return self.model_name.startswith(("gemini-3", "gemini-nano-banana-"))
 
     def _infer_image_size(self, width: int, height: int) -> str:
         max_dimension = max(width, height)
+        if self.model_name.startswith("gemini-3.1-flash-lite-image"):
+            return "1K"
+        if (
+            self.model_name.startswith("gemini-3.1-flash-image")
+            and max_dimension <= 512
+        ):
+            return "512"
         if max_dimension <= 1024:
             return "1K"
         if max_dimension <= 2048:
             return "2K"
-        return "4K"
+        if max_dimension <= 4096 or not self.model_name.startswith(
+            "gemini-nano-banana-3"
+        ):
+            return "4K"
+        return "8K"
 
     def _normalize_response_modalities(self, value: Any) -> list[str]:
         if isinstance(value, list):
@@ -348,12 +392,16 @@ class GoogleImageAdapter(BaseImageAdapter):
                 "\n".join(
                     part.text.strip()
                     for part in parts
-                    if getattr(part, "text", None) and part.text.strip()
+                    if not getattr(part, "thought", False)
+                    and getattr(part, "text", None)
+                    and part.text.strip()
                 ).strip()
                 or None
             )
 
             for part in parts:
+                if getattr(part, "thought", False):
+                    continue
                 inline_data = getattr(part, "inline_data", None)
                 data = getattr(inline_data, "data", None)
                 mime_type = getattr(inline_data, "mime_type", None)
@@ -410,7 +458,16 @@ class GoogleImageAdapter(BaseImageAdapter):
 
     def _closest_aspect_ratio(self, width: int, height: int) -> str:
         target = width / height
+        ratios = _GOOGLE_IMAGE_ASPECT_RATIOS
+        if self.model_name.startswith(
+            (
+                "gemini-nano-banana-3",
+                "gemini-nano-banana-2.1",
+                "gemini-3.1-flash-image",
+            )
+        ):
+            ratios = {**ratios, **_GOOGLE_WIDE_ASPECT_RATIOS}
         return min(
-            _GOOGLE_IMAGE_ASPECT_RATIOS,
-            key=lambda ratio: abs(_GOOGLE_IMAGE_ASPECT_RATIOS[ratio] - target),
+            ratios,
+            key=lambda ratio: abs(math.log(ratios[ratio] / target)),
         )

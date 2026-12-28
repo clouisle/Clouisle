@@ -27,6 +27,7 @@ export type ModelsMessages = {
     baseUrl: string
     baseUrlPlaceholder: string
     baseUrlHint: string
+    wanWorkspaceEndpointHint: string
     apiKey: string
     volcengineApiKey: string
     volcengineResourceId: string
@@ -117,6 +118,9 @@ export type ModelsMessages = {
     openaiReasoningEffortHint: string
     deepseekReasoningEffortHint: string
     xaiReasoningEffortHint: string
+    reasoningEffortDefault: string
+    reasoningEffortNone: string
+    reasoningEffortXhigh: string
     reasoningEffortMinimal: string
     reasoningEffortLow: string
     reasoningEffortMedium: string
@@ -156,6 +160,8 @@ export type ModelsMessages = {
     qualityLow: string
     qualityMedium: string
     qualityHigh: string
+    qualityXhigh: string
+    qualityMax: string
     qualityAuto: string
     openaiImageSettings: string
     imageBackground: string

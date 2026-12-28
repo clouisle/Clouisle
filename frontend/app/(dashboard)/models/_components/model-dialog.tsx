@@ -68,8 +68,8 @@ import type { ProviderInfo, ModelTypeInfo } from '@/lib/api/models'
 
 // 供应商分组
 const PROVIDER_GROUPS = {
-  international: ['openai', 'openai_responses', 'anthropic', 'google', 'xai', 'azure_openai', 'mistral', 'runway', 'luma', 'stability', 'typesafe'],
-  domestic: ['deepseek', 'moonshot', 'zhipu', 'qwen', 'baichuan', 'minimax', 'volcengine'],
+  international: ['openai', 'openai_responses', 'anthropic', 'google', 'xai', 'azure_openai', 'mistral', 'runway', 'luma', 'pika', 'stability', 'typesafe'],
+  domestic: ['deepseek', 'moonshot', 'zhipu', 'qwen', 'baichuan', 'minimax', 'volcengine', 'siliconflow', 'kling'],
   other: ['ollama', 'custom'],
 }
 
@@ -112,6 +112,104 @@ const MODEL_CATEGORIES = {
   image: ['text_to_image'],
   video: ['text_to_video'],
   audio: ['tts', 'stt', 'audio_generation'],
+}
+
+const PROVIDERS_BY_MODEL_TYPE: Record<string, string[]> = {
+  chat: ['openai', 'openai_responses', 'anthropic', 'google', 'xai', 'azure_openai', 'deepseek', 'moonshot', 'zhipu', 'qwen', 'baichuan', 'minimax', 'volcengine', 'siliconflow', 'mistral', 'ollama', 'custom'],
+  embedding: ['openai', 'google', 'xai', 'azure_openai', 'zhipu', 'qwen', 'baichuan', 'volcengine', 'siliconflow', 'mistral', 'ollama', 'custom'],
+  rerank: ['openai', 'anthropic', 'google', 'xai', 'azure_openai', 'deepseek', 'moonshot', 'zhipu', 'qwen', 'baichuan', 'minimax', 'volcengine', 'siliconflow', 'ollama', 'custom'],
+  decision: ['typesafe'],
+  ocr: ['qwen', 'custom', 'mistral'],
+  text_to_image: ['openai', 'openai_responses', 'google', 'azure_openai', 'custom', 'siliconflow', 'volcengine', 'minimax', 'runway', 'luma', 'stability'],
+  text_to_video: ['volcengine', 'minimax', 'runway', 'luma', 'kling', 'pika', 'siliconflow', 'qwen'],
+  tts: ['openai', 'azure_openai', 'volcengine', 'minimax'],
+  stt: ['openai', 'azure_openai'],
+  audio_generation: ['volcengine'],
+}
+
+const DEEPSEEK_EFFORTS = ['low', 'high', 'max']
+const REASONING_LABELS = {
+  none: 'reasoningEffortNone',
+  minimal: 'reasoningEffortMinimal',
+  low: 'reasoningEffortLow',
+  medium: 'reasoningEffortMedium',
+  high: 'reasoningEffortHigh',
+  xhigh: 'reasoningEffortXhigh',
+  max: 'reasoningEffortMax',
+} as const
+
+function isAlwaysThinkingKimi(modelId: string): boolean {
+  return /^kimi-k3(?:$|\.)/i.test(modelId.trim())
+}
+
+function usesGeminiThinkingLevel(modelId: string): boolean {
+  return /^(?:models\/)?(?:gemini-[34](?:\.|-)|(?:gemini-)?(?:helium|nano-banana)|gemini-robotics)/i.test(modelId.trim())
+}
+
+function usesAdaptiveClaudeThinking(modelId: string): boolean {
+  return /^claude-(?:opus|sonnet|haiku|fable|mythos)-(?:4-[6-9]|[5-9])(?:-|$)/i.test(modelId.trim())
+}
+
+function getReasoningEffortOptions(provider: string, modelId: string, levels: unknown): string[] {
+  const id = modelId.trim().toLowerCase()
+  if (provider === 'deepseek') {
+    const available = Array.isArray(levels) ? levels.filter(level => DEEPSEEK_EFFORTS.includes(level)) : []
+    return ['none', ...(available.length ? available : DEEPSEEK_EFFORTS)]
+  }
+  if (provider === 'moonshot' && isAlwaysThinkingKimi(id)) {
+    return id === 'kimi-k3.2-flash' ? ['low', 'medium', 'high', 'xhigh', 'max'] : ['low', 'high', 'max']
+  }
+  if (provider === 'zhipu') {
+    if (/^glm-5\.[34](?:-|$)/.test(id)) return ['low', 'high', 'max']
+    if (/^glm-5\.2(?:-|$)/.test(id)) return ['none', 'high', 'max']
+    return []
+  }
+  if (provider === 'minimax') {
+    if (/^minimax-m(?:4|3\.1)(?:-|$)/.test(id)) return ['low', 'medium', 'high', 'xhigh', 'max']
+    return id.startsWith('deepseek-flash') ? ['none', 'low', 'high', 'max'] : []
+  }
+  if (provider === 'qwen' && id.startsWith('qwen3.8-omni-flash')) {
+    return ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+  }
+  if (provider === 'siliconflow') {
+    if (/deepseek-v4/.test(id)) return ['low', 'high', 'max']
+    if (id.includes('glm-5.2')) return ['low', 'medium', 'high', 'xhigh', 'max']
+    return []
+  }
+  if (provider === 'anthropic' && usesAdaptiveClaudeThinking(id)) {
+    return /-4-6(?:-|$)/.test(id) ? ['low', 'medium', 'high', 'max'] : ['low', 'medium', 'high', 'xhigh', 'max']
+  }
+  if (provider === 'google' && usesGeminiThinkingLevel(id)) {
+    if (id.includes('gemini-3-pro')) return ['low', 'high']
+    if (/gemini-(?:3-flash|3\.[156]-flash)|helium/.test(id)) {
+      return id.includes('helium') ? ['minimal', 'low', 'medium', 'high', 'xhigh'] : ['minimal', 'low', 'medium', 'high']
+    }
+    return /gemini-4-(?:neon|hydrogen)/.test(id) ? ['low', 'medium', 'high', 'xhigh'] : ['low', 'medium', 'high']
+  }
+  if (provider === 'mistral') {
+    if (/^mistral-large-4(?:-|$)/.test(id)) return ['low', 'medium', 'high']
+    if (/^mistral-(?:small-2603|medium-3-5)(?:-|$)/.test(id)) return ['none', 'high']
+    if (id === 'zai-glm-5-3') return ['low', 'high', 'max']
+    return []
+  }
+  if (['openai', 'openai_responses', 'azure_openai'].includes(provider)) {
+    if (/^gpt-6\.[23](?:-|$)/.test(id)) {
+      return provider === 'openai_responses' ? ['low', 'medium', 'high', 'xhigh', 'max'] : ['low', 'medium', 'high', 'xhigh']
+    }
+    if (/^gpt-6(?:\.1)?-(?:luna|terra)(?:-|$)/.test(id)) return ['none', 'low', 'medium', 'high', 'xhigh', 'max']
+    if (/^o[134](?:-|$)/.test(id)) return ['low', 'medium', 'high']
+    if (/^gpt-5(?:-(?:mini|nano)|$)/.test(id)) return ['minimal', 'low', 'medium', 'high']
+    if (/^gpt-5\.[234](?:-|$)/.test(id)) return ['none', 'low', 'medium', 'high', 'xhigh']
+    if (/^gpt-5\.1(?:-|$)/.test(id)) return ['none', 'low', 'medium', 'high']
+    return ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+  }
+  if (provider === 'volcengine') return ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+  if (provider === 'xai') {
+    if (id.startsWith('grok-4.3')) return ['none', 'low', 'medium']
+    if (/^grok-(?:4\.[67]|4\.20-multi-agent)/.test(id)) return ['low', 'medium', 'high', 'xhigh']
+    return ['low', 'medium', 'high']
+  }
+  return provider === 'ollama' ? ['none', 'low', 'medium', 'high'] : []
 }
 
 // Input/output modalities offered per model type. OCR models recognize text from
@@ -214,7 +312,11 @@ const MANAGED_CONFIG_KEYS = new Set([
   'api_version',
   'deployment_name',
   'thinking',
+  'reasoning_effort',
+  'extra_body',
 ])
+
+const DEEPSEEK_THINKING_KEYS = new Set(['thinking', 'reasoning_effort'])
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -298,21 +400,25 @@ export function ModelDialog({
     return t.has(key) ? t(key) : code
   }, [t])
   const getReasoningEffortLabel = React.useCallback((currentProvider: string) => {
-    if (currentProvider === 'openai') return t('openaiReasoningEffort')
+    if (['openai', 'openai_responses', 'azure_openai'].includes(currentProvider)) return t('openaiReasoningEffort')
     if (currentProvider === 'deepseek') return t('deepseekReasoningEffort')
     if (currentProvider === 'xai') return t('xaiReasoningEffort')
     return t('reasoningEffort')
   }, [t])
   const getReasoningEffortHint = React.useCallback((currentProvider: string) => {
-    if (currentProvider === 'openai') return t('openaiReasoningEffortHint')
+    if (['openai', 'openai_responses', 'azure_openai'].includes(currentProvider)) return t('openaiReasoningEffortHint')
     if (currentProvider === 'deepseek') return t('deepseekReasoningEffortHint')
     if (currentProvider === 'xai') return t('xaiReasoningEffortHint')
     return t('reasoningEffortHint')
   }, [t])
+  const effortLabel = (value: string) => {
+    if (!value) return t('reasoningEffortDefault')
+    const key = REASONING_LABELS[value as keyof typeof REASONING_LABELS]
+    return key ? t(key) : value
+  }
   const getThinkingTitle = React.useCallback((currentProvider: string) => {
     if (currentProvider === 'anthropic') return t('anthropicThinkingConfig')
     if (currentProvider === 'google') return t('geminiThinkingConfig')
-    if (currentProvider === 'deepseek') return t('deepseekThinkingConfig')
     if (currentProvider === 'moonshot') return t('moonshotThinkingConfig')
     if (currentProvider === 'ollama') return t('ollamaThinkingConfig')
     return t('thinkingConfig')
@@ -320,7 +426,6 @@ export function ModelDialog({
   const getThinkingHint = React.useCallback((currentProvider: string) => {
     if (currentProvider === 'anthropic') return t('anthropicThinkingEnabledHint')
     if (currentProvider === 'google') return t('geminiThinkingEnabledHint')
-    if (currentProvider === 'deepseek') return t('deepseekThinkingEnabledHint')
     if (currentProvider === 'moonshot') return t('moonshotThinkingEnabledHint')
     if (currentProvider === 'ollama') return t('ollamaThinkingEnabledHint')
     return t('thinkingEnabledHint')
@@ -342,15 +447,6 @@ export function ModelDialog({
     && requiresApiKey(provider)
     && !apiKey.trim()
   )
-  const reasoningEffortOptions = React.useMemo(() => {
-    if (provider === 'openai') {
-      return ['minimal', 'low', 'medium', 'high'] as const
-    }
-    if (provider === 'deepseek') {
-      return ['high', 'max'] as const
-    }
-    return ['low', 'medium', 'high'] as const
-  }, [provider])
 
   // 参数
   const [contextLength, setContextLength] = React.useState('')
@@ -466,6 +562,7 @@ export function ModelDialog({
   } | null>(null)
   const [providerDisplayName, setProviderDisplayName] = React.useState('')
   const [outputModalities, setOutputModalities] = React.useState<string[]>(['text'])
+  const [thinkingConfigured, setThinkingConfigured] = React.useState(false)
   const discoveredModelIds = React.useMemo(
     () => discoveredModels.map((item) => item.id),
     [discoveredModels]
@@ -474,6 +571,56 @@ export function ModelDialog({
     () => new Map(discoveredModels.map((item) => [item.id, item])),
     [discoveredModels]
   )
+  const reasoningEffortOptions = getReasoningEffortOptions(
+    provider,
+    modelId,
+    discoveredModelsById.get(selectedDiscoveredModel)?.capabilities?.reasoning_effort_levels
+      ?? model?.capabilities?.reasoning_effort_levels,
+  )
+  const showReasoningEffort = isChatOnly(modelType) && reasoningEffortOptions.length > 0
+  const geminiThinkingLevel = provider === 'google' && usesGeminiThinkingLevel(modelId)
+  const baichuanThinkingBudget = provider === 'baichuan' && /^baichuan-m[23]$/i.test(modelId.trim())
+  const glmAlwaysThinking = provider === 'zhipu' && /^glm-5\.[34](?:-|$)/i.test(modelId.trim())
+  const showThinkingBudget = (provider === 'anthropic' && !usesAdaptiveClaudeThinking(modelId))
+    || (provider === 'google' && !geminiThinkingLevel)
+    || baichuanThinkingBudget || ['qwen', 'siliconflow'].includes(provider)
+  const supportsThinking = isChatOnly(modelType) && (
+    ['anthropic', 'google', 'ollama', 'qwen', 'siliconflow', 'volcengine'].includes(provider)
+    || (provider === 'zhipu' && !glmAlwaysThinking)
+    || (provider === 'moonshot' && !isAlwaysThinkingKimi(modelId))
+    || baichuanThinkingBudget
+  )
+
+  function applyThinkingParams(defaultParams: Record<string, unknown>, config: Record<string, unknown>) {
+    if (isChatOnly(modelType) && reasoningEffort && !geminiThinkingLevel) {
+      defaultParams.reasoning_effort = reasoningEffort
+    }
+    if (provider === 'deepseek' && reasoningEffort && isPlainObject(defaultParams.extra_body)) {
+      const extra = omitManagedKeys(defaultParams.extra_body, DEEPSEEK_THINKING_KEYS)
+      if (Object.keys(extra).length) defaultParams.extra_body = extra
+      else delete defaultParams.extra_body
+    }
+    const savedThinking = model?.default_params?.thinking ?? model?.config?.thinking
+    if (!supportsThinking) {
+      if (provider !== 'deepseek' && savedThinking !== undefined) config.thinking = savedThinking
+      return
+    }
+    if (!thinkingConfigured && !(geminiThinkingLevel && reasoningEffort)) return
+
+    const thinking: Record<string, unknown> = isPlainObject(savedThinking) ? { ...savedThinking } : {}
+    if (!thinkingEnabled || (thinking.type !== 'adaptive' && thinking.type !== 'between_tools')) delete thinking.type
+    delete thinking.budget
+    delete thinking.budget_tokens
+    delete thinking.effort
+    delete thinking.reasoning_effort
+    if (thinkingConfigured) thinking.enabled = thinkingEnabled
+    if (showThinkingBudget && thinkingEnabled && thinkingBudget) thinking.budget_tokens = parseInt(thinkingBudget)
+    if (geminiThinkingLevel) {
+      if (reasoningEffort) thinking.level = reasoningEffort
+      else delete thinking.level
+    }
+    config.thinking = thinking
+  }
   
   // 重置表单
   const resetForm = React.useCallback(() => {
@@ -521,18 +668,12 @@ export function ModelDialog({
       setDefaultVideoAspectRatio((params.aspect_ratio as string) || '')
       setDefaultVoice((params[model.provider === 'volcengine' && model.model_type === 'tts' ? 'speaker' : 'voice'] as string) || '')
       setDefaultSpeed((params.speed as number)?.toString() || '')
-      setReasoningEffort(
-        (params.reasoning_effort as string)
-        || ((params.thinking as Record<string, unknown> | undefined)?.effort as string)
-        || ((params.thinking as Record<string, unknown> | undefined)?.reasoning_effort as string)
-        || ''
-      )
       setQwenEnableSearch(!!params.enable_search)
-      setExtraBodyText(
-        params.extra_body && isPlainObject(params.extra_body)
-          ? JSON.stringify(params.extra_body, null, 2)
-          : ''
-      )
+      const savedExtraBody = params.extra_body ?? model.config?.extra_body
+      const extraBody = isPlainObject(savedExtraBody) ? savedExtraBody : {}
+      const editableExtraBody = model.provider === 'deepseek'
+        ? omitManagedKeys(extraBody, DEEPSEEK_THINKING_KEYS) : extraBody
+      setExtraBodyText(Object.keys(editableExtraBody).length ? JSON.stringify(editableExtraBody, null, 2) : '')
       // Managed keys are lifted into their own inputs and rebuilt on save, so they
       // must be stripped here or they would be duplicated. OCR renders no
       // parameter inputs at all, so nothing is managed for it: leaving every key
@@ -555,17 +696,35 @@ export function ModelDialog({
       setApiVersion((config.api_version as string) || '')
       setDeploymentName((config.deployment_name as string) || '')
       setConfigExtensionText(
-        JSON.stringify(omitManagedKeys(config, MANAGED_CONFIG_KEYS), null, 2)
+        JSON.stringify(omitManagedKeys(config, isChatOnly(model.model_type)
+          ? MANAGED_CONFIG_KEYS : new Set(['api_version', 'deployment_name'])), null, 2)
       )
 
       // Thinking 配置
-      const thinking = (params.thinking ?? config.thinking) as Record<string, unknown> | boolean | undefined
+      const thinking = (params.thinking ?? config.thinking ?? (model.provider === 'deepseek' ? extraBody.thinking : undefined)) as Record<string, unknown> | boolean | undefined
+      const thinkingOptions = isPlainObject(thinking) ? thinking : {}
+      const isDisabled = thinking === false || thinkingOptions.type === 'disabled'
+        || (thinkingOptions.type !== 'enabled' && thinkingOptions.enabled === false)
+      const rawEffort = thinkingOptions.level ?? thinkingOptions.effort ?? thinkingOptions.reasoning_effort
+        ?? params.reasoning_effort ?? config.reasoning_effort
+        ?? (model.provider === 'deepseek' ? extraBody.reasoning_effort : undefined)
+      const savedEffort = typeof rawEffort === 'string' ? rawEffort : ''
+      if (model.provider === 'deepseek') {
+        const aliases: Record<string, string> = { minimal: 'low', medium: 'high', xhigh: 'high', ultra: 'max' }
+        const enabled = thinking === true || thinkingOptions.type === 'enabled' || thinkingOptions.enabled === true
+        const effort = savedEffort === 'none' && enabled ? 'high' : savedEffort || (enabled ? 'high' : '')
+        setReasoningEffort(isDisabled ? 'none' : aliases[effort] ?? effort)
+      } else {
+        setReasoningEffort(savedEffort)
+      }
+      setThinkingConfigured(thinking !== undefined && thinking !== null)
       if (typeof thinking === 'boolean') {
         setThinkingEnabled(thinking)
         setThinkingBudget('')
       } else if (thinking && typeof thinking === 'object') {
-        setThinkingEnabled(thinking.enabled !== false)
-        setThinkingBudget((thinking.budget_tokens as number)?.toString() || (thinking.budget as number)?.toString() || '')
+        setThinkingEnabled(!isDisabled)
+        const savedBudget = thinking.budget_tokens ?? thinking.budget
+        setThinkingBudget(typeof savedBudget === 'number' || typeof savedBudget === 'string' ? String(savedBudget) : '')
       } else {
         setThinkingEnabled(false)
         setThinkingBudget('')
@@ -615,6 +774,7 @@ export function ModelDialog({
       setApiVersion('')
       setDeploymentName('')
       setThinkingEnabled(false)
+      setThinkingConfigured(false)
       setThinkingBudget('')
       setReasoningEffort('')
       setQwenEnableSearch(false)
@@ -727,16 +887,11 @@ export function ModelDialog({
         }
         if (defaultSpeed) defaultParams.speed = parseFloat(defaultSpeed)
       }
-      if (showReasoningEffort && reasoningEffort) defaultParams.reasoning_effort = reasoningEffort
       if (provider === 'qwen' && qwenEnableSearch) defaultParams.enable_search = true
       if (showExtraBody && extraBodyResult.data) defaultParams.extra_body = extraBodyResult.data
       if (apiVersion) config.api_version = apiVersion
       if (deploymentName) config.deployment_name = deploymentName
-      if (supportsThinking) {
-        const thinkingConfig: Record<string, unknown> = { enabled: thinkingEnabled }
-        if (thinkingEnabled && thinkingBudget) thinkingConfig.budget_tokens = parseInt(thinkingBudget)
-        config.thinking = thinkingConfig
-      }
+      applyThinkingParams(defaultParams, config)
 
       const result = canTestWithStoredApiKey && model
         ? await modelsApi.testConnection(model.id)
@@ -804,9 +959,9 @@ export function ModelDialog({
       const capabilities = discoveredModel.capabilities
       if (Array.isArray(capabilities.input_modalities)) setInputModalities(initialModalities(modelType, provider, capabilities.input_modalities, 'input'))
       if (Array.isArray(capabilities.output_modalities)) setOutputModalities(initialModalities(modelType, provider, capabilities.output_modalities, 'output'))
-      if ('function_call' in capabilities) setSupportsFunctionCall(capabilities.function_call)
-      if ('streaming' in capabilities) setSupportsStreaming(capabilities.streaming)
-      if ('json_mode' in capabilities) setSupportsJsonMode(capabilities.json_mode)
+      if (typeof capabilities.function_call === 'boolean') setSupportsFunctionCall(capabilities.function_call)
+      if (typeof capabilities.streaming === 'boolean') setSupportsStreaming(capabilities.streaming)
+      if (typeof capabilities.json_mode === 'boolean') setSupportsJsonMode(capabilities.json_mode)
     }
     setTestResult(null)
   }
@@ -874,7 +1029,12 @@ export function ModelDialog({
   }, [apiKey, baseUrl, canDiscoverModels, errorPathMap, provider])
   
   const handleProviderChange = (value: string) => {
+    const previousDefault = providers.find(p => p.code === provider)?.base_url
     setProvider(value)
+    setReasoningEffort('')
+    setThinkingEnabled(false)
+    setThinkingConfigured(false)
+    setThinkingBudget('')
     setErrors((prev) => clearValidationError(prev, 'provider'))
     setTestResult(null)
     setDiscoveredModels([])
@@ -889,11 +1049,14 @@ export function ModelDialog({
       setOutputModalities((current) => current.filter((modality) => options.output.includes(modality)))
     }
     if (value !== 'custom') setProviderDisplayName('')
-    const isVolcengineOpenSpeech = value === 'volcengine'
-      && ['tts', 'audio_generation'].includes(modelType)
-    if (!baseUrl && !isVolcengineOpenSpeech) {
+    const usesModelSpecificEndpoint =
+      (value === 'volcengine' && ['tts', 'audio_generation'].includes(modelType))
+      || (value === 'luma' && ['text_to_image', 'text_to_video'].includes(modelType))
+      || (value === 'minimax' && modelType === 'text_to_video')
+      || (value === 'qwen' && modelType === 'text_to_video')
+    if (!baseUrl || baseUrl === previousDefault) {
       const providerInfo = providers.find(p => p.code === value)
-      if (providerInfo?.base_url) setBaseUrl(providerInfo.base_url)
+      setBaseUrl(usesModelSpecificEndpoint ? '' : providerInfo?.base_url || '')
     }
   }
   
@@ -912,7 +1075,7 @@ export function ModelDialog({
       }
       const newCategory = getModelCategory(value)
       const currentCategory = getModelCategory(modelType)
-      if (newCategory !== currentCategory) {
+      if (newCategory !== currentCategory || !PROVIDERS_BY_MODEL_TYPE[value]?.includes(provider)) {
         setProvider('')
         setBaseUrl('')
         setDiscoveredModels([])
@@ -925,27 +1088,10 @@ export function ModelDialog({
   
   // 根据模型类型过滤供应商
   const filteredProviders = React.useMemo(() => {
-    if (!modelType) return providers
-    const category = getModelCategory(modelType)
-    if (!category) return providers
-    
-    const providersByCategory: Record<string, string[]> = {
-      text: ['openai', 'anthropic', 'google', 'xai', 'azure_openai', 'deepseek', 'moonshot', 'zhipu', 'qwen', 'baichuan', 'minimax', 'volcengine', 'ollama', 'custom'],
-      rerank: ['openai', 'anthropic', 'google', 'xai', 'azure_openai', 'deepseek', 'moonshot', 'zhipu', 'qwen', 'baichuan', 'minimax', 'volcengine', 'ollama', 'custom'],
-      decision: ['typesafe'],
-      ocr: ['qwen', 'custom', 'mistral'],
-      image: ['openai', 'openai_responses', 'google', 'azure_openai', 'custom', 'siliconflow', 'volcengine', 'minimax', 'runway', 'luma', 'stability'],
-      video: ['volcengine', 'minimax', 'runway', 'luma'],
-      audio: modelType === 'tts'
-        ? ['openai', 'azure_openai', 'custom', 'volcengine', 'minimax']
-        : modelType === 'audio_generation'
-          ? ['volcengine']
-          : ['openai', 'azure_openai', 'custom'],
-    }
-    
-    const allowedProviders = providersByCategory[category] || []
-    return providers.filter(p => allowedProviders.includes(p.code))
-  }, [modelType, providers])
+    const allowedProviders = PROVIDERS_BY_MODEL_TYPE[modelType]
+    if (!allowedProviders) return providers
+    return providers.filter(p => allowedProviders.includes(p.code) || p.code === model?.provider)
+  }, [model?.provider, modelType, providers])
 
   // 分组过滤后的供应商
   const groupedProviders = React.useMemo(() => {
@@ -1037,7 +1183,6 @@ export function ModelDialog({
         }
         if (defaultSpeed) defaultParams.speed = parseFloat(defaultSpeed)
       }
-      if (showReasoningEffort && reasoningEffort) defaultParams.reasoning_effort = reasoningEffort
       if (provider === 'qwen' && qwenEnableSearch) defaultParams.enable_search = true
       if (showExtraBody && extraBodyResult.data) defaultParams.extra_body = extraBodyResult.data
 
@@ -1067,11 +1212,7 @@ export function ModelDialog({
       if (deploymentName) config.deployment_name = deploymentName
 
       // Thinking 配置
-      if (supportsThinking) {
-        const thinkingConfig: Record<string, unknown> = { enabled: thinkingEnabled }
-        if (thinkingEnabled && thinkingBudget) thinkingConfig.budget_tokens = parseInt(thinkingBudget)
-        config.thinking = thinkingConfig
-      }
+      applyThinkingParams(defaultParams, config)
 
       if (isEditing && model) {
         await modelsApi.updateModel(model.id, {
@@ -1130,11 +1271,10 @@ export function ModelDialog({
   const showParamsTab = category === 'text'
   const tabCount = 1 + (showParamsTab ? 1 : 0) + (showAdvancedTab ? 1 : 0)
   const showTabs = tabCount > 1
-  const showReasoningEffort = ['openai', 'xai', 'deepseek', 'volcengine', 'siliconflow'].includes(provider)
-  const showThinkingBudget = ['anthropic', 'google'].includes(provider)
-  const showExtraBody = ['openai', 'anthropic', 'xai'].includes(provider)
+  const showExtraBody = isChatOnly(modelType)
   const isOpenAIResponsesImageProvider = provider === 'openai_responses'
   const isOpenAIImageProvider = ['openai', 'openai_responses', 'azure_openai', 'custom', 'siliconflow'].includes(provider)
+  const supportsCustomOpenAIImageSize = isOpenAIImageProvider && /^gpt-image-2(?:\.|$)/i.test(modelId.trim())
   const isGoogleImageProvider = provider === 'google'
   const isStabilityImageProvider = provider === 'stability'
   const isRunwayOrLumaImageProvider = ['runway', 'luma'].includes(provider)
@@ -1488,7 +1628,10 @@ export function ModelDialog({
               aria-invalid={!!errors.baseUrl}
             />
             <FieldError>{errors.baseUrl}</FieldError>
-            <p className="text-xs text-muted-foreground">{t('baseUrlHint')}</p>
+            <p className="text-xs text-muted-foreground">{
+              provider === 'qwen' && modelType === 'text_to_video' && /^wan2\.7/i.test(modelId.trim())
+                ? t('wanWorkspaceEndpointHint') : t('baseUrlHint')
+            }</p>
           </div>
           
           <div className="space-y-2">
@@ -1607,8 +1750,10 @@ export function ModelDialog({
           <SectionTitle>{t('imageSettings')}</SectionTitle>
           <div className="grid grid-cols-3 gap-4">
             <div className="space-y-2">
-              <Label>{t('defaultImageSize')}</Label>
-              <Select value={defaultImageSize} onValueChange={(v) => v && setDefaultImageSize(v)}>
+              <Label htmlFor={supportsCustomOpenAIImageSize ? 'defaultImageSize' : undefined}>{t('defaultImageSize')}</Label>
+              {supportsCustomOpenAIImageSize ? (
+                <Input id="defaultImageSize" value={defaultImageSize} placeholder="1536x1024" onChange={(event) => setDefaultImageSize(event.target.value)} />
+              ) : <Select value={defaultImageSize} onValueChange={(v) => v && setDefaultImageSize(v)}>
                 <SelectTrigger>
                   <SelectValue>{defaultImageSize || t('selectSize')}</SelectValue>
                 </SelectTrigger>
@@ -1617,7 +1762,7 @@ export function ModelDialog({
                     <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
                   ))}
                 </SelectContent>
-              </Select>
+              </Select>}
             </div>
 
             <div className="space-y-2">
@@ -1637,10 +1782,10 @@ export function ModelDialog({
               <Label>{t('defaultImageQuality')}</Label>
               <Select value={defaultImageQuality} onValueChange={(v) => v && setDefaultImageQuality(v)}>
                 <SelectTrigger>
-                  <SelectValue>{defaultImageQuality ? t(`quality${defaultImageQuality.charAt(0).toUpperCase()}${defaultImageQuality.slice(1)}`) : t('selectQuality')}</SelectValue>
+                  <SelectValue>{defaultImageQuality === 'hd' ? t('qualityHD') : defaultImageQuality ? t(`quality${defaultImageQuality.charAt(0).toUpperCase()}${defaultImageQuality.slice(1)}`) : t('selectQuality')}</SelectValue>
                 </SelectTrigger>
                 <SelectContent side="bottom" alignItemWithTrigger={false}>
-                  {!isOpenAIResponsesImageProvider && (
+                  {!isOpenAIResponsesImageProvider && !supportsCustomOpenAIImageSize && (
                     <>
                       <SelectItem value="standard">{t('qualityStandard')}</SelectItem>
                       <SelectItem value="hd">{t('qualityHD')}</SelectItem>
@@ -1649,6 +1794,8 @@ export function ModelDialog({
                   <SelectItem value="low">{t('qualityLow')}</SelectItem>
                   <SelectItem value="medium">{t('qualityMedium')}</SelectItem>
                   <SelectItem value="high">{t('qualityHigh')}</SelectItem>
+                  {supportsCustomOpenAIImageSize && <SelectItem value="xhigh">{t('qualityXhigh')}</SelectItem>}
+                  {supportsCustomOpenAIImageSize && <SelectItem value="max">{t('qualityMax')}</SelectItem>}
                   <SelectItem value="auto">{t('qualityAuto')}</SelectItem>
                 </SelectContent>
               </Select>
@@ -1732,6 +1879,7 @@ export function ModelDialog({
                       <SelectItem value="1K">1K</SelectItem>
                       <SelectItem value="2K">2K</SelectItem>
                       <SelectItem value="4K">4K</SelectItem>
+                      {/^gemini-nano-banana-3(?:-|$)/i.test(modelId.trim()) && <SelectItem value="8K">8K</SelectItem>}
                     </SelectContent>
                   </Select>
                 </div>
@@ -2080,13 +2228,14 @@ export function ModelDialog({
               {showReasoningEffort && (
                 <div className="space-y-2">
                   <Label>{getReasoningEffortLabel(provider)}</Label>
-                  <Select value={reasoningEffort} onValueChange={(v) => v && setReasoningEffort(v)}>
+                  <Select value={reasoningEffort || 'default'} onValueChange={(v) => v && setReasoningEffort(v === 'default' ? '' : v)}>
                     <SelectTrigger>
-                      <SelectValue>{reasoningEffort ? t(`reasoningEffort${reasoningEffort.charAt(0).toUpperCase()}${reasoningEffort.slice(1)}`) : t('selectReasoningEffort')}</SelectValue>
+                      <SelectValue>{effortLabel(reasoningEffort)}</SelectValue>
                     </SelectTrigger>
                     <SelectContent side="bottom" alignItemWithTrigger={false}>
+                      <SelectItem value="default">{t('reasoningEffortDefault')}</SelectItem>
                       {reasoningEffortOptions.map((option) => (
-                        <SelectItem key={option} value={option}>{t(`reasoningEffort${option.charAt(0).toUpperCase()}${option.slice(1)}`)}</SelectItem>
+                        <SelectItem key={option} value={option}>{effortLabel(option)}</SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
@@ -2157,8 +2306,6 @@ export function ModelDialog({
   )
   
   // ========== 高级内容 ==========
-  // 支持 thinking 的供应商
-  const supportsThinking = ['anthropic', 'google', 'deepseek', 'zhipu', 'moonshot', 'ollama'].includes(provider)
 
   const advancedContent = (
     <>
@@ -2229,7 +2376,10 @@ export function ModelDialog({
                 <Label className="text-sm font-medium">{t('thinkingEnabled')}</Label>
                 <p className="text-xs text-muted-foreground">{getThinkingHint(provider)}</p>
               </div>
-              <Switch checked={thinkingEnabled} onCheckedChange={setThinkingEnabled} />
+              <Switch checked={thinkingEnabled} onCheckedChange={(checked) => {
+                setThinkingEnabled(checked)
+                setThinkingConfigured(true)
+              }} />
             </div>
 
             {thinkingEnabled && (

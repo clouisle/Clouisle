@@ -14,8 +14,13 @@ from app.llm.types import (
 )
 from app.models.model import Model
 
-from ..luma_client import LumaClient
-from ..media_utils import append_prompt_directives, closest_aspect_ratio
+from ..luma_client import LumaClient, luma_image_reference, luma_output_url
+from ..media_utils import (
+    append_prompt_directives,
+    closest_aspect_ratio,
+    infer_format,
+    require_remote_url,
+)
 from .base import BaseImageAdapter
 
 
@@ -26,6 +31,7 @@ class LumaImageAdapter(BaseImageAdapter):
         self.model_config = model_config
         self.client = LumaClient(model_config)
         self.model_id = model_config.model_id
+        self.agents_api = self.client.agents_api
 
     async def generate(
         self, request: ImageGenerationRequest
@@ -52,12 +58,30 @@ class LumaImageAdapter(BaseImageAdapter):
             "aspect_ratio": closest_aspect_ratio(request.width, request.height),
         }
 
-        if request.seed is not None:
+        if request.seed is not None and not self.agents_api:
             payload["seed"] = request.seed
-        if request.extra_params:
-            payload.update(request.extra_params)
+        payload.update(self._get_effective_extra_params(request))
 
-        generation = await self.client.create_generation("/generations/image", payload)
+        path = "/generations/image"
+        if self.agents_api:
+            path = "/v1/generations"
+            payload["type"] = "image"
+            if request.images:
+                payload["image_ref"] = [
+                    luma_image_reference(image, self.model_id)
+                    for image in request.images
+                ]
+        elif request.images:
+            payload["image_ref"] = [
+                {
+                    "url": require_remote_url(
+                        image, provider="luma", model=self.model_id, field_name="images"
+                    ),
+                    "weight": 0.85,
+                }
+                for image in request.images
+            ]
+        generation = await self.client.create_generation(path, payload)
         generation_id = generation.get("id")
         if not generation_id:
             raise ProviderError(
@@ -82,7 +106,7 @@ class LumaImageAdapter(BaseImageAdapter):
             )
 
         assets = generation.get("assets") or {}
-        image_url = assets.get("image")
+        image_url = luma_output_url(generation) or assets.get("image")
         if not image_url:
             raise InvalidRequestError(
                 message=t("luma_image_generation_missing_asset"),
@@ -91,5 +115,5 @@ class LumaImageAdapter(BaseImageAdapter):
             )
 
         return GeneratedImage(
-            image=ImageContent(url=image_url, format="png"),
+            image=ImageContent(url=image_url, format=infer_format(image_url, "png")),
         )

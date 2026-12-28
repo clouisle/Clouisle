@@ -28,12 +28,12 @@ def translate_model_test_error(key, **kwargs):
         (ModelProvider.OPENAI, "OpenAIAdapter", None),
         (ModelProvider.ANTHROPIC, "AnthropicAdapter", None),
         (ModelProvider.GOOGLE, "GeminiAdapter", None),
-        (ModelProvider.XAI, "XAIAdapter", None),
-        (ModelProvider.AZURE_OPENAI, "OpenAICompatibleAdapter", "azure"),
+        (ModelProvider.XAI, "create_xai_chat_adapter", None),
+        (ModelProvider.AZURE_OPENAI, "AzureOpenAIAdapter", None),
         (ModelProvider.DEEPSEEK, "DeepSeekAdapter", None),
-        (ModelProvider.ZHIPU, "OpenAICompatibleAdapter", "zhipu"),
+        (ModelProvider.ZHIPU, "ZhipuAdapter", None),
         (ModelProvider.QWEN, "OpenAICompatibleAdapter", "qwen"),
-        (ModelProvider.BAICHUAN, "OpenAICompatibleAdapter", "baichuan"),
+        (ModelProvider.BAICHUAN, "BaichuanAdapter", None),
         (ModelProvider.MINIMAX, "OpenAICompatibleAdapter", "minimax"),
         (ModelProvider.CUSTOM, "OpenAICompatibleAdapter", "custom"),
         (ModelProvider.SILICONFLOW, "OpenAICompatibleAdapter", "siliconflow"),
@@ -43,7 +43,7 @@ def translate_model_test_error(key, **kwargs):
 async def test_chat_helper_selects_provider_adapter_and_forwards_config(
     provider, adapter_name, provider_hint
 ):
-    from app.llm.adapters import chat as chat_adapters
+    from app.llm import manager as chat_adapters
 
     adapter = SimpleNamespace(
         chat=AsyncMock(return_value=SimpleNamespace(content="ok"))
@@ -73,7 +73,7 @@ async def test_chat_helper_selects_provider_adapter_and_forwards_config(
 
 @pytest.mark.anyio
 async def test_chat_helper_rejects_empty_response():
-    from app.llm.adapters import chat as chat_adapters
+    from app.llm import manager as chat_adapters
 
     adapter = SimpleNamespace(chat=AsyncMock(return_value=SimpleNamespace(content="")))
     with patch.object(chat_adapters, "OpenAIAdapter", return_value=adapter):
@@ -83,6 +83,29 @@ async def test_chat_helper_rejects_empty_response():
             )
 
     assert exc_info.value.msg_key == "model_test_empty_response"
+
+
+@pytest.mark.anyio
+async def test_stt_helper_uses_silent_wav_to_probe_selected_model():
+    import base64
+    import io
+    import wave
+
+    probe = AsyncMock()
+    with patch(
+        "app.llm.adapters.audio.create_stt_adapter",
+        return_value=SimpleNamespace(transcribe=probe),
+    ) as factory:
+        await models_endpoint._test_stt_model(
+            ModelProvider.OPENAI, "gpt-transcribe", "sk-fixture", None, {}, {}
+        )
+
+    model = factory.call_args.args[0]
+    assert model.model_id == "gpt-transcribe"
+    audio = probe.await_args.args[0].audio
+    with wave.open(io.BytesIO(base64.b64decode(audio.base64))) as wav:
+        assert wav.getframerate() == 16000
+        assert wav.getnframes() == 16000
 
 
 @pytest.mark.anyio

@@ -20,9 +20,9 @@ from app.llm.types import (
 def build_model(**extra):
     return SimpleNamespace(
         provider="moonshot",
-        model_id="kimi-k2.6",
+        model_id=extra.pop("model_id", "kimi-k2.6"),
         api_key="test-key",
-        base_url="https://moonshot.test/v1",
+        base_url=extra.pop("base_url", "https://moonshot.test/v1"),
         config=extra.pop("config", {}),
         default_params=extra.pop("default_params", {}),
         max_output_tokens=extra.pop("max_output_tokens", None),
@@ -97,8 +97,10 @@ async def test_chat_builds_multimodal_request_and_normalizes_response():
     assert kwargs["temperature"] == 0.2
     assert kwargs["top_p"] == 0.7
     assert kwargs["max_tokens"] == 99
-    assert kwargs["thinking"] == {"type": "disabled"}
-    assert kwargs["extra_body"] == {"metadata": {"source": "test"}}
+    assert kwargs["extra_body"] == {
+        "metadata": {"source": "test"},
+        "thinking": {"type": "disabled"},
+    }
     assert response.content == "done"
     assert response.reasoning_content == "reasoning"
     assert response.usage.total_tokens == 8
@@ -131,7 +133,7 @@ async def test_chat_normalizes_tool_calls_and_tool_finish_reason():
         )
 
     kwargs = client.chat.completions.create.await_args.kwargs
-    assert kwargs["thinking"] == {"type": "enabled"}
+    assert kwargs["extra_body"] == {"thinking": {"type": "enabled"}}
     assert kwargs["tools"] == [
         {
             "type": "function",

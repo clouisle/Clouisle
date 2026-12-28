@@ -130,6 +130,7 @@ async def test_video_generate_uses_mocked_provider_clients_and_returns_status(
     create = AsyncMock(return_value=created)
     if adapter_class is PikaVideoAdapter:
         adapter.client = SimpleNamespace(
+            media_jobs=False,
             create_generation=create,
             get_generation=AsyncMock(
                 return_value={
@@ -169,6 +170,7 @@ async def test_video_generate_rejects_mocked_provider_response_without_task_id(
         model(adapter_class.__name__.split("Video")[0].lower(), "v1")
     )
     adapter.client = SimpleNamespace(
+        media_jobs=False,
         create_generation=AsyncMock(return_value={}),
         create_task=AsyncMock(return_value={}),
         config={},
@@ -230,7 +232,7 @@ async def test_openai_stt_posts_all_options_and_parses_verbose_response():
         "response_format": "verbose_json",
         "language": "en",
         "prompt": "Names",
-        "timestamp_granularities[]": "word,segment",
+        "timestamp_granularities[]": ["word", "segment"],
     }
 
 

@@ -220,8 +220,10 @@ async def test_chat_sends_tools_thinking_and_structured_passthrough(monkeypatch)
                 },
             }
         ],
-        "thinking": {"type": "enabled", "keep": "all"},
-        "extra_body": {"structured_outputs": True},
+        "extra_body": {
+            "structured_outputs": True,
+            "thinking": {"type": "enabled", "keep": "all"},
+        },
     }
     assert result.content == '{"answer":true}'
     assert result.reasoning_content == "thought"
@@ -264,9 +266,6 @@ async def test_chat_maps_finish_reasons_without_optional_fields(
 
     assert result.finish_reason == expected
     assert result.usage.total_tokens == 0
-    assert client.chat.completions.create.await_args.kwargs["thinking"] == {
-        "type": "disabled"
-    }
     assert client.chat.completions.create.await_args.kwargs["extra_body"] is None
     client.close.assert_awaited_once()
 
@@ -320,7 +319,7 @@ async def test_stream_emits_activity_content_reasoning_tools_and_finishes(monkey
     request = create.await_args.kwargs
     assert request["stream"] is True
     assert request["tools"][0]["function"]["name"] == "lookup"
-    assert request["thinking"] == {"type": "enabled"}
+    assert request["extra_body"] == {"thinking": {"type": "enabled"}}
     assert request["temperature"] == 0.1
     assert request["top_p"] == 0.9
     assert request["max_tokens"] == 50

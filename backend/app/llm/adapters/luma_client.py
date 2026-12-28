@@ -18,6 +18,33 @@ from app.llm.errors import (
     RateLimitError,
     TaskNotFoundError,
 )
+from app.llm.types import ImageContent
+from app.models.model import ModelProvider, ModelType, get_effective_model_base_url
+
+from .media_utils import image_content_to_data_uri, parse_image_data_url
+
+
+def luma_output_url(generation: dict[str, Any]) -> str | None:
+    outputs = generation.get("output")
+    if isinstance(outputs, list):
+        for output in outputs:
+            if isinstance(output, dict) and isinstance(output.get("url"), str):
+                return output["url"]
+    return None
+
+
+def luma_image_reference(image: ImageContent, model_id: str) -> dict[str, str]:
+    value = image_content_to_data_uri(
+        image, provider="luma", model=model_id, field_name="images"
+    )
+    parsed = parse_image_data_url(value)
+    if parsed is not None:
+        data, image_format = parsed
+        mime_type = (
+            "image/jpeg" if image_format == "jpg" else f"image/{image_format or 'png'}"
+        )
+        return {"data": data, "media_type": mime_type}
+    return {"url": value}
 
 
 class LumaClient:
@@ -29,9 +56,17 @@ class LumaClient:
         self.model_id = model_config.model_id
         self.api_key = model_config.api_key
         self.config = getattr(model_config, "config", None) or {}
-        self.base_url = (
-            model_config.base_url or "https://api.lumalabs.ai/dream-machine/v1"
-        ).rstrip("/")
+        self.agents_api = self.model_id.lower() in {"uni-1", "uni-1-max", "ray-3.2"}
+        model_type = (
+            ModelType.TEXT_TO_VIDEO
+            if self.model_id.lower().startswith("ray-")
+            else ModelType.TEXT_TO_IMAGE
+        )
+        base_url = get_effective_model_base_url(
+            ModelProvider.LUMA, model_type, model_config.base_url, self.model_id
+        )
+        assert base_url is not None
+        self.base_url = base_url.rstrip("/")
         self.timeout = float(self.config.get("timeout", 180))
         self.poll_interval = max(float(self.config.get("poll_interval_seconds", 5)), 1)
         self.task_timeout = max(float(self.config.get("task_timeout_seconds", 300)), 5)
@@ -129,7 +164,8 @@ class LumaClient:
         return await self._request("POST", path, json=payload)
 
     async def get_generation(self, generation_id: str) -> dict[str, Any]:
-        return await self._request("GET", f"/generations/{generation_id}")
+        prefix = "/v1" if self.agents_api else ""
+        return await self._request("GET", f"{prefix}/generations/{generation_id}")
 
     async def wait_for_generation(self, generation_id: str) -> dict[str, Any]:
         elapsed = 0.0

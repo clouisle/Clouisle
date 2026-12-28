@@ -83,9 +83,8 @@ def test_payload_uses_defaults_legacy_references_and_filters_managed_fields():
         "model": "fake-image-model",
         "prompt": "A fake landscape",
         "image_size": "1024x1024",
-        "batch_size": 1,
         "negative_prompt": "default blur",
-        "image": "https://images.example/reference.png",
+        "images": [{"url": "https://images.example/reference.png"}],
         "num_inference_steps": 20,
         "guidance_scale": 6.5,
         "custom": "kept",
@@ -99,7 +98,7 @@ def test_payload_uses_defaults_legacy_references_and_filters_managed_fields():
 
 
 def test_payload_converts_three_explicit_reference_images():
-    adapter = build_adapter()
+    adapter = build_adapter(model_id="Qwen/Qwen-Image-Edit-2509")
 
     payload = adapter._build_payload(
         ImageGenerationRequest(
@@ -113,12 +112,14 @@ def test_payload_converts_three_explicit_reference_images():
         )
     )
 
-    assert payload["image"] == "https://images.example/one.png"
-    assert payload["image2"] == "data:image/png;base64,ZmFrZQ=="
-    assert payload["image3"] == "data:image/png;base64,cG5n"
+    assert payload["images"] == [
+        {"url": "https://images.example/one.png"},
+        {"url": "data:image/png;base64,ZmFrZQ=="},
+        {"url": "data:image/png;base64,cG5n"},
+    ]
 
     with pytest.raises(InvalidRequestError, match="up to 3"):
-        adapter._build_reference_image_fields(
+        adapter._build_references(
             ImageGenerationRequest(
                 prompt="Too many fakes",
                 images=[ImageContent(base64="Zg==")] * 4,

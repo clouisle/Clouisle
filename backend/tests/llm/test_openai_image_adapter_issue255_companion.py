@@ -14,7 +14,8 @@ from app.llm.errors import (
     ProviderError,
     RateLimitError,
 )
-from app.llm.types import ImageGenerationRequest
+from app.llm.adapters.image.openai_responses import OpenAIResponsesImageAdapter
+from app.llm.types import ImageContent, ImageGenerationRequest
 
 
 class Provider(Enum):
@@ -117,7 +118,7 @@ def test_gpt_image_payload_precedence_and_passthrough():
         )
     )
     assert explicit["quality"] == "low"
-    assert explicit["seed"] == 0
+    assert "seed" not in explicit
 
 
 def test_dalle_payload_variants_and_size_defaults():
@@ -251,3 +252,92 @@ def test_generate_translates_network_errors(network_error, message):
     with patch("app.llm.adapters.image.openai.t", side_effect=lambda key: key):
         with pytest.raises(ProviderError, match=message):
             run_generate(adapter(), network_error)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("provider", ["openai", "azure_openai"])
+async def test_new_gpt_image_requests_use_custom_dimensions_and_native_edits(provider):
+    model_config = SimpleNamespace(
+        provider=provider,
+        model_id="gpt-image-2.6-sunburst",
+        api_key="test-key",
+        base_url=None if provider == "openai" else "https://example.openai.azure.com",
+        config={"deployment_name": "image-production"},
+        default_params={"complexity": "medium", "output_format": "webp"},
+    )
+    instance = OpenAIImageAdapter(model_config)
+    client = AsyncMock()
+    client.__aenter__.return_value = client
+    client.post.return_value = httpx2.Response(
+        200, json={"data": [{"b64_json": "aW1hZ2U="}]}
+    )
+    with patch("app.llm.adapters.image.openai.httpx2.AsyncClient", return_value=client):
+        result = await instance.generate(
+            ImageGenerationRequest(
+                prompt="Change the flowers",
+                width=1536,
+                height=864,
+                quality="xhigh",
+                images=[ImageContent(base64="aQ==")],
+                extra_params={"input_fidelity": "high"},
+            )
+        )
+    call = client.post.await_args
+    assert call.kwargs["json"]["size"] == "1536x864"
+    assert call.kwargs["json"]["quality"] == "xhigh"
+    assert call.kwargs["json"]["complexity"] == "medium"
+    assert call.kwargs["json"]["images"] == [
+        {"image_url": "data:image/png;base64,aQ=="}
+    ]
+    assert "input_fidelity" not in call.kwargs["json"]
+    if provider == "azure_openai":
+        assert call.args == ("https://example.openai.azure.com/openai/v1/images/edits",)
+        assert call.kwargs["headers"]["api-key"] == "test-key"
+        assert call.kwargs["json"]["model"] == "image-production"
+    else:
+        assert call.args == ("https://api.openai.com/v1/images/edits",)
+        assert call.kwargs["headers"]["Authorization"] == "Bearer test-key"
+        assert call.kwargs["json"]["model"] == model_config.model_id
+    assert result.images[0].image.format == "webp"
+
+
+def test_responses_image_model_uses_new_quality_and_respects_actual_output_format():
+    instance = OpenAIResponsesImageAdapter(
+        SimpleNamespace(
+            provider="openai_responses",
+            model_id="gpt-6.3-astra",
+            api_key="key",
+            base_url=None,
+            default_params={
+                "image_model": "gpt-image-2.6-flare",
+                "input_fidelity": "high",
+            },
+        )
+    )
+    payload, output_format = instance._build_payload(
+        ImageGenerationRequest(prompt="Render", width=2048, height=1152, quality="max")
+    )
+    assert payload["model"] == "gpt-6.3-astra"
+    assert payload["tools"] == [
+        {
+            "type": "image_generation",
+            "model": "gpt-image-2.6-flare",
+            "size": "2048x1152",
+            "quality": "max",
+        }
+    ]
+    result = instance._parse_images(
+        SimpleNamespace(
+            output=[
+                {
+                    "type": "image_generation_call",
+                    "result": "aW1hZ2U=",
+                    "output_format": "webp",
+                    "revised_prompt": "Reframed",
+                }
+            ]
+        ),
+        output_format,
+    )
+    assert result[0].image.format == "webp"
+    assert result[0].revised_prompt == "Reframed"

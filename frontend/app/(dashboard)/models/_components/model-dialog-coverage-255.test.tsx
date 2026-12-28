@@ -129,6 +129,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true
 const providers = [
   { code: 'openai', base_url: 'https://api.openai.test' },
   { code: 'xai', base_url: 'https://api.xai.test' },
+  { code: 'deepseek', base_url: 'https://api.deepseek.test' },
   { code: 'anthropic', base_url: 'https://api.anthropic.test' },
   { code: 'google', base_url: 'https://api.google.test' },
   { code: 'azure_openai', base_url: 'https://azure.test' },
@@ -243,6 +244,30 @@ describe('model management dialog', () => {
     const content = JSON.stringify(renderer.toJSON())
     expect(content).toContain('xaiReasoningEffort')
     expect(content).toContain('xaiReasoningEffortHint')
+  })
+  test('changes legacy DeepSeek disabled settings to a valid provider effort', async () => {
+    const renderer = render({
+      model: {
+        id: 'deepseek-1', name: 'DeepSeek', provider: 'deepseek', model_id: 'deepseek-flash', model_type: 'chat',
+        base_url: 'https://api.deepseek.test', is_enabled: true, is_default: false, has_api_key: true,
+        default_params: { reasoning_effort: 'max' }, config: { thinking: { type: 'disabled' } },
+      } as React.ComponentProps<typeof ModelDialog>['model'],
+    })
+
+    const effort = renderer.root.findAllByType('select').find((candidate) =>
+      candidate.findAllByType('option').some((option) => option.props.value === 'max'),
+    )!
+    expect(effort.props.value).toBe('none')
+    expect(effort.findAllByType('option').map((option) => option.props.value)).toEqual([
+      'default', 'none', 'low', 'high', 'max',
+    ])
+
+    selectValue(renderer, 'low')
+    await act(async () => renderer.root.findByType('form').props.onSubmit({ preventDefault() {} }))
+
+    expect(updateModel).toHaveBeenCalledWith('deepseek-1', expect.objectContaining({
+      default_params: { reasoning_effort: 'low' }, config: null,
+    }))
   })
   test('reveals and edits the Anthropic thinking budget control', () => {
     const renderer = render({

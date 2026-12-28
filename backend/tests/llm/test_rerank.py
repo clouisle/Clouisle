@@ -167,6 +167,9 @@ class TestOpenAICompatibleRerankAdapter:
         ) == Usage(prompt_tokens=4, completion_tokens=2, total_tokens=6)
         assert adapter._parse_usage({"meta": ["invalid"]}) == Usage()
         assert adapter._parse_usage({"meta": "invalid"}) == Usage()
+        assert adapter._parse_usage(
+            {"meta": {"tokens": {"input_tokens": 150, "output_tokens": 10}}}
+        ) == Usage(prompt_tokens=150, completion_tokens=10, total_tokens=160)
 
     def test_rerank_posts_request_and_returns_parsed_response(self):
         adapter = self.build_adapter()
@@ -253,6 +256,79 @@ class TestModelManagerModelLookup:
 
 
 class TestRerankFactory:
+    def test_uses_native_zhipu_model_and_default_endpoint(self):
+        from app.llm.adapters.rerank.factory import create_rerank_adapter
+
+        config = SimpleNamespace(
+            provider=ModelProvider.ZHIPU, model_id="rerank", base_url=None, config={}
+        )
+        adapter = create_rerank_adapter(config)
+        assert isinstance(adapter, OpenAICompatibleRerankAdapter)
+        assert adapter._get_endpoint() == "https://open.bigmodel.cn/api/paas/v4/rerank"
+        assert adapter._parse_usage(
+            {"usage": {"prompt_tokens": 72, "total_tokens": 72}}
+        ) == Usage(prompt_tokens=72, total_tokens=72)
+
+    @pytest.mark.parametrize(
+        ("base_url", "path", "model", "payload"),
+        [
+            (
+                "https://dashscope.aliyuncs.com/compatible-mode/v1",
+                "/api/v1/services/rerank/text-rerank/text-rerank",
+                "qwen3-vl-rerank",
+                {
+                    "model": "qwen3-vl-rerank",
+                    "input": {
+                        "query": {"text": "question"},
+                        "documents": [{"text": "answer"}],
+                    },
+                    "parameters": {"top_n": 1, "return_documents": False},
+                },
+            ),
+            (
+                "https://workspace.cn-beijing.maas.aliyuncs.com/compatible-api/v1",
+                "/compatible-api/v1/reranks",
+                "qwen3.7-text-rerank",
+                {
+                    "model": "qwen3.7-text-rerank",
+                    "query": "question",
+                    "documents": ["answer"],
+                    "top_n": 1,
+                    "return_documents": False,
+                },
+            ),
+            (
+                "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+                "/api/v1/services/rerank/text-rerank/text-rerank",
+                "gte-rerank-v2",
+                {
+                    "model": "gte-rerank-v2",
+                    "input": {"query": "question", "documents": ["answer"]},
+                    "parameters": {"top_n": 1, "return_documents": False},
+                },
+            ),
+        ],
+    )
+    def test_selects_documented_qwen_rerank_wire_format(
+        self, base_url, path, model, payload
+    ):
+        from app.llm.adapters.rerank.dashscope_adapter import DashScopeRerankAdapter
+        from app.llm.adapters.rerank.factory import create_rerank_adapter
+
+        config = SimpleNamespace(
+            provider=ModelProvider.QWEN, model_id=model, base_url=base_url, config={}
+        )
+        adapter = create_rerank_adapter(config)
+        assert isinstance(adapter, DashScopeRerankAdapter)
+        assert adapter._get_endpoint().endswith(path)
+        assert adapter._build_payload("question", ["answer"], 1) == payload
+        assert (
+            adapter._parse_results(
+                {"output": {"results": [{"index": 0, "relevance_score": 0.8}]}}
+            )[0].score
+            == 0.8
+        )
+
     def test_factory_uses_native_adapter_for_siliconflow_host(self):
         model_config = SimpleNamespace(
             provider="openai",

@@ -161,6 +161,51 @@ def test_image_size_boundaries_and_aspect_ratio(dimensions, expected):
     assert not adapter("gemini-2.5-flash-image")._supports_image_size()
 
 
+def test_latest_nano_banana_image_config_and_thought_parts():
+    google = adapter("gemini-nano-banana-3")
+    config = google._build_generation_config(
+        ImageGenerationRequest(prompt="draw", width=4096, height=512),
+        overrides={
+            "background": "TRANSPARENT",
+            "image_size": "8K",
+            "thinking_level": "medium",
+            "max_output_tokens": 3000,
+        },
+        seed_offset=0,
+    )
+    assert config["image_config"] == {
+        "aspect_ratio": "8:1",
+        "image_size": "8K",
+        "background": "TRANSPARENT",
+    }
+    assert config["thinking_config"] == {"thinking_level": "MEDIUM"}
+    assert "max_output_tokens" not in config
+
+    response = response_with_image()
+    response.candidates[0].content.parts.insert(
+        0,
+        SimpleNamespace(
+            thought=True,
+            text="private",
+            inline_data=SimpleNamespace(data=b"thought image", mime_type="image/png"),
+        ),
+    )
+    result = google._parse_generated_images(response, fallback_seed=None)
+    assert len(result) == 1
+    assert result[0].revised_prompt == "revised"
+
+    lite = adapter("gemini-3.1-flash-lite-image")
+    assert lite._infer_image_size(4096, 4096) == "1K"
+    with pytest.raises(InvalidRequestError, match="only 1K"):
+        lite._build_generation_config(
+            ImageGenerationRequest(prompt="draw"),
+            overrides={"image_size": "4K"},
+            seed_offset=0,
+        )
+    flash = adapter("gemini-3.1-flash-image")
+    assert flash._infer_image_size(512, 512) == "512"
+
+
 def test_response_modalities_defaults_and_missing_image():
     google = adapter()
     assert google._normalize_response_modalities(None) == ["TEXT", "IMAGE"]

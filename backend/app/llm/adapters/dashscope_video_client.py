@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx2
 
@@ -18,6 +19,7 @@ from app.llm.errors import (
     RateLimitError,
     TaskNotFoundError,
 )
+from app.models.model import ModelProvider, ModelType, get_effective_model_base_url
 
 
 class DashScopeVideoClient:
@@ -30,8 +32,22 @@ class DashScopeVideoClient:
         self.api_key = model_config.api_key
         self.config = getattr(model_config, "config", None) or {}
         self.base_url = (
-            model_config.base_url or "https://dashscope.aliyuncs.com/api/v1"
+            get_effective_model_base_url(
+                ModelProvider.QWEN, ModelType.TEXT_TO_VIDEO, model_config.base_url
+            )
+            or ""
         ).rstrip("/")
+        endpoint = urlsplit(self.base_url)
+        if (
+            endpoint.hostname
+            in {
+                "dashscope.aliyuncs.com",
+                "dashscope-intl.aliyuncs.com",
+                "dashscope-us.aliyuncs.com",
+            }
+            and endpoint.path == "/compatible-mode/v1"
+        ):
+            self.base_url = endpoint._replace(path="/api/v1").geturl()
         self.timeout = float(self.config.get("timeout", 180))
         self.poll_interval = max(float(self.config.get("poll_interval_seconds", 5)), 1)
         self.task_timeout = max(float(self.config.get("task_timeout_seconds", 300)), 5)
@@ -128,7 +144,7 @@ class DashScopeVideoClient:
         self,
         payload: dict[str, Any],
         *,
-        path: str = "/services/aigc/video-generation/generation",
+        path: str = "/services/aigc/video-generation/video-synthesis",
     ) -> dict[str, Any]:
         return await self._request(
             "POST",
@@ -146,7 +162,7 @@ class DashScopeVideoClient:
             task = await self.get_task(task_id)
             output = task.get("output", {})
             status = str(output.get("task_status", "")).upper()
-            if status in {"SUCCEEDED", "FAILED"}:
+            if status in {"SUCCEEDED", "FAILED", "CANCELED", "CANCELLED"}:
                 return task
 
             await asyncio.sleep(self.poll_interval)

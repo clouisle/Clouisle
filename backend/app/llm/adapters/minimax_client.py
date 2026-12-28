@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx2
 
@@ -18,26 +19,33 @@ from app.llm.errors import (
     RateLimitError,
     TaskNotFoundError,
 )
+from app.models.model import ModelProvider, ModelType, get_effective_model_base_url
 
 
 class MiniMaxClient:
     """Thin async client for MiniMax media APIs."""
 
-    def __init__(self, model_config: Any):
+    def __init__(self, model_config: Any, *, model_type: ModelType | None = None):
         self.provider = "minimax"
         self.model_id = model_config.model_id
         self.api_key = model_config.api_key
         self.config = getattr(model_config, "config", None) or {}
-        self.base_url = (model_config.base_url or "https://api.minimax.chat/v1").rstrip(
-            "/"
+        base_url = get_effective_model_base_url(
+            ModelProvider.MINIMAX, model_type, model_config.base_url, self.model_id
         )
+        assert base_url is not None
+        self.base_url = base_url.rstrip("/")
         self.timeout = float(self.config.get("timeout", 300))
 
     def _build_url(self, path: str) -> str:
         normalized = path if path.startswith("/") else f"/{path}"
-        if self.base_url.endswith("/v1") and normalized.startswith("/v1/"):
-            normalized = normalized[3:]
-        return f"{self.base_url}{normalized}"
+        base = self.base_url
+        if normalized.startswith(("/v1/", "/v2/")):
+            if base.endswith(("/v1", "/v2")):
+                base = base[:-3]
+        elif not urlsplit(base).path:
+            base = f"{base}/v1"
+        return f"{base}{normalized}"
 
     def _headers(self) -> dict[str, str]:
         return build_llm_client_headers(

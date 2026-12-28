@@ -1,7 +1,5 @@
 """
-Ollama Chat 适配器
-
-支持 Ollama 本地模型，包括 think 参数和 thinking 字段提取。
+Ollama Chat Completions 适配器。
 """
 
 import logging
@@ -33,17 +31,24 @@ class OllamaAdapter(BaseChatAdapter):
 
     特点：
     - OpenAI 兼容接口
-    - 支持 think 参数（Boolean）：控制思考模型是否思考
-    - 支持 thinking 字段提取：包含模型的思考过程
+    - 支持 reasoning_effort 和思考内容回传
     - 本地部署，支持各种开源模型
     """
 
     DEFAULT_BASE_URL = "http://localhost:11434/v1"
 
     def get_passthrough_body(self) -> dict[str, Any]:
-        """Return Ollama-specific options through the OpenAI SDK escape hatch."""
+        """Translate the product thinking control to the OpenAI-compatible API."""
         body = super().get_passthrough_body()
-        body["think"] = self.thinking_enabled
+        thinking = self.get_effective_thinking()
+        if thinking is not None and not self.thinking_enabled:
+            body.pop("reasoning", None)
+            body["reasoning_effort"] = "none"
+        elif self.reasoning_effort is not None:
+            body.pop("reasoning", None)
+            body["reasoning_effort"] = self.reasoning_effort
+        elif thinking is not None and "reasoning" not in body:
+            body.setdefault("reasoning_effort", "medium")
         return body
 
     def _get_base_url(self) -> str:
@@ -105,10 +110,10 @@ class OllamaAdapter(BaseChatAdapter):
                 "content": content if content else "",
             }
 
-            # Ollama 支持 thinking 字段
+            # Chat Completions calls the native thinking field `reasoning`.
             if role_value == MessageRole.ASSISTANT.value:
                 if msg.reasoning_content is not None:
-                    msg_dict["thinking"] = msg.reasoning_content
+                    msg_dict["reasoning"] = msg.reasoning_content
 
             # 处理工具调用
             if msg.tool_calls:
@@ -249,6 +254,7 @@ class OllamaAdapter(BaseChatAdapter):
                 "model": self.model_id,
                 "messages": ollama_messages,
                 "stream": True,
+                "stream_options": {"include_usage": True},
             }
 
             if self.temperature is not None:

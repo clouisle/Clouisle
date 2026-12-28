@@ -39,8 +39,16 @@ _SILICONFLOW_IMAGE_EXTRA_PARAM_KEYS = {
     "image",
     "image2",
     "image3",
+    "images",
 }
 _SILICONFLOW_IMAGE_REFERENCE_FIELDS = ("image", "image2", "image3")
+_IMAGE_SIZE_UNSUPPORTED = {"qwen/qwen-image-edit", "qwen/qwen-image-edit-2509"}
+_IMAGE_REFERENCE_LIMITS = {
+    "qwen/qwen-image-edit": 1,
+    "qwen/qwen-image-edit-2509": 3,
+    "kwai-kolors/kolors": 1,
+    "sensenova/sensenova-u1.6-8b-mot": 4,
+}
 
 
 class SiliconFlowImageAdapter(BaseImageAdapter):
@@ -66,15 +74,21 @@ class SiliconFlowImageAdapter(BaseImageAdapter):
                 "Content-Type": "application/json",
             }
         )
+        images: list[GeneratedImage] = []
         try:
             async with httpx2.AsyncClient(
                 timeout=self._get_request_timeout()
             ) as client:
-                response = await client.post(
-                    self._build_url("/images/generations"),
-                    json=payload,
-                    headers=headers,
-                )
+                for index in range(request.num_images):
+                    image_payload = dict(payload)
+                    if "seed" in image_payload:
+                        image_payload["seed"] += index
+                    response = await client.post(
+                        self._build_url("/images/generations"),
+                        json=image_payload,
+                        headers=headers,
+                    )
+                    images.extend(self._parse_response(response).images)
         except httpx2.TimeoutException as exc:
             raise ProviderError(
                 message=t("siliconflow_request_timeout"),
@@ -88,8 +102,10 @@ class SiliconFlowImageAdapter(BaseImageAdapter):
                 model=self.model_id,
             ) from exc
 
-        self._raise_for_status(response)
+        return ImageGenerationResponse(images=images, model=self.model_id)
 
+    def _parse_response(self, response: httpx2.Response) -> ImageGenerationResponse:
+        self._raise_for_status(response)
         try:
             data = response.json()
         except ValueError as exc:
@@ -114,9 +130,9 @@ class SiliconFlowImageAdapter(BaseImageAdapter):
                 request.prompt,
                 f"Style: {request.style}" if request.style else None,
             ),
-            "image_size": f"{request.width}x{request.height}",
-            "batch_size": request.num_images,
         }
+        if self.model_id.lower() not in _IMAGE_SIZE_UNSUPPORTED:
+            payload["image_size"] = f"{request.width}x{request.height}"
 
         negative_prompt = self._get_effective_param(
             request,
@@ -135,12 +151,12 @@ class SiliconFlowImageAdapter(BaseImageAdapter):
             payload["seed"] = seed
 
         include_keys = {"num_inference_steps", "guidance_scale", "cfg"}
-        if not request.images:
-            include_keys.update(_SILICONFLOW_IMAGE_REFERENCE_FIELDS)
         payload.update(
             self._get_effective_extra_params(request, include_keys=include_keys)
         )
-        payload.update(self._build_reference_image_fields(request))
+        references = self._build_references(request)
+        if references:
+            payload["images"] = references
 
         passthrough_extra_params = dict(request.extra_params or {})
         for managed_key in {
@@ -157,34 +173,54 @@ class SiliconFlowImageAdapter(BaseImageAdapter):
 
         return payload
 
-    def _build_reference_image_fields(
+    def _build_references(
         self, request: ImageGenerationRequest
-    ) -> dict[str, str]:
-        if not request.images:
-            return {}
-
-        if len(request.images) > len(_SILICONFLOW_IMAGE_REFERENCE_FIELDS):
+    ) -> list[dict[str, str]]:
+        if request.images:
+            references = [
+                {
+                    "url": media_content_to_data_uri(
+                        image,
+                        default_mime="image/png",
+                        provider=self.provider,
+                        model=self.model_id,
+                        field_name="images",
+                    )
+                }
+                for image in request.images
+            ]
+        else:
+            params = self._get_effective_extra_params(
+                request, include_keys={"images", *_SILICONFLOW_IMAGE_REFERENCE_FIELDS}
+            )
+            references = params.get("images")
+            if references is None:
+                references = [
+                    {"url": params[key]}
+                    for key in _SILICONFLOW_IMAGE_REFERENCE_FIELDS
+                    if key in params
+                ]
+        limit = _IMAGE_REFERENCE_LIMITS.get(self.model_id.lower())
+        if not isinstance(references, list) or any(
+            not isinstance(item, dict)
+            or not isinstance(item.get("url"), str)
+            or not item["url"].strip()
+            for item in references
+        ):
             raise InvalidRequestError(
-                message="SiliconFlow supports up to 3 reference images",
+                message=t("invalid_request"),
                 field="images",
                 provider=self.provider,
                 model=self.model_id,
             )
-
-        return {
-            field_name: media_content_to_data_uri(
-                image,
-                default_mime="image/png",
+        if limit is not None and len(references) > limit:
+            raise InvalidRequestError(
+                message=f"SiliconFlow supports up to {limit} reference images for {self.model_id}",
+                field="images",
                 provider=self.provider,
                 model=self.model_id,
-                field_name=field_name,
             )
-            for field_name, image in zip(
-                _SILICONFLOW_IMAGE_REFERENCE_FIELDS,
-                request.images,
-                strict=False,
-            )
-        }
+        return [{"url": item["url"]} for item in references]
 
     def _parse_response_data(self, data: dict[str, Any]) -> ImageGenerationResponse:
         seed = self._extract_seed(data)

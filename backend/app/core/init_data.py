@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 from contextlib import asynccontextmanager
 from typing import Any
@@ -65,8 +66,9 @@ async def migrate_model_input_modalities() -> None:
 
 
 async def init_model_endpoint_allowlist() -> None:
-    """Seed the endpoint allowlist once from defaults and existing models."""
+    """Seed endpoint origins and update an untouched revision-24 allowlist."""
     from app.core.model_endpoint_policy import (
+        CURRENT_PROVIDER_ORIGINS,
         DEFAULT_MODEL_ENDPOINT_ALLOWLIST,
         MODEL_ENDPOINT_ALLOWLIST_MAX_ENTRIES,
         MODEL_ENDPOINT_ALLOWLIST_SETTING,
@@ -78,6 +80,18 @@ async def init_model_endpoint_allowlist() -> None:
 
     existing = await SiteSetting.filter(key=MODEL_ENDPOINT_ALLOWLIST_SETTING).first()
     if existing:
+        previous_default = [
+            origin
+            for origin in DEFAULT_MODEL_ENDPOINT_ALLOWLIST
+            if origin not in CURRENT_PROVIDER_ORIGINS
+        ]
+        if existing.value_type == "json" and existing.value == json.dumps(
+            previous_default
+        ):
+            # Match the old value so a concurrent administrator edit wins.
+            await SiteSetting.filter(id=existing.id, value=existing.value).update(
+                value=json.dumps(DEFAULT_MODEL_ENDPOINT_ALLOWLIST)
+            )
         return
 
     allowlist = list(DEFAULT_MODEL_ENDPOINT_ALLOWLIST)

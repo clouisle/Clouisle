@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx2
 
@@ -18,6 +19,7 @@ from app.llm.errors import (
     RateLimitError,
     TaskNotFoundError,
 )
+from app.models.model import ModelProvider, ModelType, get_effective_model_base_url
 
 
 class PikaClient:
@@ -29,7 +31,17 @@ class PikaClient:
         self.model_id = model_config.model_id
         self.api_key = model_config.api_key
         self.config = getattr(model_config, "config", None) or {}
-        self.base_url = (model_config.base_url or "https://api.pika.art/v1").rstrip("/")
+        base_url = get_effective_model_base_url(
+            ModelProvider.PIKA,
+            ModelType.TEXT_TO_VIDEO,
+            model_config.base_url,
+            self.model_id,
+        )
+        assert base_url is not None
+        self.base_url = base_url.rstrip("/")
+        self.media_jobs = self.config.get("api_format") == "media_jobs" or (
+            urlsplit(self.base_url).hostname == "api.dev.pika.art"
+        )
         self.timeout = float(self.config.get("timeout", 180))
         self.poll_interval = max(float(self.config.get("poll_interval_seconds", 5)), 1)
         self.task_timeout = max(float(self.config.get("task_timeout_seconds", 300)), 5)
@@ -41,9 +53,14 @@ class PikaClient:
         return f"{self.base_url}{normalized}"
 
     def _headers(self) -> dict[str, str]:
+        auth = (
+            {"X-API-Key": str(self.api_key)}
+            if self.media_jobs
+            else {"Authorization": f"Bearer {self.api_key}"}
+        )
         return build_llm_client_headers(
             {
-                "Authorization": f"Bearer {self.api_key}",
+                **auth,
                 "Content-Type": "application/json",
             }
         )
@@ -126,14 +143,15 @@ class PikaClient:
         return await self._request("POST", path, json=payload)
 
     async def get_generation(self, generation_id: str) -> dict[str, Any]:
-        return await self._request("GET", f"/generate/{generation_id}")
+        path = "/v1/media/jobs" if self.media_jobs else "/generate"
+        return await self._request("GET", f"{path}/{generation_id}")
 
     async def wait_for_generation(self, generation_id: str) -> dict[str, Any]:
         elapsed = 0.0
         while elapsed <= self.task_timeout:
             generation = await self.get_generation(generation_id)
             status = str(generation.get("status", "")).lower()
-            if status in {"finished", "failed"}:
+            if status in {"finished", "completed", "failed", "cancelled"}:
                 return generation
 
             await asyncio.sleep(self.poll_interval)

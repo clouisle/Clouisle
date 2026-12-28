@@ -1,3 +1,4 @@
+import json
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, call
@@ -119,7 +120,13 @@ async def test_model_endpoint_allowlist_preserves_existing_setting(monkeypatch) 
     monkeypatch.setattr(
         SiteSetting,
         "filter",
-        lambda **_kwargs: SimpleNamespace(first=AsyncMock(return_value=object())),
+        lambda **_kwargs: SimpleNamespace(
+            first=AsyncMock(
+                return_value=SimpleNamespace(
+                    value_type="json", value='["https://custom.example.test"]'
+                )
+            )
+        ),
     )
     model_all = AsyncMock()
     monkeypatch.setattr(Model, "all", model_all)
@@ -127,6 +134,26 @@ async def test_model_endpoint_allowlist_preserves_existing_setting(monkeypatch) 
     await init_data.init_model_endpoint_allowlist()
 
     model_all.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_model_endpoint_allowlist_upgrades_previous_defaults(monkeypatch) -> None:
+    current = model_endpoint_policy.DEFAULT_MODEL_ENDPOINT_ALLOWLIST
+    added = model_endpoint_policy.CURRENT_PROVIDER_ORIGINS
+    previous = json.dumps([origin for origin in current if origin not in added])
+    existing = SimpleNamespace(id="allowlist", value=previous, value_type="json")
+    update = AsyncMock()
+    query = MagicMock(
+        return_value=SimpleNamespace(
+            first=AsyncMock(return_value=existing), update=update
+        )
+    )
+    monkeypatch.setattr(SiteSetting, "filter", query)
+
+    await init_data.init_model_endpoint_allowlist()
+
+    query.assert_called_with(id=existing.id, value=previous)
+    update.assert_awaited_once_with(value=json.dumps(current))
 
 
 @pytest.mark.asyncio

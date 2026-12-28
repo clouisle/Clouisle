@@ -44,9 +44,9 @@ def test_configuration_url_and_headers_cover_defaults_and_normalization():
 
     assert default.timeout == 300
     assert default._build_url("v1/image_generation") == (
-        "https://api.minimax.chat/v1/image_generation"
+        "https://api.minimax.cn/v1/image_generation"
     )
-    assert default._build_url("tasks") == "https://api.minimax.chat/v1/tasks"
+    assert default._build_url("tasks") == "https://api.minimax.cn/v1/tasks"
     assert custom.timeout == 12.5
     assert custom.base_url == "https://minimax.invalid/api"
     assert custom._build_url("/v1/tasks") == "https://minimax.invalid/api/v1/tasks"
@@ -77,7 +77,7 @@ async def test_request_returns_json_and_forwards_all_arguments(monkeypatch):
     assert result["task_id"] == "task-1"
     request.assert_awaited_once_with(
         "POST",
-        "https://api.minimax.chat/v1/video_generation",
+        "https://api.minimax.cn/v1/video_generation",
         json={"prompt": "fake"},
         params={"x": 1},
         headers=build_llm_client_headers(

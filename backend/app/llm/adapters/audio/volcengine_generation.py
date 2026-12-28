@@ -25,13 +25,18 @@ from app.llm.types import (
     AudioGenerationResponse,
 )
 from app.llm.types.base import MediaContent
-from app.models.model import Model
+from app.models.model import (
+    Model,
+    ModelProvider,
+    ModelType,
+    get_effective_model_base_url,
+)
 
 from .base import BaseAudioGenerationAdapter
 
 
 class VolcengineAudioGenerationAdapter(BaseAudioGenerationAdapter):
-    """Seed Audio 1.0 through OpenSpeech's documented HTTP endpoint."""
+    """Seed Audio 1.0 OpenSpeech and 1.5 Ark synchronous generation."""
 
     provider = "volcengine"
     default_base_url = "https://openspeech.bytedance.com/api/v3/tts/create"
@@ -41,7 +46,16 @@ class VolcengineAudioGenerationAdapter(BaseAudioGenerationAdapter):
         self.model_config = model_config
         self.model_id = model_config.model_id
         self.api_key = model_config.api_key
-        self.base_url = (model_config.base_url or self.default_base_url).rstrip("/")
+        self.ark = self.model_id.lower().startswith("doubao-seed-audio-1-5")
+        self.base_url = (
+            get_effective_model_base_url(
+                ModelProvider.VOLCENGINE,
+                ModelType.AUDIO_GENERATION,
+                model_config.base_url,
+                self.model_id,
+            )
+            or self.default_base_url
+        ).rstrip("/")
         self.default_params = getattr(model_config, "default_params", None) or {}
         self.config = getattr(model_config, "config", None) or {}
 
@@ -49,12 +63,16 @@ class VolcengineAudioGenerationAdapter(BaseAudioGenerationAdapter):
         self, request: AudioGenerationRequest
     ) -> AudioGenerationResponse:
         payload, audio_format = await asyncio.to_thread(self._build_payload, request)
-        headers = await get_llm_client_headers(
-            {
-                "Content-Type": "application/json",
+        auth = (
+            {"Authorization": f"Bearer {self.api_key}"}
+            if self.ark
+            else {
                 "X-Api-Key": str(self.api_key),
                 "X-Api-Request-Id": str(uuid4()),
             }
+        )
+        headers = await get_llm_client_headers(
+            {"Content-Type": "application/json", **auth}
         )
 
         try:
@@ -97,6 +115,21 @@ class VolcengineAudioGenerationAdapter(BaseAudioGenerationAdapter):
 
         audio = result.get("audio")
         url = result.get("url")
+        duration = self._optional_float(result.get("duration"))
+        if self.ark:
+            audios = (result.get("content") or {}).get("audios") or []
+            url = next(
+                (
+                    entry["url"]
+                    for entry in audios
+                    if isinstance(entry, dict) and entry.get("url")
+                ),
+                None,
+            )
+            duration_ms = self._optional_float(
+                (result.get("usage") or {}).get("duration_ms")
+            )
+            duration = duration_ms / 1000 if duration_ms is not None else None
         if not audio and not url:
             raise ProviderError(
                 message="Volcengine Seed Audio returned no audio",
@@ -108,7 +141,7 @@ class VolcengineAudioGenerationAdapter(BaseAudioGenerationAdapter):
             audio=AudioContent(
                 base64=str(audio) if audio else None,
                 url=str(url) if url else None,
-                duration=self._optional_float(result.get("duration")),
+                duration=duration,
                 format=audio_format,
             ),
             model=self.model_id,
@@ -123,14 +156,17 @@ class VolcengineAudioGenerationAdapter(BaseAudioGenerationAdapter):
                 provider=self.provider,
                 model=self.model_id,
             )
+        if self.ark:
+            return self._build_ark_payload(request)
         if self.model_id != "seed-audio-1.0":
             raise InvalidRequestError(
-                message="Volcengine audio generation requires seed-audio-1.0",
+                message="Unsupported Volcengine Seed Audio model",
                 field="model_id",
                 provider=self.provider,
                 model=self.model_id,
             )
-        if request.image and request.audio_references:
+        speaker = request.extra_params.get("speaker", self._value("speaker"))
+        if request.image and (request.audio_references or speaker):
             raise InvalidRequestError(
                 message="Seed Audio image and audio references cannot be combined",
                 field="references",
@@ -151,8 +187,15 @@ class VolcengineAudioGenerationAdapter(BaseAudioGenerationAdapter):
                 model=self.model_id,
             )
 
-        sample_rate = int(self._value("sample_rate", 24000))
-        if sample_rate not in {8000, 16000, 24000, 32000, 44100, 48000}:
+        sample_rates = {8000, 16000, 24000, 32000, 44100, 48000}
+        if audio_format == "ogg_opus":
+            sample_rates = {48000}
+        elif audio_format in {"wav", "pcm"}:
+            sample_rates.add(40000)
+        sample_rate = int(
+            self._value("sample_rate", 48000 if audio_format == "ogg_opus" else 24000)
+        )
+        if sample_rate not in sample_rates:
             raise InvalidRequestError(
                 message=f"Unsupported Seed Audio sample rate: {sample_rate}",
                 field="sample_rate",
@@ -175,8 +218,20 @@ class VolcengineAudioGenerationAdapter(BaseAudioGenerationAdapter):
                 self._reference(reference, "audio")
                 for reference in request.audio_references
             )
+        if speaker:
+            references.append({"speaker": str(speaker)})
+        if len(references) > 3:
+            raise InvalidRequestError(
+                message="Seed Audio supports up to three audio or speaker references",
+                field="references",
+                provider=self.provider,
+                model=self.model_id,
+            )
         if references:
             payload["references"] = references
+        watermark = request.extra_params.get("watermark", self._value("watermark"))
+        if watermark is not None:
+            payload["watermark"] = watermark
 
         allowed = {
             "speech_rate",
@@ -188,6 +243,66 @@ class VolcengineAudioGenerationAdapter(BaseAudioGenerationAdapter):
             value = request.extra_params.get(key, self._value(key))
             if value is not None:
                 payload["audio_config"][key] = value
+        return payload, audio_format
+
+    def _build_ark_payload(
+        self, request: AudioGenerationRequest
+    ) -> tuple[dict[str, Any], str]:
+        audio_format = (
+            request.format
+            if "format" in request.model_fields_set
+            else self._value("format", "wav")
+        )
+        sample_rate = int(
+            self._value("sample_rate", 48000 if audio_format == "ogg_opus" else 44100)
+        )
+        sample_rates = (
+            {48000}
+            if audio_format == "ogg_opus"
+            else {8000, 16000, 24000, 32000, 44100, 48000}
+        )
+        if (
+            audio_format not in self.supported_formats
+            or sample_rate not in sample_rates
+        ):
+            raise InvalidRequestError(
+                message="Unsupported Seed Audio format or sample rate"
+            )
+        content: list[dict[str, Any]] = [{"type": "text", "text": request.prompt}]
+        references: list[tuple[str, MediaContent]] = [
+            ("audio", ref) for ref in request.audio_references
+        ]
+        if request.image:
+            references.append(("image", request.image))
+        for kind, media in references:
+            reference = self._reference(media, kind)
+            key = f"{kind}_url"
+            url = reference.get(key)
+            if url is None:
+                extension = getattr(media, "format", "")
+                mime = (
+                    media.mime_type
+                    or mimetypes.guess_type(
+                        media.file_path or f"reference.{extension}"
+                    )[0]
+                )
+                if mime == "audio/x-wav":
+                    mime = "audio/wav"
+                mime = mime or ("image/png" if kind == "image" else "audio/wav")
+                url = f"data:{mime};base64,{reference[f'{kind}_data']}"
+            content.append(
+                {"type": key, key: {"url": url}, "role": f"reference_{kind}"}
+            )
+
+        payload: dict[str, Any] = {
+            "model": self.model_id,
+            "content": content,
+            "output_format": audio_format,
+            "audio_config": {"sample_rate": sample_rate},
+        }
+        watermark = request.extra_params.get("watermark", self._value("watermark"))
+        if watermark is not None:
+            payload["watermark"] = watermark
         return payload, audio_format
 
     def _reference(self, content: MediaContent, kind: str) -> dict[str, str]:

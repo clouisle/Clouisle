@@ -1,13 +1,13 @@
 """
 DeepSeek Chat 适配器
 
-支持 DeepSeek API，包括 v4/R1 系列的 reasoning_content 和 reasoning_effort 功能。
+支持 DeepSeek Chat Completions 的思考模式、工具调用和视觉输入。
 """
 
-import logging
 import uuid
 from collections.abc import AsyncIterator
 from typing import Any
+from urllib.parse import urlsplit
 
 from app.llm.client_headers import get_llm_client_headers
 from app.llm.types import (
@@ -17,6 +17,8 @@ from app.llm.types import (
     ChatStreamChunk,
     ToolDefinition,
     FinishReason,
+    StopDetails,
+    StopReason,
     Usage,
 )
 
@@ -28,54 +30,94 @@ from .base import (
 )
 from .tool_call_accumulator import ToolCallAccumulator
 
-logger = logging.getLogger(__name__)
-
 
 class DeepSeekAdapter(BaseChatAdapter):
-    """
-    DeepSeek Chat 适配器
-
-    特点：
-    - OpenAI 兼容接口
-    - v4/R1 模型的 reasoning_content 在 delta.reasoning_content
-    - 历史消息中的 assistant 消息需要携带 reasoning_content 字段
-    - 支持 reasoning_effort 参数（v4 支持 'high' 和 'max'）
-    - thinking 参数需要通过 extra_body 传递
-    """
+    """Adapt DeepSeek Chat Completions to the product chat types."""
 
     DEFAULT_BASE_URL = "https://api.deepseek.com/v1"
+    _LEGACY_THINKING = {"deepseek-chat": "disabled", "deepseek-reasoner": "enabled"}
+    _EFFORT_ALIASES = {
+        "minimal": "low",
+        "medium": "high",
+        "xhigh": "high",
+        "ultra": "max",
+    }
+    _FINISH_REASONS = {
+        "stop": FinishReason.STOP,
+        "tool_calls": FinishReason.TOOL_CALLS,
+        "length": FinishReason.LENGTH,
+        "content_filter": FinishReason.CONTENT_FILTER,
+        "insufficient_system_resource": FinishReason.ERROR,
+        "aborted": FinishReason.ERROR,
+    }
 
-    def get_passthrough_body(self) -> dict[str, Any]:
-        """
-        获取 DeepSeek 的 extra_body，包含 thinking 参数
+    @property
+    def _uses_official_api(self) -> bool:
+        return urlsplit(self.base_url or self.DEFAULT_BASE_URL).hostname == (
+            "api.deepseek.com"
+        )
 
-        DeepSeek 要求 thinking 参数通过 extra_body 传递：
-        extra_body={"thinking": {"type": "enabled"}} 或 {"type": "disabled"}
-        """
+    def _thinking_options(self, **kwargs: Any) -> tuple[str | None, str | None]:
+        thinking = self.get_effective_thinking(**kwargs)
+        if thinking is None:
+            thinking = self.extra_body.get("thinking")
+
+        mode = None
+        if isinstance(thinking, dict):
+            if thinking.get("type") in ("enabled", "disabled"):
+                mode = thinking["type"]
+            elif "enabled" in thinking:
+                mode = "enabled" if thinking["enabled"] else "disabled"
+        elif isinstance(thinking, bool):
+            mode = "enabled" if thinking else "disabled"
+
+        effort = kwargs.get("reasoning_effort")
+        if effort is None and isinstance(thinking, dict):
+            effort = thinking.get("effort") or thinking.get("reasoning_effort")
+        if effort is None:
+            effort = self.get_effective_param("reasoning_effort")
+        if effort is None:
+            effort = self.extra_body.get("reasoning_effort")
+        if isinstance(effort, str):
+            effort = effort.lower().strip()
+            effort = self._EFFORT_ALIASES.get(effort, effort)
+
+        if mode is None and effort is None:
+            mode = (
+                self._LEGACY_THINKING.get(self.model_id)
+                if self._uses_official_api
+                else "disabled"
+            )
+        if mode == "disabled" or (mode == "enabled" and effort == "none"):
+            effort = None
+        return mode, effort
+
+    @property
+    def thinking_enabled(self) -> bool:
+        mode, effort = self._thinking_options()
+        return mode != "disabled" and effort != "none"
+
+    @property
+    def model_uses_reasoning_timeout(self) -> bool:
+        return self.thinking_enabled
+
+    def get_passthrough_body(self, **kwargs: Any) -> dict[str, Any]:
         body = super().get_passthrough_body()
+        body.pop("thinking", None)
+        body.pop("reasoning_effort", None)
 
-        # 始终传递 thinking 参数，明确启用或禁用状态
-        if self.thinking_enabled:
-            thinking = self.get_effective_thinking()
-            if isinstance(thinking, dict) and "type" in thinking:
-                # 如果 thinking 已经是完整的字典格式，直接使用
-                body["thinking"] = thinking
-            else:
-                # 否则使用默认格式
-                body["thinking"] = {"type": "enabled"}
-        else:
-            # 明确禁用思考模式
-            body["thinking"] = {"type": "disabled"}
-
+        mode, _ = self._thinking_options(**kwargs)
+        if mode is not None:
+            body["thinking"] = {"type": mode}
         return body
 
-    def _convert_messages(self, messages: list[Message]) -> list[dict[str, Any]]:
+    def _convert_messages(
+        self, messages: list[Message], *, include_empty_reasoning: bool = False
+    ) -> list[dict[str, Any]]:
         """
         转换消息格式为 DeepSeek 格式
 
-        DeepSeek R1 要求：
-        - assistant 消息必须携带 reasoning_content 字段（即使为空）
-        - 特别是当 assistant 消息包含 tool_calls 时
+        启用思考和工具时，需传回所有历史 assistant 消息的 reasoning_content。
         """
         deepseek_messages: list[dict[str, Any]] = []
 
@@ -127,10 +169,12 @@ class DeepSeekAdapter(BaseChatAdapter):
                 "content": content if content else "",
             }
 
-            # DeepSeek R1 特殊处理：assistant 消息需要 reasoning_content
             if role_value == MessageRole.ASSISTANT.value:
-                # 如果有 tool_calls 或有 reasoning_content，必须携带该字段
-                if msg.tool_calls or msg.reasoning_content is not None:
+                if (
+                    include_empty_reasoning
+                    or msg.tool_calls
+                    or msg.reasoning_content is not None
+                ):
                     msg_dict["reasoning_content"] = msg.reasoning_content or ""
 
             # 处理工具调用
@@ -155,6 +199,44 @@ class DeepSeekAdapter(BaseChatAdapter):
 
         return deepseek_messages
 
+    def _request_params(
+        self,
+        messages: list[Message],
+        tools: list[ToolDefinition] | None,
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        mode, effort = self._thinking_options(**kwargs)
+        model_id = self.model_id
+        if self._uses_official_api and model_id in self._LEGACY_THINKING:
+            # The retired API IDs map to Flash's respective thinking modes.
+            model_id = "deepseek-flash"
+
+        openai_tools = self.convert_tools(tools)
+        params: dict[str, Any] = {
+            "model": model_id,
+            "messages": self._convert_messages(
+                messages,
+                include_empty_reasoning=bool(openai_tools)
+                and mode != "disabled"
+                and effort != "none",
+            ),
+            "extra_body": self.get_passthrough_body(**kwargs) or None,
+        }
+        for key in ("temperature", "top_p"):
+            value = self.get_effective_param(key, **kwargs)
+            if value is not None:
+                params[key] = float(value)
+        max_tokens = kwargs.get("max_tokens", self.max_tokens)
+        if max_tokens is not None:
+            params["max_tokens"] = max_tokens
+        if openai_tools:
+            params["tools"] = openai_tools
+        if effort:
+            params["reasoning_effort"] = effort
+        if kwargs.get("response_format") is not None:
+            params["response_format"] = kwargs["response_format"]
+        return params
+
     async def chat(
         self,
         messages: list[Message],
@@ -172,49 +254,25 @@ class DeepSeekAdapter(BaseChatAdapter):
         )
 
         try:
-            deepseek_messages = self._convert_messages(messages)
-            openai_tools = self.convert_tools(tools)
-
-            request_params: dict[str, Any] = {
-                "model": self.model_id,
-                "messages": deepseek_messages,
-            }
-
-            if self.temperature is not None:
-                request_params["temperature"] = self.temperature
-            if self.top_p is not None:
-                request_params["top_p"] = self.top_p
-            if self.max_tokens is not None:
-                request_params["max_tokens"] = self.max_tokens
-            if openai_tools:
-                request_params["tools"] = openai_tools
-            # 只有在 thinking 启用时才传递 reasoning_effort
-            if self.thinking_enabled and self.reasoning_effort:
-                request_params["reasoning_effort"] = self.reasoning_effort
-
             response = await client.chat.completions.create(
-                **request_params,
-                extra_body=self.get_passthrough_body() or None,
+                **self._request_params(messages, tools, **kwargs)
             )
 
             choice = response.choices[0]
             message = choice.message
+            finish_reason = self._FINISH_REASONS.get(
+                choice.finish_reason, FinishReason.STOP
+            )
 
             # 提取内容
             content = message.content
 
             # 提取 reasoning_content (DeepSeek v4/R1)
             reasoning_content = getattr(message, "reasoning_content", None)
-            if reasoning_content:
-                logger.info(
-                    "DeepSeek reasoning content for %s: %r",
-                    self.model_id,
-                    reasoning_content,
-                )
 
             # 提取工具调用
             tool_calls = None
-            if message.tool_calls:
+            if message.tool_calls and finish_reason != FinishReason.ERROR:
                 tool_calls = [
                     self.create_tool_call(
                         tc.id,
@@ -223,15 +281,6 @@ class DeepSeekAdapter(BaseChatAdapter):
                     )
                     for tc in message.tool_calls
                 ]
-
-            # 解析 finish_reason
-            finish_reason = FinishReason.STOP
-            if choice.finish_reason == "tool_calls":
-                finish_reason = FinishReason.TOOL_CALLS
-            elif choice.finish_reason == "length":
-                finish_reason = FinishReason.LENGTH
-            elif choice.finish_reason == "content_filter":
-                finish_reason = FinishReason.CONTENT_FILTER
 
             # 解析 usage
             usage = Usage()
@@ -249,6 +298,11 @@ class DeepSeekAdapter(BaseChatAdapter):
                 reasoning_content=reasoning_content,
                 tool_calls=tool_calls,
                 finish_reason=finish_reason,
+                stop_details=StopDetails(
+                    reason=StopReason.OTHER, raw=choice.finish_reason
+                )
+                if finish_reason == FinishReason.ERROR
+                else None,
                 usage=usage,
                 response_id=response.id,
             )
@@ -272,43 +326,10 @@ class DeepSeekAdapter(BaseChatAdapter):
         )
 
         try:
-            deepseek_messages = self._convert_messages(messages)
-            openai_tools = self.convert_tools(tools)
-
-            request_params: dict[str, Any] = {
-                "model": self.model_id,
-                "messages": deepseek_messages,
-                "stream": True,
-            }
-
-            if self.temperature is not None:
-                request_params["temperature"] = self.temperature
-            if self.top_p is not None:
-                request_params["top_p"] = self.top_p
-            if self.max_tokens is not None:
-                request_params["max_tokens"] = self.max_tokens
-            if openai_tools:
-                request_params["tools"] = openai_tools
-            # 只有在 thinking 启用时才传递 reasoning_effort
-            if self.thinking_enabled and self.reasoning_effort:
-                request_params["reasoning_effort"] = self.reasoning_effort
-
-            # 流式默认不返回 usage，需显式请求；在终末 chunk 上返回累计快照
-            request_params["stream_options"] = {"include_usage": True}
-
-            logger.info(
-                "DeepSeek request params: %s",
-                request_params,
-            )
-
-            logger.info(
-                "DeepSeek passthrough body: %s",
-                self.get_passthrough_body(),
-            )
-
             stream = await client.chat.completions.create(
-                **request_params,
-                extra_body=self.get_passthrough_body() or None,
+                **self._request_params(messages, tools, **kwargs),
+                stream=True,
+                stream_options={"include_usage": True},
             )
 
             response_id = str(uuid.uuid4())
@@ -316,7 +337,7 @@ class DeepSeekAdapter(BaseChatAdapter):
 
             async for chunk in stream:
                 if not chunk.choices:
-                    # DeepSeek 流式的 usage 在最后一个 chunk 返回（choices 为空）
+                    # Some compatible endpoints emit a separate usage-only chunk.
                     if getattr(chunk, "usage", None):
                         yield self.create_stream_chunk(
                             response_id=response_id,
@@ -353,22 +374,13 @@ class DeepSeekAdapter(BaseChatAdapter):
                 tool_call_starts = tool_accumulator.accumulate(delta)
 
                 # 处理完成
-                tool_calls_delta = None
-                finish_reason = None
-
-                if finish_reason_str:
-                    if (
-                        finish_reason_str == "tool_calls"
-                        and tool_accumulator.has_tool_calls()
-                    ):
-                        tool_calls_delta = tool_accumulator.finalize()
-                        finish_reason = FinishReason.TOOL_CALLS
-                    elif finish_reason_str == "stop":
-                        finish_reason = FinishReason.STOP
-                    elif finish_reason_str == "length":
-                        finish_reason = FinishReason.LENGTH
-                    elif finish_reason_str == "content_filter":
-                        finish_reason = FinishReason.CONTENT_FILTER
+                finish_reason = self._FINISH_REASONS.get(finish_reason_str or "")
+                tool_calls_delta = (
+                    tool_accumulator.finalize()
+                    if finish_reason == FinishReason.TOOL_CALLS
+                    and tool_accumulator.has_tool_calls()
+                    else None
+                )
 
                 raw_usage = getattr(chunk, "usage", None)
                 chunk_usage = usage_from_openai_usage(raw_usage) if raw_usage else None
@@ -388,6 +400,11 @@ class DeepSeekAdapter(BaseChatAdapter):
                         tool_calls=tool_calls_delta,
                         tool_call_starts=tool_call_starts,
                         finish_reason=finish_reason,
+                        stop_details=StopDetails(
+                            reason=StopReason.OTHER, raw=finish_reason_str
+                        )
+                        if finish_reason == FinishReason.ERROR
+                        else None,
                         usage=chunk_usage,
                         response_id=response_id,
                         tool_call_delta=bool(raw_tool_calls),

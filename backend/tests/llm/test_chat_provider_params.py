@@ -217,12 +217,12 @@ async def test_moonshot_adapter_passes_thinking_and_preserves_reasoning_history(
         )
 
     kwargs = fake_client.chat.completions.create.await_args.kwargs
-    assert kwargs["thinking"] == {"type": "enabled", "keep": "all"}
+    assert kwargs["extra_body"]["thinking"] == {"type": "enabled", "keep": "all"}
     assert kwargs["messages"][1]["reasoning_content"] == "internal thoughts"
 
 
 @pytest.mark.anyio
-async def test_ollama_adapter_passes_think_and_uses_dummy_api_key():
+async def test_ollama_adapter_passes_reasoning_effort_and_uses_dummy_api_key():
     adapter = OllamaAdapter(
         build_model(
             "ollama",
@@ -255,5 +255,5 @@ async def test_ollama_adapter_passes_think_and_uses_dummy_api_key():
     kwargs = fake_client.chat.completions.create.await_args.kwargs
     assert captured_init["api_key"] == "ollama"
     assert "think" not in kwargs
-    assert kwargs["extra_body"] == {"think": True}
-    assert kwargs["messages"][1]["thinking"] == "chain of thought"
+    assert kwargs["extra_body"] == {"reasoning_effort": "medium"}
+    assert kwargs["messages"][1]["reasoning"] == "chain of thought"

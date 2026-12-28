@@ -221,6 +221,7 @@ async def test_create_model_rejects_unallowlisted_endpoint_before_persistence(
         ModelProvider.CUSTOM,
         "https://blocked.example.test/v1",
         ModelType.CHAT,
+        "blocked",
     )
     create.assert_not_awaited()
 
@@ -250,6 +251,7 @@ async def test_update_model_revalidates_effective_endpoint_before_persistence(
         item.provider,
         item.base_url,
         item.model_type,
+        item.model_id,
     )
     item.update_from_dict.assert_not_awaited()
     item.save.assert_not_awaited()
@@ -441,9 +443,9 @@ async def test_config_connection_dispatches_supported_types(
 
 
 @pytest.mark.anyio
-async def test_config_connection_stt_validates_key_without_provider(monkeypatch):
-    validate = MagicMock()
-    monkeypatch.setattr(models, "_validate_api_key", validate)
+async def test_config_connection_stt_calls_selected_provider(monkeypatch):
+    validate = AsyncMock()
+    monkeypatch.setattr(models, "_test_stt_model", validate)
 
     response = await models.test_model_config(
         ModelTestRequest(
@@ -455,7 +457,9 @@ async def test_config_connection_stt_validates_key_without_provider(monkeypatch)
         current_user=SimpleNamespace(),
     )
 
-    validate.assert_called_once_with(ModelProvider.OPENAI, "sk-test")
+    validate.assert_awaited_once_with(
+        ModelProvider.OPENAI, "whisper-test", "sk-test", None, {}, {}
+    )
     assert response["data"].success is True
 
 

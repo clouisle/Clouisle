@@ -39,6 +39,10 @@ _GOOGLE_VIDEO_MIMES = frozenset(
 # accept video or file payloads.
 _CHAT_ADAPTER_INPUTS: dict[ModelProvider, dict[ContentType, frozenset[str] | None]] = {
     ModelProvider.OPENAI: {ContentType.IMAGE: _IMAGE_MIMES},
+    ModelProvider.OPENAI_RESPONSES: {
+        ContentType.IMAGE: _IMAGE_MIMES,
+        ContentType.FILE: frozenset({"application/pdf"}),
+    },
     ModelProvider.AZURE_OPENAI: {ContentType.IMAGE: _IMAGE_MIMES},
     ModelProvider.XAI: {ContentType.IMAGE: _IMAGE_MIMES},
     ModelProvider.MISTRAL: {ContentType.IMAGE: _IMAGE_MIMES},
@@ -155,6 +159,21 @@ def get_effective_input_capabilities(model_config: Model) -> InputCapabilities:
     adapter_inputs = (
         dict(adapter_inputs_map.get(provider_enum, {})) if provider_enum else {}
     )
+    if (
+        is_chat
+        and provider_enum == ModelProvider.ZHIPU
+        and model_config.model_id.lower().startswith(
+            (
+                "glm-5.4",
+                "glm-5.3-flash",
+                "glm-5v-turbo",
+                "glm-4.6v",
+                "glm-4.5v",
+                "glm-4v",
+            )
+        )
+    ):
+        adapter_inputs[ContentType.FILE] = _PDF_MIMES
     if is_chat and _is_openrouter(model_config):
         adapter_inputs.update(
             {
