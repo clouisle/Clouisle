@@ -4913,15 +4913,6 @@ msgstr "列出系统告警"
 msgid "tool_admin_acknowledge_alert"
 msgstr "确认系统告警"
 
-msgid "tool_platform_list_workflow_versions"
-msgstr "列出工作流版本"
-
-msgid "tool_platform_diff_workflow_versions"
-msgstr "对比工作流版本"
-
-msgid "tool_platform_rollback_workflow_version"
-msgstr "回滚工作流版本"
-
 msgid "tool_colsland_move_project_asset"
 msgstr "移动项目资产"
 

@@ -2,8 +2,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timezone
-from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 import pytest
@@ -16,7 +15,6 @@ from app.models.knowledge_base import KnowledgeBase, KnowledgeBaseVisibility
 from app.models.observability import ObservabilityAlertEvent
 from app.models.tool_approval import ToolApprovalRequest, ToolExecution
 from app.models.user import Permission, Role, Team, TeamMember, User
-from app.models.workflow import Workflow, WorkflowStatus
 from app.schemas.team import TeamMemberRole
 from app.schemas.tool_approval import (
     ApprovalRequestStatus,
@@ -141,9 +139,6 @@ async def test_ops_tools_full_lifecycle():
             "admin_list_observability_runs",
             "admin_list_alerts",
             "admin_acknowledge_alert",
-            "platform_list_workflow_versions",
-            "platform_diff_workflow_versions",
-            "platform_rollback_workflow_version",
             "colsland_move_project_asset",
             "colsland_delete_project_asset",
             "colsland_list_todo_assignees",
@@ -151,6 +146,7 @@ async def test_ops_tools_full_lifecycle():
             "platform_add_kb_url_document",
         }
         assert expected.issubset(names)
+        assert "platform_list_workflow_versions" not in names
 
         # 1-4. Observability summary, runs, alerts, acknowledge (approval)
         assert "error" in json.loads(
@@ -163,7 +159,7 @@ async def test_ops_tools_full_lifecycle():
         )
         with patch(
             "app.services.colsland_bot_ops_tools.obs_service.summary",
-            new=AsyncMock(return_value={"error_rate": 0.1234567, "runs": 10}),
+            new=AsyncMock(return_value={"error_rate": 0.1234567, "runs": 10, "trend": [{"t": 1}, {"t": 2}]}),
         ):
             summary = json.loads(
                 await execute_colsland_bot_platform_tool(
@@ -173,7 +169,18 @@ async def test_ops_tools_full_lifecycle():
                     user=admin,
                 )
             )
+            summary_with_trend = json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "admin_get_observability_summary",
+                    {"period": "1h", "include_trend": True},
+                    agent=bot,
+                    user=admin,
+                )
+            )
         assert summary["error_rate"] == 0.1235
+        assert "trend" not in summary
+        assert summary["trend_bucket_count"] == 2
+        assert len(summary_with_trend["trend"]) == 2
 
         assert "error" in json.loads(
             await execute_colsland_bot_platform_tool(
@@ -226,6 +233,7 @@ async def test_ops_tools_full_lifecycle():
                 )
             )
         assert alerts["items"] == []
+        assert alerts["filters_applied"] == {"status": "active"}
 
         alert = await ObservabilityAlertEvent.create(
             id=uuid4(),
@@ -276,87 +284,7 @@ async def test_ops_tools_full_lifecycle():
                 )
             )
 
-        # 5-7. Workflow versions list, diff, rollback (approval)
-        wf = await Workflow.create(
-            id=uuid4(),
-            team=team,
-            created_by=admin,
-            name="Versioned WF",
-            status=WorkflowStatus.DRAFT,
-            definition={"nodes": [], "edges": []},
-        )
-        assert "error" in json.loads(
-            await execute_colsland_bot_platform_tool(
-                "platform_list_workflow_versions",
-                {"workflow_id": str(wf.id), "status": "nope"},
-                agent=bot,
-                user=admin,
-            )
-        )
-        fake_v1 = SimpleNamespace(to_dict=lambda: {"version_id": "v1"})
-        fake_v2 = SimpleNamespace(to_dict=lambda: {"version_id": "v2"})
-        fake_mgr = MagicMock()
-        fake_mgr.get_history = AsyncMock(return_value=[fake_v1, fake_v2])
-        with patch(
-            "app.services.colsland_bot_ops_tools.get_version_manager",
-            return_value=fake_mgr,
-        ):
-            vers = json.loads(
-                await execute_colsland_bot_platform_tool(
-                    "platform_list_workflow_versions",
-                    {"workflow_id": str(wf.id), "limit": 1, "offset": 0, "status": "draft"},
-                    agent=bot,
-                    user=admin,
-                )
-            )
-        assert vers["has_more"] is True
-        assert vers["next_offset"] == 1
-        assert vers["versions"][0]["version_id"] == "v1"
-
-        assert "error" in json.loads(
-            await execute_colsland_bot_platform_tool(
-                "platform_diff_workflow_versions",
-                {"workflow_id": str(wf.id), "from_version": "", "to_version": "v2"},
-                agent=bot,
-                user=admin,
-            )
-        )
-        with patch(
-            "app.services.colsland_bot_ops_tools.wf_versions_api.get_version_diff",
-            new=AsyncMock(return_value={"from_version": "v1", "to_version": "v2", "diff": {"added": []}}),
-        ):
-            diff = json.loads(
-                await execute_colsland_bot_platform_tool(
-                    "platform_diff_workflow_versions",
-                    {"workflow_id": str(wf.id), "from_version": "v1", "to_version": "v2"},
-                    agent=bot,
-                    user=admin,
-                )
-            )
-        assert diff["from_version"] == "v1"
-
-        assert "error" in json.loads(
-            await execute_colsland_bot_platform_tool(
-                "platform_rollback_workflow_version",
-                {"workflow_id": str(wf.id), "version_id": "   "},
-                agent=bot,
-                user=admin,
-            )
-        )
-        with patch(
-            "app.services.colsland_bot_ops_tools.wf_versions_api.rollback_version",
-            new=AsyncMock(return_value=SimpleNamespace(model_dump=lambda: {"success": True, "new_version_id": "v3"})),
-        ):
-            rb = await _approve_and_resume(
-                "platform_rollback_workflow_version",
-                {"workflow_id": str(wf.id), "version_id": "v1", "create_backup": True},
-                agent=bot,
-                user=admin,
-                call_id="wf-rb-1",
-            )
-        assert rb["new_version_id"] == "v3"
-
-        # 8-11. Colsland project asset move/delete (approval) + todo assignees/get
+        # 5-8. Colsland project asset move/delete (approval) + todo assignees/get
         project = await Project.create(
             id=uuid4(), name="Ops Proj", owner=admin, team=team
         )
@@ -425,6 +353,7 @@ async def test_ops_tools_full_lifecycle():
             )
         )
         assert todo_detail["title"] == "Check alerts"
+        assert "T" in todo_detail["created_at"]
 
         # 12. KB URL document ingestion
         kb = await KnowledgeBase.create(

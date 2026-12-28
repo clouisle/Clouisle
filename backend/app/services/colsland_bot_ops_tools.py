@@ -1,26 +1,28 @@
-"""Operational, versioning, asset, todo, and URL-KB tools for Colsland Bot.
+"""Operational, asset, todo, and URL-KB tools for Colsland Bot.
 
-Covers 12 genuinely useful medium/low-priority tools:
+Covers 9 genuinely useful medium/low-priority tools:
 - Admin Observability (4): admin_get_observability_summary, admin_list_observability_runs, admin_list_alerts, admin_acknowledge_alert
-- Workflow Versions (3): platform_list_workflow_versions, platform_diff_workflow_versions, platform_rollback_workflow_version
 - Colsland Assets & Todos (4): colsland_move_project_asset, colsland_delete_project_asset, colsland_list_todo_assignees, colsland_get_todo
 - KnowledgeBase URL Ingestion (1): platform_add_kb_url_document
+
+Note: WorkflowVersionManager (app/services/workflow/versioning.py) is currently
+in-memory only, so workflow version tools are intentionally omitted until
+versions are persisted in the database across API and Celery processes.
 """
 
 from __future__ import annotations
 
 import json
+from datetime import date, datetime
 from typing import Any
 from uuid import UUID
 
 from tortoise.expressions import Q
 
-from app.api.v1 import workflow_versions as wf_versions_api
 from app.api.v1.colsland.access import check_project_access
 from app.api.v1.colsland.endpoints import assets as colsland_assets_api
 from app.api.v1.colsland.endpoints import todos as colsland_todos_api
 from app.api.v1.endpoints import knowledge_bases as kb_api
-from app.api.workflow_access import check_workflow_access
 from app.models.colsland import ProjectAsset
 from app.models.knowledge_base import DocumentType
 from app.models.observability import ObservabilityAlertEvent
@@ -35,10 +37,8 @@ from app.services.colsland_bot_platform_tools import (
     BotPlatformToolSpec,
     register_bot_platform_tool,
 )
-from app.services.workflow.versioning import VersionStatus, get_version_manager
 
 GROUP_ADMIN = "Admin"
-GROUP_APP_AUTHORING = "AppAuthoring"
 GROUP_COLSLAND = "Colsland"
 GROUP_KB = "KnowledgeBase"
 
@@ -82,6 +82,8 @@ def _clamp_int(raw: Any, *, default: int, minimum: int, maximum: int) -> int:
 
 
 def _round_floats(value: Any, ndigits: int = 4) -> Any:
+    if isinstance(value, (datetime, date)):
+        return value.isoformat()
     if isinstance(value, float):
         return round(value, ndigits)
     if isinstance(value, dict):
@@ -113,6 +115,7 @@ def _obs_summary_schema(_user: Any) -> dict[str, Any]:
                 "properties": {
                     "period": {"type": "string", "enum": sorted(_VALID_OBS_PERIODS), "description": "Window: 15m, 1h (default), 24h, or 7d."},
                     "team_id": {"type": "string", "description": "Optional team UUID filter."},
+                    "include_trend": {"type": "boolean", "description": "Include time-bucketed trend array (default false to keep output compact)."},
                 },
                 "additionalProperties": False,
             },
@@ -129,7 +132,12 @@ async def _exec_obs_summary(args: dict[str, Any], _ctx: BotPlatformToolContext) 
             data={"field": "period", "allowed": sorted(_VALID_OBS_PERIODS)},
         )
     team_id = _clean_optional_str(args.get("team_id"))
-    data = await obs_service.summary(period, team_id, None, None)
+    include_trend = bool(args.get("include_trend", False))
+    data = dict(await obs_service.summary(period, team_id, None, None))
+    if not include_trend:
+        trend = data.pop("trend", None)
+        if isinstance(trend, list):
+            data["trend_bucket_count"] = len(trend)
     return json.dumps(_round_floats(data), ensure_ascii=False, default=str)
 
 
@@ -214,7 +222,12 @@ async def _exec_list_alerts(args: dict[str, Any], _ctx: BotPlatformToolContext) 
             data={"field": "status", "allowed": sorted(_VALID_ALERT_STATUSES)},
         )
     limit = _clamp_int(args.get("limit"), default=20, minimum=1, maximum=50)
-    data = await obs_service.list_alerts(status, _clean_optional_str(args.get("cursor")), limit)
+    data = dict(
+        await obs_service.list_alerts(
+            status, _clean_optional_str(args.get("cursor")), limit
+        )
+    )
+    data["filters_applied"] = {"status": status}
     return json.dumps(_round_floats(data), ensure_ascii=False, default=str)
 
 
@@ -283,181 +296,7 @@ async def _exec_ack_alert(args: dict[str, Any], ctx: BotPlatformToolContext) -> 
 
 
 # ---------------------------------------------------------------------------
-# 5-7. Workflow Versions
-# ---------------------------------------------------------------------------
-
-
-def _list_wf_versions_schema(_user: Any) -> dict[str, Any]:
-    return {
-        "type": "function",
-        "function": {
-            "name": "platform_list_workflow_versions",
-            "description": "List saved version history for a workflow with offset pagination.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "workflow_id": {"type": "string", "description": "UUID of the workflow."},
-                    "status": {"type": "string", "description": "Optional version status filter."},
-                    "limit": {"type": "integer", "description": "Max versions (1-50, default 20)."},
-                    "offset": {"type": "integer", "description": "Zero-based pagination offset (continue with next_offset)."},
-                },
-                "required": ["workflow_id"],
-                "additionalProperties": False,
-            },
-        },
-    }
-
-
-async def _exec_list_wf_versions(
-    args: dict[str, Any], ctx: BotPlatformToolContext
-) -> str:
-    workflow_id = _parse_uuid(args.get("workflow_id"), field_name="workflow_id")
-    await check_workflow_access(workflow_id, ctx.user)
-    limit = _clamp_int(args.get("limit"), default=20, minimum=1, maximum=50)
-    offset = _clamp_int(args.get("offset"), default=0, minimum=0, maximum=100_000)
-    raw_status = _clean_optional_str(args.get("status"))
-    status_val: VersionStatus | None = None
-    if raw_status is not None:
-        try:
-            status_val = VersionStatus(raw_status)
-        except ValueError as exc:
-            raise BusinessError(
-                code=ResponseCode.VALIDATION_ERROR,
-                msg_key="validation_error",
-                data={"field": "status", "allowed": [s.value for s in VersionStatus]},
-            ) from exc
-    manager = get_version_manager()
-    rows = await manager.get_history(
-        workflow_id=workflow_id,
-        limit=limit + 1,
-        offset=offset,
-        status=status_val,
-    )
-    has_more = len(rows) > limit
-    page_rows = rows[:limit]
-    items = [v.to_dict() for v in page_rows]
-    return json.dumps(
-        {
-            "workflow_id": str(workflow_id),
-            "offset": offset,
-            "limit": limit,
-            "has_more": has_more,
-            "next_offset": offset + len(items) if has_more else None,
-            "versions": items,
-        },
-        ensure_ascii=False,
-        default=str,
-    )
-
-
-def _diff_wf_versions_schema(_user: Any) -> dict[str, Any]:
-    return {
-        "type": "function",
-        "function": {
-            "name": "platform_diff_workflow_versions",
-            "description": "Compute structural diff between two saved versions of a workflow.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "workflow_id": {"type": "string", "description": "UUID of the workflow."},
-                    "from_version": {"type": "string", "description": "Source version ID."},
-                    "to_version": {"type": "string", "description": "Target version ID."},
-                },
-                "required": ["workflow_id", "from_version", "to_version"],
-                "additionalProperties": False,
-            },
-        },
-    }
-
-
-async def _exec_diff_wf_versions(
-    args: dict[str, Any], ctx: BotPlatformToolContext
-) -> str:
-    workflow_id = _parse_uuid(args.get("workflow_id"), field_name="workflow_id")
-    from_version = _clean_optional_str(args.get("from_version"))
-    to_version = _clean_optional_str(args.get("to_version"))
-    if not from_version or not to_version:
-        raise BusinessError(
-            code=ResponseCode.VALIDATION_ERROR,
-            msg_key="validation_error",
-            data={"detail": "from_version and to_version are required"},
-        )
-    resp = await wf_versions_api.get_version_diff(
-        workflow_id=str(workflow_id),
-        current_user=ctx.user,
-        from_version=from_version,
-        to_version=to_version,
-    )
-    return json.dumps(_resp_dict(resp), ensure_ascii=False, default=str)
-
-
-def _rollback_wf_version_schema(_user: Any) -> dict[str, Any]:
-    return {
-        "type": "function",
-        "function": {
-            "name": "platform_rollback_workflow_version",
-            "description": "Rollback a workflow to a previous saved version (creates a backup by default). Requires explicit user approval.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "workflow_id": {"type": "string", "description": "UUID of the workflow."},
-                    "version_id": {"type": "string", "description": "Target saved version ID."},
-                    "create_backup": {"type": "boolean", "description": "Save current definition as backup before rollback (default true)."},
-                },
-                "required": ["workflow_id", "version_id"],
-                "additionalProperties": False,
-            },
-        },
-    }
-
-
-async def _prepare_rollback_wf_approval(
-    args: dict[str, Any], ctx: BotPlatformToolContext
-) -> BotPlatformApprovalPlan:
-    workflow_id = _parse_uuid(args.get("workflow_id"), field_name="workflow_id")
-    version_id = _clean_optional_str(args.get("version_id"))
-    if not version_id:
-        raise BusinessError(
-            code=ResponseCode.VALIDATION_ERROR,
-            msg_key="validation_error",
-            data={"field": "version_id", "detail": "required"},
-        )
-    wf = await check_workflow_access(workflow_id, ctx.user, require_write=True)
-    return BotPlatformApprovalPlan(
-        team_id=wf.team_id,
-        preview={
-            "workflow_id": str(wf.id),
-            "name": wf.name,
-            "target_version_id": version_id,
-            "create_backup": bool(args.get("create_backup", True)),
-        },
-    )
-
-
-async def _exec_rollback_wf_version(
-    args: dict[str, Any], ctx: BotPlatformToolContext
-) -> str:
-    workflow_id = _parse_uuid(args.get("workflow_id"), field_name="workflow_id")
-    version_id = _clean_optional_str(args.get("version_id"))
-    if not version_id:
-        raise BusinessError(
-            code=ResponseCode.VALIDATION_ERROR,
-            msg_key="validation_error",
-            data={"field": "version_id", "detail": "required"},
-        )
-    create_backup = bool(args.get("create_backup", True))
-    resp = await wf_versions_api.rollback_version(
-        workflow_id=str(workflow_id),
-        request=wf_versions_api.RollbackRequest(
-            version_id=version_id, create_backup=create_backup
-        ),
-        current_user=ctx.user,
-    )
-    return json.dumps(_resp_dict(resp), ensure_ascii=False, default=str)
-
-
-# ---------------------------------------------------------------------------
-# 8-11. Colsland Project Assets & Todo Details
+# 5-8. Colsland Project Assets & Todo Details
 # ---------------------------------------------------------------------------
 
 
@@ -615,7 +454,7 @@ def _get_todo_schema(_user: Any) -> dict[str, Any]:
 async def _exec_get_todo(args: dict[str, Any], ctx: BotPlatformToolContext) -> str:
     todo_id = _parse_uuid(args.get("todo_id"), field_name="todo_id")
     resp = await colsland_todos_api.get_todo(todo_id=todo_id, current_user=ctx.user)
-    return json.dumps(_resp_dict(resp["data"]), ensure_ascii=False, default=str)
+    return json.dumps(_round_floats(_resp_dict(resp["data"])), ensure_ascii=False, default=str)
 
 
 # ---------------------------------------------------------------------------
@@ -667,7 +506,7 @@ async def _exec_add_kb_url_doc(
 
 
 # ---------------------------------------------------------------------------
-# Registration (12 tools)
+# Registration (9 tools)
 # ---------------------------------------------------------------------------
 
 for _spec in (
@@ -707,34 +546,6 @@ for _spec in (
         required_permission="admin:observability:manage",
         requires_approval=True,
         prepare_approval=_prepare_ack_alert_approval,
-    ),
-    BotPlatformToolSpec(
-        name="platform_list_workflow_versions",
-        group=GROUP_APP_AUTHORING,
-        display_name_key="tool_platform_list_workflow_versions",
-        build_schema=_list_wf_versions_schema,
-        execute=_exec_list_wf_versions,
-        required_permission="workflow:read",
-        clearable_after_idle=True,
-    ),
-    BotPlatformToolSpec(
-        name="platform_diff_workflow_versions",
-        group=GROUP_APP_AUTHORING,
-        display_name_key="tool_platform_diff_workflow_versions",
-        build_schema=_diff_wf_versions_schema,
-        execute=_exec_diff_wf_versions,
-        required_permission="workflow:read",
-        clearable_after_idle=True,
-    ),
-    BotPlatformToolSpec(
-        name="platform_rollback_workflow_version",
-        group=GROUP_APP_AUTHORING,
-        display_name_key="tool_platform_rollback_workflow_version",
-        build_schema=_rollback_wf_version_schema,
-        execute=_exec_rollback_wf_version,
-        required_permission="workflow:update",
-        requires_approval=True,
-        prepare_approval=_prepare_rollback_wf_approval,
     ),
     BotPlatformToolSpec(
         name="colsland_move_project_asset",

@@ -5242,15 +5242,6 @@ msgstr "List Alerts"
 msgid "tool_admin_acknowledge_alert"
 msgstr "Acknowledge Alert"
 
-msgid "tool_platform_list_workflow_versions"
-msgstr "List Workflow Versions"
-
-msgid "tool_platform_diff_workflow_versions"
-msgstr "Diff Workflow Versions"
-
-msgid "tool_platform_rollback_workflow_version"
-msgstr "Rollback Workflow Version"
-
 msgid "tool_colsland_move_project_asset"
 msgstr "Move Project Asset"
 
