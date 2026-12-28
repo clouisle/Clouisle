@@ -894,7 +894,14 @@ def _render_platform_tool_output(payload: dict[str, Any]) -> str:
     header_parts: list[str] = []
     nested_lines: list[str] = []
     primary_id = payload.get("id")
-    skip_meta = {list_key, "has_more", "next_cursor", "eof"}
+    skip_meta = {
+        list_key,
+        "has_more",
+        "next_cursor",
+        "next_offset",
+        "next_before_id",
+        "eof",
+    }
     for key, value in payload.items():
         if key in skip_meta or value is None:
             continue

@@ -1047,6 +1047,7 @@ def test_platform_tool_output_compaction_preserves_display_and_shrinks_llm_view(
         },
     )
     assert "total=15 · offset=5 · limit=5" in paged_list
+    assert "next_offset=10" not in paged_list.splitlines()[0]
     assert "Not finished; next_offset=10" in paged_list
 
     # History sessions with next_before_id cursor emit exact before_id + through_update_id.
@@ -1059,6 +1060,7 @@ def test_platform_tool_output_compaction_preserves_display_and_shrinks_llm_view(
             "sessions": [{"id": "s1", "status": "closed"}],
         },
     )
+    assert "next_before_id=" not in hist_paged.splitlines()[0]
     assert "Not finished; before_id=85 · through_update_id=120" in hist_paged
     hist_no_through = render_tool_output(
         "colsland_list_document_history",
