@@ -838,11 +838,11 @@ def _render_compact_list_section(
         if section.get(meta_key) is not None:
             meta_parts.append(f"{meta_key}={section[meta_key]}")
     if section.get("has_more") is True:
-        meta_parts.append("has_more=true")
+        meta_parts.append("has_more=true (increase limit to view more)")
     header = f"{name}: " + " · ".join(meta_parts) if meta_parts else f"{name}:"
     lines = [header]
     if not items:
-        lines.append("No results.")
+        lines.append(f"{name}: No results.")
     else:
         for index, row in enumerate(items, 1):
             if isinstance(row, dict):
@@ -925,10 +925,22 @@ def _render_platform_tool_output(payload: dict[str, Any]) -> str:
                 )
             else:
                 output.append(f"{index}. {_format_compact_scalar(row)}")
-    continuation = format_continuation(payload)
+    continuation = _format_platform_continuation(payload)
     if continuation:
         output.append(continuation)
     return "\n".join(filter(None, output))
+
+
+def _format_platform_continuation(payload: dict[str, Any]) -> str:
+    """Clarify limit-only platform lists so models do not invent next_offset."""
+    if (
+        payload.get("has_more") is True
+        and not payload.get("next_cursor")
+        and payload.get("next_offset") is None
+        and payload.get("next_offset_blocks") is None
+    ):
+        return "More results available (no offset cursor; increase limit to view more)."
+    return format_continuation(payload)
 
 
 def _is_platform_tool_name(tool_name: str | None) -> bool:

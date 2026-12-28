@@ -970,7 +970,10 @@ def test_platform_tool_output_compaction_preserves_display_and_shrinks_llm_view(
     assert "filters_applied: enabled_only=false" in llm_list
     assert "1. id=id-0 · name=Model 0" in llm_list
     assert "model_id=" not in llm_list
-    assert "More results available." in llm_list
+    assert (
+        "More results available (no offset cursor; increase limit to view more)."
+        in llm_list
+    )
     assert len(llm_list) < len(raw_list)
 
     # Empty list + non-dict list row + dual-section tools_and_skills response.
@@ -1002,11 +1005,21 @@ def test_platform_tool_output_compaction_preserves_display_and_shrinks_llm_view(
         },
     )
     assert "filters: team_id=t-1 · enabled_only=false" in dual
-    assert "tools: total=2 · limit=20 · has_more=true" in dual
+    assert (
+        "tools: total=2 · limit=20 · has_more=true (increase limit to view more)"
+        in dual
+    )
     assert "1. id=t1 · name=echo" in dual
     assert "2. id=t2 · team_id=t-2 · name=other" in dual
     assert "skills: total=0 · limit=20" in dual
-    assert "No results." in dual
+    assert "skills: No results." in dual
+
+    # Platform payload carrying an explicit cursor keeps the exact cursor line.
+    cursored = render_tool_output(
+        "platform_list_agents",
+        {"has_more": True, "next_cursor": "cur-9", "items": [{"id": "a9"}]},
+    )
+    assert "Not finished; cursor=cur-9" in cursored
 
     # Single-list payload also drops repeated *_id already shown in filters/header.
     scoped_list = render_tool_output(
