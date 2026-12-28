@@ -142,7 +142,14 @@ def _create_model_schema(_user: Any) -> dict[str, Any]:
                         "enum": sorted(p.value for p in ModelProvider),
                         "description": "Provider identifier (e.g. openai, anthropic, ollama, custom).",
                     },
-                    "model_id": {"type": "string", "description": "Provider model identifier (e.g. gpt-4o)."},
+                    "model_identifier": {
+                        "type": "string",
+                        "description": "Provider model identifier (e.g. gpt-4o). Preferred over legacy alias model_id.",
+                    },
+                    "model_id": {
+                        "type": "string",
+                        "description": "Deprecated alias for model_identifier (note: response model_id is the platform UUID).",
+                    },
                     "model_type": {
                         "type": "string",
                         "enum": sorted(t.value for t in ModelType),
@@ -160,7 +167,7 @@ def _create_model_schema(_user: Any) -> dict[str, Any]:
                     "is_default": {"type": "boolean"},
                     "sort_order": {"type": "integer"},
                 },
-                "required": ["name", "provider", "model_id", "model_type"],
+                "required": ["name", "provider", "model_type"],
                 "additionalProperties": False,
             },
         },
@@ -168,7 +175,11 @@ def _create_model_schema(_user: Any) -> dict[str, Any]:
 
 
 async def _validate_create_model(args: dict[str, Any]) -> ModelCreate:
-    model_in = ModelCreate(**args)
+    normalized = dict(args)
+    model_identifier = normalized.pop("model_identifier", None)
+    if model_identifier is not None and not normalized.get("model_id"):
+        normalized["model_id"] = model_identifier
+    model_in = ModelCreate(**normalized)
     admin_models_api._validate_provider_model_type(
         model_in.provider, model_in.model_type
     )

@@ -311,7 +311,7 @@ async def test_admin_models_and_team_models_crud_with_secret_masking():
                 {
                     "name": "Local Ollama",
                     "provider": "ollama",
-                    "model_id": "llama3",
+                    "model_identifier": "llama3",
                     "model_type": "chat",
                 },
                 agent=admin_bot,
