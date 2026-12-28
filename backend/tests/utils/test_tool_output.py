@@ -967,6 +967,7 @@ def test_platform_tool_output_compaction_preserves_display_and_shrinks_llm_view(
     }
     raw_list, llm_list = get_tool_execution_payloads(rows, "admin_list_models")
     assert json.loads(raw_list) == rows
+    assert "filters_applied: enabled_only=false" in llm_list
     assert "1. id=id-0 · name=Model 0" in llm_list
     assert "model_id=" not in llm_list
     assert "More results available." in llm_list
@@ -987,15 +988,45 @@ def test_platform_tool_output_compaction_preserves_display_and_shrinks_llm_view(
     dual = render_tool_output(
         "platform_list_tools_and_skills",
         {
-            "filters_applied": {"team_id": "t-1", "search": None},
-            "tools": {"total": 1, "limit": 20, "has_more": True, "items": [{"id": "t1", "name": "echo"}]},
+            "filters_applied": {"team_id": "t-1", "enabled_only": False, "search": None},
+            "tools": {
+                "total": 2,
+                "limit": 20,
+                "has_more": True,
+                "items": [
+                    {"id": "t1", "team_id": "t-1", "name": "echo"},
+                    {"id": "t2", "team_id": "t-2", "name": "other"},
+                ],
+            },
             "skills": {"total": 0, "limit": 20, "has_more": False, "items": []},
         },
     )
-    assert "tools: total=1 · limit=20 · has_more=true" in dual
+    assert "filters: team_id=t-1 · enabled_only=false" in dual
+    assert "tools: total=2 · limit=20 · has_more=true" in dual
     assert "1. id=t1 · name=echo" in dual
+    assert "2. id=t2 · team_id=t-2 · name=other" in dual
     assert "skills: total=0 · limit=20" in dual
     assert "No results." in dual
+
+    # Single-list payload also drops repeated *_id already shown in filters/header.
+    scoped_list = render_tool_output(
+        "platform_list_agents",
+        {
+            "total": 1,
+            "filters_applied": {"team_id": "t-1", "keyword": None},
+            "items": [{"id": "a1", "team_id": "t-1", "name": "Helper"}],
+        },
+    )
+    assert "filters_applied: team_id=t-1" in scoped_list
+    assert "1. id=a1 · name=Helper" in scoped_list
+
+    # Empty filters_applied dict produces no blank filter header.
+    empty_filters = render_tool_output(
+        "platform_list_agents",
+        {"filters_applied": {"keyword": None}, "items": [{"id": "a2", "name": "Bot"}]},
+    )
+    assert "filters_applied" not in empty_filters
+    assert "1. id=a2 · name=Bot" in empty_filters
 
     # Errors remain exact compact JSON.
     err_payload = {"error": "validation_error", "fields": ["name"]}

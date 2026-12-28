@@ -774,7 +774,11 @@ def _format_compact_scalar(value: Any) -> str:
     return _field(value)
 
 
-def _format_compact_dict_line(row: dict[str, Any]) -> str:
+def _format_compact_dict_line(
+    row: dict[str, Any],
+    *,
+    shared_context: dict[str, Any] | None = None,
+) -> str:
     scalars: list[str] = []
     nested: list[str] = []
     primary_id = row.get("id")
@@ -782,6 +786,13 @@ def _format_compact_dict_line(row: dict[str, Any]) -> str:
         if value is None:
             continue
         if key in _PLATFORM_ID_ALIASES and primary_id is not None and value == primary_id:
+            continue
+        if (
+            shared_context
+            and key in _PLATFORM_ID_ALIASES
+            and key in shared_context
+            and value == shared_context[key]
+        ):
             continue
         if isinstance(value, (dict, list)):
             pruned = _prune_compact_value(value)
@@ -793,8 +804,31 @@ def _format_compact_dict_line(row: dict[str, Any]) -> str:
     return " · ".join([*scalars, *nested])
 
 
+def _extract_shared_context(payload: dict[str, Any]) -> dict[str, Any]:
+    """Collect scalar ID context keys already visible in header/filters."""
+    context: dict[str, Any] = {}
+    for source in (payload, payload.get("filters_applied"), payload.get("filters")):
+        if not isinstance(source, dict):
+            continue
+        for key in _PLATFORM_ID_ALIASES:
+            val = source.get(key)
+            if val is not None and not isinstance(val, (dict, list)):
+                context.setdefault(key, val)
+    return context
+
+
+def _format_compact_filter_line(label: str, raw_filters: Any) -> str:
+    if not isinstance(raw_filters, dict):
+        return ""
+    line = _format_compact_dict_line(raw_filters)
+    return f"{label}: {line}" if line else ""
+
+
 def _render_compact_list_section(
-    name: str, section: dict[str, Any]
+    name: str,
+    section: dict[str, Any],
+    *,
+    shared_context: dict[str, Any] | None = None,
 ) -> list[str]:
     items = section.get("items")
     if not isinstance(items, list):
@@ -812,7 +846,9 @@ def _render_compact_list_section(
     else:
         for index, row in enumerate(items, 1):
             if isinstance(row, dict):
-                lines.append(f"{index}. {_format_compact_dict_line(row)}")
+                lines.append(
+                    f"{index}. {_format_compact_dict_line(row, shared_context=shared_context)}"
+                )
             else:
                 lines.append(f"{index}. {_format_compact_scalar(row)}")
     return lines
@@ -820,6 +856,7 @@ def _render_compact_list_section(
 
 def _render_platform_tool_output(payload: dict[str, Any]) -> str:
     """Compact renderer for Colsland Bot platform tools (no nulls, no JSON bloat)."""
+    shared_context = _extract_shared_context(payload)
     if (
         isinstance(payload.get("tools"), dict)
         and isinstance(payload.get("skills"), dict)
@@ -827,12 +864,21 @@ def _render_platform_tool_output(payload: dict[str, Any]) -> str:
         and "items" in payload["skills"]
     ):
         output: list[str] = []
-        if payload.get("filters_applied"):
-            fa = _prune_compact_value(payload["filters_applied"])
-            if fa:
-                output.append(f"filters={json_output(fa)}")
-        output.extend(_render_compact_list_section("tools", payload["tools"]))
-        output.extend(_render_compact_list_section("skills", payload["skills"]))
+        filter_line = _format_compact_filter_line(
+            "filters", payload.get("filters_applied")
+        )
+        if filter_line:
+            output.append(filter_line)
+        output.extend(
+            _render_compact_list_section(
+                "tools", payload["tools"], shared_context=shared_context
+            )
+        )
+        output.extend(
+            _render_compact_list_section(
+                "skills", payload["skills"], shared_context=shared_context
+            )
+        )
         return "\n".join(filter(None, output))
 
     list_key = next(
@@ -852,6 +898,11 @@ def _render_platform_tool_output(payload: dict[str, Any]) -> str:
             continue
         if key in _PLATFORM_ID_ALIASES and primary_id is not None and value == primary_id:
             continue
+        if key in {"filters", "filters_applied"} and isinstance(value, dict):
+            filter_line = _format_compact_filter_line(key, value)
+            if filter_line:
+                nested_lines.append(filter_line)
+            continue
         if isinstance(value, (dict, list)):
             pruned = _prune_compact_value(value)
             if pruned == {} or pruned == []:
@@ -869,7 +920,9 @@ def _render_platform_tool_output(payload: dict[str, Any]) -> str:
     else:
         for index, row in enumerate(rows, 1):
             if isinstance(row, dict):
-                output.append(f"{index}. {_format_compact_dict_line(row)}")
+                output.append(
+                    f"{index}. {_format_compact_dict_line(row, shared_context=shared_context)}"
+                )
             else:
                 output.append(f"{index}. {_format_compact_scalar(row)}")
     continuation = format_continuation(payload)
