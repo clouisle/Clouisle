@@ -252,6 +252,31 @@ async def test_admin_readonly_tools_and_rbac_isolation():
         )
         assert users["total"] == 1
         assert users["items"][0]["username"] == "plain"
+        assert users["offset"] == 0
+        assert users["next_offset"] is None
+
+        # Multi-page offset pagination returns disjoint items and exact next_offset.
+        page1 = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "admin_list_users",
+                {"limit": 1, "offset": 0},
+                agent=admin_bot,
+                user=admin,
+            )
+        )
+        assert page1["total"] >= 2
+        assert page1["has_more"] is True
+        assert page1["next_offset"] == 1
+        page2 = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "admin_list_users",
+                {"limit": 1, "offset": page1["next_offset"]},
+                agent=admin_bot,
+                user=admin,
+            )
+        )
+        assert len(page2["items"]) == 1
+        assert page2["items"][0]["id"] != page1["items"][0]["id"]
 
         # List roles.
         roles = json.loads(

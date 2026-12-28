@@ -1014,6 +1014,41 @@ def test_platform_tool_output_compaction_preserves_display_and_shrinks_llm_view(
     assert "skills: total=0 · limit=20" in dual
     assert "skills: No results." in dual
 
+    # Dual-section output prints next_offset when provided.
+    paged_dual = render_tool_output(
+        "platform_list_tools_and_skills",
+        {
+            "offset": 0,
+            "limit": 2,
+            "filters_applied": {"team_id": "t-1"},
+            "tools": {
+                "total": 5,
+                "has_more": True,
+                "next_offset": 2,
+                "items": [{"id": "t1", "team_id": "t-1", "name": "echo"}],
+            },
+            "skills": {"total": 0, "has_more": False, "next_offset": None, "items": []},
+        },
+    )
+    assert "tools: total=5 · next_offset=2" in paged_dual
+    assert "skills: total=0" in paged_dual
+    assert "skills: No results." in paged_dual
+
+    # Single-list payload with next_offset emits the exact continuation line.
+    paged_list = render_tool_output(
+        "admin_list_models",
+        {
+            "total": 15,
+            "offset": 5,
+            "limit": 5,
+            "has_more": True,
+            "next_offset": 10,
+            "items": [{"id": "m5", "name": "Model 5"}],
+        },
+    )
+    assert "total=15 · offset=5 · limit=5" in paged_list
+    assert "Not finished; next_offset=10" in paged_list
+
     # Platform payload carrying an explicit cursor keeps the exact cursor line.
     cursored = render_tool_output(
         "platform_list_agents",

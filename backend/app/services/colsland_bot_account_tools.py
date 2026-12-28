@@ -127,6 +127,10 @@ def _list_teams_schema(_user: Any) -> dict[str, Any]:
                         "type": "integer",
                         "description": "Maximum number of teams to return (1-100, default 50).",
                     },
+                    "offset": {
+                        "type": "integer",
+                        "description": "Zero-based pagination offset (continue with next_offset from previous call).",
+                    },
                 },
                 "additionalProperties": False,
             },
@@ -138,6 +142,7 @@ async def _exec_list_teams(args: dict[str, Any], ctx: BotPlatformToolContext) ->
     keyword = _clean_optional_str(args.get("keyword"))
     include_all = bool(args.get("include_all", False))
     limit = _clamp_int(args.get("limit"), default=50, minimum=1, maximum=100)
+    offset = _clamp_int(args.get("offset"), default=0, minimum=0, maximum=100_000)
 
     include_all_applied = bool(getattr(ctx.user, "is_superuser", False) and include_all)
     items: list[dict[str, Any]] = []
@@ -148,7 +153,7 @@ async def _exec_list_teams(args: dict[str, Any], ctx: BotPlatformToolContext) ->
                 Q(name__icontains=keyword) | Q(description__icontains=keyword)
             )
         total = await query.count()
-        teams = await query.order_by("name").limit(limit)
+        teams = await query.order_by("name").offset(offset).limit(limit)
         memberships = await TeamMember.filter(user_id=ctx.user.id)
         role_map = {m.team_id: _enum_str(m.role) for m in memberships}
         joined_map = {m.team_id: _iso_or_none(m.joined_at) for m in memberships}
@@ -172,7 +177,10 @@ async def _exec_list_teams(args: dict[str, Any], ctx: BotPlatformToolContext) ->
             )
         total = await query.count()
         memberships = (
-            await query.prefetch_related("team").order_by("joined_at").limit(limit)
+            await query.prefetch_related("team")
+            .order_by("joined_at")
+            .offset(offset)
+            .limit(limit)
         )
         for membership in memberships:
             team = membership.team
@@ -187,11 +195,15 @@ async def _exec_list_teams(args: dict[str, Any], ctx: BotPlatformToolContext) ->
                 }
             )
 
+    consumed = offset + len(items)
+    has_more = consumed < total
     return json.dumps(
         {
             "total": total,
+            "offset": offset,
             "limit": limit,
-            "has_more": total > len(items),
+            "has_more": has_more,
+            "next_offset": consumed if has_more else None,
             "include_all_applied": include_all_applied,
             "items": items,
         },
@@ -440,6 +452,10 @@ def _list_api_keys_schema(_user: Any) -> dict[str, Any]:
                         "type": "integer",
                         "description": "Maximum number of keys to return (1-50, default 20).",
                     },
+                    "offset": {
+                        "type": "integer",
+                        "description": "Zero-based pagination offset (continue with next_offset from previous call).",
+                    },
                 },
                 "additionalProperties": False,
             },
@@ -460,6 +476,7 @@ async def _exec_list_api_keys(args: dict[str, Any], ctx: BotPlatformToolContext)
         )
     search = _clean_optional_str(args.get("search"))
     limit = _clamp_int(args.get("limit"), default=20, minimum=1, maximum=50)
+    offset = _clamp_int(args.get("offset"), default=0, minimum=0, maximum=100_000)
     now = now_utc()
 
     query = APIKey.filter(user_id=ctx.user.id)
@@ -480,6 +497,7 @@ async def _exec_list_api_keys(args: dict[str, Any], ctx: BotPlatformToolContext)
     total = await query.count()
     keys = (
         await query.order_by("-created_at")
+        .offset(offset)
         .limit(limit)
         .prefetch_related("agents", "workflows", "knowledge_bases")
     )
@@ -509,11 +527,15 @@ async def _exec_list_api_keys(args: dict[str, Any], ctx: BotPlatformToolContext)
             }
         )
 
+    consumed = offset + len(items)
+    has_more = consumed < total
     return json.dumps(
         {
             "total": total,
+            "offset": offset,
             "limit": limit,
-            "has_more": total > len(items),
+            "has_more": has_more,
+            "next_offset": consumed if has_more else None,
             "items": items,
         },
         ensure_ascii=False,
@@ -613,6 +635,10 @@ def _list_pending_approvals_schema(_user: Any) -> dict[str, Any]:
                         "type": "integer",
                         "description": "Maximum number of pending requests to return (1-50, default 20).",
                     },
+                    "offset": {
+                        "type": "integer",
+                        "description": "Zero-based pagination offset (continue with next_offset from previous call).",
+                    },
                 },
                 "additionalProperties": False,
             },
@@ -624,9 +650,11 @@ async def _exec_list_pending_approvals(
     args: dict[str, Any], ctx: BotPlatformToolContext
 ) -> str:
     limit = _clamp_int(args.get("limit"), default=20, minimum=1, maximum=50)
-    requests, total = await tool_approvals.list_pending_approvals_for_user(
-        ctx.user, page=1, page_size=limit
+    offset = _clamp_int(args.get("offset"), default=0, minimum=0, maximum=100_000)
+    all_requests, total = await tool_approvals.list_pending_approvals_for_user(
+        ctx.user, page=1, page_size=offset + limit
     )
+    requests = all_requests[offset : offset + limit]
     execution_ids = list({req.execution_id for req in requests})
     exec_map: dict[UUID, ToolExecution] = {}
     if execution_ids:
@@ -653,11 +681,15 @@ async def _exec_list_pending_approvals(
             }
         )
 
+    consumed = offset + len(items)
+    has_more = consumed < total
     return json.dumps(
         {
             "total": total,
+            "offset": offset,
             "limit": limit,
-            "has_more": total > len(items),
+            "has_more": has_more,
+            "next_offset": consumed if has_more else None,
             "read_only": True,
             "action_hint": "Approvals are read-only here; decide pending requests in the UI.",
             "items": items,

@@ -199,6 +199,7 @@ def _list_tools_and_skills_schema(_user: Any) -> dict[str, Any]:
                     "search": {"type": "string", "description": "Optional keyword matching name, display_name, or description."},
                     "enabled_only": {"type": "boolean", "description": "If true, return only enabled items."},
                     "limit": {"type": "integer", "description": "Max items per section (1-50, default 20)."},
+                    "offset": {"type": "integer", "description": "Zero-based pagination offset applied to each section (continue with next_offset)."},
                 },
                 "additionalProperties": False,
             },
@@ -210,6 +211,7 @@ async def _exec_list_tools_and_skills(
     args: dict[str, Any], ctx: BotPlatformToolContext
 ) -> str:
     limit = _clamp_int(args.get("limit"), default=20, minimum=1, maximum=50)
+    offset = _clamp_int(args.get("offset"), default=0, minimum=0, maximum=100_000)
     search = _clean_optional_str(args.get("search"))
     enabled_only = bool(args.get("enabled_only", False))
     raw_team_id = _clean_optional_str(args.get("team_id"))
@@ -249,7 +251,7 @@ async def _exec_list_tools_and_skills(
                 | Q(description__icontains=search)
             )
         tools_total = await tq.count()
-        rows = await tq.order_by("-updated_at").limit(limit)
+        rows = await tq.order_by("-updated_at").offset(offset).limit(limit)
         tools_out = [
             {
                 "id": str(row.id),
@@ -282,7 +284,7 @@ async def _exec_list_tools_and_skills(
                 | Q(description__icontains=search)
             )
         skills_total = await sq.count()
-        srows = await sq.order_by("-updated_at").limit(limit)
+        srows = await sq.order_by("-updated_at").offset(offset).limit(limit)
         skills_out = [
             {
                 "id": str(row.id),
@@ -296,8 +298,13 @@ async def _exec_list_tools_and_skills(
             for row in srows
         ]
 
+    tools_consumed = offset + len(tools_out)
+    tools_has_more = tools_consumed < tools_total
+    skills_consumed = offset + len(skills_out)
+    skills_has_more = skills_consumed < skills_total
     return json.dumps(
         {
+            "offset": offset,
             "limit": limit,
             "filters_applied": {
                 "team_id": str(team_id) if team_id else None,
@@ -306,12 +313,14 @@ async def _exec_list_tools_and_skills(
             },
             "tools": {
                 "total": tools_total,
-                "has_more": tools_total > len(tools_out),
+                "has_more": tools_has_more,
+                "next_offset": tools_consumed if tools_has_more else None,
                 "items": tools_out,
             },
             "skills": {
                 "total": skills_total,
-                "has_more": skills_total > len(skills_out),
+                "has_more": skills_has_more,
+                "next_offset": skills_consumed if skills_has_more else None,
                 "items": skills_out,
             },
         },

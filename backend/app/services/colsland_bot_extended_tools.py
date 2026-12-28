@@ -289,6 +289,7 @@ def _list_conversations_schema(_user: Any) -> dict[str, Any]:
                 "properties": {
                     "search": {"type": "string", "description": "Match conversation title."},
                     "limit": {"type": "integer", "description": "Max items (1-50, default 20)."},
+                    "offset": {"type": "integer", "description": "Zero-based pagination offset (continue with next_offset)."},
                 },
                 "additionalProperties": False,
             },
@@ -300,12 +301,13 @@ async def _exec_list_conversations(
     args: dict[str, Any], ctx: BotPlatformToolContext
 ) -> str:
     limit = _clamp_int(args.get("limit"), default=20, minimum=1, maximum=50)
+    offset = _clamp_int(args.get("offset"), default=0, minimum=0, maximum=100_000)
     query = Conversation.filter(user_id=ctx.user.id)
     search = _clean_optional_str(args.get("search"))
     if search:
         query = query.filter(title__icontains=search)
     total = await query.count()
-    rows = await query.order_by("-updated_at").limit(limit)
+    rows = await query.order_by("-updated_at").offset(offset).limit(limit)
     items = [
         {
             "id": str(row.id),
@@ -316,8 +318,17 @@ async def _exec_list_conversations(
         }
         for row in rows
     ]
+    consumed = offset + len(items)
+    has_more = consumed < total
     return json.dumps(
-        {"total": total, "limit": limit, "has_more": total > len(items), "items": items},
+        {
+            "total": total,
+            "offset": offset,
+            "limit": limit,
+            "has_more": has_more,
+            "next_offset": consumed if has_more else None,
+            "items": items,
+        },
         ensure_ascii=False,
     )
 
@@ -404,6 +415,7 @@ def _list_memories_schema(_user: Any) -> dict[str, Any]:
                 "properties": {
                     "search": {"type": "string", "description": "Match entity name or description."},
                     "limit": {"type": "integer", "description": "Max items (1-50, default 20)."},
+                    "offset": {"type": "integer", "description": "Zero-based pagination offset (continue with next_offset)."},
                 },
                 "additionalProperties": False,
             },
@@ -413,6 +425,7 @@ def _list_memories_schema(_user: Any) -> dict[str, Any]:
 
 async def _exec_list_memories(args: dict[str, Any], ctx: BotPlatformToolContext) -> str:
     limit = _clamp_int(args.get("limit"), default=20, minimum=1, maximum=50)
+    offset = _clamp_int(args.get("offset"), default=0, minimum=0, maximum=100_000)
     query = MemoryEntity.filter(user_id=ctx.user.id)
     search = _clean_optional_str(args.get("search"))
     if search:
@@ -420,7 +433,7 @@ async def _exec_list_memories(args: dict[str, Any], ctx: BotPlatformToolContext)
             Q(name__icontains=search) | Q(description__icontains=search)
         )
     total = await query.count()
-    rows = await query.order_by("-updated_at").limit(limit)
+    rows = await query.order_by("-updated_at").offset(offset).limit(limit)
     items = [
         {
             "id": str(row.id),
@@ -432,8 +445,17 @@ async def _exec_list_memories(args: dict[str, Any], ctx: BotPlatformToolContext)
         }
         for row in rows
     ]
+    consumed = offset + len(items)
+    has_more = consumed < total
     return json.dumps(
-        {"total": total, "limit": limit, "has_more": total > len(items), "items": items},
+        {
+            "total": total,
+            "offset": offset,
+            "limit": limit,
+            "has_more": has_more,
+            "next_offset": consumed if has_more else None,
+            "items": items,
+        },
         ensure_ascii=False,
     )
 
@@ -1162,6 +1184,7 @@ def _list_kb_chunks_schema(_user: Any) -> dict[str, Any]:
                     "kb_id": {"type": "string"},
                     "doc_id": {"type": "string"},
                     "limit": {"type": "integer", "description": "Max chunks (1-50, default 20)."},
+                    "offset": {"type": "integer", "description": "Zero-based pagination offset (continue with next_offset)."},
                 },
                 "required": ["kb_id", "doc_id"],
                 "additionalProperties": False,
@@ -1184,9 +1207,10 @@ async def _exec_list_kb_chunks(
             status_code=404,
         )
     limit = _clamp_int(args.get("limit"), default=20, minimum=1, maximum=50)
+    offset = _clamp_int(args.get("offset"), default=0, minimum=0, maximum=100_000)
     query = DocumentChunk.filter(document_id=doc.id)
     total = await query.count()
-    chunks = await query.order_by("chunk_index").limit(limit)
+    chunks = await query.order_by("chunk_index").offset(offset).limit(limit)
     items = [
         {
             "id": str(c.id),
@@ -1197,13 +1221,17 @@ async def _exec_list_kb_chunks(
         }
         for c in chunks
     ]
+    consumed = offset + len(items)
+    has_more = consumed < total
     return json.dumps(
         {
             "kb_id": str(kb_id),
             "doc_id": str(doc.id),
             "total": total,
+            "offset": offset,
             "limit": limit,
-            "has_more": total > len(items),
+            "has_more": has_more,
+            "next_offset": consumed if has_more else None,
             "items": items,
         },
         ensure_ascii=False,

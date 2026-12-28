@@ -834,10 +834,12 @@ def _render_compact_list_section(
     if not isinstance(items, list):
         return [f"{name}={json_output(_prune_compact_value(section))}"]
     meta_parts: list[str] = []
-    for meta_key in ("total", "limit"):
+    for meta_key in ("total", "offset", "limit"):
         if section.get(meta_key) is not None:
             meta_parts.append(f"{meta_key}={section[meta_key]}")
-    if section.get("has_more") is True:
+    if section.get("next_offset") is not None:
+        meta_parts.append(f"next_offset={section['next_offset']}")
+    elif section.get("has_more") is True:
         meta_parts.append("has_more=true (increase limit to view more)")
     header = f"{name}: " + " · ".join(meta_parts) if meta_parts else f"{name}:"
     lines = [header]
@@ -932,11 +934,13 @@ def _render_platform_tool_output(payload: dict[str, Any]) -> str:
 
 
 def _format_platform_continuation(payload: dict[str, Any]) -> str:
-    """Clarify limit-only platform lists so models do not invent next_offset."""
+    """Emit exact cursor/offset continuations for paginated platform lists."""
+    next_offset = payload.get("next_offset")
+    if next_offset is not None:
+        return f"Not finished; next_offset={next_offset}"
     if (
         payload.get("has_more") is True
         and not payload.get("next_cursor")
-        and payload.get("next_offset") is None
         and payload.get("next_offset_blocks") is None
     ):
         return "More results available (no offset cursor; increase limit to view more)."

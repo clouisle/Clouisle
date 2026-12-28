@@ -683,6 +683,7 @@ def _list_kb_documents_schema(_user: Any) -> dict[str, Any]:
                     "status": {"type": "string", "description": "Optional status filter (pending, processing, completed, error)."},
                     "search": {"type": "string", "description": "Optional filename/name substring filter."},
                     "limit": {"type": "integer", "description": "Max documents to return (1-100, default 20)."},
+                    "offset": {"type": "integer", "description": "Zero-based pagination offset (continue with next_offset)."},
                 },
                 "required": ["kb_id"],
                 "additionalProperties": False,
@@ -697,6 +698,7 @@ async def _exec_list_kb_documents(
     kb_id = _parse_uuid(args.get("kb_id"), field_name="kb_id")
     await kb_api.check_kb_access(kb_id, ctx.user)
     limit = _clamp_int(args.get("limit"), default=20, minimum=1, maximum=100)
+    offset = _clamp_int(args.get("offset"), default=0, minimum=0, maximum=100_000)
     status = _clean_optional_str(args.get("status"))
     search = _clean_optional_str(args.get("search"))
 
@@ -707,14 +709,18 @@ async def _exec_list_kb_documents(
         query = query.filter(Q(name__icontains=search) | Q(source_url__icontains=search))
 
     total = await query.count()
-    docs = await query.order_by("-created_at").limit(limit)
+    docs = await query.order_by("-created_at").offset(offset).limit(limit)
     items = [_serialize_doc_brief(doc) for doc in docs]
+    consumed = offset + len(items)
+    has_more = consumed < total
     return json.dumps(
         {
             "kb_id": str(kb_id),
             "total": total,
+            "offset": offset,
             "limit": limit,
-            "has_more": total > len(items),
+            "has_more": has_more,
+            "next_offset": consumed if has_more else None,
             "filters_applied": {"status": status, "search": search},
             "items": items,
         },

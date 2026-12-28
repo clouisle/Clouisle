@@ -143,6 +143,7 @@ def _query_audit_logs_schema(_user: Any) -> dict[str, Any]:
                     "username": {"type": "string", "description": "Filter by actor username substring."},
                     "status": {"type": "string", "description": "Filter by status (e.g. success, failed)."},
                     "limit": {"type": "integer", "description": "Max logs to return (1-50, default 20)."},
+                    "offset": {"type": "integer", "description": "Zero-based pagination offset (continue with next_offset)."},
                 },
                 "additionalProperties": False,
             },
@@ -154,6 +155,7 @@ async def _exec_query_audit_logs(
     args: dict[str, Any], _ctx: BotPlatformToolContext
 ) -> str:
     limit = _clamp_int(args.get("limit"), default=20, minimum=1, maximum=50)
+    offset = _clamp_int(args.get("offset"), default=0, minimum=0, maximum=100_000)
     query = AuditLog.all()
     action = _clean_optional_str(args.get("action"))
     resource_type = _clean_optional_str(args.get("resource_type"))
@@ -173,7 +175,7 @@ async def _exec_query_audit_logs(
         query = query.filter(status=status)
 
     total = await query.count()
-    logs = await query.order_by("-created_at").limit(limit)
+    logs = await query.order_by("-created_at").offset(offset).limit(limit)
     items = [
         {
             "id": str(row.id),
@@ -189,11 +191,15 @@ async def _exec_query_audit_logs(
         }
         for row in logs
     ]
+    consumed = offset + len(items)
+    has_more = consumed < total
     return json.dumps(
         {
             "total": total,
+            "offset": offset,
             "limit": limit,
-            "has_more": total > len(items),
+            "has_more": has_more,
+            "next_offset": consumed if has_more else None,
             "filters_applied": {
                 "action": action,
                 "resource_type": resource_type,
@@ -224,6 +230,7 @@ def _list_users_schema(_user: Any) -> dict[str, Any]:
                     "search": {"type": "string", "description": "Match username or email substring."},
                     "is_active": {"type": "boolean", "description": "Filter by active state."},
                     "limit": {"type": "integer", "description": "Max users to return (1-100, default 50)."},
+                    "offset": {"type": "integer", "description": "Zero-based pagination offset (continue with next_offset)."},
                 },
                 "additionalProperties": False,
             },
@@ -233,6 +240,7 @@ def _list_users_schema(_user: Any) -> dict[str, Any]:
 
 async def _exec_list_users(args: dict[str, Any], _ctx: BotPlatformToolContext) -> str:
     limit = _clamp_int(args.get("limit"), default=50, minimum=1, maximum=100)
+    offset = _clamp_int(args.get("offset"), default=0, minimum=0, maximum=100_000)
     query = User.all()
     search = _clean_optional_str(args.get("search"))
     if search:
@@ -246,6 +254,7 @@ async def _exec_list_users(args: dict[str, Any], _ctx: BotPlatformToolContext) -
     users = (
         await query.prefetch_related("roles")
         .order_by("-created_at")
+        .offset(offset)
         .limit(limit)
     )
     items = [
@@ -261,11 +270,15 @@ async def _exec_list_users(args: dict[str, Any], _ctx: BotPlatformToolContext) -
         }
         for user in users
     ]
+    consumed = offset + len(items)
+    has_more = consumed < total
     return json.dumps(
         {
             "total": total,
+            "offset": offset,
             "limit": limit,
-            "has_more": total > len(items),
+            "has_more": has_more,
+            "next_offset": consumed if has_more else None,
             "items": items,
         },
         ensure_ascii=False,
@@ -292,6 +305,7 @@ def _list_roles_schema(_user: Any) -> dict[str, Any]:
                         "description": "Include full permission code list per role (default true; set false for compact summary).",
                     },
                     "limit": {"type": "integer", "description": "Max roles to return (1-100, default 50)."},
+                    "offset": {"type": "integer", "description": "Zero-based pagination offset (continue with next_offset)."},
                 },
                 "additionalProperties": False,
             },
@@ -301,6 +315,7 @@ def _list_roles_schema(_user: Any) -> dict[str, Any]:
 
 async def _exec_list_roles(args: dict[str, Any], _ctx: BotPlatformToolContext) -> str:
     limit = _clamp_int(args.get("limit"), default=50, minimum=1, maximum=100)
+    offset = _clamp_int(args.get("offset"), default=0, minimum=0, maximum=100_000)
     query = Role.all()
     search = _clean_optional_str(args.get("search"))
     if search:
@@ -309,7 +324,12 @@ async def _exec_list_roles(args: dict[str, Any], _ctx: BotPlatformToolContext) -
         )
     include_permissions = bool(args.get("include_permissions", True))
     total = await query.count()
-    roles = await query.prefetch_related("permissions").order_by("name").limit(limit)
+    roles = (
+        await query.prefetch_related("permissions")
+        .order_by("name")
+        .offset(offset)
+        .limit(limit)
+    )
     items = []
     for role in roles:
         perms = sorted(perm.code for perm in role.permissions)
@@ -322,11 +342,15 @@ async def _exec_list_roles(args: dict[str, Any], _ctx: BotPlatformToolContext) -
         if include_permissions:
             item["permissions"] = perms
         items.append(item)
+    consumed = offset + len(items)
+    has_more = consumed < total
     return json.dumps(
         {
             "total": total,
+            "offset": offset,
             "limit": limit,
-            "has_more": total > len(items),
+            "has_more": has_more,
+            "next_offset": consumed if has_more else None,
             "items": items,
         },
         ensure_ascii=False,
@@ -350,6 +374,7 @@ def _list_models_schema(_user: Any) -> dict[str, Any]:
                     "model_type": {"type": "string", "description": "Optional model type filter."},
                     "enabled_only": {"type": "boolean", "description": "Return only enabled models."},
                     "limit": {"type": "integer", "description": "Max models to return (1-100, default 50)."},
+                    "offset": {"type": "integer", "description": "Zero-based pagination offset (continue with next_offset)."},
                 },
                 "additionalProperties": False,
             },
@@ -359,6 +384,7 @@ def _list_models_schema(_user: Any) -> dict[str, Any]:
 
 async def _exec_list_models(args: dict[str, Any], _ctx: BotPlatformToolContext) -> str:
     limit = _clamp_int(args.get("limit"), default=50, minimum=1, maximum=100)
+    offset = _clamp_int(args.get("offset"), default=0, minimum=0, maximum=100_000)
     query = Model.all()
     model_type = _clean_optional_str(args.get("model_type"))
     enabled_only = bool(args.get("enabled_only", False))
@@ -368,7 +394,7 @@ async def _exec_list_models(args: dict[str, Any], _ctx: BotPlatformToolContext) 
         query = query.filter(is_enabled=True)
 
     total = await query.count()
-    models = await query.order_by("sort_order", "-created_at").limit(limit)
+    models = await query.order_by("sort_order", "-created_at").offset(offset).limit(limit)
     items = [
         {
             "id": str(model.id),
@@ -382,11 +408,15 @@ async def _exec_list_models(args: dict[str, Any], _ctx: BotPlatformToolContext) 
         }
         for model in models
     ]
+    consumed = offset + len(items)
+    has_more = consumed < total
     return json.dumps(
         {
             "total": total,
+            "offset": offset,
             "limit": limit,
-            "has_more": total > len(items),
+            "has_more": has_more,
+            "next_offset": consumed if has_more else None,
             "filters_applied": {
                 "model_type": model_type,
                 "enabled_only": enabled_only,
