@@ -5182,3 +5182,51 @@ msgstr "Colsland Bot cannot be deleted"
 msgid "cannot_modify_colsland_bot"
 msgstr "Colsland Bot cannot be modified or duplicated here"
 
+msgid "tool_admin_list_permissions"
+msgstr "List Permissions"
+
+msgid "tool_platform_unpublish_workflow"
+msgstr "Unpublish Workflow"
+
+msgid "tool_platform_duplicate_workflow"
+msgstr "Duplicate Workflow"
+
+msgid "tool_platform_list_tool_shares"
+msgstr "List Tool Shares"
+
+msgid "tool_platform_unshare_tool"
+msgstr "Unshare Tool"
+
+msgid "tool_platform_duplicate_tool"
+msgstr "Duplicate Tool"
+
+msgid "tool_platform_list_kb_shares"
+msgstr "List KB Shares"
+
+msgid "tool_platform_unshare_kb"
+msgstr "Unshare Knowledge Base"
+
+msgid "tool_platform_get_kb_document"
+msgstr "Get KB Document"
+
+msgid "tool_platform_get_kb_stats"
+msgstr "Get KB Stats"
+
+msgid "tool_platform_get_conversation"
+msgstr "Get Conversation"
+
+msgid "tool_platform_get_me"
+msgstr "Get My Profile"
+
+msgid "tool_platform_update_me"
+msgstr "Update My Profile"
+
+msgid "tool_platform_list_memory_relations"
+msgstr "List Memory Relations"
+
+msgid "tool_platform_delete_memory_relation"
+msgstr "Delete Memory Relation"
+
+msgid "tool_platform_get_agent_stats"
+msgstr "Get Agent Stats"
+

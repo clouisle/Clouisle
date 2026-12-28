@@ -4853,3 +4853,51 @@ msgstr "协屿 Bot 不可删除"
 msgid "cannot_modify_colsland_bot"
 msgstr "协屿 Bot 不可在此修改、发布或复制"
 
+msgid "tool_admin_list_permissions"
+msgstr "列出系统权限码"
+
+msgid "tool_platform_unpublish_workflow"
+msgstr "下架工作流"
+
+msgid "tool_platform_duplicate_workflow"
+msgstr "复制工作流"
+
+msgid "tool_platform_list_tool_shares"
+msgstr "查看工具共享列表"
+
+msgid "tool_platform_unshare_tool"
+msgstr "取消工具共享"
+
+msgid "tool_platform_duplicate_tool"
+msgstr "复制工具"
+
+msgid "tool_platform_list_kb_shares"
+msgstr "查看知识库共享列表"
+
+msgid "tool_platform_unshare_kb"
+msgstr "取消知识库共享"
+
+msgid "tool_platform_get_kb_document"
+msgstr "查看知识库文档详情"
+
+msgid "tool_platform_get_kb_stats"
+msgstr "查看知识库统计"
+
+msgid "tool_platform_get_conversation"
+msgstr "查看历史对话"
+
+msgid "tool_platform_get_me"
+msgstr "查看个人资料"
+
+msgid "tool_platform_update_me"
+msgstr "更新个人资料"
+
+msgid "tool_platform_list_memory_relations"
+msgstr "列出记忆关系"
+
+msgid "tool_platform_delete_memory_relation"
+msgstr "删除记忆关系"
+
+msgid "tool_platform_get_agent_stats"
+msgstr "查看智能体统计"
+

@@ -726,6 +726,8 @@ _PLATFORM_LIST_KEYS = (
     "knowledge_bases",
     "matches",
     "sessions",
+    "messages",
+    "relations",
 )
 
 _PLATFORM_ID_ALIASES = (
