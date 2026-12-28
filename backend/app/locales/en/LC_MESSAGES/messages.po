@@ -5230,3 +5230,39 @@ msgstr "Delete Memory Relation"
 msgid "tool_platform_get_agent_stats"
 msgstr "Get Agent Stats"
 
+msgid "tool_admin_get_observability_summary"
+msgstr "Observability Summary"
+
+msgid "tool_admin_list_observability_runs"
+msgstr "List Observability Runs"
+
+msgid "tool_admin_list_alerts"
+msgstr "List Alerts"
+
+msgid "tool_admin_acknowledge_alert"
+msgstr "Acknowledge Alert"
+
+msgid "tool_platform_list_workflow_versions"
+msgstr "List Workflow Versions"
+
+msgid "tool_platform_diff_workflow_versions"
+msgstr "Diff Workflow Versions"
+
+msgid "tool_platform_rollback_workflow_version"
+msgstr "Rollback Workflow Version"
+
+msgid "tool_colsland_move_project_asset"
+msgstr "Move Project Asset"
+
+msgid "tool_colsland_delete_project_asset"
+msgstr "Delete Project Asset"
+
+msgid "tool_colsland_list_todo_assignees"
+msgstr "List Todo Assignees"
+
+msgid "tool_colsland_get_todo"
+msgstr "Get Todo"
+
+msgid "tool_platform_add_kb_url_document"
+msgstr "Add KB URL Document"
+

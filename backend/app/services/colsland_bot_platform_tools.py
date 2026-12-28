@@ -105,6 +105,7 @@ def _ensure_platform_tools_registered() -> None:
     import app.services.colsland_bot_completion_tools  # noqa: F401
     import app.services.colsland_bot_extended_tools  # noqa: F401
     import app.services.colsland_bot_kb_manage_tools  # noqa: F401
+    import app.services.colsland_bot_ops_tools  # noqa: F401
     import app.services.colsland_bot_orchestration_tools  # noqa: F401
     import app.services.colsland_bot_team_tools  # noqa: F401
     import app.services.colsland_bot_workspace_tools  # noqa: F401

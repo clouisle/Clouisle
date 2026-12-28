@@ -4901,3 +4901,39 @@ msgstr "删除记忆关系"
 msgid "tool_platform_get_agent_stats"
 msgstr "查看智能体统计"
 
+msgid "tool_admin_get_observability_summary"
+msgstr "查看可观测性摘要"
+
+msgid "tool_admin_list_observability_runs"
+msgstr "列出可观测运行记录"
+
+msgid "tool_admin_list_alerts"
+msgstr "列出系统告警"
+
+msgid "tool_admin_acknowledge_alert"
+msgstr "确认系统告警"
+
+msgid "tool_platform_list_workflow_versions"
+msgstr "列出工作流版本"
+
+msgid "tool_platform_diff_workflow_versions"
+msgstr "对比工作流版本"
+
+msgid "tool_platform_rollback_workflow_version"
+msgstr "回滚工作流版本"
+
+msgid "tool_colsland_move_project_asset"
+msgstr "移动项目资产"
+
+msgid "tool_colsland_delete_project_asset"
+msgstr "删除项目资产"
+
+msgid "tool_colsland_list_todo_assignees"
+msgstr "查询可指派成员"
+
+msgid "tool_colsland_get_todo"
+msgstr "查看待办详情"
+
+msgid "tool_platform_add_kb_url_document"
+msgstr "添加知识库网页文档"
+
