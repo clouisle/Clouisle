@@ -110,7 +110,7 @@ async def test_platform_tool_registry_rbac_discovery_and_error_handling():
         _, admin_bot = await ensure_colsland_bot(admin)
 
         registered = get_registered_platform_tools()
-        assert len(registered) == 87
+        assert len(registered) == 126
         assert is_colsland_bot_platform_tool("colsland_list_todos") is True
         assert is_colsland_bot_platform_tool("unknown_tool") is False
         assert get_colsland_bot_platform_tool_group("colsland_list_todos") == "Colsland"
@@ -152,6 +152,10 @@ async def test_platform_tool_registry_rbac_discovery_and_error_handling():
             "platform_list_team_models",
             "platform_list_pending_approvals",
             "platform_list_tools_and_skills",
+            "platform_list_conversations",
+            "platform_delete_conversation",
+            "platform_list_memories",
+            "platform_delete_memory",
         }
 
         reader_names = {
@@ -2281,6 +2285,181 @@ async def test_project_lifecycle_create_update_and_delete_approval():
             )
         )
         assert created_explicit["success"] is True
+
+        # Project members & agents lifecycle.
+        added_m = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "colsland_add_project_members",
+                {"project_id": project_id, "user_ids": [str(bob.id)], "role": "viewer"},
+                agent=alice_bot,
+                user=alice,
+            )
+        )
+        assert added_m["success"] is True
+        upd_m = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "colsland_update_project_member_role",
+                {"project_id": project_id, "user_id": str(bob.id), "role": "editor"},
+                agent=alice_bot,
+                user=alice,
+            )
+        )
+        assert upd_m["role"] == "editor"
+
+        # Project member/agent error branches.
+        assert "error" in json.loads(
+            await execute_colsland_bot_platform_tool(
+                "colsland_add_project_members",
+                {"project_id": project_id, "user_ids": []},
+                agent=alice_bot,
+                user=alice,
+            )
+        )
+        assert "error" in json.loads(
+            await execute_colsland_bot_platform_tool(
+                "colsland_add_project_members",
+                {"project_id": project_id, "user_ids": [str(outsider.id)]},
+                agent=alice_bot,
+                user=alice,
+            )
+        )
+        assert "error" in json.loads(
+            await execute_colsland_bot_platform_tool(
+                "colsland_update_project_member_role",
+                {"project_id": project_id, "user_id": str(outsider.id), "role": "viewer"},
+                agent=alice_bot,
+                user=alice,
+            )
+        )
+        assert "error" in json.loads(
+            await execute_colsland_bot_platform_tool(
+                "colsland_update_project_member_role",
+                {"project_id": project_id, "user_id": str(alice.id), "role": "editor"},
+                agent=alice_bot,
+                user=alice,
+            )
+        )
+        assert "error" in json.loads(
+            await execute_colsland_bot_platform_tool(
+                "colsland_remove_project_member",
+                {"project_id": project_id, "user_id": str(outsider.id)},
+                agent=alice_bot,
+                user=alice,
+            )
+        )
+        assert "error" in json.loads(
+            await execute_colsland_bot_platform_tool(
+                "colsland_remove_project_member",
+                {"project_id": project_id, "user_id": str(alice.id)},
+                agent=alice_bot,
+                user=alice,
+            )
+        )
+        assert "error" in json.loads(
+            await execute_colsland_bot_platform_tool(
+                "colsland_add_project_agents",
+                {"project_id": project_id, "agent_ids": []},
+                agent=alice_bot,
+                user=alice,
+            )
+        )
+        assert "error" in json.loads(
+            await execute_colsland_bot_platform_tool(
+                "colsland_add_project_agents",
+                {"project_id": project_id, "agent_ids": [str(uuid4())]},
+                agent=alice_bot,
+                user=alice,
+            )
+        )
+        assert "error" in json.loads(
+            await execute_colsland_bot_platform_tool(
+                "colsland_remove_project_agent",
+                {"project_id": project_id, "agent_id": str(uuid4())},
+                agent=alice_bot,
+                user=alice,
+            )
+        )
+
+        exp_proj_id = created_explicit["project"]["id"]
+        det_a_id = RuntimeToolIdentity(
+            run_kind="agent",
+            run_id=uuid4(),
+            tool_call_id="rem-proj-ag-1",
+            entrypoint="agent_chat",
+            interactive=True,
+        )
+        with tool_identity_scope(det_a_id):
+            paused_a = await execute_colsland_bot_platform_tool(
+                "colsland_remove_project_agent",
+                {"project_id": exp_proj_id, "agent_id": str(team_agent.id)},
+                agent=alice_bot,
+                user=alice,
+            )
+        assert isinstance(paused_a, ToolInteractionRequest)
+        req_a = await ToolApprovalRequest.filter(
+            execution_id=paused_a.arguments["execution_id"],
+            status=ApprovalRequestStatus.PENDING,
+        ).first()
+        assert req_a is not None
+        await tool_approvals.decide_approval(
+            req_a.id,
+            alice,
+            decision=ApprovalVote.APPROVE,
+            reason="ok",
+            idempotency_key="approve-rem-pa-1",
+        )
+        with tool_identity_scope(det_a_id):
+            rem_a = json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "colsland_remove_project_agent", {}, agent=alice_bot, user=alice
+                )
+            )
+        assert rem_a["success"] is True
+
+        add_a = json.loads(
+            await execute_colsland_bot_platform_tool(
+                "colsland_add_project_agents",
+                {"project_id": exp_proj_id, "agent_ids": [str(team_agent.id)]},
+                agent=alice_bot,
+                user=alice,
+            )
+        )
+        assert add_a["success"] is True
+
+        rem_m_id = RuntimeToolIdentity(
+            run_kind="agent",
+            run_id=uuid4(),
+            tool_call_id="rem-proj-mem-1",
+            entrypoint="agent_chat",
+            interactive=True,
+        )
+        with tool_identity_scope(rem_m_id):
+            paused_m = await execute_colsland_bot_platform_tool(
+                "colsland_remove_project_member",
+                {"project_id": project_id, "user_id": str(bob.id)},
+                agent=alice_bot,
+                user=alice,
+            )
+        assert isinstance(paused_m, ToolInteractionRequest)
+        req_m = await ToolApprovalRequest.filter(
+            execution_id=paused_m.arguments["execution_id"],
+            status=ApprovalRequestStatus.PENDING,
+        ).first()
+        assert req_m is not None
+        await tool_approvals.decide_approval(
+            req_m.id,
+            alice,
+            decision=ApprovalVote.APPROVE,
+            reason="ok",
+            idempotency_key="approve-rem-pm-1",
+        )
+        with tool_identity_scope(rem_m_id):
+            rem_m = json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "colsland_remove_project_member", {}, agent=alice_bot, user=alice
+                )
+            )
+        assert rem_m["success"] is True
 
         # Update project metadata and custom properties.
         project_row = await Project.get(id=project_id)

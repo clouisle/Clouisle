@@ -2872,7 +2872,390 @@ async def _exec_delete_project(
 
 
 # ---------------------------------------------------------------------------
-# Register all Colsland tools (24 total)
+# Project member & agent management tools (5 total)
+# ---------------------------------------------------------------------------
+
+
+def _add_project_members_schema(_user: Any) -> dict[str, Any]:
+    return {
+        "type": "function",
+        "function": {
+            "name": "colsland_add_project_members",
+            "description": "Add team members to a Colsland project with a role (owner, editor, viewer).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "project_id": {"type": "string"},
+                    "user_ids": {"type": "array", "items": {"type": "string"}},
+                    "role": {"type": "string", "enum": ["owner", "editor", "viewer"]},
+                },
+                "required": ["project_id", "user_ids"],
+                "additionalProperties": False,
+            },
+        },
+    }
+
+
+async def _exec_add_project_members(
+    args: dict[str, Any], ctx: BotPlatformToolContext
+) -> str:
+    project_id = _parse_uuid(args.get("project_id"), field_name="project_id")
+    access = await check_project_access(project_id, ctx.user, manage=True)
+    project = access.project
+    role = projects_api._validate_role(str(args.get("role") or "editor"))
+    raw_ids = args.get("user_ids")
+    if not isinstance(raw_ids, list) or not raw_ids:
+        raise BusinessError(
+            code=ResponseCode.VALIDATION_ERROR,
+            msg_key="validation_error",
+            data={"field": "user_ids", "detail": "non-empty array required"},
+        )
+    user_ids = list(dict.fromkeys(_parse_uuid(u, field_name="user_ids") for u in raw_ids))
+    team_member_ids = await TeamMember.filter(
+        team_id=project.team_id, user_id__in=user_ids
+    ).values_list("user_id", flat=True)
+    missing = set(user_ids) - set(team_member_ids)
+    if missing:
+        raise BusinessError(
+            code=ResponseCode.PROJECT_MEMBER_NOT_IN_TEAM,
+            msg_key="project_member_not_in_team",
+            data={"user_ids": [str(uid) for uid in sorted(missing)]},
+        )
+    existing_ids = set(
+        await ProjectMember.filter(
+            project_id=project.id, user_id__in=user_ids
+        ).values_list("user_id", flat=True)
+    )
+    new_ids = [uid for uid in user_ids if uid not in existing_ids]
+    if new_ids:
+        await ProjectMember.bulk_create(
+            [
+                ProjectMember(
+                    project_id=project.id,
+                    user_id=uid,
+                    role=role,
+                    added_by_id=ctx.user.id,
+                )
+                for uid in new_ids
+            ]
+        )
+        await AuditLogService.log(
+            user=ctx.user,
+            action="add_project_members",
+            resource_type="project",
+            resource_id=project.id,
+            resource_name=project.name,
+            operation="update",
+            status="success",
+            request=None,
+            metadata={
+                "user_ids": [str(uid) for uid in new_ids],
+                "role": role,
+                "source": "colsland_bot",
+            },
+        )
+    return json.dumps(
+        {
+            "success": True,
+            "project_id": str(project.id),
+            "added_user_ids": [str(uid) for uid in new_ids],
+            "role": role,
+        },
+        ensure_ascii=False,
+    )
+
+
+def _update_project_member_role_schema(_user: Any) -> dict[str, Any]:
+    return {
+        "type": "function",
+        "function": {
+            "name": "colsland_update_project_member_role",
+            "description": "Change a project member's role (owner, editor, viewer); preserves at least one owner.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "project_id": {"type": "string"},
+                    "user_id": {"type": "string"},
+                    "role": {"type": "string", "enum": ["owner", "editor", "viewer"]},
+                },
+                "required": ["project_id", "user_id", "role"],
+                "additionalProperties": False,
+            },
+        },
+    }
+
+
+async def _exec_update_project_member_role(
+    args: dict[str, Any], ctx: BotPlatformToolContext
+) -> str:
+    project_id = _parse_uuid(args.get("project_id"), field_name="project_id")
+    user_id = _parse_uuid(args.get("user_id"), field_name="user_id")
+    access = await check_project_access(project_id, ctx.user, manage=True)
+    project = access.project
+    role = projects_api._validate_role(str(args.get("role") or ""))
+    member = await ProjectMember.filter(project_id=project.id, user_id=user_id).first()
+    if member is None:
+        raise BusinessError(
+            code=ResponseCode.PROJECT_MEMBER_NOT_FOUND,
+            msg_key="project_member_not_found",
+            status_code=404,
+        )
+    if member.role == "owner" and role != "owner":
+        await projects_api._ensure_not_last_owner(project.id)
+    old_role = member.role
+    if old_role != role:
+        await ProjectMember.filter(id=member.id).update(role=role, updated_at=now_utc())
+        await AuditLogService.log(
+            user=ctx.user,
+            action="update_project_member",
+            resource_type="project",
+            resource_id=project.id,
+            resource_name=project.name,
+            operation="update",
+            status="success",
+            request=None,
+            changes=AuditLogService.build_changes({"role": old_role}, {"role": role}),
+            metadata={"user_id": str(user_id), "source": "colsland_bot"},
+        )
+    return json.dumps(
+        {
+            "success": True,
+            "project_id": str(project.id),
+            "user_id": str(user_id),
+            "old_role": old_role,
+            "role": role,
+        },
+        ensure_ascii=False,
+    )
+
+
+def _remove_project_member_schema(_user: Any) -> dict[str, Any]:
+    return {
+        "type": "function",
+        "function": {
+            "name": "colsland_remove_project_member",
+            "description": "Remove a member from a Colsland project (preserves at least one owner). Requires explicit user approval.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "project_id": {"type": "string"},
+                    "user_id": {"type": "string"},
+                },
+                "required": ["project_id", "user_id"],
+                "additionalProperties": False,
+            },
+        },
+    }
+
+
+async def _prepare_remove_project_member_approval(
+    args: dict[str, Any], ctx: BotPlatformToolContext
+) -> BotPlatformApprovalPlan:
+    project_id = _parse_uuid(args.get("project_id"), field_name="project_id")
+    user_id = _parse_uuid(args.get("user_id"), field_name="user_id")
+    access = await check_project_access(project_id, ctx.user, manage=True)
+    member = await ProjectMember.filter(project_id=access.project.id, user_id=user_id).first()
+    if member is None:
+        raise BusinessError(
+            code=ResponseCode.PROJECT_MEMBER_NOT_FOUND,
+            msg_key="project_member_not_found",
+            status_code=404,
+        )
+    if member.role == "owner":
+        await projects_api._ensure_not_last_owner(access.project.id)
+    return BotPlatformApprovalPlan(
+        team_id=access.project.team_id,
+        preview={"project_id": str(project_id), "user_id": str(user_id), "role": member.role},
+    )
+
+
+async def _exec_remove_project_member(
+    args: dict[str, Any], ctx: BotPlatformToolContext
+) -> str:
+    project_id = _parse_uuid(args.get("project_id"), field_name="project_id")
+    user_id = _parse_uuid(args.get("user_id"), field_name="user_id")
+    access = await check_project_access(project_id, ctx.user, manage=True)
+    member = await ProjectMember.filter(project_id=access.project.id, user_id=user_id).first()
+    if member is None:
+        raise BusinessError(
+            code=ResponseCode.PROJECT_MEMBER_NOT_FOUND,
+            msg_key="project_member_not_found",
+            status_code=404,
+        )
+    if member.role == "owner":
+        await projects_api._ensure_not_last_owner(access.project.id)
+    await member.delete()
+    await AuditLogService.log(
+        user=ctx.user,
+        action="remove_project_member",
+        resource_type="project",
+        resource_id=access.project.id,
+        resource_name=access.project.name,
+        operation="update",
+        status="success",
+        request=None,
+        metadata={"user_id": str(user_id), "source": "colsland_bot"},
+    )
+    return json.dumps(
+        {"success": True, "project_id": str(project_id), "user_id": str(user_id)},
+        ensure_ascii=False,
+    )
+
+
+def _add_project_agents_schema(_user: Any) -> dict[str, Any]:
+    return {
+        "type": "function",
+        "function": {
+            "name": "colsland_add_project_agents",
+            "description": "Attach published team agents to a Colsland project.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "project_id": {"type": "string"},
+                    "agent_ids": {"type": "array", "items": {"type": "string"}},
+                },
+                "required": ["project_id", "agent_ids"],
+                "additionalProperties": False,
+            },
+        },
+    }
+
+
+async def _exec_add_project_agents(
+    args: dict[str, Any], ctx: BotPlatformToolContext
+) -> str:
+    project_id = _parse_uuid(args.get("project_id"), field_name="project_id")
+    access = await check_project_access(project_id, ctx.user, manage=True)
+    project = access.project
+    raw_ids = args.get("agent_ids")
+    if not isinstance(raw_ids, list) or not raw_ids:
+        raise BusinessError(
+            code=ResponseCode.VALIDATION_ERROR,
+            msg_key="validation_error",
+            data={"field": "agent_ids", "detail": "non-empty array required"},
+        )
+    agent_ids = list(dict.fromkeys(_parse_uuid(a, field_name="agent_ids") for a in raw_ids))
+    agents = await Agent.filter(
+        id__in=agent_ids,
+        team_id=project.team_id,
+        status=AgentStatus.PUBLISHED,
+        visibility__in=(AgentVisibility.TEAM, AgentVisibility.PUBLIC),
+        is_colsland_bot=False,
+    )
+    if len(agents) != len(agent_ids):
+        raise BusinessError(
+            code=ResponseCode.PROJECT_AGENT_NOT_AVAILABLE,
+            msg_key="project_agent_not_available",
+        )
+    existing_ids = set(
+        await ProjectAgent.filter(
+            project_id=project.id, agent_id__in=agent_ids
+        ).values_list("agent_id", flat=True)
+    )
+    new_ids = [aid for aid in agent_ids if aid not in existing_ids]
+    if new_ids:
+        await ProjectAgent.bulk_create(
+            [
+                ProjectAgent(
+                    project_id=project.id,
+                    agent_id=aid,
+                    added_by_id=ctx.user.id,
+                )
+                for aid in new_ids
+            ]
+        )
+        await AuditLogService.log(
+            user=ctx.user,
+            action="add_project_agents",
+            resource_type="project",
+            resource_id=project.id,
+            resource_name=project.name,
+            operation="update",
+            status="success",
+            request=None,
+            metadata={"agent_ids": [str(aid) for aid in new_ids], "source": "colsland_bot"},
+        )
+    return json.dumps(
+        {
+            "success": True,
+            "project_id": str(project.id),
+            "added_agent_ids": [str(aid) for aid in new_ids],
+        },
+        ensure_ascii=False,
+    )
+
+
+def _remove_project_agent_schema(_user: Any) -> dict[str, Any]:
+    return {
+        "type": "function",
+        "function": {
+            "name": "colsland_remove_project_agent",
+            "description": "Detach an agent from a Colsland project. Requires explicit user approval.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "project_id": {"type": "string"},
+                    "agent_id": {"type": "string"},
+                },
+                "required": ["project_id", "agent_id"],
+                "additionalProperties": False,
+            },
+        },
+    }
+
+
+async def _prepare_remove_project_agent_approval(
+    args: dict[str, Any], ctx: BotPlatformToolContext
+) -> BotPlatformApprovalPlan:
+    project_id = _parse_uuid(args.get("project_id"), field_name="project_id")
+    agent_id = _parse_uuid(args.get("agent_id"), field_name="agent_id")
+    access = await check_project_access(project_id, ctx.user, manage=True)
+    link = await ProjectAgent.filter(project_id=access.project.id, agent_id=agent_id).first()
+    if link is None:
+        raise BusinessError(
+            code=ResponseCode.PROJECT_AGENT_NOT_FOUND,
+            msg_key="project_agent_not_found",
+            status_code=404,
+        )
+    return BotPlatformApprovalPlan(
+        team_id=access.project.team_id,
+        preview={"project_id": str(project_id), "agent_id": str(agent_id)},
+    )
+
+
+async def _exec_remove_project_agent(
+    args: dict[str, Any], ctx: BotPlatformToolContext
+) -> str:
+    project_id = _parse_uuid(args.get("project_id"), field_name="project_id")
+    agent_id = _parse_uuid(args.get("agent_id"), field_name="agent_id")
+    access = await check_project_access(project_id, ctx.user, manage=True)
+    link = await ProjectAgent.filter(project_id=access.project.id, agent_id=agent_id).first()
+    if link is None:
+        raise BusinessError(
+            code=ResponseCode.PROJECT_AGENT_NOT_FOUND,
+            msg_key="project_agent_not_found",
+            status_code=404,
+        )
+    await link.delete()
+    await AuditLogService.log(
+        user=ctx.user,
+        action="remove_project_agent",
+        resource_type="project",
+        resource_id=access.project.id,
+        resource_name=access.project.name,
+        operation="update",
+        status="success",
+        request=None,
+        metadata={"agent_id": str(agent_id), "source": "colsland_bot"},
+    )
+    return json.dumps(
+        {"success": True, "project_id": str(project_id), "agent_id": str(agent_id)},
+        ensure_ascii=False,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Register all Colsland tools (29 total)
 # ---------------------------------------------------------------------------
 
 for _spec in (
@@ -3077,6 +3460,50 @@ for _spec in (
         required_permission="project:delete",
         requires_approval=True,
         prepare_approval=_prepare_delete_project_approval,
+    ),
+    BotPlatformToolSpec(
+        name="colsland_add_project_members",
+        group=GROUP_COLSLAND,
+        display_name_key="tool_colsland_add_project_members",
+        build_schema=_add_project_members_schema,
+        execute=_exec_add_project_members,
+        required_permission="project:update",
+    ),
+    BotPlatformToolSpec(
+        name="colsland_update_project_member_role",
+        group=GROUP_COLSLAND,
+        display_name_key="tool_colsland_update_project_member_role",
+        build_schema=_update_project_member_role_schema,
+        execute=_exec_update_project_member_role,
+        required_permission="project:update",
+    ),
+    BotPlatformToolSpec(
+        name="colsland_remove_project_member",
+        group=GROUP_COLSLAND,
+        display_name_key="tool_colsland_remove_project_member",
+        build_schema=_remove_project_member_schema,
+        execute=_exec_remove_project_member,
+        required_permission="project:update",
+        requires_approval=True,
+        prepare_approval=_prepare_remove_project_member_approval,
+    ),
+    BotPlatformToolSpec(
+        name="colsland_add_project_agents",
+        group=GROUP_COLSLAND,
+        display_name_key="tool_colsland_add_project_agents",
+        build_schema=_add_project_agents_schema,
+        execute=_exec_add_project_agents,
+        required_permission="project:update",
+    ),
+    BotPlatformToolSpec(
+        name="colsland_remove_project_agent",
+        group=GROUP_COLSLAND,
+        display_name_key="tool_colsland_remove_project_agent",
+        build_schema=_remove_project_agent_schema,
+        execute=_exec_remove_project_agent,
+        required_permission="project:update",
+        requires_approval=True,
+        prepare_approval=_prepare_remove_project_agent_approval,
     ),
 ):
     register_bot_platform_tool(_spec)

@@ -237,6 +237,8 @@ async def test_agent_authoring_lifecycle_and_bot_protection():
                     "rag_mode": "auto",
                     "enable_memory": False,
                     "tools_config": [],
+                    "model_id": None,
+                    "knowledge_base_ids": [],
                 },
                 agent=owner_bot,
                 user=owner,

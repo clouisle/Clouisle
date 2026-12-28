@@ -302,6 +302,12 @@ def _update_agent_schema(_user: Any) -> dict[str, Any]:
                     "name": {"type": "string"},
                     "description": {"type": ["string", "null"]},
                     "icon": {"type": ["string", "null"]},
+                    "model_id": {"type": ["string", "null"], "description": "Optional TeamModel UUID to bind (null clears)."},
+                    "knowledge_base_ids": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Replacement list of KnowledgeBase UUIDs bound to this agent.",
+                    },
                     "system_prompt": {"type": ["string", "null"]},
                     "max_iterations": {"type": "integer"},
                     "visibility": {"type": "string", "enum": sorted(_VALID_AGENT_VISIBILITIES)},
@@ -338,6 +344,27 @@ async def _exec_update_agent(args: dict[str, Any], ctx: BotPlatformToolContext) 
         if field in args:
             setattr(agent, field, args[field])
             changed.append(field)
+    if "model_id" in args:
+        agent.model_id = _parse_optional_uuid(args["model_id"], field_name="model_id")
+        changed.append("model_id")
+    if "knowledge_base_ids" in args and isinstance(args["knowledge_base_ids"], list):
+        from app.models.agent import AgentKnowledgeBase
+
+        kb_ids = list(
+            dict.fromkeys(
+                _parse_uuid(k, field_name="knowledge_base_ids")
+                for k in args["knowledge_base_ids"]
+            )
+        )
+        await AgentKnowledgeBase.filter(agent_id=agent.id).delete()
+        if kb_ids:
+            await AgentKnowledgeBase.bulk_create(
+                [
+                    AgentKnowledgeBase(agent_id=agent.id, knowledge_base_id=kid)
+                    for kid in kb_ids
+                ]
+            )
+        changed.append("knowledge_base_ids")
     if "max_iterations" in args and isinstance(args["max_iterations"], int) and not isinstance(args["max_iterations"], bool):
         agent.max_iterations = max(1, min(args["max_iterations"], 200))
         changed.append("max_iterations")

@@ -3269,6 +3269,123 @@ msgstr "工具执行在运行前已被取消。"
 msgid "tool_approval_policy_denied"
 msgstr "工具执行被安全策略拒绝。"
 
+msgid "tool_admin_create_model"
+msgstr "添加全局模型"
+
+msgid "tool_admin_update_model"
+msgstr "编辑全局模型"
+
+msgid "tool_admin_delete_model"
+msgstr "删除全局模型"
+
+msgid "tool_admin_set_default_model"
+msgstr "设为默认模型"
+
+msgid "tool_admin_test_model"
+msgstr "测试模型连通性"
+
+msgid "tool_admin_add_team_model"
+msgstr "授权团队模型"
+
+msgid "tool_admin_update_team_model"
+msgstr "更新团队模型配额"
+
+msgid "tool_admin_remove_team_model"
+msgstr "取消团队模型授权"
+
+msgid "tool_admin_create_user"
+msgstr "新建用户"
+
+msgid "tool_admin_update_user"
+msgstr "编辑用户"
+
+msgid "tool_admin_delete_user"
+msgstr "删除用户"
+
+msgid "tool_admin_create_role"
+msgstr "新建角色"
+
+msgid "tool_admin_update_role"
+msgstr "编辑角色"
+
+msgid "tool_admin_delete_role"
+msgstr "删除角色"
+
+msgid "tool_colsland_add_project_members"
+msgstr "添加项目成员"
+
+msgid "tool_colsland_update_project_member_role"
+msgstr "修改项目成员角色"
+
+msgid "tool_colsland_remove_project_member"
+msgstr "移出项目成员"
+
+msgid "tool_colsland_add_project_agents"
+msgstr "挂载项目智能体"
+
+msgid "tool_colsland_remove_project_agent"
+msgstr "移除项目智能体"
+
+msgid "tool_platform_update_api_key"
+msgstr "编辑 API 密钥"
+
+msgid "tool_platform_toggle_api_key"
+msgstr "启停 API 密钥"
+
+msgid "tool_platform_list_conversations"
+msgstr "列出历史对话"
+
+msgid "tool_platform_delete_conversation"
+msgstr "删除历史对话"
+
+msgid "tool_platform_list_memories"
+msgstr "列出长期记忆"
+
+msgid "tool_platform_delete_memory"
+msgstr "删除长期记忆"
+
+msgid "tool_platform_transfer_team_ownership"
+msgstr "转让团队所有权"
+
+msgid "tool_platform_leave_team"
+msgstr "退出团队"
+
+msgid "tool_platform_share_tool"
+msgstr "共享工具"
+
+msgid "tool_platform_create_mcp_server"
+msgstr "创建 MCP 服务"
+
+msgid "tool_platform_update_mcp_server"
+msgstr "更新 MCP 服务"
+
+msgid "tool_platform_delete_mcp_server"
+msgstr "删除 MCP 服务"
+
+msgid "tool_platform_update_kb_document"
+msgstr "更新知识库文档"
+
+msgid "tool_platform_list_kb_chunks"
+msgstr "列出知识库分块"
+
+msgid "tool_platform_create_kb_chunk"
+msgstr "新增知识库分块"
+
+msgid "tool_platform_update_kb_chunk"
+msgstr "编辑知识库分块"
+
+msgid "tool_platform_delete_kb_chunk"
+msgstr "删除知识库分块"
+
+msgid "tool_platform_add_workflow_node"
+msgstr "添加工作流节点"
+
+msgid "tool_platform_delete_workflow_node"
+msgstr "删除工作流节点"
+
+msgid "tool_platform_update_workflow_edges"
+msgstr "更新工作流连线"
+
 msgid "tool_name_exists"
 msgstr "该工具名称已存在"
 
