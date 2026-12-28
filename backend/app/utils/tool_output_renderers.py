@@ -938,6 +938,12 @@ def _format_platform_continuation(payload: dict[str, Any]) -> str:
     next_offset = payload.get("next_offset")
     if next_offset is not None:
         return f"Not finished; next_offset={next_offset}"
+    next_before_id = payload.get("next_before_id")
+    if next_before_id is not None:
+        through = payload.get("through_update_id")
+        if through is not None:
+            return f"Not finished; before_id={next_before_id} · through_update_id={through}"
+        return f"Not finished; before_id={next_before_id}"
     if (
         payload.get("has_more") is True
         and not payload.get("next_cursor")

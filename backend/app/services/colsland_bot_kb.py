@@ -90,6 +90,12 @@ def _build_list_tool_definition(*, is_superuser: bool) -> dict[str, Any]:
             "default": BOT_KB_LIST_DEFAULT_LIMIT,
             "description": f"Maximum number of knowledge bases to return (1-{BOT_KB_LIST_MAX_LIMIT}).",
         },
+        "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 0,
+            "description": "Zero-based pagination offset (continue with next_offset).",
+        },
     }
     description = (
         "List active knowledge bases the current user can read, including empty ones "
@@ -275,6 +281,12 @@ async def execute_colsland_bot_list_kbs(
         minimum=1,
         maximum=BOT_KB_LIST_MAX_LIMIT,
     )
+    offset = _parse_int_clamped(
+        arguments.get("offset"),
+        default=0,
+        minimum=0,
+        maximum=100_000,
+    )
 
     query, user_team_ids = await build_user_accessible_kb_query(
         resolved_user,
@@ -292,6 +304,7 @@ async def execute_colsland_bot_list_kbs(
     kbs = (
         await query.prefetch_related("team", "created_by")
         .order_by("-updated_at")
+        .offset(offset)
         .limit(limit)
     )
 
@@ -322,10 +335,16 @@ async def execute_colsland_bot_list_kbs(
         if parsed_team_id is not None
         else ("all_teams" if effective_all_teams else "my_teams")
     )
+    consumed = offset + len(items)
+    has_more = consumed < total
     return json.dumps(
         {
             "knowledge_bases": items,
             "total": total,
+            "offset": offset,
+            "limit": limit,
+            "has_more": has_more,
+            "next_offset": consumed if has_more else None,
             "scope": scope,
             "max_search_targets": BOT_KB_MAX_SEARCH_TARGETS,
         },

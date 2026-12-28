@@ -1049,6 +1049,23 @@ def test_platform_tool_output_compaction_preserves_display_and_shrinks_llm_view(
     assert "total=15 · offset=5 · limit=5" in paged_list
     assert "Not finished; next_offset=10" in paged_list
 
+    # History sessions with next_before_id cursor emit exact before_id + through_update_id.
+    hist_paged = render_tool_output(
+        "colsland_list_document_history",
+        {
+            "through_update_id": 120,
+            "has_more": True,
+            "next_before_id": 85,
+            "sessions": [{"id": "s1", "status": "closed"}],
+        },
+    )
+    assert "Not finished; before_id=85 · through_update_id=120" in hist_paged
+    hist_no_through = render_tool_output(
+        "colsland_list_document_history",
+        {"has_more": True, "next_before_id": 42, "sessions": [{"id": "s2"}]},
+    )
+    assert "Not finished; before_id=42" in hist_no_through
+
     # Platform payload carrying an explicit cursor keeps the exact cursor line.
     cursored = render_tool_output(
         "platform_list_agents",

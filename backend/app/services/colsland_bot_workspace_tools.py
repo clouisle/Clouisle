@@ -440,6 +440,12 @@ def _list_todos_schema(_user: User) -> dict[str, Any]:
                         "default": 20,
                         "description": "Maximum number of todos to return (1-50).",
                     },
+                    "offset": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "default": 0,
+                        "description": "Zero-based pagination offset (continue with next_offset).",
+                    },
                 },
             },
         },
@@ -467,6 +473,7 @@ async def _exec_list_todos(arguments: dict[str, Any], ctx: BotPlatformToolContex
     due = arguments.get("due")
     due_val = due.strip() if isinstance(due, str) and due.strip() else None
     limit = _clamp_int(arguments.get("limit"), default=20, minimum=1, maximum=50)
+    offset = _clamp_int(arguments.get("offset"), default=0, minimum=0, maximum=100_000)
 
     response = await todos_api.list_todos(
         scope=scope,
@@ -484,10 +491,18 @@ async def _exec_list_todos(arguments: dict[str, Any], ctx: BotPlatformToolContex
     )
     data = response["data"]
     all_items = data.get("items") or []
+    page_items = all_items[offset : offset + limit]
+    total = len(all_items)
+    consumed = offset + len(page_items)
+    has_more = consumed < total
     return json.dumps(
         {
-            "todos": [_serialize_todo_item(item) for item in all_items[:limit]],
-            "total": len(all_items),
+            "todos": [_serialize_todo_item(item) for item in page_items],
+            "total": total,
+            "offset": offset,
+            "limit": limit,
+            "has_more": has_more,
+            "next_offset": consumed if has_more else None,
             "scope": scope,
             "can_view_team": data.get("can_view_team", False),
             "can_view_system": data.get("can_view_system", False),
@@ -752,6 +767,7 @@ def _list_projects_schema(_user: User) -> dict[str, Any]:
                     "keyword": {"type": "string", "description": "Optional name/description filter."},
                     "team_id": {"type": "string", "description": "Optional team UUID filter."},
                     "limit": {"type": "integer", "minimum": 1, "maximum": 50, "default": 20},
+                    "offset": {"type": "integer", "minimum": 0, "default": 0, "description": "Zero-based pagination offset (continue with next_offset)."},
                 },
             },
         },
@@ -763,15 +779,19 @@ async def _exec_list_projects(arguments: dict[str, Any], ctx: BotPlatformToolCon
     raw_keyword = arguments.get("keyword")
     keyword = raw_keyword.strip() if isinstance(raw_keyword, str) and raw_keyword.strip() else None
     limit = _clamp_int(arguments.get("limit"), default=20, minimum=1, maximum=50)
+    offset = _clamp_int(arguments.get("offset"), default=0, minimum=0, maximum=100_000)
 
     response = await projects_api.list_projects(
         team_id=team_id,
         keyword=keyword,
         page=1,
-        page_size=limit,
+        page_size=offset + limit,
         current_user=ctx.user,
     )
     page = response["data"]
+    raw_items = (page.items if hasattr(page, "items") else page.get("items", []))[
+        offset : offset + limit
+    ]
     items = [
         {
             "id": str(item.get("id")),
@@ -783,11 +803,20 @@ async def _exec_list_projects(arguments: dict[str, Any], ctx: BotPlatformToolCon
             "document_count": item.get("document_count", 0),
             "asset_count": item.get("asset_count", 0),
         }
-        for item in (page.items if hasattr(page, "items") else page.get("items", []))
+        for item in raw_items
     ]
     total = page.total if hasattr(page, "total") else page.get("total", len(items))
+    consumed = offset + len(items)
+    has_more = consumed < total
     return json.dumps(
-        {"projects": items, "total": total},
+        {
+            "projects": items,
+            "total": total,
+            "offset": offset,
+            "limit": limit,
+            "has_more": has_more,
+            "next_offset": consumed if has_more else None,
+        },
         ensure_ascii=False,
         default=str,
     )
@@ -808,6 +837,7 @@ def _list_project_tree_schema(_user: User) -> dict[str, Any]:
                     "project_id": {"type": "string", "description": "Project UUID."},
                     "folder_id": {"type": "string", "description": "Optional folder UUID filter."},
                     "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 50},
+                    "offset": {"type": "integer", "minimum": 0, "default": 0, "description": "Zero-based pagination offset applied to each section (continue with next_offset)."},
                 },
                 "required": ["project_id"],
             },
@@ -821,6 +851,7 @@ async def _exec_list_project_tree(
     project_id = _parse_uuid(arguments.get("project_id"), field_name="project_id")
     folder_id = _parse_optional_uuid(arguments.get("folder_id"), field_name="folder_id")
     limit = _clamp_int(arguments.get("limit"), default=50, minimum=1, maximum=100)
+    offset = _clamp_int(arguments.get("offset"), default=0, minimum=0, maximum=100_000)
 
     access = await check_project_access(project_id, ctx.user)
     folder_q = ProjectAssetFolder.filter(project_id=project_id, deleted_at__isnull=True)
@@ -839,9 +870,22 @@ async def _exec_list_project_tree(
         doc_q = doc_q.filter(folder_id=folder_id)
         asset_q = asset_q.filter(folder_id=folder_id)
 
-    folders = await folder_q.order_by("name").limit(limit)
-    docs = await doc_q.order_by("-updated_at").limit(limit)
-    assets = await asset_q.prefetch_related("asset").order_by("-created_at").limit(limit)
+    folder_total = await folder_q.count()
+    doc_total = await doc_q.count()
+    asset_total = await asset_q.count()
+    folders = await folder_q.order_by("name").offset(offset).limit(limit)
+    docs = await doc_q.order_by("-updated_at").offset(offset).limit(limit)
+    assets = (
+        await asset_q.prefetch_related("asset")
+        .order_by("-created_at")
+        .offset(offset)
+        .limit(limit)
+    )
+    has_more = (
+        offset + len(folders) < folder_total
+        or offset + len(docs) < doc_total
+        or offset + len(assets) < asset_total
+    )
 
     return json.dumps(
         {
@@ -849,6 +893,13 @@ async def _exec_list_project_tree(
             "project_name": access.project.name,
             "role": access.effective_role,
             "can_write": access.can_write,
+            "offset": offset,
+            "limit": limit,
+            "folder_total": folder_total,
+            "document_total": doc_total,
+            "asset_total": asset_total,
+            "has_more": has_more,
+            "next_offset": offset + limit if has_more else None,
             "folders": [
                 {
                     "id": str(f.id),
@@ -1007,6 +1058,7 @@ def _search_documents_schema(_user: User) -> dict[str, Any]:
                     "query": {"type": "string", "description": "Search keyword or phrase."},
                     "project_id": {"type": "string", "description": "Optional project UUID."},
                     "limit": {"type": "integer", "minimum": 1, "maximum": 20, "default": 10},
+                    "offset": {"type": "integer", "minimum": 0, "default": 0, "description": "Zero-based match offset (continue with next_offset)."},
                 },
                 "required": ["query"],
             },
@@ -1023,6 +1075,7 @@ async def _exec_search_documents(
         return json.dumps({"error": t("validation_error")}, ensure_ascii=False)
     project_id = _parse_optional_uuid(arguments.get("project_id"), field_name="project_id")
     limit = _clamp_int(arguments.get("limit"), default=10, minimum=1, maximum=20)
+    offset = _clamp_int(arguments.get("offset"), default=0, minimum=0, maximum=100_000)
     needle_lower = needle.lower()
 
     if project_id is not None:
@@ -1052,14 +1105,15 @@ async def _exec_search_documents(
         .limit(_MAX_SEARCH_DOCUMENTS)
     )
 
-    matches: list[dict[str, Any]] = []
+    all_matches: list[dict[str, Any]] = []
+    target_matches = offset + limit + 1
     for doc in docs:
-        if len(matches) >= limit:
+        if len(all_matches) >= target_matches:
             break
         project = project_map[doc.project_id]
         title = doc.title or ""
         if needle_lower in title.lower():
-            matches.append(
+            all_matches.append(
                 {
                     "project_id": str(doc.project_id),
                     "project_name": project.name,
@@ -1079,7 +1133,7 @@ async def _exec_search_documents(
         for block in blocks:
             text = str(block.get("text") or "")
             if needle_lower in text.lower():
-                matches.append(
+                all_matches.append(
                     {
                         "project_id": str(doc.project_id),
                         "project_name": project.name,
@@ -1091,10 +1145,16 @@ async def _exec_search_documents(
                 )
                 break
 
+    matches = all_matches[offset : offset + limit]
+    has_more = len(all_matches) > offset + len(matches)
     return json.dumps(
         {
             "query": needle,
             "matches": matches,
+            "offset": offset,
+            "limit": limit,
+            "has_more": has_more,
+            "next_offset": offset + len(matches) if has_more else None,
             "searched_documents": len(docs),
         },
         ensure_ascii=False,
@@ -1609,6 +1669,16 @@ def _list_document_history_schema(_user: User) -> dict[str, Any]:
                         "maximum": 50,
                         "default": 15,
                     },
+                    "before_id": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "Cursor from previous next_before_id to fetch older sessions.",
+                    },
+                    "through_update_id": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "Pin the snapshot upper bound from the first page when paging history.",
+                    },
                 },
                 "required": ["project_id", "document_id"],
             },
@@ -1622,12 +1692,24 @@ async def _exec_list_document_history(
     project_id = _parse_uuid(arguments.get("project_id"), field_name="project_id")
     document_id = _parse_uuid(arguments.get("document_id"), field_name="document_id")
     limit = _clamp_int(arguments.get("limit"), default=15, minimum=1, maximum=50)
+    raw_before_id = arguments.get("before_id")
+    before_id = (
+        _clamp_int(raw_before_id, default=0, minimum=0, maximum=1_000_000_000)
+        if raw_before_id is not None
+        else None
+    )
+    raw_through = arguments.get("through_update_id")
+    through_update_id = (
+        _clamp_int(raw_through, default=0, minimum=0, maximum=1_000_000_000)
+        if raw_through is not None
+        else None
+    )
 
     sessions_resp = await history_api.list_document_history_sessions(
         project_id=project_id,
         document_id=document_id,
-        before_id=None,
-        through_update_id=None,
+        before_id=before_id,
+        through_update_id=through_update_id,
         limit=limit,
         current_user=ctx.user,
     )
@@ -1638,12 +1720,28 @@ async def _exec_list_document_history(
     )
     sessions_data = sessions_resp["data"]
     markers_data = markers_resp["data"] or []
+    raw_sessions = sessions_data.get("items") or []
+    total_sessions = sessions_data.get("total_sessions", 0)
+    has_more = bool(sessions_data.get("has_more")) or (
+        before_id is None and len(raw_sessions) < total_sessions
+    )
+    next_before_id = (
+        raw_sessions[-1].get("start_update_id")
+        if has_more and raw_sessions
+        else None
+    )
     return json.dumps(
         {
             "project_id": str(project_id),
             "document_id": str(document_id),
             "latest_update_id": sessions_data.get("latest_update_id"),
-            "total_sessions": sessions_data.get("total_sessions", 0),
+            "through_update_id": through_update_id
+            if through_update_id is not None
+            else sessions_data.get("latest_update_id"),
+            "total_sessions": total_sessions,
+            "limit": limit,
+            "has_more": has_more,
+            "next_before_id": next_before_id,
             "sessions": [
                 {
                     "id": str(item.get("id")),
@@ -1657,7 +1755,7 @@ async def _exec_list_document_history(
                     "ended_at": _iso_or_none(item.get("ended_at")),
                     "status": item.get("status"),
                 }
-                for item in (sessions_data.get("items") or [])
+                for item in raw_sessions
             ],
             "version_markers": [
                 {
@@ -1984,6 +2082,8 @@ def _list_trash_schema(_user: User) -> dict[str, Any]:
                 "type": "object",
                 "properties": {
                     "project_id": {"type": "string", "description": "Project UUID."},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 50},
+                    "offset": {"type": "integer", "minimum": 0, "default": 0, "description": "Zero-based pagination offset applied to each section (continue with next_offset)."},
                 },
                 "required": ["project_id"],
             },
@@ -1995,8 +2095,13 @@ async def _exec_list_trash(
     arguments: dict[str, Any], ctx: BotPlatformToolContext
 ) -> str:
     project_id = _parse_uuid(arguments.get("project_id"), field_name="project_id")
+    limit = _clamp_int(arguments.get("limit"), default=50, minimum=1, maximum=100)
+    offset = _clamp_int(arguments.get("offset"), default=0, minimum=0, maximum=100_000)
     response = await assets_api.list_trash(project_id=project_id, current_user=ctx.user)
     data = response["data"]
+    all_folders = data.get("folders") or []
+    all_documents = data.get("documents") or []
+    all_assets = data.get("assets") or []
     folders = [
         {
             "id": str(f["id"]),
@@ -2008,7 +2113,7 @@ async def _exec_list_trash(
             "asset_count": f.get("asset_count", 0),
             "deleted_at": _iso_or_none(f.get("deleted_at")),
         }
-        for f in (data.get("folders") or [])
+        for f in all_folders[offset : offset + limit]
     ]
     documents = [
         {
@@ -2017,7 +2122,7 @@ async def _exec_list_trash(
             "folder_id": str(d["folder_id"]) if d.get("folder_id") else None,
             "updated_at": _iso_or_none(d.get("updated_at")),
         }
-        for d in (data.get("documents") or [])
+        for d in all_documents[offset : offset + limit]
     ]
     assets = [
         {
@@ -2028,15 +2133,27 @@ async def _exec_list_trash(
             "size": a.get("size", 0),
             "folder_id": str(a["folder_id"]) if a.get("folder_id") else None,
         }
-        for a in (data.get("assets") or [])
+        for a in all_assets[offset : offset + limit]
     ]
+    has_more = (
+        offset + len(folders) < len(all_folders)
+        or offset + len(documents) < len(all_documents)
+        or offset + len(assets) < len(all_assets)
+    )
     return json.dumps(
         {
             "project_id": str(project_id),
+            "offset": offset,
+            "limit": limit,
+            "folder_total": len(all_folders),
+            "document_total": len(all_documents),
+            "asset_total": len(all_assets),
+            "has_more": has_more,
+            "next_offset": offset + limit if has_more else None,
             "folders": folders,
             "documents": documents,
             "assets": assets,
-            "total_items": len(folders) + len(documents) + len(assets),
+            "total_items": len(all_folders) + len(all_documents) + len(all_assets),
         },
         ensure_ascii=False,
     )

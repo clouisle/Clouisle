@@ -343,6 +343,14 @@ def _list_team_models_schema(_user: Any) -> dict[str, Any]:
                         "type": "boolean",
                         "description": "If true, return only enabled model authorizations.",
                     },
+                    "limit": {
+                        "type": "integer",
+                        "description": "Maximum number of model authorizations to return (1-100, default 50).",
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "description": "Zero-based pagination offset (continue with next_offset).",
+                    },
                 },
                 "required": ["team_id"],
                 "additionalProperties": False,
@@ -357,6 +365,8 @@ async def _exec_list_team_models(
     team_id = _parse_uuid(args.get("team_id"), field_name="team_id")
     model_type = _clean_optional_str(args.get("model_type"))
     enabled_only = bool(args.get("enabled_only", False))
+    limit = _clamp_int(args.get("limit"), default=50, minimum=1, maximum=100)
+    offset = _clamp_int(args.get("offset"), default=0, minimum=0, maximum=100_000)
 
     team = await Team.get_or_none(id=team_id)
     if team is None:
@@ -382,8 +392,12 @@ async def _exec_list_team_models(
     if enabled_only:
         query = query.filter(is_enabled=True)
 
-    authorizations = await query.prefetch_related("model").order_by(
-        "-priority", "created_at"
+    total = await query.count()
+    authorizations = (
+        await query.prefetch_related("model")
+        .order_by("-priority", "created_at")
+        .offset(offset)
+        .limit(limit)
     )
     items = [
         {
@@ -407,11 +421,17 @@ async def _exec_list_team_models(
         for auth in authorizations
     ]
 
+    consumed = offset + len(items)
+    has_more = consumed < total
     return json.dumps(
         {
             "team_id": str(team.id),
             "team_name": team.name,
-            "total": len(items),
+            "total": total,
+            "offset": offset,
+            "limit": limit,
+            "has_more": has_more,
+            "next_offset": consumed if has_more else None,
             "filters_applied": {
                 "model_type": model_type,
                 "enabled_only": enabled_only,

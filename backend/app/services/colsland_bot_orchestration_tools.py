@@ -454,6 +454,7 @@ def _list_workflows_schema(_user: User) -> dict[str, Any]:
                     },
                     "keyword": {"type": "string", "description": "Optional name/description search keyword."},
                     "limit": {"type": "integer", "minimum": 1, "maximum": 50, "default": 20},
+                    "offset": {"type": "integer", "minimum": 0, "default": 0, "description": "Zero-based pagination offset (continue with next_offset)."},
                 },
             },
         },
@@ -478,6 +479,7 @@ async def _exec_list_workflows(
     raw_keyword = arguments.get("keyword")
     keyword = raw_keyword.strip() if isinstance(raw_keyword, str) and raw_keyword.strip() else None
     limit = _clamp_int(arguments.get("limit"), default=20, minimum=1, maximum=50)
+    offset = _clamp_int(arguments.get("offset"), default=0, minimum=0, maximum=100_000)
 
     response = await workflows_api.list_workflows(
         team_id=team_id,
@@ -487,11 +489,11 @@ async def _exec_list_workflows(
         keyword=keyword,
         own_only=False,
         page=1,
-        page_size=limit,
+        page_size=offset + limit,
         current_user=ctx.user,
     )
     data = response["data"]
-    raw_items = data.get("items") or []
+    raw_items = (data.get("items") or [])[offset : offset + limit]
     wf_ids = [item["id"] for item in raw_items if item.get("id")]
     team_map: dict[str, str] = {}
     if wf_ids:
@@ -514,8 +516,18 @@ async def _exec_list_workflows(
         }
         for item in raw_items
     ]
+    total = data.get("total", len(items))
+    consumed = offset + len(items)
+    has_more = consumed < total
     return json.dumps(
-        {"workflows": items, "total": data.get("total", len(items))},
+        {
+            "workflows": items,
+            "total": total,
+            "offset": offset,
+            "limit": limit,
+            "has_more": has_more,
+            "next_offset": consumed if has_more else None,
+        },
         ensure_ascii=False,
     )
 
@@ -861,6 +873,7 @@ def _list_agents_schema(_user: User) -> dict[str, Any]:
                     },
                     "keyword": {"type": "string", "description": "Optional name/description filter."},
                     "limit": {"type": "integer", "minimum": 1, "maximum": 50, "default": 20},
+                    "offset": {"type": "integer", "minimum": 0, "default": 0, "description": "Zero-based pagination offset (continue with next_offset)."},
                 },
             },
         },
@@ -876,6 +889,7 @@ async def _exec_list_agents(
     raw_keyword = arguments.get("keyword")
     keyword = raw_keyword.strip() if isinstance(raw_keyword, str) and raw_keyword.strip() else None
     limit = _clamp_int(arguments.get("limit"), default=20, minimum=1, maximum=50)
+    offset = _clamp_int(arguments.get("offset"), default=0, minimum=0, maximum=100_000)
 
     response = await agents_api.list_agents(
         team_id=team_id,
@@ -884,11 +898,11 @@ async def _exec_list_agents(
         keyword=keyword,
         own_only=False,
         page=1,
-        page_size=limit,
+        page_size=offset + limit,
         current_user=ctx.user,
     )
     data = response["data"]
-    raw_items = data.get("items") or []
+    raw_items = (data.get("items") or [])[offset : offset + limit]
     agent_ids = [item["id"] for item in raw_items if item.get("id")]
     team_map: dict[str, str] = {}
     if agent_ids:
@@ -909,8 +923,18 @@ async def _exec_list_agents(
         }
         for item in raw_items
     ]
+    total = data.get("total", len(items))
+    consumed = offset + len(items)
+    has_more = consumed < total
     return json.dumps(
-        {"agents": items, "total": data.get("total", len(items))},
+        {
+            "agents": items,
+            "total": total,
+            "offset": offset,
+            "limit": limit,
+            "has_more": has_more,
+            "next_offset": consumed if has_more else None,
+        },
         ensure_ascii=False,
     )
 
