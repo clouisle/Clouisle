@@ -50,25 +50,19 @@ describe('colslandApi requests', () => {
       id: 'bot-1',
       agent_id: 'agent-1',
       name: 'Shiying',
-      description: 'Personal helper',
       system_prompt: 'Be concise',
-      opening_message: 'Hello!',
       created_at: '2026-01-01T00:00:00Z',
       updated_at: '2026-01-02T00:00:00Z',
     })
 
     const result = await colslandApi.updateBot({
       name: 'Shiying',
-      description: 'Personal helper',
       system_prompt: 'Be concise',
-      opening_message: 'Hello!',
     })
 
     expect(patch).toHaveBeenCalledWith('/colsland/bot', {
       name: 'Shiying',
-      description: 'Personal helper',
       system_prompt: 'Be concise',
-      opening_message: 'Hello!',
     })
     expect(result.name).toBe('Shiying')
   })

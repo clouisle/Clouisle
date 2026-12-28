@@ -6,13 +6,12 @@ import {
   AudioLines,
   Download,
   Eye,
+  FileCog,
   FileText,
+  IdCard,
   Loader2,
-  MessageSquareText,
-  ScrollText,
-  Smile,
-  StickyNote,
   Wrench,
+  X,
   type LucideIcon,
 } from 'lucide-react'
 import { SummaryIcon } from './summary-icon'
@@ -23,7 +22,9 @@ import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import {
   Dialog,
+  DialogClose,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -49,7 +50,7 @@ import {
 } from '../_lib/bot-bubbles'
 
 type RightPanelTab = 'activity' | 'files' | 'customize'
-type CustomizeField = 'name' | 'description' | 'system_prompt' | 'opening_message'
+type CustomizeField = 'name' | 'system_prompt'
 
 export interface BotRightPanelProps {
   bot: ColslandBot
@@ -83,6 +84,7 @@ export function BotRightPanel({
   onOpenPreview,
 }: BotRightPanelProps) {
   const t = useTranslations('platform.colslandBot')
+  const tCommon = useTranslations('common')
   const locale = useLocale()
   const assetToken = useAuthenticatedAssetToken()
   const [activeTab, setActiveTab] = React.useState<RightPanelTab>('activity')
@@ -90,21 +92,20 @@ export function BotRightPanel({
   const [editingField, setEditingField] = React.useState<CustomizeField | null>(null)
   const [draft, setDraft] = React.useState('')
   const [saving, setSaving] = React.useState(false)
+  const instructionsHelpId = React.useId()
 
   const customizeFields: Array<{
     id: CustomizeField
     label: string
     placeholder: string
     icon: LucideIcon
-    multiline: boolean
     max: number
   }> = [
-    { id: 'name', label: t('customizeName'), placeholder: t('customizeNamePlaceholder'), icon: Smile, multiline: false, max: 100 },
-    { id: 'description', label: t('customizeDescription'), placeholder: t('customizeDescriptionPlaceholder'), icon: StickyNote, multiline: true, max: 500 },
-    { id: 'system_prompt', label: t('customizeSystemPrompt'), placeholder: t('customizeSystemPromptPlaceholder'), icon: ScrollText, multiline: true, max: 10000 },
-    { id: 'opening_message', label: t('customizeOpeningMessage'), placeholder: t('customizeOpeningMessagePlaceholder'), icon: MessageSquareText, multiline: true, max: 2000 },
+    { id: 'name', label: t('customizeName'), placeholder: t('customizeNamePlaceholder'), icon: IdCard, max: 100 },
+    { id: 'system_prompt', label: t('customizeInstructions'), placeholder: t('customizeInstructionsPlaceholder'), icon: FileCog, max: 10000 },
   ]
   const activeField = customizeFields.find((field) => field.id === editingField) ?? null
+  const isInstructions = activeField?.id === 'system_prompt'
 
   const fieldValue = (field: CustomizeField): string =>
     field === 'name' ? bot.name : (bot[field] ?? '')
@@ -401,23 +402,57 @@ export function BotRightPanel({
           if (!open && !saving) setEditingField(null)
         }}
       >
-        <DialogContent className="sm:max-w-md">
+        <DialogContent
+          showCloseButton={!isInstructions}
+          className={cn(
+            isInstructions &&
+              'h-[min(42rem,calc(100svh-2rem))] overflow-y-auto p-4 sm:max-w-3xl sm:p-6',
+          )}
+        >
           {activeField && (
-            <form onSubmit={(event) => void handleSave(event)} className="space-y-4">
-              <DialogHeader>
-                <DialogTitle>{activeField.label}</DialogTitle>
+            <form
+              onSubmit={(event) => void handleSave(event)}
+              className={
+                isInstructions
+                  ? 'grid min-h-0 grid-rows-[auto_minmax(6rem,1fr)_auto_auto] gap-4'
+                  : 'space-y-4'
+              }
+            >
+              <DialogHeader
+                className={cn(isInstructions && 'flex-row items-center justify-between gap-2')}
+              >
+                <DialogTitle className={cn(isInstructions && 'text-lg font-semibold')}>
+                  {activeField.label}
+                </DialogTitle>
+                {isInstructions && (
+                  <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+                    <span className="whitespace-nowrap text-xs tabular-nums text-muted-foreground sm:text-sm">
+                      {t('customizeInstructionsCount', { count: draft.length, limit: activeField.max })}
+                    </span>
+                    <DialogClose
+                      aria-label={tCommon('close')}
+                      disabled={saving}
+                      render={<Button type="button" variant="ghost" size="icon" className="size-11 sm:size-9" />}
+                    >
+                      <X aria-hidden="true" />
+                    </DialogClose>
+                  </div>
+                )}
               </DialogHeader>
-              {activeField.multiline ? (
+              {isInstructions ? (
                 <Textarea
                   id="bot-customize-input"
                   data-testid="bot-customize-input"
+                  aria-label={activeField.label}
+                  aria-describedby={instructionsHelpId}
                   autoFocus
                   value={draft}
+                  readOnly={saving}
                   onChange={(event) => setDraft(event.target.value)}
                   placeholder={activeField.placeholder}
-                  rows={activeField.id === 'system_prompt' ? 8 : 4}
+                  rows={8}
                   maxLength={activeField.max}
-                  className="resize-none"
+                  className="h-full min-h-0 resize-none rounded-lg bg-muted/30 px-3.5 py-3 leading-relaxed md:text-base"
                 />
               ) : (
                 <Input
@@ -431,10 +466,16 @@ export function BotRightPanel({
                   required
                 />
               )}
-              <DialogFooter>
+              {isInstructions && (
+                <DialogDescription id={instructionsHelpId} className="leading-relaxed">
+                  {t('customizeInstructionsHelp')}
+                </DialogDescription>
+              )}
+              <DialogFooter className={cn(isInstructions && 'flex-row flex-wrap justify-end')}>
                 <Button
                   type="button"
                   variant="outline"
+                  className={cn(isInstructions && 'min-h-11 sm:min-h-9')}
                   disabled={saving}
                   onClick={() => setEditingField(null)}
                 >
@@ -443,6 +484,7 @@ export function BotRightPanel({
                 <Button
                   type="submit"
                   data-testid="bot-customize-save"
+                  className={cn(isInstructions && 'min-h-11 sm:min-h-9')}
                   disabled={
                     saving ||
                     draft.trim() === fieldValue(activeField.id).trim() ||

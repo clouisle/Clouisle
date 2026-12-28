@@ -1649,7 +1649,8 @@ async def get_public_agent_info(
     from app.llm.errors import ModelDisabledError, ModelNotFoundError
     from app.services.colsland_bot import is_colsland_bot_agent
 
-    if is_colsland_bot_agent(agent):
+    is_bot = is_colsland_bot_agent(agent)
+    if is_bot:
         try:
             capabilities = await get_model_capabilities(agent)
         except (BusinessError, ModelNotFoundError, ModelDisabledError):
@@ -1661,10 +1662,10 @@ async def get_public_agent_info(
         data=AgentPublicOut(
             id=agent.id,
             name=agent.name,
-            description=agent.description,
+            description=None if is_bot else agent.description,
             icon=agent.icon,
             avatar_url=agent.avatar_url,
-            opening_message=agent.opening_message,
+            opening_message=None if is_bot else agent.opening_message,
             suggested_questions=agent.suggested_questions or [],
             powered_by_text=agent.powered_by_text,
             input_modalities=sorted(capabilities.get("input_modalities", ["text"])),

@@ -119,11 +119,12 @@ mock.module('@/components/chat/code-preview-canvas', () => ({
 mock.module('@/components/ui/dialog', () => ({
   Dialog: ({ open, children }: { open?: boolean; children?: React.ReactNode }) =>
     open ? <div data-testid="mock-dialog">{children}</div> : null,
+  DialogClose: ({ children }: { children?: React.ReactNode }) => <button type="button">{children}</button>,
   DialogContent: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   DialogHeader: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   DialogFooter: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   DialogTitle: ({ children }: { children?: React.ReactNode }) => <h3>{children}</h3>,
-  DialogDescription: ({ children }: { children?: React.ReactNode }) => <p>{children}</p>,
+  DialogDescription: (props: React.ComponentProps<'p'>) => <p {...props} />,
 }))
 
 const { default: ColslandBotPage } = await import('./page')
@@ -216,7 +217,6 @@ describe('Dedicated Colsland Bot messenger page', () => {
       agent_id: 'agent-bot-1',
       conversation_id: 'conv-1',
       name: 'Colsland Bot',
-      description: 'Personal assistant',
       icon: null,
       avatar_url: null,
       created_at: '2026-01-01T00:00:00Z',
@@ -225,7 +225,6 @@ describe('Dedicated Colsland Bot messenger page', () => {
     getAgent.mockResolvedValue({
       id: 'agent-bot-1',
       name: 'Colsland Bot',
-      description: 'Personal assistant',
       enable_attachments: false,
       suggested_questions: [],
     })
@@ -290,6 +289,7 @@ describe('Dedicated Colsland Bot messenger page', () => {
       id: 'agent-bot-1',
       name: 'Colsland Bot',
       enable_attachments: true,
+      opening_message: 'Legacy greeting',
     })
 
     await act(async () => {
@@ -297,6 +297,7 @@ describe('Dedicated Colsland Bot messenger page', () => {
       await flush()
     })
 
+    expect(document.querySelector('main p')?.textContent).toBe('Colsland Bot')
     const textarea = renderer!.root.findByType('textarea')
     await act(async () => {
       textarea.props.onChange({ target: { value: 'Hello bot' } })
@@ -387,32 +388,27 @@ describe('Dedicated Colsland Bot messenger page', () => {
       agent_id: 'agent-bot-1',
       conversation_id: 'conv-1',
       name: 'Shiying',
-      description: 'Voice helper',
       system_prompt: 'Be warm.',
-      opening_message: 'Welcome!',
       icon: null,
       avatar_url: null,
       created_at: '2026-01-01T00:00:00Z',
       updated_at: '2026-01-01T00:00:00Z',
     })
-    const updateBot = spyOn(colslandApi, 'updateBot').mockResolvedValue({
+    const renamedBot = {
       id: 'bot-1',
       agent_id: 'agent-bot-1',
       conversation_id: 'conv-1',
       name: 'Shiying Pro',
-      description: 'Voice helper',
       system_prompt: 'Be warm.',
-      opening_message: 'Hi friend!',
       icon: null,
       avatar_url: null,
       created_at: '2026-01-01T00:00:00Z',
       updated_at: '2026-01-02T00:00:00Z',
-    })
+    }
+    const updateBot = spyOn(colslandApi, 'updateBot').mockResolvedValue(renamedBot)
     getAgent.mockResolvedValue({
       id: 'agent-bot-1',
       name: 'Shiying',
-      description: 'Voice helper',
-      opening_message: 'Welcome!',
       enable_attachments: false,
       suggested_questions: [],
     })
@@ -491,6 +487,11 @@ describe('Dedicated Colsland Bot messenger page', () => {
       customizeTab.click()
     })
     expect(document.querySelector('[data-testid="bot-customize-row-name"]')?.textContent).toContain('Shiying')
+    const instructions = document.querySelector('[data-testid="bot-customize-row-system_prompt"]')
+    expect(instructions?.textContent).toContain('Instructions')
+    expect(instructions?.textContent).toContain('Be warm.')
+    expect(document.querySelector('[data-testid="bot-customize-row-description"]')).toBeNull()
+    expect(document.querySelector('[data-testid="bot-customize-row-opening_message"]')).toBeNull()
     await act(async () => {
       ;(document.querySelector('[data-testid="bot-customize-row-name"]') as HTMLButtonElement).click()
       await new Promise((resolve) => setTimeout(resolve, 50))
@@ -508,6 +509,31 @@ describe('Dedicated Colsland Bot messenger page', () => {
       name: 'Shiying Pro',
     })
     expect(document.querySelector('[data-testid="bot-panel-name"]')?.textContent).toBe('Shiying Pro')
+
+    const newInstructions = 'Ask before sending emails.'
+    updateBot.mockResolvedValueOnce({ ...renamedBot, system_prompt: newInstructions })
+    await act(async () => {
+      ;(instructions as HTMLButtonElement).click()
+    })
+    const instructionsDialog = document.querySelector('[data-testid="mock-dialog"]')!
+    const instructionsInput = renderer!.root.findByProps({ 'data-testid': 'bot-customize-input' })
+    const saveInstructions = instructionsDialog.querySelector('[data-testid="bot-customize-save"]') as HTMLButtonElement
+    expect(instructionsInput.props.maxLength).toBe(10_000)
+    expect(instructionsDialog.textContent).toContain('8 / 10,000')
+    expect(document.getElementById(instructionsInput.props['aria-describedby'])?.textContent).toContain('default rules')
+    expect(saveInstructions.disabled).toBe(true)
+
+    await act(async () => {
+      instructionsInput.props.onChange({ target: { value: newInstructions } })
+    })
+    expect(instructionsDialog.textContent).toContain(`${newInstructions.length} / 10,000`)
+    expect(saveInstructions.disabled).toBe(false)
+    await act(async () => {
+      renderer!.root.findByType('form').props.onSubmit({ preventDefault: () => {} })
+      await flush()
+    })
+    expect(updateBot).toHaveBeenLastCalledWith({ system_prompt: newInstructions })
+    expect(instructions?.textContent).toContain(newInstructions)
 
     // Collapse right panel -> top-center trigger returns with updated name.
     const closeBtn = document.querySelector('[data-testid="bot-panel-close"]') as HTMLButtonElement

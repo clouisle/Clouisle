@@ -4844,9 +4844,6 @@ msgstr "视频生成超时，未能完成。"
 msgid "colsland_bot_default_name"
 msgstr "协屿 Bot"
 
-msgid "colsland_bot_default_description"
-msgstr "协屿工作区专属个人助手"
-
 msgid "cannot_delete_colsland_bot"
 msgstr "协屿 Bot 不可删除"
 

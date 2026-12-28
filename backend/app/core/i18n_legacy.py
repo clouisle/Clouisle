@@ -1033,10 +1033,6 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Code tool execution failed",
         "zh": "代码工具执行失败",
     },
-    "colsland_bot_default_description": {
-        "en": "Personal assistant for your Colsland workspace",
-        "zh": "协屿工作区专属个人助手",
-    },
     "colsland_bot_default_name": {
         "en": "Colsland Bot",
         "zh": "协屿 Bot",

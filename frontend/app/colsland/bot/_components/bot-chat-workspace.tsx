@@ -146,16 +146,7 @@ export function BotChatWorkspace() {
 
   const handleBotUpdated = React.useCallback((updated: ColslandBot) => {
     setBot(updated)
-    setAgent((prev) =>
-      prev
-        ? {
-            ...prev,
-            name: updated.name,
-            description: updated.description ?? null,
-            opening_message: updated.opening_message ?? null,
-          }
-        : prev,
-    )
+    setAgent((prev) => (prev ? { ...prev, name: updated.name } : prev))
   }, [])
 
   const {
@@ -201,10 +192,7 @@ export function BotChatWorkspace() {
   refreshConversationStateRef.current = refreshConversationState
 
   const botDisplayName = agent?.name || bot?.name || t('entry')
-  useDocumentMetadata({
-    title: botDisplayName,
-    description: agent?.description || bot?.description || undefined,
-  })
+  useDocumentMetadata({ title: botDisplayName })
 
   // Keep a single persistent effect; unstable useTranslations identity must not loop the loader.
   const tRef = React.useRef(t)
@@ -618,7 +606,7 @@ export function BotChatWorkspace() {
                 {messages.length === 0 ? (
                   <div className="flex flex-1 flex-col items-center justify-center py-12 text-center">
                     <p className="text-lg font-medium tracking-tight text-foreground">
-                      {agent.opening_message || botDisplayName}
+                      {botDisplayName}
                     </p>
                     <p className="mt-2 max-w-sm text-sm leading-relaxed text-muted-foreground">
                       {t('emptyHint')}

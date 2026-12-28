@@ -29,9 +29,7 @@ def _build_bot_out(
         agent_id=agent.id,
         conversation_id=conversation_id,
         name=agent.name,
-        description=agent.description,
         system_prompt=agent.system_prompt,
-        opening_message=agent.opening_message,
         icon=agent.icon,
         avatar_url=agent.avatar_url,
         created_at=bot.created_at,
@@ -72,7 +70,7 @@ async def update_my_colsland_bot(
     bot, agent = await ensure_colsland_bot(current_user)
     before = AuditLogService.snapshot(agent, "agent")
 
-    updatable_fields = ("name", "description", "system_prompt", "opening_message")
+    updatable_fields = ("name", "system_prompt")
     updated_any = False
     for field_name in updatable_fields:
         if field_name in data.model_fields_set:

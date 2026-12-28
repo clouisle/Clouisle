@@ -63,7 +63,6 @@ async def ensure_colsland_bot(user: User) -> tuple[ColslandBot, Agent]:
                 team=None,
                 is_colsland_bot=True,
                 name=t("colsland_bot_default_name", lang=lang),
-                description=t("colsland_bot_default_description", lang=lang),
                 model=None,
                 status=AgentStatus.PUBLISHED,
                 visibility=AgentVisibility.PRIVATE,

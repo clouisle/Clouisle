@@ -628,9 +628,7 @@ class ColslandBotOut(BaseModel):
     agent_id: UUID
     conversation_id: Optional[UUID] = None
     name: str
-    description: Optional[str] = None
     system_prompt: Optional[str] = None
-    opening_message: Optional[str] = None
     icon: Optional[str] = None
     avatar_url: Optional[str] = None
     created_at: datetime
@@ -643,9 +641,7 @@ class ColslandBotUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: Optional[str] = Field(default=None, min_length=1, max_length=100)
-    description: Optional[str] = Field(default=None, max_length=500)
     system_prompt: Optional[str] = Field(default=None, max_length=10000)
-    opening_message: Optional[str] = Field(default=None, max_length=2000)
 
     @model_validator(mode="after")
     def normalize_fields(self) -> "ColslandBotUpdate":
@@ -653,9 +649,6 @@ class ColslandBotUpdate(BaseModel):
             if self.name is None or not self.name.strip():
                 raise ValueError("Bot name must not be blank")
             self.name = self.name.strip()
-        for field_name in ("description", "system_prompt", "opening_message"):
-            if field_name in self.model_fields_set:
-                value = getattr(self, field_name)
-                if isinstance(value, str):
-                    setattr(self, field_name, value.strip() or None)
+        if self.system_prompt is not None:
+            self.system_prompt = self.system_prompt.strip() or None
         return self

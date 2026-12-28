@@ -97,6 +97,7 @@ async def test_colsland_bot_lazy_provisioning_and_isolation():
         assert alice_agent.status == AgentStatus.PUBLISHED
         assert alice_agent.visibility == AgentVisibility.PRIVATE
         assert alice_agent.created_by_id == alice.id
+        assert alice_agent.description is None
 
         # Owner can read chat access / public agent info.
         assert (
@@ -122,11 +123,16 @@ async def test_colsland_bot_lazy_provisioning_and_isolation():
                 await platform_agents_api.check_agent_access(alice_agent.id, other)
             assert exc.value.code == ResponseCode.AGENT_ACCESS_DENIED
 
-        # get_public_agent_info falls back to ["text"] when no chat model exists yet.
+        # Chat metadata hides legacy customization and handles a missing chat model.
+        alice_agent.description = "Legacy description"
+        alice_agent.opening_message = "Legacy greeting"
+        await alice_agent.save(update_fields=["description", "opening_message"])
         info = await chat_api.get_public_agent_info(
             agent_id=alice_agent.id, current_user=alice
         )
         assert info["data"].input_modalities == ["text"]
+        assert info["data"].description is None
+        assert info["data"].opening_message is None
     finally:
         await Tortoise.close_connections()
 
@@ -684,6 +690,9 @@ async def test_update_my_colsland_bot_persists_audits_and_isolates_users():
         # Ensure both bots exist and check Alice's original state.
         alice_initial = await get_my_colsland_bot(current_user=alice)
         bob_initial = await get_my_colsland_bot(current_user=bob)
+        await Agent.filter(id=alice_initial["data"].agent_id).update(
+            description="Legacy description", opening_message="Legacy greeting"
+        )
         conv = await Conversation.create(
             id=uuid4(),
             agent_id=alice_initial["data"].agent_id,
@@ -694,24 +703,23 @@ async def test_update_my_colsland_bot_persists_audits_and_isolates_users():
         updated = await update_my_colsland_bot(
             data=ColslandBotUpdate(
                 name="  Shiying  ",
-                description="  Warm audio companion  ",
                 system_prompt="  Speak clearly and gently.  ",
-                opening_message="  Hey there!  ",
             ),
             request=request,  # type: ignore[arg-type]
             current_user=alice,
         )
         assert updated["data"].name == "Shiying"
-        assert updated["data"].description == "Warm audio companion"
         assert updated["data"].system_prompt == "Speak clearly and gently."
-        assert updated["data"].opening_message == "Hey there!"
+        assert "description" not in updated["data"].model_dump()
+        assert "opening_message" not in updated["data"].model_dump()
         assert updated["data"].conversation_id == conv.id
 
         # GET reflects persisted updates.
         fetched = await get_my_colsland_bot(current_user=alice)
         assert fetched["data"].name == "Shiying"
         assert fetched["data"].system_prompt == "Speak clearly and gently."
-        assert fetched["data"].opening_message == "Hey there!"
+        assert "description" not in fetched["data"].model_dump()
+        assert "opening_message" not in fetched["data"].model_dump()
 
         # Audit log records before/after diff.
         logs = await AuditLog.filter(
@@ -721,22 +729,16 @@ async def test_update_my_colsland_bot_persists_audits_and_isolates_users():
         assert len(logs) == 1
         assert logs[0].changes is not None
         assert logs[0].changes["after"]["name"] == "Shiying"
-        assert logs[0].changes["after"]["opening_message"] == "Hey there!"
+        assert logs[0].changes["after"]["system_prompt"] == "Speak clearly and gently."
 
-        # Clearing optional fields via blank strings / None works cleanly.
+        # A blank system prompt clears the saved value.
         cleared = await update_my_colsland_bot(
-            data=ColslandBotUpdate(
-                description="",
-                system_prompt="   ",
-                opening_message=None,
-            ),
+            data=ColslandBotUpdate(system_prompt="   "),
             request=request,  # type: ignore[arg-type]
             current_user=alice,
         )
         assert cleared["data"].name == "Shiying"
-        assert cleared["data"].description is None
         assert cleared["data"].system_prompt is None
-        assert cleared["data"].opening_message is None
 
         # Empty update is a no-op with changes=None.
         await update_my_colsland_bot(
@@ -751,11 +753,14 @@ async def test_update_my_colsland_bot_persists_audits_and_isolates_users():
         assert len(all_alice_logs) == 3
         assert all_alice_logs[-1].changes is None
 
-        # Blank or None name is rejected by schema validation.
+        # Schema validation rejects blank names and the removed fields.
         with pytest.raises(ValidationError):
             ColslandBotUpdate(name="   ")
         with pytest.raises(ValidationError):
             ColslandBotUpdate(name=None)
+        for field in ("description", "opening_message"):
+            with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
+                ColslandBotUpdate.model_validate({field: "New value"})
 
         # Bob updating his bot never mutates Alice's bot.
         bob_updated = await update_my_colsland_bot(

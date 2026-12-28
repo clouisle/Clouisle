@@ -35,9 +35,7 @@ export interface ColslandBot {
   agent_id: string
   conversation_id?: string | null
   name: string
-  description?: string | null
   system_prompt?: string | null
-  opening_message?: string | null
   icon?: string | null
   avatar_url?: string | null
   created_at: string
@@ -46,9 +44,7 @@ export interface ColslandBot {
 
 export interface ColslandBotUpdateInput {
   name?: string
-  description?: string | null
   system_prompt?: string | null
-  opening_message?: string | null
 }
 
 export interface Project {

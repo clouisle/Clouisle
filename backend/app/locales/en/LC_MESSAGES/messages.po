@@ -5173,9 +5173,6 @@ msgstr "Video generation timed out before it finished."
 msgid "colsland_bot_default_name"
 msgstr "Colsland Bot"
 
-msgid "colsland_bot_default_description"
-msgstr "Personal assistant for your Colsland workspace"
-
 msgid "cannot_delete_colsland_bot"
 msgstr "Colsland Bot cannot be deleted"
 
