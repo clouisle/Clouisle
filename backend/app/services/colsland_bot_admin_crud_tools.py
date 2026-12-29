@@ -362,7 +362,12 @@ async def _prepare_update_model_approval(
 
 async def _exec_update_model(args: dict[str, Any], ctx: BotPlatformToolContext) -> str:
     model, update_data = await _validate_update_model(args)
-    audit_before = _serialize_model(model)
+    audit_before = AuditLogService.snapshot(model, "model")
+    changed_redacted_fields = {
+        name
+        for name in ("config", "default_params")
+        if name in update_data and getattr(model, name) != update_data[name]
+    }
     if update_data.get("is_default"):
         await (
             Model.filter(model_type=model.model_type, is_default=True)
@@ -371,8 +376,15 @@ async def _exec_update_model(args: dict[str, Any], ctx: BotPlatformToolContext) 
         )
     if update_data:
         await model.update_from_dict(update_data)
-        await model.save()
-    audit_after = _serialize_model(model)
+        await model.save(update_fields=[*update_data, "updated_at"])
+    audit_after = AuditLogService.snapshot(model, "model")
+    changes = AuditLogService.build_changes(audit_before, audit_after)
+    for name in sorted(changed_redacted_fields):
+        if audit_before.get(name) == audit_after.get(name):
+            if changes is None:
+                changes = {"before": {}, "after": {}}
+            changes["before"][name] = "[redacted]"
+            changes["after"][name] = "[redacted value changed]"
     await AuditLogService.log(
         user=ctx.user,
         action="update_model",
@@ -382,13 +394,13 @@ async def _exec_update_model(args: dict[str, Any], ctx: BotPlatformToolContext) 
         operation="update",
         status="success",
         request=None,
-        changes=AuditLogService.build_changes(audit_before, audit_after),
+        changes=changes,
         metadata={
             "changed": sorted(update_data.keys()),
             "source": "colsland_bot",
         },
     )
-    data = audit_after
+    data = _serialize_model(model)
     data["success"] = True
     data["changed"] = sorted(update_data.keys())
     return json.dumps(data, ensure_ascii=False)

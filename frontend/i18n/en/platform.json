@@ -1170,6 +1170,7 @@
       "activityStatusWaitingInput": "Needs input",
       "activityStatusCancelled": "Cancelled",
       "activityCancel": "Cancel",
+    "activityOpenWorkflow": "Open workflow run",
       "activityCancelled": "Background task cancelled",
       "activityCancelFailed": "Could not cancel task. Please try again.",
       "activityViewDetail": "View details",

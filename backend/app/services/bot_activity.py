@@ -27,7 +27,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from tortoise.exceptions import IntegrityError
-from tortoise.expressions import Q
+from tortoise.expressions import Q, Subquery
 from tortoise.transactions import in_transaction
 
 from app.core.timezone import now_utc
@@ -56,7 +56,13 @@ from app.models.bot_activity import (
     BotActivityTargetType,
 )
 from app.models.user import User
-from app.models.workflow import RunStatus, WorkflowRun, WorkflowStatus
+from app.models.workflow import (
+    PauseRequestStatus,
+    RunStatus,
+    WorkflowPauseRequest,
+    WorkflowRun,
+    WorkflowStatus,
+)
 from app.schemas.response import BusinessError, ResponseCode
 from app.services.audit_log import AuditLogService
 
@@ -220,6 +226,21 @@ async def resolve_pending_interaction_for_activity(
         BotActivityStatus.WAITING_APPROVAL,
         BotActivityStatus.WAITING_INPUT,
     ):
+        return None
+    if activity.underlying_run_type == "workflow_run" and activity.underlying_run_id:
+        pause = await WorkflowPauseRequest.filter(
+            run_id=activity.underlying_run_id,
+            run__status=RunStatus.WAITING,
+            workflow_id=activity.target_id,
+            status=PauseRequestStatus.PENDING,
+        ).first()
+        if pause is not None and pause.workflow_id is not None:
+            # The workflow runner still authorizes access to the form and submission.
+            return {
+                "kind": "workflow_pause",
+                "run_id": str(pause.run_id),
+                "workflow_id": str(pause.workflow_id),
+            }
         return None
     if activity.underlying_run_type != "agent_run" or not activity.underlying_run_id:
         return None
@@ -609,15 +630,28 @@ async def dispatch_bot_activity(
                 conversation_id=worker_conv.id,
                 defer_dispatch=True,
             )
+            linked_at = now_utc()
+            linked = await BotActivity.filter(
+                id=activity.id,
+                worker_generation=int(activity.worker_generation or 0),
+                status=BotActivityStatus.QUEUED,
+            ).update(
+                underlying_run_type="agent_run",
+                underlying_run_id=submission.run_id,
+                updated_at=linked_at,
+            )
+            if linked != 1:
+                from app.services.agent_run_store import stop_queued_run
+
+                await stop_queued_run(submission.run_id)
+                raise BusinessError(
+                    code=ResponseCode.VALIDATION_ERROR,
+                    msg_key="validation_error",
+                    status_code=409,
+                )
             activity.underlying_run_type = "agent_run"
             activity.underlying_run_id = submission.run_id
-            await activity.save(
-                update_fields=[
-                    "underlying_run_type",
-                    "underlying_run_id",
-                    "updated_at",
-                ]
-            )
+            activity.updated_at = linked_at
             await submission.dispatch()
         except Exception as exc:
             failed_at = now_utc()
@@ -1047,11 +1081,16 @@ async def cancel_bot_activity(
         if run is not None and run.status not in _TERMINAL_AGENT_RUN_STATUSES:
             from app.services import agent_run_store
 
+            stopped = None
+            run_status = run.status
             if run.status == AgentRunStatus.QUEUED:
-                await agent_run_store.stop_queued_run(run.id)
-            elif run.status == AgentRunStatus.WAITING:
-                await agent_run_store.stop_waiting_run(run.id)
-            else:
+                stopped = await agent_run_store.stop_queued_run(run.id)
+                if stopped is None:
+                    current = await AgentRun.get_or_none(id=run.id)
+                    run_status = current.status if current is not None else None
+            if stopped is None and run_status == AgentRunStatus.WAITING:
+                stopped = await agent_run_store.stop_waiting_run(run.id)
+            if stopped is None and run_status is not None:
                 await agent_run_store.enqueue_input(
                     run_id=run.id,
                     kind=AgentRunInputKind.STOP,
@@ -1171,11 +1210,21 @@ async def sync_bot_activity_progress(
                     existing.append(ref)
                     seen.add(key)
             updates["artifact_refs"] = existing
-        updated = await BotActivity.filter(
+        query = BotActivity.filter(
             id=activity.id,
             worker_generation=int(activity.worker_generation or 0),
             status__in=ACTIVE_BOT_ACTIVITY_STATUSES,
-        ).update(**updates)
+        )
+        if (
+            activity.underlying_run_type == "workflow_run"
+            and status == BotActivityStatus.RUNNING
+        ):
+            query = query.filter(
+                underlying_run_id__in=Subquery(
+                    WorkflowRun.filter(id=run_id, status=RunStatus.RUNNING).values("id")
+                )
+            )
+        updated = await query.update(**updates)
         if updated != 1:
             return
         for field_name, value in updates.items():
@@ -1193,7 +1242,7 @@ async def sync_bot_activity_progress(
 async def sync_bot_activity_waiting(
     run_id: UUID,
     *,
-    is_approval: bool,
+    is_approval: bool | None,
     detail: str | None = None,
 ) -> None:
     """Non-raising L2 waiting transition with optional in-app notification."""
@@ -1201,6 +1250,13 @@ async def sync_bot_activity_waiting(
         activity = await BotActivity.get_or_none(underlying_run_id=run_id)
         if activity is None or activity.status in TERMINAL_BOT_ACTIVITY_STATUSES:
             return
+        is_workflow = is_approval is None
+        if is_workflow:
+            pause = await WorkflowPauseRequest.filter(
+                run_id=run_id, status=PauseRequestStatus.PENDING
+            ).first()
+            # A workflow can also park on a tool approval without a pause row.
+            is_approval = pause is None or pause.mode == "approval"
         next_status = (
             BotActivityStatus.WAITING_APPROVAL
             if is_approval
@@ -1214,11 +1270,18 @@ async def sync_bot_activity_waiting(
         }
         if detail:
             updates["progress_summary"] = _truncate(detail, MAX_SUMMARY_CHARS)
-        updated = await BotActivity.filter(
+        query = BotActivity.filter(
             id=activity.id,
             worker_generation=int(activity.worker_generation or 0),
             status__in=ACTIVE_BOT_ACTIVITY_STATUSES,
-        ).update(**updates)
+        )
+        if is_workflow:
+            query = query.filter(
+                underlying_run_id__in=Subquery(
+                    WorkflowRun.filter(id=run_id, status=RunStatus.WAITING).values("id")
+                )
+            )
+        updated = await query.update(**updates)
         if updated != 1:
             return
         for field_name, value in updates.items():
@@ -2139,6 +2202,18 @@ async def sweep_lost_bot_activities(max_age_seconds: int = 180) -> int:
                         and synced.status == BotActivityStatus.CANCELLED
                     ):
                         reconciled += 1
+                elif (
+                    wf_run.status == RunStatus.WAITING
+                    and item.status == BotActivityStatus.RUNNING
+                ):
+                    await sync_bot_activity_waiting(wf_run.id, is_approval=None)
+                elif wf_run.status == RunStatus.RUNNING and item.status in (
+                    BotActivityStatus.WAITING_APPROVAL,
+                    BotActivityStatus.WAITING_INPUT,
+                ):
+                    await sync_bot_activity_progress(
+                        wf_run.id, status=BotActivityStatus.RUNNING
+                    )
                 continue
 
             # Unlinked queued activity stuck past cutoff

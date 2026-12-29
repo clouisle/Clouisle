@@ -28,7 +28,13 @@ WHERE nsp.nspname = current_schema()
   AND rel.relname = 'bot_activities'
   AND i.indisunique
   AND i.indisvalid
+  AND i.indisready
   AND i.indnatts = 2
+  AND i.indnkeyatts = 2
+  AND (
+      i.indpred IS NULL
+      OR pg_get_expr(i.indpred, i.indrelid) = '(idempotency_key IS NOT NULL)'
+  )
   AND (
       SELECT count(*)
       FROM pg_attribute att
@@ -151,8 +157,22 @@ async def init_bot_activity_schema() -> None:
         )
 
     if "bot_activities" in present_tables:
-        # Migrate legacy global UNIQUE(idempotency_key) to per-user scope
-        # UNIQUE(user_id, idempotency_key) without blocking concurrent pods.
+        # Keep the old constraint until the new one is valid. A concurrent
+        # index build can wait on snapshots held by other startup sessions
+        # blocked on the bootstrap advisory lock.
+        if not await _has_user_idempotency_unique_index(connection):
+            await execute_startup_migration_query(
+                connection,
+                """
+                ALTER TABLE bot_activities
+                ADD CONSTRAINT uq_bot_activities_user_idempotency
+                UNIQUE (user_id, idempotency_key)
+                """,
+            )
+            if not await _has_user_idempotency_unique_index(connection):
+                raise RuntimeError(
+                    "Bot activity idempotency index is missing or invalid"
+                )
         await execute_startup_migration_query(
             connection,
             """
@@ -184,17 +204,6 @@ async def init_bot_activity_schema() -> None:
             END $$;
             """,
         )
-        if not await _has_user_idempotency_unique_index(connection):
-            await _ensure_optional_index(
-                connection,
-                "uq_bot_activities_user_idempotency_key",
-                """
-                CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS
-                    uq_bot_activities_user_idempotency_key
-                    ON bot_activities (user_id, idempotency_key)
-                    WHERE idempotency_key IS NOT NULL
-                """,
-            )
         await connection.execute_script(
             """
             DROP TRIGGER IF EXISTS clouisle_bot_activity_feed ON bot_activities;

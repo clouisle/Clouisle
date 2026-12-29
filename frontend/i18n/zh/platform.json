@@ -1170,6 +1170,7 @@
       "activityStatusWaitingInput": "等待补充信息",
       "activityStatusCancelled": "已取消",
       "activityCancel": "取消",
+    "activityOpenWorkflow": "打开工作流运行",
       "activityCancelled": "已取消后台任务",
       "activityCancelFailed": "取消任务失败，请稍后重试。",
       "activityViewDetail": "查看详情",

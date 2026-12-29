@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import timedelta
 from types import SimpleNamespace
@@ -28,7 +29,7 @@ from app.models.bot_activity import (
     BotActivityStatus,
     BotActivityTargetType,
 )
-from app.models.user import User
+from app.models.user import Team, User
 from app.schemas.response import BusinessError
 from app.services.bot_activity import (
     MAX_ACTIVE_ACTIVITIES_PER_USER,
@@ -82,6 +83,299 @@ async def test_bot_activity_migration_is_idempotent():
     try:
         await init_bot_activity_schema()
         await init_bot_activity_schema()
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_cancel_agent_activity_while_run_is_being_prepared():
+    await _init_db()
+    try:
+        user = await _create_user("cancel-before-bind")
+        _, bot = await ensure_colsland_bot(user)
+        conversation = await Conversation.create(agent_id=bot.id, user_id=user.id)
+        prepared = asyncio.Event()
+        allow_bind = asyncio.Event()
+        publish_run = AsyncMock()
+
+        async def prepare_run(**kwargs):
+            run = await AgentRun.create(
+                id=uuid4(),
+                agent_id=kwargs["agent_id"],
+                conversation_id=kwargs["conversation_id"],
+                user_id=user.id,
+                mode=AgentRunMode.SEND,
+                status=AgentRunStatus.QUEUED,
+            )
+            prepared.set()
+            await allow_bind.wait()
+            return SimpleNamespace(run_id=run.id, dispatch=publish_run)
+
+        with (
+            patch(
+                "app.services.agent_submission.submit_chat_run", side_effect=prepare_run
+            ),
+            patch(
+                "app.services.bot_activity.publish_bot_activity_event", new=AsyncMock()
+            ),
+            patch("app.services.agent_run_store._write_state_cache", new=AsyncMock()),
+        ):
+            dispatch = asyncio.create_task(
+                dispatch_bot_activity(
+                    user=user,
+                    bot_conversation_id=conversation.id,
+                    title="Cancelled task",
+                    instruction="Prepare a report",
+                )
+            )
+            try:
+                await asyncio.wait_for(prepared.wait(), timeout=5)
+                activity = await BotActivity.get(bot_conversation_id=conversation.id)
+                assert activity.underlying_run_id is None
+                await cancel_bot_activity(activity_id=activity.id, user=user)
+            finally:
+                allow_bind.set()
+            with pytest.raises(BusinessError) as error:
+                await dispatch
+            assert error.value.status_code == 409
+
+        await activity.refresh_from_db()
+        assert activity.status == BotActivityStatus.CANCELLED
+        assert activity.underlying_run_id is None
+        assert not await AgentRun.filter(status=AgentRunStatus.QUEUED).exists()
+        publish_run.assert_not_awaited()
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_cancel_agent_activity_as_worker_claims_queued_run():
+    from app.services import agent_run_store
+
+    await _init_db()
+    try:
+        user = await _create_user("cancel-after-claim")
+        _, bot = await ensure_colsland_bot(user)
+        conversation = await Conversation.create(agent_id=bot.id, user_id=user.id)
+        worker = await Conversation.create(
+            agent_id=bot.id, user_id=user.id, is_internal_worker=True
+        )
+        run = await AgentRun.create(
+            agent_id=bot.id,
+            conversation_id=worker.id,
+            user_id=user.id,
+            mode=AgentRunMode.SEND,
+            status=AgentRunStatus.QUEUED,
+        )
+        activity = await BotActivity.create(
+            user_id=user.id,
+            bot_conversation_id=conversation.id,
+            title="Queued task",
+            underlying_run_type="agent_run",
+            underlying_run_id=run.id,
+            worker_conversation_id=worker.id,
+            status=BotActivityStatus.QUEUED,
+        )
+        stop_queued = agent_run_store.stop_queued_run
+
+        async def claim_before_stop(run_id):
+            await AgentRun.filter(id=run_id).update(status=AgentRunStatus.RUNNING)
+            return await stop_queued(run_id)
+
+        with (
+            patch.object(
+                agent_run_store, "stop_queued_run", side_effect=claim_before_stop
+            ),
+            patch.object(agent_run_store, "_wake_run_worker", new=AsyncMock()),
+            patch(
+                "app.services.bot_activity.publish_bot_activity_event", new=AsyncMock()
+            ),
+        ):
+            cancelled = await cancel_bot_activity(activity_id=activity.id, user=user)
+        assert cancelled.status == BotActivityStatus.CANCELLED
+        assert await AgentRunInput.filter(
+            run_id=run.id, kind=AgentRunInputKind.STOP
+        ).exists()
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("cancel_at", ["queued", "definition", "context"])
+async def test_cancel_workflow_activity_before_execution(cancel_at):
+    from app.models.workflow import RunStatus, Workflow, WorkflowRun, WorkflowStatus
+    from app.services.workflow import WorkflowOrchestrator
+
+    await _init_db()
+    try:
+        user = await _create_user("cancel-workflow")
+        user.is_superuser = True
+        _, bot = await ensure_colsland_bot(user)
+        conversation = await Conversation.create(agent_id=bot.id, user_id=user.id)
+        workflow = await Workflow.create(
+            name="Queued workflow",
+            created_by=user,
+            status=WorkflowStatus.PUBLISHED,
+            team=await Team.create(name="Queued workflow team"),
+        )
+        orchestrator = WorkflowOrchestrator(enable_cache=False, enable_metrics=False)
+        orchestrator._execute = AsyncMock()
+        with (
+            patch("app.tasks.workflow.run_workflow_task.delay") as publish_run,
+            patch(
+                "app.services.bot_activity.publish_bot_activity_event", new=AsyncMock()
+            ),
+            patch("app.services.workflow.orchestrator.get_redis", new=AsyncMock()),
+            patch(
+                "app.services.workflow.orchestrator.ExecutionContext.create",
+                new=AsyncMock(),
+            ) as context,
+            patch(
+                "app.services.workflow.orchestrator.ExecutionContext.load",
+                new=AsyncMock(),
+            ),
+            patch(
+                "app.services.workflow.orchestrator.StreamManager",
+                return_value=SimpleNamespace(publish_workflow_error=AsyncMock()),
+            ),
+        ):
+            activity = await dispatch_bot_activity(
+                user=user,
+                bot_conversation_id=conversation.id,
+                title="Queued workflow",
+                instruction="Run workflow",
+                target_type=BotActivityTargetType.WORKFLOW,
+                target_id=workflow.id,
+            )
+            publish_run.assert_called_once()
+
+            async def load_definition(*_args, **_kwargs):
+                if cancel_at == "definition":
+                    await cancel_bot_activity(activity_id=activity.id, user=user)
+                return {"nodes": []}
+
+            async def create_context(*_args, **_kwargs):
+                await cancel_bot_activity(activity_id=activity.id, user=user)
+                return SimpleNamespace(set_inputs=AsyncMock())
+
+            context.side_effect = create_context
+            orchestrator._get_workflow_definition = AsyncMock(
+                side_effect=load_definition
+            )
+            if cancel_at == "queued":
+                await cancel_bot_activity(activity_id=activity.id, user=user)
+            await orchestrator.run_with_run_id(
+                activity.underlying_run_id, workflow.id, {}, user.id
+            )
+
+        run = await WorkflowRun.get(id=activity.underlying_run_id)
+        assert run.status == RunStatus.CANCELLED
+        if cancel_at == "context":
+            assert run.started_at is not None
+            context.assert_awaited_once()
+        else:
+            assert run.started_at is None
+            context.assert_not_awaited()
+        orchestrator._execute.assert_not_awaited()
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("pause_mode", ["variables", "approval"])
+async def test_workflow_activity_publishes_pause_and_clears_it_on_resume(pause_mode):
+    from app.models.workflow import (
+        PauseRequestStatus,
+        RunStatus,
+        TriggerType,
+        Workflow,
+        WorkflowPauseRequest,
+        WorkflowRun,
+    )
+    from app.services.bot_activity import resolve_pending_interaction_for_activity
+    from app.services.workflow import WorkflowOrchestrator
+    from app.services.workflow.errors import NodeWaitingError
+
+    await _init_db()
+    try:
+        user = await _create_user("workflow-pause")
+        _, bot = await ensure_colsland_bot(user)
+        conversation = await Conversation.create(agent_id=bot.id, user_id=user.id)
+        workflow = await Workflow.create(
+            name="Paused workflow",
+            created_by=user,
+            team=await Team.create(name="Pause team"),
+        )
+        run = await WorkflowRun.create(
+            workflow=workflow, triggered_by=user, trigger_type=TriggerType.MANUAL
+        )
+        activity = await BotActivity.create(
+            user_id=user.id,
+            bot_conversation_id=conversation.id,
+            target_type=BotActivityTargetType.WORKFLOW,
+            target_id=workflow.id,
+            title="Paused workflow",
+            underlying_run_type="workflow_run",
+            underlying_run_id=run.id,
+            status=BotActivityStatus.RUNNING,
+        )
+        pause = await WorkflowPauseRequest.create(
+            run=run,
+            workflow=workflow,
+            node_id="pause",
+            node_name="Pause",
+            mode=pause_mode,
+        )
+        orchestrator = WorkflowOrchestrator(enable_cache=False, enable_metrics=False)
+        orchestrator._get_workflow_definition = AsyncMock(return_value={"nodes": []})
+        orchestrator._get_execution_plan = AsyncMock(
+            return_value=SimpleNamespace(validate=lambda: [])
+        )
+        orchestrator._execute = AsyncMock(side_effect=NodeWaitingError(node_id="pause"))
+        orchestrator._complete_run = AsyncMock()
+        context = SimpleNamespace(set_inputs=AsyncMock(), set_ttl=AsyncMock())
+        with (
+            patch("app.services.workflow.orchestrator.get_redis", new=AsyncMock()),
+            patch(
+                "app.services.workflow.orchestrator.ExecutionContext.create",
+                new=AsyncMock(return_value=context),
+            ),
+            patch(
+                "app.services.bot_activity.publish_bot_activity_event", new=AsyncMock()
+            ) as publish,
+        ):
+            await orchestrator.run_with_run_id(
+                run.id, workflow.id, {}, user.id, stream=False
+            )
+            await activity.refresh_from_db()
+            await run.refresh_from_db()
+            assert run.status == RunStatus.WAITING
+            assert activity.status == (
+                BotActivityStatus.WAITING_APPROVAL
+                if pause_mode == "approval"
+                else BotActivityStatus.WAITING_INPUT
+            )
+            interaction = {
+                "kind": "workflow_pause",
+                "workflow_id": str(workflow.id),
+                "run_id": str(run.id),
+            }
+            assert publish.await_args.args[3]["pending_interaction"] == interaction
+            assert (
+                await resolve_pending_interaction_for_activity(activity) == interaction
+            )
+
+            await WorkflowPauseRequest.filter(id=pause.id).update(
+                status=PauseRequestStatus.SUBMITTED
+            )
+            await WorkflowRun.filter(id=run.id).update(status=RunStatus.RUNNING)
+            orchestrator._execute = AsyncMock(return_value=({}, 0))
+            await orchestrator.run_with_run_id(
+                run.id, workflow.id, {}, user.id, stream=False, resume=True
+            )
+            await activity.refresh_from_db()
+            assert activity.status == BotActivityStatus.RUNNING
+            assert publish.await_args.args[3]["pending_interaction"] is None
     finally:
         await Tortoise.close_connections()
 
@@ -775,6 +1069,8 @@ async def test_bot_activity_migration_sqlite_and_postgres():
         assert queries == []
 
         # PostgreSQL branch creates columns, indexes, and drops retired notify objects.
+        index_built = False
+
         async def _pg_query(sql: str):
             if "information_schema.tables" in sql:
                 return (
@@ -786,8 +1082,13 @@ async def test_bot_activity_migration_sqlite_and_postgres():
                     ],
                 )
             if "pg_index" in sql:
-                return (0, [])
+                return (1, [{"?column?": 1}]) if index_built else (0, [])
             return (0, [])
+
+        async def _execute_migration(_connection, ddl):
+            nonlocal index_built
+            if "ADD CONSTRAINT uq_bot_activities_user_idempotency" in ddl:
+                index_built = True
 
         fake_pg = SimpleNamespace(
             capabilities=SimpleNamespace(dialect="postgres"),
@@ -801,7 +1102,7 @@ async def test_bot_activity_migration_sqlite_and_postgres():
             ),
             patch(
                 "app.core.bot_activity_migration.execute_startup_migration_query",
-                new=AsyncMock(),
+                new=AsyncMock(side_effect=_execute_migration),
             ) as mock_exec,
             patch(
                 "app.core.bot_activity_migration.ensure_concurrent_index",
@@ -809,10 +1110,10 @@ async def test_bot_activity_migration_sqlite_and_postgres():
             ) as mock_idx,
         ):
             await init_bot_activity_schema()
-        assert mock_exec.await_count == 5
+        assert mock_exec.await_count == 6
         idx_names = [call.args[1] for call in mock_idx.await_args_list]
         assert "idx_conversations_internal_worker" in idx_names
-        assert "uq_bot_activities_user_idempotency_key" in idx_names
+        assert index_built
         assert "idx_messages_linked_activity_id" not in idx_names
         script = fake_pg.execute_script.await_args.args[0]
         assert "DROP TRIGGER IF EXISTS clouisle_bot_activity_feed" in script

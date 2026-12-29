@@ -188,6 +188,7 @@ def test_run_workflow_task_marks_run_failed_on_execution_error():
             return_value="safe error",
         ),
     ):
+        workflow_run.filter.return_value.update = AsyncMock(return_value=1)
         workflow_run.filter.return_value.first = AsyncMock(return_value=run)
         workflow_filter.return_value.first = AsyncMock(return_value=workflow)
         result = run_workflow_task.run(RUN_ID, WORKFLOW_ID, {}, None)
@@ -195,7 +196,7 @@ def test_run_workflow_task_marks_run_failed_on_execution_error():
     assert result == {"status": "error", "message": "safe error"}
     assert run.status == RunStatus.FAILED
     assert run.error_message == "safe error"
-    run.save.assert_awaited_once_with()
+    workflow_run.filter.return_value.update.assert_awaited_once()
 
 
 def test_run_workflow_task_creates_an_event_loop_when_none_is_available():
@@ -472,6 +473,7 @@ def test_run_workflow_task_syncs_bot_activity_on_failure():
             new=sync_terminal,
         ),
     ):
+        workflow_run.filter.return_value.update = AsyncMock(return_value=1)
         workflow_run.filter.return_value.first = AsyncMock(return_value=run)
         workflow_cls.filter.return_value.first = AsyncMock(return_value=None)
         result = run_workflow_task.run(

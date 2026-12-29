@@ -69,8 +69,9 @@ export interface BotActivityArtifactRef {
 }
 
 export interface BotActivityPendingInteraction {
-  kind: 'approval' | 'ask_user'
+  kind: 'approval' | 'ask_user' | 'workflow_pause'
   run_id: string
+  workflow_id?: string | null
   worker_conversation_id?: string | null
   tool_call_id?: string | null
   tool_name?: string | null

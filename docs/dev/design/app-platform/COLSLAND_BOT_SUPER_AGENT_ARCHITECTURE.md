@@ -86,7 +86,7 @@ flowchart TB
 | `artifact_refs` | `JSONB` | 产出的文件/图片/音频/文档引用数组（同步汇总至 `files` 面板） |
 | `budget_policy` | `JSONB` | 消耗与执行护栏（`max_tokens`、`max_iterations`、`max_wall_seconds`） |
 | `batch_id` | `UUID` NULL (indexed) | 同轮并行派发聚合键 |
-| `idempotency_key` | `VARCHAR(128)` NULL UNIQUE | 防重派幂等键 |
+| `idempotency_key` | `VARCHAR(128)` NULL | 与 `user_id` 组成唯一键，防止重复派发 |
 | `callback_status` | `VARCHAR` | `pending` / `coalescing` / `delivered` / `suppressed` |
 | `worker_generation` | `BIGINT` | 代际版本号，防旧 Worker 脑裂写入 |
 | `heartbeat_at` | `TIMESTAMPTZ` NULL | Worker 心跳时间（供看门狗巡检失联任务） |
@@ -103,7 +103,7 @@ flowchart TB
 - `messages.origin` (`VARCHAR(32) NULL`)：消息来源语义，取值 `user` / `coordinator` / `task_callback` / `proactive`（为未来主动触发预留统一来源字段）。
 - `messages.linked_activity_id` (`UUID NULL`, indexed)：关联的 `bot_activities.id`，便于主对话气泡原位挂载对应任务卡或回传状态。
 
-数据库变更通过 `backend/app/core/bot_activity_migration.py` 接入 `run_bootstrap_steps()`；当前 `backend/app/core/runtime_schema.py` 的 `SCHEMA_REVISION` 为 `28`（实际递增以该文件为准）；全部 DDL 幂等且兼容 PostgreSQL 与 SQLite。迁移不创建也不使用 PostgreSQL `LISTEN/NOTIFY` 触发器（并会幂等清理历史遗留对象）；SSE 唤醒链路使用 Redis Pub/Sub + 数据库轮询兜底（见第 6 节）。
+数据库变更通过 `backend/app/core/bot_activity_migration.py` 接入 `run_bootstrap_steps()`。Schema revision 29 为旧活动表先安装并验证用户级唯一约束，再移除全局唯一约束。构建失败会中止启动并保留旧版本号，下一次启动会自动重试。迁移会幂等清理遗留的 PostgreSQL `LISTEN/NOTIFY` 触发器。SSE 使用 Redis Pub/Sub 唤醒，并由数据库轮询兜底（见第 6 节）。
 
 ---
 
@@ -161,6 +161,7 @@ flowchart TB
 1. Coordinator 依据注入的 Active Activities Ledger 定位目标 `activity_id`。
 2. `steer_activity`：校验归属后，若底层 `AgentRun` 为 `queued` / `running` / `waiting`，直接写入现有 `AgentRunInput(kind=STEER)` 并唤醒 Worker；若任务已结束，自动基于前序结果摘要与产物创建续跑 `BotActivity`。
 3. `cancel_activity`：校验归属后，调用 `stop_queued_run` / `stop_waiting_run` / `AgentRunInput(STOP)`（或取消 `WorkflowRun`），更新 `BotActivity.status = cancelled` 并广播 Patch。
+4. Workflow 暂停时，活动同步为等待输入或等待审批。活动详情提供运行页入口，由现有 Workflow 权限校验决定谁可以查看和提交暂停请求。恢复执行后，活动回到运行中。
 
 ---
 

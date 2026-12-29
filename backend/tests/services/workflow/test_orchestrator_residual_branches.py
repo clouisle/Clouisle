@@ -76,12 +76,13 @@ async def test_cancel_pending_run_still_publishes_when_context_load_fails():
     ):
         pause_model.filter.return_value.update = AsyncMock(return_value=1)
         pause_model.filter.return_value.all = AsyncMock(return_value=[])
+        run_model.filter.return_value.update = AsyncMock(return_value=1)
         run_model.filter.return_value.first = AsyncMock(return_value=run)
 
         assert await orchestrator.cancel(str(uuid4())) is True
 
     assert run.status == RunStatus.CANCELLED
-    run.save.assert_awaited_once()
+    run_model.filter.return_value.update.assert_awaited_once()
     stream.publish_workflow_error.assert_awaited_once()
 
 

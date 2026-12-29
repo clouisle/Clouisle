@@ -186,7 +186,7 @@ class TestWorkflowOrchestratorRun:
             name="Test Workflow",
             definition=workflow_def,
         )
-        run = MagicMock(id=run_id, save=AsyncMock())
+        run = MagicMock(id=run_id, status=RunStatus.PENDING, save=AsyncMock())
         plan = MagicMock()
         plan.validate.return_value = []
         orchestrator._get_execution_plan.return_value = plan
@@ -216,6 +216,8 @@ class TestWorkflowOrchestratorRun:
                 return_value=profiler,
             ),
         ):
+            workflow_run_cls.filter.return_value.update = AsyncMock(return_value=1)
+            workflow_run_cls.filter.return_value.exists = AsyncMock(return_value=True)
             workflow_run_cls.filter.return_value.first = AsyncMock(return_value=run)
             result = await orchestrator.run_with_run_id(
                 run_id, workflow_id, {"query": "test"}, user_id
@@ -223,7 +225,7 @@ class TestWorkflowOrchestratorRun:
 
         assert result == str(run_id)
         assert run.status == RunStatus.RUNNING
-        run.save.assert_awaited_once()
+        workflow_run_cls.filter.return_value.update.assert_awaited_once()
         context.set_inputs.assert_awaited_once_with({"query": "test"})
         orchestrator._complete_run.assert_awaited_once()
         orchestrator._metrics.record_workflow_complete.assert_awaited_once_with(
@@ -258,7 +260,7 @@ class TestWorkflowOrchestratorRun:
             name="Invalid Workflow",
             definition=workflow_def,
         )
-        run = MagicMock(id=run_id, save=AsyncMock())
+        run = MagicMock(id=run_id, status=RunStatus.PENDING, save=AsyncMock())
         plan = MagicMock()
         plan.validate.return_value = ["missing start node"]
         orchestrator._get_execution_plan.return_value = plan
@@ -284,6 +286,8 @@ class TestWorkflowOrchestratorRun:
                 return_value=profiler,
             ),
         ):
+            workflow_run_cls.filter.return_value.update = AsyncMock(return_value=1)
+            workflow_run_cls.filter.return_value.exists = AsyncMock(return_value=True)
             workflow_run_cls.filter.return_value.first = AsyncMock(return_value=run)
             with pytest.raises(WorkflowValidationError):
                 await orchestrator.run_with_run_id(run_id, workflow_id, {}, uuid4())
@@ -438,6 +442,9 @@ class TestWorkflowOrchestratorCancel:
                             return_value=1
                         )
                         mock_pr_cls.filter.return_value.all = AsyncMock(return_value=[])
+                        mock_run_cls.filter.return_value.update = AsyncMock(
+                            return_value=1
+                        )
                         mock_run_cls.filter.return_value.first = AsyncMock(
                             return_value=mock_run
                         )
@@ -1124,9 +1131,10 @@ class TestWorkflowOrchestratorBehavior:
         ):
             pause_model.filter.return_value.update = AsyncMock(return_value=1)
             pause_model.filter.return_value.all = AsyncMock(return_value=[])
+            run_model.filter.return_value.update = AsyncMock(return_value=1)
             run_model.filter.return_value.first = AsyncMock(return_value=run)
             assert await orchestrator.cancel(str(uuid4())) is True
 
         assert run.status == RunStatus.CANCELLED
-        run.save.assert_awaited_once()
+        run_model.filter.return_value.update.assert_awaited_once()
         stream.publish_workflow_error.assert_awaited_once()

@@ -184,6 +184,57 @@ async def test_admin_models_and_team_models_crud_with_secret_masking():
             )
             assert updated["name"] == "GPT QA v2"
             assert updated["has_api_key"] is False
+            update_audit = await AuditLog.get(
+                action="update_model", resource_id=model_id
+            )
+            assert update_audit.changes["before"]["has_api_key"] is True
+            assert update_audit.changes["after"]["has_api_key"] is False
+            assert secret_key not in json.dumps(update_audit.changes)
+
+            def provider_settings(credential):
+                return {"timeout": 30, "headers": {"X-Provider-Credential": credential}}
+
+            async def update_settings(call_id, **settings):
+                await _approve_and_resume(
+                    "admin_update_model",
+                    {"model_id": model_id, **settings},
+                    agent=admin_bot,
+                    user=admin,
+                    call_id=call_id,
+                )
+                return (
+                    await AuditLog.filter(action="update_model", resource_id=model_id)
+                    .order_by("-created_at")
+                    .first()
+                )
+
+            changes = (
+                await update_settings(
+                    "u-model-settings",
+                    config=provider_settings("credential-before"),
+                    default_params={"temperature": 0.2, "max_tokens": 512},
+                    capabilities={"input_modalities": ["text"]},
+                )
+            ).changes
+            assert set(changes["after"]) == {"config", "default_params", "capabilities"}
+            assert changes["after"]["config"] == {"timeout": 30, "headers": "***"}
+            assert changes["after"]["default_params"] == {
+                "temperature": 0.2,
+                "max_tokens": 512,
+            }
+            assert changes["after"]["capabilities"]["input_modalities"] == ["text"]
+
+            rotated = (
+                await update_settings(
+                    "u-model-settings-rotated",
+                    config=provider_settings("credential-after"),
+                )
+            ).changes
+            assert rotated == {
+                "before": {"config": "[redacted]"},
+                "after": {"config": "[redacted value changed]"},
+            }
+            assert "credential-" not in json.dumps([changes, rotated])
 
             # Set default + test model.
             default_res = await _approve_and_resume(

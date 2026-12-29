@@ -30,6 +30,26 @@ class AuditLogService:
 
     # 审计字段值长度上限（与 chat.py 的 AUDIT_MESSAGE_CONTENT_PREVIEW_LENGTH 一致）
     AUDIT_MAX_FIELD_LENGTH = 500
+    MODEL_NUMERIC_SETTINGS = frozenset(
+        {
+            "temperature",
+            "top_p",
+            "top_k",
+            "max_tokens",
+            "max_completion_tokens",
+            "max_output_tokens",
+            "frequency_penalty",
+            "presence_penalty",
+            "seed",
+            "timeout",
+            "task_timeout_seconds",
+            "poll_interval_seconds",
+            "dimensions",
+            "cache_control",
+            "stream",
+            "native_rerank",
+        }
+    )
 
     # 快照字段注册表：resource_type -> 纳入 before/after 快照的字段
     # 注册表规则（承载性约束）：
@@ -100,6 +120,19 @@ class AuditLogService:
             "rerank_model_id",
             "embedding_dimension",
             "settings",
+        ),
+        "model": (
+            "name",
+            "provider_display_name",
+            "base_url",
+            "context_length",
+            "max_output_tokens",
+            "is_enabled",
+            "is_default",
+            "sort_order",
+            "capabilities",
+            "default_params",
+            "config",
         ),
         "conversation": (
             "title",
@@ -349,12 +382,19 @@ class AuditLogService:
         sanitized: dict[str, Any] = {}
 
         for key, value in data.items():
-            # Conversation token counters are safe numeric metrics, not secrets.
             if (
-                key == "token_usage"
+                key
+                in {
+                    "token_usage",
+                    "max_tokens",
+                    "max_completion_tokens",
+                    "max_output_tokens",
+                }
                 and isinstance(value, (int, float))
                 and not isinstance(value, bool)
             ):
+                sanitized[key] = value
+            elif key == "has_api_key" and isinstance(value, bool):
                 sanitized[key] = value
             # Check whether this is a sensitive field.
             elif any(
@@ -488,6 +528,19 @@ class AuditLogService:
         return masked
 
     @staticmethod
+    def sanitize_model_settings(value: dict[str, Any] | None) -> dict[str, Any] | None:
+        """Only expose known scalar settings from arbitrary provider options."""
+        if value is None:
+            return None
+        return {
+            key: item
+            if key in AuditLogService.MODEL_NUMERIC_SETTINGS
+            and type(item) in (bool, int, float)
+            else "***"
+            for key, item in value.items()
+        }
+
+    @staticmethod
     def snapshot(instance: Any, resource_type: str) -> dict:
         """对模型/服务实例的注册表字段做 JSON 安全的快照。
 
@@ -501,10 +554,14 @@ class AuditLogService:
                 raw = getattr(instance, name, None)
                 if resource_type == "project" and name == "custom_properties":
                     out[name] = AuditLogService._mask_custom_properties(raw)
+                elif resource_type == "model" and name in ("config", "default_params"):
+                    out[name] = AuditLogService.sanitize_model_settings(raw)
                 else:
                     out[name] = AuditLogService._json_safe(raw)
             except Exception:
                 continue
+        if resource_type == "model":
+            out["has_api_key"] = bool(getattr(instance, "api_key", None))
         return out
 
     @staticmethod

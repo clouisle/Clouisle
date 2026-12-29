@@ -1193,7 +1193,7 @@ describe('Dedicated Colsland Bot messenger page', () => {
     expect(document.querySelectorAll('[data-ask-user-form]')).toHaveLength(2)
   })
 
-  test('right panel detail follows live activity updates and hides cancel for terminal tasks', async () => {
+  test('right panel opens the paused workflow run and removes actions when it completes', async () => {
     globalThis.localStorage = storage()
     globalThis.localStorage.setItem('access_token', 'tok')
     spyOn(authApi, 'getCurrentUser').mockResolvedValue({} as User)
@@ -1285,6 +1285,26 @@ describe('Dedicated Colsland Bot messenger page', () => {
     await act(async () => {
       pushEvent.push('activity_patch', {
         ...runningActivity,
+        kind: 'workflow',
+        target_type: 'workflow',
+        status: 'waiting_input',
+        pending_interaction: {
+          kind: 'workflow_pause',
+          workflow_id: 'wf-1',
+          run_id: 'run-1',
+        },
+      })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      await flush()
+    })
+    const workflowRunLink = '/run/wf-1?type=workflow&run=run-1'
+    expect(document.querySelector(`a[href="${workflowRunLink}"]`)?.textContent).toBe(
+      'Open workflow run',
+    )
+
+    await act(async () => {
+      pushEvent.push('activity_patch', {
+        ...runningActivity,
         status: 'completed',
         progress_summary: null,
         result_summary: 'All done',
@@ -1297,6 +1317,7 @@ describe('Dedicated Colsland Bot messenger page', () => {
     const dialog = document.querySelector('[data-testid="mock-dialog"]')
     expect(dialog?.textContent).toContain('Completed')
     expect(dialog?.textContent).toContain('All done')
+    expect(document.querySelector(`a[href="${workflowRunLink}"]`)).toBeNull()
     expect(
       document.querySelector('[data-testid="bot-activity-detail-cancel-act-live-1"]'),
     ).toBeNull()

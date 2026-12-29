@@ -68,6 +68,8 @@ def run_workflow_task(
             # Get final run status
             run = await WorkflowRun.filter(id=run_uuid).first()
             if run:
+                if run.status == RunStatus.CANCELLED:
+                    return {"status": "cancelled", "run_id": result_run_id}
                 return {
                     "status": "waiting"
                     if run.status == RunStatus.WAITING
@@ -90,11 +92,16 @@ def run_workflow_task(
 
             # Update run status to failed
             run = await WorkflowRun.filter(id=run_uuid).first()
-            if run:
+            if run and await WorkflowRun.filter(
+                id=run_uuid, status__in=(RunStatus.PENDING, RunStatus.RUNNING)
+            ).update(
+                status=RunStatus.FAILED,
+                error_message=public_error,
+                finished_at=run.finished_at or datetime.now(timezone.utc),
+            ):
                 run.status = RunStatus.FAILED
                 run.error_message = public_error
                 run.finished_at = run.finished_at or datetime.now(timezone.utc)
-                await run.save()
                 workflow = (
                     await Workflow.filter(id=run.workflow_id).first()
                     if run.workflow_id
@@ -195,6 +202,8 @@ def resume_workflow_task(self, run_id: str) -> dict:
 
             run = await WorkflowRun.filter(id=run_uuid).first()
             if run:
+                if run.status == RunStatus.CANCELLED:
+                    return {"status": "cancelled", "run_id": result_run_id}
                 # A multi-pause workflow parks again after this resume pass.
                 if run.status == RunStatus.WAITING:
                     return {"status": "waiting", "run_id": result_run_id}

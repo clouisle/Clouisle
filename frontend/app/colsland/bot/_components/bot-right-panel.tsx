@@ -1,6 +1,7 @@
 'use client'
 
 import * as React from 'react'
+import Link from 'next/link'
 import { useLocale, useTranslations } from '@/lib/i18n'
 import {
   AudioLines,
@@ -21,7 +22,7 @@ import { SummaryIcon } from './summary-icon'
 import { toast } from 'sonner'
 import { colslandApi, type BotActivity, type ColslandBot } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import {
@@ -147,6 +148,7 @@ export function BotRightPanel({
         : null,
     [persistedActivities, selectedActivityId],
   )
+  const workflowPause = selectedActivity?.pending_interaction
   const fallbackActivities = React.useMemo(
     () => (usePersistedActivities ? [] : extractBotActivities(messages)),
     [messages, usePersistedActivities],
@@ -816,6 +818,14 @@ export function BotRightPanel({
             </div>
           )}
           <DialogFooter>
+            {workflowPause?.kind === 'workflow_pause' && workflowPause.workflow_id && (
+              <Link
+                className={buttonVariants({ className: 'min-h-11' })}
+                href={`/run/${workflowPause.workflow_id}?type=workflow&run=${workflowPause.run_id}`}
+              >
+                {t('activityOpenWorkflow')}
+              </Link>
+            )}
             {selectedActivity &&
               isPersistedActivityActive(selectedActivity.status) &&
               onCancelActivity && (
