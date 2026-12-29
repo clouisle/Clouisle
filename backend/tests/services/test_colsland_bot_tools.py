@@ -150,8 +150,10 @@ async def test_colsland_bot_builtin_registration_display_names_and_prompts():
         assert "generate_image" in zh_names
         assert "generate_video" in zh_names
 
-        # chat.get_agent_tools & chat.get_tool_display_names include builtins for Colsland Bot.
-        chat_tools = await chat_api.get_agent_tools(bot, user_id=alice.id)
+        # chat.get_agent_tools & chat.get_tool_display_names include builtins for L2 Colsland Bot worker.
+        chat_tools = await chat_api.get_agent_tools(
+            bot, user_id=alice.id, is_internal_worker=True
+        )
         chat_tool_names = {item["function"]["name"] for item in chat_tools}
         assert "web_search" in chat_tool_names
         assert "bash" in chat_tool_names
@@ -592,7 +594,9 @@ async def test_colsland_bot_progressive_discovery_and_lazy_mcp_expansion():
         with patch(
             "app.llm.tools.mcp_client.list_mcp_tools", new=AsyncMock()
         ) as net_mock:
-            tools = await chat_api.get_agent_tools(alice_bot, user_id=alice.id)
+            tools = await chat_api.get_agent_tools(
+                alice_bot, user_id=alice.id, is_internal_worker=True
+            )
             state = await build_tool_discovery(tools, agent=alice_bot, user_id=alice.id)
             assert state is not None
             assert net_mock.await_count == 0

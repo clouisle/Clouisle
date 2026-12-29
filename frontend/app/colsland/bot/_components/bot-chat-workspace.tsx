@@ -20,6 +20,8 @@ import {
   ApiError,
   parseSSEStream,
   colslandApi,
+  uploadApi,
+  type BotActivity,
   type ChatFileUrl,
   type ColslandBot,
   type PublicAgent,
@@ -28,9 +30,9 @@ import { defaultChatAdapter } from '@/lib/chat/chat-adapter'
 import { isRunOpenForInteractions } from '@/lib/chat/pending-approval'
 import { useDocumentMetadata } from '@/lib/document-title'
 import { useChat, type ChatImageContent } from '@/hooks/use-chat'
-import { ColslandBall } from '@/components/layout/colsland-ball'
 import { FullPageLoader } from '@/components/full-page-loader'
 import { PendingAskUserForm, type ChatInputFile, type ChatPreviewPayload } from '@/components/chat'
+import { useAuthenticatedAssetUrl } from '@/components/chat/authenticated-asset'
 import { PendingToolApprovalCard } from '@/components/tool-interactions'
 import { RunInteractionPanel } from '@/components/chat/run-interaction-panel'
 import { CodePreviewCanvas } from '@/components/chat/code-preview-canvas'
@@ -56,6 +58,7 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/componen
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { BotComposer } from './bot-composer'
 import { BotMessageTurn } from './bot-message-turn'
+import { BotPortrait } from './bot-portrait'
 import { BotRightPanel } from './bot-right-panel'
 import { SummaryIcon } from './summary-icon'
 import { deriveBotOrbState } from '../_lib/bot-bubbles'
@@ -64,6 +67,9 @@ export function BotChatWorkspace() {
   const t = useTranslations('platform.colslandBot')
   const tCommon = useTranslations('common')
   const [bot, setBot] = React.useState<ColslandBot | null>(null)
+  const avatarAsset = useAuthenticatedAssetUrl(bot?.avatar_url ?? '')
+  const avatarSrc = bot?.avatar_url ? avatarAsset.src : null
+  const [updatingAvatar, setUpdatingAvatar] = React.useState(false)
   const [agent, setAgent] = React.useState<PublicAgent | null>(null)
   const [initialLoading, setInitialLoading] = React.useState(true)
   const [loadError, setLoadError] = React.useState(false)
@@ -81,12 +87,19 @@ export function BotChatWorkspace() {
   const [showScrollBottom, setShowScrollBottom] = React.useState(false)
   const [feedConnected, setFeedConnected] = React.useState(false)
   const [justFinished, setJustFinished] = React.useState(false)
+  const [activities, setActivities] = React.useState<BotActivity[]>([])
+  const [activitiesLoading, setActivitiesLoading] = React.useState(true)
 
   const scrollRef = React.useRef<HTMLDivElement>(null)
   const isNearBottomRef = React.useRef(true)
   const activeConversationIdRef = React.useRef<string | null>(null)
   const feedRunsRef = React.useRef(new Map<string, string>())
   const finishedTimerRef = React.useRef<ReturnType<typeof globalThis.setTimeout> | null>(null)
+  const isStreamingRef = React.useRef(false)
+  const pendingTimelineReloadRef = React.useRef(false)
+  const pendingPrimeRef = React.useRef<{ conversationId: string; history: { messages: typeof messages; activeRunId?: string | null; updatedAt?: string } } | null>(null)
+  const seenDeliveredIdsRef = React.useRef(new Set<string>())
+  const reloadTimelineRef = React.useRef<((targetConvId: string) => Promise<void>) | null>(null)
 
   React.useEffect(() => () => {
     if (finishedTimerRef.current !== null) {
@@ -149,6 +162,25 @@ export function BotChatWorkspace() {
     setAgent((prev) => (prev ? { ...prev, name: updated.name } : prev))
   }, [])
 
+  const updateAvatar = async (file: File | null) => {
+    if (updatingAvatar) return
+    setUpdatingAvatar(true)
+    try {
+      let avatarAssetId: string | null = null
+      if (file) {
+        const upload = await uploadApi.uploadImage(file, 'colsland-bot-avatars')
+        if (!upload.asset_id) throw new Error('Missing avatar asset ID')
+        avatarAssetId = upload.asset_id
+      }
+      handleBotUpdated(await colslandApi.updateBot({ avatar_asset_id: avatarAssetId }))
+      toast.success(t('customizeSaved'))
+    } catch {
+      toast.error(t('customizeSaveFailed'))
+    } finally {
+      setUpdatingAvatar(false)
+    }
+  }
+
   const {
     messages,
     isLoading: chatLoading,
@@ -184,9 +216,17 @@ export function BotChatWorkspace() {
         finishedTimerRef.current = null
         setJustFinished(false)
       }, 1800)
+      if (pendingTimelineReloadRef.current) {
+        pendingTimelineReloadRef.current = false
+        const targetConvId = activeConversationIdRef.current
+        if (targetConvId) {
+          void reloadTimelineRef.current?.(targetConvId)
+        }
+      }
     },
   })
   activeConversationIdRef.current = conversationId
+  isStreamingRef.current = isStreaming
 
   const refreshConversationStateRef = React.useRef(refreshConversationState)
   refreshConversationStateRef.current = refreshConversationState
@@ -204,6 +244,26 @@ export function BotChatWorkspace() {
   const setMessagesRef = React.useRef(setMessages)
   setMessagesRef.current = setMessages
 
+  const reloadTimelineMessages = React.useCallback(async (targetConvId: string) => {
+    if (isStreamingRef.current) {
+      pendingTimelineReloadRef.current = true
+      return
+    }
+    try {
+      const history = await defaultChatAdapter.getConversation(targetConvId)
+      if (activeConversationIdRef.current !== targetConvId) return
+      if (isStreamingRef.current) {
+        pendingTimelineReloadRef.current = true
+        return
+      }
+      setMessagesRef.current(history.messages)
+      primeRef.current(targetConvId, history)
+    } catch {
+      refreshConversationStateRef.current?.()
+    }
+  }, [])
+  reloadTimelineRef.current = reloadTimelineMessages
+
   // Load the user's unique Bot, its agent metadata, and its single persistent thread.
   React.useEffect(() => {
     let active = true
@@ -216,7 +276,7 @@ export function BotChatWorkspace() {
         if (!active) return
         setBot(botData)
 
-        const [agentData, history] = await Promise.all([
+        const [agentData, history, activitiesRes] = await Promise.all([
           defaultChatAdapter.getAgent(botData.agent_id),
           botData.conversation_id
             ? defaultChatAdapter.getConversation(botData.conversation_id).catch(() => {
@@ -224,17 +284,37 @@ export function BotChatWorkspace() {
                 return null
               })
             : Promise.resolve(null),
+          colslandApi
+            .listActivities(botData.conversation_id ?? undefined)
+            .catch(() => null),
         ])
         if (!active) return
         setAgent(agentData)
+        if (activitiesRes) {
+          const initialItems = activitiesRes.items ?? []
+          seenDeliveredIdsRef.current = new Set(
+            initialItems
+              .filter((item) => item.callback_status === 'delivered')
+              .map((item) => `${item.id}:${item.card_message_id ?? item.finished_at ?? ''}`),
+          )
+          setActivities(initialItems)
+        }
+        setActivitiesLoading(false)
 
         if (botData.conversation_id && history) {
+          pendingPrimeRef.current = {
+            conversationId: botData.conversation_id,
+            history,
+          }
           setMessagesRef.current(history.messages)
           primeRef.current(botData.conversation_id, history)
           setConversationIdRef.current(botData.conversation_id)
         }
       } catch {
-        if (active) setLoadError(true)
+        if (active) {
+          setLoadError(true)
+          setActivitiesLoading(false)
+        }
       } finally {
         if (active) setInitialLoading(false)
       }
@@ -245,6 +325,15 @@ export function BotChatWorkspace() {
       active = false
     }
   }, [attempt])
+
+  // Re-prime loaded history once `agent.id` is committed so `useChat` never
+  // drops the initial snapshot when `primeConversationState` ran while `agentId === ''`.
+  React.useEffect(() => {
+    const pending = pendingPrimeRef.current
+    if (!agent?.id || !pending) return
+    pendingPrimeRef.current = null
+    primeRef.current(pending.conversationId, pending.history)
+  }, [agent?.id])
 
   // Subscribe to cross-tab run status updates for the Bot agent.
   React.useEffect(() => {
@@ -314,6 +403,104 @@ export function BotChatWorkspace() {
       abort?.()
     }
   }, [agent?.id])
+
+  // Subscribe to real-time background BotActivity updates and timeline injections.
+  React.useEffect(() => {
+    if (!agent?.id || !conversationId) return
+
+    let cancelled = false
+    let abort: (() => void) | undefined
+    let retry: ReturnType<typeof globalThis.setTimeout> | undefined
+    let failures = 0
+
+    const markDeliveredAndMaybeReload = (items: BotActivity[]) => {
+      let hasNewDelivered = false
+      for (const item of items) {
+        if (item.callback_status === 'delivered') {
+          const deliveryKey = `${item.id}:${item.card_message_id ?? item.finished_at ?? ''}`
+          if (!seenDeliveredIdsRef.current.has(deliveryKey)) {
+            seenDeliveredIdsRef.current.add(deliveryKey)
+            hasNewDelivered = true
+          }
+        }
+      }
+      if (hasNewDelivered) {
+        void reloadTimelineRef.current?.(conversationId)
+      }
+    }
+
+    const upsertActivity = (incoming: BotActivity) => {
+      setActivities((prev) => {
+        const index = prev.findIndex((item) => item.id === incoming.id)
+        if (index === -1) return [incoming, ...prev]
+        const next = [...prev]
+        next[index] = incoming
+        return next
+      })
+      markDeliveredAndMaybeReload([incoming])
+    }
+
+    const connect = async () => {
+      if (cancelled) return
+      try {
+        const source = colslandApi.streamActivities(conversationId)
+        abort = source.abort
+        const response = await source.stream
+        if (!response.ok) throw new Error(`Activities stream failed (${response.status})`)
+        failures = 0
+        for await (const event of parseSSEStream(response)) {
+          if (cancelled) return
+          const eventName = event.event as string
+          if (eventName === 'snapshot') {
+            const payload = event.data as { items?: BotActivity[] }
+            if (Array.isArray(payload?.items)) {
+              setActivities(payload.items)
+              setActivitiesLoading(false)
+              markDeliveredAndMaybeReload(payload.items)
+            }
+          } else if (
+            eventName === 'activity_created' ||
+            eventName === 'activity_patch'
+          ) {
+            const incoming = event.data as BotActivity
+            if (incoming && typeof incoming.id === 'string') {
+              upsertActivity(incoming)
+            }
+          } else if (eventName === 'timeline_updated') {
+            void reloadTimelineRef.current?.(conversationId)
+          }
+        }
+      } catch {
+        // Retry with bounded exponential backoff.
+      }
+      if (!cancelled) {
+        const delay = Math.min(30000, 1000 * 2 ** Math.min(failures++, 5))
+        retry = globalThis.setTimeout(() => {
+          retry = undefined
+          void connect()
+        }, delay + Math.random() * delay * 0.2)
+      }
+    }
+
+    void connect()
+    return () => {
+      cancelled = true
+      if (retry) globalThis.clearTimeout(retry)
+      abort?.()
+    }
+  }, [agent?.id, conversationId])
+
+  const handleCancelActivity = React.useCallback(async (activityId: string) => {
+    try {
+      const updated = await colslandApi.cancelActivity(activityId)
+      setActivities((prev) =>
+        prev.map((item) => (item.id === updated.id ? updated : item)),
+      )
+      toast.success(tRef.current('activityCancelled'))
+    } catch {
+      toast.error(tRef.current('activityCancelFailed'))
+    }
+  }, [])
 
   const scrollToBottom = React.useCallback((behavior: ScrollBehavior = 'smooth') => {
     const el = scrollRef.current
@@ -444,6 +631,19 @@ export function BotChatWorkspace() {
     }
   }
 
+  const hasActiveActivities = activities.some(
+    (item) => item.status === 'queued' || item.status === 'running',
+  )
+  const waitingActivity = activities.find(
+    (item) =>
+      item.status === 'waiting_approval' || item.status === 'waiting_input',
+  )
+  const waitingActivityApproval =
+    waitingActivity?.pending_interaction?.kind === 'approval' &&
+    waitingActivity.pending_interaction.execution_id
+      ? waitingActivity.pending_interaction
+      : null
+
   const lastMessage = messages[messages.length - 1]
   const hasLastError = Boolean(
     lastMessage?.role === 'assistant' && lastMessage.metadata?.isError,
@@ -453,6 +653,8 @@ export function BotChatWorkspace() {
     isLoading: chatLoading,
     runStatus,
     hasPendingInteraction: Boolean(pendingToolApproval || pendingAskUserToolCallId),
+    hasActiveActivities,
+    hasWaitingActivities: Boolean(waitingActivity),
     hasError: hasLastError,
     isTyping: input.trim().length > 0,
     justFinished,
@@ -532,7 +734,7 @@ export function BotChatWorkspace() {
                     className="pointer-events-auto group flex flex-col items-center rounded-2xl px-2 py-0.5 transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <div ref={headerOrbRef} className="relative flex size-[52px] items-center justify-center">
-                      <ColslandBall state={orbState} />
+                      <BotPortrait src={avatarSrc} state={orbState} />
                     </div>
                     <span className="mt-1.5 z-10 inline-flex items-center gap-0.5 rounded-full border border-border/70 bg-background/95 py-0.5 pl-3 pr-2 text-[14px] font-medium text-foreground shadow-[0_1px_4px_rgba(0,0,0,0.06)] transition-colors group-hover:bg-muted/80">
                       <span>{botDisplayName}</span>
@@ -620,6 +822,8 @@ export function BotChatWorkspace() {
                         message={message}
                         isLastAssistant={index === lastAssistantIndex}
                         isStreaming={isStreaming}
+                        activities={activities}
+                        onOpenActivityPanel={openPanel}
                         onEditMessage={editMessage}
                         onRegenerate={regenerate}
                         onSwitchVersion={switchVersion}
@@ -666,6 +870,22 @@ export function BotChatWorkspace() {
                     toolName={pendingToolApproval.toolName}
                     toolDescription={pendingToolApproval.toolDescription}
                     onRefreshRun={reconnect}
+                  />
+                </div>
+              ) : waitingActivityApproval?.execution_id ? (
+                <div className="mx-auto mb-2 w-full max-w-[740px] px-4 sm:px-6">
+                  <PendingToolApprovalCard
+                    key={waitingActivityApproval.execution_id}
+                    executionId={waitingActivityApproval.execution_id}
+                    toolName={waitingActivityApproval.tool_name || 'tool'}
+                    onRefreshRun={() => {
+                      if (conversationId) {
+                        void colslandApi
+                          .listActivities(conversationId)
+                          .then((res) => setActivities(res.items ?? []))
+                          .catch(() => undefined)
+                      }
+                    }}
                   />
                 </div>
               ) : pendingAskUserToolCallId ? (
@@ -748,8 +968,14 @@ export function BotChatWorkspace() {
           <BotRightPanel
             bot={bot}
             botDisplayName={botDisplayName}
+            avatarSrc={avatarSrc}
+            updatingAvatar={updatingAvatar}
+            onAvatarChange={updateAvatar}
             orbState={orbState}
             messages={messages}
+            activities={activities}
+            activitiesLoading={activitiesLoading}
+            onCancelActivity={handleCancelActivity}
             onClose={closePanel}
             orbRef={panelOrbRef}
             onBotUpdated={handleBotUpdated}
@@ -769,8 +995,14 @@ export function BotChatWorkspace() {
             <BotRightPanel
               bot={bot}
               botDisplayName={botDisplayName}
+              avatarSrc={avatarSrc}
+              updatingAvatar={updatingAvatar}
+              onAvatarChange={updateAvatar}
               orbState={orbState}
               messages={messages}
+              activities={activities}
+              activitiesLoading={activitiesLoading}
+              onCancelActivity={handleCancelActivity}
               onClose={closePanel}
             orbRef={panelOrbRef}
               onBotUpdated={handleBotUpdated}

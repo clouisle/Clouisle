@@ -1260,7 +1260,12 @@ def _agent_conversation_query(
     **scope: Any,
 ) -> Any:
     """Conversations of ``agent_id`` owned by ``user`` inside ``scope``."""
-    query = Conversation.filter(agent_id=agent_id, user=user, **scope)
+    query = Conversation.filter(
+        agent_id=agent_id,
+        user=user,
+        is_internal_worker=False,
+        **scope,
+    )
     if search_text := (search or "").strip():
         query = query.filter(
             Q(title__icontains=search_text) | Q(id__icontains=search_text)
@@ -1481,7 +1486,11 @@ async def list_my_conversations(
     current_user: User = Depends(deps.PermissionChecker(_CONVERSATION_READ)),
 ) -> Any:
     """List all platform-chat conversations for current user."""
-    query = Conversation.filter(user=current_user, **history_origin_filter())
+    query = Conversation.filter(
+        user=current_user,
+        is_internal_worker=False,
+        **history_origin_filter(),
+    )
 
     if agent_id:
         query = query.filter(agent_id=agent_id)

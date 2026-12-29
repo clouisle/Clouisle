@@ -390,11 +390,16 @@ def _build_system_prompt(
     chat. Kept so existing callers/tests keep their signature.
     """
     variables = getattr(conversation, "variables", None)
+    is_bot_coordinator = bool(
+        getattr(agent, "is_colsland_bot", False)
+        and not getattr(conversation, "is_internal_worker", False)
+    )
     return build_system_prompt(
         agent,
         variables=dict(variables) if variables else None,
         user_locale=user_locale,
         invocation_mode=CHAT_MODE,
+        is_bot_coordinator=is_bot_coordinator,
     )
 
 
@@ -963,6 +968,34 @@ async def _build_messages_with_file_content(
         conversation=conversation,
         user_locale=user_locale,
     )
+
+    if bool(getattr(agent, "is_colsland_bot", False)) and not bool(
+        getattr(conversation, "is_internal_worker", False)
+    ):
+        from app.services.bot_activity import build_active_activities_ledger
+        from app.services.colsland_bot_coordinator_tools import (
+            build_coordinator_system_instruction,
+        )
+
+        # Keep static Coordinator instructions ahead of the dynamic ledger so
+        # provider prefix prompt caching hits across turns.
+        system_prompt_content = (
+            f"{system_prompt_content}\n\n"
+            f"{build_coordinator_system_instruction(user_locale)}"
+        ).strip()
+        conv_user_id = getattr(conversation, "user_id", None)
+        conv_id = getattr(conversation, "id", None)
+        if conv_user_id is not None and conv_id is not None:
+            try:
+                ledger = await build_active_activities_ledger(conv_user_id, conv_id)
+                if ledger:
+                    system_prompt_content = f"{system_prompt_content}\n\n{ledger}"
+            except Exception:
+                logger.debug(
+                    "Failed to build active activities ledger for conversation %s",
+                    conv_id,
+                    exc_info=True,
+                )
 
     _append_message(
         messages,

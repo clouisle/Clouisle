@@ -464,6 +464,9 @@ def _skill_definition_version(skill: Any, config: dict[str, Any]) -> int:
 
 def _is_policy_managed_tool(tool_name: str) -> bool:
     from app.api.v1.endpoints.chat_helpers.asset_tools import ASSET_TOOL_NAMES
+    from app.services.colsland_bot_coordinator_tools import (
+        is_colsland_bot_coordinator_tool,
+    )
     from app.services.colsland_bot_kb import LIST_KNOWLEDGE_BASES_TOOL
     from app.services.colsland_bot_platform_tools import is_colsland_bot_platform_tool
     from app.services.tool_result_readback import READ_TOOL_RESULT_TOOL
@@ -476,6 +479,7 @@ def _is_policy_managed_tool(tool_name: str) -> bool:
         or tool_name in ASSET_TOOL_NAMES
         or tool_name == READ_TOOL_RESULT_TOOL
         or is_colsland_bot_platform_tool(tool_name)
+        or is_colsland_bot_coordinator_tool(tool_name)
     )
 
 
@@ -693,6 +697,10 @@ async def _execute_policy_managed_tool(
         execute_colsland_bot_knowledge_search,
         execute_colsland_bot_list_kbs,
     )
+    from app.services.colsland_bot_coordinator_tools import (
+        execute_coordinator_tool,
+        is_colsland_bot_coordinator_tool,
+    )
     from app.services.colsland_bot_platform_tools import (
         execute_colsland_bot_platform_tool,
         is_colsland_bot_platform_tool,
@@ -705,9 +713,11 @@ async def _execute_policy_managed_tool(
     # Personal Colsland Bot agents have team_id=None and cannot materialize
     # per-team Tool/ToolExecution rows. Allow only the owner's user-scoped
     # memory tools, runtime-authorized KB tools, conversation-scoped asset
-    # tools, persisted-result readback, skills, and registered platform tools;
-    # every other tool continues to fail closed in _policy_tool_context.
+    # tools, persisted-result readback, skills, coordinator tools, and
+    # registered platform tools; every other tool continues to fail closed in
+    # _policy_tool_context.
     is_platform_tool = is_colsland_bot_platform_tool(tool_name)
+    is_coordinator_tool = is_colsland_bot_coordinator_tool(tool_name)
     if (
         is_colsland_bot_agent(agent)
         and getattr(agent, "team_id", None) is None
@@ -718,6 +728,7 @@ async def _execute_policy_managed_tool(
             or tool_name == READ_TOOL_RESULT_TOOL
             or tool_name.startswith("skill_")
             or is_platform_tool
+            or is_coordinator_tool
         )
     ):
         user_id = getattr(user, "id", None)
@@ -734,6 +745,13 @@ async def _execute_policy_managed_tool(
             return json.dumps(
                 {"error": t("user_context_required")},
                 ensure_ascii=False,
+            )
+        if is_coordinator_tool:
+            return await execute_coordinator_tool(
+                tool_name,
+                arguments,
+                user=actor,
+                bot_conversation_id=conversation_id,
             )
         if is_platform_tool:
             return await execute_colsland_bot_platform_tool(

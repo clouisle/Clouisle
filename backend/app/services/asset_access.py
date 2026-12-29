@@ -19,6 +19,8 @@ from app.models.workflow import WorkflowRun
 from app.schemas.response import BusinessError, ResponseCode
 
 
+COLSLAND_BOT_AVATAR_CATEGORY = "colsland-bot-avatars"
+
 PROTECTED_FILE_CATEGORIES = frozenset(
     {
         "agent-attachments",
@@ -28,6 +30,7 @@ PROTECTED_FILE_CATEGORIES = frozenset(
         "generated-videos",
         "im",
         "projects",
+        COLSLAND_BOT_AVATAR_CATEGORY,
     }
 )
 

@@ -143,6 +143,15 @@ from .agent_run import (
     AgentRunInputStatus,
 )
 from .agent_run_event import AgentRunEvent
+from .bot_activity import (
+    ACTIVE_BOT_ACTIVITY_STATUSES,
+    TERMINAL_BOT_ACTIVITY_STATUSES,
+    BotActivity,
+    BotActivityCallbackStatus,
+    BotActivityKind,
+    BotActivityStatus,
+    BotActivityTargetType,
+)
 from .observability import (
     ObservabilityRun,
     ObservabilityAlertRule,
@@ -318,6 +327,13 @@ __all__ = [
     "AgentRunInputKind",
     "AgentRunInputStatus",
     "AgentRunEvent",
+    "BotActivity",
+    "BotActivityStatus",
+    "BotActivityTargetType",
+    "BotActivityKind",
+    "BotActivityCallbackStatus",
+    "ACTIVE_BOT_ACTIVITY_STATUSES",
+    "TERMINAL_BOT_ACTIVITY_STATUSES",
     "ObservabilityRun",
     "ObservabilityAlertRule",
     "ObservabilityAlertEvent",

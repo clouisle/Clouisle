@@ -1,11 +1,16 @@
 from __future__ import annotations
 
+from io import BytesIO
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 import pytest
+from fastapi import UploadFile
+from PIL import Image
 from pydantic import ValidationError
+from starlette.datastructures import Headers
 from tortoise import Tortoise
 from tortoise.exceptions import IntegrityError
 
@@ -21,6 +26,7 @@ from app.api.v1.endpoints import agents as platform_agents_api
 from app.api.v1.endpoints import chat as chat_api
 from app.api.v1.endpoints import chat_tools as chat_tools_api
 from app.api.v1.endpoints import embed as embed_api
+from app.api.v1.endpoints import upload as upload_api
 from app.api.v1.endpoints import users as platform_users_api
 from app.api.v1.endpoints.chat_helpers.model_utils import resolve_agent_chat_model
 from app.core.init_data import (
@@ -30,6 +36,7 @@ from app.core.init_data import (
 from app.llm.errors import ModelNotFoundError
 from app.llm.manager import model_manager
 from app.models.agent import Agent, AgentStatus, AgentVisibility, Conversation
+from app.models.asset import Asset, AssetStatus
 from app.models.audit_log import AuditLog
 from app.models.colsland import ColslandBot, Project
 from app.models.model import Model, ModelProvider, ModelType
@@ -37,14 +44,17 @@ from app.models.user import Team, TeamMember, User
 from app.schemas.agent import AgentUpdate
 from app.schemas.colsland import ColslandBotUpdate
 from app.schemas.response import BusinessError, ResponseCode
+from app.services.asset_access import COLSLAND_BOT_AVATAR_CATEGORY
 from app.services.colsland_bot import (
     assert_not_colsland_bot_agent,
     delete_user_colsland_bot,
     ensure_colsland_bot,
 )
+from app.services.colsland_bot_avatars import purge_retired_bot_avatars
 from app.services.feishu_agent_preferences import (
     available_agents as feishu_available_agents,
 )
+from app.services.upload_storage import LocalUploadStorage
 from app.services.harness_runtime import (
     AgentLoopContext,
     ClouisleModelAdapter,
@@ -776,6 +786,140 @@ async def test_update_my_colsland_bot_persists_audits_and_isolates_users():
         await Tortoise.close_connections()
 
 
+@pytest.mark.anyio
+async def test_colsland_bot_avatar_upload_owner_access_and_reset(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    await _init_db()
+    monkeypatch.setattr(
+        upload_api, "_upload_storage", AsyncMock(return_value=LocalUploadStorage(tmp_path))
+    )
+    try:
+        alice = await _create_user("alice")
+        bob = await _create_user("bob")
+        request = SimpleNamespace(headers={}, client=None)
+        initial = await get_my_colsland_bot(current_user=alice)
+        assert initial["data"].avatar_url is None
+
+        avatar_bytes = BytesIO()
+        Image.new("RGB", (8, 8), "blue").save(avatar_bytes, format="PNG")
+        avatar_bytes.seek(0)
+        image_headers = Headers({"content-type": "image/png"})
+        with pytest.raises(BusinessError) as invalid:
+            await upload_api.upload_image(
+                request=request,
+                file=UploadFile(
+                    BytesIO(b"not an image"), filename="avatar.png", headers=image_headers
+                ),
+                category=COLSLAND_BOT_AVATAR_CATEGORY,
+                current_user=alice,
+            )
+        assert invalid.value.msg_key == "invalid_file_type"
+
+        upload = await upload_api.upload_image(
+            request=request,
+            file=UploadFile(avatar_bytes, filename="avatar.png", headers=image_headers),
+            category=COLSLAND_BOT_AVATAR_CATEGORY,
+            current_user=alice,
+        )
+        data = ColslandBotUpdate.model_validate(
+            {"avatar_asset_id": upload["data"]["asset_id"]}
+        )
+        updated = await update_my_colsland_bot(
+            data=data, request=request, current_user=alice
+        )
+        url = upload["data"]["url"]
+        assert updated["data"].avatar_url == url
+        assert (await get_my_colsland_bot(current_user=alice))["data"].avatar_url == url
+
+        with pytest.raises(BusinessError) as denied:
+            await update_my_colsland_bot(data=data, request=request, current_user=bob)
+        assert denied.value.status_code == 404
+        assert (await get_my_colsland_bot(current_user=bob))["data"].avatar_url is None
+
+        category, year, month, filename = url.rsplit("/", 4)[1:]
+        for viewer, status in ((None, 401), ((bob, None), 404)):
+            with pytest.raises(BusinessError) as unreadable:
+                await upload_api.get_file(
+                    category, year, month, filename, exp=None, sig=None, authenticated=viewer
+                )
+            assert unreadable.value.status_code == status
+        file_response = await upload_api.get_file(
+            category, year, month, filename, exp=None, sig=None, authenticated=(alice, None)
+        )
+        assert file_response.media_type == "image/png"
+
+        reset = await update_my_colsland_bot(
+            data=ColslandBotUpdate(avatar_asset_id=None), request=request, current_user=alice
+        )
+        assert reset["data"].avatar_url is None
+        assert not (tmp_path / category / year / month / filename).exists()
+        assert not await Asset.filter(id=data.avatar_asset_id).exists()
+        logs = await AuditLog.filter(
+            action="update_colsland_bot", resource_id=initial["data"].agent_id
+        ).order_by("created_at")
+        assert [log.changes for log in logs] == [
+            {"before": {"avatar_url": None}, "after": {"avatar_url": url}},
+            {"before": {"avatar_url": url}, "after": {"avatar_url": None}},
+        ]
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_bot_avatar_replacement_preserves_shared_files_and_retries_deletion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    await _init_db()
+    storage = LocalUploadStorage(tmp_path)
+    monkeypatch.setattr(upload_api, "_upload_storage", AsyncMock(return_value=storage))
+    try:
+        user = await _create_user("alice")
+        request = SimpleNamespace(headers={}, client=None)
+
+        async def set_avatar(color: str) -> Asset:
+            image = BytesIO()
+            Image.new("RGB", (8, 8), color).save(image, format="PNG")
+            image.seek(0)
+            result = await upload_api.upload_image(
+                request=request,
+                file=UploadFile(
+                    image, filename="avatar.png", headers=Headers({"content-type": "image/png"})
+                ),
+                category=COLSLAND_BOT_AVATAR_CATEGORY,
+                current_user=user,
+            )
+            data = ColslandBotUpdate.model_validate(
+                {"avatar_asset_id": result["data"]["asset_id"]}
+            )
+            await update_my_colsland_bot(data=data, request=request, current_user=user)
+            return await Asset.get(id=data.avatar_asset_id)
+
+        shared = await set_avatar("blue")
+        user.avatar_url = f"https://clouisle.example/api/v1/upload/files/{shared.storage_key}"
+        await user.save(update_fields=["avatar_url"])
+
+        replaced = await set_avatar("red")
+        assert await storage.exists(shared.storage_key)
+        assert (await Asset.get(id=shared.id)).status == AssetStatus.AVAILABLE
+
+        with monkeypatch.context() as scoped_patch:
+            scoped_patch.setattr(storage, "delete", AsyncMock(side_effect=OSError("storage offline")))
+            current = await set_avatar("green")
+            assert (await Asset.get(id=replaced.id)).status == AssetStatus.DELETED
+            assert await storage.exists(replaced.storage_key)
+            assert await storage.exists(current.storage_key)
+
+        assert await purge_retired_bot_avatars() == 1
+        assert await purge_retired_bot_avatars() == 0
+        assert not await storage.exists(replaced.storage_key)
+        assert not await Asset.filter(id=replaced.id).exists()
+        assert await storage.exists(shared.storage_key)
+        assert await storage.exists(current.storage_key)
+    finally:
+        await Tortoise.close_connections()
+
+
 async def _create_kb(
     team: Team,
     name: str,
@@ -895,7 +1039,9 @@ async def test_colsland_bot_kb_tools_registration_and_display_names():
 
         # 1..5 active non-empty KBs: compact list embedded, kb_ids optional, include_all_teams hidden for regular user.
         kb1 = await _create_kb(team_a, "Handbook", creator=alice)
-        small_tools = await chat_api.get_agent_tools(alice_bot, user_id=alice.id)
+        small_tools = await chat_api.get_agent_tools(
+            alice_bot, user_id=alice.id, is_internal_worker=True
+        )
         tool_map = {t["function"]["name"]: t["function"] for t in small_tools}
         assert LIST_KNOWLEDGE_BASES_TOOL in tool_map
         assert KNOWLEDGE_SEARCH_TOOL in tool_map

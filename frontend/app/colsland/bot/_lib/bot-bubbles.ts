@@ -132,6 +132,8 @@ export interface DeriveBotOrbStateParams {
   isLoading: boolean
   runStatus?: string | null
   hasPendingInteraction: boolean
+  hasActiveActivities?: boolean
+  hasWaitingActivities?: boolean
   hasError: boolean
   isTyping: boolean
   justFinished: boolean
@@ -142,13 +144,15 @@ export function deriveBotOrbState({
   isLoading,
   runStatus,
   hasPendingInteraction,
+  hasActiveActivities = false,
+  hasWaitingActivities = false,
   hasError,
   isTyping,
   justFinished,
 }: DeriveBotOrbStateParams): ColslandOrbState {
   if (hasError) return 'error'
-  if (hasPendingInteraction || runStatus === 'waiting') return 'waiting'
-  if (isStreaming) return 'working'
+  if (hasPendingInteraction || hasWaitingActivities || runStatus === 'waiting') return 'waiting'
+  if (isStreaming || hasActiveActivities) return 'working'
   if (isLoading || runStatus === 'queued' || runStatus === 'stopping' || runStatus === 'completing') {
     return 'thinking'
   }
@@ -402,6 +406,64 @@ export function extractBotFiles(messages: ChatMessage[]): BotFileItem[] {
   }
 
   return items
+}
+
+export interface ActivityArtifactSource {
+  id: string
+  created_at?: string | null
+  artifact_refs?: Array<{
+    filename: string
+    url?: string
+    path?: string
+    mime_type?: string
+    size?: number
+  }>
+}
+
+/**
+ * Merge persisted background activity artifacts with chat message files,
+ * deduplicated by `path || url || filename`.
+ */
+export function mergeBotActivityFiles(
+  messageFiles: BotFileItem[],
+  activities: ActivityArtifactSource[] = [],
+): BotFileItem[] {
+  if (!activities.length) return messageFiles
+  const seen = new Set<string>()
+  const merged: BotFileItem[] = []
+
+  for (const item of messageFiles) {
+    const key = item.file.path || item.file.url || item.file.filename
+    if (!key || seen.has(key)) continue
+    seen.add(key)
+    merged.push(item)
+  }
+
+  for (const activity of activities) {
+    const refs = activity.artifact_refs ?? []
+    for (const ref of refs) {
+      if (!ref?.filename || (!ref.url && !ref.path)) continue
+      const key = ref.path || ref.url || ref.filename
+      if (seen.has(key)) continue
+      seen.add(key)
+      merged.push({
+        id: `activity:${activity.id}:${key}`,
+        file: {
+          type: 'file',
+          filename: ref.filename,
+          url: ref.url,
+          path: ref.path,
+          mimeType: ref.mime_type,
+          size: ref.size,
+        },
+        messageId: activity.id,
+        role: 'assistant',
+        createdAt: activity.created_at ? new Date(activity.created_at) : undefined,
+      })
+    }
+  }
+
+  return merged
 }
 
 export interface DateGroup<T> {

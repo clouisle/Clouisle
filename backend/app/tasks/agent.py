@@ -137,6 +137,19 @@ def sweep_lost_agent_runs_task(max_age_seconds: int = 120) -> dict:
         except Exception:
             logger.exception("Run interaction expiry sweep failed")
             expired_interactions = 0
-        return {"marked": marked, "expired_interactions": expired_interactions}
+        try:
+            from app.services.bot_activity import sweep_lost_bot_activities
+
+            reconciled_activities = await sweep_lost_bot_activities(
+                max_age_seconds=max(max_age_seconds, 180)
+            )
+        except Exception:
+            logger.exception("Bot activity watchdog sweep failed")
+            reconciled_activities = 0
+        return {
+            "marked": marked,
+            "expired_interactions": expired_interactions,
+            "reconciled_activities": reconciled_activities,
+        }
 
     return _run_async(_sweep())

@@ -302,7 +302,7 @@ async def _exec_list_conversations(
 ) -> str:
     limit = _clamp_int(args.get("limit"), default=20, minimum=1, maximum=50)
     offset = _clamp_int(args.get("offset"), default=0, minimum=0, maximum=100_000)
-    query = Conversation.filter(user_id=ctx.user.id)
+    query = Conversation.filter(user_id=ctx.user.id, is_internal_worker=False)
     search = _clean_optional_str(args.get("search"))
     if search:
         query = query.filter(title__icontains=search)

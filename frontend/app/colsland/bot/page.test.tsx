@@ -3,7 +3,7 @@ import React from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { NextIntlClientProvider } from '@/lib/i18n'
 import { act, create, type ReactTestRenderer } from '@/test-utils/rtl-renderer'
-import { ApiError, authApi, colslandApi, type User } from '@/lib/api'
+import { ApiError, authApi, colslandApi, uploadApi, type User } from '@/lib/api'
 import platformMessages from '@/i18n/en/platform.json'
 import commonMessages from '@/i18n/en/common.json'
 
@@ -406,6 +406,28 @@ describe('Dedicated Colsland Bot messenger page', () => {
       updated_at: '2026-01-02T00:00:00Z',
     }
     const updateBot = spyOn(colslandApi, 'updateBot').mockResolvedValue(renamedBot)
+    spyOn(colslandApi, 'listActivities').mockResolvedValue({
+      active_count: 0,
+      items: [
+        {
+          id: 'act-wav-1',
+          user_id: 'user-1',
+          bot_conversation_id: 'conv-1',
+          target_type: 'default_worker',
+          status: 'completed',
+          kind: 'audio',
+          title: 'Render a warmer WAV',
+          result_summary: 'Delivered warmer WAV output.',
+          artifact_refs: [],
+          callback_status: 'delivered',
+          created_at: new Date().toISOString(),
+        },
+      ],
+    })
+    spyOn(colslandApi, 'streamActivities').mockReturnValue({
+      stream: Promise.resolve(new Response('', { status: 503 })),
+      abort: () => {},
+    })
     getAgent.mockResolvedValue({
       id: 'agent-bot-1',
       name: 'Shiying',
@@ -544,6 +566,72 @@ describe('Dedicated Colsland Bot messenger page', () => {
     expect(document.querySelector('[data-testid="bot-header-trigger"]')?.textContent).toContain('Shiying Pro')
   })
 
+  test('changes the personal Bot avatar above the name and restores the default', async () => {
+    globalThis.localStorage = storage()
+    globalThis.localStorage.setItem('access_token', 'token')
+    spyOn(authApi, 'getCurrentUser').mockResolvedValue({} as User)
+    const bot = {
+      id: 'bot-1',
+      agent_id: 'agent-bot-1',
+      name: 'Shiying',
+      avatar_url: null,
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-01T00:00:00Z',
+    }
+    spyOn(colslandApi, 'getBot').mockResolvedValue(bot)
+    getAgent.mockResolvedValue({ id: bot.agent_id, name: bot.name, enable_attachments: false })
+    const avatarUrl = '/api/v1/upload/files/colsland-bot-avatars/2026/01/avatar.png'
+    const upload = spyOn(uploadApi, 'uploadImage').mockResolvedValue({
+      asset_id: 'avatar-1',
+      url: avatarUrl,
+      filename: 'avatar.png',
+      original_name: 'avatar.png',
+      size: 4,
+      content_type: 'image/png',
+    })
+    const loadAvatar = spyOn(globalThis, 'fetch').mockResolvedValue(new Response(new Blob(['png'])))
+    spyOn(URL, 'createObjectURL').mockReturnValue('blob:bot-avatar')
+    const update = spyOn(colslandApi, 'updateBot')
+      .mockResolvedValueOnce({ ...bot, avatar_url: avatarUrl })
+      .mockResolvedValueOnce(bot)
+
+    const click = async (testId: string) => {
+      await act(async () => {
+        document.querySelector<HTMLButtonElement>(`[data-testid="${testId}"]`)!.click()
+        await flush()
+      })
+    }
+    await act(async () => {
+      renderer = renderPage()
+      await flush()
+    })
+    await click('bot-header-trigger')
+    await click('bot-tab-customize')
+    const rows = document.querySelectorAll('[data-testid^="bot-customize-row-"]')
+    expect(rows[0]?.getAttribute('data-testid')).toBe('bot-customize-row-avatar')
+    expect(rows[1]?.getAttribute('data-testid')).toBe('bot-customize-row-name')
+
+    const file = new File(['png'], 'avatar.png', { type: 'image/png' })
+    await act(async () => {
+      renderer!.root.findByProps({ 'data-testid': 'bot-avatar-input' }).props.onChange({
+        currentTarget: { files: [file], value: 'avatar.png' },
+      })
+      await flush()
+    })
+    expect(upload).toHaveBeenCalledWith(file, 'colsland-bot-avatars')
+    expect(update).toHaveBeenLastCalledWith({ avatar_asset_id: 'avatar-1' })
+    expect(loadAvatar).toHaveBeenCalledWith(avatarUrl, { headers: { Authorization: 'Bearer token' } })
+    expect(document.querySelector('[data-testid="bot-right-panel"] img[src="blob:bot-avatar"]')).not.toBeNull()
+
+    await click('bot-panel-close')
+    expect(document.querySelector('[data-testid="bot-header-trigger"] img[src="blob:bot-avatar"]')).not.toBeNull()
+    await click('bot-header-trigger')
+    await click('bot-tab-customize')
+    await click('bot-reset-avatar')
+    expect(update).toHaveBeenLastCalledWith({ avatar_asset_id: null })
+    expect(document.querySelector('[data-testid="bot-right-panel"] [data-testid="mock-colsland-ball"]')).not.toBeNull()
+  })
+
   test('uploads attachments with progress and handles invalid file type errors', async () => {
     globalThis.localStorage = storage()
     globalThis.localStorage.setItem('access_token', 'token')
@@ -621,5 +709,91 @@ describe('Dedicated Colsland Bot messenger page', () => {
       await flush()
     })
     expect(sendMessage).not.toHaveBeenCalled()
+  })
+
+  test('renders persisted background activities, supports cancel, and keeps composer enabled', async () => {
+    globalThis.localStorage = storage()
+    globalThis.localStorage.setItem('access_token', 'tok')
+    spyOn(authApi, 'getCurrentUser').mockResolvedValue({} as User)
+    spyOn(colslandApi, 'getBot').mockResolvedValue({
+      id: 'bot-1',
+      agent_id: 'agent-1',
+      conversation_id: 'conv-1',
+      name: 'Colsland Bot',
+      created_at: '2026-12-29T00:00:00Z',
+      updated_at: '2026-12-29T00:00:00Z',
+    })
+    getAgent.mockResolvedValue({
+      id: 'agent-1',
+      name: 'Colsland Bot',
+      enable_attachments: true,
+    })
+    getConversation.mockResolvedValue({ messages: [] })
+    const listSpy = spyOn(colslandApi, 'listActivities').mockResolvedValue({
+      active_count: 1,
+      items: [
+        {
+          id: 'act-1',
+          user_id: 'user-1',
+          bot_conversation_id: 'conv-1',
+          target_type: 'default_worker',
+          status: 'running',
+          kind: 'task',
+          title: 'Competitor research',
+          progress_summary: 'Scanning docs',
+          artifact_refs: [],
+          callback_status: 'pending',
+          created_at: '2026-12-29T01:00:00Z',
+        },
+      ],
+    })
+    const cancelSpy = spyOn(colslandApi, 'cancelActivity').mockResolvedValue({
+      id: 'act-1',
+      user_id: 'user-1',
+      bot_conversation_id: 'conv-1',
+      target_type: 'default_worker',
+      status: 'cancelled',
+      kind: 'task',
+      title: 'Competitor research',
+      progress_summary: 'Scanning docs',
+      artifact_refs: [],
+      callback_status: 'suppressed',
+      created_at: '2026-12-29T01:00:00Z',
+    })
+    spyOn(colslandApi, 'streamActivities').mockReturnValue({
+      stream: Promise.resolve(new Response('', { status: 503 })),
+      abort: () => {},
+    })
+
+    await act(async () => {
+      renderer = renderPage()
+      await flush()
+    })
+
+    expect(listSpy).toHaveBeenCalledWith('conv-1')
+    // Background task makes orb reflect active work without locking composer.
+    expect(lastOrbState).toBe('working')
+    const composer = document.querySelector('textarea')
+    expect(composer).not.toBeNull()
+    expect(composer?.disabled).toBeFalsy()
+
+    // Open right panel to inspect persisted Activity tab and cancel task.
+    await act(async () => {
+      const openBtn = document.querySelector('[data-testid="bot-panel-open"]') as HTMLButtonElement | null
+      expect(openBtn).not.toBeNull()
+      openBtn!.click()
+      await flush()
+    })
+
+    const activityItems = document.querySelectorAll('[data-testid="bot-activity-item"]')
+    expect(activityItems.length).toBe(1)
+
+    await act(async () => {
+      const cancelBtn = document.querySelector('[data-testid="bot-activity-cancel-act-1"]') as HTMLButtonElement | null
+      expect(cancelBtn).not.toBeNull()
+      cancelBtn!.click()
+      await flush()
+    })
+    expect(cancelSpy).toHaveBeenCalledWith('act-1')
   })
 })

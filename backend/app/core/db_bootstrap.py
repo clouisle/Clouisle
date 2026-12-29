@@ -446,6 +446,12 @@ async def run_bootstrap_steps() -> None:
         requires=("project_assets", "project_documents", "project_document_media"),
     )
 
+    # Existing conversations and messages tables need the new Bot activity
+    # columns before Tortoise emits column comments/indexes in generate_schemas.
+    from app.core.bot_activity_migration import init_bot_activity_schema
+
+    await init_bot_activity_schema()
+
     # Generate schemas
     await Tortoise.generate_schemas()
 
@@ -510,6 +516,10 @@ async def run_bootstrap_steps() -> None:
     )
 
     await init_message_output_truncated()
+
+    from app.core.bot_activity_migration import init_bot_activity_schema
+
+    await init_bot_activity_schema()
 
     # Retired designated-user/team-role approval gates can never become caller
     # confirmation or an implicit allow. Preserve every policy and historical

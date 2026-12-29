@@ -66,14 +66,23 @@ class RunSubmission:
         """Publish the committed run exactly once per call."""
         if self.dispatched:
             return
-        await _publish(self.run, self.payload)
+        queue = self.payload.get("celery_queue")
+        await _publish(self.run, self.payload, queue=queue)
         self.dispatched = True
 
 
-async def _publish(run: AgentRun, payload: dict[str, Any]) -> None:
+async def _publish(
+    run: AgentRun,
+    payload: dict[str, Any],
+    *,
+    queue: str | None = None,
+) -> None:
     from app.tasks.agent import run_agent_task
 
-    task_result = run_agent_task.apply_async(args=(payload,), task_id=str(run.id))
+    apply_kwargs: dict[str, Any] = {"args": (payload,), "task_id": str(run.id)}
+    if queue:
+        apply_kwargs["queue"] = queue
+    task_result = run_agent_task.apply_async(**apply_kwargs)
     task_id = getattr(task_result, "id", None)
     if task_id:
         run.celery_task_id = task_id
@@ -291,6 +300,7 @@ async def submit_chat_run(
             round_index=0,
             round_role=MessageRoundRole.USER_INPUT,
             is_round_canonical=True,
+            origin="user",
         )
         for asset, role, position in message_assets:
             from app.services.asset import asset_service
@@ -353,6 +363,15 @@ async def submit_chat_run(
         api_key_id=getattr(api_key, "id", None),
         document_task_id=document_task_id,
     )
+    payload["is_internal_worker"] = bool(
+        getattr(conversation, "is_internal_worker", False)
+    )
+    from app.services.colsland_bot import is_colsland_bot_agent
+
+    if is_colsland_bot_agent(agent) and not payload["is_internal_worker"]:
+        # Bulkhead isolation: L1 Coordinator runs on a dedicated high-priority
+        # queue so heavy L2 agent/workflow backlogs never block real-time chat.
+        payload["celery_queue"] = "bot_coordinator"
     run.worker_payload = payload
     await run.save(update_fields=["worker_payload"])
 

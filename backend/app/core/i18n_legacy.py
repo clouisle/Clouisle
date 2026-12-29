@@ -862,6 +862,14 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "en": "Colsland Bot cannot be modified or duplicated here",
         "zh": "协屿 Bot 不可在此修改、发布或复制",
     },
+    "bot_activity_not_found": {
+        "en": "Background activity not found",
+        "zh": "未找到对应的后台任务",
+    },
+    "bot_activity_limit_reached": {
+        "en": "Maximum concurrent background tasks reached. Please wait for an existing task to finish or cancel one.",
+        "zh": "已达到最大并行后台任务数上限，请等待现有任务完成或先取消一个任务。",
+    },
     "cannot_modify_system_role_permissions": {
         "en": "System role permissions cannot be modified",
         "zh": "系统角色权限不能被修改",

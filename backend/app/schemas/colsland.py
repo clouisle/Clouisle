@@ -642,6 +642,7 @@ class ColslandBotUpdate(BaseModel):
 
     name: Optional[str] = Field(default=None, min_length=1, max_length=100)
     system_prompt: Optional[str] = Field(default=None, max_length=10000)
+    avatar_asset_id: Optional[UUID] = None
 
     @model_validator(mode="after")
     def normalize_fields(self) -> "ColslandBotUpdate":
@@ -652,3 +653,55 @@ class ColslandBotUpdate(BaseModel):
         if self.system_prompt is not None:
             self.system_prompt = self.system_prompt.strip() or None
         return self
+
+
+class BotActivityOut(BaseModel):
+    """Serialized durable Colsland Bot background activity."""
+
+    id: UUID
+    user_id: UUID
+    bot_conversation_id: UUID
+    source_message_id: Optional[UUID] = None
+    card_message_id: Optional[UUID] = None
+    target_type: str
+    target_id: Optional[UUID] = None
+    worker_conversation_id: Optional[UUID] = None
+    underlying_run_type: Optional[str] = None
+    underlying_run_id: Optional[UUID] = None
+    status: str
+    kind: str
+    title: str
+    instruction_summary: Optional[str] = None
+    progress_summary: Optional[str] = None
+    result_summary: Optional[str] = None
+    error_message: Optional[str] = None
+    artifact_refs: list[dict[str, Any]] = Field(default_factory=list)
+    batch_id: Optional[UUID] = None
+    callback_status: str
+    pending_interaction: Optional[dict[str, Any]] = None
+    created_at: Optional[datetime] = None
+    started_at: Optional[datetime] = None
+    finished_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+
+
+class BotActivityListOut(BaseModel):
+    """Paginated/bounded list of Bot activities."""
+
+    items: list[BotActivityOut] = Field(default_factory=list)
+    active_count: int = 0
+
+
+class BotActivityDetailOut(BotActivityOut):
+    """Detailed activity view including recent worker execution messages."""
+
+    worker_messages: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class BotActivitySteerIn(BaseModel):
+    """Follow-up correction or extra requirement sent to an existing activity."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    instruction: str = Field(min_length=1, max_length=4000)
+

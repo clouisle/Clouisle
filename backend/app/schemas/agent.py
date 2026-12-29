@@ -803,6 +803,8 @@ class MessageOut(BaseModel):
     round_status: str | None = None
     # Associated AgentRun and terminal failure metadata for errored canonical messages.
     run_id: UUID | None = None
+    origin: str | None = None
+    linked_activity_id: UUID | None = None
     error_code: str | None = None
     error_message: str | None = None
     error_detail: str | None = None

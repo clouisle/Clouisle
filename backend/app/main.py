@@ -92,11 +92,13 @@ async def lifespan(app: FastAPI):
 
     await validate_upload_storage_config()
 
+    from app.services.colsland_bot_avatars import purge_retired_bot_avatars_loop
     from app.services.observability_maintenance import observability_maintenance_loop
     from app.services.observability_instances import ApiInstanceReporter
 
     observability_task = asyncio.create_task(observability_maintenance_loop())
     cleanup_task = asyncio.create_task(cleanup_expired_clouisle_import_sessions_loop())
+    avatar_cleanup_task = asyncio.create_task(purge_retired_bot_avatars_loop())
     instance_task = asyncio.create_task(ApiInstanceReporter().run())
 
     # Collaboration rooms live in this worker; Redis fans updates out to the
@@ -109,8 +111,11 @@ async def lifespan(app: FastAPI):
         yield
     finally:
         instance_task.cancel()
+        avatar_cleanup_task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await instance_task
+        with contextlib.suppress(asyncio.CancelledError):
+            await avatar_cleanup_task
     observability_task.cancel()
     with contextlib.suppress(asyncio.CancelledError):
         await observability_task

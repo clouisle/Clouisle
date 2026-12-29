@@ -649,6 +649,7 @@ async def get_or_create_conversation(
                     agent_id=agent.id,
                     user=user,
                     api_key_id__isnull=True,
+                    is_internal_worker=False,
                 )
                 .using_db(conn)
                 .order_by("-updated_at")
@@ -661,6 +662,7 @@ async def get_or_create_conversation(
                 user=user,
                 variables=variables,
                 api_key_id=None,
+                is_internal_worker=False,
                 using_db=conn,
             )
     else:
@@ -1137,7 +1139,10 @@ async def persist_partial_round_error(
 
 
 async def get_agent_tools(
-    agent: Agent, user_id: UUID | str | None = None
+    agent: Agent,
+    user_id: UUID | str | None = None,
+    *,
+    is_internal_worker: bool = False,
 ) -> list[dict]:
     """
     Get tools configured for the agent.
@@ -1207,27 +1212,40 @@ async def get_agent_tools(
     from app.services.colsland_bot import is_colsland_bot_agent
 
     if is_colsland_bot_agent(agent):
-        from app.services.colsland_bot_kb import build_colsland_bot_kb_tools
-        from app.services.colsland_bot_platform_tools import (
-            build_colsland_bot_platform_tools,
-        )
-        from app.services.colsland_bot_tools import (
-            build_colsland_bot_builtin_tools,
-            build_colsland_bot_discoverable_tools,
-        )
+        if not is_internal_worker:
+            from app.services.colsland_bot_coordinator_tools import (
+                get_coordinator_tools_openai,
+            )
 
-        for bot_kb_tool in await build_colsland_bot_kb_tools(agent, user_id=user_id):
-            append_openai_tool(bot_kb_tool)
-        for bot_builtin in await build_colsland_bot_builtin_tools():
-            append_openai_tool(bot_builtin)
-        for bot_discoverable in await build_colsland_bot_discoverable_tools(
-            agent, user_id=user_id
-        ):
-            append_openai_tool(bot_discoverable)
-        for bot_platform_tool in await build_colsland_bot_platform_tools(
-            agent, user_id=user_id
-        ):
-            append_openai_tool(bot_platform_tool)
+            for coord_tool in get_coordinator_tools_openai():
+                append_openai_tool(coord_tool)
+            # L1 Coordinator stays strictly ultra-slim: return immediately so
+            # asset, media, sandbox, or readback tools never leak into L1.
+            return openai_tools
+        else:
+            from app.services.colsland_bot_kb import build_colsland_bot_kb_tools
+            from app.services.colsland_bot_platform_tools import (
+                build_colsland_bot_platform_tools,
+            )
+            from app.services.colsland_bot_tools import (
+                build_colsland_bot_builtin_tools,
+                build_colsland_bot_discoverable_tools,
+            )
+
+            for bot_kb_tool in await build_colsland_bot_kb_tools(
+                agent, user_id=user_id
+            ):
+                append_openai_tool(bot_kb_tool)
+            for bot_builtin in await build_colsland_bot_builtin_tools():
+                append_openai_tool(bot_builtin)
+            for bot_discoverable in await build_colsland_bot_discoverable_tools(
+                agent, user_id=user_id
+            ):
+                append_openai_tool(bot_discoverable)
+            for bot_platform_tool in await build_colsland_bot_platform_tools(
+                agent, user_id=user_id
+            ):
+                append_openai_tool(bot_platform_tool)
     elif agent.rag_mode == RAGMode.AGENTIC:
         kb_associations = await AgentKnowledgeBase.filter(
             agent_id=agent.id
@@ -1496,6 +1514,9 @@ async def get_tool_display_names(
     from app.services.colsland_bot import is_colsland_bot_agent
 
     if is_colsland_bot_agent(agent):
+        from app.services.colsland_bot_coordinator_tools import (
+            get_coordinator_tool_display_names,
+        )
         from app.services.colsland_bot_platform_tools import (
             get_colsland_bot_platform_display_names,
         )
@@ -1509,6 +1530,7 @@ async def get_tool_display_names(
         display_names["knowledge_search"] = t(
             "tool_knowledge_search", lang=user_locale
         )
+        display_names.update(get_coordinator_tool_display_names(user_locale))
         display_names.update(get_colsland_bot_builtin_display_names(user_locale))
         display_names.update(get_colsland_bot_platform_display_names(user_locale))
     elif agent.rag_mode == RAGMode.AGENTIC:

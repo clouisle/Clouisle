@@ -891,6 +891,7 @@ async def _rebuild_context(
         agent,
         user_id=conversation.user_id,
         non_stream=mode == AgentRunMode.NON_STREAM,
+        is_internal_worker=bool(getattr(conversation, "is_internal_worker", False)),
     )
     from app.core.i18n import resolve_language, set_language
 
@@ -1107,10 +1108,17 @@ def _history_override_has_tool_result_ref(history: Any) -> bool:
     return False
 
 
-async def _load_tools(agent: Agent, user_id: UUID | str | None = None):
+async def _load_tools(
+    agent: Agent,
+    user_id: UUID | str | None = None,
+    *,
+    is_internal_worker: bool = False,
+):
     from app.api.v1.endpoints.chat import get_agent_tools
 
-    return await get_agent_tools(agent, user_id=user_id)
+    return await get_agent_tools(
+        agent, user_id=user_id, is_internal_worker=is_internal_worker
+    )
 
 
 async def _load_tool_display_names(agent: Agent, locale: str = "en"):
@@ -1172,6 +1180,7 @@ async def _load_authorized_tools(
     *,
     user_id: UUID | str | None,
     non_stream: bool,
+    is_internal_worker: bool = False,
 ):
     """Load the authorized tool catalog and build discovery in one scope.
 
@@ -1193,7 +1202,11 @@ async def _load_authorized_tools(
     document_context = await load_document_context(payload)
     set_document_context(document_context)
     with tool_identity_scope(_run_tool_identity(payload)):
-        tools_openai = await _load_tools(agent, user_id=user_id)
+        tools_openai = await _load_tools(
+            agent,
+            user_id=user_id,
+            is_internal_worker=is_internal_worker,
+        )
         if document_context is not None:
             from app.api.v1.endpoints.chat_helpers.asset_tools import build_asset_tools
 
@@ -1222,11 +1235,18 @@ async def _load_authorized_tools(
                 if tool.get("function", {}).get("name") != "ask_user"
             ]
         tools = _tools_definitions(tools_openai)
-        discovery = await _build_tool_discovery_state(
-            tools,
-            payload=payload,
-            agent=agent,
-            user_id=user_id,
+        is_bot_coordinator = bool(
+            getattr(agent, "is_colsland_bot", False) and not is_internal_worker
+        )
+        discovery = (
+            None
+            if is_bot_coordinator
+            else await _build_tool_discovery_state(
+                tools,
+                payload=payload,
+                agent=agent,
+                user_id=user_id,
+            )
         )
         if document_context is not None:
             # Snapshot tools must be visible from the first turn: the task
@@ -1889,6 +1909,18 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
         # The queued claim above owns RUNNING before publication. Keep this
         # inside the protected lifecycle so stream errors still release locks.
         await stream.publish("run_start", {"status": "running", "run_id": str(run.id)})
+        from app.models.bot_activity import BotActivityStatus
+        from app.services.bot_activity import (
+            sync_bot_activity_progress,
+            sync_bot_activity_terminal,
+            sync_bot_activity_waiting,
+        )
+
+        await sync_bot_activity_progress(
+            run.id,
+            status=BotActivityStatus.RUNNING,
+            progress_summary="正在执行任务…",
+        )
         approval_marker = payload.get("resume_tool_approval")
         if isinstance(approval_marker, dict):
             stop_requested = (
@@ -2487,6 +2519,14 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
                 round_id=run.active_round_id,
                 message_id=run.canonical_message_id,
             )
+            await sync_bot_activity_waiting(
+                run.id,
+                is_approval=(
+                    str(run.pending_tool_name or "") != "ask_user"
+                    and bool(run.pending_tool_name)
+                ),
+                detail=f"等待处理：{run.pending_tool_name or '用户输入'}",
+            )
             return {
                 "status": AgentRunStatus.WAITING.value,
                 "tool_call_id": pending_tool_call_id,
@@ -2508,6 +2548,11 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
             if stopped.status == AgentRunStatus.STOPPED and transitioned:
                 await stream.publish(
                     "run_end", {"status": "stopped", "reason": "deadline_exceeded"}
+                )
+                await sync_bot_activity_terminal(
+                    run.id,
+                    status=BotActivityStatus.FAILED,
+                    error_message="任务执行超时。",
                 )
             return {
                 "status": stopped.status.value,
@@ -2531,6 +2576,10 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
                 await stream.publish(
                     "run_end",
                     {"status": "stopped", "message_id": str(active_canonical.id)},
+                )
+                await sync_bot_activity_terminal(
+                    run.id,
+                    status=BotActivityStatus.CANCELLED,
                 )
             return {
                 "status": stopped.status.value,
@@ -2611,6 +2660,11 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
         await stream.publish(
             "run_end", {"status": "completed", "message_id": str(active_canonical.id)}
         )
+        await sync_bot_activity_terminal(
+            run.id,
+            status=BotActivityStatus.COMPLETED,
+            result_summary=active_canonical.content or None,
+        )
         try:
             from app.tasks.memory import schedule_background_memory_extraction
 
@@ -2690,6 +2744,11 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
         await stream.publish(
             "run_end",
             {"status": "failed", "message_id": str(run.canonical_message_id or "")},
+        )
+        await sync_bot_activity_terminal(
+            run.id,
+            status=BotActivityStatus.FAILED,
+            error_message=error_message,
         )
         return {"status": AgentRunStatus.FAILED.value, "error": error_message}
     finally:

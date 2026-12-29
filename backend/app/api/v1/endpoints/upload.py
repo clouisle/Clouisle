@@ -10,9 +10,11 @@ import hmac
 import mimetypes
 from pathlib import Path
 from datetime import datetime
+from io import BytesIO
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, UploadFile, File, Query, Header, Request
+from PIL import Image
 from pydantic import BaseModel, Field
 
 from app.api import deps
@@ -29,6 +31,7 @@ from app.services.file_parser import (
 )
 from app.services.asset import asset_service
 from app.services.asset_access import (
+    COLSLAND_BOT_AVATAR_CATEGORY,
     PROTECTED_FILE_CATEGORIES,
     authorize_agent_log_asset,
     authorize_protected_asset,
@@ -62,6 +65,7 @@ ALLOWED_IMAGE_TYPES = {
     "image/x-icon",
     "image/vnd.microsoft.icon",
 }
+COLSLAND_BOT_AVATAR_FORMATS = ("JPEG", "PNG", "GIF", "WEBP")
 ALLOWED_AUDIO_TYPES = {
     "audio/mpeg",
     "audio/mp3",
@@ -373,10 +377,26 @@ async def upload_image(
         )
 
     # 读取文件内容
-    content = await file.read()
+    is_bot_avatar = category == COLSLAND_BOT_AVATAR_CATEGORY
+    content = await file.read(MAX_FILE_SIZE + 1) if is_bot_avatar else await file.read()
 
     # 验证文件大小
     _validate_upload_size(content)
+
+    if is_bot_avatar:
+        try:
+            with Image.open(
+                BytesIO(content), formats=COLSLAND_BOT_AVATAR_FORMATS
+            ) as image:
+                if image.get_format_mimetype() != content_type:
+                    raise ValueError("Avatar MIME type does not match image format")
+                image.verify()
+        except (OSError, SyntaxError, ValueError, Image.DecompressionBombError) as exc:
+            raise BusinessError(
+                code=ResponseCode.VALIDATION_ERROR,
+                msg_key="invalid_file_type",
+                data={"allowed": list(COLSLAND_BOT_AVATAR_FORMATS)},
+            ) from exc
 
     upload_info = await save_generated_upload(
         content=content,
@@ -392,7 +412,10 @@ async def upload_image(
         source=AssetSource.UPLOAD,
         team_id=None,
         created_by_id=current_user.id,
-        provenance={"category": category},
+        provenance={
+            "category": category,
+            **({"colsland_bot_avatar": True} if is_bot_avatar else {}),
+        },
     )
 
     await AuditLogService.log(
