@@ -1322,9 +1322,7 @@ async def test_kb_read_visibility_private_creator_without_membership():
         assert other_private.id not in member_ids
 
         # Team-scoped visibility filters keep private KBs constrained to that team.
-        scoped_filter = await build_kb_read_visibility_filter(
-            creator, team_id=team.id
-        )
+        scoped_filter = await build_kb_read_visibility_filter(creator, team_id=team.id)
         scoped_ids = set(
             await KnowledgeBase.filter(scoped_filter).values_list("id", flat=True)
         )

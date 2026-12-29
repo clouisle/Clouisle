@@ -17,9 +17,7 @@ DASHSCOPE_RERANK_MODELS = frozenset(
         "qwen3.7-text-rerank",
     }
 )
-DASHSCOPE_COMPATIBLE_RERANK_MODELS = frozenset(
-    {"qwen3-rerank", "qwen3.7-text-rerank"}
-)
+DASHSCOPE_COMPATIBLE_RERANK_MODELS = frozenset({"qwen3-rerank", "qwen3.7-text-rerank"})
 
 
 class DashScopeRerankAdapter(OpenAICompatibleRerankAdapter):
@@ -34,11 +32,7 @@ class DashScopeRerankAdapter(OpenAICompatibleRerankAdapter):
     def _get_endpoint(self) -> str:
         base_url = self._base_url()
         if self._uses_compatible_endpoint():
-            return (
-                base_url
-                if base_url.endswith("/reranks")
-                else f"{base_url}/reranks"
-            )
+            return base_url if base_url.endswith("/reranks") else f"{base_url}/reranks"
         url = urlsplit(base_url)
         return f"{url.scheme}://{url.netloc}{DASHSCOPE_RERANK_PATH}"
 

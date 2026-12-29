@@ -108,8 +108,7 @@ def test_baichuan_dashscope_azure_media_and_openai_options():
         )
     )
     assert ds_exact._get_endpoint() == (
-        "https://dashscope.aliyuncs.com"
-        "/api/v1/services/rerank/text-rerank/text-rerank"
+        "https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank"
     )
     assert ds_exact._build_payload("q", ["d"], top_n=1) == {
         "model": "gte-rerank",
@@ -162,8 +161,7 @@ def test_baichuan_dashscope_azure_media_and_openai_options():
         "images/generations",
     )
     assert u_ver == (
-        "https://my.openai.azure.com/openai/v1/images/generations"
-        "?api-version=preview"
+        "https://my.openai.azure.com/openai/v1/images/generations?api-version=preview"
     )
     assert dep2 == "img-dep"
     u_dated, dep3 = azure_media_endpoint(

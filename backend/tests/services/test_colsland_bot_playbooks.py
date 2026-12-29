@@ -68,9 +68,7 @@ async def test_platform_get_guide_permission_scoping_and_rendering():
 
         plain = await _create_user("plain_guide")
         author = await _create_user("author_guide", permissions=("workflow:read",))
-        ops_admin = await _create_user(
-            "ops_guide", permissions=("audit:read",)
-        )
+        ops_admin = await _create_user("ops_guide", permissions=("audit:read",))
         wildcard_admin = await _create_user("wild_guide", permissions=("*",))
         dashboard_admin = await _create_user(
             "dash_guide", permissions=("admin:dashboard:access",)

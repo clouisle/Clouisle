@@ -1174,9 +1174,7 @@ async def test_round4_app_authoring_hardening():
             )
         )
         assert "error" in bad_create
-        assert (
-            await Agent.filter(team_id=team.id, name="Bad Tools Agent").count() == 0
-        )
+        assert await Agent.filter(team_id=team.id, name="Bad Tools Agent").count() == 0
 
         created = json.loads(
             await execute_colsland_bot_platform_tool(

@@ -454,9 +454,7 @@ async def _record_yjs_document_media(
     if existing == desired_ids:
         return
     await (
-        ProjectDocumentMedia.filter(document_id=document_id)
-        .using_db(using_db)
-        .delete()
+        ProjectDocumentMedia.filter(document_id=document_id).using_db(using_db).delete()
     )
     for asset_id in desired_ids:
         await ProjectDocumentMedia(

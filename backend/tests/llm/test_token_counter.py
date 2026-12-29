@@ -361,9 +361,7 @@ def test_responses_provider_parts_are_conservatively_counted(monkeypatch, provid
 
     assert token_counter._provider_parts_mode(message("x"), provider) == "conservative"
     small = token_counter.count_message_tokens([message("x" * 4)], provider=provider)
-    large = token_counter.count_message_tokens(
-        [message("x" * 4000)], provider=provider
-    )
+    large = token_counter.count_message_tokens([message("x" * 4000)], provider=provider)
     assert large - small == 4000 - 4
     normalized = token_counter.count_message_tokens(
         [{"role": "assistant", "content": "answer"}], provider=provider

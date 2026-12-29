@@ -140,9 +140,7 @@ async def test_extended_account_team_authoring_kb_and_workflow_tools():
                 "workflow:update",
             ),
         )
-        member = await _create_user(
-            "member", permissions=("team:read", "team:manage")
-        )
+        member = await _create_user("member", permissions=("team:read", "team:manage"))
         limited = await _create_user("limited", permissions=("team:read",))
         _, owner_bot = await ensure_colsland_bot(owner)
         _, member_bot = await ensure_colsland_bot(member)

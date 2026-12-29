@@ -53,9 +53,7 @@ def _context(
             is_colsland_bot=True,
             created_by_id=user_id,
         ),
-        conversation=SimpleNamespace(
-            id=uuid4(), is_internal_worker=is_internal_worker
-        ),
+        conversation=SimpleNamespace(id=uuid4(), is_internal_worker=is_internal_worker),
         user=SimpleNamespace(id=user_id, locale="en"),
         user_message="do the task",
         model_id="m",
@@ -177,10 +175,9 @@ def test_payload_source_message_id_prefers_payload_then_run():
     run_id = uuid4()
     run = SimpleNamespace(source_message_id=run_id)
 
-    assert (
-        _payload_source_message_id({"source_message_id": str(payload_id)}, run)
-        == str(payload_id)
-    )
+    assert _payload_source_message_id(
+        {"source_message_id": str(payload_id)}, run
+    ) == str(payload_id)
     assert _payload_source_message_id({}, run) == str(run_id)
     assert _payload_source_message_id({}, SimpleNamespace(source_message_id=None)) is (
         None
@@ -193,9 +190,7 @@ async def test_coordinator_dispatch_stores_source_message_and_transfers_attachme
 ):
     from app.services import agent_submission, audit_log, bot_activity
 
-    await Tortoise.init(
-        db_url="sqlite://:memory:", modules={"models": ["app.models"]}
-    )
+    await Tortoise.init(db_url="sqlite://:memory:", modules={"models": ["app.models"]})
     try:
         await Tortoise.generate_schemas()
         user = await User.create(
@@ -247,9 +242,7 @@ async def test_coordinator_dispatch_stores_source_message_and_transfers_attachme
             return SimpleNamespace(run_id=uuid4(), dispatch=AsyncMock())
 
         monkeypatch.setattr(agent_submission, "submit_chat_run", fake_submit_chat_run)
-        monkeypatch.setattr(
-            bot_activity, "publish_bot_activity_event", AsyncMock()
-        )
+        monkeypatch.setattr(bot_activity, "publish_bot_activity_event", AsyncMock())
         monkeypatch.setattr(audit_log.AuditLogService, "log", AsyncMock())
 
         raw = await chat_tools.execute_tool_call(

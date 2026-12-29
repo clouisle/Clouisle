@@ -581,9 +581,7 @@ async def _exec_create_custom_tool(
         field="display_name",
         max_chars=_DISPLAY_NAME_MAX_CHARS,
     )
-    description = _validate_bounded_text(
-        args.get("description"), field="description"
-    )
+    description = _validate_bounded_text(args.get("description"), field="description")
     custom_type = str(args.get("custom_type") or "").strip().lower()
     if custom_type not in _VALID_CUSTOM_TYPES:
         raise BusinessError(

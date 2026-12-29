@@ -694,9 +694,13 @@ async def steer_bot_activity(
         and activity.underlying_run_id
     ):
         run = await AgentRun.get_or_none(id=activity.underlying_run_id)
-        if run is not None and run.status == AgentRunStatus.WAITING and (
-            activity.status == BotActivityStatus.WAITING_INPUT
-            or str(run.pending_tool_name or "") == "ask_user"
+        if (
+            run is not None
+            and run.status == AgentRunStatus.WAITING
+            and (
+                activity.status == BotActivityStatus.WAITING_INPUT
+                or str(run.pending_tool_name or "") == "ask_user"
+            )
         ):
             raise BusinessError(
                 code=ResponseCode.VALIDATION_ERROR,
@@ -1151,9 +1155,7 @@ async def sync_bot_activity_progress(
             if status == BotActivityStatus.RUNNING and activity.started_at is None:
                 updates["started_at"] = now
         if progress_summary is not None:
-            updates["progress_summary"] = _truncate(
-                progress_summary, MAX_SUMMARY_CHARS
-            )
+            updates["progress_summary"] = _truncate(progress_summary, MAX_SUMMARY_CHARS)
         if artifact_refs is not None:
             existing = list(activity.artifact_refs or [])
             seen = {

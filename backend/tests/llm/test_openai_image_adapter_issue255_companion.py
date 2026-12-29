@@ -328,9 +328,7 @@ async def test_gpt_image_edits_reject_remote_mixed_and_nested_multipart_fields()
 
     client.post.reset_mock()
     with (
-        patch(
-            "app.llm.adapters.image.openai.httpx2.AsyncClient", return_value=client
-        ),
+        patch("app.llm.adapters.image.openai.httpx2.AsyncClient", return_value=client),
         pytest.raises(InvalidRequestError, match="uploaded or inline image"),
     ):
         await instance.generate(
@@ -342,9 +340,7 @@ async def test_gpt_image_edits_reject_remote_mixed_and_nested_multipart_fields()
     client.post.assert_not_awaited()
 
     with (
-        patch(
-            "app.llm.adapters.image.openai.httpx2.AsyncClient", return_value=client
-        ),
+        patch("app.llm.adapters.image.openai.httpx2.AsyncClient", return_value=client),
         pytest.raises(InvalidRequestError, match="uploaded or inline image"),
     ):
         await instance.generate(
@@ -359,9 +355,7 @@ async def test_gpt_image_edits_reject_remote_mixed_and_nested_multipart_fields()
     client.post.assert_not_awaited()
 
     with (
-        patch(
-            "app.llm.adapters.image.openai.httpx2.AsyncClient", return_value=client
-        ),
+        patch("app.llm.adapters.image.openai.httpx2.AsyncClient", return_value=client),
         pytest.raises(
             InvalidRequestError, match="unsupported nested field: input_image_mask"
         ),

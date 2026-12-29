@@ -1489,9 +1489,7 @@ def test_find_replace_link_rendering_and_atomic_partial_matches():
             XmlElement("mention", attributes={"label": "Alice", "userId": "u1"})
         )
         paragraph.children.append(XmlText(" "))
-        paragraph.children.append(
-            XmlElement("mathInline", attributes={"latex": "x^2"})
-        )
+        paragraph.children.append(XmlElement("mathInline", attributes={"latex": "x^2"}))
     atomic_state = atomic_doc.get_update()
     for needle in ("Ali", "x^2"):
         with pytest.raises(BusinessError):

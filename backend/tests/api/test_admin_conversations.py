@@ -1058,9 +1058,7 @@ async def test_admin_conversation_queries_exclude_internal_workers():
         conversations.Conversation, "filter", return_value=Query(first=None)
     ) as single_delete_filter:
         with pytest.raises(BusinessError) as exc:
-            await conversations.delete_conversation_admin(
-                uuid4(), user(superuser=True)
-            )
+            await conversations.delete_conversation_admin(uuid4(), user(superuser=True))
     assert (exc.value.code, exc.value.status_code) == (
         ResponseCode.CONVERSATION_NOT_FOUND,
         404,

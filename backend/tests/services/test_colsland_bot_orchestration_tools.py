@@ -1008,7 +1008,9 @@ async def test_orchestration_agent_tools_and_self_cancel_only():
                 user=alice,
                 mode=AgentRunMode.SEND,
                 status=status_val,
-                celery_task_id="task-q" if status_val == AgentRunStatus.QUEUED else None,
+                celery_task_id="task-q"
+                if status_val == AgentRunStatus.QUEUED
+                else None,
             )
             bob_c = json.loads(
                 await chat_tools_api.execute_tool_call(

@@ -602,9 +602,7 @@ async def test_admin_users_and_roles_crud():
         assert upd_user["username"] == "newqa2"
         assert upd_user["roles"] == []
         upd_user_audit = (
-            await AuditLog.filter(
-                action="update_user", resource_id=user_id
-            )
+            await AuditLog.filter(action="update_user", resource_id=user_id)
             .order_by("-created_at")
             .first()
         )

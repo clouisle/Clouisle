@@ -126,9 +126,7 @@ def _payload_api_key_id(payload: dict[str, Any]) -> UUID | None:
         return None
 
 
-def _payload_source_message_id(
-    payload: dict[str, Any], run: Any
-) -> str | None:
+def _payload_source_message_id(payload: dict[str, Any], run: Any) -> str | None:
     """Resolve the source message id carried by the payload or persisted run."""
     value = payload.get("source_message_id")
     if value:

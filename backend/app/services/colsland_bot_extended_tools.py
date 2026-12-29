@@ -632,9 +632,7 @@ async def _validate_transfer_ownership(
         .prefetch_related("user")
         .first()
     )
-    old_owner = (
-        previous_owner_membership.user if previous_owner_membership else None
-    )
+    old_owner = previous_owner_membership.user if previous_owner_membership else None
     if not ctx.user.is_superuser:
         my_mem = await TeamMember.filter(team=team, user=ctx.user).first()
         if my_mem is None or _enum_str(my_mem.role) != TeamMemberRole.OWNER:
@@ -644,7 +642,9 @@ async def _validate_transfer_ownership(
                 status_code=403,
             )
     new_owner = (
-        await User.filter(id=new_owner_id).prefetch_related("roles__permissions").first()
+        await User.filter(id=new_owner_id)
+        .prefetch_related("roles__permissions")
+        .first()
     )
     if new_owner is None:
         raise BusinessError(
@@ -676,9 +676,13 @@ async def _validate_transfer_ownership(
 async def _prepare_transfer_ownership_approval(
     args: dict[str, Any], ctx: BotPlatformToolContext
 ) -> BotPlatformApprovalPlan:
-    team, _mem, new_owner, _prev_owner_mem, _old_owner = (
-        await _validate_transfer_ownership(args, ctx)
-    )
+    (
+        team,
+        _mem,
+        new_owner,
+        _prev_owner_mem,
+        _old_owner,
+    ) = await _validate_transfer_ownership(args, ctx)
     return BotPlatformApprovalPlan(
         team_id=team.id,
         preview={
@@ -693,9 +697,13 @@ async def _prepare_transfer_ownership_approval(
 async def _exec_transfer_ownership(
     args: dict[str, Any], ctx: BotPlatformToolContext
 ) -> str:
-    team, target_mem, new_owner, previous_owner_membership, old_owner = (
-        await _validate_transfer_ownership(args, ctx)
-    )
+    (
+        team,
+        target_mem,
+        new_owner,
+        previous_owner_membership,
+        old_owner,
+    ) = await _validate_transfer_ownership(args, ctx)
     old_owner_id = old_owner.id if old_owner else None
     if previous_owner_membership:
         previous_owner_membership.role = TeamMemberRole.ADMIN
@@ -731,9 +739,7 @@ async def _exec_transfer_ownership(
             lang=new_owner_locale,
             team_name=team.name,
             old_owner=(
-                old_owner.username
-                if old_owner
-                else t("unknown", lang=new_owner_locale)
+                old_owner.username if old_owner else t("unknown", lang=new_owner_locale)
             ),
         ),
     )

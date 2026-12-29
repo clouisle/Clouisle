@@ -285,9 +285,12 @@ class VolcengineAudioGenerationAdapter(BaseAudioGenerationAdapter):
                 url = reference.get(key)
                 if url is None:
                     extension = getattr(media, "format", "")
-                    mime = media.mime_type or mimetypes.guess_type(
-                        media.file_path or f"reference.{extension}"
-                    )[0]
+                    mime = (
+                        media.mime_type
+                        or mimetypes.guess_type(
+                            media.file_path or f"reference.{extension}"
+                        )[0]
+                    )
                     if mime == "audio/x-wav":
                         mime = "audio/wav"
                     mime = mime or ("image/png" if kind == "image" else "audio/wav")

@@ -344,7 +344,9 @@ async def test_team_member_self_removal_and_detach_order():
         member = await _create_user("self_member", permissions=("team:read",))
         _, owner_bot = await ensure_colsland_bot(owner)
         _, member_bot = await ensure_colsland_bot(member)
-        team = await Team.create(id=uuid4(), name="SelfTeam", description="", owner=owner)
+        team = await Team.create(
+            id=uuid4(), name="SelfTeam", description="", owner=owner
+        )
         await TeamMember.create(id=uuid4(), team=team, user=owner, role="owner")
         await TeamMember.create(id=uuid4(), team=team, user=member, role="member")
         target = await _create_user("detach_target", permissions=("team:read",))

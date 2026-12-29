@@ -639,9 +639,7 @@ async def test_admin_query_audit_logs_rejects_invalid_resource_id():
 async def test_admin_delete_team_anchor_selection():
     await _init_db()
     try:
-        owner = await _create_user(
-            "anchor_admin", permissions=("admin:team:delete",)
-        )
+        owner = await _create_user("anchor_admin", permissions=("admin:team:delete",))
         _, owner_bot = await ensure_colsland_bot(owner)
         # Deliberately create the actor's team AFTER an unrelated oldest team.
         oldest = await Team.create(id=uuid4(), name="Oldest", description="")

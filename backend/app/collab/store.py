@@ -971,6 +971,7 @@ async def append_update(
         if author_id is not None
         else uuid4()
     )
+
     async def _insert_on(connection: Any) -> int | None:
         inserted_id: int | None = None
         if author_id is None:
