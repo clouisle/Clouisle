@@ -787,7 +787,11 @@ def _format_compact_dict_line(
     for key, value in row.items():
         if value is None:
             continue
-        if key in _PLATFORM_ID_ALIASES and primary_id is not None and value == primary_id:
+        if (
+            key in _PLATFORM_ID_ALIASES
+            and primary_id is not None
+            and value == primary_id
+        ):
             continue
         if (
             shared_context
@@ -909,7 +913,11 @@ def _render_platform_tool_output(payload: dict[str, Any]) -> str:
     for key, value in payload.items():
         if key in skip_meta or value is None:
             continue
-        if key in _PLATFORM_ID_ALIASES and primary_id is not None and value == primary_id:
+        if (
+            key in _PLATFORM_ID_ALIASES
+            and primary_id is not None
+            and value == primary_id
+        ):
             continue
         if key in {"filters", "filters_applied"} and isinstance(value, dict):
             filter_line = _format_compact_filter_line(key, value)

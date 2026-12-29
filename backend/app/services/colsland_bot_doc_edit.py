@@ -366,9 +366,7 @@ def normalize_block_inputs(
         if not isinstance(blocks, list):
             raise _validation_error("blocks", "must be an array of block objects")
         for item in blocks:
-            specs.append(
-                _normalize_single_block(item, resolved_assets=resolved_assets)
-            )
+            specs.append(_normalize_single_block(item, resolved_assets=resolved_assets))
     return specs
 
 
@@ -456,9 +454,7 @@ def build_json_blocks(specs: list[BlockSpec]) -> list[dict[str, Any]]:
             block["content"] = _build_json_table_content(spec)
         elif spec.type != "embed" and spec.type not in MEDIA_BLOCK_TYPES:
             block["content"] = (
-                [{"type": "text", "text": spec.text, "styles": {}}]
-                if spec.text
-                else []
+                [{"type": "text", "text": spec.text, "styles": {}}] if spec.text else []
             )
         result.append(block)
     return result
@@ -644,7 +640,9 @@ def _apply_json_update(
                     "type": new_type,
                     "asset_id": op_item["asset_id"],
                     "name": op_item.get("name"),
-                    "caption": op_item.get("caption", existing_props.get("caption", "")),
+                    "caption": op_item.get(
+                        "caption", existing_props.get("caption", "")
+                    ),
                     "mime": op_item.get("mime", existing_props.get("mime", "")),
                 },
                 field_name="operations",
@@ -965,7 +963,9 @@ def _apply_yjs_update_block(
             existing_asset_id = str(attrs.get("assetId") or "")
             existing_url = str(attrs.get("url") or "")
             if not existing_url and not existing_asset_id:
-                raise _validation_error("asset_id", f"{new_type} block requires 'asset_id'")
+                raise _validation_error(
+                    "asset_id", f"{new_type} block requires 'asset_id'"
+                )
             spec = BlockSpec(
                 type=new_type,
                 text="",
@@ -1170,7 +1170,9 @@ def extract_block_metadata_from_json(
                 header_row: bool | None = None
                 if block_type == "table":
                     body = item.get("content")
-                    if isinstance(body, dict) and isinstance(body.get("headerRows"), int):
+                    if isinstance(body, dict) and isinstance(
+                        body.get("headerRows"), int
+                    ):
                         header_row = body["headerRows"] > 0
                 meta = _metadata_for_type_and_props(
                     block_type, props, header_row=header_row

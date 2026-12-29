@@ -632,7 +632,9 @@ async def test_colsland_bot_teamless_memory_and_asset_tool_execution():
                 conversation_id=conv.id,
             )
             assert json.loads(mem_res) == {"results": []}
-            mem_mock.assert_awaited_once_with("search_memory", {"query": "coffee"}, alice)
+            mem_mock.assert_awaited_once_with(
+                "search_memory", {"query": "coffee"}, alice
+            )
 
         with patch.object(
             chat_tools_api,
@@ -792,7 +794,9 @@ async def test_colsland_bot_avatar_upload_owner_access_and_reset(
 ):
     await _init_db()
     monkeypatch.setattr(
-        upload_api, "_upload_storage", AsyncMock(return_value=LocalUploadStorage(tmp_path))
+        upload_api,
+        "_upload_storage",
+        AsyncMock(return_value=LocalUploadStorage(tmp_path)),
     )
     try:
         alice = await _create_user("alice")
@@ -809,7 +813,9 @@ async def test_colsland_bot_avatar_upload_owner_access_and_reset(
             await upload_api.upload_image(
                 request=request,
                 file=UploadFile(
-                    BytesIO(b"not an image"), filename="avatar.png", headers=image_headers
+                    BytesIO(b"not an image"),
+                    filename="avatar.png",
+                    headers=image_headers,
                 ),
                 category=COLSLAND_BOT_AVATAR_CATEGORY,
                 current_user=alice,
@@ -841,16 +847,30 @@ async def test_colsland_bot_avatar_upload_owner_access_and_reset(
         for viewer, status in ((None, 401), ((bob, None), 404)):
             with pytest.raises(BusinessError) as unreadable:
                 await upload_api.get_file(
-                    category, year, month, filename, exp=None, sig=None, authenticated=viewer
+                    category,
+                    year,
+                    month,
+                    filename,
+                    exp=None,
+                    sig=None,
+                    authenticated=viewer,
                 )
             assert unreadable.value.status_code == status
         file_response = await upload_api.get_file(
-            category, year, month, filename, exp=None, sig=None, authenticated=(alice, None)
+            category,
+            year,
+            month,
+            filename,
+            exp=None,
+            sig=None,
+            authenticated=(alice, None),
         )
         assert file_response.media_type == "image/png"
 
         reset = await update_my_colsland_bot(
-            data=ColslandBotUpdate(avatar_asset_id=None), request=request, current_user=alice
+            data=ColslandBotUpdate(avatar_asset_id=None),
+            request=request,
+            current_user=alice,
         )
         assert reset["data"].avatar_url is None
         assert not (tmp_path / category / year / month / filename).exists()
@@ -884,7 +904,9 @@ async def test_bot_avatar_replacement_preserves_shared_files_and_retries_deletio
             result = await upload_api.upload_image(
                 request=request,
                 file=UploadFile(
-                    image, filename="avatar.png", headers=Headers({"content-type": "image/png"})
+                    image,
+                    filename="avatar.png",
+                    headers=Headers({"content-type": "image/png"}),
                 ),
                 category=COLSLAND_BOT_AVATAR_CATEGORY,
                 current_user=user,
@@ -896,7 +918,9 @@ async def test_bot_avatar_replacement_preserves_shared_files_and_retries_deletio
             return await Asset.get(id=data.avatar_asset_id)
 
         shared = await set_avatar("blue")
-        user.avatar_url = f"https://clouisle.example/api/v1/upload/files/{shared.storage_key}"
+        user.avatar_url = (
+            f"https://clouisle.example/api/v1/upload/files/{shared.storage_key}"
+        )
         await user.save(update_fields=["avatar_url"])
 
         replaced = await set_avatar("red")
@@ -904,7 +928,9 @@ async def test_bot_avatar_replacement_preserves_shared_files_and_retries_deletio
         assert (await Asset.get(id=shared.id)).status == AssetStatus.AVAILABLE
 
         with monkeypatch.context() as scoped_patch:
-            scoped_patch.setattr(storage, "delete", AsyncMock(side_effect=OSError("storage offline")))
+            scoped_patch.setattr(
+                storage, "delete", AsyncMock(side_effect=OSError("storage offline"))
+            )
             current = await set_avatar("green")
             assert (await Asset.get(id=replaced.id)).status == AssetStatus.DELETED
             assert await storage.exists(replaced.storage_key)
@@ -970,12 +996,18 @@ async def test_colsland_bot_kb_tools_registration_and_display_names():
         assert has_source_citation_capability(alice_bot) is True
 
         # Missing user id / unknown user returns empty tool list.
-        assert await build_colsland_bot_kb_tools(
-            SimpleNamespace(created_by_id=None)  # type: ignore[arg-type]
-        ) == []
-        assert await build_colsland_bot_kb_tools(
-            SimpleNamespace(created_by_id=uuid4())  # type: ignore[arg-type]
-        ) == []
+        assert (
+            await build_colsland_bot_kb_tools(
+                SimpleNamespace(created_by_id=None)  # type: ignore[arg-type]
+            )
+            == []
+        )
+        assert (
+            await build_colsland_bot_kb_tools(
+                SimpleNamespace(created_by_id=uuid4())  # type: ignore[arg-type]
+            )
+            == []
+        )
 
         # 0 active KBs: regular user gets no KB tools; superuser still gets both tools.
         assert await build_colsland_bot_kb_tools(alice_bot, user_id=alice.id) == []
@@ -986,7 +1018,10 @@ async def test_colsland_bot_kb_tools_registration_and_display_names():
             LIST_KNOWLEDGE_BASES_TOOL,
             KNOWLEDGE_SEARCH_TOOL,
         ]
-        assert "include_all_teams" in admin_tools_empty[0]["function"]["parameters"]["properties"]
+        assert (
+            "include_all_teams"
+            in admin_tools_empty[0]["function"]["parameters"]["properties"]
+        )
         assert admin_tools_empty[1]["function"]["parameters"]["required"] == [
             "query",
             "kb_ids",
@@ -999,8 +1034,12 @@ async def test_colsland_bot_kb_tools_registration_and_display_names():
         # Empty active KBs still appear in list_knowledge_bases, while skipped in direct-search scope.
         import json
 
-        empty_kb = await _create_kb(team_a, "Empty KB", status="active", document_count=0)
-        empty_only_tools = await build_colsland_bot_kb_tools(alice_bot, user_id=alice.id)
+        empty_kb = await _create_kb(
+            team_a, "Empty KB", status="active", document_count=0
+        )
+        empty_only_tools = await build_colsland_bot_kb_tools(
+            alice_bot, user_id=alice.id
+        )
         assert [t["function"]["name"] for t in empty_only_tools] == [
             LIST_KNOWLEDGE_BASES_TOOL,
             KNOWLEDGE_SEARCH_TOOL,
@@ -1079,7 +1118,11 @@ async def test_colsland_bot_kb_list_and_search_permissions_and_edge_cases():
 
     from app.models.knowledge_base import KnowledgeBaseShare
     from app.services.knowledge_base_access import build_kb_read_visibility_filter
-    from app.services.retrieval import RetrievalDiagnostic, RetrievalError, RetrievalResponse
+    from app.services.retrieval import (
+        RetrievalDiagnostic,
+        RetrievalError,
+        RetrievalResponse,
+    )
 
     await _init_db()
     try:
@@ -1135,11 +1178,14 @@ async def test_colsland_bot_kb_list_and_search_permissions_and_edge_cases():
 
         # build_kb_read_visibility_filter fallback paths (superuser, team_id, no memberships arg, no user id).
         assert await build_kb_read_visibility_filter(admin) is not None
-        assert await build_kb_read_visibility_filter(admin, team_id=team_a.id) is not None
+        assert (
+            await build_kb_read_visibility_filter(admin, team_id=team_a.id) is not None
+        )
         assert await build_kb_read_visibility_filter(alice) is not None
         assert (
             await build_kb_read_visibility_filter(
-                SimpleNamespace(id=None, is_superuser=False), team_id=team_a.id  # type: ignore[arg-type]
+                SimpleNamespace(id=None, is_superuser=False),
+                team_id=team_a.id,  # type: ignore[arg-type]
             )
             is not None
         )
@@ -1480,7 +1526,10 @@ async def test_colsland_bot_kb_list_and_search_permissions_and_edge_cases():
             err_res = json.loads(
                 await chat_tools_api.execute_tool_call(
                     "knowledge_search",
-                    {"query": "hello", "kb_ids": [str(kb_team_a.id), str(kb_unjoined_b.id)]},
+                    {
+                        "query": "hello",
+                        "kb_ids": [str(kb_team_a.id), str(kb_unjoined_b.id)],
+                    },
                     agent=alice_bot,
                     user=alice,
                     conversation_id=conv_a.id,
@@ -1682,12 +1731,14 @@ async def test_colsland_bot_tools_hydrate_lightweight_worker_user_namespace():
         assert [i["id"] for i in direct_list["knowledge_bases"]] == [str(kb_a.id)]
         assert "error" in json.loads(
             await execute_colsland_bot_list_kbs(
-                {}, user=SimpleNamespace(id=None)  # type: ignore[arg-type]
+                {},
+                user=SimpleNamespace(id=None),  # type: ignore[arg-type]
             )
         )
         assert "error" in json.loads(
             await execute_colsland_bot_knowledge_search(
-                {"query": "hello"}, user=SimpleNamespace(id=None)  # type: ignore[arg-type]
+                {"query": "hello"},
+                user=SimpleNamespace(id=None),  # type: ignore[arg-type]
             )
         )
         with patch(

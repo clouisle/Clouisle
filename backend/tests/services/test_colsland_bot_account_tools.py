@@ -14,7 +14,11 @@ from app.models.audit_log import AuditLog
 from app.models.model import Model, TeamModel
 from app.models.tool_approval import ToolApprovalRequest, ToolExecution
 from app.models.user import Permission, Role, Team, TeamMember, User
-from app.schemas.tool_approval import ApprovalRequestStatus, ApprovalVote, ToolExecutionStatus
+from app.schemas.tool_approval import (
+    ApprovalRequestStatus,
+    ApprovalVote,
+    ToolExecutionStatus,
+)
 from app.services import tool_approvals
 from app.services.colsland_bot import ensure_colsland_bot
 from app.services.colsland_bot_platform_tools import (
@@ -465,7 +469,10 @@ async def test_api_keys_revoke_approval_and_pending_approvals_inbox():
         assert inbox["total"] == 1
         assert inbox["items"][0]["execution_id"] == execution_id
         assert inbox["items"][0]["operation"] == "platform_revoke_api_key"
-        assert inbox["items"][0]["execution_status"] == ToolExecutionStatus.AWAITING_APPROVAL.value
+        assert (
+            inbox["items"][0]["execution_status"]
+            == ToolExecutionStatus.AWAITING_APPROVAL.value
+        )
 
         # Approve and resume executes the delete + writes audit log diff.
         req_row = await ToolApprovalRequest.filter(

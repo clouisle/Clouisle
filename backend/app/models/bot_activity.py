@@ -85,10 +85,12 @@ class BotActivity(models.Model):
     )
     user_id: UUID  # type: ignore[assignment]
 
-    bot_conversation: fields.ForeignKeyRelation["Conversation"] = fields.ForeignKeyField(
-        "models.Conversation",
-        related_name="bot_activities",
-        on_delete=fields.CASCADE,
+    bot_conversation: fields.ForeignKeyRelation["Conversation"] = (
+        fields.ForeignKeyField(
+            "models.Conversation",
+            related_name="bot_activities",
+            on_delete=fields.CASCADE,
+        )
     )
     bot_conversation_id: UUID  # type: ignore[assignment]
 

@@ -231,9 +231,7 @@ async def build_colsland_bot_kb_tools(
     )
 
     small_scope_kbs = (
-        default_kbs
-        if 1 <= len(default_kbs) <= BOT_KB_DIRECT_SEARCH_THRESHOLD
-        else None
+        default_kbs if 1 <= len(default_kbs) <= BOT_KB_DIRECT_SEARCH_THRESHOLD else None
     )
     return [
         _build_list_tool_definition(is_superuser=bool(user.is_superuser)),

@@ -9,13 +9,22 @@ from tortoise import Tortoise
 from app.llm.tools.interaction import ToolInteractionRequest
 from app.models.agent import Agent, AgentStatus, Conversation
 from app.models.api_key import APIKey
-from app.models.knowledge_base import Document, DocumentChunk, KnowledgeBase, KnowledgeBaseVisibility
+from app.models.knowledge_base import (
+    Document,
+    DocumentChunk,
+    KnowledgeBase,
+    KnowledgeBaseVisibility,
+)
 from app.models.memory import MemoryEntity
 from app.models.tool import Tool, ToolType, ToolVisibility
 from app.models.tool_approval import ToolApprovalRequest, ToolExecution
 from app.models.user import Permission, Role, Team, TeamMember, User
 from app.models.workflow import Workflow, WorkflowStatus
-from app.schemas.tool_approval import ApprovalRequestStatus, ApprovalVote, ToolExecutionStatus
+from app.schemas.tool_approval import (
+    ApprovalRequestStatus,
+    ApprovalVote,
+    ToolExecutionStatus,
+)
 from app.services import tool_approvals
 from app.services.colsland_bot import ensure_colsland_bot
 from app.services.colsland_bot_platform_tools import (
@@ -127,15 +136,21 @@ async def test_extended_account_team_authoring_kb_and_workflow_tools():
         _, owner_bot = await ensure_colsland_bot(owner)
         _, member_bot = await ensure_colsland_bot(member)
 
-        team_a = await Team.create(id=uuid4(), name="Ext A", description="", owner=owner)
-        team_b = await Team.create(id=uuid4(), name="Ext B", description="", owner=owner)
+        team_a = await Team.create(
+            id=uuid4(), name="Ext A", description="", owner=owner
+        )
+        team_b = await Team.create(
+            id=uuid4(), name="Ext B", description="", owner=owner
+        )
         await TeamMember.create(id=uuid4(), team=team_a, user=owner, role="owner")
         await TeamMember.create(id=uuid4(), team=team_a, user=member, role="member")
         await TeamMember.create(id=uuid4(), team=team_b, user=owner, role="owner")
 
         # Exercise schema builders.
         schemas = await build_colsland_bot_platform_tools(owner_bot, owner.id)
-        assert any(s["function"]["name"] == "platform_create_mcp_server" for s in schemas)
+        assert any(
+            s["function"]["name"] == "platform_create_mcp_server" for s in schemas
+        )
 
         # API key update & toggle.
         key = await APIKey.create(
@@ -149,7 +164,12 @@ async def test_extended_account_team_authoring_kb_and_workflow_tools():
         upd_key = json.loads(
             await execute_colsland_bot_platform_tool(
                 "platform_update_api_key",
-                {"api_key_id": str(key.id), "name": "New Key", "scopes": ["chat"], "rate_limit": 60},
+                {
+                    "api_key_id": str(key.id),
+                    "name": "New Key",
+                    "scopes": ["chat"],
+                    "rate_limit": 60,
+                },
                 agent=owner_bot,
                 user=owner,
             )
@@ -175,12 +195,21 @@ async def test_extended_account_team_authoring_kb_and_workflow_tools():
 
         # Conversations list/delete.
         ag = await Agent.create(
-            id=uuid4(), team=team_a, name="A", status=AgentStatus.PUBLISHED, created_by=owner
+            id=uuid4(),
+            team=team_a,
+            name="A",
+            status=AgentStatus.PUBLISHED,
+            created_by=owner,
         )
-        conv = await Conversation.create(id=uuid4(), agent=ag, user=owner, title="Old Chat")
+        conv = await Conversation.create(
+            id=uuid4(), agent=ag, user=owner, title="Old Chat"
+        )
         listed_convs = json.loads(
             await execute_colsland_bot_platform_tool(
-                "platform_list_conversations", {"search": "Old"}, agent=owner_bot, user=owner
+                "platform_list_conversations",
+                {"search": "Old"},
+                agent=owner_bot,
+                user=owner,
             )
         )
         assert listed_convs["total"] == 1
@@ -203,7 +232,9 @@ async def test_extended_account_team_authoring_kb_and_workflow_tools():
         assert del_conv["success"] is True
 
         # Memories list/delete.
-        mem = await MemoryEntity.create(id=uuid4(), user=owner, name="FavLang", description="Python")
+        mem = await MemoryEntity.create(
+            id=uuid4(), user=owner, name="FavLang", description="Python"
+        )
         listed_mem = json.loads(
             await execute_colsland_bot_platform_tool(
                 "platform_list_memories", {"search": "Fav"}, agent=owner_bot, user=owner
@@ -232,7 +263,10 @@ async def test_extended_account_team_authoring_kb_and_workflow_tools():
         # Former owner is now admin and can leave team_a; owner (member) cannot.
         assert "error" in json.loads(
             await execute_colsland_bot_platform_tool(
-                "platform_leave_team", {"team_id": str(team_a.id)}, agent=member_bot, user=member
+                "platform_leave_team",
+                {"team_id": str(team_a.id)},
+                agent=member_bot,
+                user=member,
             )
         )
         left = await _approve_and_resume(
@@ -253,7 +287,10 @@ async def test_extended_account_team_authoring_kb_and_workflow_tools():
                     "name": "my_mcp",
                     "display_name": "My MCP",
                     "description": "MCP server",
-                    "mcp_config": {"transport": "sse", "url": "https://mcp.example.com/sse"},
+                    "mcp_config": {
+                        "transport": "sse",
+                        "url": "https://mcp.example.com/sse",
+                    },
                     "visibility": ToolVisibility.TEAM.value,
                 },
                 agent=owner_bot,
@@ -270,7 +307,10 @@ async def test_extended_account_team_authoring_kb_and_workflow_tools():
                     "display_name": "My MCP v2",
                     "description": "v2",
                     "visibility": "team",
-                    "mcp_config": {"transport": "sse", "url": "https://mcp.example.com/v2"},
+                    "mcp_config": {
+                        "transport": "sse",
+                        "url": "https://mcp.example.com/v2",
+                    },
                 },
                 agent=owner_bot,
                 user=owner,
@@ -338,12 +378,21 @@ async def test_extended_account_team_authoring_kb_and_workflow_tools():
             created_by=owner,
         )
         doc = await Document.create(
-            id=uuid4(), knowledge_base=kb, name="note.txt", doc_type="txt", status="completed"
+            id=uuid4(),
+            knowledge_base=kb,
+            name="note.txt",
+            doc_type="txt",
+            status="completed",
         )
         upd_doc = json.loads(
             await execute_colsland_bot_platform_tool(
                 "platform_update_kb_document",
-                {"kb_id": str(kb.id), "doc_id": str(doc.id), "name": "note-v2.txt", "metadata": {"tag": "qa"}},
+                {
+                    "kb_id": str(kb.id),
+                    "doc_id": str(doc.id),
+                    "name": "note-v2.txt",
+                    "metadata": {"tag": "qa"},
+                },
                 agent=owner_bot,
                 user=owner,
             )
@@ -353,25 +402,37 @@ async def test_extended_account_team_authoring_kb_and_workflow_tools():
         c1 = json.loads(
             await execute_colsland_bot_platform_tool(
                 "platform_create_kb_chunk",
-                {"kb_id": str(kb.id), "doc_id": str(doc.id), "content": "Hello chunk world"},
+                {
+                    "kb_id": str(kb.id),
+                    "doc_id": str(doc.id),
+                    "content": "Hello chunk world",
+                },
                 agent=owner_bot,
                 user=owner,
             )
         )
         assert c1["success"] is True
         chunk_id = c1["chunk_id"]
-        assert json.loads(
-            await execute_colsland_bot_platform_tool(
-                "platform_list_kb_chunks",
-                {"kb_id": str(kb.id), "doc_id": str(doc.id)},
-                agent=owner_bot,
-                user=owner,
-            )
-        )["total"] == 1
+        assert (
+            json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "platform_list_kb_chunks",
+                    {"kb_id": str(kb.id), "doc_id": str(doc.id)},
+                    agent=owner_bot,
+                    user=owner,
+                )
+            )["total"]
+            == 1
+        )
         upd_c = json.loads(
             await execute_colsland_bot_platform_tool(
                 "platform_update_kb_chunk",
-                {"kb_id": str(kb.id), "doc_id": str(doc.id), "chunk_id": chunk_id, "content": "Updated chunk"},
+                {
+                    "kb_id": str(kb.id),
+                    "doc_id": str(doc.id),
+                    "chunk_id": chunk_id,
+                    "content": "Updated chunk",
+                },
                 agent=owner_bot,
                 user=owner,
             )
@@ -401,7 +462,11 @@ async def test_extended_account_team_authoring_kb_and_workflow_tools():
                 "platform_add_workflow_node",
                 {
                     "workflow_id": str(wf.id),
-                    "node": {"id": "user_input-1", "type": "user_input", "data": {"label": "Start", "config": {}}},
+                    "node": {
+                        "id": "user_input-1",
+                        "type": "user_input",
+                        "data": {"label": "Start", "config": {}},
+                    },
                 },
                 agent=owner_bot,
                 user=owner,
@@ -413,7 +478,11 @@ async def test_extended_account_team_authoring_kb_and_workflow_tools():
                 "platform_add_workflow_node",
                 {
                     "workflow_id": str(wf.id),
-                    "node": {"id": "answer-1", "type": "answer", "data": {"label": "Answer", "config": {}}},
+                    "node": {
+                        "id": "answer-1",
+                        "type": "answer",
+                        "data": {"label": "Answer", "config": {}},
+                    },
                 },
                 agent=owner_bot,
                 user=owner,
@@ -425,7 +494,9 @@ async def test_extended_account_team_authoring_kb_and_workflow_tools():
                 "platform_update_workflow_edges",
                 {
                     "workflow_id": str(wf.id),
-                    "edges": [{"id": "e1", "source": "user_input-1", "target": "answer-1"}],
+                    "edges": [
+                        {"id": "e1", "source": "user_input-1", "target": "answer-1"}
+                    ],
                 },
                 agent=owner_bot,
                 user=owner,
@@ -445,27 +516,44 @@ async def test_extended_account_team_authoring_kb_and_workflow_tools():
         # Edge-branch coverage across extended tools.
         assert "error" in json.loads(
             await execute_colsland_bot_platform_tool(
-                "platform_update_api_key", {"api_key_id": "bad"}, agent=owner_bot, user=owner
-            )
-        )
-        assert "error" in json.loads(
-            await execute_colsland_bot_platform_tool(
-                "platform_update_api_key", {"api_key_id": str(uuid4())}, agent=owner_bot, user=owner
+                "platform_update_api_key",
+                {"api_key_id": "bad"},
+                agent=owner_bot,
+                user=owner,
             )
         )
         assert "error" in json.loads(
             await execute_colsland_bot_platform_tool(
                 "platform_update_api_key",
-                {"api_key_id": str(key.id), "name": "Nope"},
-                agent=member_bot,
-                user=member,
+                {"api_key_id": str(uuid4())},
+                agent=owner_bot,
+                user=owner,
             )
-        ) if False else True
-        assert json.loads(
-            await execute_colsland_bot_platform_tool(
-                "platform_update_api_key", {"api_key_id": str(key.id)}, agent=owner_bot, user=owner
+        )
+        assert (
+            "error"
+            in json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "platform_update_api_key",
+                    {"api_key_id": str(key.id), "name": "Nope"},
+                    agent=member_bot,
+                    user=member,
+                )
             )
-        )["changed"] == []
+            if False
+            else True
+        )
+        assert (
+            json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "platform_update_api_key",
+                    {"api_key_id": str(key.id)},
+                    agent=owner_bot,
+                    user=owner,
+                )
+            )["changed"]
+            == []
+        )
         assert "error" in json.loads(
             await execute_colsland_bot_platform_tool(
                 "platform_toggle_api_key",
@@ -482,7 +570,9 @@ async def test_extended_account_team_authoring_kb_and_workflow_tools():
                 user=owner,
             )
         )
-        conv2 = await Conversation.create(id=uuid4(), agent=ag, user=owner, title="Private")
+        conv2 = await Conversation.create(
+            id=uuid4(), agent=ag, user=owner, title="Private"
+        )
         assert "error" in json.loads(
             await execute_colsland_bot_platform_tool(
                 "platform_delete_conversation",
@@ -491,16 +581,22 @@ async def test_extended_account_team_authoring_kb_and_workflow_tools():
                 user=member,
             )
         )
-        assert json.loads(
-            await execute_colsland_bot_platform_tool(
-                "platform_list_conversations", {}, agent=owner_bot, user=owner
-            )
-        )["total"] == 1
-        assert json.loads(
-            await execute_colsland_bot_platform_tool(
-                "platform_list_memories", {}, agent=owner_bot, user=owner
-            )
-        )["total"] == 0
+        assert (
+            json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "platform_list_conversations", {}, agent=owner_bot, user=owner
+                )
+            )["total"]
+            == 1
+        )
+        assert (
+            json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "platform_list_memories", {}, agent=owner_bot, user=owner
+                )
+            )["total"]
+            == 0
+        )
         assert "error" in json.loads(
             await execute_colsland_bot_platform_tool(
                 "platform_delete_memory",
@@ -527,18 +623,28 @@ async def test_extended_account_team_authoring_kb_and_workflow_tools():
         )
         assert "error" in json.loads(
             await execute_colsland_bot_platform_tool(
-                "platform_leave_team", {"team_id": str(uuid4())}, agent=owner_bot, user=owner
+                "platform_leave_team",
+                {"team_id": str(uuid4())},
+                agent=owner_bot,
+                user=owner,
             )
         )
         assert "error" in json.loads(
             await execute_colsland_bot_platform_tool(
-                "platform_leave_team", {"team_id": str(team_b.id)}, agent=member_bot, user=member
+                "platform_leave_team",
+                {"team_id": str(team_b.id)},
+                agent=member_bot,
+                user=member,
             )
         )
         assert "error" in json.loads(
             await execute_colsland_bot_platform_tool(
                 "platform_share_tool",
-                {"tool_id": str(http_tool.id), "target_team_id": str(team_a.id), "action": "bad"},
+                {
+                    "tool_id": str(http_tool.id),
+                    "target_team_id": str(team_a.id),
+                    "action": "bad",
+                },
                 agent=owner_bot,
                 user=owner,
             )
@@ -546,7 +652,11 @@ async def test_extended_account_team_authoring_kb_and_workflow_tools():
         assert "error" in json.loads(
             await execute_colsland_bot_platform_tool(
                 "platform_share_tool",
-                {"tool_id": str(http_tool.id), "target_team_id": str(team_a.id), "permission": "bad"},
+                {
+                    "tool_id": str(http_tool.id),
+                    "target_team_id": str(team_a.id),
+                    "permission": "bad",
+                },
                 agent=owner_bot,
                 user=owner,
             )
@@ -578,7 +688,11 @@ async def test_extended_account_team_authoring_kb_and_workflow_tools():
         assert "error" in json.loads(
             await execute_colsland_bot_platform_tool(
                 "platform_share_tool",
-                {"tool_id": str(http_tool.id), "target_team_id": str(team_a.id), "action": "unshare"},
+                {
+                    "tool_id": str(http_tool.id),
+                    "target_team_id": str(team_a.id),
+                    "action": "unshare",
+                },
                 agent=owner_bot,
                 user=owner,
             )
@@ -641,14 +755,17 @@ async def test_extended_account_team_authoring_kb_and_workflow_tools():
                 user=owner,
             )
         )
-        assert json.loads(
-            await execute_colsland_bot_platform_tool(
-                "platform_update_kb_document",
-                {"kb_id": str(kb.id), "doc_id": str(doc.id)},
-                agent=owner_bot,
-                user=owner,
-            )
-        )["changed"] == []
+        assert (
+            json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "platform_update_kb_document",
+                    {"kb_id": str(kb.id), "doc_id": str(doc.id)},
+                    agent=owner_bot,
+                    user=owner,
+                )
+            )["changed"]
+            == []
+        )
         assert "error" in json.loads(
             await execute_colsland_bot_platform_tool(
                 "platform_list_kb_chunks",
@@ -676,7 +793,12 @@ async def test_extended_account_team_authoring_kb_and_workflow_tools():
         assert "error" in json.loads(
             await execute_colsland_bot_platform_tool(
                 "platform_update_kb_chunk",
-                {"kb_id": str(kb.id), "doc_id": str(doc.id), "chunk_id": str(uuid4()), "content": "  "},
+                {
+                    "kb_id": str(kb.id),
+                    "doc_id": str(doc.id),
+                    "chunk_id": str(uuid4()),
+                    "content": "  ",
+                },
                 agent=owner_bot,
                 user=owner,
             )
@@ -684,7 +806,12 @@ async def test_extended_account_team_authoring_kb_and_workflow_tools():
         assert "error" in json.loads(
             await execute_colsland_bot_platform_tool(
                 "platform_update_kb_chunk",
-                {"kb_id": str(kb.id), "doc_id": str(doc.id), "chunk_id": str(uuid4()), "content": "ok"},
+                {
+                    "kb_id": str(kb.id),
+                    "doc_id": str(doc.id),
+                    "chunk_id": str(uuid4()),
+                    "content": "ok",
+                },
                 agent=owner_bot,
                 user=owner,
             )
@@ -708,7 +835,10 @@ async def test_extended_account_team_authoring_kb_and_workflow_tools():
         assert "error" in json.loads(
             await execute_colsland_bot_platform_tool(
                 "platform_add_workflow_node",
-                {"workflow_id": str(wf.id), "node": {"id": "user_input-1", "type": "user_input"}},
+                {
+                    "workflow_id": str(wf.id),
+                    "node": {"id": "user_input-1", "type": "user_input"},
+                },
                 agent=owner_bot,
                 user=owner,
             )

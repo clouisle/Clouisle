@@ -512,7 +512,9 @@ class ToolDiscoveryState:
 
         factory = self.entry_factory or (lambda schema: schema)
         added_names: list[str] = []
-        next_order = max((entry.order for entry in self.catalog.values()), default=-1) + 1
+        next_order = (
+            max((entry.order for entry in self.catalog.values()), default=-1) + 1
+        )
         for raw_tool in raw_tools:
             schema = _schema_dict(raw_tool)
             name = _function_name(schema)
@@ -570,9 +572,7 @@ class ToolDiscoveryState:
                             requested.append(exp_name)
                 else:
                     expanded_servers[name] = [
-                        self.catalog[exp_name].compact(
-                            loaded=exp_name in self.loaded
-                        )
+                        self.catalog[exp_name].compact(loaded=exp_name in self.loaded)
                         for exp_name in expanded_names
                         if exp_name in self.catalog
                     ]
@@ -782,8 +782,7 @@ def _meta_tool_schema(discoverable: int, servers: int) -> dict[str, Any]:
                     "loaded_only": {
                         "type": "boolean",
                         "description": (
-                            "When true, list only tools currently loaded for "
-                            "this run."
+                            "When true, list only tools currently loaded for this run."
                         ),
                     },
                 },

@@ -3420,17 +3420,8 @@ msgstr "Publish Workflow"
 msgid "tool_platform_delete_workflow"
 msgstr "Delete Workflow"
 
-msgid "tool_approval_rejected"
-msgstr "Tool execution was rejected by an approver."
-
-msgid "tool_approval_expired"
-msgstr "Tool execution approval expired before it could run."
-
 msgid "tool_approval_revoked"
 msgstr "Tool execution was revoked before it could run."
-
-msgid "tool_approval_cancelled"
-msgstr "Tool execution was cancelled before it could run."
 
 msgid "tool_approval_policy_denied"
 msgstr "Tool execution was denied by policy."
@@ -5256,4 +5247,13 @@ msgstr "Add KB URL Document"
 
 msgid "tool_platform_get_guide"
 msgstr "Get Platform Guide"
+
+msgid "bot_activity_not_found"
+msgstr "Background activity not found"
+
+msgid "bot_activity_limit_reached"
+msgstr "Maximum concurrent background tasks reached. Please wait for an existing task to finish or cancel one."
+
+msgid "invalid_request"
+msgstr "Invalid request"
 

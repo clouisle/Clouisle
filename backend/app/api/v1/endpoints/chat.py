@@ -1527,9 +1527,7 @@ async def get_tool_display_names(
         display_names["list_knowledge_bases"] = t(
             "tool_list_knowledge_bases", lang=user_locale
         )
-        display_names["knowledge_search"] = t(
-            "tool_knowledge_search", lang=user_locale
-        )
+        display_names["knowledge_search"] = t("tool_knowledge_search", lang=user_locale)
         display_names.update(get_coordinator_tool_display_names(user_locale))
         display_names.update(get_colsland_bot_builtin_display_names(user_locale))
         display_names.update(get_colsland_bot_platform_display_names(user_locale))

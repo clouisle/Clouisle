@@ -91,11 +91,7 @@ async def build_user_accessible_kb_query(
     """
     user_id = getattr(user, "id", None)
     user_team_ids = (
-        set(
-            await TeamMember.filter(user_id=user_id).values_list(
-                "team_id", flat=True
-            )
-        )
+        set(await TeamMember.filter(user_id=user_id).values_list("team_id", flat=True))
         if user_id is not None
         else set()
     )

@@ -152,9 +152,7 @@ async def _validate_update_member_role_request(
         require_team_admin=True,
     )
     if not ctx.user.is_superuser:
-        current_membership = await TeamMember.filter(
-            team=team, user=ctx.user
-        ).first()
+        current_membership = await TeamMember.filter(team=team, user=ctx.user).first()
         if (
             current_membership is None
             or _enum_str(current_membership.role) != TeamMemberRole.OWNER
@@ -237,8 +235,14 @@ def _update_team_schema(_user: Any) -> dict[str, Any]:
                 "properties": {
                     "team_id": {"type": "string", "description": "UUID of the team."},
                     "name": {"type": "string", "description": "New unique team name."},
-                    "description": {"type": ["string", "null"], "description": "New team description."},
-                    "avatar_url": {"type": ["string", "null"], "description": "New avatar URL."},
+                    "description": {
+                        "type": ["string", "null"],
+                        "description": "New team description.",
+                    },
+                    "avatar_url": {
+                        "type": ["string", "null"],
+                        "description": "New avatar URL.",
+                    },
                 },
                 "required": ["team_id"],
                 "additionalProperties": False,
@@ -331,8 +335,14 @@ def _add_team_member_schema(_user: Any) -> dict[str, Any]:
                 "type": "object",
                 "properties": {
                     "team_id": {"type": "string", "description": "UUID of the team."},
-                    "user_id": {"type": "string", "description": "UUID of the user to add."},
-                    "identifier": {"type": "string", "description": "Username or email of the user to add."},
+                    "user_id": {
+                        "type": "string",
+                        "description": "UUID of the user to add.",
+                    },
+                    "identifier": {
+                        "type": "string",
+                        "description": "Username or email of the user to add.",
+                    },
                     "role": {
                         "type": "string",
                         "enum": sorted(_ASSIGNABLE_ROLES),
@@ -513,7 +523,10 @@ def _remove_team_member_schema(_user: Any) -> dict[str, Any]:
                 "type": "object",
                 "properties": {
                     "team_id": {"type": "string", "description": "UUID of the team."},
-                    "user_id": {"type": "string", "description": "UUID of the member to remove."},
+                    "user_id": {
+                        "type": "string",
+                        "description": "UUID of the member to remove.",
+                    },
                 },
                 "required": ["team_id", "user_id"],
                 "additionalProperties": False,

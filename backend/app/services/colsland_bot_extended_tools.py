@@ -109,7 +109,9 @@ def _clean_optional_str(raw: Any) -> str | None:
 # ---------------------------------------------------------------------------
 
 
-async def _load_owned_api_key(args: dict[str, Any], ctx: BotPlatformToolContext) -> APIKey:
+async def _load_owned_api_key(
+    args: dict[str, Any], ctx: BotPlatformToolContext
+) -> APIKey:
     key_id = _parse_uuid(args.get("api_key_id"), field_name="api_key_id")
     api_key = await APIKey.get_or_none(id=key_id)
     if api_key is None:
@@ -137,7 +139,10 @@ def _update_api_key_schema(_user: Any) -> dict[str, Any]:
                     "api_key_id": {"type": "string"},
                     "name": {"type": "string"},
                     "scopes": {"type": "array", "items": {"type": "string"}},
-                    "rate_limit": {"type": "integer", "description": "Requests per minute (0 = unlimited)."},
+                    "rate_limit": {
+                        "type": "integer",
+                        "description": "Requests per minute (0 = unlimited).",
+                    },
                 },
                 "required": ["api_key_id"],
                 "additionalProperties": False,
@@ -146,7 +151,9 @@ def _update_api_key_schema(_user: Any) -> dict[str, Any]:
     }
 
 
-async def _exec_update_api_key(args: dict[str, Any], ctx: BotPlatformToolContext) -> str:
+async def _exec_update_api_key(
+    args: dict[str, Any], ctx: BotPlatformToolContext
+) -> str:
     api_key = await _load_owned_api_key(args, ctx)
     audit_before = AuditLogService.snapshot(api_key, "api_key")
     changed: list[str] = []
@@ -163,7 +170,11 @@ async def _exec_update_api_key(args: dict[str, Any], ctx: BotPlatformToolContext
     if "scopes" in args and isinstance(args["scopes"], list):
         api_key.scopes = [str(s) for s in args["scopes"]]
         changed.append("scopes")
-    if "rate_limit" in args and isinstance(args["rate_limit"], int) and not isinstance(args["rate_limit"], bool):
+    if (
+        "rate_limit" in args
+        and isinstance(args["rate_limit"], int)
+        and not isinstance(args["rate_limit"], bool)
+    ):
         api_key.rate_limit = max(0, args["rate_limit"])
         changed.append("rate_limit")
     if changed:
@@ -236,7 +247,9 @@ async def _prepare_toggle_api_key_approval(
     )
 
 
-async def _exec_toggle_api_key(args: dict[str, Any], ctx: BotPlatformToolContext) -> str:
+async def _exec_toggle_api_key(
+    args: dict[str, Any], ctx: BotPlatformToolContext
+) -> str:
     api_key = await _load_owned_api_key(args, ctx)
     is_active = args.get("is_active")
     if not isinstance(is_active, bool):
@@ -287,9 +300,18 @@ def _list_conversations_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "search": {"type": "string", "description": "Match conversation title."},
-                    "limit": {"type": "integer", "description": "Max items (1-50, default 20)."},
-                    "offset": {"type": "integer", "description": "Zero-based pagination offset (continue with next_offset)."},
+                    "search": {
+                        "type": "string",
+                        "description": "Match conversation title.",
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "description": "Max items (1-50, default 20).",
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "description": "Zero-based pagination offset (continue with next_offset).",
+                    },
                 },
                 "additionalProperties": False,
             },
@@ -413,9 +435,18 @@ def _list_memories_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "search": {"type": "string", "description": "Match entity name or description."},
-                    "limit": {"type": "integer", "description": "Max items (1-50, default 20)."},
-                    "offset": {"type": "integer", "description": "Zero-based pagination offset (continue with next_offset)."},
+                    "search": {
+                        "type": "string",
+                        "description": "Match entity name or description.",
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "description": "Max items (1-50, default 20).",
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "description": "Zero-based pagination offset (continue with next_offset).",
+                    },
                 },
                 "additionalProperties": False,
             },
@@ -484,7 +515,7 @@ async def _load_owned_memory(
     if entity is None:
         raise BusinessError(
             code=ResponseCode.NOT_FOUND,
-            msg_key="memory_not_found",
+            msg_key="memory_entity_not_found",
             status_code=404,
         )
     return entity
@@ -719,7 +750,10 @@ def _share_tool_schema(_user: Any) -> dict[str, Any]:
                     "tool_id": {"type": "string"},
                     "target_team_id": {"type": "string"},
                     "action": {"type": "string", "enum": sorted(_VALID_SHARE_ACTIONS)},
-                    "permission": {"type": "string", "enum": sorted(_VALID_TOOL_SHARE_PERMS)},
+                    "permission": {
+                        "type": "string",
+                        "enum": sorted(_VALID_TOOL_SHARE_PERMS),
+                    },
                 },
                 "required": ["tool_id", "target_team_id"],
                 "additionalProperties": False,
@@ -732,7 +766,9 @@ async def _validate_share_tool(
     args: dict[str, Any], ctx: BotPlatformToolContext
 ) -> tuple[Tool, Team, str, str]:
     tool_id = _parse_uuid(args.get("tool_id"), field_name="tool_id")
-    target_team_id = _parse_uuid(args.get("target_team_id"), field_name="target_team_id")
+    target_team_id = _parse_uuid(
+        args.get("target_team_id"), field_name="target_team_id"
+    )
     action = str(args.get("action") or "share").strip().lower()
     if action not in _VALID_SHARE_ACTIONS:
         raise BusinessError(
@@ -740,9 +776,11 @@ async def _validate_share_tool(
             msg_key="validation_error",
             data={"field": "action", "allowed": sorted(_VALID_SHARE_ACTIONS)},
         )
-    permission = str(
-        args.get("permission") or ToolSharePermission.READ_ONLY.value
-    ).strip().lower()
+    permission = (
+        str(args.get("permission") or ToolSharePermission.READ_ONLY.value)
+        .strip()
+        .lower()
+    )
     if permission not in _VALID_TOOL_SHARE_PERMS:
         raise BusinessError(
             code=ResponseCode.VALIDATION_ERROR,
@@ -880,10 +918,22 @@ def _create_mcp_server_schema(_user: Any) -> dict[str, Any]:
                     "display_name": {"type": "string"},
                     "description": {"type": "string"},
                     "mcp_config": {"type": "object"},
-                    "category": {"type": "string", "enum": sorted(_VALID_TOOL_CATEGORIES)},
-                    "visibility": {"type": "string", "enum": sorted(_VALID_TOOL_VISIBILITIES)},
+                    "category": {
+                        "type": "string",
+                        "enum": sorted(_VALID_TOOL_CATEGORIES),
+                    },
+                    "visibility": {
+                        "type": "string",
+                        "enum": sorted(_VALID_TOOL_VISIBILITIES),
+                    },
                 },
-                "required": ["team_id", "name", "display_name", "description", "mcp_config"],
+                "required": [
+                    "team_id",
+                    "name",
+                    "display_name",
+                    "description",
+                    "mcp_config",
+                ],
                 "additionalProperties": False,
             },
         },
@@ -939,7 +989,9 @@ async def _exec_create_mcp_server(
         operation="create",
         status="success",
         request=None,
-        changes=AuditLogService.build_changes({}, AuditLogService.snapshot(tool, "tool")),
+        changes=AuditLogService.build_changes(
+            {}, AuditLogService.snapshot(tool, "tool")
+        ),
         metadata={"type": "mcp", "source": "colsland_bot"},
     )
     return json.dumps(
@@ -969,7 +1021,10 @@ def _update_mcp_server_schema(_user: Any) -> dict[str, Any]:
                     "display_name": {"type": "string"},
                     "description": {"type": "string"},
                     "mcp_config": {"type": "object"},
-                    "visibility": {"type": "string", "enum": sorted(_VALID_TOOL_VISIBILITIES)},
+                    "visibility": {
+                        "type": "string",
+                        "enum": sorted(_VALID_TOOL_VISIBILITIES),
+                    },
                 },
                 "required": ["tool_id"],
                 "additionalProperties": False,
@@ -1183,8 +1238,14 @@ def _list_kb_chunks_schema(_user: Any) -> dict[str, Any]:
                 "properties": {
                     "kb_id": {"type": "string"},
                     "doc_id": {"type": "string"},
-                    "limit": {"type": "integer", "description": "Max chunks (1-50, default 20)."},
-                    "offset": {"type": "integer", "description": "Zero-based pagination offset (continue with next_offset)."},
+                    "limit": {
+                        "type": "integer",
+                        "description": "Max chunks (1-50, default 20).",
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "description": "Zero-based pagination offset (continue with next_offset).",
+                    },
                 },
                 "required": ["kb_id", "doc_id"],
                 "additionalProperties": False,
@@ -1278,7 +1339,9 @@ async def _exec_create_kb_chunk(
             msg_key="document_not_found",
             status_code=404,
         )
-    last_chunk = await DocumentChunk.filter(document_id=doc.id).order_by("-chunk_index").first()
+    last_chunk = (
+        await DocumentChunk.filter(document_id=doc.id).order_by("-chunk_index").first()
+    )
     next_index = (last_chunk.chunk_index + 1) if last_chunk else 0
     chunk = await DocumentChunk.create(
         document=doc,
@@ -1461,7 +1524,12 @@ async def _exec_delete_kb_chunk(
         metadata={"kb_id": str(kb_id), "doc_id": str(doc_id), "source": "colsland_bot"},
     )
     return json.dumps(
-        {"success": True, "kb_id": str(kb_id), "doc_id": str(doc_id), "chunk_id": str(chunk_id)},
+        {
+            "success": True,
+            "kb_id": str(kb_id),
+            "doc_id": str(doc_id),
+            "chunk_id": str(chunk_id),
+        },
         ensure_ascii=False,
     )
 
@@ -1506,7 +1574,9 @@ async def _exec_add_workflow_node(
         )
     workflow = await check_workflow_access(workflow_id, ctx.user)
     definition = copy.deepcopy(
-        workflow.definition if isinstance(workflow.definition, dict) else {"nodes": [], "edges": []}
+        workflow.definition
+        if isinstance(workflow.definition, dict)
+        else {"nodes": [], "edges": []}
     )
     nodes = definition.setdefault("nodes", [])
     if any(isinstance(n, dict) and str(n.get("id")) == str(node["id"]) for n in nodes):
@@ -1569,10 +1639,14 @@ async def _exec_delete_workflow_node(
     node_id = str(args.get("node_id") or "").strip()
     workflow = await check_workflow_access(workflow_id, ctx.user)
     definition = copy.deepcopy(
-        workflow.definition if isinstance(workflow.definition, dict) else {"nodes": [], "edges": []}
+        workflow.definition
+        if isinstance(workflow.definition, dict)
+        else {"nodes": [], "edges": []}
     )
     nodes = definition.get("nodes") or []
-    kept_nodes = [n for n in nodes if not (isinstance(n, dict) and str(n.get("id")) == node_id)]
+    kept_nodes = [
+        n for n in nodes if not (isinstance(n, dict) and str(n.get("id")) == node_id)
+    ]
     if len(kept_nodes) == len(nodes):
         raise BusinessError(
             code=ResponseCode.NOT_FOUND,
@@ -1650,7 +1724,9 @@ async def _exec_update_workflow_edges(
         )
     workflow = await check_workflow_access(workflow_id, ctx.user)
     definition = copy.deepcopy(
-        workflow.definition if isinstance(workflow.definition, dict) else {"nodes": [], "edges": []}
+        workflow.definition
+        if isinstance(workflow.definition, dict)
+        else {"nodes": [], "edges": []}
     )
     definition["edges"] = edges
     workflow.definition = definition

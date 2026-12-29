@@ -221,13 +221,17 @@ async def resolve_pending_interaction_for_activity(
     if run is None or run.status != AgentRunStatus.WAITING:
         return None
 
-    from app.models.tool_approval import ToolApprovalRequest, ToolExecution, ToolExecutionStatus
+    from app.models.tool_approval import (
+        ToolApprovalRequest,
+        ToolExecution,
+        ToolExecutionStatus,
+    )
 
     if activity.status == BotActivityStatus.WAITING_APPROVAL:
         execution = (
             await ToolExecution.filter(
                 agent_run_id=run.id,
-                status=ToolExecutionStatus.PENDING_APPROVAL,
+                status=ToolExecutionStatus.AWAITING_APPROVAL,
             )
             .order_by("-created_at")
             .first()
@@ -309,7 +313,7 @@ async def _resolve_target_agent(
             msg_key="agent_not_found",
             status_code=404,
         )
-    from app.api.deps import check_team_access
+    from app.api.team_access import check_team_access
 
     if agent.team_id is not None:
         await check_team_access(agent.team_id, user)
@@ -400,7 +404,7 @@ async def dispatch_bot_activity(
                 msg_key="workflow_not_found",
                 status_code=404,
             )
-        from app.api.deps import check_team_access
+        from app.api.team_access import check_team_access
 
         if workflow.team_id is not None:
             await check_team_access(workflow.team_id, user)
@@ -423,13 +427,26 @@ async def dispatch_bot_activity(
             callback_status=BotActivityCallbackStatus.PENDING,
             heartbeat_at=now_utc(),
         )
+        wf_run: WorkflowRun | None = None
         try:
-            from app.services.workflow import WorkflowOrchestrator
+            from app.models.workflow import TriggerType
+            from app.tasks.workflow import run_workflow_task
 
-            wf_run = await WorkflowOrchestrator.start_run(
-                workflow=workflow,
-                inputs=workflow_inputs or {"input": instruction},
+            effective_inputs = workflow_inputs or {"input": instruction}
+            wf_run = await WorkflowRun.create(
+                workflow_id=workflow.id,
+                trigger_type=TriggerType.MANUAL,
                 triggered_by_id=user.id,
+                is_debug=False,
+                status=RunStatus.PENDING,
+                inputs=effective_inputs,
+            )
+            run_workflow_task.delay(
+                run_id=str(wf_run.id),
+                workflow_id=str(workflow.id),
+                inputs=effective_inputs,
+                user_id=str(user.id),
+                team_id=str(workflow.team_id) if workflow.team_id else None,
             )
             activity.underlying_run_type = "workflow_run"
             activity.underlying_run_id = wf_run.id
@@ -445,6 +462,13 @@ async def dispatch_bot_activity(
                 ]
             )
         except Exception as exc:
+            if wf_run is not None:
+                wf_run.status = RunStatus.FAILED
+                wf_run.error_message = _truncate(str(exc), MAX_SUMMARY_CHARS)
+                wf_run.finished_at = now_utc()
+                await wf_run.save(
+                    update_fields=["status", "error_message", "finished_at"]
+                )
             activity.status = BotActivityStatus.FAILED
             activity.error_message = _truncate(str(exc), MAX_SUMMARY_CHARS)
             activity.finished_at = now_utc()
@@ -689,9 +713,7 @@ async def steer_bot_activity(
         activity.underlying_run_id = submission.run_id
         activity.status = BotActivityStatus.QUEUED
         activity.callback_status = BotActivityCallbackStatus.PENDING
-        activity.progress_summary = _truncate(
-            f"继续处理：{cleaned}", MAX_SUMMARY_CHARS
-        )
+        activity.progress_summary = _truncate(f"继续处理：{cleaned}", MAX_SUMMARY_CHARS)
         activity.error_message = None
         activity.finished_at = None
         activity.heartbeat_at = now_utc()
@@ -847,8 +869,12 @@ async def build_active_activities_ledger(
 
     lines = ["## Active & Recent Background Activities"]
     for item in items:
-        status = item.status.value if hasattr(item.status, "value") else str(item.status)
-        detail = item.progress_summary or item.result_summary or item.error_message or ""
+        status = (
+            item.status.value if hasattr(item.status, "value") else str(item.status)
+        )
+        detail = (
+            item.progress_summary or item.result_summary or item.error_message or ""
+        )
         snippet = _truncate(detail, 100) or ""
         suffix = f" — {snippet}" if snippet else ""
         lines.append(f"- [{status}] {item.title} (id={item.id}){suffix}")
@@ -1010,7 +1036,9 @@ async def sync_bot_activity_terminal(
             await _enqueue_callback(activity)
         return activity
     except Exception:
-        logger.warning("Failed to sync terminal state for run %s", run_id, exc_info=True)
+        logger.warning(
+            "Failed to sync terminal state for run %s", run_id, exc_info=True
+        )
         return None
 
 
@@ -1070,7 +1098,9 @@ class BotTimelineInjector:
                 raise LookupError(f"Bot conversation {bot_conversation_id} not found")
 
             last_msg = (
-                await Message.filter(conversation_id=bot_conversation_id, is_active=True)
+                await Message.filter(
+                    conversation_id=bot_conversation_id, is_active=True
+                )
                 .using_db(conn)
                 .order_by("-created_at")
                 .first()
@@ -1160,7 +1190,9 @@ def _format_fallback_callback_content(pending: list[BotActivity]) -> str:
         reason = item.error_message or "执行失败。"
         return f"**{item.title}** 执行失败：{reason}"
 
-    done_count = sum(1 for item in pending if item.status == BotActivityStatus.COMPLETED)
+    done_count = sum(
+        1 for item in pending if item.status == BotActivityStatus.COMPLETED
+    )
     fail_count = len(pending) - done_count
     lines = [
         f"本批次 {len(pending)} 个后台任务已结束（成功 {done_count}，失败 {fail_count}）："
@@ -1380,8 +1412,10 @@ async def deliver_bot_activity_callbacks(
         if not pending:
             return 0
         pending_ids = [item.id for item in pending]
-        await BotActivity.filter(id__in=pending_ids).using_db(conn).update(
-            callback_status=BotActivityCallbackStatus.COALESCING
+        await (
+            BotActivity.filter(id__in=pending_ids)
+            .using_db(conn)
+            .update(callback_status=BotActivityCallbackStatus.COALESCING)
         )
 
     user_id = pending[0].user_id
@@ -1397,12 +1431,15 @@ async def deliver_bot_activity_callbacks(
         notify_title = f"{len(pending)} 个后台任务已结束"
         linked_id = pending[0].id
 
-    content, model_used, token_usage, duration_ms = (
-        await synthesize_coordinator_callback_reply(
-            user_id=user_id,
-            bot_conversation_id=bot_conversation_id,
-            pending=pending,
-        )
+    (
+        content,
+        model_used,
+        token_usage,
+        duration_ms,
+    ) = await synthesize_coordinator_callback_reply(
+        user_id=user_id,
+        bot_conversation_id=bot_conversation_id,
+        pending=pending,
     )
     try:
         msg = await BotTimelineInjector.inject_message(
@@ -1471,7 +1508,8 @@ async def sweep_lost_bot_activities(max_age_seconds: int = 180) -> int:
                     await sync_bot_activity_terminal(
                         run.id,
                         status=BotActivityStatus.FAILED,
-                        error_message=run.error_message or "Task execution interrupted.",
+                        error_message=run.error_message
+                        or "Task execution interrupted.",
                     )
                     reconciled += 1
                 elif run.status == AgentRunStatus.STOPPED:

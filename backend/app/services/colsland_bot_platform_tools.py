@@ -177,11 +177,7 @@ async def build_colsland_bot_platform_tools(
 
 async def _resolve_user_approval_team_id(user: User) -> UUID | None:
     """Pick a stable team anchor for personal-Bot approval records."""
-    member = (
-        await TeamMember.filter(user_id=user.id)
-        .order_by("joined_at")
-        .first()
-    )
+    member = await TeamMember.filter(user_id=user.id).order_by("joined_at").first()
     if member is not None:
         return member.team_id
     if getattr(user, "is_superuser", False):
@@ -222,9 +218,7 @@ def _format_platform_tool_error(exc: Exception, tool_name: str) -> dict[str, Any
         return payload
     logger.exception("Colsland Bot platform tool %s failed: %s", tool_name, exc)
     return {
-        "error": exception_to_user_message(
-            exc, fallback_key="tool_execution_failed"
-        )
+        "error": exception_to_user_message(exc, fallback_key="tool_execution_failed")
     }
 
 
@@ -284,9 +278,7 @@ async def _execute_with_approval(
         "parameters": [],
         "definition_version": 1,
     }
-    definition = await get_builtin_definition(
-        team_id, spec.name, descriptor=descriptor
-    )
+    definition = await get_builtin_definition(team_id, spec.name, descriptor=descriptor)
 
     entrypoint = (
         coerce_execution_entrypoint(

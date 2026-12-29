@@ -1087,10 +1087,7 @@ async def execute_tool_call(
         from app.schemas.response import BusinessError
 
         try:
-            if (
-                is_colsland_bot_agent(agent)
-                and getattr(agent, "team_id", None) is None
-            ):
+            if is_colsland_bot_agent(agent) and getattr(agent, "team_id", None) is None:
                 from app.services.colsland_bot_tools import (
                     execute_colsland_bot_stored_tool,
                 )

@@ -312,7 +312,7 @@ def test_approval_history_with_result_reference_restores_readback_tool():
 async def test_result_reference_restores_readback_when_agent_has_no_tools(monkeypatch):
     from app.services import agent_run_worker as worker
 
-    async def no_tools(agent, user_id=None):
+    async def no_tools(agent, user_id=None, *, is_internal_worker=False):
         return []
 
     async def no_discovery(tools, *, payload, agent, user_id):
@@ -346,7 +346,7 @@ async def test_readback_schema_is_available_for_markers_created_during_recovery(
 ):
     from app.services import agent_run_worker as worker
 
-    async def no_tools(agent, user_id=None):
+    async def no_tools(agent, user_id=None, *, is_internal_worker=False):
         return []
 
     async def no_discovery(tools, *, payload, agent, user_id):
@@ -437,7 +437,7 @@ async def test_discovery_build_reuses_the_run_tool_identity_scope(monkeypatch):
     }
     captured: dict[str, Any] = {}
 
-    async def _load_tools(agent, user_id=None):
+    async def _load_tools(agent, user_id=None, *, is_internal_worker=False):
         captured["listing"] = current_tool_identity()
         return [
             _schema("ask_user", "Ask the user"),
@@ -517,7 +517,7 @@ async def test_document_run_exposes_snapshot_and_asset_tools(monkeypatch):
     from app.services import agent_run_worker as worker
     from app.services import document_agent
 
-    async def no_tools(agent, user_id=None):
+    async def no_tools(agent, user_id=None, *, is_internal_worker=False):
         return []
 
     async def context(_payload):
@@ -548,7 +548,7 @@ async def test_document_run_exposes_snapshot_and_asset_tools(monkeypatch):
 async def test_no_tools_and_no_result_reference_keeps_tool_list_empty(monkeypatch):
     from app.services import agent_run_worker as worker
 
-    async def no_tools(agent, user_id=None):
+    async def no_tools(agent, user_id=None, *, is_internal_worker=False):
         return []
 
     async def no_discovery(tools, *, payload, agent, user_id):

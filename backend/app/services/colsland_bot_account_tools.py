@@ -690,7 +690,9 @@ async def _exec_list_pending_approvals(
                 "execution_id": str(req.execution_id),
                 "operation": execution.operation if execution else None,
                 "run_kind": _enum_str(execution.run_kind) if execution else None,
-                "run_id": str(execution.run_id) if execution and execution.run_id else None,
+                "run_id": str(execution.run_id)
+                if execution and execution.run_id
+                else None,
                 "execution_status": _enum_str(execution.status) if execution else None,
                 "gate_kind": _enum_str(req.gate_kind),
                 "stage_index": req.stage_index,

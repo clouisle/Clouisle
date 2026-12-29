@@ -9,7 +9,7 @@ from tortoise import Tortoise
 
 from app.api import deps
 from app.main import app
-from app.models.agent import Conversation
+from app.models.agent import Conversation, Message, MessageRole
 from app.models.bot_activity import (
     BotActivity,
     BotActivityKind,
@@ -128,5 +128,176 @@ async def test_bot_activities_api_crud_and_idor():
                     assert cancel_resp.json()["data"]["status"] == "cancelled"
         finally:
             app.dependency_overrides.clear()
+    finally:
+        await Tortoise.close_connections()
+
+
+@pytest.mark.anyio
+async def test_bot_activities_detail_worker_messages_steer_and_sse_stream():
+    from app.api.v1.colsland.endpoints import bot as bot_endpoint
+
+    await _init_db()
+    try:
+        alice = await _create_user("alice")
+        _bot, bot_agent = await ensure_colsland_bot(alice)
+        conv = await Conversation.create(
+            id=uuid4(),
+            agent_id=bot_agent.id,
+            user_id=alice.id,
+            title="Primary",
+            is_internal_worker=False,
+        )
+        worker_conv = await Conversation.create(
+            id=uuid4(),
+            agent_id=bot_agent.id,
+            user_id=alice.id,
+            title="Worker",
+            is_internal_worker=True,
+        )
+        await Message.create(
+            id=uuid4(),
+            conversation_id=worker_conv.id,
+            role=MessageRole.ASSISTANT,
+            content="Worker output",
+            tool_name="search",
+            is_active=True,
+        )
+        activity = await BotActivity.create(
+            id=uuid4(),
+            user_id=alice.id,
+            bot_conversation_id=conv.id,
+            worker_conversation_id=worker_conv.id,
+            target_type=BotActivityTargetType.DEFAULT_WORKER,
+            target_id=bot_agent.id,
+            status=BotActivityStatus.RUNNING,
+            kind=BotActivityKind.TASK,
+            title="Running task",
+        )
+
+        # Detail includes worker messages
+        detail = await bot_endpoint.get_my_bot_activity_detail(
+            activity_id=activity.id,
+            current_user=alice,
+        )
+        assert detail["data"].worker_messages[0]["content"] == "Worker output"
+        assert detail["data"].worker_messages[0]["role"] == "assistant"
+        assert detail["data"].worker_messages[0]["tool_name"] == "search"
+
+        # List without conversation_id covers optional filter branch
+        listed = await bot_endpoint.list_my_bot_activities(
+            conversation_id=None,
+            limit=50,
+            current_user=alice,
+        )
+        assert listed["data"].active_count == 1
+
+        # Steer endpoint delegates to steer_bot_activity
+        with patch(
+            "app.api.v1.colsland.endpoints.bot.steer_bot_activity",
+            new=AsyncMock(
+                return_value={"mode": "steered", "activity": {"id": str(activity.id)}}
+            ),
+        ) as mock_steer:
+            steered = await bot_endpoint.steer_my_bot_activity(
+                activity_id=activity.id,
+                body=bot_endpoint.BotActivitySteerIn(instruction="Add summary"),
+                current_user=alice,
+            )
+            assert steered["data"]["mode"] == "steered"
+            mock_steer.assert_awaited_once()
+
+        # SSE stream with Redis pubsub: valid bytes event, invalid JSON, non-dict, error -> fallback + keepalive
+        class FakeRequest:
+            def __init__(self, checks: int):
+                self._left = checks
+
+            async def is_disconnected(self) -> bool:
+                if self._left <= 0:
+                    return True
+                self._left -= 1
+                return False
+
+        class FakePubSub:
+            def __init__(self, items):
+                self._items = list(items)
+                self.closed = False
+
+            async def subscribe(self, _channel: str) -> None:
+                return None
+
+            async def get_message(self, **_kwargs):
+                if not self._items:
+                    return None
+                item = self._items.pop(0)
+                if isinstance(item, Exception):
+                    raise item
+                return item
+
+            async def close(self) -> None:
+                self.closed = True
+
+        pubsub = FakePubSub(
+            [
+                {"data": b'{"event": "activity_patch", "data": {"id": "1"}}'},
+                {"data": "not-json"},
+                {"data": '{"event": "bad", "data": ["list"]}'},
+                None,
+                RuntimeError("redis dropped"),
+            ]
+        )
+
+        class FakeRedis:
+            def pubsub(self):
+                return pubsub
+
+        async def _consume(response):
+            chunks = []
+            async for chunk in response.body_iterator:
+                chunks.append(chunk.decode() if isinstance(chunk, bytes) else chunk)
+            return "".join(chunks)
+
+        with (
+            patch("app.core.redis.get_redis", new=AsyncMock(return_value=FakeRedis())),
+            patch("app.api.v1.colsland.endpoints.bot.asyncio.sleep", new=AsyncMock()),
+        ):
+            sse_resp = await bot_endpoint.stream_my_bot_activities(
+                request=FakeRequest(15),
+                conversation_id=None,
+                current_user=alice,
+            )
+            output = await _consume(sse_resp)
+            assert "event: snapshot" in output
+            assert "event: activity_patch" in output
+            assert ": keepalive" in output
+
+        # Redis unavailable on connect falls back to polling DB reconciliation
+        call_count = {"n": 0}
+        orig_load = bot_endpoint._load_activities_payload
+
+        async def _changing_load(user_id, conv_id, *, limit=50):
+            call_count["n"] += 1
+            data = await orig_load(user_id, conv_id, limit=limit)
+            if call_count["n"] >= 2:
+                data["items"] = [{"id": "changed"}]
+            return data
+
+        with (
+            patch(
+                "app.core.redis.get_redis",
+                new=AsyncMock(side_effect=RuntimeError("no redis")),
+            ),
+            patch("app.api.v1.colsland.endpoints.bot.asyncio.sleep", new=AsyncMock()),
+            patch(
+                "app.api.v1.colsland.endpoints.bot._load_activities_payload",
+                side_effect=_changing_load,
+            ),
+        ):
+            sse_resp2 = await bot_endpoint.stream_my_bot_activities(
+                request=FakeRequest(2),
+                conversation_id=conv.id,
+                current_user=alice,
+            )
+            output2 = await _consume(sse_resp2)
+            assert output2.count("event: snapshot") >= 2
     finally:
         await Tortoise.close_connections()

@@ -11,7 +11,11 @@ from app.models.skill import Skill
 from app.models.tool import Tool, ToolType
 from app.models.tool_approval import ToolApprovalRequest, ToolExecution
 from app.models.user import Permission, Role, Team, TeamMember, User
-from app.schemas.tool_approval import ApprovalRequestStatus, ApprovalVote, ToolExecutionStatus
+from app.schemas.tool_approval import (
+    ApprovalRequestStatus,
+    ApprovalVote,
+    ToolExecutionStatus,
+)
 from app.services import tool_approvals
 from app.services.colsland_bot import ensure_colsland_bot
 from app.services.colsland_bot_platform_tools import (
@@ -130,11 +134,16 @@ async def test_custom_tool_and_skill_authoring_lifecycle():
         )
         _, owner_bot = await ensure_colsland_bot(owner)
 
-        team = await Team.create(id=uuid4(), name="Auth Team", description="", owner=owner)
+        team = await Team.create(
+            id=uuid4(), name="Auth Team", description="", owner=owner
+        )
         await TeamMember.create(id=uuid4(), team=team, user=owner, role="owner")
 
         assert is_colsland_bot_platform_tool("platform_create_custom_tool") is True
-        assert get_colsland_bot_platform_tool_group("platform_create_custom_tool") == "Authoring"
+        assert (
+            get_colsland_bot_platform_tool_group("platform_create_custom_tool")
+            == "Authoring"
+        )
         clearable = get_colsland_bot_clearable_platform_tools()
         assert "platform_list_tools_and_skills" in clearable
         assert "platform_get_tool" in clearable
@@ -157,7 +166,9 @@ async def test_custom_tool_and_skill_authoring_lifecycle():
                     "http_config": {
                         "method": "GET",
                         "url": "https://example.com/api",
-                        "headers": {"Authorization": "Bearer sk-real-plaintext-secret-123456"},
+                        "headers": {
+                            "Authorization": "Bearer sk-real-plaintext-secret-123456"
+                        },
                     },
                 },
                 agent=owner_bot,
@@ -276,12 +287,18 @@ async def test_custom_tool_and_skill_authoring_lifecycle():
         assert fetched_tool["credentials_configured"] is False
         assert "error" in json.loads(
             await execute_colsland_bot_platform_tool(
-                "platform_get_tool", {"tool_id": str(uuid4())}, agent=owner_bot, user=owner
+                "platform_get_tool",
+                {"tool_id": str(uuid4())},
+                agent=owner_bot,
+                user=owner,
             )
         )
         assert "error" in json.loads(
             await execute_colsland_bot_platform_tool(
-                "platform_get_tool", {"tool_id": "bad-uuid"}, agent=owner_bot, user=owner
+                "platform_get_tool",
+                {"tool_id": "bad-uuid"},
+                agent=owner_bot,
+                user=owner,
             )
         )
         assert "error" in json.loads(
@@ -302,7 +319,10 @@ async def test_custom_tool_and_skill_authoring_lifecycle():
                     "description": "Echo v2",
                     "category": "api",
                     "visibility": "team",
-                    "http_config": {"method": "POST", "url": "https://api.example.com/v2"},
+                    "http_config": {
+                        "method": "POST",
+                        "url": "https://api.example.com/v2",
+                    },
                     "code_config": {},
                     "parameters": [{"name": "text", "type": "string"}],
                 },
@@ -320,11 +340,17 @@ async def test_custom_tool_and_skill_authoring_lifecycle():
                 user=owner,
             )
         )
-        assert json.loads(
-            await execute_colsland_bot_platform_tool(
-                "platform_update_custom_tool", {"tool_id": tool_id}, agent=owner_bot, user=owner
-            )
-        )["changed"] == []
+        assert (
+            json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "platform_update_custom_tool",
+                    {"tool_id": tool_id},
+                    agent=owner_bot,
+                    user=owner,
+                )
+            )["changed"]
+            == []
+        )
 
         # Builtin tool cannot be edited/deleted as custom tool.
         builtin_tool = await Tool.create(
@@ -368,7 +394,12 @@ async def test_custom_tool_and_skill_authoring_lifecycle():
         assert "error" in json.loads(
             await execute_colsland_bot_platform_tool(
                 "platform_create_skill",
-                {"team_id": str(team.id), "name": "", "display_name": "", "instructions": ""},
+                {
+                    "team_id": str(team.id),
+                    "name": "",
+                    "display_name": "",
+                    "instructions": "",
+                },
                 agent=owner_bot,
                 user=owner,
             )
@@ -408,14 +439,23 @@ async def test_custom_tool_and_skill_authoring_lifecycle():
         )
 
         # Get & update skill.
-        assert json.loads(
-            await execute_colsland_bot_platform_tool(
-                "platform_get_skill", {"skill_id": skill_id}, agent=owner_bot, user=owner
-            )
-        )["name"] == "qa_skill"
+        assert (
+            json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "platform_get_skill",
+                    {"skill_id": skill_id},
+                    agent=owner_bot,
+                    user=owner,
+                )
+            )["name"]
+            == "qa_skill"
+        )
         assert "error" in json.loads(
             await execute_colsland_bot_platform_tool(
-                "platform_get_skill", {"skill_id": str(uuid4())}, agent=owner_bot, user=owner
+                "platform_get_skill",
+                {"skill_id": str(uuid4())},
+                agent=owner_bot,
+                user=owner,
             )
         )
         updated_skill = json.loads(
@@ -436,11 +476,17 @@ async def test_custom_tool_and_skill_authoring_lifecycle():
         )
         assert updated_skill["success"] is True
         assert updated_skill["version"] == "1.1.0"
-        assert json.loads(
-            await execute_colsland_bot_platform_tool(
-                "platform_update_skill", {"skill_id": skill_id}, agent=owner_bot, user=owner
-            )
-        )["changed"] == []
+        assert (
+            json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "platform_update_skill",
+                    {"skill_id": skill_id},
+                    agent=owner_bot,
+                    user=owner,
+                )
+            )["changed"]
+            == []
+        )
 
         # List tools and skills (with & without filters).
         listed = json.loads(

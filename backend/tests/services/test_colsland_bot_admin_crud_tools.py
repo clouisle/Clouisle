@@ -13,7 +13,11 @@ from app.models.audit_log import AuditLog
 from app.models.model import Model, TeamModel
 from app.models.tool_approval import ToolApprovalRequest, ToolExecution
 from app.models.user import Permission, Role, Team, User
-from app.schemas.tool_approval import ApprovalRequestStatus, ApprovalVote, ToolExecutionStatus
+from app.schemas.tool_approval import (
+    ApprovalRequestStatus,
+    ApprovalVote,
+    ToolExecutionStatus,
+)
 from app.services import tool_approvals
 from app.services.colsland_bot import ensure_colsland_bot
 from app.services.colsland_bot_platform_tools import (
@@ -158,7 +162,9 @@ async def test_admin_models_and_team_models_crud_with_secret_masking():
             model_id = created["id"]
 
             # Audit log never contains raw api_key.
-            audit = await AuditLog.filter(action="create_model", resource_id=model_id).first()
+            audit = await AuditLog.filter(
+                action="create_model", resource_id=model_id
+            ).first()
             assert audit is not None
             assert secret_key not in json.dumps(audit.changes or {})
 
@@ -191,7 +197,9 @@ async def test_admin_models_and_team_models_crud_with_secret_masking():
 
         with patch(
             "app.services.colsland_bot_admin_crud_tools.admin_models_api.test_model_connection",
-            new=AsyncMock(return_value=SimpleNamespace(data={"success": True, "latency_ms": 42})),
+            new=AsyncMock(
+                return_value=SimpleNamespace(data={"success": True, "latency_ms": 42})
+            ),
         ):
             tested = json.loads(
                 await execute_colsland_bot_platform_tool(
@@ -211,7 +219,10 @@ async def test_admin_models_and_team_models_crud_with_secret_masking():
         )
         assert "error" in json.loads(
             await execute_colsland_bot_platform_tool(
-                "admin_delete_model", {"model_id": str(uuid4())}, agent=admin_bot, user=admin
+                "admin_delete_model",
+                {"model_id": str(uuid4())},
+                agent=admin_bot,
+                user=admin,
             )
         )
         assert "error" in json.loads(
@@ -327,7 +338,11 @@ async def test_admin_models_and_team_models_crud_with_secret_masking():
             )
             assert upd_m2["changed"] == ["capabilities"]
             noop_m2 = await _approve_and_resume(
-                "admin_update_model", {"model_id": m2["id"]}, agent=admin_bot, user=admin, call_id="u-model-noop"
+                "admin_update_model",
+                {"model_id": m2["id"]},
+                agent=admin_bot,
+                user=admin,
+                call_id="u-model-noop",
             )
             assert noop_m2["changed"] == []
             tm2 = await _approve_and_resume(
@@ -356,7 +371,9 @@ async def test_admin_users_and_roles_crud():
     try:
         admin = await _create_user("admin", is_superuser=True)
         _, admin_bot = await ensure_colsland_bot(admin)
-        await Team.create(id=uuid4(), name="Default", description="", owner=admin, is_default=True)
+        await Team.create(
+            id=uuid4(), name="Default", description="", owner=admin, is_default=True
+        )
         perm, _ = await Permission.get_or_create(
             code="project:read",
             defaults={"id": uuid4(), "scope": "project", "description": "read"},
@@ -393,17 +410,26 @@ async def test_admin_users_and_roles_crud():
         )
         assert "error" in json.loads(
             await execute_colsland_bot_platform_tool(
-                "admin_update_role", {"role_id": str(sys_role.id), "name": "H"}, agent=admin_bot, user=admin
+                "admin_update_role",
+                {"role_id": str(sys_role.id), "name": "H"},
+                agent=admin_bot,
+                user=admin,
             )
         )
         assert "error" in json.loads(
             await execute_colsland_bot_platform_tool(
-                "admin_delete_role", {"role_id": str(sys_role.id)}, agent=admin_bot, user=admin
+                "admin_delete_role",
+                {"role_id": str(sys_role.id)},
+                agent=admin_bot,
+                user=admin,
             )
         )
         assert "error" in json.loads(
             await execute_colsland_bot_platform_tool(
-                "admin_delete_role", {"role_id": str(uuid4())}, agent=admin_bot, user=admin
+                "admin_delete_role",
+                {"role_id": str(uuid4())},
+                agent=admin_bot,
+                user=admin,
             )
         )
 
@@ -465,12 +491,18 @@ async def test_admin_users_and_roles_crud():
         )
         assert "error" in json.loads(
             await execute_colsland_bot_platform_tool(
-                "admin_delete_user", {"user_id": str(admin.id)}, agent=admin_bot, user=admin
+                "admin_delete_user",
+                {"user_id": str(admin.id)},
+                agent=admin_bot,
+                user=admin,
             )
         )
         assert "error" in json.loads(
             await execute_colsland_bot_platform_tool(
-                "admin_delete_user", {"user_id": str(uuid4())}, agent=admin_bot, user=admin
+                "admin_delete_user",
+                {"user_id": str(uuid4())},
+                agent=admin_bot,
+                user=admin,
             )
         )
         assert "error" in json.loads(
@@ -497,12 +529,20 @@ async def test_admin_users_and_roles_crud():
 
         # Delete user then delete now-unused role.
         del_user = await _approve_and_resume(
-            "admin_delete_user", {"user_id": user_id}, agent=admin_bot, user=admin, call_id="d-user-1"
+            "admin_delete_user",
+            {"user_id": user_id},
+            agent=admin_bot,
+            user=admin,
+            call_id="d-user-1",
         )
         assert del_user["success"] is True
 
         del_role = await _approve_and_resume(
-            "admin_delete_role", {"role_id": role_id}, agent=admin_bot, user=admin, call_id="d-role-1"
+            "admin_delete_role",
+            {"role_id": role_id},
+            agent=admin_bot,
+            user=admin,
+            call_id="d-role-1",
         )
         assert del_role["success"] is True
 
@@ -511,7 +551,10 @@ async def test_admin_users_and_roles_crud():
         _, other_admin_bot = await ensure_colsland_bot(other_admin)
         assert "error" in json.loads(
             await execute_colsland_bot_platform_tool(
-                "admin_update_user", {"user_id": str(uuid4())}, agent=admin_bot, user=admin
+                "admin_update_user",
+                {"user_id": str(uuid4())},
+                agent=admin_bot,
+                user=admin,
             )
         )
         assert "error" in json.loads(
@@ -567,14 +610,25 @@ async def test_admin_users_and_roles_crud():
         # Role update edge cases: missing role, duplicate name, unknown permission, no-op.
         assert "error" in json.loads(
             await execute_colsland_bot_platform_tool(
-                "admin_update_role", {"role_id": str(uuid4())}, agent=admin_bot, user=admin
+                "admin_update_role",
+                {"role_id": str(uuid4())},
+                agent=admin_bot,
+                user=admin,
             )
         )
         r_a = await _approve_and_resume(
-            "admin_create_role", {"name": "RoleA"}, agent=admin_bot, user=admin, call_id="ra-1"
+            "admin_create_role",
+            {"name": "RoleA"},
+            agent=admin_bot,
+            user=admin,
+            call_id="ra-1",
         )
         r_b = await _approve_and_resume(
-            "admin_create_role", {"name": "RoleB"}, agent=admin_bot, user=admin, call_id="rb-1"
+            "admin_create_role",
+            {"name": "RoleB"},
+            agent=admin_bot,
+            user=admin,
+            call_id="rb-1",
         )
         assert "error" in json.loads(
             await execute_colsland_bot_platform_tool(
@@ -593,7 +647,11 @@ async def test_admin_users_and_roles_crud():
             )
         )
         noop_r = await _approve_and_resume(
-            "admin_update_role", {"role_id": r_b["id"]}, agent=admin_bot, user=admin, call_id="rb-noop"
+            "admin_update_role",
+            {"role_id": r_b["id"]},
+            agent=admin_bot,
+            user=admin,
+            call_id="rb-noop",
         )
         assert noop_r["changed"] == []
         assert other_admin_bot is not None

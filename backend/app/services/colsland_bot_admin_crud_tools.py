@@ -156,8 +156,14 @@ def _create_model_schema(_user: Any) -> dict[str, Any]:
                         "description": "Model type (chat, embedding, rerank, ocr, etc.).",
                     },
                     "provider_display_name": {"type": "string"},
-                    "base_url": {"type": "string", "description": "Optional custom API base URL."},
-                    "api_key": {"type": "string", "description": "Optional API key (masked in previews/logs/outputs)."},
+                    "base_url": {
+                        "type": "string",
+                        "description": "Optional custom API base URL.",
+                    },
+                    "api_key": {
+                        "type": "string",
+                        "description": "Optional API key (masked in previews/logs/outputs).",
+                    },
                     "context_length": {"type": "integer"},
                     "max_output_tokens": {"type": "integer"},
                     "capabilities": {"type": "object"},
@@ -249,7 +255,10 @@ def _update_model_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "model_id": {"type": "string", "description": "UUID of the model record."},
+                    "model_id": {
+                        "type": "string",
+                        "description": "UUID of the model record.",
+                    },
                     "name": {"type": "string"},
                     "provider_display_name": {"type": ["string", "null"]},
                     "base_url": {"type": ["string", "null"]},
@@ -368,7 +377,10 @@ def _delete_model_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "model_id": {"type": "string", "description": "UUID of the model record."},
+                    "model_id": {
+                        "type": "string",
+                        "description": "UUID of the model record.",
+                    },
                 },
                 "required": ["model_id"],
                 "additionalProperties": False,
@@ -463,9 +475,11 @@ async def _exec_set_default_model(
     args: dict[str, Any], ctx: BotPlatformToolContext
 ) -> str:
     model = await _load_model_or_404(args)
-    await Model.filter(model_type=model.model_type, is_default=True).exclude(
-        id=model.id
-    ).update(is_default=False)
+    await (
+        Model.filter(model_type=model.model_type, is_default=True)
+        .exclude(id=model.id)
+        .update(is_default=False)
+    )
     model.is_default = True
     await model.save(update_fields=["is_default"])
     await AuditLogService.log(
@@ -501,7 +515,10 @@ def _test_model_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "model_id": {"type": "string", "description": "UUID of the model record."},
+                    "model_id": {
+                        "type": "string",
+                        "description": "UUID of the model record.",
+                    },
                 },
                 "required": ["model_id"],
                 "additionalProperties": False,
@@ -513,7 +530,11 @@ def _test_model_schema(_user: Any) -> dict[str, Any]:
 async def _exec_test_model(args: dict[str, Any], ctx: BotPlatformToolContext) -> str:
     model_id = _parse_uuid(args.get("model_id"), field_name="model_id")
     res = await admin_models_api.test_model_connection(model_id, current_user=ctx.user)
-    payload = res.data.model_dump() if hasattr(res.data, "model_dump") else dict(res.data or {})
+    payload = (
+        res.data.model_dump()
+        if hasattr(res.data, "model_dump")
+        else dict(res.data or {})
+    )
     return json.dumps(payload, ensure_ascii=False)
 
 
@@ -597,7 +618,10 @@ async def _exec_add_team_model(
         daily_request_limit=args.get("daily_request_limit"),
         monthly_request_limit=args.get("monthly_request_limit"),
         is_enabled=bool(args.get("is_enabled", True)),
-        priority=int(args["priority"]) if isinstance(args.get("priority"), int) and not isinstance(args.get("priority"), bool) else 0,
+        priority=int(args["priority"])
+        if isinstance(args.get("priority"), int)
+        and not isinstance(args.get("priority"), bool)
+        else 0,
     )
     await AuditLogService.log(
         user=ctx.user,
@@ -611,7 +635,11 @@ async def _exec_add_team_model(
         changes=AuditLogService.build_changes(
             {}, AuditLogService.snapshot(tm, "team_model")
         ),
-        metadata={"team_id": str(team.id), "model_id": str(model.id), "source": "colsland_bot"},
+        metadata={
+            "team_id": str(team.id),
+            "model_id": str(model.id),
+            "source": "colsland_bot",
+        },
     )
     data = _serialize_team_model(tm)
     data["success"] = True
@@ -646,7 +674,11 @@ def _update_team_model_schema(_user: Any) -> dict[str, Any]:
 async def _load_team_model_or_404(args: dict[str, Any]) -> TeamModel:
     team_id = _parse_uuid(args.get("team_id"), field_name="team_id")
     model_id = _parse_uuid(args.get("model_id"), field_name="model_id")
-    tm = await TeamModel.filter(team_id=team_id, model_id=model_id).prefetch_related("model").first()
+    tm = (
+        await TeamModel.filter(team_id=team_id, model_id=model_id)
+        .prefetch_related("model")
+        .first()
+    )
     if tm is None:
         raise BusinessError(
             code=ResponseCode.TEAM_MODEL_NOT_FOUND,
@@ -802,10 +834,14 @@ async def _validate_create_user(args: dict[str, Any]) -> tuple[str, str, list[Ro
         raise BusinessError(
             code=ResponseCode.EMAIL_EXISTS, msg_key="user_with_email_exists"
         )
-    role_names = args.get("role_names") if isinstance(args.get("role_names"), list) else []
+    role_names = (
+        args.get("role_names") if isinstance(args.get("role_names"), list) else []
+    )
     roles: list[Role] = []
     if role_names:
-        roles = await Role.filter(name__in=[str(r) for r in role_names]).prefetch_related("permissions")
+        roles = await Role.filter(
+            name__in=[str(r) for r in role_names]
+        ).prefetch_related("permissions")
     return username, email, roles
 
 
@@ -850,7 +886,9 @@ async def _exec_create_user(args: dict[str, Any], ctx: BotPlatformToolContext) -
         operation="create",
         status="success",
         request=None,
-        changes=AuditLogService.build_changes({}, AuditLogService.snapshot(user, "user")),
+        changes=AuditLogService.build_changes(
+            {}, AuditLogService.snapshot(user, "user")
+        ),
         metadata={"roles": [r.name for r in roles], "source": "colsland_bot"},
     )
     return json.dumps(
@@ -943,9 +981,13 @@ async def _validate_update_user(
         updates["email"] = new_email
     roles: list[Role] | None = None
     if "role_names" in args and isinstance(args["role_names"], list):
-        roles = await Role.filter(name__in=[str(r) for r in args["role_names"]]).prefetch_related("permissions")
+        roles = await Role.filter(
+            name__in=[str(r) for r in args["role_names"]]
+        ).prefetch_related("permissions")
         for role in roles:
-            _reject_wildcard_for_non_superuser([p.code for p in role.permissions], ctx.user)
+            _reject_wildcard_for_non_superuser(
+                [p.code for p in role.permissions], ctx.user
+            )
     return target, updates, roles
 
 
@@ -987,7 +1029,9 @@ async def _exec_update_user(args: dict[str, Any], ctx: BotPlatformToolContext) -
             "user_id": str(target.id),
             "username": target.username,
             "email": target.email,
-            "roles": role_names_out if role_names_out is not None else [r.name for r in target.roles],
+            "roles": role_names_out
+            if role_names_out is not None
+            else [r.name for r in target.roles],
             "changed": changed,
         },
         ensure_ascii=False,
@@ -1010,7 +1054,9 @@ def _delete_user_schema(_user: Any) -> dict[str, Any]:
     }
 
 
-async def _load_deletable_user(args: dict[str, Any], ctx: BotPlatformToolContext) -> User:
+async def _load_deletable_user(
+    args: dict[str, Any], ctx: BotPlatformToolContext
+) -> User:
     user_id = _parse_uuid(args.get("user_id"), field_name="user_id")
     if user_id == ctx.user.id:
         raise BusinessError(

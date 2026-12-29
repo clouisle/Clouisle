@@ -113,9 +113,19 @@ def _obs_summary_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "period": {"type": "string", "enum": sorted(_VALID_OBS_PERIODS), "description": "Window: 15m, 1h (default), 24h, or 7d."},
-                    "team_id": {"type": "string", "description": "Optional team UUID filter."},
-                    "include_trend": {"type": "boolean", "description": "Include time-bucketed trend array (default false to keep output compact)."},
+                    "period": {
+                        "type": "string",
+                        "enum": sorted(_VALID_OBS_PERIODS),
+                        "description": "Window: 15m, 1h (default), 24h, or 7d.",
+                    },
+                    "team_id": {
+                        "type": "string",
+                        "description": "Optional team UUID filter.",
+                    },
+                    "include_trend": {
+                        "type": "boolean",
+                        "description": "Include time-bucketed trend array (default false to keep output compact).",
+                    },
                 },
                 "additionalProperties": False,
             },
@@ -150,12 +160,32 @@ def _obs_runs_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "period": {"type": "string", "enum": sorted(_VALID_OBS_PERIODS), "description": "Window: 15m, 1h (default), 24h, or 7d."},
-                    "source": {"type": "string", "enum": sorted(_VALID_OBS_SOURCES), "description": "Source: all (default), agent, or workflow."},
-                    "status": {"type": "string", "description": "Optional run status filter (e.g. failed, completed)."},
-                    "team_id": {"type": "string", "description": "Optional team UUID filter."},
-                    "cursor": {"type": "string", "description": "Opaque cursor from previous response."},
-                    "limit": {"type": "integer", "description": "Max runs (1-50, default 20)."},
+                    "period": {
+                        "type": "string",
+                        "enum": sorted(_VALID_OBS_PERIODS),
+                        "description": "Window: 15m, 1h (default), 24h, or 7d.",
+                    },
+                    "source": {
+                        "type": "string",
+                        "enum": sorted(_VALID_OBS_SOURCES),
+                        "description": "Source: all (default), agent, or workflow.",
+                    },
+                    "status": {
+                        "type": "string",
+                        "description": "Optional run status filter (e.g. failed, completed).",
+                    },
+                    "team_id": {
+                        "type": "string",
+                        "description": "Optional team UUID filter.",
+                    },
+                    "cursor": {
+                        "type": "string",
+                        "description": "Opaque cursor from previous response.",
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "description": "Max runs (1-50, default 20).",
+                    },
                 },
                 "additionalProperties": False,
             },
@@ -203,9 +233,19 @@ def _list_alerts_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "status": {"type": "string", "enum": sorted(_VALID_ALERT_STATUSES), "description": "active (default), resolved, or all."},
-                    "cursor": {"type": "string", "description": "Opaque cursor from previous response."},
-                    "limit": {"type": "integer", "description": "Max alerts (1-50, default 20)."},
+                    "status": {
+                        "type": "string",
+                        "enum": sorted(_VALID_ALERT_STATUSES),
+                        "description": "active (default), resolved, or all.",
+                    },
+                    "cursor": {
+                        "type": "string",
+                        "description": "Opaque cursor from previous response.",
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "description": "Max alerts (1-50, default 20).",
+                    },
                 },
                 "additionalProperties": False,
             },
@@ -240,7 +280,10 @@ def _ack_alert_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "alert_id": {"type": "string", "description": "UUID of the active alert event."},
+                    "alert_id": {
+                        "type": "string",
+                        "description": "UUID of the active alert event.",
+                    },
                 },
                 "required": ["alert_id"],
                 "additionalProperties": False,
@@ -310,8 +353,14 @@ def _move_project_asset_schema(_user: Any) -> dict[str, Any]:
                 "type": "object",
                 "properties": {
                     "project_id": {"type": "string", "description": "Project UUID."},
-                    "asset_id": {"type": "string", "description": "Project asset link UUID."},
-                    "folder_id": {"type": ["string", "null"], "description": "Target folder UUID, or null for root."},
+                    "asset_id": {
+                        "type": "string",
+                        "description": "Project asset link UUID.",
+                    },
+                    "folder_id": {
+                        "type": ["string", "null"],
+                        "description": "Target folder UUID, or null for root.",
+                    },
                 },
                 "required": ["project_id", "asset_id", "folder_id"],
                 "additionalProperties": False,
@@ -346,7 +395,10 @@ def _delete_project_asset_schema(_user: Any) -> dict[str, Any]:
                 "type": "object",
                 "properties": {
                     "project_id": {"type": "string", "description": "Project UUID."},
-                    "asset_id": {"type": "string", "description": "Project asset link UUID or underlying asset UUID."},
+                    "asset_id": {
+                        "type": "string",
+                        "description": "Project asset link UUID or underlying asset UUID.",
+                    },
                 },
                 "required": ["project_id", "asset_id"],
                 "additionalProperties": False,
@@ -410,7 +462,10 @@ def _list_todo_assignees_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "project_id": {"type": "string", "description": "Optional project UUID."},
+                    "project_id": {
+                        "type": "string",
+                        "description": "Optional project UUID.",
+                    },
                 },
                 "additionalProperties": False,
             },
@@ -454,7 +509,9 @@ def _get_todo_schema(_user: Any) -> dict[str, Any]:
 async def _exec_get_todo(args: dict[str, Any], ctx: BotPlatformToolContext) -> str:
     todo_id = _parse_uuid(args.get("todo_id"), field_name="todo_id")
     resp = await colsland_todos_api.get_todo(todo_id=todo_id, current_user=ctx.user)
-    return json.dumps(_round_floats(_resp_dict(resp["data"])), ensure_ascii=False, default=str)
+    return json.dumps(
+        _round_floats(_resp_dict(resp["data"])), ensure_ascii=False, default=str
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -471,9 +528,18 @@ def _add_kb_url_doc_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "kb_id": {"type": "string", "description": "UUID of the knowledge base."},
-                    "name": {"type": "string", "description": "Display name for the document."},
-                    "source_url": {"type": "string", "description": "Public HTTP/HTTPS URL to add."},
+                    "kb_id": {
+                        "type": "string",
+                        "description": "UUID of the knowledge base.",
+                    },
+                    "name": {
+                        "type": "string",
+                        "description": "Display name for the document.",
+                    },
+                    "source_url": {
+                        "type": "string",
+                        "description": "Public HTTP/HTTPS URL to add.",
+                    },
                 },
                 "required": ["kb_id", "name", "source_url"],
                 "additionalProperties": False,

@@ -3254,17 +3254,8 @@ msgstr "发布工作流"
 msgid "tool_platform_delete_workflow"
 msgstr "删除工作流"
 
-msgid "tool_approval_rejected"
-msgstr "工具执行已被审批人拒绝。"
-
-msgid "tool_approval_expired"
-msgstr "工具执行审批已过期，未能执行。"
-
 msgid "tool_approval_revoked"
 msgstr "工具执行在运行前已被撤销。"
-
-msgid "tool_approval_cancelled"
-msgstr "工具执行在运行前已被取消。"
 
 msgid "tool_approval_policy_denied"
 msgstr "工具执行被安全策略拒绝。"
@@ -4927,4 +4918,13 @@ msgstr "添加知识库网页文档"
 
 msgid "tool_platform_get_guide"
 msgstr "查看平台操作指南"
+
+msgid "bot_activity_not_found"
+msgstr "未找到对应的后台任务"
+
+msgid "bot_activity_limit_reached"
+msgstr "已达到最大并行后台任务数上限，请等待现有任务完成或先取消一个任务。"
+
+msgid "invalid_request"
+msgstr "无效的请求"
 

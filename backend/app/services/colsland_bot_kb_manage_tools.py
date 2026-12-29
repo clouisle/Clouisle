@@ -10,7 +10,10 @@ from uuid import UUID
 from tortoise.expressions import Q
 
 from app.api.v1.endpoints import knowledge_bases as kb_api
-from app.core.network_security import get_ssrf_allowed_targets, validate_external_http_url
+from app.core.network_security import (
+    get_ssrf_allowed_targets,
+    validate_external_http_url,
+)
 from app.models.knowledge_base import (
     Document,
     DocumentStatus,
@@ -152,7 +155,10 @@ def _get_kb_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "kb_id": {"type": "string", "description": "UUID of the knowledge base."},
+                    "kb_id": {
+                        "type": "string",
+                        "description": "UUID of the knowledge base.",
+                    },
                 },
                 "required": ["kb_id"],
                 "additionalProperties": False,
@@ -205,18 +211,39 @@ def _create_kb_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "team_id": {"type": "string", "description": "UUID of the owning team."},
-                    "name": {"type": "string", "description": "Unique knowledge base name within the team."},
-                    "description": {"type": "string", "description": "Optional description."},
-                    "icon": {"type": "string", "description": "Optional icon name or emoji."},
+                    "team_id": {
+                        "type": "string",
+                        "description": "UUID of the owning team.",
+                    },
+                    "name": {
+                        "type": "string",
+                        "description": "Unique knowledge base name within the team.",
+                    },
+                    "description": {
+                        "type": "string",
+                        "description": "Optional description.",
+                    },
+                    "icon": {
+                        "type": "string",
+                        "description": "Optional icon name or emoji.",
+                    },
                     "visibility": {
                         "type": "string",
                         "enum": sorted(_VALID_VISIBILITIES),
                         "description": "Visibility: private, team, or public (default private).",
                     },
-                    "embedding_model_id": {"type": "string", "description": "Optional authorized embedding model UUID."},
-                    "rerank_model_id": {"type": "string", "description": "Optional authorized rerank model UUID."},
-                    "settings": {"type": "object", "description": "Optional KnowledgeBaseSettings overrides."},
+                    "embedding_model_id": {
+                        "type": "string",
+                        "description": "Optional authorized embedding model UUID.",
+                    },
+                    "rerank_model_id": {
+                        "type": "string",
+                        "description": "Optional authorized rerank model UUID.",
+                    },
+                    "settings": {
+                        "type": "object",
+                        "description": "Optional KnowledgeBaseSettings overrides.",
+                    },
                 },
                 "required": ["team_id", "name"],
                 "additionalProperties": False,
@@ -308,9 +335,15 @@ def _update_kb_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "kb_id": {"type": "string", "description": "UUID of the knowledge base."},
+                    "kb_id": {
+                        "type": "string",
+                        "description": "UUID of the knowledge base.",
+                    },
                     "name": {"type": "string", "description": "New name."},
-                    "description": {"type": ["string", "null"], "description": "New description."},
+                    "description": {
+                        "type": ["string", "null"],
+                        "description": "New description.",
+                    },
                     "icon": {"type": ["string", "null"], "description": "New icon."},
                     "visibility": {
                         "type": "string",
@@ -421,7 +454,10 @@ def _delete_kb_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "kb_id": {"type": "string", "description": "UUID of the knowledge base to delete."},
+                    "kb_id": {
+                        "type": "string",
+                        "description": "UUID of the knowledge base to delete.",
+                    },
                 },
                 "required": ["kb_id"],
                 "additionalProperties": False,
@@ -497,8 +533,14 @@ def _share_kb_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "kb_id": {"type": "string", "description": "UUID of the knowledge base."},
-                    "target_team_id": {"type": "string", "description": "UUID of the target team."},
+                    "kb_id": {
+                        "type": "string",
+                        "description": "UUID of the knowledge base.",
+                    },
+                    "target_team_id": {
+                        "type": "string",
+                        "description": "UUID of the target team.",
+                    },
                     "action": {
                         "type": "string",
                         "enum": sorted(_VALID_SHARE_ACTIONS),
@@ -521,7 +563,9 @@ async def _validate_share_kb_args(
     args: dict[str, Any], ctx: BotPlatformToolContext
 ) -> tuple[KnowledgeBase, Team, str, str]:
     kb_id = _parse_uuid(args.get("kb_id"), field_name="kb_id")
-    target_team_id = _parse_uuid(args.get("target_team_id"), field_name="target_team_id")
+    target_team_id = _parse_uuid(
+        args.get("target_team_id"), field_name="target_team_id"
+    )
     action = str(args.get("action") or "share").strip().lower()
     if action not in _VALID_SHARE_ACTIONS:
         raise BusinessError(
@@ -529,9 +573,11 @@ async def _validate_share_kb_args(
             msg_key="validation_error",
             data={"field": "action", "allowed": sorted(_VALID_SHARE_ACTIONS)},
         )
-    permission = str(
-        args.get("permission") or KnowledgeBaseSharePermission.READ_ONLY.value
-    ).strip().lower()
+    permission = (
+        str(args.get("permission") or KnowledgeBaseSharePermission.READ_ONLY.value)
+        .strip()
+        .lower()
+    )
     if permission not in _VALID_SHARE_PERMISSIONS:
         raise BusinessError(
             code=ResponseCode.VALIDATION_ERROR,
@@ -616,7 +662,10 @@ async def _exec_share_kb(args: dict[str, Any], ctx: BotPlatformToolContext) -> s
             changes=AuditLogService.build_changes(
                 {}, AuditLogService.snapshot(share, "knowledge_base_share")
             ),
-            metadata={"shared_with_team_id": str(target_team.id), "source": "colsland_bot"},
+            metadata={
+                "shared_with_team_id": str(target_team.id),
+                "source": "colsland_bot",
+            },
         )
         return json.dumps(
             {
@@ -679,11 +728,26 @@ def _list_kb_documents_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "kb_id": {"type": "string", "description": "UUID of the knowledge base."},
-                    "status": {"type": "string", "description": "Optional status filter (pending, processing, completed, error)."},
-                    "search": {"type": "string", "description": "Optional filename/name substring filter."},
-                    "limit": {"type": "integer", "description": "Max documents to return (1-100, default 20)."},
-                    "offset": {"type": "integer", "description": "Zero-based pagination offset (continue with next_offset)."},
+                    "kb_id": {
+                        "type": "string",
+                        "description": "UUID of the knowledge base.",
+                    },
+                    "status": {
+                        "type": "string",
+                        "description": "Optional status filter (pending, processing, completed, error).",
+                    },
+                    "search": {
+                        "type": "string",
+                        "description": "Optional filename/name substring filter.",
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "description": "Max documents to return (1-100, default 20).",
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "description": "Zero-based pagination offset (continue with next_offset).",
+                    },
                 },
                 "required": ["kb_id"],
                 "additionalProperties": False,
@@ -706,7 +770,9 @@ async def _exec_list_kb_documents(
     if status:
         query = query.filter(status=status)
     if search:
-        query = query.filter(Q(name__icontains=search) | Q(source_url__icontains=search))
+        query = query.filter(
+            Q(name__icontains=search) | Q(source_url__icontains=search)
+        )
 
     total = await query.count()
     docs = await query.order_by("-created_at").offset(offset).limit(limit)
@@ -745,15 +811,24 @@ def _add_kb_document_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "kb_id": {"type": "string", "description": "UUID of the knowledge base."},
+                    "kb_id": {
+                        "type": "string",
+                        "description": "UUID of the knowledge base.",
+                    },
                     "mode": {
                         "type": "string",
                         "enum": sorted(_VALID_ADD_MODES),
                         "description": "Input source: text, markdown, or url.",
                     },
                     "name": {"type": "string", "description": "Document display name."},
-                    "content": {"type": "string", "description": "Inline text/markdown content (for mode text/markdown)."},
-                    "source_url": {"type": "string", "description": "Public HTTP/HTTPS URL (for mode url)."},
+                    "content": {
+                        "type": "string",
+                        "description": "Inline text/markdown content (for mode text/markdown).",
+                    },
+                    "source_url": {
+                        "type": "string",
+                        "description": "Public HTTP/HTTPS URL (for mode url).",
+                    },
                     "auto_process": {
                         "type": "boolean",
                         "description": "If true, immediately dispatch async chunking & embedding (default false).",
@@ -825,7 +900,9 @@ async def _exec_add_kb_document(
         filename = name if name.lower().endswith(ext) else f"{name}{ext}"
         file_path = document_processor.get_storage_path(kb.id, filename)
         await document_processor.save_file(content_bytes, file_path)
-        doc_type = DocumentType.MD.value if mode == "markdown" else DocumentType.TXT.value
+        doc_type = (
+            DocumentType.MD.value if mode == "markdown" else DocumentType.TXT.value
+        )
         doc = await Document.create(
             knowledge_base=kb,
             name=filename,
@@ -887,8 +964,14 @@ def _reindex_kb_document_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "kb_id": {"type": "string", "description": "UUID of the knowledge base."},
-                    "doc_id": {"type": "string", "description": "UUID of the document."},
+                    "kb_id": {
+                        "type": "string",
+                        "description": "UUID of the knowledge base.",
+                    },
+                    "doc_id": {
+                        "type": "string",
+                        "description": "UUID of the document.",
+                    },
                 },
                 "required": ["kb_id", "doc_id"],
                 "additionalProperties": False,
@@ -991,8 +1074,14 @@ def _delete_kb_document_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "kb_id": {"type": "string", "description": "UUID of the knowledge base."},
-                    "doc_id": {"type": "string", "description": "UUID of the document to delete."},
+                    "kb_id": {
+                        "type": "string",
+                        "description": "UUID of the knowledge base.",
+                    },
+                    "doc_id": {
+                        "type": "string",
+                        "description": "UUID of the document to delete.",
+                    },
                 },
                 "required": ["kb_id", "doc_id"],
                 "additionalProperties": False,

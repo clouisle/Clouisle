@@ -92,7 +92,9 @@ def _resp_dict(data: Any) -> dict[str, Any]:
     return dict(data) if isinstance(data, dict) else {}
 
 
-def _paginate_meta(total: int, offset: int, limit: int, returned: int) -> dict[str, Any]:
+def _paginate_meta(
+    total: int, offset: int, limit: int, returned: int
+) -> dict[str, Any]:
     consumed = offset + returned
     has_more = consumed < total
     return {
@@ -114,7 +116,9 @@ def _round_floats(value: Any, ndigits: int = 4) -> Any:
     return value
 
 
-def _truncate_text(value: str | None, max_len: int = _MAX_CONTENT_PREVIEW) -> str | None:
+def _truncate_text(
+    value: str | None, max_len: int = _MAX_CONTENT_PREVIEW
+) -> str | None:
     if value is None or len(value) <= max_len:
         return value
     return f"{value[:max_len]}..."
@@ -137,10 +141,22 @@ def _list_permissions_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "scope": {"type": "string", "description": "Optional permission scope filter (e.g. user, kb, team)."},
-                    "search": {"type": "string", "description": "Optional substring filter matching code or description."},
-                    "limit": {"type": "integer", "description": "Max items (1-200, default 100)."},
-                    "offset": {"type": "integer", "description": "Zero-based pagination offset (continue with next_offset)."},
+                    "scope": {
+                        "type": "string",
+                        "description": "Optional permission scope filter (e.g. user, kb, team).",
+                    },
+                    "search": {
+                        "type": "string",
+                        "description": "Optional substring filter matching code or description.",
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "description": "Max items (1-200, default 100).",
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "description": "Zero-based pagination offset (continue with next_offset).",
+                    },
                 },
                 "additionalProperties": False,
             },
@@ -199,7 +215,10 @@ def _unpublish_workflow_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "workflow_id": {"type": "string", "description": "UUID of the workflow."},
+                    "workflow_id": {
+                        "type": "string",
+                        "description": "UUID of the workflow.",
+                    },
                 },
                 "required": ["workflow_id"],
                 "additionalProperties": False,
@@ -261,7 +280,10 @@ def _duplicate_workflow_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "workflow_id": {"type": "string", "description": "UUID of the workflow to copy."},
+                    "workflow_id": {
+                        "type": "string",
+                        "description": "UUID of the workflow to copy.",
+                    },
                 },
                 "required": ["workflow_id"],
                 "additionalProperties": False,
@@ -305,9 +327,18 @@ def _list_tool_shares_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "tool_id": {"type": "string", "description": "UUID of the custom tool."},
-                    "limit": {"type": "integer", "description": "Max items (1-100, default 50)."},
-                    "offset": {"type": "integer", "description": "Zero-based pagination offset (continue with next_offset)."},
+                    "tool_id": {
+                        "type": "string",
+                        "description": "UUID of the custom tool.",
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "description": "Max items (1-100, default 50).",
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "description": "Zero-based pagination offset (continue with next_offset).",
+                    },
                 },
                 "required": ["tool_id"],
                 "additionalProperties": False,
@@ -364,7 +395,10 @@ def _unshare_tool_schema(_user: Any) -> dict[str, Any]:
                 "type": "object",
                 "properties": {
                     "tool_id": {"type": "string", "description": "UUID of the tool."},
-                    "team_id": {"type": "string", "description": "UUID of the target team to unshare from."},
+                    "team_id": {
+                        "type": "string",
+                        "description": "UUID of the target team to unshare from.",
+                    },
                 },
                 "required": ["tool_id", "team_id"],
                 "additionalProperties": False,
@@ -398,9 +432,7 @@ async def _prepare_unshare_tool_approval(
     )
 
 
-async def _exec_unshare_tool(
-    args: dict[str, Any], ctx: BotPlatformToolContext
-) -> str:
+async def _exec_unshare_tool(args: dict[str, Any], ctx: BotPlatformToolContext) -> str:
     tool_id = _parse_uuid(args.get("tool_id"), field_name="tool_id")
     target_team_id = _parse_uuid(args.get("team_id"), field_name="team_id")
     await tools_api.unshare_tool(
@@ -428,7 +460,10 @@ def _duplicate_tool_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "tool_id": {"type": "string", "description": "UUID of the tool to duplicate."},
+                    "tool_id": {
+                        "type": "string",
+                        "description": "UUID of the tool to duplicate.",
+                    },
                 },
                 "required": ["tool_id"],
                 "additionalProperties": False,
@@ -473,9 +508,18 @@ def _list_kb_shares_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "kb_id": {"type": "string", "description": "UUID of the knowledge base (use list_knowledge_bases to find IDs)."},
-                    "limit": {"type": "integer", "description": "Max items (1-100, default 50)."},
-                    "offset": {"type": "integer", "description": "Zero-based pagination offset (continue with next_offset)."},
+                    "kb_id": {
+                        "type": "string",
+                        "description": "UUID of the knowledge base (use list_knowledge_bases to find IDs).",
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "description": "Max items (1-100, default 50).",
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "description": "Zero-based pagination offset (continue with next_offset).",
+                    },
                 },
                 "required": ["kb_id"],
                 "additionalProperties": False,
@@ -526,8 +570,14 @@ def _unshare_kb_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "kb_id": {"type": "string", "description": "UUID of the knowledge base."},
-                    "team_id": {"type": "string", "description": "UUID of the target team to unshare from."},
+                    "kb_id": {
+                        "type": "string",
+                        "description": "UUID of the knowledge base.",
+                    },
+                    "team_id": {
+                        "type": "string",
+                        "description": "UUID of the target team to unshare from.",
+                    },
                 },
                 "required": ["kb_id", "team_id"],
                 "additionalProperties": False,
@@ -561,9 +611,7 @@ async def _prepare_unshare_kb_approval(
     )
 
 
-async def _exec_unshare_kb(
-    args: dict[str, Any], ctx: BotPlatformToolContext
-) -> str:
+async def _exec_unshare_kb(args: dict[str, Any], ctx: BotPlatformToolContext) -> str:
     kb_id = _parse_uuid(args.get("kb_id"), field_name="kb_id")
     target_team_id = _parse_uuid(args.get("team_id"), field_name="team_id")
     await kb_api.unshare_knowledge_base(
@@ -591,8 +639,14 @@ def _get_kb_document_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "kb_id": {"type": "string", "description": "UUID of the knowledge base (use list_knowledge_bases to find IDs)."},
-                    "doc_id": {"type": "string", "description": "UUID of the document."},
+                    "kb_id": {
+                        "type": "string",
+                        "description": "UUID of the knowledge base (use list_knowledge_bases to find IDs).",
+                    },
+                    "doc_id": {
+                        "type": "string",
+                        "description": "UUID of the document.",
+                    },
                 },
                 "required": ["kb_id", "doc_id"],
                 "additionalProperties": False,
@@ -644,7 +698,10 @@ def _get_kb_stats_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "kb_id": {"type": "string", "description": "UUID of the knowledge base (use list_knowledge_bases to find IDs)."},
+                    "kb_id": {
+                        "type": "string",
+                        "description": "UUID of the knowledge base (use list_knowledge_bases to find IDs).",
+                    },
                 },
                 "required": ["kb_id"],
                 "additionalProperties": False,
@@ -653,9 +710,7 @@ def _get_kb_stats_schema(_user: Any) -> dict[str, Any]:
     }
 
 
-async def _exec_get_kb_stats(
-    args: dict[str, Any], ctx: BotPlatformToolContext
-) -> str:
+async def _exec_get_kb_stats(args: dict[str, Any], ctx: BotPlatformToolContext) -> str:
     kb_id = _parse_uuid(args.get("kb_id"), field_name="kb_id")
     resp = await kb_api.get_knowledge_base_stats(kb_id=kb_id, current_user=ctx.user)
     data = _resp_dict(resp["data"])
@@ -689,10 +744,22 @@ def _get_conversation_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "conversation_id": {"type": "string", "description": "UUID of your conversation."},
-                    "limit": {"type": "integer", "description": "Max messages to return (1-50, default 20)."},
-                    "offset": {"type": "integer", "description": "Zero-based pagination offset (continue with next_offset)."},
-                    "max_content_chars": {"type": "integer", "description": "Max chars per message content (100-4000, default 1000)."},
+                    "conversation_id": {
+                        "type": "string",
+                        "description": "UUID of your conversation.",
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "description": "Max messages to return (1-50, default 20).",
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "description": "Zero-based pagination offset (continue with next_offset).",
+                    },
+                    "max_content_chars": {
+                        "type": "integer",
+                        "description": "Max chars per message content (100-4000, default 1000).",
+                    },
                 },
                 "required": ["conversation_id"],
                 "additionalProperties": False,
@@ -797,9 +864,16 @@ def _update_me_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "username": {"type": "string", "description": "New unique username."},
+                    "username": {
+                        "type": "string",
+                        "description": "New unique username.",
+                    },
                     "avatar_url": {"type": "string", "description": "New avatar URL."},
-                    "locale": {"type": "string", "enum": ["zh", "en"], "description": "Preferred UI locale."},
+                    "locale": {
+                        "type": "string",
+                        "enum": ["zh", "en"],
+                        "description": "Preferred UI locale.",
+                    },
                 },
                 "additionalProperties": False,
             },
@@ -890,9 +964,18 @@ def _list_memory_relations_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "relation_type": {"type": "string", "description": "Optional relation type filter."},
-                    "limit": {"type": "integer", "description": "Max items (1-50, default 20)."},
-                    "offset": {"type": "integer", "description": "Zero-based pagination offset (continue with next_offset)."},
+                    "relation_type": {
+                        "type": "string",
+                        "description": "Optional relation type filter.",
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "description": "Max items (1-50, default 20).",
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "description": "Zero-based pagination offset (continue with next_offset).",
+                    },
                 },
                 "additionalProperties": False,
             },
@@ -945,7 +1028,10 @@ def _delete_memory_relation_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "relation_id": {"type": "string", "description": "UUID of the memory relation."},
+                    "relation_id": {
+                        "type": "string",
+                        "description": "UUID of the memory relation.",
+                    },
                 },
                 "required": ["relation_id"],
                 "additionalProperties": False,
@@ -958,9 +1044,11 @@ async def _load_owned_memory_relation(
     args: dict[str, Any], ctx: BotPlatformToolContext
 ) -> MemoryRelation:
     relation_id = _parse_uuid(args.get("relation_id"), field_name="relation_id")
-    rel = await MemoryRelation.filter(id=relation_id).prefetch_related(
-        "source_entity", "target_entity"
-    ).first()
+    rel = (
+        await MemoryRelation.filter(id=relation_id)
+        .prefetch_related("source_entity", "target_entity")
+        .first()
+    )
     if rel is None:
         raise BusinessError(
             code=ResponseCode.NOT_FOUND,

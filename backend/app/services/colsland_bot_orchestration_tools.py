@@ -134,10 +134,7 @@ def _extract_workflow_inputs_schema(definition: Any) -> list[dict[str, Any]]:
         if node_type not in {"start", "user_input", "trigger"}:
             continue
         raw_vars = (
-            data.get("parameters")
-            or data.get("variables")
-            or data.get("inputs")
-            or []
+            data.get("parameters") or data.get("variables") or data.get("inputs") or []
         )
         if not isinstance(raw_vars, list):
             continue
@@ -206,9 +203,7 @@ def _is_valid_file_item(item: Any) -> bool:
     return False
 
 
-def _validate_workflow_inputs(
-    definition: Any, raw_inputs: dict[str, Any]
-) -> None:
+def _validate_workflow_inputs(definition: Any, raw_inputs: dict[str, Any]) -> None:
     """Validate required fields and file/image types before creating a WorkflowRun."""
     schema_inputs = _extract_workflow_inputs_schema(definition)
     if not schema_inputs:
@@ -331,7 +326,11 @@ async def _serialize_workflow_run(
         .order_by("created_at")
     )
     pending_pause = next(
-        (p for p in reversed(pauses) if _enum_str(p.status) == PauseRequestStatus.PENDING.value),
+        (
+            p
+            for p in reversed(pauses)
+            if _enum_str(p.status) == PauseRequestStatus.PENDING.value
+        ),
         None,
     )
     resolved_pauses = [
@@ -446,15 +445,31 @@ def _list_workflows_schema(_user: User) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "team_id": {"type": "string", "description": "Optional team UUID filter."},
+                    "team_id": {
+                        "type": "string",
+                        "description": "Optional team UUID filter.",
+                    },
                     "status": {
                         "type": "string",
                         "enum": ["draft", "published"],
                         "description": "Optional status filter (prefer 'published' before running).",
                     },
-                    "keyword": {"type": "string", "description": "Optional name/description search keyword."},
-                    "limit": {"type": "integer", "minimum": 1, "maximum": 50, "default": 20},
-                    "offset": {"type": "integer", "minimum": 0, "default": 0, "description": "Zero-based pagination offset (continue with next_offset)."},
+                    "keyword": {
+                        "type": "string",
+                        "description": "Optional name/description search keyword.",
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 50,
+                        "default": 20,
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "default": 0,
+                        "description": "Zero-based pagination offset (continue with next_offset).",
+                    },
                 },
             },
         },
@@ -474,10 +489,17 @@ async def _exec_list_workflows(
             raise BusinessError(
                 code=ResponseCode.VALIDATION_ERROR,
                 msg_key="validation_error",
-                data={"field": "status", "allowed_values": [s.value for s in WorkflowStatus]},
+                data={
+                    "field": "status",
+                    "allowed_values": [s.value for s in WorkflowStatus],
+                },
             ) from exc
     raw_keyword = arguments.get("keyword")
-    keyword = raw_keyword.strip() if isinstance(raw_keyword, str) and raw_keyword.strip() else None
+    keyword = (
+        raw_keyword.strip()
+        if isinstance(raw_keyword, str) and raw_keyword.strip()
+        else None
+    )
     limit = _clamp_int(arguments.get("limit"), default=20, minimum=1, maximum=50)
     offset = _clamp_int(arguments.get("offset"), default=0, minimum=0, maximum=100_000)
 
@@ -586,7 +608,10 @@ def _run_workflow_schema(_user: User) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "workflow_id": {"type": "string", "description": "Published workflow UUID."},
+                    "workflow_id": {
+                        "type": "string",
+                        "description": "Published workflow UUID.",
+                    },
                     "inputs": {
                         "type": "object",
                         "description": "Workflow input key/value pairs matching platform_get_workflow.",
@@ -686,7 +711,12 @@ def _get_workflow_run_schema(_user: User) -> dict[str, Any]:
                         "type": "string",
                         "description": "Workflow UUID to list your recent runs when run_id is omitted.",
                     },
-                    "limit": {"type": "integer", "minimum": 1, "maximum": 20, "default": 10},
+                    "limit": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 20,
+                        "default": 10,
+                    },
                     "max_output_chars": {
                         "type": "integer",
                         "minimum": 200,
@@ -788,7 +818,10 @@ def _cancel_workflow_run_schema(_user: User) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "run_id": {"type": "string", "description": "WorkflowRun UUID to cancel."},
+                    "run_id": {
+                        "type": "string",
+                        "description": "WorkflowRun UUID to cancel.",
+                    },
                 },
                 "required": ["run_id"],
             },
@@ -865,15 +898,31 @@ def _list_agents_schema(_user: User) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "team_id": {"type": "string", "description": "Optional team UUID filter."},
+                    "team_id": {
+                        "type": "string",
+                        "description": "Optional team UUID filter.",
+                    },
                     "status": {
                         "type": "string",
                         "enum": ["draft", "published"],
                         "description": "Optional status filter (prefer 'published' before calling).",
                     },
-                    "keyword": {"type": "string", "description": "Optional name/description filter."},
-                    "limit": {"type": "integer", "minimum": 1, "maximum": 50, "default": 20},
-                    "offset": {"type": "integer", "minimum": 0, "default": 0, "description": "Zero-based pagination offset (continue with next_offset)."},
+                    "keyword": {
+                        "type": "string",
+                        "description": "Optional name/description filter.",
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 50,
+                        "default": 20,
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "default": 0,
+                        "description": "Zero-based pagination offset (continue with next_offset).",
+                    },
                 },
             },
         },
@@ -885,9 +934,17 @@ async def _exec_list_agents(
 ) -> str:
     team_id = _parse_optional_uuid(arguments.get("team_id"), field_name="team_id")
     raw_status = arguments.get("status")
-    status = str(raw_status).strip() if isinstance(raw_status, str) and raw_status.strip() else None
+    status = (
+        str(raw_status).strip()
+        if isinstance(raw_status, str) and raw_status.strip()
+        else None
+    )
     raw_keyword = arguments.get("keyword")
-    keyword = raw_keyword.strip() if isinstance(raw_keyword, str) and raw_keyword.strip() else None
+    keyword = (
+        raw_keyword.strip()
+        if isinstance(raw_keyword, str) and raw_keyword.strip()
+        else None
+    )
     limit = _clamp_int(arguments.get("limit"), default=20, minimum=1, maximum=50)
     offset = _clamp_int(arguments.get("offset"), default=0, minimum=0, maximum=100_000)
 
@@ -953,8 +1010,14 @@ def _call_agent_schema(_user: User) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "agent_id": {"type": "string", "description": "Target published Agent UUID."},
-                    "message": {"type": "string", "description": "Task instruction or question for the agent."},
+                    "agent_id": {
+                        "type": "string",
+                        "description": "Target published Agent UUID.",
+                    },
+                    "message": {
+                        "type": "string",
+                        "description": "Task instruction or question for the agent.",
+                    },
                     "conversation_id": {
                         "type": "string",
                         "description": "Optional existing conversation UUID to continue with that agent.",
@@ -1125,7 +1188,10 @@ def _cancel_agent_run_schema(_user: User) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "run_id": {"type": "string", "description": "AgentRun UUID to stop."},
+                    "run_id": {
+                        "type": "string",
+                        "description": "AgentRun UUID to stop.",
+                    },
                 },
                 "required": ["run_id"],
             },
@@ -1182,7 +1248,9 @@ async def _exec_cancel_agent_run(
         cancelled = updated is not None
 
     refreshed = await AgentRun.get_or_none(id=run.id)
-    status_str = _enum_str(refreshed.status) if refreshed is not None else _enum_str(run.status)
+    status_str = (
+        _enum_str(refreshed.status) if refreshed is not None else _enum_str(run.status)
+    )
     await AuditLogService.log(
         user=ctx.user,
         action="cancel_agent_run",

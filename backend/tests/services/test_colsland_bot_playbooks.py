@@ -83,7 +83,9 @@ async def test_platform_get_guide_permission_scoping_and_rendering():
         plain_guide_schema = next(
             s for s in plain_schemas if s["function"]["name"] == "platform_get_guide"
         )
-        assert plain_guide_schema["function"]["parameters"]["properties"]["topic"]["enum"] == [
+        assert plain_guide_schema["function"]["parameters"]["properties"]["topic"][
+            "enum"
+        ] == [
             "index",
             "navigation",
             "workspace",
@@ -99,7 +101,10 @@ async def test_platform_get_guide_permission_scoping_and_rendering():
         # Plain user cannot load admin-ops or app-authoring or unknown topics.
         assert "error" in json.loads(
             await execute_colsland_bot_platform_tool(
-                "platform_get_guide", {"topic": "admin-ops"}, agent=plain_bot, user=plain
+                "platform_get_guide",
+                {"topic": "admin-ops"},
+                agent=plain_bot,
+                user=plain,
             )
         )
         assert "error" in json.loads(
@@ -126,7 +131,10 @@ async def test_platform_get_guide_permission_scoping_and_rendering():
         # Delegated admin permission sees admin-ops.
         ops_guide = json.loads(
             await execute_colsland_bot_platform_tool(
-                "platform_get_guide", {"topic": "admin-ops"}, agent=ops_bot, user=ops_admin
+                "platform_get_guide",
+                {"topic": "admin-ops"},
+                agent=ops_bot,
+                user=ops_admin,
             )
         )
         assert "admin_create_model" in ops_guide["guide"]

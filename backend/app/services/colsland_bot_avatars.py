@@ -12,7 +12,13 @@ from tortoise.transactions import in_transaction
 from app.core.config import API_V1_PREFIX
 from app.core.timezone import now_utc
 from app.models.agent import Agent
-from app.models.asset import Asset, AssetScopeRef, AssetSource, AssetStatus, MessageAsset
+from app.models.asset import (
+    Asset,
+    AssetScopeRef,
+    AssetSource,
+    AssetStatus,
+    MessageAsset,
+)
 from app.models.colsland import Project, ProjectAsset
 from app.models.im import ImMessage
 from app.models.site_setting import SiteSetting

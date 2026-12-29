@@ -144,9 +144,7 @@ async def resolve_colsland_bot_stored_tools(
             .prefetch_related("team", "created_by")
             .order_by("-updated_at")
         )
-        rows.sort(
-            key=lambda item: (0 if item.team_id in user_team_ids else 1,)
-        )
+        rows.sort(key=lambda item: (0 if item.team_id in user_team_ids else 1,))
         for tool in rows:
             candidates[tool.id] = (tool, tool.team_id, False)
     elif user_team_ids:
@@ -237,7 +235,9 @@ async def resolve_colsland_bot_skills(user: User) -> list[AuthorizedBotSkill]:
         )
         rows.sort(
             key=lambda item: (
-                0 if item.team_id is None else (1 if item.team_id in user_team_ids else 2),
+                0
+                if item.team_id is None
+                else (1 if item.team_id in user_team_ids else 2),
             )
         )
     else:
@@ -279,15 +279,11 @@ async def build_colsland_bot_builtin_tools() -> list[dict[str, Any]]:
         for schema in tool_registry.to_openai_sandbox_tools([name]):
             add(schema)
 
-    if await Model.filter(
-        model_type=ModelType.TEXT_TO_IMAGE, is_enabled=True
-    ).exists():
+    if await Model.filter(model_type=ModelType.TEXT_TO_IMAGE, is_enabled=True).exists():
         for schema in tool_registry.to_openai_tools(["generate_image"]):
             add(schema)
 
-    if await Model.filter(
-        model_type=ModelType.TEXT_TO_VIDEO, is_enabled=True
-    ).exists():
+    if await Model.filter(model_type=ModelType.TEXT_TO_VIDEO, is_enabled=True).exists():
         for schema in tool_registry.to_openai_tools(["generate_video"]):
             add(schema)
 
@@ -370,8 +366,12 @@ async def build_colsland_bot_discoverable_tools(
 
     for skill_entry in await resolve_colsland_bot_skills(user):
         schema = SkillService.to_tool_info(skill_entry.skill).to_openai_schema()
-        tag = f"[Team: {skill_entry.team_name}]" if skill_entry.team_name else "[System]"
-        base_desc = schema["function"].get("description") or skill_entry.skill.display_name
+        tag = (
+            f"[Team: {skill_entry.team_name}]" if skill_entry.team_name else "[System]"
+        )
+        base_desc = (
+            schema["function"].get("description") or skill_entry.skill.display_name
+        )
         schema["function"]["description"] = f"{tag} {base_desc}".strip()
         schemas.append(schema)
 
@@ -389,7 +389,9 @@ def _make_tool_call_context(
 ) -> ToolCallContext:
     runtime = current_tool_identity()
     entrypoint = (
-        coerce_execution_entrypoint(runtime.entrypoint, default=ExecutionEntrypoint.CHAT.value)
+        coerce_execution_entrypoint(
+            runtime.entrypoint, default=ExecutionEntrypoint.CHAT.value
+        )
         if runtime is not None
         else ExecutionEntrypoint.AGENT_RUN
     )
@@ -469,9 +471,7 @@ async def build_colsland_bot_lazy_mcp_loaders(
                 )
                 resolved_conn, _binding = await _with_tool_guidance(
                     captured_entry.tool,
-                    resolve_tool_connection(
-                        captured_entry.tool, context, "list:tools"
-                    ),
+                    resolve_tool_connection(captured_entry.tool, context, "list:tools"),
                 )
                 mcp_config = await _with_tool_guidance(
                     captured_entry.tool,

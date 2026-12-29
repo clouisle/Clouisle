@@ -369,7 +369,11 @@ async def execute_coordinator_tool(
                     status=AgentStatus.PUBLISHED,
                 ).limit(30)
                 for ag in agents:
-                    if keyword and keyword not in (ag.name or "").lower() and keyword not in (ag.description or "").lower():
+                    if (
+                        keyword
+                        and keyword not in (ag.name or "").lower()
+                        and keyword not in (ag.description or "").lower()
+                    ):
                         continue
                     agents_list.append(
                         {
@@ -383,7 +387,11 @@ async def execute_coordinator_tool(
                     status=WorkflowStatus.PUBLISHED,
                 ).limit(30)
                 for wf in workflows:
-                    if keyword and keyword not in (wf.name or "").lower() and keyword not in (wf.description or "").lower():
+                    if (
+                        keyword
+                        and keyword not in (wf.name or "").lower()
+                        and keyword not in (wf.description or "").lower()
+                    ):
                         continue
                     workflows_list.append(
                         {

@@ -12,7 +12,11 @@ from app.models.agent import Agent, AgentStatus
 from app.models.tool_approval import ToolApprovalRequest, ToolExecution
 from app.models.user import Permission, Role, Team, TeamMember, User
 from app.models.workflow import Workflow, WorkflowStatus
-from app.schemas.tool_approval import ApprovalRequestStatus, ApprovalVote, ToolExecutionStatus
+from app.schemas.tool_approval import (
+    ApprovalRequestStatus,
+    ApprovalVote,
+    ToolExecutionStatus,
+)
 from app.services import tool_approvals
 from app.services.colsland_bot import ensure_colsland_bot
 from app.services.colsland_bot_platform_tools import (
@@ -126,11 +130,16 @@ async def test_agent_authoring_lifecycle_and_bot_protection():
             ),
         )
         _, owner_bot = await ensure_colsland_bot(owner)
-        team = await Team.create(id=uuid4(), name="App Team", description="", owner=owner)
+        team = await Team.create(
+            id=uuid4(), name="App Team", description="", owner=owner
+        )
         await TeamMember.create(id=uuid4(), team=team, user=owner, role="owner")
 
         assert is_colsland_bot_platform_tool("platform_create_agent") is True
-        assert get_colsland_bot_platform_tool_group("platform_create_agent") == "AppAuthoring"
+        assert (
+            get_colsland_bot_platform_tool_group("platform_create_agent")
+            == "AppAuthoring"
+        )
         clearable = get_colsland_bot_clearable_platform_tools()
         assert "platform_get_agent" in clearable
         assert "platform_inspect_workflow_nodes" in clearable
@@ -217,11 +226,17 @@ async def test_agent_authoring_lifecycle_and_bot_protection():
         agent_id = created["id"]
 
         # Get & update agent.
-        assert json.loads(
-            await execute_colsland_bot_platform_tool(
-                "platform_get_agent", {"agent_id": agent_id}, agent=owner_bot, user=owner
-            )
-        )["name"] == "QA Agent"
+        assert (
+            json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "platform_get_agent",
+                    {"agent_id": agent_id},
+                    agent=owner_bot,
+                    user=owner,
+                )
+            )["name"]
+            == "QA Agent"
+        )
 
         updated = json.loads(
             await execute_colsland_bot_platform_tool(
@@ -270,11 +285,17 @@ async def test_agent_authoring_lifecycle_and_bot_protection():
                 user=owner,
             )
         )
-        assert json.loads(
-            await execute_colsland_bot_platform_tool(
-                "platform_update_agent", {"agent_id": agent_id}, agent=owner_bot, user=owner
-            )
-        )["changed"] == []
+        assert (
+            json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "platform_update_agent",
+                    {"agent_id": agent_id},
+                    agent=owner_bot,
+                    user=owner,
+                )
+            )["changed"]
+            == []
+        )
 
         # Duplicate agent.
         dup = json.loads(
@@ -334,7 +355,9 @@ async def test_workflow_authoring_lifecycle_and_validation():
             ),
         )
         _, owner_bot = await ensure_colsland_bot(owner)
-        team = await Team.create(id=uuid4(), name="WF Team", description="", owner=owner)
+        team = await Team.create(
+            id=uuid4(), name="WF Team", description="", owner=owner
+        )
         await TeamMember.create(id=uuid4(), team=team, user=owner, role="owner")
 
         # Validation edges on create.
@@ -430,20 +453,31 @@ async def test_workflow_authoring_lifecycle_and_validation():
                 user=owner,
             )
         )
-        assert json.loads(
-            await execute_colsland_bot_platform_tool(
-                "platform_update_workflow_meta",
-                {"workflow_id": wf_id},
-                agent=owner_bot,
-                user=owner,
-            )
-        )["changed"] == []
+        assert (
+            json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "platform_update_workflow_meta",
+                    {"workflow_id": wf_id},
+                    agent=owner_bot,
+                    user=owner,
+                )
+            )["changed"]
+            == []
+        )
 
         # Real (unmocked) ExecutionPlan.from_workflow validates user_input -> answer graphs.
         real_graph_def = {
             "nodes": [
-                {"id": "user_input-1", "type": "user_input", "data": {"label": "Start", "config": {}}},
-                {"id": "answer-1", "type": "answer", "data": {"label": "Answer", "config": {}}},
+                {
+                    "id": "user_input-1",
+                    "type": "user_input",
+                    "data": {"label": "Start", "config": {}},
+                },
+                {
+                    "id": "answer-1",
+                    "type": "answer",
+                    "data": {"label": "Answer", "config": {}},
+                },
             ],
             "edges": [{"id": "e1", "source": "user_input-1", "target": "answer-1"}],
         }
@@ -462,8 +496,16 @@ async def test_workflow_authoring_lifecycle_and_validation():
         # Seed a valid start->end graph and test node inspection, clone, node update, publish, delete.
         valid_def = {
             "nodes": [
-                {"id": "n_start", "type": "start", "data": {"label": "Start", "config": {}}},
-                {"id": "n_end", "type": "answer", "data": {"label": "Answer", "config": {}}},
+                {
+                    "id": "n_start",
+                    "type": "start",
+                    "data": {"label": "Start", "config": {}},
+                },
+                {
+                    "id": "n_end",
+                    "type": "answer",
+                    "data": {"label": "Answer", "config": {}},
+                },
             ],
             "edges": [{"id": "e1", "source": "n_start", "target": "n_end"}],
         }

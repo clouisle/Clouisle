@@ -87,7 +87,9 @@ async def _load_non_bot_agent(
             code=ResponseCode.PERMISSION_DENIED,
             msg_key="permission_denied",
             status_code=403,
-            data={"detail": "personal Colsland Bot cannot be modified through authoring tools"},
+            data={
+                "detail": "personal Colsland Bot cannot be modified through authoring tools"
+            },
         )
     return agent
 
@@ -204,10 +206,16 @@ def _create_agent_schema(_user: Any) -> dict[str, Any]:
                     "name": {"type": "string"},
                     "description": {"type": "string"},
                     "icon": {"type": "string"},
-                    "model_id": {"type": "string", "description": "Optional TeamModel UUID."},
+                    "model_id": {
+                        "type": "string",
+                        "description": "Optional TeamModel UUID.",
+                    },
                     "system_prompt": {"type": "string"},
                     "max_iterations": {"type": "integer"},
-                    "visibility": {"type": "string", "enum": sorted(_VALID_AGENT_VISIBILITIES)},
+                    "visibility": {
+                        "type": "string",
+                        "enum": sorted(_VALID_AGENT_VISIBILITIES),
+                    },
                     "rag_mode": {"type": "string", "enum": sorted(_VALID_RAG_MODES)},
                     "enable_memory": {"type": "boolean"},
                     "enable_attachments": {"type": "boolean"},
@@ -265,7 +273,9 @@ async def _exec_create_agent(args: dict[str, Any], ctx: BotPlatformToolContext) 
         enable_memory=bool(args.get("enable_memory", False)),
         enable_attachments=bool(args.get("enable_attachments", False)),
         enable_user_input_request=bool(args.get("enable_user_input_request", False)),
-        tools_config=args.get("tools_config") if isinstance(args.get("tools_config"), list) else [],
+        tools_config=args.get("tools_config")
+        if isinstance(args.get("tools_config"), list)
+        else [],
         created_by=ctx.user,
         is_colsland_bot=False,
     )
@@ -278,7 +288,9 @@ async def _exec_create_agent(args: dict[str, Any], ctx: BotPlatformToolContext) 
         operation="create",
         status="success",
         request=None,
-        changes=AuditLogService.build_changes({}, AuditLogService.snapshot(agent, "agent")),
+        changes=AuditLogService.build_changes(
+            {}, AuditLogService.snapshot(agent, "agent")
+        ),
         metadata={"team_id": str(team.id), "source": "colsland_bot"},
     )
     data = _serialize_agent_detail(agent)
@@ -302,7 +314,10 @@ def _update_agent_schema(_user: Any) -> dict[str, Any]:
                     "name": {"type": "string"},
                     "description": {"type": ["string", "null"]},
                     "icon": {"type": ["string", "null"]},
-                    "model_id": {"type": ["string", "null"], "description": "Optional TeamModel UUID to bind (null clears)."},
+                    "model_id": {
+                        "type": ["string", "null"],
+                        "description": "Optional TeamModel UUID to bind (null clears).",
+                    },
                     "knowledge_base_ids": {
                         "type": "array",
                         "items": {"type": "string"},
@@ -310,7 +325,10 @@ def _update_agent_schema(_user: Any) -> dict[str, Any]:
                     },
                     "system_prompt": {"type": ["string", "null"]},
                     "max_iterations": {"type": "integer"},
-                    "visibility": {"type": "string", "enum": sorted(_VALID_AGENT_VISIBILITIES)},
+                    "visibility": {
+                        "type": "string",
+                        "enum": sorted(_VALID_AGENT_VISIBILITIES),
+                    },
                     "rag_mode": {"type": "string", "enum": sorted(_VALID_RAG_MODES)},
                     "enable_memory": {"type": "boolean"},
                     "enable_attachments": {"type": "boolean"},
@@ -365,7 +383,11 @@ async def _exec_update_agent(args: dict[str, Any], ctx: BotPlatformToolContext) 
                 ]
             )
         changed.append("knowledge_base_ids")
-    if "max_iterations" in args and isinstance(args["max_iterations"], int) and not isinstance(args["max_iterations"], bool):
+    if (
+        "max_iterations" in args
+        and isinstance(args["max_iterations"], int)
+        and not isinstance(args["max_iterations"], bool)
+    ):
         agent.max_iterations = max(1, min(args["max_iterations"], 200))
         changed.append("max_iterations")
     if "visibility" in args and args["visibility"] is not None:
@@ -374,7 +396,10 @@ async def _exec_update_agent(args: dict[str, Any], ctx: BotPlatformToolContext) 
             raise BusinessError(
                 code=ResponseCode.VALIDATION_ERROR,
                 msg_key="validation_error",
-                data={"field": "visibility", "allowed": sorted(_VALID_AGENT_VISIBILITIES)},
+                data={
+                    "field": "visibility",
+                    "allowed": sorted(_VALID_AGENT_VISIBILITIES),
+                },
             )
         agent.visibility = AgentVisibility(vis)
         changed.append("visibility")
@@ -429,7 +454,10 @@ def _duplicate_agent_schema(_user: Any) -> dict[str, Any]:
                 "type": "object",
                 "properties": {
                     "agent_id": {"type": "string"},
-                    "name": {"type": "string", "description": "Optional name for the copy."},
+                    "name": {
+                        "type": "string",
+                        "description": "Optional name for the copy.",
+                    },
                 },
                 "required": ["agent_id"],
                 "additionalProperties": False,
@@ -438,7 +466,9 @@ def _duplicate_agent_schema(_user: Any) -> dict[str, Any]:
     }
 
 
-async def _exec_duplicate_agent(args: dict[str, Any], ctx: BotPlatformToolContext) -> str:
+async def _exec_duplicate_agent(
+    args: dict[str, Any], ctx: BotPlatformToolContext
+) -> str:
     source_id = _parse_uuid(args.get("agent_id"), field_name="agent_id")
     source = await _load_non_bot_agent(source_id, ctx)
     new_name = _clean_optional_str(args.get("name")) or f"{source.name} (Copy)"
@@ -469,7 +499,9 @@ async def _exec_duplicate_agent(args: dict[str, Any], ctx: BotPlatformToolContex
         operation="create",
         status="success",
         request=None,
-        changes=AuditLogService.build_changes({}, AuditLogService.snapshot(clone, "agent")),
+        changes=AuditLogService.build_changes(
+            {}, AuditLogService.snapshot(clone, "agent")
+        ),
         metadata={"duplicated_from": str(source.id), "source": "colsland_bot"},
     )
     data = _serialize_agent_detail(clone)
@@ -556,7 +588,9 @@ async def _exec_publish_agent(args: dict[str, Any], ctx: BotPlatformToolContext)
     )
 
 
-async def _exec_unpublish_agent(args: dict[str, Any], ctx: BotPlatformToolContext) -> str:
+async def _exec_unpublish_agent(
+    args: dict[str, Any], ctx: BotPlatformToolContext
+) -> str:
     agent_id = _parse_uuid(args.get("agent_id"), field_name="agent_id")
     agent = await _load_non_bot_agent(agent_id, ctx)
     old_status = _enum_str(agent.status)
@@ -659,7 +693,9 @@ async def _exec_inspect_workflow_nodes(
         {
             "id": str(node.get("id")),
             "type": node.get("type"),
-            "label": (node.get("data") or {}).get("label") if isinstance(node.get("data"), dict) else None,
+            "label": (node.get("data") or {}).get("label")
+            if isinstance(node.get("data"), dict)
+            else None,
         }
         for node in nodes
         if isinstance(node, dict)
@@ -704,7 +740,10 @@ def _create_workflow_schema(_user: Any) -> dict[str, Any]:
                         "enum": sorted(_VALID_WORKFLOW_VISIBILITIES),
                         "description": "Visibility within the team (default private: creator-only until changed to team).",
                     },
-                    "source_workflow_id": {"type": "string", "description": "Optional workflow UUID to clone."},
+                    "source_workflow_id": {
+                        "type": "string",
+                        "description": "Optional workflow UUID to clone.",
+                    },
                 },
                 "required": ["team_id", "name"],
                 "additionalProperties": False,
@@ -713,7 +752,9 @@ def _create_workflow_schema(_user: Any) -> dict[str, Any]:
     }
 
 
-async def _exec_create_workflow(args: dict[str, Any], ctx: BotPlatformToolContext) -> str:
+async def _exec_create_workflow(
+    args: dict[str, Any], ctx: BotPlatformToolContext
+) -> str:
     team_id = _parse_uuid(args.get("team_id"), field_name="team_id")
     team = await check_team_access(team_id, ctx.user)
     name = _clean_optional_str(args.get("name"))
@@ -728,7 +769,10 @@ async def _exec_create_workflow(args: dict[str, Any], ctx: BotPlatformToolContex
         raise BusinessError(
             code=ResponseCode.VALIDATION_ERROR,
             msg_key="validation_error",
-            data={"field": "visibility", "allowed": sorted(_VALID_WORKFLOW_VISIBILITIES)},
+            data={
+                "field": "visibility",
+                "allowed": sorted(_VALID_WORKFLOW_VISIBILITIES),
+            },
         )
     source_id = _parse_optional_uuid(
         args.get("source_workflow_id"), field_name="source_workflow_id"
@@ -796,7 +840,10 @@ def _update_workflow_meta_schema(_user: Any) -> dict[str, Any]:
                         "enum": sorted(_VALID_WORKFLOW_VISIBILITIES),
                         "description": "Visibility within the team (default private: creator-only until changed to team).",
                     },
-                    "trigger_type": {"type": "string", "enum": sorted(_VALID_TRIGGER_TYPES)},
+                    "trigger_type": {
+                        "type": "string",
+                        "enum": sorted(_VALID_TRIGGER_TYPES),
+                    },
                     "variables": {"type": "array", "items": {"type": "object"}},
                 },
                 "required": ["workflow_id"],
@@ -833,7 +880,10 @@ async def _exec_update_workflow_meta(
             raise BusinessError(
                 code=ResponseCode.VALIDATION_ERROR,
                 msg_key="validation_error",
-                data={"field": "visibility", "allowed": sorted(_VALID_WORKFLOW_VISIBILITIES)},
+                data={
+                    "field": "visibility",
+                    "allowed": sorted(_VALID_WORKFLOW_VISIBILITIES),
+                },
             )
         workflow.visibility = WorkflowVisibility(vis)
         changed.append("visibility")
@@ -889,7 +939,10 @@ def _update_workflow_node_schema(_user: Any) -> dict[str, Any]:
                     "workflow_id": {"type": "string"},
                     "node_id": {"type": "string"},
                     "label": {"type": "string"},
-                    "config_patch": {"type": "object", "description": "Shallow patch merged into node.data.config."},
+                    "config_patch": {
+                        "type": "object",
+                        "description": "Shallow patch merged into node.data.config.",
+                    },
                 },
                 "required": ["workflow_id", "node_id"],
                 "additionalProperties": False,
@@ -911,7 +964,9 @@ async def _exec_update_workflow_node(
         )
     workflow = await check_workflow_access(workflow_id, ctx.user)
     definition = copy.deepcopy(
-        workflow.definition if isinstance(workflow.definition, dict) else {"nodes": [], "edges": []}
+        workflow.definition
+        if isinstance(workflow.definition, dict)
+        else {"nodes": [], "edges": []}
     )
     nodes = definition.get("nodes") if isinstance(definition.get("nodes"), list) else []
     target = next(
@@ -1081,7 +1136,9 @@ async def _prepare_delete_workflow_approval(
     )
 
 
-async def _exec_delete_workflow(args: dict[str, Any], ctx: BotPlatformToolContext) -> str:
+async def _exec_delete_workflow(
+    args: dict[str, Any], ctx: BotPlatformToolContext
+) -> str:
     workflow_id = _parse_uuid(args.get("workflow_id"), field_name="workflow_id")
     workflow = await check_workflow_access(workflow_id, ctx.user)
     audit_before = AuditLogService.snapshot(workflow, "workflow")

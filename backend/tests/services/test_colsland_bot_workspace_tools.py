@@ -25,7 +25,11 @@ from app.models.colsland import (
 from app.models.tool_approval import ToolApprovalRequest, ToolExecution
 from app.models.user import Permission, Role, Team, TeamMember, User
 from app.schemas.response import BusinessError, ResponseCode
-from app.schemas.tool_approval import ApprovalRequestStatus, ApprovalVote, ToolExecutionStatus
+from app.schemas.tool_approval import (
+    ApprovalRequestStatus,
+    ApprovalVote,
+    ToolExecutionStatus,
+)
 from app.services import tool_approvals
 from app.services.colsland_bot import ensure_colsland_bot
 from app.services.colsland_bot_platform_tools import (
@@ -197,7 +201,9 @@ async def test_platform_tool_registry_rbac_discovery_and_error_handling():
         assert zh_names["colsland_restore_from_trash"] == "从回收站恢复"
 
         # Progressive disclosure hides all colsland_* tools until discovered & loaded.
-        tools = await chat_api.get_agent_tools(admin_bot, user_id=admin.id)
+        tools = await chat_api.get_agent_tools(
+            admin_bot, user_id=admin.id, is_internal_worker=True
+        )
         state = await build_tool_discovery(tools, agent=admin_bot, user_id=admin.id)
         assert state is not None
         visible = {t["function"]["name"] for t in state.tools_for_turn()}
@@ -278,7 +284,10 @@ async def test_platform_tool_registry_rbac_discovery_and_error_handling():
             name="colsland_test_unavail",
             group="Colsland",
             display_name_key="tool_colsland_list_todos",
-            build_schema=lambda _u: {"type": "function", "function": {"name": "colsland_test_unavail"}},
+            build_schema=lambda _u: {
+                "type": "function",
+                "function": {"name": "colsland_test_unavail"},
+            },
             execute=_boom,
             is_available=_unavailable,
         )
@@ -286,7 +295,10 @@ async def test_platform_tool_registry_rbac_discovery_and_error_handling():
             name="colsland_test_boom",
             group="Colsland",
             display_name_key="tool_colsland_list_todos",
-            build_schema=lambda _u: {"type": "function", "function": {"name": "colsland_test_boom"}},
+            build_schema=lambda _u: {
+                "type": "function",
+                "function": {"name": "colsland_test_boom"},
+            },
             execute=_boom,
         )
         registry_mod.register_bot_platform_tool(test_spec_unavail)
@@ -314,7 +326,9 @@ async def test_platform_tool_registry_rbac_discovery_and_error_handling():
 async def test_colsland_bot_todo_tools_end_to_end():
     await _init_db()
     try:
-        alice = await _create_user("alice", permissions=("project:read", "project:update"))
+        alice = await _create_user(
+            "alice", permissions=("project:read", "project:update")
+        )
         bob = await _create_user("bob", permissions=("project:read",))
         admin = await _create_user("admin", is_superuser=True)
         team_a = await Team.create(id=uuid4(), name="Team Alpha")
@@ -390,7 +404,12 @@ async def test_colsland_bot_todo_tools_end_to_end():
         listed_mine = json.loads(
             await chat_tools_api.execute_tool_call(
                 "colsland_list_todos",
-                {"keyword": "coffee", "status": ["todo"], "priority": ["high"], "limit": "bad"},
+                {
+                    "keyword": "coffee",
+                    "status": ["todo"],
+                    "priority": ["high"],
+                    "limit": "bad",
+                },
                 agent=alice_bot,
                 user=alice,
             )
@@ -402,7 +421,11 @@ async def test_colsland_bot_todo_tools_end_to_end():
         team_list = json.loads(
             await chat_tools_api.execute_tool_call(
                 "colsland_list_todos",
-                {"scope": "team", "team_id": str(team_a.id), "project_id": str(project.id)},
+                {
+                    "scope": "team",
+                    "team_id": str(team_a.id),
+                    "project_id": str(project.id),
+                },
                 agent=alice_bot,
                 user=alice,
             )
@@ -444,7 +467,9 @@ async def test_colsland_bot_todo_tools_end_to_end():
         assert updated["title"] == "Buy coffee"
         assert updated["status"] == "done"
         assert updated["due_date"] is None
-        assert await TodoStatusEvent.filter(todo_id=personal["id"], status="done").exists()
+        assert await TodoStatusEvent.filter(
+            todo_id=personal["id"], status="done"
+        ).exists()
         update_log = await AuditLog.filter(
             action="update_todo", resource_id=personal["id"]
         ).first()
@@ -470,7 +495,9 @@ async def test_colsland_bot_todo_tools_end_to_end():
 async def test_colsland_bot_project_and_document_tools_end_to_end():
     await _init_db()
     try:
-        alice = await _create_user("alice", permissions=("project:read", "project:update"))
+        alice = await _create_user(
+            "alice", permissions=("project:read", "project:update")
+        )
         bob = await _create_user("bob", permissions=("project:read", "project:update"))
         team_a = await Team.create(id=uuid4(), name="Team Alpha")
         team_b = await Team.create(id=uuid4(), name="Team Beta")
@@ -479,7 +506,11 @@ async def test_colsland_bot_project_and_document_tools_end_to_end():
         await TeamMember.create(id=uuid4(), team=team_b, user=bob, role="owner")
 
         proj_a = await Project.create(
-            id=uuid4(), team=team_a, name="Alpha Docs", description="Main workspace", created_by=alice
+            id=uuid4(),
+            team=team_a,
+            name="Alpha Docs",
+            description="Main workspace",
+            created_by=alice,
         )
         proj_b = await Project.create(
             id=uuid4(), team=team_b, name="Beta Private", created_by=bob
@@ -529,7 +560,10 @@ async def test_colsland_bot_project_and_document_tools_end_to_end():
                     "project_id": str(proj_a.id),
                     "folder_id": str(folder.id),
                     "title": "Architecture Plan",
-                    "paragraphs": ["First paragraph about caching.", "Second paragraph about RAG."],
+                    "paragraphs": [
+                        "First paragraph about caching.",
+                        "Second paragraph about RAG.",
+                    ],
                 },
                 agent=alice_bot,
                 user=alice,
@@ -910,9 +944,7 @@ async def test_colsland_bot_doc_edit_folders_history_and_trash():
                 {
                     "project_id": str(project.id),
                     "document_id": rich_doc["id"],
-                    "operations": [
-                        {"op": "append", "paragraphs": ["Added paragraph"]}
-                    ],
+                    "operations": [{"op": "append", "paragraphs": ["Added paragraph"]}],
                 },
                 agent=alice_bot,
                 user=alice,
@@ -921,10 +953,14 @@ async def test_colsland_bot_doc_edit_folders_history_and_trash():
         assert json_edit["mode"] == "json"
         assert json_edit["total_blocks"] == 5
 
-        audit_edit = await AuditLog.filter(
-            action="update_project_document",
-            resource_id=rich_doc["id"],
-        ).order_by("-created_at").first()
+        audit_edit = (
+            await AuditLog.filter(
+                action="update_project_document",
+                resource_id=rich_doc["id"],
+            )
+            .order_by("-created_at")
+            .first()
+        )
         assert audit_edit is not None
 
         # Live Yjs collaborative document edit + Redis broadcast + unready 409.
@@ -970,9 +1006,7 @@ async def test_colsland_bot_doc_edit_folders_history_and_trash():
                     {
                         "project_id": str(project.id),
                         "document_id": rich_doc["id"],
-                        "operations": [
-                            {"op": "append", "paragraphs": ["Live Yjs v2"]}
-                        ],
+                        "operations": [{"op": "append", "paragraphs": ["Live Yjs v2"]}],
                     },
                     agent=alice_bot,
                     user=alice,
@@ -1521,9 +1555,7 @@ async def test_colsland_bot_platform_approval_edge_branches():
 
         # Mismatched operation / tool_id / non-READY status / BaseException -> OUTCOME_UNKNOWN.
         run_id = uuid4()
-        todo = await Todo.create(
-            id=uuid4(), title="Personal", created_by_id=alice.id
-        )
+        todo = await Todo.create(id=uuid4(), title="Personal", created_by_id=alice.id)
         personal_identity = RuntimeToolIdentity(
             run_id=run_id,
             run_kind="agent",
@@ -1660,7 +1692,10 @@ async def test_colsland_bot_platform_approval_edge_branches():
             display_name_key="tool_colsland_delete_todo",
             build_schema=lambda _u: {
                 "type": "function",
-                "function": {"name": "colsland_test_cancel_exec", "description": "test"},
+                "function": {
+                    "name": "colsland_test_cancel_exec",
+                    "description": "test",
+                },
             },
             execute=_cancel,
             requires_approval=True,
@@ -1685,7 +1720,10 @@ async def test_colsland_bot_platform_approval_edge_branches():
             ).first()
             assert rc is not None
             await tool_approvals.decide_approval(
-                rc.id, admin, decision=ApprovalVote.APPROVE, idempotency_key="edge-cancel"
+                rc.id,
+                admin,
+                decision=ApprovalVote.APPROVE,
+                idempotency_key="edge-cancel",
             )
             with (
                 tool_identity_scope(c_identity),
@@ -2097,7 +2135,11 @@ async def test_colsland_bot_project_asset_upload_and_media_blocks():
                     "project_id": str(project.id),
                     "title": "Media & Table Doc",
                     "blocks": [
-                        {"type": "image", "asset_id": str(fake_asset_url.id), "caption": "Fig 1"},
+                        {
+                            "type": "image",
+                            "asset_id": str(fake_asset_url.id),
+                            "caption": "Fig 1",
+                        },
                         {"type": "table", "rows": [["Col1", "Col2"], ["v1", "v2"]]},
                     ],
                 },
@@ -2154,8 +2196,15 @@ async def test_colsland_bot_project_asset_upload_and_media_blocks():
                             {
                                 "op": "append",
                                 "blocks": [
-                                    {"type": "image", "asset_id": str(fake_asset_url.id), "caption": "Yjs Img"},
-                                    {"type": "table", "rows": [["H1", "H2"], ["a", "b"]]},
+                                    {
+                                        "type": "image",
+                                        "asset_id": str(fake_asset_url.id),
+                                        "caption": "Yjs Img",
+                                    },
+                                    {
+                                        "type": "table",
+                                        "rows": [["H1", "H2"], ["a", "b"]],
+                                    },
                                 ],
                             }
                         ],
@@ -2336,7 +2385,11 @@ async def test_project_lifecycle_create_update_and_delete_approval():
         assert "error" in json.loads(
             await execute_colsland_bot_platform_tool(
                 "colsland_update_project_member_role",
-                {"project_id": project_id, "user_id": str(outsider.id), "role": "viewer"},
+                {
+                    "project_id": project_id,
+                    "user_id": str(outsider.id),
+                    "role": "viewer",
+                },
                 agent=alice_bot,
                 user=alice,
             )

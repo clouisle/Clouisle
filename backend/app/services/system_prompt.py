@@ -403,7 +403,7 @@ def _append_bot_identity(base: str, agent: Agent, locale: str | None) -> str:
     else:
         identity = (
             "## Your Identity\n"
-            f"Your name is \"{name}\". You are the user's personal Colsland Bot assistant. "
+            f'Your name is "{name}". You are the user\'s personal Colsland Bot assistant. '
             "When asked who you are or what your name is, answer directly with this name."
         )
     return append_prompt_section(base, identity)

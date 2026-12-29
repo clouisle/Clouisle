@@ -9,7 +9,11 @@ from tortoise import Tortoise
 from app.llm.tools.interaction import ToolInteractionRequest
 from app.models.audit_log import AuditLog
 from app.models.user import Permission, Role, Team, TeamMember, User
-from app.schemas.tool_approval import ApprovalRequestStatus, ApprovalVote, ToolExecutionStatus
+from app.schemas.tool_approval import (
+    ApprovalRequestStatus,
+    ApprovalVote,
+    ToolExecutionStatus,
+)
 from app.models.tool_approval import ToolApprovalRequest, ToolExecution
 from app.services import tool_approvals
 from app.services.colsland_bot import ensure_colsland_bot
@@ -126,9 +130,7 @@ async def test_team_update_and_member_lifecycle_with_approvals():
         team = await Team.create(
             id=uuid4(), name="Core", description="old", owner=owner
         )
-        other = await Team.create(
-            id=uuid4(), name="Taken", description="", owner=owner
-        )
+        other = await Team.create(id=uuid4(), name="Taken", description="", owner=owner)
         await TeamMember.create(id=uuid4(), team=team, user=owner, role="owner")
         await TeamMember.create(id=uuid4(), team=team, user=team_admin, role="admin")
 
@@ -185,7 +187,9 @@ async def test_team_update_and_member_lifecycle_with_approvals():
         )
         assert updated["success"] is True
         assert set(updated["changed"]) == {"name", "description", "avatar_url"}
-        assert await AuditLog.filter(action="update_team", resource_id=str(team.id)).exists()
+        assert await AuditLog.filter(
+            action="update_team", resource_id=str(team.id)
+        ).exists()
 
         # Add team member validation edges.
         assert "error" in json.loads(
@@ -321,6 +325,8 @@ async def test_team_update_and_member_lifecycle_with_approvals():
         )
         assert removed["success"] is True
         assert not await TeamMember.filter(team=team, user=member).exists()
-        assert await AuditLog.filter(action="remove_team_member", resource_id=str(team.id)).exists()
+        assert await AuditLog.filter(
+            action="remove_team_member", resource_id=str(team.id)
+        ).exists()
     finally:
         await Tortoise.close_connections()

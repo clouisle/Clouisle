@@ -213,9 +213,7 @@ async def _load_document_blocks(
     document: ProjectDocument,
     project_id: UUID,
 ) -> list[dict[str, Any]]:
-    blocks, _update_id = await _load_document_blocks_with_version(
-        document, project_id
-    )
+    blocks, _update_id = await _load_document_blocks_with_version(document, project_id)
     return blocks
 
 
@@ -415,8 +413,14 @@ def _list_todos_schema(_user: User) -> dict[str, Any]:
                         "default": "mine",
                         "description": "Scope: mine (default), team (requires team_id & admin), or system (superuser).",
                     },
-                    "team_id": {"type": "string", "description": "Team UUID when scope='team'."},
-                    "project_id": {"type": "string", "description": "Optional project UUID filter."},
+                    "team_id": {
+                        "type": "string",
+                        "description": "Team UUID when scope='team'.",
+                    },
+                    "project_id": {
+                        "type": "string",
+                        "description": "Optional project UUID filter.",
+                    },
                     "status": {
                         "type": "array",
                         "items": {"type": "string"},
@@ -427,7 +431,10 @@ def _list_todos_schema(_user: User) -> dict[str, Any]:
                         "items": {"type": "string"},
                         "description": "Optional priority filter (none, low, normal, high, urgent).",
                     },
-                    "keyword": {"type": "string", "description": "Optional search keyword."},
+                    "keyword": {
+                        "type": "string",
+                        "description": "Optional search keyword.",
+                    },
                     "due": {
                         "type": "string",
                         "enum": ["today", "upcoming", "overdue", "none"],
@@ -452,10 +459,14 @@ def _list_todos_schema(_user: User) -> dict[str, Any]:
     }
 
 
-async def _exec_list_todos(arguments: dict[str, Any], ctx: BotPlatformToolContext) -> str:
+async def _exec_list_todos(
+    arguments: dict[str, Any], ctx: BotPlatformToolContext
+) -> str:
     scope = str(arguments.get("scope") or "mine").strip() or "mine"
     team_id = _parse_optional_uuid(arguments.get("team_id"), field_name="team_id")
-    project_id = _parse_optional_uuid(arguments.get("project_id"), field_name="project_id")
+    project_id = _parse_optional_uuid(
+        arguments.get("project_id"), field_name="project_id"
+    )
     raw_status = arguments.get("status")
     status_list = (
         [str(s) for s in raw_status if s]
@@ -527,11 +538,24 @@ def _create_todo_schema(_user: User) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "title": {"type": "string", "description": "Todo title (1-255 chars)."},
-                    "description": {"type": "string", "description": "Optional details."},
+                    "title": {
+                        "type": "string",
+                        "description": "Todo title (1-255 chars).",
+                    },
+                    "description": {
+                        "type": "string",
+                        "description": "Optional details.",
+                    },
                     "status": {
                         "type": "string",
-                        "enum": ["backlog", "todo", "in_progress", "blocked", "done", "cancelled"],
+                        "enum": [
+                            "backlog",
+                            "todo",
+                            "in_progress",
+                            "blocked",
+                            "done",
+                            "cancelled",
+                        ],
                         "default": "todo",
                     },
                     "priority": {
@@ -539,10 +563,22 @@ def _create_todo_schema(_user: User) -> dict[str, Any]:
                         "enum": ["none", "low", "normal", "high", "urgent"],
                         "default": "none",
                     },
-                    "due_date": {"type": "string", "description": "Optional due date (YYYY-MM-DD)."},
-                    "project_id": {"type": "string", "description": "Optional project UUID."},
-                    "parent_id": {"type": "string", "description": "Optional parent todo UUID for a subtask."},
-                    "assignee_id": {"type": "string", "description": "Optional assignee user UUID."},
+                    "due_date": {
+                        "type": "string",
+                        "description": "Optional due date (YYYY-MM-DD).",
+                    },
+                    "project_id": {
+                        "type": "string",
+                        "description": "Optional project UUID.",
+                    },
+                    "parent_id": {
+                        "type": "string",
+                        "description": "Optional parent todo UUID for a subtask.",
+                    },
+                    "assignee_id": {
+                        "type": "string",
+                        "description": "Optional assignee user UUID.",
+                    },
                 },
                 "required": ["title"],
             },
@@ -550,7 +586,9 @@ def _create_todo_schema(_user: User) -> dict[str, Any]:
     }
 
 
-async def _exec_create_todo(arguments: dict[str, Any], ctx: BotPlatformToolContext) -> str:
+async def _exec_create_todo(
+    arguments: dict[str, Any], ctx: BotPlatformToolContext
+) -> str:
     payload: dict[str, Any] = {}
     for key in (
         "title",
@@ -593,20 +631,39 @@ def _update_todo_schema(_user: User) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "todo_id": {"type": "string", "description": "Todo UUID to update."},
+                    "todo_id": {
+                        "type": "string",
+                        "description": "Todo UUID to update.",
+                    },
                     "title": {"type": "string"},
                     "description": {"type": ["string", "null"]},
                     "status": {
                         "type": "string",
-                        "enum": ["backlog", "todo", "in_progress", "blocked", "done", "cancelled"],
+                        "enum": [
+                            "backlog",
+                            "todo",
+                            "in_progress",
+                            "blocked",
+                            "done",
+                            "cancelled",
+                        ],
                     },
                     "priority": {
                         "type": "string",
                         "enum": ["none", "low", "normal", "high", "urgent"],
                     },
-                    "due_date": {"type": ["string", "null"], "description": "YYYY-MM-DD or null to clear."},
-                    "project_id": {"type": ["string", "null"], "description": "Project UUID or null for personal."},
-                    "assignee_id": {"type": ["string", "null"], "description": "User UUID or null to unassign."},
+                    "due_date": {
+                        "type": ["string", "null"],
+                        "description": "YYYY-MM-DD or null to clear.",
+                    },
+                    "project_id": {
+                        "type": ["string", "null"],
+                        "description": "Project UUID or null for personal.",
+                    },
+                    "assignee_id": {
+                        "type": ["string", "null"],
+                        "description": "User UUID or null to unassign.",
+                    },
                 },
                 "required": ["todo_id"],
             },
@@ -614,11 +671,11 @@ def _update_todo_schema(_user: User) -> dict[str, Any]:
     }
 
 
-async def _exec_update_todo(arguments: dict[str, Any], ctx: BotPlatformToolContext) -> str:
+async def _exec_update_todo(
+    arguments: dict[str, Any], ctx: BotPlatformToolContext
+) -> str:
     todo_id = _parse_uuid(arguments.get("todo_id"), field_name="todo_id")
-    update_kwargs = {
-        key: value for key, value in arguments.items() if key != "todo_id"
-    }
+    update_kwargs = {key: value for key, value in arguments.items() if key != "todo_id"}
     todo_in = TodoUpdate(**update_kwargs)
     before_row = await Todo.get_or_none(id=todo_id)
     before_snap = _todo_snapshot(before_row) if before_row is not None else None
@@ -664,7 +721,10 @@ def _delete_todo_schema(_user: User) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "todo_id": {"type": "string", "description": "Todo UUID to delete."},
+                    "todo_id": {
+                        "type": "string",
+                        "description": "Todo UUID to delete.",
+                    },
                 },
                 "required": ["todo_id"],
             },
@@ -712,7 +772,9 @@ async def _prepare_delete_todo_approval(
     )
 
 
-async def _exec_delete_todo(arguments: dict[str, Any], ctx: BotPlatformToolContext) -> str:
+async def _exec_delete_todo(
+    arguments: dict[str, Any], ctx: BotPlatformToolContext
+) -> str:
     todo_id = _parse_uuid(arguments.get("todo_id"), field_name="todo_id")
     before_row = await Todo.get_or_none(id=todo_id)
     before_snap = _todo_snapshot(before_row) if before_row is not None else None
@@ -764,20 +826,42 @@ def _list_projects_schema(_user: User) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "keyword": {"type": "string", "description": "Optional name/description filter."},
-                    "team_id": {"type": "string", "description": "Optional team UUID filter."},
-                    "limit": {"type": "integer", "minimum": 1, "maximum": 50, "default": 20},
-                    "offset": {"type": "integer", "minimum": 0, "default": 0, "description": "Zero-based pagination offset (continue with next_offset)."},
+                    "keyword": {
+                        "type": "string",
+                        "description": "Optional name/description filter.",
+                    },
+                    "team_id": {
+                        "type": "string",
+                        "description": "Optional team UUID filter.",
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 50,
+                        "default": 20,
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "default": 0,
+                        "description": "Zero-based pagination offset (continue with next_offset).",
+                    },
                 },
             },
         },
     }
 
 
-async def _exec_list_projects(arguments: dict[str, Any], ctx: BotPlatformToolContext) -> str:
+async def _exec_list_projects(
+    arguments: dict[str, Any], ctx: BotPlatformToolContext
+) -> str:
     team_id = _parse_optional_uuid(arguments.get("team_id"), field_name="team_id")
     raw_keyword = arguments.get("keyword")
-    keyword = raw_keyword.strip() if isinstance(raw_keyword, str) and raw_keyword.strip() else None
+    keyword = (
+        raw_keyword.strip()
+        if isinstance(raw_keyword, str) and raw_keyword.strip()
+        else None
+    )
     limit = _clamp_int(arguments.get("limit"), default=20, minimum=1, maximum=50)
     offset = _clamp_int(arguments.get("offset"), default=0, minimum=0, maximum=100_000)
 
@@ -796,7 +880,9 @@ async def _exec_list_projects(arguments: dict[str, Any], ctx: BotPlatformToolCon
         {
             "id": str(item.get("id")),
             "name": item.get("name"),
-            "description": _truncate_text(item.get("description"), _TODO_DESC_MAX_CHARS),
+            "description": _truncate_text(
+                item.get("description"), _TODO_DESC_MAX_CHARS
+            ),
             "team_id": str(item["team_id"]) if item.get("team_id") else None,
             "team_name": item.get("team_name"),
             "my_role": item.get("my_role"),
@@ -835,9 +921,22 @@ def _list_project_tree_schema(_user: User) -> dict[str, Any]:
                 "type": "object",
                 "properties": {
                     "project_id": {"type": "string", "description": "Project UUID."},
-                    "folder_id": {"type": "string", "description": "Optional folder UUID filter."},
-                    "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 50},
-                    "offset": {"type": "integer", "minimum": 0, "default": 0, "description": "Zero-based pagination offset applied to each section (continue with next_offset)."},
+                    "folder_id": {
+                        "type": "string",
+                        "description": "Optional folder UUID filter.",
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 100,
+                        "default": 50,
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "default": 0,
+                        "description": "Zero-based pagination offset applied to each section (continue with next_offset).",
+                    },
                 },
                 "required": ["project_id"],
             },
@@ -947,8 +1046,18 @@ def _read_document_schema(_user: User) -> dict[str, Any]:
                     "project_id": {"type": "string", "description": "Project UUID."},
                     "document_id": {"type": "string", "description": "Document UUID."},
                     "offset_blocks": {"type": "integer", "minimum": 0, "default": 0},
-                    "max_blocks": {"type": "integer", "minimum": 1, "maximum": 100, "default": 40},
-                    "max_chars": {"type": "integer", "minimum": 500, "maximum": 20000, "default": 12000},
+                    "max_blocks": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 100,
+                        "default": 40,
+                    },
+                    "max_chars": {
+                        "type": "integer",
+                        "minimum": 500,
+                        "maximum": 20000,
+                        "default": 12000,
+                    },
                 },
                 "required": ["project_id", "document_id"],
             },
@@ -964,7 +1073,9 @@ async def _exec_read_document(
     offset_blocks = _clamp_int(
         arguments.get("offset_blocks"), default=0, minimum=0, maximum=100_000
     )
-    max_blocks = _clamp_int(arguments.get("max_blocks"), default=40, minimum=1, maximum=100)
+    max_blocks = _clamp_int(
+        arguments.get("max_blocks"), default=40, minimum=1, maximum=100
+    )
     max_chars = _clamp_int(
         arguments.get("max_chars"), default=12000, minimum=500, maximum=20000
     )
@@ -1055,10 +1166,26 @@ def _search_documents_schema(_user: User) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "query": {"type": "string", "description": "Search keyword or phrase."},
-                    "project_id": {"type": "string", "description": "Optional project UUID."},
-                    "limit": {"type": "integer", "minimum": 1, "maximum": 20, "default": 10},
-                    "offset": {"type": "integer", "minimum": 0, "default": 0, "description": "Zero-based match offset (continue with next_offset)."},
+                    "query": {
+                        "type": "string",
+                        "description": "Search keyword or phrase.",
+                    },
+                    "project_id": {
+                        "type": "string",
+                        "description": "Optional project UUID.",
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 20,
+                        "default": 10,
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "default": 0,
+                        "description": "Zero-based match offset (continue with next_offset).",
+                    },
                 },
                 "required": ["query"],
             },
@@ -1073,7 +1200,9 @@ async def _exec_search_documents(
     needle = raw_query.strip() if isinstance(raw_query, str) else ""
     if not needle:
         return json.dumps({"error": t("validation_error")}, ensure_ascii=False)
-    project_id = _parse_optional_uuid(arguments.get("project_id"), field_name="project_id")
+    project_id = _parse_optional_uuid(
+        arguments.get("project_id"), field_name="project_id"
+    )
     limit = _clamp_int(arguments.get("limit"), default=10, minimum=1, maximum=20)
     offset = _clamp_int(arguments.get("offset"), default=0, minimum=0, maximum=100_000)
     needle_lower = needle.lower()
@@ -1174,9 +1303,18 @@ def _create_document_schema(_user: User) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "project_id": {"type": "string", "description": "Target project UUID."},
-                    "title": {"type": "string", "description": "Document title (1-255 chars)."},
-                    "folder_id": {"type": "string", "description": "Optional target folder UUID."},
+                    "project_id": {
+                        "type": "string",
+                        "description": "Target project UUID.",
+                    },
+                    "title": {
+                        "type": "string",
+                        "description": "Document title (1-255 chars).",
+                    },
+                    "folder_id": {
+                        "type": "string",
+                        "description": "Optional target folder UUID.",
+                    },
                     "paragraphs": {
                         "type": "array",
                         "items": {"type": "string"},
@@ -1265,7 +1403,10 @@ def _edit_document_schema(_user: User) -> dict[str, Any]:
                 "properties": {
                     "project_id": {"type": "string", "description": "Project UUID."},
                     "document_id": {"type": "string", "description": "Document UUID."},
-                    "title": {"type": "string", "description": "Optional new document title (1-255 chars)."},
+                    "title": {
+                        "type": "string",
+                        "description": "Optional new document title (1-255 chars).",
+                    },
                     "expected_update_id": {
                         "type": "integer",
                         "minimum": 0,
@@ -1306,10 +1447,22 @@ def _edit_document_schema(_user: User) -> dict[str, Any]:
                                     "items": {"type": "string"},
                                     "description": "For delete_blocks: list of block IDs to remove.",
                                 },
-                                "text": {"type": "string", "description": "For update_block: full replacement text (cannot combine with find/replace)."},
-                                "find": {"type": "string", "description": "For update_block: substring to replace while preserving the rest of the block."},
-                                "replace": {"type": "string", "description": "For update_block: replacement text used with find."},
-                                "replace_all_matches": {"type": "boolean", "description": "For update_block with find: replace every occurrence instead of only the first."},
+                                "text": {
+                                    "type": "string",
+                                    "description": "For update_block: full replacement text (cannot combine with find/replace).",
+                                },
+                                "find": {
+                                    "type": "string",
+                                    "description": "For update_block: substring to replace while preserving the rest of the block.",
+                                },
+                                "replace": {
+                                    "type": "string",
+                                    "description": "For update_block: replacement text used with find.",
+                                },
+                                "replace_all_matches": {
+                                    "type": "boolean",
+                                    "description": "For update_block with find: replace every occurrence instead of only the first.",
+                                },
                                 "type": {
                                     "type": "string",
                                     "enum": [
@@ -1331,19 +1484,45 @@ def _edit_document_schema(_user: User) -> dict[str, Any]:
                                 "level": {"type": "integer", "enum": [1, 2, 3]},
                                 "checked": {"type": "boolean"},
                                 "language": {"type": "string"},
-                                "url": {"type": "string", "description": "HTTP/HTTPS URL for type='embed'."},
-                                "title": {"type": "string", "description": "Optional title for type='embed'."},
-                                "asset_id": {"type": "string", "description": "Project asset UUID for image/file/video/audio blocks."},
-                                "name": {"type": "string", "description": "Optional display filename for media blocks."},
-                                "caption": {"type": "string", "description": "Optional caption for media blocks."},
+                                "url": {
+                                    "type": "string",
+                                    "description": "HTTP/HTTPS URL for type='embed'.",
+                                },
+                                "title": {
+                                    "type": "string",
+                                    "description": "Optional title for type='embed'.",
+                                },
+                                "asset_id": {
+                                    "type": "string",
+                                    "description": "Project asset UUID for image/file/video/audio blocks.",
+                                },
+                                "name": {
+                                    "type": "string",
+                                    "description": "Optional display filename for media blocks.",
+                                },
+                                "caption": {
+                                    "type": "string",
+                                    "description": "Optional caption for media blocks.",
+                                },
                                 "rows": {
                                     "type": "array",
-                                    "items": {"type": "array", "items": {"type": "string"}},
+                                    "items": {
+                                        "type": "array",
+                                        "items": {"type": "string"},
+                                    },
                                     "description": "2D cell text matrix for type='table'.",
                                 },
-                                "header_row": {"type": "boolean", "description": "For type='table': mark row 0 as header row."},
-                                "paragraphs": {"type": "array", "items": {"type": "string"}},
-                                "blocks": _blocks_schema_property("Structured blocks to insert or append."),
+                                "header_row": {
+                                    "type": "boolean",
+                                    "description": "For type='table': mark row 0 as header row.",
+                                },
+                                "paragraphs": {
+                                    "type": "array",
+                                    "items": {"type": "string"},
+                                },
+                                "blocks": _blocks_schema_property(
+                                    "Structured blocks to insert or append."
+                                ),
                             },
                             "required": ["op"],
                         },
@@ -1369,11 +1548,18 @@ async def _exec_edit_document(
     raw_expected = arguments.get("expected_update_id")
     expected_update_id: int | None = None
     if raw_expected is not None:
-        if isinstance(raw_expected, bool) or not isinstance(raw_expected, int) or raw_expected < 0:
+        if (
+            isinstance(raw_expected, bool)
+            or not isinstance(raw_expected, int)
+            or raw_expected < 0
+        ):
             raise BusinessError(
                 code=ResponseCode.VALIDATION_ERROR,
                 msg_key="validation_error",
-                data={"field": "expected_update_id", "detail": "must be a non-negative integer"},
+                data={
+                    "field": "expected_update_id",
+                    "detail": "must be a non-negative integer",
+                },
             )
         expected_update_id = raw_expected
     strict_version = bool(arguments.get("strict_version", False))
@@ -1383,7 +1569,10 @@ async def _exec_edit_document(
         raise BusinessError(
             code=ResponseCode.VALIDATION_ERROR,
             msg_key="validation_error",
-            data={"field": "operations", "detail": "provide 'title' and/or 'operations'"},
+            data={
+                "field": "operations",
+                "detail": "provide 'title' and/or 'operations'",
+            },
         )
     if has_ops and (not isinstance(operations, list) or not operations):
         raise BusinessError(
@@ -1423,9 +1612,7 @@ async def _exec_edit_document(
         assert isinstance(operations, list)
         ref_ids = extract_referenced_asset_ids(operations=operations)
         resolved_assets = (
-            await _resolve_project_media_assets(project_id, ref_ids)
-            if ref_ids
-            else {}
+            await _resolve_project_media_assets(project_id, ref_ids) if ref_ids else {}
         )
         if await documents_api._document_has_authoritative_state(document.id):
             state, update_id = await build_state(document.id)
@@ -1436,9 +1623,7 @@ async def _exec_edit_document(
                     status_code=409,
                 )
             previous_update_id = update_id
-            total_blocks_before = len(
-                blocks_from_yjs(state, include_agent_tasks=True)
-            )
+            total_blocks_before = len(blocks_from_yjs(state, include_agent_tasks=True))
             if expected_update_id is not None and update_id > expected_update_id:
                 if strict_version:
                     raise BusinessError(
@@ -1726,9 +1911,7 @@ async def _exec_list_document_history(
         before_id is None and len(raw_sessions) < total_sessions
     )
     next_before_id = (
-        raw_sessions[-1].get("start_update_id")
-        if has_more and raw_sessions
-        else None
+        raw_sessions[-1].get("start_update_id") if has_more and raw_sessions else None
     )
     return json.dumps(
         {
@@ -1788,7 +1971,10 @@ def _create_document_version_schema(_user: User) -> dict[str, Any]:
                 "properties": {
                     "project_id": {"type": "string", "description": "Project UUID."},
                     "document_id": {"type": "string", "description": "Document UUID."},
-                    "name": {"type": "string", "description": "Version name (1-255 chars)."},
+                    "name": {
+                        "type": "string",
+                        "description": "Version name (1-255 chars).",
+                    },
                     "through_update_id": {
                         "type": "integer",
                         "minimum": 0,
@@ -1810,7 +1996,11 @@ async def _exec_create_document_version(
     raw_through = arguments.get("through_update_id")
     through_update_id = None
     if raw_through is not None:
-        if isinstance(raw_through, bool) or not isinstance(raw_through, int) or raw_through < 0:
+        if (
+            isinstance(raw_through, bool)
+            or not isinstance(raw_through, int)
+            or raw_through < 0
+        ):
             raise BusinessError(
                 code=ResponseCode.VALIDATION_ERROR,
                 msg_key="validation_error",
@@ -1856,7 +2046,10 @@ def _create_folder_schema(_user: User) -> dict[str, Any]:
                 "type": "object",
                 "properties": {
                     "project_id": {"type": "string", "description": "Project UUID."},
-                    "name": {"type": "string", "description": "Folder name (1-100 chars)."},
+                    "name": {
+                        "type": "string",
+                        "description": "Folder name (1-100 chars).",
+                    },
                     "parent_id": {
                         "type": ["string", "null"],
                         "description": "Optional parent folder UUID.",
@@ -1907,7 +2100,10 @@ def _update_folder_schema(_user: User) -> dict[str, Any]:
                 "properties": {
                     "project_id": {"type": "string", "description": "Project UUID."},
                     "folder_id": {"type": "string", "description": "Folder UUID."},
-                    "name": {"type": "string", "description": "Optional new folder name (1-100 chars)."},
+                    "name": {
+                        "type": "string",
+                        "description": "Optional new folder name (1-100 chars).",
+                    },
                     "parent_id": {
                         "type": ["string", "null"],
                         "description": "Optional new parent folder UUID, or null for root.",
@@ -2082,8 +2278,18 @@ def _list_trash_schema(_user: User) -> dict[str, Any]:
                 "type": "object",
                 "properties": {
                     "project_id": {"type": "string", "description": "Project UUID."},
-                    "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 50},
-                    "offset": {"type": "integer", "minimum": 0, "default": 0, "description": "Zero-based pagination offset applied to each section (continue with next_offset)."},
+                    "limit": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 100,
+                        "default": 50,
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "default": 0,
+                        "description": "Zero-based pagination offset applied to each section (continue with next_offset).",
+                    },
                 },
                 "required": ["project_id"],
             },
@@ -2209,7 +2415,9 @@ async def _exec_restore_from_trash(
         item = {
             "id": str(restored["id"]),
             "title": restored.get("title"),
-            "folder_id": str(restored["folder_id"]) if restored.get("folder_id") else None,
+            "folder_id": str(restored["folder_id"])
+            if restored.get("folder_id")
+            else None,
         }
     elif item_type == "folder":
         response = await assets_api.restore_folder(
@@ -2222,7 +2430,9 @@ async def _exec_restore_from_trash(
         item = {
             "id": str(restored["id"]),
             "name": restored.get("name"),
-            "parent_id": str(restored["parent_id"]) if restored.get("parent_id") else None,
+            "parent_id": str(restored["parent_id"])
+            if restored.get("parent_id")
+            else None,
         }
     elif item_type == "asset":
         response = await assets_api.restore_asset(
@@ -2236,7 +2446,9 @@ async def _exec_restore_from_trash(
             "id": str(restored["id"]),
             "asset_id": str(restored["asset_id"]) if restored.get("asset_id") else None,
             "original_name": restored.get("original_name"),
-            "folder_id": str(restored["folder_id"]) if restored.get("folder_id") else None,
+            "folder_id": str(restored["folder_id"])
+            if restored.get("folder_id")
+            else None,
         }
     else:
         raise BusinessError(
@@ -2277,12 +2489,22 @@ def _batch_update_todos_schema(_user: User) -> dict[str, Any]:
                         "items": {
                             "type": "object",
                             "properties": {
-                                "todo_id": {"type": "string", "description": "Todo UUID."},
+                                "todo_id": {
+                                    "type": "string",
+                                    "description": "Todo UUID.",
+                                },
                                 "title": {"type": "string"},
                                 "description": {"type": ["string", "null"]},
                                 "status": {
                                     "type": "string",
-                                    "enum": ["backlog", "todo", "in_progress", "blocked", "done", "cancelled"],
+                                    "enum": [
+                                        "backlog",
+                                        "todo",
+                                        "in_progress",
+                                        "blocked",
+                                        "done",
+                                        "cancelled",
+                                    ],
                                 },
                                 "priority": {
                                     "type": "string",
@@ -2310,7 +2532,10 @@ async def _exec_batch_update_todos(
         raise BusinessError(
             code=ResponseCode.VALIDATION_ERROR,
             msg_key="validation_error",
-            data={"field": "items", "detail": "must be an array of 1-50 update objects"},
+            data={
+                "field": "items",
+                "detail": "must be an array of 1-50 update objects",
+            },
         )
     updated: list[dict[str, Any]] = []
     failed: list[dict[str, Any]] = []
@@ -2358,7 +2583,9 @@ async def _exec_batch_update_todos(
                 _format_platform_tool_error,
             )
 
-            err_payload = _format_platform_tool_error(exc, "colsland_batch_update_todos")
+            err_payload = _format_platform_tool_error(
+                exc, "colsland_batch_update_todos"
+            )
             failed.append({"index": index, "todo_id": raw_id, **err_payload})
 
     return json.dumps(
@@ -2389,8 +2616,14 @@ def _add_project_asset_schema(_user: User) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "project_id": {"type": "string", "description": "Target project UUID."},
-                    "folder_id": {"type": ["string", "null"], "description": "Optional target folder UUID."},
+                    "project_id": {
+                        "type": "string",
+                        "description": "Target project UUID.",
+                    },
+                    "folder_id": {
+                        "type": ["string", "null"],
+                        "description": "Optional target folder UUID.",
+                    },
                     "document_id": {
                         "type": ["string", "null"],
                         "description": "Optional source document UUID to associate the asset with.",
@@ -2429,7 +2662,9 @@ async def _exec_add_project_asset(
     raw_ref = arguments.get("asset_ref")
     raw_sandbox_path = arguments.get("sandbox_path")
     raw_url = arguments.get("url")
-    asset_ref = raw_ref.strip() if isinstance(raw_ref, str) and raw_ref.strip() else None
+    asset_ref = (
+        raw_ref.strip() if isinstance(raw_ref, str) and raw_ref.strip() else None
+    )
     sandbox_path = (
         raw_sandbox_path.strip()
         if isinstance(raw_sandbox_path, str) and raw_sandbox_path.strip()
@@ -2665,9 +2900,18 @@ def _create_project_schema(_user: Any) -> dict[str, Any]:
                 "type": "object",
                 "properties": {
                     "team_id": {"type": "string", "description": "Target team UUID."},
-                    "name": {"type": "string", "description": "Project name (1-100 chars)."},
-                    "description": {"type": "string", "description": "Optional project description."},
-                    "icon": {"type": "string", "description": "Optional project icon identifier or URL."},
+                    "name": {
+                        "type": "string",
+                        "description": "Project name (1-100 chars).",
+                    },
+                    "description": {
+                        "type": "string",
+                        "description": "Optional project description.",
+                    },
+                    "icon": {
+                        "type": "string",
+                        "description": "Optional project icon identifier or URL.",
+                    },
                     "member_ids": {
                         "type": "array",
                         "items": {"type": "string"},
@@ -2700,9 +2944,7 @@ async def _exec_create_project(
         member_ids=args.get("member_ids") or [],
         agent_ids=args["agent_ids"] if "agent_ids" in args else None,
     )
-    team = await check_team_permission(
-        project_in.team_id, ctx.user, "project:create"
-    )
+    team = await check_team_permission(project_in.team_id, ctx.user, "project:create")
     name = projects_api._clean_name(project_in.name)
 
     member_ids = list(dict.fromkeys(project_in.member_ids))
@@ -2817,10 +3059,19 @@ def _update_project_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "project_id": {"type": "string", "description": "UUID of the project."},
+                    "project_id": {
+                        "type": "string",
+                        "description": "UUID of the project.",
+                    },
                     "name": {"type": "string", "description": "New project name."},
-                    "description": {"type": ["string", "null"], "description": "New description."},
-                    "icon": {"type": ["string", "null"], "description": "New icon identifier or URL."},
+                    "description": {
+                        "type": ["string", "null"],
+                        "description": "New description.",
+                    },
+                    "icon": {
+                        "type": ["string", "null"],
+                        "description": "New icon identifier or URL.",
+                    },
                     "custom_properties": {
                         "type": "array",
                         "description": (
@@ -2832,7 +3083,10 @@ def _update_project_schema(_user: Any) -> dict[str, Any]:
                             "properties": {
                                 "id": {"type": "string"},
                                 "key": {"type": "string"},
-                                "type": {"type": "string", "enum": ["text", "date", "tags"]},
+                                "type": {
+                                    "type": "string",
+                                    "enum": ["text", "date", "tags"],
+                                },
                                 "value": {},
                             },
                             "required": ["id", "key"],
@@ -2933,7 +3187,10 @@ def _delete_project_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "project_id": {"type": "string", "description": "UUID of the project to delete."},
+                    "project_id": {
+                        "type": "string",
+                        "description": "UUID of the project to delete.",
+                    },
                 },
                 "required": ["project_id"],
                 "additionalProperties": False,
@@ -3027,7 +3284,9 @@ async def _exec_add_project_members(
             msg_key="validation_error",
             data={"field": "user_ids", "detail": "non-empty array required"},
         )
-    user_ids = list(dict.fromkeys(_parse_uuid(u, field_name="user_ids") for u in raw_ids))
+    user_ids = list(
+        dict.fromkeys(_parse_uuid(u, field_name="user_ids") for u in raw_ids)
+    )
     team_member_ids = await TeamMember.filter(
         team_id=project.team_id, user_id__in=user_ids
     ).values_list("user_id", flat=True)
@@ -3171,7 +3430,9 @@ async def _prepare_remove_project_member_approval(
     project_id = _parse_uuid(args.get("project_id"), field_name="project_id")
     user_id = _parse_uuid(args.get("user_id"), field_name="user_id")
     access = await check_project_access(project_id, ctx.user, manage=True)
-    member = await ProjectMember.filter(project_id=access.project.id, user_id=user_id).first()
+    member = await ProjectMember.filter(
+        project_id=access.project.id, user_id=user_id
+    ).first()
     if member is None:
         raise BusinessError(
             code=ResponseCode.PROJECT_MEMBER_NOT_FOUND,
@@ -3182,7 +3443,11 @@ async def _prepare_remove_project_member_approval(
         await projects_api._ensure_not_last_owner(access.project.id)
     return BotPlatformApprovalPlan(
         team_id=access.project.team_id,
-        preview={"project_id": str(project_id), "user_id": str(user_id), "role": member.role},
+        preview={
+            "project_id": str(project_id),
+            "user_id": str(user_id),
+            "role": member.role,
+        },
     )
 
 
@@ -3192,7 +3457,9 @@ async def _exec_remove_project_member(
     project_id = _parse_uuid(args.get("project_id"), field_name="project_id")
     user_id = _parse_uuid(args.get("user_id"), field_name="user_id")
     access = await check_project_access(project_id, ctx.user, manage=True)
-    member = await ProjectMember.filter(project_id=access.project.id, user_id=user_id).first()
+    member = await ProjectMember.filter(
+        project_id=access.project.id, user_id=user_id
+    ).first()
     if member is None:
         raise BusinessError(
             code=ResponseCode.PROJECT_MEMBER_NOT_FOUND,
@@ -3251,7 +3518,9 @@ async def _exec_add_project_agents(
             msg_key="validation_error",
             data={"field": "agent_ids", "detail": "non-empty array required"},
         )
-    agent_ids = list(dict.fromkeys(_parse_uuid(a, field_name="agent_ids") for a in raw_ids))
+    agent_ids = list(
+        dict.fromkeys(_parse_uuid(a, field_name="agent_ids") for a in raw_ids)
+    )
     agents = await Agent.filter(
         id__in=agent_ids,
         team_id=project.team_id,
@@ -3290,7 +3559,10 @@ async def _exec_add_project_agents(
             operation="update",
             status="success",
             request=None,
-            metadata={"agent_ids": [str(aid) for aid in new_ids], "source": "colsland_bot"},
+            metadata={
+                "agent_ids": [str(aid) for aid in new_ids],
+                "source": "colsland_bot",
+            },
         )
     return json.dumps(
         {
@@ -3327,7 +3599,9 @@ async def _prepare_remove_project_agent_approval(
     project_id = _parse_uuid(args.get("project_id"), field_name="project_id")
     agent_id = _parse_uuid(args.get("agent_id"), field_name="agent_id")
     access = await check_project_access(project_id, ctx.user, manage=True)
-    link = await ProjectAgent.filter(project_id=access.project.id, agent_id=agent_id).first()
+    link = await ProjectAgent.filter(
+        project_id=access.project.id, agent_id=agent_id
+    ).first()
     if link is None:
         raise BusinessError(
             code=ResponseCode.PROJECT_AGENT_NOT_FOUND,
@@ -3346,7 +3620,9 @@ async def _exec_remove_project_agent(
     project_id = _parse_uuid(args.get("project_id"), field_name="project_id")
     agent_id = _parse_uuid(args.get("agent_id"), field_name="agent_id")
     access = await check_project_access(project_id, ctx.user, manage=True)
-    link = await ProjectAgent.filter(project_id=access.project.id, agent_id=agent_id).first()
+    link = await ProjectAgent.filter(
+        project_id=access.project.id, agent_id=agent_id
+    ).first()
     if link is None:
         raise BusinessError(
             code=ResponseCode.PROJECT_AGENT_NOT_FOUND,

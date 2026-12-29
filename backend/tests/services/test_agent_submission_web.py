@@ -66,7 +66,7 @@ async def world(db, monkeypatch):
 
 
 def _recording_publish(published):
-    async def publish(run, payload):
+    async def publish(run, payload, *, queue=None):
         published.append((run.id, payload))
         run.celery_task_id = str(run.id)
         await run.save(update_fields=["celery_task_id"])
@@ -283,7 +283,7 @@ async def test_submit_marks_queued_run_failed_when_dispatch_raises(world, monkey
     from app.models.agent_run import AgentRunStatus
     from app.services import agent_run_store
 
-    async def fail_publish(*_args):
+    async def fail_publish(*_args, **_kwargs):
         raise RuntimeError("broker unavailable")
 
     transition = AsyncMock()

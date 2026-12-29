@@ -75,9 +75,9 @@ _PLAYBOOKS: dict[str, dict[str, str]] = {
             "- Always call `admin_list_permissions` (filter by `scope`/`search`) before `admin_create_role` or `admin_update_role` so permission codes are exact.\n"
             "\n"
             "## Observability triage\n"
-            "1. Start with `admin_get_observability_summary(period=\"1h\"|\"24h\"|\"7d\")`. `include_trend` defaults to `false` to save tokens — enable only when the user asks for bucketed trends.\n"
-            "2. Drill into failures via `admin_list_observability_runs(status=\"failed\", cursor=...)`.\n"
-            "3. Check `admin_list_alerts(status=\"active\")`; acknowledge only after explicit approval via `admin_acknowledge_alert`."
+            '1. Start with `admin_get_observability_summary(period="1h"|"24h"|"7d")`. `include_trend` defaults to `false` to save tokens — enable only when the user asks for bucketed trends.\n'
+            '2. Drill into failures via `admin_list_observability_runs(status="failed", cursor=...)`.\n'
+            '3. Check `admin_list_alerts(status="active")`; acknowledge only after explicit approval via `admin_acknowledge_alert`.'
         ),
     },
     "app-authoring": {
@@ -95,7 +95,7 @@ _PLAYBOOKS: dict[str, dict[str, str]] = {
             "\n"
             "## Agents\n"
             "- Create/update with `platform_create_agent` / `platform_update_agent` (supports `model_id` and `knowledge_base_ids`).\n"
-            "- `platform_get_agent_stats(period=\"7d\")` reports rounded usage/latency/health stats.\n"
+            '- `platform_get_agent_stats(period="7d")` reports rounded usage/latency/health stats.\n'
             "- Personal Colsland Bots are excluded from delegation and cannot be modified or deleted.\n"
             "\n"
             "## Custom Tools & Skills\n"
@@ -134,7 +134,9 @@ def _user_can_view_topic(user: User, topic: str) -> bool:
     if getattr(user, "is_superuser", False):
         return True
     if topic == "app-authoring":
-        return any(user_has_global_permission(user, perm) for perm in _APP_AUTHORING_PERMS)
+        return any(
+            user_has_global_permission(user, perm) for perm in _APP_AUTHORING_PERMS
+        )
     if topic == "admin-ops":
         roles = getattr(user, "roles", None) or []
         for role in roles:
@@ -175,9 +177,7 @@ def _get_guide_schema(user: User) -> dict[str, Any]:
     }
 
 
-async def _exec_get_guide(
-    args: dict[str, Any], ctx: BotPlatformToolContext
-) -> str:
+async def _exec_get_guide(args: dict[str, Any], ctx: BotPlatformToolContext) -> str:
     raw_topic = args.get("topic")
     topic = raw_topic.strip() if isinstance(raw_topic, str) else ""
     topics = _authorized_topics(ctx.user)

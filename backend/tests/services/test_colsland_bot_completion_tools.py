@@ -150,12 +150,8 @@ async def test_completion_tools_full_lifecycle():
         other = await _create_user("other")
         team_a = await Team.create(id=uuid4(), name="Team A", owner=admin)
         team_b = await Team.create(id=uuid4(), name="Team B", owner=other)
-        await TeamMember.create(
-            team=team_a, user=admin, role=TeamMemberRole.ADMIN
-        )
-        await TeamMember.create(
-            team=team_b, user=other, role=TeamMemberRole.OWNER
-        )
+        await TeamMember.create(team=team_a, user=admin, role=TeamMemberRole.ADMIN)
+        await TeamMember.create(team=team_b, user=other, role=TeamMemberRole.OWNER)
 
         _, bot = await ensure_colsland_bot(admin)
         schemas = await build_colsland_bot_platform_tools(bot, admin.id)
@@ -563,7 +559,10 @@ async def test_completion_tools_full_lifecycle():
                     "data": {
                         "overview": {"total_conversations": 1, "total_messages": 2},
                         "tokens": {"total_tokens": 50},
-                        "health": {"success_rate": 0.5714285714285714, "rates": [0.33333333]},
+                        "health": {
+                            "success_rate": 0.5714285714285714,
+                            "rates": [0.33333333],
+                        },
                     }
                 }
             ),

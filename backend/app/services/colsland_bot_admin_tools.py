@@ -137,13 +137,34 @@ def _query_audit_logs_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "action": {"type": "string", "description": "Filter by audit action name."},
-                    "resource_type": {"type": "string", "description": "Filter by resource type."},
-                    "resource_id": {"type": "string", "description": "Filter by resource ID."},
-                    "username": {"type": "string", "description": "Filter by actor username substring."},
-                    "status": {"type": "string", "description": "Filter by status (e.g. success, failed)."},
-                    "limit": {"type": "integer", "description": "Max logs to return (1-50, default 20)."},
-                    "offset": {"type": "integer", "description": "Zero-based pagination offset (continue with next_offset)."},
+                    "action": {
+                        "type": "string",
+                        "description": "Filter by audit action name.",
+                    },
+                    "resource_type": {
+                        "type": "string",
+                        "description": "Filter by resource type.",
+                    },
+                    "resource_id": {
+                        "type": "string",
+                        "description": "Filter by resource ID.",
+                    },
+                    "username": {
+                        "type": "string",
+                        "description": "Filter by actor username substring.",
+                    },
+                    "status": {
+                        "type": "string",
+                        "description": "Filter by status (e.g. success, failed).",
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "description": "Max logs to return (1-50, default 20).",
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "description": "Zero-based pagination offset (continue with next_offset).",
+                    },
                 },
                 "additionalProperties": False,
             },
@@ -227,10 +248,22 @@ def _list_users_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "search": {"type": "string", "description": "Match username or email substring."},
-                    "is_active": {"type": "boolean", "description": "Filter by active state."},
-                    "limit": {"type": "integer", "description": "Max users to return (1-100, default 50)."},
-                    "offset": {"type": "integer", "description": "Zero-based pagination offset (continue with next_offset)."},
+                    "search": {
+                        "type": "string",
+                        "description": "Match username or email substring.",
+                    },
+                    "is_active": {
+                        "type": "boolean",
+                        "description": "Filter by active state.",
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "description": "Max users to return (1-100, default 50).",
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "description": "Zero-based pagination offset (continue with next_offset).",
+                    },
                 },
                 "additionalProperties": False,
             },
@@ -244,9 +277,7 @@ async def _exec_list_users(args: dict[str, Any], _ctx: BotPlatformToolContext) -
     query = User.all()
     search = _clean_optional_str(args.get("search"))
     if search:
-        query = query.filter(
-            Q(username__icontains=search) | Q(email__icontains=search)
-        )
+        query = query.filter(Q(username__icontains=search) | Q(email__icontains=search))
     if "is_active" in args and isinstance(args["is_active"], bool):
         query = query.filter(is_active=args["is_active"])
 
@@ -299,13 +330,22 @@ def _list_roles_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "search": {"type": "string", "description": "Match role name or description."},
+                    "search": {
+                        "type": "string",
+                        "description": "Match role name or description.",
+                    },
                     "include_permissions": {
                         "type": "boolean",
                         "description": "Include full permission code list per role (default true; set false for compact summary).",
                     },
-                    "limit": {"type": "integer", "description": "Max roles to return (1-100, default 50)."},
-                    "offset": {"type": "integer", "description": "Zero-based pagination offset (continue with next_offset)."},
+                    "limit": {
+                        "type": "integer",
+                        "description": "Max roles to return (1-100, default 50).",
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "description": "Zero-based pagination offset (continue with next_offset).",
+                    },
                 },
                 "additionalProperties": False,
             },
@@ -371,10 +411,22 @@ def _list_models_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "model_type": {"type": "string", "description": "Optional model type filter."},
-                    "enabled_only": {"type": "boolean", "description": "Return only enabled models."},
-                    "limit": {"type": "integer", "description": "Max models to return (1-100, default 50)."},
-                    "offset": {"type": "integer", "description": "Zero-based pagination offset (continue with next_offset)."},
+                    "model_type": {
+                        "type": "string",
+                        "description": "Optional model type filter.",
+                    },
+                    "enabled_only": {
+                        "type": "boolean",
+                        "description": "Return only enabled models.",
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "description": "Max models to return (1-100, default 50).",
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "description": "Zero-based pagination offset (continue with next_offset).",
+                    },
                 },
                 "additionalProperties": False,
             },
@@ -394,7 +446,9 @@ async def _exec_list_models(args: dict[str, Any], _ctx: BotPlatformToolContext) 
         query = query.filter(is_enabled=True)
 
     total = await query.count()
-    models = await query.order_by("sort_order", "-created_at").offset(offset).limit(limit)
+    models = (
+        await query.order_by("sort_order", "-created_at").offset(offset).limit(limit)
+    )
     items = [
         {
             "id": str(model.id),
@@ -441,7 +495,10 @@ def _get_site_settings_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "category": {"type": "string", "description": "Optional setting category filter."},
+                    "category": {
+                        "type": "string",
+                        "description": "Optional setting category filter.",
+                    },
                     "keys": {
                         "type": "array",
                         "items": {"type": "string"},
@@ -543,7 +600,10 @@ def _update_user_status_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "user_id": {"type": "string", "description": "UUID of the target user."},
+                    "user_id": {
+                        "type": "string",
+                        "description": "UUID of the target user.",
+                    },
                     "status": {
                         "type": "string",
                         "enum": sorted(_VALID_USER_STATUSES),
@@ -627,7 +687,10 @@ def _create_team_schema(_user: Any) -> dict[str, Any]:
                 "type": "object",
                 "properties": {
                     "name": {"type": "string", "description": "Unique team name."},
-                    "description": {"type": "string", "description": "Optional team description."},
+                    "description": {
+                        "type": "string",
+                        "description": "Optional team description.",
+                    },
                 },
                 "required": ["name"],
                 "additionalProperties": False,
@@ -737,7 +800,10 @@ def _delete_team_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "team_id": {"type": "string", "description": "UUID of the team to delete."},
+                    "team_id": {
+                        "type": "string",
+                        "description": "UUID of the team to delete.",
+                    },
                 },
                 "required": ["team_id"],
                 "additionalProperties": False,
@@ -801,8 +867,14 @@ def _toggle_model_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "model_id": {"type": "string", "description": "UUID of the model record."},
-                    "is_enabled": {"type": "boolean", "description": "Target enabled state."},
+                    "model_id": {
+                        "type": "string",
+                        "description": "UUID of the model record.",
+                    },
+                    "is_enabled": {
+                        "type": "boolean",
+                        "description": "Target enabled state.",
+                    },
                 },
                 "required": ["model_id", "is_enabled"],
                 "additionalProperties": False,

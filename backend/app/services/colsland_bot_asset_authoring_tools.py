@@ -104,7 +104,10 @@ async def _load_editable_tool(
         raise BusinessError(
             code=ResponseCode.BAD_REQUEST,
             msg_key="validation_error",
-            data={"field": "type", "detail": "only custom http/code tools can be modified"},
+            data={
+                "field": "type",
+                "detail": "only custom http/code tools can be modified",
+            },
         )
     return tool
 
@@ -195,11 +198,26 @@ def _list_tools_and_skills_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "team_id": {"type": "string", "description": "Optional team UUID filter."},
-                    "search": {"type": "string", "description": "Optional keyword matching name, display_name, or description."},
-                    "enabled_only": {"type": "boolean", "description": "If true, return only enabled items."},
-                    "limit": {"type": "integer", "description": "Max items per section (1-50, default 20)."},
-                    "offset": {"type": "integer", "description": "Zero-based pagination offset applied to each section (continue with next_offset)."},
+                    "team_id": {
+                        "type": "string",
+                        "description": "Optional team UUID filter.",
+                    },
+                    "search": {
+                        "type": "string",
+                        "description": "Optional keyword matching name, display_name, or description.",
+                    },
+                    "enabled_only": {
+                        "type": "boolean",
+                        "description": "If true, return only enabled items.",
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "description": "Max items per section (1-50, default 20).",
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "description": "Zero-based pagination offset applied to each section (continue with next_offset).",
+                    },
                 },
                 "additionalProperties": False,
             },
@@ -229,12 +247,12 @@ async def _exec_list_tools_and_skills(
             )
         )
 
-    can_read_tools = getattr(ctx.user, "is_superuser", False) or user_has_global_permission(
-        ctx.user, "tool:read"
-    )
-    can_read_skills = getattr(ctx.user, "is_superuser", False) or user_has_global_permission(
-        ctx.user, "skill:read"
-    )
+    can_read_tools = getattr(
+        ctx.user, "is_superuser", False
+    ) or user_has_global_permission(ctx.user, "tool:read")
+    can_read_skills = getattr(
+        ctx.user, "is_superuser", False
+    ) or user_has_global_permission(ctx.user, "skill:read")
 
     tools_out: list[dict[str, Any]] = []
     tools_total = 0
@@ -272,7 +290,9 @@ async def _exec_list_tools_and_skills(
         sq = Skill.all()
         if allowed_team_ids is not None:
             if allowed_team_ids:
-                sq = sq.filter(Q(team_id__isnull=True) | Q(team_id__in=allowed_team_ids))
+                sq = sq.filter(
+                    Q(team_id__isnull=True) | Q(team_id__in=allowed_team_ids)
+                )
             else:
                 sq = sq.filter(team_id__isnull=True)
         if enabled_only:
@@ -382,21 +402,52 @@ def _create_custom_tool_schema(_user: Any) -> dict[str, Any]:
                 "type": "object",
                 "properties": {
                     "team_id": {"type": "string", "description": "Owning team UUID."},
-                    "name": {"type": "string", "description": "Unique tool identifier (starts with letter, alphanumeric + underscore)."},
-                    "display_name": {"type": "string", "description": "Human-readable display name."},
-                    "description": {"type": "string", "description": "What this tool does."},
-                    "custom_type": {"type": "string", "enum": sorted(_VALID_CUSTOM_TYPES)},
-                    "category": {"type": "string", "enum": sorted(_VALID_TOOL_CATEGORIES)},
+                    "name": {
+                        "type": "string",
+                        "description": "Unique tool identifier (starts with letter, alphanumeric + underscore).",
+                    },
+                    "display_name": {
+                        "type": "string",
+                        "description": "Human-readable display name.",
+                    },
+                    "description": {
+                        "type": "string",
+                        "description": "What this tool does.",
+                    },
+                    "custom_type": {
+                        "type": "string",
+                        "enum": sorted(_VALID_CUSTOM_TYPES),
+                    },
+                    "category": {
+                        "type": "string",
+                        "enum": sorted(_VALID_TOOL_CATEGORIES),
+                    },
                     "visibility": {
                         "type": "string",
                         "enum": sorted(_VALID_TOOL_VISIBILITIES),
                         "description": "Visibility within the team (default private: creator-only until changed to team).",
                     },
-                    "http_config": {"type": "object", "description": "HTTP config (for custom_type=http)."},
-                    "code_config": {"type": "object", "description": "Code config (for custom_type=code)."},
-                    "parameters": {"type": "array", "items": {"type": "object"}, "description": "Tool parameter definitions."},
+                    "http_config": {
+                        "type": "object",
+                        "description": "HTTP config (for custom_type=http).",
+                    },
+                    "code_config": {
+                        "type": "object",
+                        "description": "Code config (for custom_type=code).",
+                    },
+                    "parameters": {
+                        "type": "array",
+                        "items": {"type": "object"},
+                        "description": "Tool parameter definitions.",
+                    },
                 },
-                "required": ["team_id", "name", "display_name", "description", "custom_type"],
+                "required": [
+                    "team_id",
+                    "name",
+                    "display_name",
+                    "description",
+                    "custom_type",
+                ],
                 "additionalProperties": False,
             },
         },
@@ -429,7 +480,9 @@ async def _exec_create_custom_tool(
             msg_key="validation_error",
             data={"field": "custom_type", "allowed": sorted(_VALID_CUSTOM_TYPES)},
         )
-    visibility = str(args.get("visibility") or ToolVisibility.PRIVATE.value).strip().lower()
+    visibility = (
+        str(args.get("visibility") or ToolVisibility.PRIVATE.value).strip().lower()
+    )
     if visibility not in _VALID_TOOL_VISIBILITIES:
         raise BusinessError(
             code=ResponseCode.VALIDATION_ERROR,
@@ -445,9 +498,15 @@ async def _exec_create_custom_tool(
             msg_key="tool_name_exists",
         )
 
-    http_config = args.get("http_config") if isinstance(args.get("http_config"), dict) else {}
-    code_config = args.get("code_config") if isinstance(args.get("code_config"), dict) else {}
-    parameters = args.get("parameters") if isinstance(args.get("parameters"), list) else []
+    http_config = (
+        args.get("http_config") if isinstance(args.get("http_config"), dict) else {}
+    )
+    code_config = (
+        args.get("code_config") if isinstance(args.get("code_config"), dict) else {}
+    )
+    parameters = (
+        args.get("parameters") if isinstance(args.get("parameters"), list) else []
+    )
 
     enforce_tool_secret_contract(http_config=http_config)
 
@@ -505,10 +564,16 @@ def _update_custom_tool_schema(_user: Any) -> dict[str, Any]:
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "tool_id": {"type": "string", "description": "UUID of the custom tool."},
+                    "tool_id": {
+                        "type": "string",
+                        "description": "UUID of the custom tool.",
+                    },
                     "display_name": {"type": "string"},
                     "description": {"type": "string"},
-                    "category": {"type": "string", "enum": sorted(_VALID_TOOL_CATEGORIES)},
+                    "category": {
+                        "type": "string",
+                        "enum": sorted(_VALID_TOOL_CATEGORIES),
+                    },
                     "visibility": {
                         "type": "string",
                         "enum": sorted(_VALID_TOOL_VISIBILITIES),
@@ -550,7 +615,10 @@ async def _exec_update_custom_tool(
             raise BusinessError(
                 code=ResponseCode.VALIDATION_ERROR,
                 msg_key="validation_error",
-                data={"field": "visibility", "allowed": sorted(_VALID_TOOL_VISIBILITIES)},
+                data={
+                    "field": "visibility",
+                    "allowed": sorted(_VALID_TOOL_VISIBILITIES),
+                },
             )
         tool.visibility = ToolVisibility(vis)
         changed.append("visibility")
@@ -775,11 +843,20 @@ def _create_skill_schema(_user: Any) -> dict[str, Any]:
                 "type": "object",
                 "properties": {
                     "team_id": {"type": "string", "description": "Owning team UUID."},
-                    "name": {"type": "string", "description": "Unique skill name in team."},
+                    "name": {
+                        "type": "string",
+                        "description": "Unique skill name in team.",
+                    },
                     "display_name": {"type": "string"},
                     "description": {"type": "string"},
-                    "instructions": {"type": "string", "description": "Markdown instructions for the skill."},
-                    "category": {"type": "string", "enum": sorted(_VALID_SKILL_CATEGORIES)},
+                    "instructions": {
+                        "type": "string",
+                        "description": "Markdown instructions for the skill.",
+                    },
+                    "category": {
+                        "type": "string",
+                        "enum": sorted(_VALID_SKILL_CATEGORIES),
+                    },
                     "version": {"type": "string"},
                     "input_schema": {"type": "object"},
                 },
@@ -821,7 +898,9 @@ async def _exec_create_skill(args: dict[str, Any], ctx: BotPlatformToolContext) 
         source_type=SkillSourceType.MANUAL_TEXT,
         instructions=instructions,
         skill_md=instructions,
-        input_schema=args.get("input_schema") if isinstance(args.get("input_schema"), dict) else {},
+        input_schema=args.get("input_schema")
+        if isinstance(args.get("input_schema"), dict)
+        else {},
         is_enabled=False,
         created_by=ctx.user,
     )
@@ -864,7 +943,10 @@ def _update_skill_schema(_user: Any) -> dict[str, Any]:
                     "skill_id": {"type": "string"},
                     "display_name": {"type": "string"},
                     "description": {"type": "string"},
-                    "category": {"type": "string", "enum": sorted(_VALID_SKILL_CATEGORIES)},
+                    "category": {
+                        "type": "string",
+                        "enum": sorted(_VALID_SKILL_CATEGORIES),
+                    },
                     "version": {"type": "string"},
                     "instructions": {"type": "string"},
                     "input_schema": {"type": "object"},

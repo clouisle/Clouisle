@@ -2663,7 +2663,7 @@ async def run_agent_round(payload: dict[str, Any]) -> dict[str, Any]:
         await sync_bot_activity_terminal(
             run.id,
             status=BotActivityStatus.COMPLETED,
-            result_summary=active_canonical.content or None,
+            result_summary=getattr(active_canonical, "content", None) or None,
         )
         try:
             from app.tasks.memory import schedule_background_memory_extraction

@@ -19,7 +19,11 @@ from app.models.knowledge_base import (
 )
 from app.models.tool_approval import ToolApprovalRequest, ToolExecution
 from app.models.user import Permission, Role, Team, TeamMember, User
-from app.schemas.tool_approval import ApprovalRequestStatus, ApprovalVote, ToolExecutionStatus
+from app.schemas.tool_approval import (
+    ApprovalRequestStatus,
+    ApprovalVote,
+    ToolExecutionStatus,
+)
 from app.services import tool_approvals
 from app.services.colsland_bot import ensure_colsland_bot
 from app.services.colsland_bot_platform_tools import (
@@ -139,7 +143,10 @@ async def test_kb_lifecycle_share_documents_and_approvals():
         await TeamMember.create(id=uuid4(), team=team_b, user=owner, role="owner")
 
         assert is_colsland_bot_platform_tool("platform_create_kb") is True
-        assert get_colsland_bot_platform_tool_group("platform_create_kb") == "KnowledgeBase"
+        assert (
+            get_colsland_bot_platform_tool_group("platform_create_kb")
+            == "KnowledgeBase"
+        )
         schemas = await build_colsland_bot_platform_tools(owner_bot, owner.id)
         schema_names = {s["function"]["name"] for s in schemas}
         assert "platform_create_kb" in schema_names
@@ -263,11 +270,14 @@ async def test_kb_lifecycle_share_documents_and_approvals():
                 user=owner,
             )
         )
-        assert json.loads(
-            await execute_colsland_bot_platform_tool(
-                "platform_update_kb", {"kb_id": kb_id}, agent=owner_bot, user=owner
-            )
-        )["changed"] == []
+        assert (
+            json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "platform_update_kb", {"kb_id": kb_id}, agent=owner_bot, user=owner
+                )
+            )["changed"]
+            == []
+        )
 
         # Share & unshare validation edges + approval flow.
         assert "error" in json.loads(
@@ -506,7 +516,9 @@ async def test_kb_lifecycle_share_documents_and_approvals():
             assert "deleted_chunks" in del_kb
             assert await KnowledgeBase.get_or_none(id=kb_id) is None
 
-        assert await AuditLog.filter(action="delete_knowledge_base", resource_id=kb_id).exists()
+        assert await AuditLog.filter(
+            action="delete_knowledge_base", resource_id=kb_id
+        ).exists()
 
         # Edge branches: missing KB/team/share, duplicate share/name, file_too_large, unfiltered list.
         kb2 = json.loads(
@@ -552,7 +564,11 @@ async def test_kb_lifecycle_share_documents_and_approvals():
         assert "error" in json.loads(
             await execute_colsland_bot_platform_tool(
                 "platform_share_kb",
-                {"kb_id": kb2["id"], "target_team_id": str(team_b.id), "action": "unshare"},
+                {
+                    "kb_id": kb2["id"],
+                    "target_team_id": str(team_b.id),
+                    "action": "unshare",
+                },
                 agent=owner_bot,
                 user=owner,
             )
@@ -566,7 +582,11 @@ async def test_kb_lifecycle_share_documents_and_approvals():
         assert "error" in json.loads(
             await execute_colsland_bot_platform_tool(
                 "platform_share_kb",
-                {"kb_id": kb2["id"], "target_team_id": str(team_b.id), "action": "share"},
+                {
+                    "kb_id": kb2["id"],
+                    "target_team_id": str(team_b.id),
+                    "action": "share",
+                },
                 agent=owner_bot,
                 user=owner,
             )
@@ -600,13 +620,16 @@ async def test_kb_lifecycle_share_documents_and_approvals():
                 user=owner,
             )
         )
-        assert json.loads(
-            await execute_colsland_bot_platform_tool(
-                "platform_list_kb_documents",
-                {"kb_id": kb3["id"], "limit": True},
-                agent=owner_bot,
-                user=owner,
-            )
-        )["total"] == 0
+        assert (
+            json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "platform_list_kb_documents",
+                    {"kb_id": kb3["id"], "limit": True},
+                    agent=owner_bot,
+                    user=owner,
+                )
+            )["total"]
+            == 0
+        )
     finally:
         await Tortoise.close_connections()

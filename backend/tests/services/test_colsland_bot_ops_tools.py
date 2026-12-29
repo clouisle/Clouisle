@@ -159,7 +159,13 @@ async def test_ops_tools_full_lifecycle():
         )
         with patch(
             "app.services.colsland_bot_ops_tools.obs_service.summary",
-            new=AsyncMock(return_value={"error_rate": 0.1234567, "runs": 10, "trend": [{"t": 1}, {"t": 2}]}),
+            new=AsyncMock(
+                return_value={
+                    "error_rate": 0.1234567,
+                    "runs": 10,
+                    "trend": [{"t": 1}, {"t": 2}],
+                }
+            ),
         ):
             summary = json.loads(
                 await execute_colsland_bot_platform_tool(
@@ -200,7 +206,9 @@ async def test_ops_tools_full_lifecycle():
         )
         with patch(
             "app.services.colsland_bot_ops_tools.obs_service.list_runs",
-            new=AsyncMock(return_value={"items": [{"run_id": "r1"}], "next_cursor": "c2"}),
+            new=AsyncMock(
+                return_value={"items": [{"run_id": "r1"}], "next_cursor": "c2"}
+            ),
         ):
             runs = json.loads(
                 await execute_colsland_bot_platform_tool(
@@ -375,7 +383,12 @@ async def test_ops_tools_full_lifecycle():
             "app.api.v1.endpoints.knowledge_bases.add_url_document",
             new=AsyncMock(
                 return_value={
-                    "data": {"id": str(uuid4()), "name": "Example", "doc_type": "url", "status": "pending"}
+                    "data": {
+                        "id": str(uuid4()),
+                        "name": "Example",
+                        "doc_type": "url",
+                        "status": "pending",
+                    }
                 }
             ),
         ):

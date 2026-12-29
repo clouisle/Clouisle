@@ -991,7 +991,11 @@ def test_platform_tool_output_compaction_preserves_display_and_shrinks_llm_view(
     dual = render_tool_output(
         "platform_list_tools_and_skills",
         {
-            "filters_applied": {"team_id": "t-1", "enabled_only": False, "search": None},
+            "filters_applied": {
+                "team_id": "t-1",
+                "enabled_only": False,
+                "search": None,
+            },
             "tools": {
                 "total": 2,
                 "limit": 20,
@@ -1097,4 +1101,74 @@ def test_platform_tool_output_compaction_preserves_display_and_shrinks_llm_view(
 
     # Errors remain exact compact JSON.
     err_payload = {"error": "validation_error", "fields": ["name"]}
-    assert json.loads(render_tool_output("admin_create_model", err_payload)) == err_payload
+    assert (
+        json.loads(render_tool_output("admin_create_model", err_payload)) == err_payload
+    )
+
+
+def test_tool_output_renderers_remaining_platform_branches():
+    from app.utils.tool_output_renderers import (
+        _format_compact_filter_line,
+        _format_platform_continuation,
+        _is_platform_tool_name,
+        _prune_compact_value,
+        _render_compact_list_section,
+    )
+
+    assert _is_platform_tool_name(None) is False
+    assert _format_compact_filter_line("f", "not-a-dict") == ""
+    assert _prune_compact_value(
+        {"id": "x", "agent_id": "x", "empty": {}, "nested": [{"a": None, "b": 1}]}
+    ) == {"id": "x", "nested": [{"b": 1}]}
+
+    # Non-list items fallback in _render_compact_list_section
+    assert _render_compact_list_section("meta", {"count": 3}) == ['meta={"count":3}']
+    # Empty items & has_more without next_offset & scalar rows
+    empty_sec = _render_compact_list_section("tools", {"items": [], "has_more": True})
+    assert "has_more=true" in empty_sec[0]
+    assert "tools: No results." in empty_sec[1]
+    scalar_sec = _render_compact_list_section("tags", {"items": ["alpha", "beta"]})
+    assert "1. alpha" in scalar_sec
+
+    # Platform tool output with guide shortcut, empty list, scalar rows, nested dict, continuation
+    assert (
+        render_tool_output("platform_get_guide", {"guide": "# Step-by-step"})
+        == "# Step-by-step"
+    )
+    rendered_empty = render_tool_output(
+        "platform_list_agents",
+        {
+            "id": "root",
+            "agent_id": "root",
+            "filters": {"status": "published"},
+            "meta": {"empty": None},
+            "tags": ["a", "b"],
+            "items": [],
+        },
+    )
+    assert "items: No results." in rendered_empty
+    assert "filters: status=published" in rendered_empty
+    rendered_scalars = render_tool_output(
+        "platform_list_agents",
+        {
+            "items": ["x", "y"],
+            "has_more": True,
+        },
+    )
+    assert "1. x" in rendered_scalars
+    assert "More results available" in rendered_scalars
+
+    assert (
+        _format_platform_continuation({"next_offset": 10})
+        == "Not finished; next_offset=10"
+    )
+    assert (
+        _format_platform_continuation(
+            {"next_before_id": "m1", "through_update_id": "u5"}
+        )
+        == "Not finished; before_id=m1 · through_update_id=u5"
+    )
+    assert (
+        _format_platform_continuation({"next_before_id": "m1"})
+        == "Not finished; before_id=m1"
+    )

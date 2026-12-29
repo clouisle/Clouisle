@@ -12,7 +12,11 @@ from app.models.model import Model
 from app.models.site_setting import SiteSetting
 from app.models.tool_approval import ToolApprovalRequest, ToolExecution
 from app.models.user import Permission, Role, Team, User
-from app.schemas.tool_approval import ApprovalRequestStatus, ApprovalVote, ToolExecutionStatus
+from app.schemas.tool_approval import (
+    ApprovalRequestStatus,
+    ApprovalVote,
+    ToolExecutionStatus,
+)
 from app.services import tool_approvals
 from app.services.colsland_bot import ensure_colsland_bot
 from app.services.colsland_bot_platform_tools import (
@@ -128,7 +132,10 @@ async def test_admin_readonly_tools_and_rbac_isolation():
         }
         assert not any(name.startswith("admin_") for name in plain_names)
         assert is_colsland_bot_platform_tool("admin_get_dashboard_summary") is True
-        assert get_colsland_bot_platform_tool_group("admin_get_dashboard_summary") == "Admin"
+        assert (
+            get_colsland_bot_platform_tool_group("admin_get_dashboard_summary")
+            == "Admin"
+        )
         clearable = get_colsland_bot_clearable_platform_tools()
         assert "admin_get_dashboard_summary" in clearable
         assert "admin_query_audit_logs" in clearable
@@ -215,31 +222,46 @@ async def test_admin_readonly_tools_and_rbac_isolation():
         assert logs["filters_applied"]["action"] == "login_success"
 
         # Unfiltered queries cover optional branch paths.
-        assert json.loads(
-            await execute_colsland_bot_platform_tool(
-                "admin_query_audit_logs", {}, agent=admin_bot, user=admin
-            )
-        )["total"] == 1
-        assert json.loads(
-            await execute_colsland_bot_platform_tool(
-                "admin_list_users", {}, agent=admin_bot, user=admin
-            )
-        )["total"] == 2
-        assert json.loads(
-            await execute_colsland_bot_platform_tool(
-                "admin_list_roles", {}, agent=admin_bot, user=admin
-            )
-        )["total"] >= 1
-        assert json.loads(
-            await execute_colsland_bot_platform_tool(
-                "admin_list_models", {}, agent=admin_bot, user=admin
-            )
-        )["total"] == 1
-        assert json.loads(
-            await execute_colsland_bot_platform_tool(
-                "admin_get_site_settings", {"keys": []}, agent=admin_bot, user=admin
-            )
-        )["matched"] >= 1
+        assert (
+            json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "admin_query_audit_logs", {}, agent=admin_bot, user=admin
+                )
+            )["total"]
+            == 1
+        )
+        assert (
+            json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "admin_list_users", {}, agent=admin_bot, user=admin
+                )
+            )["total"]
+            == 2
+        )
+        assert (
+            json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "admin_list_roles", {}, agent=admin_bot, user=admin
+                )
+            )["total"]
+            >= 1
+        )
+        assert (
+            json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "admin_list_models", {}, agent=admin_bot, user=admin
+                )
+            )["total"]
+            == 1
+        )
+        assert (
+            json.loads(
+                await execute_colsland_bot_platform_tool(
+                    "admin_get_site_settings", {"keys": []}, agent=admin_bot, user=admin
+                )
+            )["matched"]
+            >= 1
+        )
 
         # List users with search & is_active.
         users = json.loads(
@@ -281,7 +303,10 @@ async def test_admin_readonly_tools_and_rbac_isolation():
         # List roles.
         roles = json.loads(
             await execute_colsland_bot_platform_tool(
-                "admin_list_roles", {"search": "role_plain"}, agent=admin_bot, user=admin
+                "admin_list_roles",
+                {"search": "role_plain"},
+                agent=admin_bot,
+                user=admin,
             )
         )
         assert roles["total"] == 1

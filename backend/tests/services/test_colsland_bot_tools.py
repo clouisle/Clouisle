@@ -15,7 +15,13 @@ from app.llm.tools.interaction import ToolInteractionRequest
 from app.models.agent import Conversation
 from app.models.model import Model, ModelProvider, ModelType
 from app.models.skill import Skill
-from app.models.tool import Tool, ToolShare, ToolSharePermission, ToolType, ToolVisibility
+from app.models.tool import (
+    Tool,
+    ToolShare,
+    ToolSharePermission,
+    ToolType,
+    ToolVisibility,
+)
 from app.models.user import Team, TeamMember, User
 from app.schemas.response import BusinessError
 from app.services.colsland_bot import ensure_colsland_bot
@@ -209,7 +215,9 @@ async def test_colsland_bot_builtin_execution_and_guards():
         with patch.object(
             tool_registry,
             "execute",
-            new=AsyncMock(side_effect=BusinessError(code=400, msg_key="validation_error")),
+            new=AsyncMock(
+                side_effect=BusinessError(code=400, msg_key="validation_error")
+            ),
         ):
             biz_err = await chat_tools_api.execute_tool_call(
                 "web_search",
@@ -397,9 +405,7 @@ async def test_colsland_bot_cross_team_tools_skills_and_disambiguation():
         assert all(name.startswith("custom_crm_lookup__") for name in crm_names)
 
         # Shared tool uses receiving team as effective_team_id.
-        shared_entry = next(
-            e for e in alice_stored if e.tool.id == custom_b_shared.id
-        )
+        shared_entry = next(e for e in alice_stored if e.tool.id == custom_b_shared.id)
         assert shared_entry.effective_team_id == team_a.id
         assert shared_entry.is_shared is True
 
@@ -448,7 +454,9 @@ async def test_colsland_bot_cross_team_tools_skills_and_disambiguation():
             assert ctx.team_id == team_a.id
 
         # PendingToolApproval converts to ToolInteractionRequest.
-        pending = PendingToolApproval(execution_id=uuid4(), tool_name="custom_crm_lookup")
+        pending = PendingToolApproval(
+            execution_id=uuid4(), tool_name="custom_crm_lookup"
+        )
         with patch(
             "app.services.colsland_bot_tools.ToolExecutor.execute",
             new=AsyncMock(return_value=pending),
@@ -608,9 +616,7 @@ async def test_colsland_bot_progressive_discovery_and_lazy_mcp_expansion():
         assert f"{MCP_SERVER_PLACEHOLDER_PREFIX}small_mcp" not in visible_names
 
         # discover_tools locates the MCP server placeholder.
-        found = json.loads(
-            await state.execute("discover_tools", {"query": "small"})
-        )
+        found = json.loads(await state.execute("discover_tools", {"query": "small"}))
         assert [item["name"] for item in found["tools"]] == [
             f"{MCP_SERVER_PLACEHOLDER_PREFIX}small_mcp"
         ]

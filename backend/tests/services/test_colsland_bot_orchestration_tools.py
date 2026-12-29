@@ -97,10 +97,34 @@ def test_orchestration_helpers():
     assert _truncate_text(None) is None
     assert _compute_wall_time_ms(None, None, None) is None
     assert _compute_wall_time_ms(None, None, object()) is None
-    assert _extract_pause_decision(SimpleNamespace(mode="variables", values=None, approvals=None)) is None
-    assert _extract_pause_decision(SimpleNamespace(mode="approval", values={}, approvals=[{"decision": "rejected"}])) == "rejected"
-    assert _extract_pause_decision(SimpleNamespace(mode="approval", values={}, approvals=[{"decision": "approved"}])) == "approved"
-    assert _extract_pause_decision(SimpleNamespace(mode="approval", values={}, approvals=[])) is None
+    assert (
+        _extract_pause_decision(
+            SimpleNamespace(mode="variables", values=None, approvals=None)
+        )
+        is None
+    )
+    assert (
+        _extract_pause_decision(
+            SimpleNamespace(
+                mode="approval", values={}, approvals=[{"decision": "rejected"}]
+            )
+        )
+        == "rejected"
+    )
+    assert (
+        _extract_pause_decision(
+            SimpleNamespace(
+                mode="approval", values={}, approvals=[{"decision": "approved"}]
+            )
+        )
+        == "approved"
+    )
+    assert (
+        _extract_pause_decision(
+            SimpleNamespace(mode="approval", values={}, approvals=[])
+        )
+        is None
+    )
     assert _localize_run_error(None, lang="zh") is None
     assert _localize_run_error("Approval was rejected", lang="zh") == "审批未通过"
     assert _localize_run_error("Other error", lang="zh") == "Other error"
@@ -164,7 +188,10 @@ async def test_orchestration_rbac_and_workflow_tools():
         _, plain_bot = await ensure_colsland_bot(plain)
 
         # RBAC gating & metadata.
-        assert get_colsland_bot_platform_tool_group("platform_run_workflow") == "Orchestration"
+        assert (
+            get_colsland_bot_platform_tool_group("platform_run_workflow")
+            == "Orchestration"
+        )
         clearable = get_colsland_bot_clearable_platform_tools()
         assert "platform_list_workflows" in clearable
         assert "platform_get_workflow_run" in clearable
@@ -318,7 +345,10 @@ async def test_orchestration_rbac_and_workflow_tools():
         bad_file_str = json.loads(
             await chat_tools_api.execute_tool_call(
                 "platform_run_workflow",
-                {"workflow_id": str(wf_files.id), "inputs": {"docs": "这是一个文本不是文件"}},
+                {
+                    "workflow_id": str(wf_files.id),
+                    "inputs": {"docs": "这是一个文本不是文件"},
+                },
                 agent=alice_bot,
                 user=alice,
             )
@@ -385,7 +415,11 @@ async def test_orchestration_rbac_and_workflow_tools():
                 done_run = json.loads(
                     await chat_tools_api.execute_tool_call(
                         "platform_run_workflow",
-                        {"workflow_id": str(wf_pub.id), "inputs": {"topic": "AI"}, "wait_seconds": 1},
+                        {
+                            "workflow_id": str(wf_pub.id),
+                            "inputs": {"topic": "AI"},
+                            "wait_seconds": 1,
+                        },
                         agent=alice_bot,
                         user=alice,
                     )
@@ -411,7 +445,9 @@ async def test_orchestration_rbac_and_workflow_tools():
         with (
             patch(
                 "app.services.colsland_bot_orchestration_tools.workflows_api.run_workflow",
-                new=AsyncMock(return_value={"data": {"run_id": str(pending_wf_run.id)}}),
+                new=AsyncMock(
+                    return_value={"data": {"run_id": str(pending_wf_run.id)}}
+                ),
             ),
             patch(
                 "app.services.colsland_bot_orchestration_tools.asyncio.sleep",
@@ -421,7 +457,11 @@ async def test_orchestration_rbac_and_workflow_tools():
             polled_wf = json.loads(
                 await chat_tools_api.execute_tool_call(
                     "platform_run_workflow",
-                    {"workflow_id": str(wf_pub.id), "inputs": {"topic": "AI"}, "wait_seconds": 5},
+                    {
+                        "workflow_id": str(wf_pub.id),
+                        "inputs": {"topic": "AI"},
+                        "wait_seconds": 5,
+                    },
                     agent=alice_bot,
                     user=alice,
                 )
@@ -437,7 +477,11 @@ async def test_orchestration_rbac_and_workflow_tools():
             ghost_wf = json.loads(
                 await chat_tools_api.execute_tool_call(
                     "platform_run_workflow",
-                    {"workflow_id": str(wf_pub.id), "inputs": {"topic": "AI"}, "wait_seconds": 0},
+                    {
+                        "workflow_id": str(wf_pub.id),
+                        "inputs": {"topic": "AI"},
+                        "wait_seconds": 0,
+                    },
                     agent=alice_bot,
                     user=alice,
                 )
@@ -1036,7 +1080,9 @@ async def test_orchestration_agent_tools_and_self_cancel_only():
                 user=alice,
             )
         )
-        assert waiting_agent_resp["waiting_detail"]["interaction_kind"] == "tool_approval"
+        assert (
+            waiting_agent_resp["waiting_detail"]["interaction_kind"] == "tool_approval"
+        )
         assert waiting_agent_resp["waiting_detail"]["requires_human_action"] is True
 
         # Cancel already-completed AgentRun reports explicit reason.

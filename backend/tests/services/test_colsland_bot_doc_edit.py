@@ -103,12 +103,30 @@ def test_apply_operations_to_json_full_lifecycle_and_nested_blocks():
     updated, applied = apply_operations_to_json(
         initial,
         [
-            {"op": "insert_after", "target_block_id": "__start__", "paragraphs": ["Top"]},
-            {"op": "insert_after", "target_block_id": "c1", "blocks": [{"type": "quote", "text": "After c1"}]},
+            {
+                "op": "insert_after",
+                "target_block_id": "__start__",
+                "paragraphs": ["Top"],
+            },
+            {
+                "op": "insert_after",
+                "target_block_id": "c1",
+                "blocks": [{"type": "quote", "text": "After c1"}],
+            },
             {"op": "update_block", "block_id": "c1", "text": "Child updated"},
-            {"op": "update_block", "block_id": "c2", "type": "checkListItem", "checked": True},
+            {
+                "op": "update_block",
+                "block_id": "c2",
+                "type": "checkListItem",
+                "checked": True,
+            },
             {"op": "update_block", "block_id": "b2", "level": 3, "text": None},
-            {"op": "append", "blocks": [{"type": "codeBlock", "language": "ts", "text": "const a = 1"}]},
+            {
+                "op": "append",
+                "blocks": [
+                    {"type": "codeBlock", "language": "ts", "text": "const a = 1"}
+                ],
+            },
             {"op": "delete_blocks", "block_ids": ["c2"]},
         ],
     )
@@ -122,7 +140,15 @@ def test_apply_operations_to_json_full_lifecycle_and_nested_blocks():
 
     # Non-list content in existing block handled cleanly.
     weird, _ = apply_operations_to_json(
-        [{"id": "w1", "type": "paragraph", "props": {}, "content": None, "children": []}],
+        [
+            {
+                "id": "w1",
+                "type": "paragraph",
+                "props": {},
+                "content": None,
+                "children": [],
+            }
+        ],
         [{"op": "update_block", "block_id": "w1", "type": "codeBlock"}],
     )
     assert weird[0]["type"] == "codeBlock"
@@ -208,8 +234,16 @@ def test_apply_operations_to_yjs_full_lifecycle_and_errors():
     delta_edit, total_edit, ops_edit = apply_operations_to_yjs(
         seeded,
         [
-            {"op": "insert_after", "target_block_id": "__start__", "paragraphs": ["Top"]},
-            {"op": "insert_after", "target_block_id": "nested-1", "paragraphs": ["Nested 2"]},
+            {
+                "op": "insert_after",
+                "target_block_id": "__start__",
+                "paragraphs": ["Top"],
+            },
+            {
+                "op": "insert_after",
+                "target_block_id": "nested-1",
+                "paragraphs": ["Nested 2"],
+            },
             {"op": "update_block", "block_id": h_id, "text": "H2 edited"},
             {"op": "update_block", "block_id": chk_id, "checked": True},
             {"op": "update_block", "block_id": code_id, "text": "SELECT 2"},
@@ -292,7 +326,11 @@ def test_insert_before_unknown_fields_partial_replace_and_embed_blocks():
         blocks=[
             {"type": "heading", "level": 1, "text": "《梅花引·荆溪阻雪》——宋代·蒋捷"},
             {"type": "paragraph", "text": "白鸥问我泊孤舟，是身留，是心留。"},
-            {"type": "embed", "url": "https://baike.baidu.com/item/梅花引", "title": "百度百科"},
+            {
+                "type": "embed",
+                "url": "https://baike.baidu.com/item/梅花引",
+                "title": "百度百科",
+            },
         ]
     )
     blocks = build_json_blocks(base_specs)
@@ -304,10 +342,29 @@ def test_insert_before_unknown_fields_partial_replace_and_embed_blocks():
     updated, count = apply_operations_to_json(
         blocks,
         [
-            {"op": "insert_before", "target_block_id": p_id, "paragraphs": ["宋代·蒋捷"]},
-            {"op": "insert_before", "target_block_id": "__end__", "paragraphs": ["注脚"]},
-            {"op": "update_block", "block_id": h_id, "find": "——宋代·蒋捷", "replace": ""},
-            {"op": "update_block", "block_id": p_id, "find": "留", "replace": "游", "replace_all_matches": True},
+            {
+                "op": "insert_before",
+                "target_block_id": p_id,
+                "paragraphs": ["宋代·蒋捷"],
+            },
+            {
+                "op": "insert_before",
+                "target_block_id": "__end__",
+                "paragraphs": ["注脚"],
+            },
+            {
+                "op": "update_block",
+                "block_id": h_id,
+                "find": "——宋代·蒋捷",
+                "replace": "",
+            },
+            {
+                "op": "update_block",
+                "block_id": p_id,
+                "find": "留",
+                "replace": "游",
+                "replace_all_matches": True,
+            },
             {"op": "update_block", "block_id": e_id, "title": "梅花引词条"},
         ],
     )
@@ -331,7 +388,11 @@ def test_insert_before_unknown_fields_partial_replace_and_embed_blocks():
                 "blocks": [
                     {"type": "heading", "level": 1, "text": "《梅花引》——宋代·蒋捷"},
                     {"type": "paragraph", "text": "正文"},
-                    {"type": "embed", "url": "https://example.com/wiki", "title": "百科"},
+                    {
+                        "type": "embed",
+                        "url": "https://example.com/wiki",
+                        "title": "百科",
+                    },
                 ],
             }
         ],
@@ -342,9 +403,22 @@ def test_insert_before_unknown_fields_partial_replace_and_embed_blocks():
     delta_edit, total_edit, _ = apply_operations_to_yjs(
         delta_init,
         [
-            {"op": "insert_before", "target_block_id": yp_id, "paragraphs": ["作者：蒋捷"]},
-            {"op": "insert_before", "target_block_id": "__end__", "paragraphs": ["尾注"]},
-            {"op": "update_block", "block_id": yh_id, "find": "——宋代·蒋捷", "replace": ""},
+            {
+                "op": "insert_before",
+                "target_block_id": yp_id,
+                "paragraphs": ["作者：蒋捷"],
+            },
+            {
+                "op": "insert_before",
+                "target_block_id": "__end__",
+                "paragraphs": ["尾注"],
+            },
+            {
+                "op": "update_block",
+                "block_id": yh_id,
+                "find": "——宋代·蒋捷",
+                "replace": "",
+            },
             {"op": "update_block", "block_id": ye_id, "title": "新标题"},
         ],
     )
@@ -377,7 +451,14 @@ def test_insert_before_unknown_fields_partial_replace_and_embed_blocks():
         [{"op": "update_block", "block_id": h_id, "replace_all_matches": True}],
         [{"op": "update_block", "block_id": h_id, "find": ""}],
         [{"op": "update_block", "block_id": h_id, "find": "《", "replace": 123}],
-        [{"op": "update_block", "block_id": h_id, "find": "《", "replace_all_matches": "yes"}],
+        [
+            {
+                "op": "update_block",
+                "block_id": h_id,
+                "find": "《",
+                "replace_all_matches": "yes",
+            }
+        ],
         [{"op": "update_block", "block_id": h_id, "find": "不存在的词"}],
         [{"op": "insert_before", "target_block_id": "missing", "paragraphs": ["x"]}],
     ):
@@ -394,11 +475,22 @@ def test_insert_before_unknown_fields_partial_replace_and_embed_blocks():
             normalize_block_inputs(blocks=[bad_block])
 
     # Yjs insert_before missing target + embed None title.
-    assert normalize_block_inputs(blocks=[{"type": "embed", "url": "https://example.com", "title": None}])[0].title == ""
+    assert (
+        normalize_block_inputs(
+            blocks=[{"type": "embed", "url": "https://example.com", "title": None}]
+        )[0].title
+        == ""
+    )
     with pytest.raises(BusinessError):
         apply_operations_to_yjs(
             delta_init,
-            [{"op": "insert_before", "target_block_id": "missing", "paragraphs": ["x"]}],
+            [
+                {
+                    "op": "insert_before",
+                    "target_block_id": "missing",
+                    "paragraphs": ["x"],
+                }
+            ],
         )
 
 
@@ -428,7 +520,10 @@ def test_media_and_table_blocks_json_and_yjs_round_trip():
     ]
     assert extract_referenced_asset_ids(
         blocks=raw_blocks,
-        operations=[{"op": "update_block", "block_id": "b1", "asset_id": "a-img"}, {"op": "append", "blocks": [{"type": "video", "asset_id": "a-vid"}]}],
+        operations=[
+            {"op": "update_block", "block_id": "b1", "asset_id": "a-img"},
+            {"op": "append", "blocks": [{"type": "video", "asset_id": "a-vid"}]},
+        ],
     ) == ["a-img", "a-file", "a-vid"]
 
     specs = normalize_block_inputs(blocks=raw_blocks, resolved_assets=resolved)
@@ -452,8 +547,18 @@ def test_media_and_table_blocks_json_and_yjs_round_trip():
         json_blocks,
         [
             {"op": "update_block", "block_id": img_id, "caption": "新图注"},
-            {"op": "update_block", "block_id": file_id, "type": "image", "asset_id": "a-img"},
-            {"op": "update_block", "block_id": tbl_id, "rows": [["A", "B"], ["1", "2"]], "header_row": False},
+            {
+                "op": "update_block",
+                "block_id": file_id,
+                "type": "image",
+                "asset_id": "a-img",
+            },
+            {
+                "op": "update_block",
+                "block_id": tbl_id,
+                "rows": [["A", "B"], ["1", "2"]],
+                "header_row": False,
+            },
         ],
         resolved_assets=resolved,
     )
@@ -494,7 +599,12 @@ def test_media_and_table_blocks_json_and_yjs_round_trip():
         delta_init,
         [
             {"op": "update_block", "block_id": yi, "caption": "Yjs图注"},
-            {"op": "update_block", "block_id": yf, "type": "image", "asset_id": "a-img"},
+            {
+                "op": "update_block",
+                "block_id": yf,
+                "type": "image",
+                "asset_id": "a-img",
+            },
             {"op": "update_block", "block_id": yt, "rows": [["K", "V"], ["x", "y"]]},
         ],
         resolved_assets=resolved,
@@ -551,7 +661,9 @@ def test_media_and_table_blocks_json_and_yjs_round_trip():
         {"type": "image", "asset_id": "a-img", "caption": "Cap"},
         {"type": "table", "rows": [["A", "B"], ["1", "2"]], "header_row": False},
     ]
-    e_json = build_json_blocks(normalize_block_inputs(blocks=extra_blocks, resolved_assets=resolved))
+    e_json = build_json_blocks(
+        normalize_block_inputs(blocks=extra_blocks, resolved_assets=resolved)
+    )
     j_meta = extract_block_metadata_from_json(e_json)
     assert j_meta[e_json[0]["id"]] == {"url": "https://example.com", "title": "Ref"}
     assert j_meta[e_json[1]["id"]] == {"checked": True}

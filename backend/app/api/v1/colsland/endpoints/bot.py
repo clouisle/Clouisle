@@ -180,7 +180,9 @@ async def list_my_bot_activities(
 
 
 def _format_sse(event: str, data: dict[str, Any]) -> str:
-    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False, default=str)}\n\n"
+    return (
+        f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False, default=str)}\n\n"
+    )
 
 
 @router.get("/activities/stream")
@@ -250,7 +252,9 @@ async def stream_my_bot_activities(
                     current = await _load_activities_payload(
                         current_user.id, target_conv_id
                     )
-                    signature = json.dumps(current["items"], sort_keys=True, default=str)
+                    signature = json.dumps(
+                        current["items"], sort_keys=True, default=str
+                    )
                     if signature != last_signature:
                         last_signature = signature
                         yield _format_sse("snapshot", current)
@@ -293,10 +297,14 @@ async def get_my_bot_activity_detail(
             worker_messages.append(
                 {
                     "id": str(msg.id),
-                    "role": msg.role.value if hasattr(msg.role, "value") else str(msg.role),
+                    "role": msg.role.value
+                    if hasattr(msg.role, "value")
+                    else str(msg.role),
                     "content": msg.content,
                     "tool_name": msg.tool_name,
-                    "created_at": msg.created_at.isoformat() if msg.created_at else None,
+                    "created_at": msg.created_at.isoformat()
+                    if msg.created_at
+                    else None,
                 }
             )
     data["worker_messages"] = worker_messages
