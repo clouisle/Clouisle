@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import Link from 'next/link'
+import Link from '@/lib/link'
 import { useLocale, useTranslations } from '@/lib/i18n'
 import {
   AudioLines,

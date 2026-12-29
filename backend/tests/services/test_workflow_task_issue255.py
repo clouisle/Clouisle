@@ -16,6 +16,7 @@ TEAM_ID = "44444444-4444-4444-4444-444444444444"
 def workflow_run_query(run):
     query = MagicMock()
     query.first = AsyncMock(return_value=run)
+    query.update = AsyncMock(return_value=1)
     return query
 
 
@@ -87,11 +88,12 @@ def test_run_workflow_task_persists_public_failure():
         side_effect=RuntimeError("provider secret")
     )
 
+    run_query = workflow_run_query(run)
     with (
         patch("app.services.workflow.WorkflowOrchestrator", return_value=orchestrator),
         patch(
             "app.tasks.workflow.WorkflowRun.filter",
-            return_value=workflow_run_query(run),
+            return_value=run_query,
         ),
         patch(
             "app.tasks.workflow.Workflow.filter",
@@ -108,7 +110,7 @@ def test_run_workflow_task_persists_public_failure():
     assert result == {"status": "error", "message": "workflow_execution_error"}
     assert run.status == RunStatus.FAILED
     assert run.error_message == "workflow_execution_error"
-    run.save.assert_awaited_once_with()
+    run_query.update.assert_awaited_once()
 
 
 @pytest.mark.parametrize(
